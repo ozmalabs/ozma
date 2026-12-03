@@ -66,7 +66,7 @@ class ControlBinding:
     action: str          # "scenario.activate", "scenario.next", "audio.volume", "audio.mute"
     target: str = ""     # Scenario ID, PW node name, or "@active" (follows active node)
     value: Any = None    # Fixed value for buttons (e.g. scenario_id, +1/-1)
-    session: str | None = None  # GSMTC selector for media.seek, separate from continuous value
+    session: str | None = None  # GSMTC selector for media commands and seek
     selector: str | None = None  # Explicit endpoint/session selector for Core Audio controls
     destination_id: str | None = None  # Stable destination Plumb ID for audio.route.output
     channel_map: list[int] | None = None  # Static channel map for audio.route.channel_map
@@ -481,7 +481,12 @@ class ControlManager:
                 | "media.next"
                 | "media.previous"
             ):
-                return await self._proxy_media_command(target, str(value or ""), action.split(".", 1)[1])
+                # Keep the legacy fixed `value` selector working, while making
+                # media commands use the same explicit selector field as seek.
+                session_id = session if session is not None else str(value or "")
+                return await self._proxy_media_command(
+                    target, session_id, action.split(".", 1)[1]
+                )
 
             case "media.seek":
                 return await self._proxy_media_seek(target, session, value)

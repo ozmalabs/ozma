@@ -516,8 +516,11 @@ Windows runtime behavior has not yet been qualified.
   credentials. Bindings can use `app:<application_id>` to resolve a fresh
   session inventory, preferring the current matching session and otherwise
   choosing a deterministic match; literal GSMTC `session_id` values remain
-  supported but are transient. They can target `@active` or a registered node
-  ID. Command support remains per-session and is reported by Windows.
+  supported but are transient. Control surfaces select the target with the
+  dedicated `session` binding field, shared with `media.seek`; the older
+  command `value` selector remains supported for existing configs. They can
+  target `@active` or a registered node ID. Command support remains
+  per-session and is reported by Windows.
 - ControlManager and opt-in remote widget descriptors also expose
   `audio.endpoint.volume`, `audio.endpoint.mute`,
   `audio.endpoint.toggle_mute`, and matching `audio.stream.*` actions through
