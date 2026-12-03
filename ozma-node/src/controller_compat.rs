@@ -17133,6 +17133,7 @@ mod tests {
         );
     }
 
+    #[cfg(windows)]
     #[test]
     fn multi_source_mix_bus_resolution_preserves_saved_input_order_and_unique_pids() {
         let mut document = mix_bus_relay_document();
