@@ -87,4 +87,24 @@ or forwarding behavior. N0 remains partial until the exact Linux target and
 authorized resource/change boundary are supplied; all live writes remain
 blocked.
 
+## Authorized disposable Linux VM boundary (2026-12-03)
+
+The operator clarified that the writable test target may be a general Linux/BSD
+VM (it need not run RouterOS) and approved libvirt's existing `default` NAT
+network (`192.168.122.0/24`, outbound NAT, no direct inbound LAN attachment).
+A new Debian 12 cloud VM, `ozma-network-test-linux`, was created with a separate
+qcow2 overlay over the cached Debian cloud image. No existing VM, host bridge,
+or libvirt network was repurposed. The VM is currently stuck in libvirt's
+`in shutdown` state although no matching QEMU process was found; monitor queries
+return EOF. No force-stop, undefine, or disk modification was performed. The
+owner/libvirt administrator must inspect its QEMU log/runtime state before
+recovery or further VM work. The overlay and cloud-init ISO remain preserved.
+
+The planned Linux observation test needs no guest writes: collect
+`ip -j -details link show`, `ip -j address show`, `ip -j -details route show
+table all`, and `sudo nft -j list ruleset` inside the isolated guest, then feed
+sanitized output to the fixture importer. The current N2-L adapter remains
+fixture-only; this guest check would validate observation inputs, not provider
+collection support or policy lowering. No VM observation has yet been collected.
+
 N0 is not complete against its named-target exit demand until operator supplies the above facts. No live provider or end-to-end behavior is claimed.
