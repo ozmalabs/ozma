@@ -739,7 +739,20 @@ pub fn simulate_world_diffusion_field(
         let Some(&rgb) = pixels.get(edge.led_index) else {
             continue;
         };
-        let r_max = em.diffusion_radius_mm.max(1.0);
+        let r_max = if em.diffusion_radius_mm.is_finite() {
+            em.diffusion_radius_mm.max(1.0)
+        } else {
+            continue;
+        };
+        if !em.position_mm.iter().all(|v| v.is_finite())
+            || !em.normal_vec.iter().all(|v| v.is_finite())
+            || !sample_mm.iter().all(|v| v.is_finite())
+            || !obj.pose_mm.iter().all(|v| v.is_finite())
+            || !obj.rotation_deg.iter().all(|v| v.is_finite())
+            || !em.beam_half_angle_deg.is_finite()
+        {
+            continue;
+        }
         let local = rotate_xyz(em.position_mm, obj.rotation_deg);
         let wx = obj.pose_mm[0] + local[0];
         let wy = obj.pose_mm[1] + local[1];
@@ -748,6 +761,9 @@ pub fn simulate_world_diffusion_field(
         let dy = sample_mm[1] - wy;
         let dz = sample_mm[2] - wz;
         let dist_sq = dx * dx + dy * dy + dz * dz;
+        if !dist_sq.is_finite() {
+            continue;
+        }
         let sigma_sq = r_max * r_max * 0.5;
         let distance = dist_sq.sqrt();
         let normal = rotate_xyz(em.normal_vec, obj.rotation_deg);
@@ -760,7 +776,7 @@ pub fn simulate_world_diffusion_field(
             let dot = (normal[0] * dx + normal[1] * dy + normal[2] * dz) / (normal_len * distance);
             let angle = em.beam_half_angle_deg.clamp(0.0, 180.0).to_radians();
             let edge_cos = angle.cos();
-            if dot < edge_cos { 0.0 } else if edge_cos >= 1.0 - 1.0e-12 { 1.0 } else { ((dot - edge_cos) / (1.0 - edge_cos)).clamp(0.0, 1.0) }
+            if dot < edge_cos { 0.0 } else if edge_cos >= 1.0 - 1.0e-12 { 1.0 } else { (dot.clamp(-1.0, 1.0).acos() / angle.max(1.0e-12)).cos().max(0.0) }
         };
         let weight = (-dist_sq / sigma_sq).exp() * beam;
         accum[0] += rgb[0] as f64 * weight;
@@ -1033,6 +1049,19 @@ mod tests {
         let frames = BTreeMap::from([("d".into(), vec![[255,0,0]])]);
         assert_eq!(simulate_world_diffusion_field(&object,&edges,&frames,[32.0,26.0,-100.0]), [0.0;3]);
         assert!(simulate_world_diffusion_field(&object,&edges,&frames,object.emitters[0].position_mm)[0] > 0.0);
+    }
+
+    #[test]
+    fn optical_emitter_pose_rotation_changes_world_position() {
+        let mut object = build_generic_mouse_world_object();
+        object.emitters.truncate(1);
+        object.emitters[0].normal_vec = [0.0, 0.0, 1.0];
+        object.rotation_deg = [0.0, 0.0, 90.0];
+        let edges = [WorldDeviceEdge { id: "e".into(), world_object_id: object.world_object_id.clone(), emitter_id: "wheel-led".into(), device_id: "d".into(), led_index: 0 }];
+        let frames = BTreeMap::from([("d".into(), vec![[255,0,0]])]);
+        let at_rotated_emitter = [-26.0, 32.0, 30.0];
+        assert!(simulate_world_diffusion_field(&object,&edges,&frames,at_rotated_emitter)[0] > 250.0);
+        assert_eq!(simulate_world_diffusion_field(&object,&edges,&frames,[32.0,26.0,30.0]), [0.0;3]);
     }
 
     #[test]
