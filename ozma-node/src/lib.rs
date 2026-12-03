@@ -19,6 +19,7 @@ pub mod bluetooth;
 pub mod browser_scene;
 pub mod buses;
 pub mod calibration_wizard;
+pub mod calibration_observation;
 pub mod client_capture;
 pub mod clipboard_sync;
 pub mod config;
