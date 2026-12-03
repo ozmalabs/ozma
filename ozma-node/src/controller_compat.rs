@@ -2120,6 +2120,7 @@ impl AudioControl {
         endpoints: &[AudioEndpoint],
         system_output_id: Option<&str>,
         system_input_id: Option<&str>,
+        endpoint_inventory_complete: bool,
     ) -> AudioGraphChanges {
         let endpoint_states: BTreeMap<String, ObservedAudioEndpoint> = endpoints
             .iter()
@@ -2143,12 +2144,19 @@ impl AudioControl {
                     .filter(|id| !previous.endpoint_states.contains_key(*id))
                     .cloned()
                     .collect(),
-                endpoints_removed: previous
-                    .endpoint_states
-                    .keys()
-                    .filter(|id| !endpoint_states.contains_key(*id))
-                    .cloned()
-                    .collect(),
+                // A capped endpoint snapshot cannot distinguish removal from
+                // an endpoint falling beyond the inventory limit. Never turn
+                // truncation into a false hot-plug/removal event.
+                endpoints_removed: if endpoint_inventory_complete {
+                    previous
+                        .endpoint_states
+                        .keys()
+                        .filter(|id| !endpoint_states.contains_key(*id))
+                        .cloned()
+                        .collect()
+                } else {
+                    Vec::new()
+                },
                 endpoint_states_changed: previous
                     .endpoint_states
                     .iter()
@@ -2169,7 +2177,9 @@ impl AudioControl {
                         .iter()
                         .any(|(id, previous)| match endpoint_states.get(id) {
                             Some(current) => current.default_roles != previous.default_roles,
-                            None => !previous.default_roles.is_empty(),
+                            None => {
+                                endpoint_inventory_complete && !previous.default_roles.is_empty()
+                            }
                         })
                     || endpoint_states.iter().any(|(id, current)| {
                         !previous.endpoint_states.contains_key(id)
@@ -2178,6 +2188,15 @@ impl AudioControl {
                 notifications: AudioEndpointNotificationStatus::default(),
             },
             None => AudioGraphChanges::default(),
+        };
+        let endpoint_states = if endpoint_inventory_complete {
+            endpoint_states
+        } else if let Some(previous) = observation.as_ref() {
+            let mut merged = previous.endpoint_states.clone();
+            merged.extend(endpoint_states);
+            merged
+        } else {
+            endpoint_states
         };
         *observation = Some(AudioGraphObservation {
             endpoint_states,
@@ -12587,6 +12606,7 @@ async fn audio_graph_snapshot(
         &endpoints,
         defaults.system_output_id.as_deref(),
         defaults.system_input_id.as_deref(),
+        endpoints.len() <= MAX_AUDIO_GRAPH_ENDPOINTS,
     );
     if drain_endpoint_notifications {
         changes.notifications = endpoint_service.take_notifications();
@@ -16581,7 +16601,8 @@ mod tests {
                 vec![AudioDeviceRole::Communications],
             ),
         ];
-        let initial = control.observe_windows_graph(&first, Some("render-a"), Some("capture-a"));
+        let initial =
+            control.observe_windows_graph(&first, Some("render-a"), Some("capture-a"), true);
         assert!(!initial.observed);
         assert!(!initial.system_defaults_changed);
 
@@ -16593,13 +16614,21 @@ mod tests {
             ),
             first[1].clone(),
         ];
-        let render_change =
-            control.observe_windows_graph(&render_changed, Some("render-b"), Some("capture-a"));
+        let render_change = control.observe_windows_graph(
+            &render_changed,
+            Some("render-b"),
+            Some("capture-a"),
+            true,
+        );
         assert!(render_change.observed);
         assert!(render_change.system_defaults_changed);
 
-        let unchanged =
-            control.observe_windows_graph(&render_changed, Some("render-b"), Some("capture-a"));
+        let unchanged = control.observe_windows_graph(
+            &render_changed,
+            Some("render-b"),
+            Some("capture-a"),
+            true,
+        );
         assert!(unchanged.observed);
         assert!(!unchanged.system_defaults_changed);
 
@@ -16611,8 +16640,12 @@ mod tests {
                 vec![AudioDeviceRole::Communications],
             ),
         ];
-        let capture_change =
-            control.observe_windows_graph(&capture_changed, Some("render-b"), Some("capture-b"));
+        let capture_change = control.observe_windows_graph(
+            &capture_changed,
+            Some("render-b"),
+            Some("capture-b"),
+            true,
+        );
         assert!(capture_change.system_defaults_changed);
 
         let role_changed = vec![
@@ -16624,12 +16657,43 @@ mod tests {
             capture_changed[1].clone(),
         ];
         let role_change =
-            control.observe_windows_graph(&role_changed, Some("render-b"), Some("capture-b"));
+            control.observe_windows_graph(&role_changed, Some("render-b"), Some("capture-b"), true);
         assert!(role_change.system_defaults_changed);
 
         let after_role_change =
-            control.observe_windows_graph(&role_changed, Some("render-b"), Some("capture-b"));
+            control.observe_windows_graph(&role_changed, Some("render-b"), Some("capture-b"), true);
         assert!(!after_role_change.system_defaults_changed);
+    }
+
+    #[test]
+    fn windows_graph_truncation_does_not_report_missing_endpoints_removed() {
+        let control = AudioControl::unconfigured();
+        let complete = vec![
+            graph_observation_endpoint(
+                "render-a",
+                AudioDirection::Sink,
+                vec![AudioDeviceRole::Console],
+            ),
+            graph_observation_endpoint(
+                "render-b",
+                AudioDirection::Sink,
+                vec![AudioDeviceRole::Multimedia],
+            ),
+        ];
+        control.observe_windows_graph(&complete, Some("render-b"), None, true);
+
+        // This models a capped prefix of a larger endpoint inventory, where
+        // render-b may simply be beyond the reported prefix.
+        let truncated = vec![complete[0].clone()];
+        let changes = control.observe_windows_graph(&truncated, Some("render-b"), None, false);
+        assert!(changes.observed);
+        assert!(!changes.system_defaults_changed);
+        assert!(changes.endpoints_removed.is_empty());
+
+        // A complete inventory confirms whether the selected device vanished.
+        let removed = control.observe_windows_graph(&truncated, None, None, true);
+        assert!(removed.system_defaults_changed);
+        assert_eq!(removed.endpoints_removed, vec!["render-b"]);
     }
 
     #[test]

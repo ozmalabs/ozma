@@ -454,6 +454,13 @@ Windows runtime behavior has not yet been qualified.
   performed by client applications that implement the Core Audio stream
   routing notifications ([stream routing](https://learn.microsoft.com/en-us/windows/win32/coreaudio/getting-the-default-device-endpoint-for-stream-routing)). These links are user-triggered recovery aids, not
   route enforcement or an automatic override.
+  When the endpoint inventory exceeds the snapshot limit, graph observations
+  now retain previously seen endpoint state and suppress removal/default-role
+  inferences for endpoints outside the visible prefix. A later complete
+  inventory confirms removals. This prevents a truncated snapshot from
+  looking like a hot-plug event; it remains observation only and does not
+  enforce `KeepSelectedRoutes` or preserve app playback. Regression coverage
+  exercises partial then complete inventories.
 - The controller now proxies common graph and Windows endpoint/session/media
   controls to a selected registered node. The Audio page selects a node with an
   API port, identifies Windows graph backends explicitly, and leaves the
