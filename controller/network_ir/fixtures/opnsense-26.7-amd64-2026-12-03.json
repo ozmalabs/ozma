@@ -1,0 +1,245 @@
+{
+ "format": "ozma-network-ir-opnsense-observation-1",
+ "provenance": {
+  "source": "read-only console commands and one guest-only pf anchor write inside a disposable OPNsense nano VM, driven by a script over the libvirt serial console",
+  "observed_at": "2026-12-03",
+  "target": {
+   "os": "OPNsense",
+   "version": "26.7",
+   "base_os": "FreeBSD 15.1-RELEASE-p1",
+   "arch": "amd64",
+   "board": "qemu guest (libvirt default NAT)",
+   "filesystem": "ufs",
+   "nics": 1,
+   "image": "OPNsense-26.7-nano-amd64.img.bz2 (sha256 28d5e2f37e40d87468a924e3006ef10e2ddc6de485b85333d9e3958c84d0cb9d, matches the published checksums file; RSA-SHA256 signatures verified against OPNsense-26.7.pub for the checksums file and for the decompressed image; the .sig did not verify against the .bz2 file)"
+  },
+  "commands": [
+   "opnsense-version",
+   "freebsd-version",
+   "ifconfig -a",
+   "netstat -rn",
+   "sysctl net.inet.ip.forwarding net.inet6.ip6.forwarding",
+   "pfctl -si",
+   "pfctl -sr",
+   "pfctl -sn",
+   "pfctl -sA",
+   "sed on /conf/config.xml (interfaces, nat, filter sections)",
+   "pfctl -a ozma-nettest -f - / -sr / -F rules"
+  ],
+  "sanitization": "Allow-list copy of console output, produced by a script from the captured text. Removed the vtnet0 MAC address, the web GUI certificate fingerprint, the hostname, default credentials, config.xml user/group/cert sections and all counters/timestamps. pf rule text is kept verbatim as opaque strings, including OPNsense-generated rule labels (hashes or UUIDs).",
+  "limitations": "Sanitized transcription of one factory-default single-NIC OPNsense guest. Not live-collector support and no OPNsense adapter exists. No WAN interface, no user-defined filter or NAT rules, no reboot persistence, and no forwarding qualification. The guest's own firewall rules were not modified."
+ },
+ "scope": "vm:opnsense-26.7-amd64",
+ "observations": {
+  "ip_json": {
+   "available": false,
+   "reason": "OPNsense is FreeBSD-based and has no ip -j; ifconfig and netstat output is plain text and no parser exists"
+  },
+  "version": {
+   "opnsense": "26.7",
+   "freebsd": "15.1-RELEASE-p1"
+  },
+  "ifconfig": [
+   {
+    "name": "vtnet0",
+    "description": "LAN (lan)",
+    "flags": [
+     "UP",
+     "BROADCAST",
+     "RUNNING",
+     "SIMPLEX",
+     "MULTICAST",
+     "LOWER_UP"
+    ],
+    "inet": [
+     "192.168.1.1/24"
+    ]
+   },
+   {
+    "name": "lo0",
+    "flags": [
+     "UP",
+     "LOOPBACK",
+     "RUNNING",
+     "MULTICAST",
+     "LOWER_UP"
+    ],
+    "inet": [
+     "127.0.0.1/8"
+    ],
+    "inet6": [
+     "::1/128"
+    ]
+   },
+   {
+    "name": "enc0",
+    "flags": []
+   },
+   {
+    "name": "pflog0",
+    "flags": []
+   },
+   {
+    "name": "pfsync0",
+    "flags": []
+   }
+  ],
+  "netstat_rn_inet": [
+   {
+    "destination": "127.0.0.1",
+    "gateway": "link#2",
+    "flags": "UH",
+    "netif": "lo0"
+   },
+   {
+    "destination": "192.168.1.0/24",
+    "gateway": "link#1",
+    "flags": "U",
+    "netif": "vtnet0"
+   },
+   {
+    "destination": "192.168.1.1",
+    "gateway": "link#2",
+    "flags": "UHS",
+    "netif": "lo0"
+   }
+  ],
+  "ip_forwarding": 1,
+  "ip6_forwarding": 1,
+  "pf_status": {
+   "enabled": true
+  },
+  "pf_rules": [
+   "scrub in all fragment reassemble",
+   "block drop in log on ! vtnet0 inet from 192.168.1.0/24 to any",
+   "block drop in log inet from 192.168.1.1 to any",
+   "block drop in log inet all label \"02f4bab031b57d1e30553ce08e0ec131\"",
+   "block drop in log inet6 all label \"02f4bab031b57d1e30553ce08e0ec131\"",
+   "pass in log quick inet6 proto ipv6-icmp all icmp6-type unreach keep state label \"7355b5da99f40893221b6c4140de1006\"",
+   "pass in log quick inet6 proto ipv6-icmp all icmp6-type toobig keep state label \"7355b5da99f40893221b6c4140de1006\"",
+   "pass in log quick inet6 proto ipv6-icmp all icmp6-type timex keep state label \"7355b5da99f40893221b6c4140de1006\"",
+   "pass in log quick inet6 proto ipv6-icmp all icmp6-type paramprob keep state label \"7355b5da99f40893221b6c4140de1006\"",
+   "pass in log quick inet6 proto ipv6-icmp all icmp6-type neighbrsol keep state label \"7355b5da99f40893221b6c4140de1006\"",
+   "pass in log quick inet6 proto ipv6-icmp all icmp6-type neighbradv keep state label \"7355b5da99f40893221b6c4140de1006\"",
+   "pass out log quick inet6 proto ipv6-icmp from (self) to fe80::/10 icmp6-type echoreq keep state label \"80f90f0d4c5aba0c28d1c539e1e35766\"",
+   "pass out log quick inet6 proto ipv6-icmp from (self) to fe80::/10 icmp6-type echorep keep state label \"80f90f0d4c5aba0c28d1c539e1e35766\"",
+   "pass out log quick inet6 proto ipv6-icmp from (self) to fe80::/10 icmp6-type routersol keep state label \"80f90f0d4c5aba0c28d1c539e1e35766\"",
+   "pass out log quick inet6 proto ipv6-icmp from (self) to fe80::/10 icmp6-type routeradv keep state label \"80f90f0d4c5aba0c28d1c539e1e35766\"",
+   "pass out log quick inet6 proto ipv6-icmp from (self) to fe80::/10 icmp6-type neighbrsol keep state label \"80f90f0d4c5aba0c28d1c539e1e35766\"",
+   "pass out log quick inet6 proto ipv6-icmp from (self) to fe80::/10 icmp6-type neighbradv keep state label \"80f90f0d4c5aba0c28d1c539e1e35766\"",
+   "pass out log quick inet6 proto ipv6-icmp from (self) to ff02::/16 icmp6-type echoreq keep state label \"80f90f0d4c5aba0c28d1c539e1e35766\"",
+   "pass out log quick inet6 proto ipv6-icmp from (self) to ff02::/16 icmp6-type echorep keep state label \"80f90f0d4c5aba0c28d1c539e1e35766\"",
+   "pass out log quick inet6 proto ipv6-icmp from (self) to ff02::/16 icmp6-type routersol keep state label \"80f90f0d4c5aba0c28d1c539e1e35766\"",
+   "pass out log quick inet6 proto ipv6-icmp from (self) to ff02::/16 icmp6-type routeradv keep state label \"80f90f0d4c5aba0c28d1c539e1e35766\"",
+   "pass out log quick inet6 proto ipv6-icmp from (self) to ff02::/16 icmp6-type neighbrsol keep state label \"80f90f0d4c5aba0c28d1c539e1e35766\"",
+   "pass out log quick inet6 proto ipv6-icmp from (self) to ff02::/16 icmp6-type neighbradv keep state label \"80f90f0d4c5aba0c28d1c539e1e35766\"",
+   "pass in log quick inet6 proto ipv6-icmp from fe80::/10 to fe80::/10 icmp6-type echoreq keep state label \"8fa5de02f1ff8cdd29bedb63b24cc7e0\"",
+   "pass in log quick inet6 proto ipv6-icmp from fe80::/10 to fe80::/10 icmp6-type routersol keep state label \"8fa5de02f1ff8cdd29bedb63b24cc7e0\"",
+   "pass in log quick inet6 proto ipv6-icmp from fe80::/10 to fe80::/10 icmp6-type routeradv keep state label \"8fa5de02f1ff8cdd29bedb63b24cc7e0\"",
+   "pass in log quick inet6 proto ipv6-icmp from fe80::/10 to fe80::/10 icmp6-type neighbrsol keep state label \"8fa5de02f1ff8cdd29bedb63b24cc7e0\"",
+   "pass in log quick inet6 proto ipv6-icmp from fe80::/10 to fe80::/10 icmp6-type neighbradv keep state label \"8fa5de02f1ff8cdd29bedb63b24cc7e0\"",
+   "pass in log quick inet6 proto ipv6-icmp from fe80::/10 to ff02::/16 icmp6-type echoreq keep state label \"8fa5de02f1ff8cdd29bedb63b24cc7e0\"",
+   "pass in log quick inet6 proto ipv6-icmp from fe80::/10 to ff02::/16 icmp6-type routersol keep state label \"8fa5de02f1ff8cdd29bedb63b24cc7e0\"",
+   "pass in log quick inet6 proto ipv6-icmp from fe80::/10 to ff02::/16 icmp6-type routeradv keep state label \"8fa5de02f1ff8cdd29bedb63b24cc7e0\"",
+   "pass in log quick inet6 proto ipv6-icmp from fe80::/10 to ff02::/16 icmp6-type neighbrsol keep state label \"8fa5de02f1ff8cdd29bedb63b24cc7e0\"",
+   "pass in log quick inet6 proto ipv6-icmp from fe80::/10 to ff02::/16 icmp6-type neighbradv keep state label \"8fa5de02f1ff8cdd29bedb63b24cc7e0\"",
+   "pass in log quick inet6 proto ipv6-icmp from ff02::/16 to fe80::/10 icmp6-type echoreq keep state label \"e29b1b607bd6cd916cf6b598c41805d3\"",
+   "pass in log quick inet6 proto ipv6-icmp from ff02::/16 to fe80::/10 icmp6-type routersol keep state label \"e29b1b607bd6cd916cf6b598c41805d3\"",
+   "pass in log quick inet6 proto ipv6-icmp from ff02::/16 to fe80::/10 icmp6-type routeradv keep state label \"e29b1b607bd6cd916cf6b598c41805d3\"",
+   "pass in log quick inet6 proto ipv6-icmp from ff02::/16 to fe80::/10 icmp6-type neighbrsol keep state label \"e29b1b607bd6cd916cf6b598c41805d3\"",
+   "pass in log quick inet6 proto ipv6-icmp from ff02::/16 to fe80::/10 icmp6-type neighbradv keep state label \"e29b1b607bd6cd916cf6b598c41805d3\"",
+   "pass in log quick inet6 proto ipv6-icmp from :: to ff02::/16 icmp6-type echoreq keep state label \"b242f2d3f6b4756fa468cfd0daa78cd4\"",
+   "pass in log quick inet6 proto ipv6-icmp from :: to ff02::/16 icmp6-type routersol keep state label \"b242f2d3f6b4756fa468cfd0daa78cd4\"",
+   "pass in log quick inet6 proto ipv6-icmp from :: to ff02::/16 icmp6-type routeradv keep state label \"b242f2d3f6b4756fa468cfd0daa78cd4\"",
+   "pass in log quick inet6 proto ipv6-icmp from :: to ff02::/16 icmp6-type neighbrsol keep state label \"b242f2d3f6b4756fa468cfd0daa78cd4\"",
+   "pass in log quick inet6 proto ipv6-icmp from :: to ff02::/16 icmp6-type neighbradv keep state label \"b242f2d3f6b4756fa468cfd0daa78cd4\"",
+   "block drop in log quick inet proto tcp from any port = 0 to any label \"b477ac1c8f5237a59ee416b9d819ce58\"",
+   "block drop in log quick inet proto udp from any port = 0 to any label \"b477ac1c8f5237a59ee416b9d819ce58\"",
+   "block drop in log quick inet6 proto tcp from any port = 0 to any label \"b477ac1c8f5237a59ee416b9d819ce58\"",
+   "block drop in log quick inet6 proto udp from any port = 0 to any label \"b477ac1c8f5237a59ee416b9d819ce58\"",
+   "block drop in log quick inet proto tcp from any to any port = 0 label \"b454844853f2346167ad77449b79ad8e\"",
+   "block drop in log quick inet proto udp from any to any port = 0 label \"b454844853f2346167ad77449b79ad8e\"",
+   "block drop in log quick inet6 proto tcp from any to any port = 0 label \"b454844853f2346167ad77449b79ad8e\"",
+   "block drop in log quick inet6 proto udp from any to any port = 0 label \"b454844853f2346167ad77449b79ad8e\"",
+   "block drop in log quick proto tcp from <sshlockout> to (self) port = ssh label \"8b59cf89872747f657c42f9e93dd52e0\"",
+   "block drop in log quick proto tcp from <sshlockout> to (self) port = https label \"27ad7dee30c19305dc0187bf0e87cd4e\"",
+   "block drop in log quick from <virusprot> to any label \"add09fc915886757c300419fc2ecc1e6\"",
+   "pass in log quick on vtnet0 inet proto udp from any port = bootpc to 255.255.255.255 port = bootps keep state label \"56d97e04b8ce723a8524bdda932fe056\"",
+   "pass in log quick on vtnet0 proto udp from any port = bootpc to (self) port = bootps keep state label \"ac5d6855f1bc6d537c949fd7ce458587\"",
+   "pass out log quick on vtnet0 proto udp from (self) port = bootps to any port = bootpc keep state label \"4071f735e7cf9dcad8b9305970c17911\"",
+   "pass in log quick on vtnet0 inet6 proto udp from fe80::/10 to fe80::/10 port = dhcpv6-client keep state label \"600d48bc4d9a060084eea027fa54cfdc\"",
+   "pass in log quick on vtnet0 inet6 proto udp from fe80::/10 to ff02::/16 port = dhcpv6-client keep state label \"600d48bc4d9a060084eea027fa54cfdc\"",
+   "pass in log quick on vtnet0 inet6 proto udp from fe80::/10 to ff02::/16 port = dhcpv6-server keep state label \"0e8cdb22b7059277a934591353ae2214\"",
+   "pass in log quick on vtnet0 inet6 proto udp from ff02::/16 to fe80::/10 port = dhcpv6-server keep state label \"06e2b143a84862bc38acb6bac5090d14\"",
+   "pass in log quick on vtnet0 inet6 proto udp from fe80::/10 to (self) port = dhcpv6-client keep state label \"04bd2bc40ab1391b8ce89ff0fafd1e67\"",
+   "pass out log quick on vtnet0 inet6 proto udp from (self) port = dhcpv6-server to fe80::/10 keep state label \"0926e497e454bfe83d715b0d85fdfe3a\"",
+   "pass out log all flags S/SA keep state allow-opts label \"fae559338f65e11c53669fc3642c93c2\"",
+   "pass in log quick on vtnet0 proto tcp from any to (self) port = http flags S/SA keep state label \"01e83daa25c4483dee217a7ecd7c9a88\"",
+   "pass in log quick on vtnet0 proto tcp from any to (self) port = https flags S/SA keep state label \"3345e04986bd5750d23b77cbbb21271f\"",
+   "pass in quick on vtnet0 inet from (vtnet0:network) to any flags S/SA keep state label \"e86410c5-12d3-4fe8-8711-f3bb83c5df10\"",
+   "pass in quick on vtnet0 inet6 from (vtnet0:network) to any flags S/SA keep state label \"6bf471ec-e8f8-48d1-af8f-8e006152abf7\"",
+   "pass in quick on vtnet0 inet6 from fe80::/10 to any flags S/SA keep state label \"6bf471ec-e8f8-48d1-af8f-8e006152abf7\""
+  ],
+  "pf_nat": [
+   "no nat proto carp all",
+   "no rdr proto carp all",
+   "no rdr on vtnet0 proto tcp from any to (vtnet0) port = http",
+   "no rdr on vtnet0 proto tcp from any to (vtnet0) port = https"
+  ],
+  "pf_anchors_before": [],
+  "config_xml": {
+   "interfaces": {
+    "assigned": [
+     "lan"
+    ],
+    "lan": {
+     "if": "vtnet0",
+     "ipaddr": "192.168.1.1",
+     "subnet": "24",
+     "ipaddrv6": "idassoc6",
+     "track6-interface": "wan"
+    },
+    "wan_assigned": false
+   },
+   "nat": {
+    "outbound_mode": "automatic"
+   },
+   "filter": {
+    "rule_count": 0,
+    "note": "the top-level <filter> section is empty; config.xml mentions default LAN allow rules in a section that was not captured here"
+   }
+  },
+  "pf_write_test": {
+   "target": "anchor ozma-nettest, not referenced by the main ruleset, so it could not affect traffic",
+   "before": {
+    "anchor_rules": 0,
+    "anchor_listed": false,
+    "config_xml_md5_recorded": true
+   },
+   "during": {
+    "anchor_rules": [
+     "block drop in quick proto tcp from any to any port = 65000 label \"ozma-nettest\""
+    ],
+    "anchor_listed": true,
+    "main_ruleset_lines_mentioning_anchor": 0
+   },
+   "after": {
+    "anchor_rules": 0,
+    "anchor_listed": false,
+    "config_xml_md5_unchanged": true,
+    "main_ruleset_lines": 69
+   }
+  }
+ },
+ "expected": {
+  "rtnetlink_status": "unavailable",
+  "nftables_status": "unavailable",
+  "pf_policy_default": "unknown",
+  "main_rule_count": 69,
+  "block_rule_count": 15,
+  "pass_rule_count": 53,
+  "quick_rule_count": 63,
+  "nat_line_count": 4,
+  "anchor_rule_count_during": 1
+ }
+}
