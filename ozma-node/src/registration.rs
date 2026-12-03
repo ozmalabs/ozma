@@ -183,6 +183,43 @@ impl TurnCredentialSet {
     }
 }
 
+/// Controller-issued mesh CA certificate set.
+///
+/// Returned by `POST /api/v1/nodes/register` (and
+/// `POST /api/v1/mesh/ca/enroll`) when the controller has a mesh CA and the
+/// node supplied a matching CSR. PEM strings are public certificates; the
+/// private key never leaves the node. `expires_at` is the controller's RFC 3339
+/// leaf expiry hint and is revalidated against the certificate before use.
+#[derive(Clone, Deserialize, PartialEq, Eq)]
+pub struct MeshCaCredentialSet {
+    pub mesh_ca_certificate: String,
+    pub mesh_ca_chain: String,
+    pub mesh_ca_expires_at: String,
+    #[serde(default)]
+    pub mesh_ca_fingerprint: Option<String>,
+}
+
+impl fmt::Debug for MeshCaCredentialSet {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("MeshCaCredentialSet")
+            .field("certificate_len", &self.mesh_ca_certificate.len())
+            .field("chain_len", &self.mesh_ca_chain.len())
+            .field("expires_at", &self.mesh_ca_expires_at)
+            .field("fingerprint", &self.mesh_ca_fingerprint)
+            .finish()
+    }
+}
+
+impl MeshCaCredentialSet {
+    /// True when the PEM fields are non-empty and look like certificates.
+    pub fn has_certificate_pem(&self) -> bool {
+        self.mesh_ca_certificate
+            .contains("-----BEGIN CERTIFICATE-----")
+            && self.mesh_ca_chain.contains("-----BEGIN CERTIFICATE-----")
+    }
+}
+
 /// Controller endpoints this node really serves.
 ///
 /// `NotConfigured` is a typed absence, not an empty endpoint string: the fields
@@ -569,6 +606,22 @@ pub fn registration_payload(
     hid_udp_port: u16,
     txt: &HashMap<String, String>,
 ) -> Value {
+    registration_payload_with_csr(node_id, host, hid_udp_port, txt, None, None)
+}
+
+/// Registration body with an optional mesh CA CSR.
+///
+/// The CSR is a public PKCS#10 request; it is placed directly in the JSON body
+/// (never in mDNS TXT) and the matching private key stays in the node state
+/// directory. The controller validates the CSR CN/SAN against `node_id`.
+pub fn registration_payload_with_csr(
+    node_id: &str,
+    host: &str,
+    hid_udp_port: u16,
+    txt: &HashMap<String, String>,
+    mesh_ca_csr: Option<&str>,
+    mesh_node_id: Option<&str>,
+) -> Value {
     let mut payload = json!({
         "id":   node_id,
         "host": host,
@@ -597,6 +650,15 @@ pub fn registration_payload(
         }
     }
 
+    if let Some(csr) = mesh_ca_csr.map(str::trim).filter(|csr| !csr.is_empty()) {
+        if let Some(object) = payload.as_object_mut() {
+            object.insert("mesh_ca_csr".to_owned(), json!(csr));
+            if let Some(mesh_node_id) = mesh_node_id.map(str::trim).filter(|id| !id.is_empty()) {
+                object.insert("mesh_node_id".to_owned(), json!(mesh_node_id));
+            }
+        }
+    }
+
     payload
 }
 
@@ -608,6 +670,21 @@ pub fn registration_payload(
 struct RegistrationResponse {
     #[serde(default)]
     turn_credentials: Option<TurnCredentialSet>,
+    #[serde(default)]
+    mesh_ca_certificate: Option<String>,
+    #[serde(default)]
+    mesh_ca_chain: Option<String>,
+    #[serde(default)]
+    mesh_ca_expires_at: Option<String>,
+    #[serde(default)]
+    mesh_ca_fingerprint: Option<String>,
+}
+
+/// Everything a successful registration can return.
+#[derive(Clone, Debug, Default)]
+pub struct RegistrationReceipt {
+    pub turn_credentials: Option<TurnCredentialSet>,
+    pub mesh_ca: Option<MeshCaCredentialSet>,
 }
 
 /// POST `/api/v1/nodes/register` to the controller.
@@ -622,9 +699,33 @@ pub async fn register(
     hid_udp_port: u16,
     txt: &HashMap<String, String>,
 ) -> Result<Option<TurnCredentialSet>, Box<dyn std::error::Error + Send + Sync>> {
+    Ok(
+        register_full(base_url, node_id, host, hid_udp_port, txt, None, None)
+            .await?
+            .turn_credentials,
+    )
+}
+
+/// Register and return every controller-issued artifact (TURN and mesh CA).
+pub async fn register_full(
+    base_url: &str,
+    node_id: &str,
+    host: &str,
+    hid_udp_port: u16,
+    txt: &HashMap<String, String>,
+    mesh_ca_csr: Option<&str>,
+    mesh_node_id: Option<&str>,
+) -> Result<RegistrationReceipt, Box<dyn std::error::Error + Send + Sync>> {
     let url = format!("{}/api/v1/nodes/register", base_url.trim_end_matches('/'));
 
-    let payload = registration_payload(node_id, host, hid_udp_port, txt);
+    let payload = registration_payload_with_csr(
+        node_id,
+        host,
+        hid_udp_port,
+        txt,
+        mesh_ca_csr,
+        mesh_node_id,
+    );
 
     let client = Client::builder().timeout(Duration::from_secs(5)).build()?;
 
@@ -632,8 +733,27 @@ pub async fn register(
 
     if resp.status().is_success() {
         let response: RegistrationResponse = resp.json().await?;
+        let turn_credentials = response.turn_credentials;
+        let mesh_ca = match (
+            response.mesh_ca_certificate,
+            response.mesh_ca_chain,
+            response.mesh_ca_expires_at,
+        ) {
+            (Some(mesh_ca_certificate), Some(mesh_ca_chain), Some(mesh_ca_expires_at)) => {
+                Some(MeshCaCredentialSet {
+                    mesh_ca_certificate,
+                    mesh_ca_chain,
+                    mesh_ca_expires_at,
+                    mesh_ca_fingerprint: response.mesh_ca_fingerprint,
+                })
+            }
+            _ => None,
+        };
         info!(node_id, url = %url, "Registration accepted by controller");
-        Ok(response.turn_credentials)
+        Ok(RegistrationReceipt {
+            turn_credentials,
+            mesh_ca,
+        })
     } else {
         let status = resp.status();
         let body = bounded_error_body(resp).await;
@@ -1198,6 +1318,47 @@ mod tests {
         let parsed: RegistrationResponse =
             serde_json::from_value(json!({"ok": true, "node": {}})).unwrap();
         assert!(parsed.turn_credentials.is_none());
+    }
+
+    #[test]
+    fn registration_carries_the_mesh_ca_csr_and_parses_the_issued_set() {
+        let txt = desktop_txt();
+        let csr = "-----BEGIN CERTIFICATE REQUEST-----\nMIIB\n-----END CERTIFICATE REQUEST-----";
+        let payload = registration_payload_with_csr(
+            "node-a._ozma._udp.local.",
+            "192.0.2.10",
+            7331,
+            &txt,
+            Some(csr),
+            Some("node-a"),
+        );
+        assert_eq!(payload["mesh_ca_csr"], csr);
+        assert_eq!(payload["mesh_node_id"], "node-a");
+        assert!(
+            !registration_payload("node-a._ozma._udp.local.", "192.0.2.10", 7331, &txt,)
+                .as_object()
+                .unwrap()
+                .contains_key("mesh_ca_csr")
+        );
+
+        let body = json!({
+            "ok": true,
+            "node": {"id": "node-a._ozma._udp.local."},
+            "mesh_ca_certificate": "-----BEGIN CERTIFICATE-----\nleaf\n-----END CERTIFICATE-----",
+            "mesh_ca_chain": "-----BEGIN CERTIFICATE-----\nca\n-----END CERTIFICATE-----",
+            "mesh_ca_expires_at": "2027-03-03T00:00:00Z",
+            "mesh_ca_fingerprint": "ab".repeat(32),
+        });
+        let parsed: RegistrationResponse = serde_json::from_value(body).unwrap();
+        let issued = MeshCaCredentialSet {
+            mesh_ca_certificate: parsed.mesh_ca_certificate.unwrap(),
+            mesh_ca_chain: parsed.mesh_ca_chain.unwrap(),
+            mesh_ca_expires_at: parsed.mesh_ca_expires_at.unwrap(),
+            mesh_ca_fingerprint: parsed.mesh_ca_fingerprint,
+        };
+        assert!(issued.has_certificate_pem());
+        assert_eq!(issued.mesh_ca_expires_at, "2027-03-03T00:00:00Z");
+        assert!(!format!("{issued:?}").contains("PRIVATE KEY"));
     }
 
     #[test]

@@ -43,6 +43,7 @@ from auth import (
     has_scope, is_wireguard_source, SCOPE_READ, SCOPE_WRITE, SCOPE_ADMIN, ALL_SCOPES,
 )
 from turn_credentials import TurnCredentialError, TurnCredentialIssuer
+from mesh_ca import MeshCaError, MeshCaIssuer
 
 
 def _graphql_requested() -> bool:
@@ -321,6 +322,19 @@ class DirectRegisterRequest(BaseModel):
     # QUIC mesh listener port and certificate pin (legacy bodies omit both).
     mesh_quic_port: str = ""
     mesh_quic_fingerprint: str = ""
+    # Optional PKCS#10 CSR for a controller-issued mesh CA certificate. The
+    # controller signs it only when the CA is enabled and the CSR CN/SAN match
+    # `mesh_node_id` (the mesh overlay id), falling back to `id` for older
+    # nodes. A malformed or foreign CSR never fails registration.
+    mesh_ca_csr: str = ""
+    mesh_node_id: str = ""
+
+
+class MeshCaEnrollRequest(BaseModel):
+    """Node PKCS#10 CSR enrollment before (or during) registration."""
+
+    node_id: str
+    csr: str
 
 
 class RemoteControlRpcRequest(BaseModel):
@@ -399,7 +413,7 @@ RemoteControlRpcResponse = (
     | RemoteControlNodeStatusResponse
 )
 
-def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManager | None = None, audio: AudioRouter | None = None, controls: ControlManager | None = None, rgb_out: RGBOutputManager | None = None, motion: MotionManager | None = None, bt: BluetoothManager | None = None, kdeconnect: KDEConnectBridge | None = None, wifi_audio: WiFiAudioManager | None = None, captures: DisplayCaptureManager | None = None, paste_typer: PasteTyper | None = None, kbd_mgr: KeyboardManager | None = None, macro_mgr: MacroManager | None = None, sched: Scheduler | None = None, notifier: NotificationManager | None = None, recorder: SessionRecorder | None = None, net_health: NetworkHealthMonitor | None = None, ocr_triggers: OCRTriggerManager | None = None, auto_engine: AutomationEngine | None = None, metrics_collector: MetricsCollector | None = None, screen_mgr: ScreenManager | None = None, codec_mgr: CodecManager | None = None, camera_mgr: CameraManager | None = None, obs_studio: OBSStudioManager | None = None, stream_router: StreamRouter | None = None, guac_mgr: GuacamoleManager | None = None, provision_mgr: ProvisioningManager | None = None, connect: OzmaConnect | None = None, mesh_ca: MeshCA | None = None, sess_mgr: SessionManager | None = None, room_correction: Any = None, testbench: Any = None, agent_engine: Any = None, test_runner: Any = None, auth_config: AuthConfig | None = None, user_manager: UserManager | None = None, service_proxy: ServiceProxyManager | None = None, idp: IdentityProvider | None = None, sharing: SharingManager | None = None, ext_publish: ExternalPublishManager | None = None, node_reconciler=None, update_mgr=None, transcription_mgr=None, discovery=None, doorbell_mgr=None, alert_mgr=None, vaultwarden: VaultwardenManager | None = None, email_security: EmailSecurityMonitor | None = None, cloud_backup: CloudBackupManager | None = None, iot: IoTNetworkManager | None = None, wg: WGPeeringManager | None = None, itsm: ITSMManager | None = None, license_mgr: LicenseManager | None = None, mdm: MDMBridgeManager | None = None, job_queue: JobQueue | None = None, net_scan: NetworkScanManager | None = None, key_store: KeyStore | None = None, dlp: DLPManager | None = None, saas_mgr: SaaSManager | None = None, threat_intel: ThreatIntelligenceEngine | None = None, compliance: ComplianceReportEngine | None = None, cam_rec: Any | None = None, wifi_ap: Any | None = None, router: Any | None = None, backup_tracker: Any | None = None, mobile_cam: Any | None = None, sunshine: Any | None = None, msp_mgr: MSPDashboardManager | None = None, msp_portal: MSPPortalManager | None = None, auto_configure: Any | None = None, cam_connect: Any | None = None, grid: Any | None = None, parental: ParentalControlsManager | None = None, backup_nudge: BackupNudgeService | None = None, dns_filter: Any | None = None, local_proxy: Any | None = None, file_sharing: Any | None = None, zfs: Any | None = None, failover: Any | None = None, ups_monitor: Any | None = None, ddns: Any | None = None, speedtest: Any | None = None, dns_verifier: Any | None = None, node_api_token: str = "", webrtc_ice_servers: list[dict] | None = None, supervisor_status_url: str = "", supervisor_status_token: str = "", display_config: Any | None = None, workflow_host: Any | None = None, mobile_enrollment: Any | None = None, component_manager: Any | None = None, cloud_drive_manager: Any | None = None, mesh_sync_manager: Any | None = None, storage_index_manager: Any | None = None, app_registry: Any | None = None, turn_issuer: TurnCredentialIssuer | None = None) -> FastAPI:
+def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManager | None = None, audio: AudioRouter | None = None, controls: ControlManager | None = None, rgb_out: RGBOutputManager | None = None, motion: MotionManager | None = None, bt: BluetoothManager | None = None, kdeconnect: KDEConnectBridge | None = None, wifi_audio: WiFiAudioManager | None = None, captures: DisplayCaptureManager | None = None, paste_typer: PasteTyper | None = None, kbd_mgr: KeyboardManager | None = None, macro_mgr: MacroManager | None = None, sched: Scheduler | None = None, notifier: NotificationManager | None = None, recorder: SessionRecorder | None = None, net_health: NetworkHealthMonitor | None = None, ocr_triggers: OCRTriggerManager | None = None, auto_engine: AutomationEngine | None = None, metrics_collector: MetricsCollector | None = None, screen_mgr: ScreenManager | None = None, codec_mgr: CodecManager | None = None, camera_mgr: CameraManager | None = None, obs_studio: OBSStudioManager | None = None, stream_router: StreamRouter | None = None, guac_mgr: GuacamoleManager | None = None, provision_mgr: ProvisioningManager | None = None, connect: OzmaConnect | None = None, mesh_ca: MeshCA | None = None, sess_mgr: SessionManager | None = None, room_correction: Any = None, testbench: Any = None, agent_engine: Any = None, test_runner: Any = None, auth_config: AuthConfig | None = None, user_manager: UserManager | None = None, service_proxy: ServiceProxyManager | None = None, idp: IdentityProvider | None = None, sharing: SharingManager | None = None, ext_publish: ExternalPublishManager | None = None, node_reconciler=None, update_mgr=None, transcription_mgr=None, discovery=None, doorbell_mgr=None, alert_mgr=None, vaultwarden: VaultwardenManager | None = None, email_security: EmailSecurityMonitor | None = None, cloud_backup: CloudBackupManager | None = None, iot: IoTNetworkManager | None = None, wg: WGPeeringManager | None = None, itsm: ITSMManager | None = None, license_mgr: LicenseManager | None = None, mdm: MDMBridgeManager | None = None, job_queue: JobQueue | None = None, net_scan: NetworkScanManager | None = None, key_store: KeyStore | None = None, dlp: DLPManager | None = None, saas_mgr: SaaSManager | None = None, threat_intel: ThreatIntelligenceEngine | None = None, compliance: ComplianceReportEngine | None = None, cam_rec: Any | None = None, wifi_ap: Any | None = None, router: Any | None = None, backup_tracker: Any | None = None, mobile_cam: Any | None = None, sunshine: Any | None = None, msp_mgr: MSPDashboardManager | None = None, msp_portal: MSPPortalManager | None = None, auto_configure: Any | None = None, cam_connect: Any | None = None, grid: Any | None = None, parental: ParentalControlsManager | None = None, backup_nudge: BackupNudgeService | None = None, dns_filter: Any | None = None, local_proxy: Any | None = None, file_sharing: Any | None = None, zfs: Any | None = None, failover: Any | None = None, ups_monitor: Any | None = None, ddns: Any | None = None, speedtest: Any | None = None, dns_verifier: Any | None = None, node_api_token: str = "", webrtc_ice_servers: list[dict] | None = None, supervisor_status_url: str = "", supervisor_status_token: str = "", display_config: Any | None = None, workflow_host: Any | None = None, mobile_enrollment: Any | None = None, component_manager: Any | None = None, cloud_drive_manager: Any | None = None, mesh_sync_manager: Any | None = None, storage_index_manager: Any | None = None, app_registry: Any | None = None, turn_issuer: TurnCredentialIssuer | None = None, mesh_ca_issuer: MeshCaIssuer | None = None) -> FastAPI:
     app = FastAPI(title="Ozma Controller", version="0.1.0")
 
     if workflow_host is None:
@@ -445,6 +459,9 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     # Issuer for native TURN credentials; None keeps registration/endpoint typed
     # "not configured" and never fabricates credentials.
     _turn_issuer = turn_issuer
+    # Controller X.509 mesh CA. None keeps the node's self-signed pinning mode
+    # and makes both enrollment endpoints report a typed not-configured state.
+    _mesh_ca_issuer = mesh_ca_issuer
     clipboard_sync = ClipboardSyncQueue()
 
     def _node_headers(node: Any | None = None) -> dict[str, str]:
@@ -463,6 +480,8 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         "/api/v1/mobile/renew",
         "/api/v1/nodes/register",
         "/api/v1/nodes/heartbeat",
+        "/api/v1/mesh/ca",
+        "/api/v1/mesh/ca/enroll",
         "/api/v1/connect/status",
         "/health",
         "/docs",
@@ -1416,7 +1435,57 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
                 log.warning(
                     "TURN credentials not issued for %s: %s", node.id, error.code
                 )
+        if _mesh_ca_issuer is not None and req.mesh_ca_csr.strip():
+            mesh_node_id = req.mesh_node_id.strip() or req.id
+            try:
+                issued = _mesh_ca_issuer.sign_csr(req.mesh_ca_csr, mesh_node_id)
+                response.update(issued.to_dict())
+            except MeshCaError as error:
+                # A bad CSR must not fail registration; the node keeps its
+                # existing (self-signed or CA-issued) identity and reports the
+                # explicit trust mode. Never log CSR contents or key material.
+                log.warning(
+                    "Mesh CA certificate not issued for %s: %s", node.id, error.code
+                )
         return response
+
+    @app.get("/api/v1/mesh/ca")
+    async def mesh_ca_status() -> dict[str, Any]:
+        """Public mesh CA certificate and fingerprint for node enrollment."""
+        if _mesh_ca_issuer is None:
+            raise HTTPException(
+                status_code=404,
+                detail={
+                    "code": "mesh_ca_not_configured",
+                    "message": "the controller mesh CA is not configured",
+                },
+            )
+        return {"ok": True, **_mesh_ca_issuer.status().to_dict()}
+
+    @app.post("/api/v1/mesh/ca/enroll")
+    async def mesh_ca_enroll(req: MeshCaEnrollRequest) -> dict[str, Any]:
+        """Sign a node CSR before the mesh QUIC listener binds.
+
+        Nodes use this when they have no CA-issued identity yet; the same
+        certificate fields are also returned by direct registration. A CSR
+        whose CN/SAN is not exactly `node_id` is rejected with a typed code.
+        """
+        if _mesh_ca_issuer is None:
+            raise HTTPException(
+                status_code=404,
+                detail={
+                    "code": "mesh_ca_not_configured",
+                    "message": "the controller mesh CA is not configured",
+                },
+            )
+        try:
+            issued = _mesh_ca_issuer.sign_csr(req.csr, req.node_id)
+        except MeshCaError as error:
+            raise HTTPException(
+                status_code=400,
+                detail={"code": error.code, "message": str(error)},
+            ) from error
+        return {"ok": True, **issued.to_dict()}
 
     @app.post("/api/v1/nodes/heartbeat")
     async def node_heartbeat(body: dict) -> dict[str, Any]:

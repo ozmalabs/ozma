@@ -47,6 +47,7 @@ pub mod keyboard_firmware;
 pub mod keyboard_layout;
 pub mod kvm_bridge;
 pub mod mdns;
+pub mod mesh_enrollment;
 pub mod mesh_service;
 pub mod multi_hls;
 pub mod multi_webrtc;

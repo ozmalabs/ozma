@@ -393,9 +393,9 @@ The QUIC listener is provisioned whenever mesh is enabled for `auto`/`quic`
   the certificate, key and `quic-identity.issuer.json` sidecar are persisted
   `0600`. `MeshQuicConfig` carries `ca_certificate` (DER), `ca_path`,
   `trusted_ca_fingerprint`, `revoked_fingerprints` and `allow_self_signed`.
-  `MeshQuicConfig::provision_with_ca(..., Some(Arc<MeshCa>))` is the explicit
-  runtime injection point; the controller/Connect distribution of the CA
-  bundle and revocation list is a follow-up.
+  `MeshQuicConfig::provision_with_ca(..., Some(Arc<MeshCa>))` remains the local
+  signing injection point; controller-issued identities use
+  [`MeshQuicConfig::provision_with_issued`] / `from_issued` instead.
 - **Handshake checks.** In CA mode the client verifies the chain to the CA,
   the validity window, server-auth EKU and the expected node id as a DNS SAN;
   the listener verifies the chain/client-auth EKU and that the leaf's SAN is a
@@ -420,11 +420,64 @@ The QUIC listener is provisioned whenever mesh is enabled for `auto`/`quic`
   set (registered peers, or configured peers pre-trusted at startup). A trusted
   inbound link that arrives before the peer record is parked and adopted by
   `add_peer`, never silently dropped.
-- **Follow-ups.** Controller/Connect must distribute the CA certificate (and
-  optionally the signing key for controller-issued identities), expose the
-  revocation list and a rotation API, and Connect's relay must trust the mesh
-  CA instead of a per-device client pin. Until then the node-side config and
-  `rotate_identity` API are the integration seam.
+- **Follow-ups.** The controller now distributes the public CA certificate and
+  issues leaves (next subsection). Connect's relay must still trust that mesh CA
+  instead of a per-device client pin, and a fleet-wide revocation/rotation API
+  (CRL/OCSP or a signed revocation feed) remains open. The node-side
+  `rotate_identity` / `reload_identity` APIs are the integration seam.
+
+### Controller-issued mesh CA (QUIC identity enrollment)
+
+The controller is the mesh CA for controller-managed fleets. It holds the
+signing key; nodes only receive a leaf and the public CA chain, so peers trust
+the CA instead of pinning every leaf fingerprint.
+
+| Setting | Meaning |
+|---|---|
+| `OZMA_MESH_CA_ENABLED` | `1`/`true` enables the CA; unset means "enabled when `OZMA_MESH_CA_DIR` is set" |
+| `OZMA_MESH_CA_DIR` | CA state directory (default `<controller>/mesh_ca`), created `0700` |
+| `OZMA_MESH_CA_VALIDITY_DAYS` | Node leaf lifetime (default 90, max 365) |
+
+The CA is an ECDSA P-256 X.509 CA valid for ten years. `mesh-ca.cert.pem` and
+`mesh-ca.key.pem` are written `0600`; the private key is never serialized in an
+API response or log. Only the public certificate, its lowercase hex SHA-256
+fingerprint and the leaf expiry leave the controller.
+
+Enrollment endpoints:
+
+| Endpoint | Behaviour |
+|---|---|
+| `GET /api/v1/mesh/ca` | Public CA status: certificate PEM, fingerprint, CA expiry; `404 mesh_ca_not_configured` when disabled |
+| `POST /api/v1/mesh/ca/enroll` | `{node_id, csr}`; returns `mesh_ca_certificate`, `mesh_ca_chain`, `mesh_ca_expires_at` (RFC 3339), `mesh_ca_fingerprint` |
+| `POST /api/v1/nodes/register` | Accepts optional `mesh_ca_csr` plus `mesh_node_id` (the mesh overlay id; falls back to the registration `id`) and adds the same fields to the registration response; a bad/foreign CSR is logged typed and never fails registration |
+
+CSR validation requires a valid PKCS#10 signature, a subject CN exactly equal to
+`node_id`, and exactly one DNS SAN equal to `node_id`. A mismatch is
+`mesh_ca_node_mismatch`; malformed PEM is `mesh_ca_csr_malformed` / missing is
+`mesh_ca_csr_missing`. The leaf has CN/SAN = node id, server+client auth EKU,
+`0600` key material and the CA chain. The node persists
+`quic-identity.cert.der`, `quic-identity.key.der`, `mesh-ca.cert.pem` and
+`quic-identity.issuer.json` under the mesh state directory.
+
+Startup order is: fetch CA status, load/renew the leaf, provision the QUIC
+listener, then register. Direct registration carries the CSR as a fallback for
+controllers that only implement the registration response. A controller without
+a CA, an unreachable endpoint, or an invalid response leaves the persisted
+identity or the self-signed pinning mode active; the node logs the explicit
+`trust_mode` (`mesh-ca:<fingerprint>` or `self-signed-pin`).
+
+Renewal runs every six hours. The node enrolls a fresh key/CSR when the leaf
+expires within seven days or when the controller advertises a different CA
+fingerprint. The response is validated against the CA and the pending key before
+an atomic persist; a typed failure keeps the old identity usable.
+`MeshManager::reload_identity` swaps the listener TLS config and connector
+identity for new handshakes. Existing QUIC links survive, and peers trusting the
+CA reconnect without re-pinning. The old CA is discarded after a CA rotation;
+peers must currently re-enroll through their own renewal/restart.
+
+Revocation is still an explicit fingerprint list (`revoked_fingerprints`); the
+controller CA does not yet publish a CRL/OCSP feed. Connect relay trust and
+fleet-wide revocation distribution remain follow-ups.
 
 ### QUIC mesh relay (TURN)
 
