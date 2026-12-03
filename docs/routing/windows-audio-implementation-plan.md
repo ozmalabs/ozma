@@ -410,6 +410,11 @@ Windows runtime behavior has not yet been qualified.
   asset-only change; run `47021786489` was still in progress when this evidence
   was recorded, so `47020512000` is not presented as coverage of that later
   commit.
+- `npm run typecheck` completed successfully in `controller/ui` at commit
+  `186206b` (`perf(ui): ship wasm-only intent runtime`), using an isolated
+  worktree with dependencies installed. This confirms the UI TypeScript compile
+  and type validity for that revision; it does not exercise live Windows media
+  controls, audio routing, endpoint changes, or driver behavior.
 - Windows app-stream DTOs now include an optional transient process ID for
   diagnostics and future process-loopback targeting. It is not stored as a
   durable identity; PIDs can be reused after exit. Stable application matching
