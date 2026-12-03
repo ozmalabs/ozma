@@ -636,10 +636,10 @@ async fn render_driver_preview(
     }))
 }
 
-/// Composable 3D sub-part for any physical device (mouse shell/wheel, keycap,
-/// Stream Deck tile, fan ring, bulb dome, strip diffuser, etc.).
+/// Composable 3D sub-part belonging to the World Model (mouse shell/wheel,
+/// keycap, Stream Deck tile, desk surface, fan ring, bulb dome, helix, etc.).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct DevicePart3d {
+pub struct WorldPart3d {
     pub id: String,
     pub role: String,
     pub center_mm: [f64; 3],
@@ -650,10 +650,12 @@ pub struct DevicePart3d {
     pub translucency: f64,
 }
 
-/// Physical LED emitter + optical diffusion cone for any 3D device.
+/// Physical light emitter & optical diffusion cone inside the World Model.
+/// Connected to actual hardware LEDs/pixels via `WorldDeviceEdge` rather than
+/// being owned by the device driver itself.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct DeviceLedEmitter3d {
-    pub led_index: usize,
+pub struct WorldLedEmitter3d {
+    pub emitter_id: String,
     pub position_mm: [f64; 3],
     #[serde(default = "default_up_normal")]
     pub normal_vec: [f64; 3],
@@ -674,32 +676,61 @@ fn default_diffusion_radius() -> f64 {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Device3dModel {
-    pub device_id: String,
-    pub device_kind: String,
+pub struct WorldObject3d {
+    pub world_object_id: String,
+    pub kind: String,
+    #[serde(default)]
+    pub room_id: Option<String>,
+    #[serde(default)]
+    pub pose_mm: [f64; 3],
+    #[serde(default)]
+    pub rotation_deg: [f64; 3],
     pub bounds_mm: [f64; 3],
     #[serde(default)]
-    pub parts: Vec<DevicePart3d>,
+    pub parts: Vec<WorldPart3d>,
     #[serde(default)]
-    pub emitters: Vec<DeviceLedEmitter3d>,
+    pub emitters: Vec<WorldLedEmitter3d>,
 }
 
-/// Evaluate physical diffused RGB radiance `[r, g, b]` at any 3D point `sample_mm`
-/// on or around any `Device3dModel` (mouse, keyboard, Stream Deck, lamp, etc.).
-pub fn simulate_device_diffusion_field(
-    model: &Device3dModel,
-    led_colors: &[[u8; 3]],
+/// Graph edge connecting a 3D World Model emitter/part to a Device / DisplayDriverIR pixel.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorldDeviceEdge {
+    pub id: String,
+    pub world_object_id: String,
+    pub emitter_id: String,
+    pub device_id: String,
+    pub led_index: usize,
+}
+
+/// Evaluate physical diffused RGB radiance `[r, g, b]` at any 3D world point
+/// `sample_mm` by resolving each `WorldLedEmitter3d` through `WorldDeviceEdge`s.
+pub fn simulate_world_diffusion_field(
+    obj: &WorldObject3d,
+    edges: &[WorldDeviceEdge],
+    device_frames: &BTreeMap<String, Vec<[u8; 3]>>,
     sample_mm: [f64; 3],
 ) -> [f64; 3] {
     let mut accum = [0.0_f64; 3];
-    for em in &model.emitters {
-        let Some(&rgb) = led_colors.get(em.led_index) else {
+    for em in &obj.emitters {
+        let Some(edge) = edges
+            .iter()
+            .find(|e| e.world_object_id == obj.world_object_id && e.emitter_id == em.emitter_id)
+        else {
+            continue;
+        };
+        let Some(pixels) = device_frames.get(&edge.device_id) else {
+            continue;
+        };
+        let Some(&rgb) = pixels.get(edge.led_index) else {
             continue;
         };
         let r_max = em.diffusion_radius_mm.max(1.0);
-        let dx = sample_mm[0] - em.position_mm[0];
-        let dy = sample_mm[1] - em.position_mm[1];
-        let dz = sample_mm[2] - em.position_mm[2];
+        let wx = obj.pose_mm[0] + em.position_mm[0];
+        let wy = obj.pose_mm[1] + em.position_mm[1];
+        let wz = obj.pose_mm[2] + em.position_mm[2];
+        let dx = sample_mm[0] - wx;
+        let dy = sample_mm[1] - wy;
+        let dz = sample_mm[2] - wz;
         let dist_sq = dx * dx + dy * dy + dz * dz;
         let sigma_sq = r_max * r_max * 0.5;
         let weight = (-dist_sq / sigma_sq).exp();
@@ -714,15 +745,18 @@ pub fn simulate_device_diffusion_field(
     ]
 }
 
-/// Example composable 3D model for a multi-zone RGB mouse (scroll wheel, palm
-/// logo, and rear underglow diffuser).
-pub fn build_generic_mouse_3d_model() -> Device3dModel {
-    Device3dModel {
-        device_id: "mouse-rgb-3d".to_string(),
-        device_kind: "mouse".to_string(),
+/// Example composable 3D World Model object for a multi-zone mouse (connectable
+/// to any mouse device via `WorldDeviceEdge`s).
+pub fn build_generic_mouse_world_object() -> WorldObject3d {
+    WorldObject3d {
+        world_object_id: "world-mouse-3d".to_string(),
+        kind: "mouse".to_string(),
+        room_id: Some("studio".to_string()),
+        pose_mm: [0.0, 0.0, 0.0],
+        rotation_deg: [0.0, 0.0, 0.0],
         bounds_mm: [64.0, 125.0, 40.0],
         parts: vec![
-            DevicePart3d {
+            WorldPart3d {
                 id: "shell".into(),
                 role: "chassis".into(),
                 center_mm: [32.0, 62.5, 20.0],
@@ -730,7 +764,7 @@ pub fn build_generic_mouse_3d_model() -> Device3dModel {
                 rotation_deg: [0.0, 0.0, 0.0],
                 translucency: 0.05,
             },
-            DevicePart3d {
+            WorldPart3d {
                 id: "scroll-wheel".into(),
                 role: "scroll_wheel".into(),
                 center_mm: [32.0, 26.0, 34.0],
@@ -738,7 +772,7 @@ pub fn build_generic_mouse_3d_model() -> Device3dModel {
                 rotation_deg: [0.0, 0.0, 0.0],
                 translucency: 0.75,
             },
-            DevicePart3d {
+            WorldPart3d {
                 id: "palm-logo".into(),
                 role: "logo_diffuser".into(),
                 center_mm: [32.0, 88.0, 36.0],
@@ -748,22 +782,22 @@ pub fn build_generic_mouse_3d_model() -> Device3dModel {
             },
         ],
         emitters: vec![
-            DeviceLedEmitter3d {
-                led_index: 0,
+            WorldLedEmitter3d {
+                emitter_id: "wheel-led".into(),
                 position_mm: [32.0, 26.0, 30.0],
                 normal_vec: [0.0, 0.0, 1.0],
                 beam_half_angle_deg: 65.0,
                 diffusion_radius_mm: 15.0,
             },
-            DeviceLedEmitter3d {
-                led_index: 1,
+            WorldLedEmitter3d {
+                emitter_id: "logo-led".into(),
                 position_mm: [32.0, 88.0, 33.0],
                 normal_vec: [0.0, 0.25, 0.97],
                 beam_half_angle_deg: 70.0,
                 diffusion_radius_mm: 18.0,
             },
-            DeviceLedEmitter3d {
-                led_index: 2,
+            WorldLedEmitter3d {
+                emitter_id: "underglow-led".into(),
                 position_mm: [32.0, 118.0, 3.0],
                 normal_vec: [0.0, 0.5, -0.86],
                 beam_half_angle_deg: 80.0,
@@ -773,11 +807,11 @@ pub fn build_generic_mouse_3d_model() -> Device3dModel {
     }
 }
 
-async fn get_device_model3d(
+async fn get_world_object3d(
     AxumPath(id): AxumPath<String>,
-) -> Result<Json<Device3dModel>, StatusCode> {
-    if id == "mouse-rgb-3d" {
-        Ok(Json(build_generic_mouse_3d_model()))
+) -> Result<Json<WorldObject3d>, StatusCode> {
+    if id == "world-mouse-3d" {
+        Ok(Json(build_generic_mouse_world_object()))
     } else {
         Err(StatusCode::NOT_FOUND)
     }
@@ -790,8 +824,8 @@ pub fn display_driver_ir_router() -> Router {
         .route("/api/v1/node/display-drivers/register", post(register_driver))
         .route("/api/v1/node/display-drivers/{id}", delete(delete_driver))
         .route(
-            "/api/v1/node/display-drivers/{id}/model3d",
-            get(get_device_model3d),
+            "/api/v1/node/world/objects/{id}",
+            get(get_world_object3d),
         )
         .route(
             "/api/v1/node/display-drivers/edges",
@@ -833,12 +867,22 @@ mod tests {
         assert!(text.contains("\"r\":255"));
         assert!(text.contains("\"g\":128"));
 
-        let mouse = build_generic_mouse_3d_model();
-        assert_eq!(mouse.device_kind, "mouse");
+        let mouse = build_generic_mouse_world_object();
+        assert_eq!(mouse.kind, "mouse");
         assert_eq!(mouse.emitters.len(), 3);
-        let at_wheel = simulate_device_diffusion_field(
+        let edges = vec![WorldDeviceEdge {
+            id: "we-1".into(),
+            world_object_id: mouse.world_object_id.clone(),
+            emitter_id: "wheel-led".into(),
+            device_id: "my-mouse".into(),
+            led_index: 0,
+        }];
+        let mut frames = BTreeMap::new();
+        frames.insert("my-mouse".into(), vec![[0, 200, 255]]);
+        let at_wheel = simulate_world_diffusion_field(
             &mouse,
-            &[[0, 200, 255], [0, 0, 0], [0, 0, 0]],
+            &edges,
+            &frames,
             mouse.emitters[0].position_mm,
         );
         assert!(at_wheel[2] > 250.0);
