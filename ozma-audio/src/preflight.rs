@@ -7,7 +7,10 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::model::{AudioDirection, AudioEndpoint, AudioGraph, AudioRuntimeStatus, AudioStream};
+use crate::model::{
+    is_valid_package_application_user_model_id, AudioDirection, AudioEndpoint, AudioGraph,
+    AudioRuntimeStatus, AudioStream,
+};
 use crate::routing_store::{AudioIntentDocument, AudioIntentPlumb, AudioIntentPlumbKind};
 
 /// Non-mutating assessment of all routes in one durable intent document.
@@ -93,12 +96,12 @@ pub enum AudioRoutePreflightStatus {
 
 /// Resolve every saved route against the supplied graph without applying it.
 ///
-/// Application matchers are compared by exact `application_id` against
-/// render-side streams (`AudioDirection::Source`). On the Windows WASAPI
-/// graph only, a full executable path can supply the same `exe:<lowercase
-/// path>` selector emitted by the Windows inventory when `application_id` is
-/// absent. Device matchers are compared only by exact stable ID against sink
-/// endpoints. No friendly-name, PID, or runtime-session guessing is
+/// Application matchers are compared by exact `application_id` against the
+/// stream's durable application identity or optional exact Windows package
+/// AUMID. On the Windows WASAPI graph only, a full executable path can supply
+/// the same `exe:<lowercase path>` selector emitted by the Windows inventory
+/// when `application_id` is absent. Device matchers are compared only by exact
+/// stable ID against sink endpoints. No friendly-name, PID, or runtime-session guessing is
 /// performed. When the graph is truncated, absence and uniqueness cannot be
 /// established, so no transient stream or endpoint references are returned.
 pub fn preflight_audio_routes(
@@ -189,8 +192,7 @@ pub fn preflight_audio_routes_with_experimental_relay(
         let application_identity_is_verifiable = route
             .application_id
             .as_deref()
-            .and_then(|identity| identity.strip_prefix("exe:"))
-            .is_some_and(is_full_windows_image_path);
+            .is_some_and(is_supported_windows_application_identity);
         let route_status_relayable = matches!(
             route.status,
             AudioRoutePreflightStatus::ReadyButUnapplied
@@ -230,7 +232,7 @@ pub fn preflight_audio_routes_with_experimental_relay(
             } else if !intent_shape_is_relayable {
                 "the route does not use a supported application-source to render-endpoint intent shape".to_owned()
             } else if !application_identity_is_verifiable {
-                "the application identity is not an exe:<full Windows image path> that can be verified on the process handle".to_owned()
+                "the application identity is neither an exe:<full Windows image path> nor a valid package AUMID that can be verified on the process handle".to_owned()
             } else if !route_status_relayable {
                 format!(
                     "route preflight is not eligible for experimental relay: {}",
@@ -340,7 +342,9 @@ fn preflight_route(
         .iter()
         .filter(|stream| {
             stream.direction == AudioDirection::Source
-                && application_id.as_deref() == Some(stream.application_id.as_str())
+                && application_id
+                    .as_deref()
+                    .is_some_and(|identity| stream.matches_application_identity(identity))
         })
         .collect::<Vec<_>>();
     result.application_candidates_observed = matching_streams.len();
@@ -468,6 +472,13 @@ fn resolve_application_id(source: &AudioIntentPlumb, graph: &AudioGraph) -> Opti
         .then(|| format!("exe:{}", executable_path.to_lowercase()))
 }
 
+fn is_supported_windows_application_identity(identity: &str) -> bool {
+    identity
+        .strip_prefix("exe:")
+        .is_some_and(is_full_windows_image_path)
+        || is_valid_package_application_user_model_id(identity)
+}
+
 fn attach_stream_reference(result: &mut AudioRoutePreflight, stream: &AudioStream) {
     result.stream_id = Some(stream.id.clone());
     result.stream_backend_object_id = stream.runtime.backend_object_id.clone();
@@ -514,8 +525,10 @@ fn routing_unsupported_reason(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{AudioBackendState, AudioCapabilities, AudioRuntime};
-    use crate::routing_store::AudioMatchPreference;
+    use crate::model::{
+        AudioBackendState, AudioCapabilities, AudioEndpointKind, AudioRuntime, AudioStream,
+    };
+    use crate::routing_store::{AudioDeviceMatch, AudioIntentRoute, AudioMatchPreference};
 
     fn source(application_id: Option<&str>, executable_path: Option<&str>) -> AudioIntentPlumb {
         AudioIntentPlumb {
@@ -544,6 +557,100 @@ mod tests {
                 .collect(),
             ..AudioGraph::default()
         }
+    }
+
+    fn packaged_route_preflight(selector: &str, stream_aumid: Option<&str>) -> AudioRoutePreflight {
+        let source = source(Some(selector), None);
+        let destination = AudioIntentPlumb {
+            id: "speaker".into(),
+            name: "Speaker".into(),
+            kind: AudioIntentPlumbKind::PhysicalDevice,
+            direction: AudioDirection::Sink,
+            matching: AudioMatchPreference {
+                device: Some(AudioDeviceMatch {
+                    stable_id: Some("endpoint-stable".into()),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+        };
+        let route = AudioIntentRoute {
+            id: "route".into(),
+            source_id: source.id.clone(),
+            destination_id: destination.id.clone(),
+            enabled: true,
+            experimental_auto_reconcile: false,
+            gain_millidb: 0,
+            muted: false,
+            channel_map: None,
+        };
+        let stream = AudioStream {
+            id: "stream:1".into(),
+            application_id: "exe:c:\\apps\\player.exe".into(),
+            application_user_model_id: stream_aumid.map(str::to_owned),
+            process_id: Some(42),
+            name: "Player".into(),
+            direction: AudioDirection::Source,
+            endpoint_id: None,
+            capabilities: AudioCapabilities::default(),
+            runtime: AudioRuntime {
+                status: AudioRuntimeStatus::Active,
+                backend: Some("windows.wasapi".into()),
+                backend_object_id: Some("stream-runtime".into()),
+                detail: None,
+            },
+        };
+        let endpoint = AudioEndpoint {
+            id: "endpoint-stable".into(),
+            name: "Speaker".into(),
+            kind: AudioEndpointKind::Physical,
+            direction: AudioDirection::Sink,
+            active: true,
+            default_roles: Vec::new(),
+            native_channel_configuration: None,
+            shared_mode_mix_format: None,
+            meter: None,
+            capabilities: AudioCapabilities::default(),
+            runtime: AudioRuntime {
+                status: AudioRuntimeStatus::Active,
+                backend: Some("windows.wasapi".into()),
+                backend_object_id: Some("endpoint-runtime".into()),
+                detail: None,
+            },
+        };
+        let graph = AudioGraph {
+            streams: vec![stream],
+            endpoints: vec![endpoint],
+            ..AudioGraph::default()
+        };
+        preflight_route(&route, Some(&source), Some(&destination), &graph)
+    }
+
+    #[test]
+    fn route_preflight_matches_packaged_application_identity_exactly() {
+        let result =
+            packaged_route_preflight("Vendor.Player_123!Player", Some("Vendor.Player_123!Player"));
+        assert_eq!(result.application_candidates_observed, 1);
+        assert_eq!(result.stream_id.as_deref(), Some("stream:1"));
+        assert_eq!(result.process_id, Some(42));
+    }
+
+    #[test]
+    fn route_preflight_does_not_guess_packaged_identity_from_partial_case_or_pid() {
+        for selector in [
+            "Vendor.Player_123!Play",
+            "vendor.player_123!Player",
+            "Another.Package_123!Player",
+        ] {
+            let result = packaged_route_preflight(selector, Some("Vendor.Player_123!Player"));
+            assert_eq!(result.application_candidates_observed, 0, "{selector}");
+            assert_eq!(result.stream_id, None, "{selector}");
+            assert_eq!(result.process_id, None, "{selector}");
+        }
+
+        let inaccessible = packaged_route_preflight("Vendor.Player_123!Player", None);
+        assert_eq!(inaccessible.application_candidates_observed, 0);
+        assert_eq!(inaccessible.process_id, None);
     }
 
     #[test]
