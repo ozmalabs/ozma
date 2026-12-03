@@ -35,6 +35,10 @@ use tokio::time::timeout;
 #[path = "support/offline_peer.rs"]
 mod offline_peer;
 
+#[cfg(all(target_os = "linux", feature = "webtransport"))]
+#[path = "support/live_window.rs"]
+mod live_window;
+
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\nreconnect-fixture";
 
 fn replay_producer() -> JsonlSceneProducer {

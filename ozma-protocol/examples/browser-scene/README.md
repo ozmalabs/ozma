@@ -145,13 +145,36 @@ DISPLAY=:198 unshare -Urn ozma-protocol/examples/browser-scene/run_window_fixtur
 
 The verifier applies one local X11 wheel event, observes scroll and scene
 revision in the registry, and checks decoded pixels before retiring the old
-binding. The node admits one session on this profile: the verifier first
-checks that Setup refuses overlapping admission and leaves the original
-picture available, then closes the original media session and retries the
-same plan. The publisher and logical window remain alive throughout. The
+binding. The launcher opts into `--max-setup-sessions 2`: the verifier
+checks the replacement canvas and fresh native output while both sessions
+are active. The publisher and logical window remain alive throughout. The
 verifier's JSON output maps both session IDs to their
 bindings and emits rendered-pixel observations alongside saved PNGs. That join
 belongs to the fixture: the node scene hub is shared and its wire records and
 capture sessions do not carry `WindowRef`. The native compositor overlays a
 scene PNG on full-display video that still contains the underlying window; the
 fixture does not demonstrate layer extraction or a general placement transform.
+
+### Target-observed control follow-up
+
+Build the opt-in Linux test alongside the browser client:
+
+```sh
+cargo test --locked -p ozma-node --test scene_reconnect --no-run
+bash web/build.sh
+# Use the absolute scene_reconnect test executable printed by Cargo.
+DISPLAY=:198 C4_LIVE_CONTROL_TEST=/absolute/path/to/scene_reconnect-test \
+  unshare -Urn ozma-protocol/examples/browser-scene/run_window_fixture.sh \
+  "$(mktemp -d)"
+```
+
+This mode runs the native backend in-process, uses the actual target-local
+consent route, and invokes the existing Rust focus operation directly. It
+starts two consented legacy native sessions, uses the real WebTransport
+listener for the replacement, and uses a test-only KeyA XTEST sink on the
+dedicated Xvfb. Chromium publishes observed key transitions and renders a
+marker that the real capture and browser canvas must reproduce. The verifier
+checks viewability before cutover, denies browser input before cutover,
+checks source release and stale rejection, then observes replacement keydown
+and keyup on the target and on the browser canvas. Setup's control limits
+and production input providers are unchanged.

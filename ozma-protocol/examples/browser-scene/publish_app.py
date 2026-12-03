@@ -19,6 +19,10 @@ _OBSERVE = """() => {
         placement: commit.images[0].y,
         scene_revision: commit.revision,
         video_frame: videoFrame,
+        ...(window.ozmaAppObservation.focusProbe ? {
+            key_down: window.ozmaAppObservation.keyDown,
+            key_up: window.ozmaAppObservation.keyUp,
+        } : {}),
     };
 }"""
 
@@ -92,6 +96,9 @@ def main():
             )
         page.locator("#start").click()
         page.wait_for_function("window.ozmaAppObservation.commit && window.ozmaAppObservation.videoFrame")
+        if args.kiosk:
+            page.bring_to_front()
+            page.wait_for_function("document.hasFocus()", timeout=5000)
         instance_url = None
         previous = None
         revision = 0

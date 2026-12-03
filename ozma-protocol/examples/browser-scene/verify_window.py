@@ -283,13 +283,18 @@ def run(args, client, viewer, scratch):
             sessions.append((proxy + "/sessions", replacement["id"]))
             retry = check(client.post(accept_url, json=selection))
             assert retry["session"]["id"] == replacement["id"]
-            another_plan = check(client.post(proxy + "/setup-plans", json=choices))["plan"]
+            another_plan = check(client.post(proxy + "/setup-plans", json=choices))[
+                "plan"
+            ]
             overflow = client.post(
                 f"{proxy}/setup-plans/{another_plan['plan_id']}/accept",
                 json={"alternative_id": another_plan["alternatives"][0]["id"]},
             )
             assert overflow.status_code == 409, overflow.text
-            assert overflow.json()["error"]["message"] == "The target has no free session capacity"
+            assert (
+                overflow.json()["error"]["message"]
+                == "The target has no free session capacity"
+            )
             started = start(
                 client, proxy + "/sessions", replacement["id"], consent=True
             )
@@ -387,7 +392,13 @@ def run(args, client, viewer, scratch):
                         "pixels": list(
                             map(
                                 picture_state,
-                                (first, native_scrolled, browser, native_overlap, after),
+                                (
+                                    first,
+                                    native_scrolled,
+                                    browser,
+                                    native_overlap,
+                                    after,
+                                ),
                             )
                         ),
                     },
@@ -407,15 +418,175 @@ def run(args, client, viewer, scratch):
             )
 
 
+def live_control(args, client, viewer):
+    shared = Path(os.environ["C4_LIVE_CONTROL_DIR"])
+    offers = until(
+        lambda: read_offers(shared / "offers.json"), "native and browser offers"
+    )
+    instance = json.loads(args.instance.read_text())
+    window = {"instance": instance, "window_id": "main"}
+    frame = f"{CONTROLLER}/api/v1/apps/{instance['app_id']}/remote-display-ir"
+    selectors = {
+        "host_scope": instance["host"]["scope"],
+        "host_resource_id": instance["host"]["resource_id"],
+        "instance_id": instance["instance_id"],
+    }
+    for receiver in ("native-scene", "browser-video"):
+        binding = {
+            "window": window,
+            "binding_id": receiver,
+            "display_id": receiver,
+            "receiver": {"scope": "c4-loopback", "resource_id": receiver},
+        }
+        assert check(client.put(frame + "/bindings", json=binding)) == binding
+
+    def registry(receiver):
+        doc = check(client.get(frame, params={**selectors, "binding_id": receiver}))
+        ref = next(node for node in doc["graph"]["nodes"] if node["kind"] == "window")
+        assert ref["window"] == window
+        return ref["id"], {node["id"]: node["value"] for node in doc["nodes"]}
+
+    def native():
+        path = shared / "native.rgba"
+        if path.exists():
+            return Image.frombytes("RGBA", SIZE, path.read_bytes())
+        return None
+
+    def canvas():
+        with Image.open(
+            io.BytesIO(viewer.locator("canvas").screenshot(timeout=3000))
+        ) as image:
+            return image.copy()
+
+    def marker(image, held):
+        if image is None or not picture_state(image):
+            return None
+        r, g, _ = image.getpixel((40, 460))[:3]
+        return image if (g > 160 and r < 75 if held else r > 100 and g < 75) else None
+
+    def target_counts(down, up):
+        _, values = registry("browser-video")
+        return values if (values["key_down"], values["key_up"]) == (down, up) else None
+
+    viewer.evaluate(
+        """async ({replacement, browser_certificate}) => {
+        const {default: init, OzmaClient} = await import('/pkg/ozma_web.js');
+        await init();
+        window.client = await OzmaClient.connect(document.querySelector('canvas'), JSON.stringify(replacement), browser_certificate);
+        window.errors = [];
+        client.set_listener(event => { if (event.type === 'error') errors.push(event.detail); });
+    }""",
+        offers,
+    )
+    original = until(lambda: marker(native(), False), "native composited workload")
+    assert original.getpixel((75, 152))[:3] == (21, 94, 117)
+    first_browser = until(lambda: marker(canvas(), False), "initial browser canvas")
+    # Observe a fresh native frame after the first usable replacement canvas.
+    until(
+        lambda: (
+            image
+            if (image := marker(native(), False))
+            and picture_state(image)[1] != picture_state(original)[1]
+            else None
+        ),
+        "rendered overlap",
+    )
+    first_browser.save(args.output / "browser-ready.png")
+    assert registry("native-scene")[0] == registry("browser-video")[0]
+
+    viewer.evaluate("client.send_key(4, true, 0)")
+    until(
+        lambda: viewer.evaluate(
+            "errors.find(error => error.includes('does not own target input'))"
+        ),
+        "pre-transfer browser rejection",
+    )
+    assert target_counts(0, 0)
+    (shared / "overlap").touch()
+    until(lambda: marker(canvas(), True), "source-held key on browser canvas")
+    until(lambda: target_counts(1, 0), "source keydown in publisher")
+    (shared / "source_held").touch()
+    until(
+        lambda: (shared / "stale_rejected").exists() or None, "stale source rejection"
+    )
+    until(lambda: marker(canvas(), False), "released source key on browser canvas")
+    until(lambda: target_counts(1, 1), "source key release in publisher")
+    # Observe native and browser samples around the same target release to
+    # establish software overlap at cutover, not only while preparing it.
+    until(lambda: marker(native(), False), "native scene after focus transfer")
+
+    def input_to_canvas(down):
+        # Use one browser clock around the send call and the first matching
+        # canvas pixels. Keep screenshot and publisher polling out of timing.
+        return viewer.evaluate(
+            """down => new Promise((resolve, reject) => {
+                const ctx = document.querySelector('canvas').getContext('2d');
+                const sent = performance.now();
+                client.send_key(4, down, 0);
+                function observe(now) {
+                    const [r, g] = ctx.getImageData(40, 460, 1, 1).data;
+                    if (down ? g > 160 && r < 75 : r > 100 && g < 75) {
+                        resolve(performance.now() - sent);
+                    } else if (now - sent > 5000) {
+                        reject(new Error('No corresponding change on the browser canvas'));
+                    } else {
+                        requestAnimationFrame(observe);
+                    }
+                }
+                requestAnimationFrame(observe);
+            })""",
+            down,
+        )
+
+    down_ms = round(input_to_canvas(True), 1)
+    changed = until(
+        lambda: marker(canvas(), True), "replacement keydown on browser canvas"
+    )
+    changed.save(args.output / "browser-key-down.png")
+    until(lambda: target_counts(2, 1), "replacement keydown in publisher")
+    up_ms = round(input_to_canvas(False), 1)
+    neutral = until(
+        lambda: marker(canvas(), False), "replacement keyup on browser canvas"
+    )
+    neutral.save(args.output / "browser-key-up.png")
+    end = until(lambda: target_counts(2, 2), "replacement keyup in publisher")
+    assert registry("native-scene")[0] == registry("browser-video")[0]
+    (shared / "browser_verified").touch()
+    print(
+        json.dumps(
+            {
+                "window": window,
+                "source_session": offers["source_session"],
+                "replacement_session": offers["replacement"]["session_id"],
+                "observed_target": end,
+                "rendered_overlap_gap_ms": 0,
+                "keydown_request_to_observed_canvas_ms": down_ms,
+                "keyup_request_to_observed_canvas_ms": up_ms,
+            },
+            indent=2,
+        )
+    )
+
+
+def read_offers(path):
+    try:
+        return json.loads(path.read_text())
+    except (FileNotFoundError, json.JSONDecodeError):
+        return None
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--instance", type=Path, required=True)
-    parser.add_argument("--scene-client", type=Path, required=True)
+    parser.add_argument("--scene-client", type=Path)
+    parser.add_argument("--live-control", action="store_true")
     parser.add_argument(
         "--web-client", type=Path, required=True, help="built web/pkg directory"
     )
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
+    if not args.live_control and args.scene_client is None:
+        parser.error("--scene-client is required for the Setup picture fixture")
     args.output.mkdir(parents=True, exist_ok=True)
     token = os.environ["OZMA_API_TOKEN"]
     with (
@@ -441,7 +612,10 @@ def main():
             lambda route: route.fulfill(path=pkg[route.request.url.rsplit("/", 1)[1]]),
         )
         page.goto(f"{origin}/viewer")
-        run(args, client, page, Path(scratch))
+        if args.live_control:
+            live_control(args, client, page)
+        else:
+            run(args, client, page, Path(scratch))
 
 
 if __name__ == "__main__":
