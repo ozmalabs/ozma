@@ -302,6 +302,7 @@ interface AudioIntentPlumb {
   matching: {
     application_id?: string | null
     executable_path?: string | null
+    media_application_id?: string | null
     device?: { stable_id?: string | null } | null
   }
 }
@@ -3123,13 +3124,23 @@ function WindowsCoreAudioPanel({
             {mediaSessions.map((session) => {
               const title = session.title || session.application_id || 'Media session'
               const capabilities = session.capabilities ?? {}
-              const associatedStreams = session.application_id
-                ? streams.filter((stream) => stream.application_id === session.application_id)
-                : []
               const associatedPlumbs = session.application_id
                 ? (intentDocument?.plumbs ?? []).filter((plumb) =>
-                    plumb.kind === 'application' && plumb.matching.application_id === session.application_id,
+                    plumb.kind === 'application' && (
+                      plumb.matching.application_id === session.application_id
+                      || plumb.matching.media_application_id === session.application_id
+                    ),
                   )
+                : []
+              const associatedStreams = session.application_id
+                ? streams.filter((stream) => stream.application_id === session.application_id
+                  || associatedPlumbs.some((plumb) => {
+                    const executableIdentity = plumb.matching.executable_path
+                      ? `exe:${plumb.matching.executable_path.toLowerCase()}`
+                      : null
+                    return stream.application_id === plumb.matching.application_id
+                      || stream.application_id.toLowerCase() === executableIdentity
+                  }))
                 : []
               return (
                 <article key={session.id} className="bg-oz-surface rounded-xl p-4 border border-white/5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -3154,6 +3165,46 @@ function WindowsCoreAudioPanel({
                               ? 'No audio app match by Windows application identity'
                               : 'Windows did not provide an app identity for audio matching'}
                       </p>
+                      {session.application_id && intentDocument && (
+                        <label className="mt-2 flex items-center gap-2 text-xs text-oz-muted">
+                          Associate media identity with app route (does not route audio)
+                          <select
+                            aria-label={`Associate ${title} with an app route`}
+                            className="rounded bg-white/10 px-2 py-1 text-oz-text"
+                            value={intentDocument.plumbs.find((plumb) =>
+                              plumb.kind === 'application'
+                              && plumb.matching.media_application_id === session.application_id,
+                            )?.id ?? ''}
+                            disabled={intentSaving}
+                            onChange={(event) => {
+                              const selectedPlumbId = event.target.value
+                              const nextDocument = {
+                                ...intentDocument,
+                                plumbs: intentDocument.plumbs.map((plumb) => {
+                                  if (plumb.kind !== 'application') return plumb
+                                  if (plumb.matching.media_application_id !== session.application_id
+                                    && plumb.id !== selectedPlumbId) return plumb
+                                  return {
+                                    ...plumb,
+                                    matching: {
+                                      ...plumb.matching,
+                                      media_application_id: plumb.id === selectedPlumbId
+                                        ? session.application_id
+                                        : null,
+                                    },
+                                  }
+                                }),
+                              }
+                              void saveIntentDocument(nextDocument)
+                            }}
+                          >
+                            <option value="">No manual association</option>
+                            {intentDocument.plumbs.filter((plumb) => plumb.kind === 'application').map((plumb) => (
+                              <option key={plumb.id} value={plumb.id}>{plumb.name || plumb.id}</option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
                       <WindowsMediaSeekControl
                         session={session}
                         disabled={mediaSeekPending}
