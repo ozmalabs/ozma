@@ -3,13 +3,19 @@
 //! Mirrors the `_direct_register` method and heartbeat loop in `node/node.py`.
 
 use std::collections::HashMap;
-use std::time::Duration;
+use std::fmt;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use futures_util::StreamExt;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use tracing::{error, info, warn};
+use thiserror::Error;
+use tracing::{debug, error, info, warn};
+
+use ozma_mesh::{MeshQuicConfig, MeshRelayConfig};
+use ozma_transport::CandidateConfig;
+use ozma_turn::{TurnCredentials, TurnServer};
 
 /// Environment variable set by `ozma-multiseat` for a supervised seat node.
 ///
@@ -18,6 +24,164 @@ use tracing::{error, info, warn};
 /// `<machine>-seat-<n>` node-name convention.
 pub const SEAT_ID_ENV: &str = "OZMA_SEAT_ID";
 const MAX_REGISTRATION_ERROR_BYTES: usize = 16 * 1024;
+
+/// Controller-issued, short-lived TURN credentials.
+///
+/// This is the `turn_credentials` object returned by
+/// `POST /api/v1/nodes/register` (and `GET /api/v1/turn/credentials`). The
+/// credential is a derived HMAC, not the controller's TURN secret, but it is
+/// still redacted from `Debug` and must never be written to mDNS TXT, logs or
+/// session events.
+#[derive(Clone, Deserialize, PartialEq, Eq)]
+pub struct TurnCredentialSet {
+    /// TURN server URLs to try, in order.
+    #[serde(default)]
+    pub servers: Vec<String>,
+    /// `<expiry_epoch>:<node_or_session_id>`.
+    pub username: String,
+    /// base64(HMAC-SHA1(secret, username)).
+    pub credential: String,
+    /// Absolute expiry as Unix epoch seconds.
+    pub expires_at: i64,
+}
+
+impl fmt::Debug for TurnCredentialSet {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("TurnCredentialSet")
+            .field("servers", &self.servers)
+            .field("username", &self.username)
+            .field("credential", &"<redacted>")
+            .field("expires_at", &self.expires_at)
+            .finish()
+    }
+}
+
+/// Typed reasons a controller credential set cannot be used.
+#[derive(Clone, Debug, Error, PartialEq, Eq)]
+pub enum TurnCredentialError {
+    /// A required field was empty.
+    #[error("controller TURN credentials are missing {0}")]
+    Missing(&'static str),
+    /// The credential is past its embedded expiry.
+    #[error("controller TURN credentials expired at {0}")]
+    Expired(i64),
+    /// The username expiry and `expires_at` disagree, or the username is
+    /// malformed.
+    #[error("controller TURN credential expiry is invalid: {0}")]
+    InvalidExpiry(String),
+    /// A server URL is not a valid TURN URL.
+    #[error("controller TURN server URL is invalid: {0}")]
+    InvalidServer(String),
+}
+
+impl TurnCredentialSet {
+    /// Unix seconds for `now`; a clock before the epoch counts as zero.
+    fn now_seconds(now: SystemTime) -> i64 {
+        now.duration_since(UNIX_EPOCH)
+            .map(|elapsed| i64::try_from(elapsed.as_secs()).unwrap_or(i64::MAX))
+            .unwrap_or(0)
+    }
+
+    /// True when the credential is at or past its expiry.
+    pub fn is_expired_at(&self, now: SystemTime) -> bool {
+        Self::now_seconds(now) >= self.expires_at
+    }
+
+    /// Validate shape, expiry and every server URL.
+    ///
+    /// Expired credentials are rejected so a stale controller response can
+    /// never suppress a working environment-configured relay.
+    pub fn validate_at(&self, now: SystemTime) -> Result<(), TurnCredentialError> {
+        if self.servers.is_empty() {
+            return Err(TurnCredentialError::Missing("servers"));
+        }
+        if self.username.trim().is_empty() {
+            return Err(TurnCredentialError::Missing("username"));
+        }
+        if self.credential.trim().is_empty() {
+            return Err(TurnCredentialError::Missing("credential"));
+        }
+        let (expiry, subject) = self
+            .username
+            .split_once(':')
+            .ok_or_else(|| TurnCredentialError::InvalidExpiry("missing ':'".to_owned()))?;
+        let expiry: i64 = expiry.parse().map_err(|_| {
+            TurnCredentialError::InvalidExpiry("username prefix is not an epoch".to_owned())
+        })?;
+        if subject.trim().is_empty() {
+            return Err(TurnCredentialError::Missing("username subject"));
+        }
+        if expiry != self.expires_at {
+            return Err(TurnCredentialError::InvalidExpiry(format!(
+                "username expiry {expiry} does not match expires_at {}",
+                self.expires_at
+            )));
+        }
+        if expiry <= Self::now_seconds(now) {
+            return Err(TurnCredentialError::Expired(expiry));
+        }
+        self.turn_servers()?;
+        Ok(())
+    }
+
+    /// Parse every advertised server URL.
+    pub fn turn_servers(&self) -> Result<Vec<TurnServer>, TurnCredentialError> {
+        self.servers
+            .iter()
+            .map(|server| {
+                TurnServer::parse(server)
+                    .map_err(|error| TurnCredentialError::InvalidServer(error.to_string()))
+            })
+            .collect()
+    }
+
+    /// Mesh relay configuration for the first advertised server.
+    pub fn mesh_relay_config(
+        &self,
+        now: SystemTime,
+    ) -> Result<MeshRelayConfig, TurnCredentialError> {
+        self.validate_at(now)?;
+        MeshRelayConfig::from_parts(
+            self.servers.first().map(String::as_str).unwrap_or_default(),
+            self.username.clone(),
+            self.credential.clone(),
+        )
+        .map_err(|error| TurnCredentialError::InvalidServer(error.to_string()))
+    }
+
+    /// Controller credentials take precedence over the environment relay.
+    ///
+    /// The existing relay is left untouched when the controller set is
+    /// expired or malformed; callers keep the development fallback.
+    pub fn apply_to_mesh_config(
+        &self,
+        config: &mut MeshQuicConfig,
+        now: SystemTime,
+    ) -> Result<(), TurnCredentialError> {
+        config.relay = Some(self.mesh_relay_config(now)?);
+        Ok(())
+    }
+
+    /// Apply controller credentials to session candidate gathering.
+    ///
+    /// Overwrites `OZMA_TURN_SERVERS`/`OZMA_TURN_USERNAME`/`OZMA_TURN_PASSWORD`
+    /// only after the controller set validates; expired credentials leave the
+    /// development configuration in place.
+    pub fn apply_to_candidate_config(
+        &self,
+        config: &mut CandidateConfig,
+        now: SystemTime,
+    ) -> Result<(), TurnCredentialError> {
+        self.validate_at(now)?;
+        config.turn_servers = self.turn_servers()?;
+        config.turn_credentials = Some(TurnCredentials::new(
+            self.username.clone(),
+            self.credential.clone(),
+        ));
+        Ok(())
+    }
+}
 
 /// Controller endpoints this node really serves.
 ///
@@ -101,6 +265,7 @@ pub struct RegistrationExtras {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub audio_vban_port: Option<u16>,
     /// UDP port receiving controller microphone VBAN frames.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub mic_vban_port: Option<u16>,
     /// External VNC endpoint, or a typed not-configured state.
     pub vnc: VncRegistration,
@@ -435,17 +600,28 @@ pub fn registration_payload(
     payload
 }
 
+/// Response body from `POST /api/v1/nodes/register`.
+///
+/// Older controllers return only `{"ok": true, "node": {...}}`; a missing
+/// `turn_credentials` field is the normal "TURN not configured" case.
+#[derive(Deserialize)]
+struct RegistrationResponse {
+    #[serde(default)]
+    turn_credentials: Option<TurnCredentialSet>,
+}
+
 /// POST `/api/v1/nodes/register` to the controller.
 ///
 /// The JSON payload mirrors the `DirectRegisterRequest` Pydantic model in
-/// `controller/api.py`.  Unknown extra fields are ignored by the controller.
+/// `controller/api.py`. Unknown extra fields are ignored by the controller.
+/// Returns the controller-issued TURN credential set when one was provided.
 pub async fn register(
     base_url: &str,
     node_id: &str,
     host: &str,
     hid_udp_port: u16,
     txt: &HashMap<String, String>,
-) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+) -> Result<Option<TurnCredentialSet>, Box<dyn std::error::Error + Send + Sync>> {
     let url = format!("{}/api/v1/nodes/register", base_url.trim_end_matches('/'));
 
     let payload = registration_payload(node_id, host, hid_udp_port, txt);
@@ -455,12 +631,49 @@ pub async fn register(
     let resp = client.post(&url).json(&payload).send().await?;
 
     if resp.status().is_success() {
+        let response: RegistrationResponse = resp.json().await?;
         info!(node_id, url = %url, "Registration accepted by controller");
-        Ok(())
+        Ok(response.turn_credentials)
     } else {
         let status = resp.status();
         let body = bounded_error_body(resp).await;
         Err(format!("Controller returned {status}: {body}").into())
+    }
+}
+
+/// Fetch controller-issued TURN credentials before mesh QUIC starts.
+///
+/// `POST /api/v1/nodes/register` also returns the same object, but the mesh
+/// listener binds before direct registration. A node with auth-enabled
+/// controllers falls back to the environment relay when this request is
+/// rejected; registration still receives credentials for sessions.
+pub async fn fetch_turn_credentials(base_url: &str, node_id: &str) -> Option<TurnCredentialSet> {
+    let url = format!("{}/api/v1/turn/credentials", base_url.trim_end_matches('/'));
+    let client = Client::builder()
+        .timeout(Duration::from_secs(3))
+        .build()
+        .ok()?;
+    let response = match client.get(&url).query(&[("node_id", node_id)]).send().await {
+        Ok(response) => response,
+        Err(error) => {
+            debug!(node_id, error = %error, "TURN credential pre-fetch failed");
+            return None;
+        }
+    };
+    if !response.status().is_success() {
+        debug!(
+            node_id,
+            status = %response.status(),
+            "Controller did not issue TURN credentials"
+        );
+        return None;
+    }
+    match response.json::<TurnCredentialSet>().await {
+        Ok(credentials) => Some(credentials),
+        Err(error) => {
+            warn!(node_id, error = %error, "Controller TURN credential response was malformed");
+            None
+        }
     }
 }
 
@@ -943,5 +1156,140 @@ mod tests {
         assert!(!object.contains_key("turn_password"));
         assert!(!payload.to_string().contains("s3cret"));
         assert!(!payload.to_string().contains("hunter2"));
+    }
+
+    fn credential_set(expires_at: i64) -> TurnCredentialSet {
+        TurnCredentialSet {
+            servers: vec![
+                "turn:relay.example:3478?transport=udp".to_owned(),
+                "turns:relay.example:5349".to_owned(),
+            ],
+            username: format!("{expires_at}:node-a"),
+            credential: "Y3JlZGVudGlhbC12YWx1ZQ==".to_owned(),
+            expires_at,
+        }
+    }
+
+    fn at(seconds: u64) -> SystemTime {
+        UNIX_EPOCH + Duration::from_secs(seconds)
+    }
+
+    #[test]
+    fn turn_credentials_parse_from_the_registration_response() {
+        let body = json!({
+            "ok": true,
+            "node": {"id": "node-a._ozma._udp.local."},
+            "turn_credentials": {
+                "servers": ["turn:relay.example:3478?transport=udp"],
+                "username": "1700003600:node-a._ozma._udp.local.",
+                "credential": "Y3JlZGVudGlhbC12YWx1ZQ==",
+                "expires_at": 1_700_003_600i64,
+            },
+        });
+        let parsed: RegistrationResponse = serde_json::from_value(body).unwrap();
+        let credentials = parsed.turn_credentials.expect("credentials");
+        assert_eq!(credentials.servers.len(), 1);
+        assert_eq!(credentials.expires_at, 1_700_003_600);
+        credentials.validate_at(at(1_700_000_000)).unwrap();
+    }
+
+    #[test]
+    fn a_registration_response_without_turn_credentials_is_valid() {
+        let parsed: RegistrationResponse =
+            serde_json::from_value(json!({"ok": true, "node": {}})).unwrap();
+        assert!(parsed.turn_credentials.is_none());
+    }
+
+    #[test]
+    fn expired_and_mismatched_controller_credentials_are_typed_errors() {
+        let expired = credential_set(100);
+        assert!(expired.is_expired_at(at(100)));
+        assert_eq!(
+            expired.validate_at(at(100)).unwrap_err(),
+            TurnCredentialError::Expired(100)
+        );
+
+        let mut mismatched = credential_set(1_700_003_600);
+        mismatched.username = "1700009999:node-a".to_owned();
+        assert!(matches!(
+            mismatched.validate_at(at(1_700_000_000)).unwrap_err(),
+            TurnCredentialError::InvalidExpiry(_)
+        ));
+
+        let mut incomplete = credential_set(1_700_003_600);
+        incomplete.credential.clear();
+        assert_eq!(
+            incomplete.validate_at(at(1_700_000_000)).unwrap_err(),
+            TurnCredentialError::Missing("credential")
+        );
+    }
+
+    #[test]
+    fn controller_credentials_take_precedence_over_environment_session_config() {
+        let mut config = CandidateConfig::parse(
+            Some("turn:dev.example:3478"),
+            None,
+            Some("dev-user"),
+            Some("dev-password"),
+        )
+        .unwrap();
+        assert_eq!(config.turn_servers[0].host, "dev.example");
+
+        credential_set(1_700_003_600)
+            .apply_to_candidate_config(&mut config, at(1_700_000_000))
+            .unwrap();
+
+        assert_eq!(config.turn_servers[0].host, "relay.example");
+        assert_eq!(config.turn_servers.len(), 2);
+        let credentials = config.turn_credentials.expect("credentials");
+        assert_eq!(credentials.username, "1700003600:node-a");
+        assert_eq!(credentials.password, "Y3JlZGVudGlhbC12YWx1ZQ==");
+    }
+
+    #[test]
+    fn expired_controller_credentials_do_not_replace_the_environment_relay() {
+        let directory = tempfile::tempdir().unwrap();
+        let identity =
+            ozma_mesh::MeshTlsIdentity::load_or_create(directory.path(), "node-a").unwrap();
+        let dev_relay =
+            MeshRelayConfig::from_parts("turn:dev.example:3478", "dev", "dev-password").unwrap();
+        let mut config = MeshQuicConfig::new(
+            identity,
+            "127.0.0.1:0".parse().unwrap(),
+            Default::default(),
+            Some(dev_relay),
+        );
+
+        assert!(credential_set(100)
+            .apply_to_mesh_config(&mut config, at(200))
+            .is_err());
+        assert_eq!(
+            config
+                .relay
+                .as_ref()
+                .expect("environment relay")
+                .server_authority(),
+            "dev.example:3478"
+        );
+
+        credential_set(1_700_003_600)
+            .apply_to_mesh_config(&mut config, at(1_700_000_000))
+            .unwrap();
+        assert_eq!(
+            config
+                .relay
+                .as_ref()
+                .expect("controller relay")
+                .server_authority(),
+            "relay.example:3478"
+        );
+    }
+
+    #[test]
+    fn controller_credentials_are_redacted_from_debug() {
+        let debug = format!("{:?}", credential_set(1_700_003_600));
+        assert!(debug.contains("node-a"));
+        assert!(debug.contains("<redacted>"));
+        assert!(!debug.contains("Y3JlZGVudGlhbC12YWx1ZQ=="));
     }
 }

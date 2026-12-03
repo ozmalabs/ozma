@@ -5255,7 +5255,19 @@ async fn run() -> std::process::ExitCode {
     // Opt-in mesh service. It is merged into the guarded compatibility router,
     // so `/api/v1/connect/*` uses the same bearer-token guard as the other
     // control routes. Without `--mesh` no service exists and no socket is bound.
-    let mesh_service = build_mesh_service(&args);
+    // TURN credentials are issued by the controller. Native mesh QUIC binds
+    // before direct registration (which is what returns the same object), so
+    // prefetch the ephemeral set first; a non-configured or auth-rejected
+    // controller leaves the OZMA_MESH_RELAY development override in place.
+    let controller_turn = if args.mesh {
+        match config.register_url.as_deref() {
+            Some(url) => registration::fetch_turn_credentials(url, args.name.as_str()).await,
+            None => None,
+        }
+    } else {
+        None
+    };
+    let mesh_service = build_mesh_service(&args, controller_turn.as_ref());
     let compat_router = compat_router.merge(mesh_service::router(mesh_service.clone()));
     if let Some(service) = mesh_service.clone() {
         match service.state() {
@@ -5577,11 +5589,19 @@ async fn run() -> std::process::ExitCode {
         }
     };
 
+    let mut registration_turn = None;
     if let Some(ref url) = config.register_url {
         match registration::register(url, node_id.as_str(), &local_ip, config.hid_udp_port, &txt)
             .await
         {
-            Ok(()) => info!("Direct registration succeeded → {url}"),
+            Ok(credentials) => {
+                if credentials.is_some() {
+                    info!("Direct registration succeeded → {url} (controller TURN credentials received)");
+                } else {
+                    info!("Direct registration succeeded → {url}");
+                }
+                registration_turn = credentials;
+            }
             Err(error) => error!("Direct registration failed: {error}"),
         }
 
@@ -5749,6 +5769,9 @@ async fn run() -> std::process::ExitCode {
     let api_capture_registry = capture_registry.clone();
     let api_multi_console_hls = multi_console_hls.clone();
     let api_shutdown = shutdown.clone();
+    // Registration response wins; the pre-registration fetch is the fallback
+    // when direct registration failed after mesh QUIC already received a set.
+    let api_turn = registration_turn.or(controller_turn);
     background.push((
         "node-api",
         tokio::spawn(async move {
@@ -5769,6 +5792,7 @@ async fn run() -> std::process::ExitCode {
                 api_multi_console_hls,
                 api_shutdown,
                 Some(browser_scene_hub),
+                api_turn,
             )
             .await
             {
@@ -8095,7 +8119,10 @@ fn mesh_state_dir() -> PathBuf {
         .join("mesh")
 }
 
-fn build_mesh_service(args: &Args) -> Option<mesh_service::MeshService> {
+fn build_mesh_service(
+    args: &Args,
+    controller_turn: Option<&registration::TurnCredentialSet>,
+) -> Option<mesh_service::MeshService> {
     if !args.mesh {
         return None;
     }
@@ -8226,7 +8253,23 @@ fn build_mesh_service(args: &Args) -> Option<mesh_service::MeshService> {
         None
     } else {
         match ozma_mesh::MeshQuicConfig::provision(&args.name, &mesh_state_dir()) {
-            Ok(config) => Some(config),
+            Ok(mut config) => {
+                if let Some(credentials) = controller_turn {
+                    match credentials
+                        .apply_to_mesh_config(&mut config, std::time::SystemTime::now())
+                    {
+                        Ok(()) => info!(
+                            servers = credentials.servers.len(),
+                            "Controller TURN credentials applied to the mesh relay"
+                        ),
+                        Err(error) => warn!(
+                            %error,
+                            "Controller TURN credentials ignored; keeping the environment relay"
+                        ),
+                    }
+                }
+                Some(config)
+            }
             Err(error) => {
                 return Some(mesh_service::MeshService::unsupported(
                     mesh_service::MeshServiceError::new(

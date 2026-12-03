@@ -80,6 +80,12 @@ class Config:
     # historical iceServers: [] behavior. TURN credentials are client-visible by
     # design; do not log this value.
     webrtc_ice_servers: str = ""
+    # Native QUIC/TURN credential issuance. Comma-separated turn:/turns: URLs,
+    # the coturn `static-auth-secret`, and the credential lifetime. The secret
+    # is never returned by the API or logged.
+    turn_servers: str = ""
+    turn_secret: str = ""
+    turn_ttl_seconds: int = 3600
     # Read-only supervisor status document URL, for example
     # http://127.0.0.1:9555/status. Empty disables the controller multi-VM view.
     # The controller never appends routes or probes the supervisor's children.
@@ -158,6 +164,9 @@ class Config:
             node_api_token=os.environ.get("OZMA_NODE_API_TOKEN", ""),
             node_token_store=os.environ.get("OZMA_NODE_TOKEN_STORE", ""),
             webrtc_ice_servers=os.environ.get("OZMA_WEBRTC_ICE_SERVERS", ""),
+            turn_servers=os.environ.get("OZMA_TURN_SERVERS", ""),
+            turn_secret=os.environ.get("OZMA_TURN_SECRET", ""),
+            turn_ttl_seconds=int(os.environ.get("OZMA_TURN_TTL_SECONDS", "3600")),
             supervisor_status_url=os.environ.get("OZMA_SUPERVISOR_STATUS_URL", ""),
             supervisor_status_token=os.environ.get("OZMA_SUPERVISOR_STATUS_TOKEN", ""),
             keyboard_device=os.environ.get("OZMA_KBD_DEVICE"),

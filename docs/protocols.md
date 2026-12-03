@@ -165,13 +165,43 @@ credentials are configured; `never` suppresses relay candidates and the session
 relay listener. Configured STUN servers are queried for server-reflexive
 candidates. The node offer always includes host candidates and, when
 configured, STUN candidates; the bound session relay listener supplies the
-relay candidate. Credentials issued by the controller/Connect are Q2; the
-explicit injection points are `CandidateConfig::turn_credentials` and
-`TurnRelayConfig`/`SessionBackend::relay_config`.
+relay candidate.
+
+### Controller-issued TURN credentials (Q2)
+
+The controller is the credential authority for native relay paths. It uses the
+coturn `use-auth-secret` convention (RFC 8489 long-term credentials):
+
+| Field | Value |
+|---|---|
+| `username` | `<expiry_epoch>:<node_or_session_id>` |
+| `credential` | `base64(HMAC-SHA1(OZMA_TURN_SECRET, username))` |
+| `expires_at` | Unix epoch seconds (`OZMA_TURN_TTL_SECONDS`, default 3600) |
+| `servers` | The configured `turn:`/`turns:` URLs, in order |
+
+`GET /api/v1/turn/credentials` (read scope) issues the set for `?node_id=` or
+`?session_id=`; without either it uses the authenticated caller id.
+`POST /api/v1/nodes/register` includes the same object as `turn_credentials`
+in its response. It is never added to `NodeInfo.to_dict()`, mDNS TXT, logs or
+session events. A controller without `OZMA_TURN_SERVERS` omits the registration
+field and returns a typed `turn_not_configured`; servers without
+`OZMA_TURN_SECRET` are a typed `turn_secret_missing`.
+
+The node prefetches the same endpoint before binding the mesh QUIC listener
+(the registration response arrives later) and injects the set into
+`MeshQuicConfig.relay` and the session `CandidateConfig`. Controller-issued
+credentials take precedence over `OZMA_MESH_RELAY` and `OZMA_TURN_*`; expired
+or malformed sets are rejected and leave the development override in place.
+Environment overrides remain available for development. Credentials are
+issued once per node process start; a node restart is required to pick up a
+refreshed set (live re-allocation on credential expiry is a follow-up). The
+pre-registration fetch falls back to the environment when an auth-enabled
+controller rejects it; the registration response still supplies credentials
+for sessions.
 
 TURN credentials are scoped to one session and one allocation. They are
-delivered only in the offer, redacted from debug output, and never written to
-logs or session events. See
+delivered only in the endpoint/registration response and the offer, redacted
+from debug output, and never written to logs or session events. See
 [`sdk/spec/prose/transport.quic-turn.md`](../sdk/spec/prose/transport.quic-turn.md)
 for the full model and phases.
 
@@ -315,7 +345,8 @@ The transport list is advertised end-to-end:
   node (QUIC is present with the default `quic` feature).
 - Direct registration (`POST /api/v1/nodes/register`) carries the same data as
   the JSON array `"mesh_transports": ["wg", "quic"]`; the node derives it
-  from the TXT map.
+  from the TXT map. The response includes `turn_credentials` (see the TURN
+  section) when the controller issues native relay credentials.
 - `_ozma-ctrl._tcp` advertises `mesh_transports=wg,quic` so clients can see
   that the controller accepts either transport.
 - The controller stores the parsed list on `NodeInfo.mesh_transports` and

@@ -15,6 +15,8 @@ and Connect acceptance work.
 | Direct QUIC session | Client connects to the node's host candidate | `ozma-client` candidate tests, `ozma-transport` director tests | In-process |
 | Session QUIC over TURN | Client allocates a relay, channel-binds the node's relayed endpoint and echoes a session frame through a fake TURN server | `ozma-transport/tests/quic_relay.rs::session_quic_echo_over_turn_relay` | In-process |
 | Session relay offer | Node binds a relay listener at startup and advertises the candidate only after the allocation; expiry removes it | `ozma-node/tests/quic_session.rs` | In-process |
+| Controller TURN credentials | HMAC-SHA1 format, TTL/expiry, typed missing secret/not configured, read scope, registration response shape, secret absent from responses/logs | `tests/unit/controller/test_turn_credentials.py` | Pure/API |
+| Node TURN credential injection | Registration/prefetch parsing, expired credential rejection, precedence over environment relay for mesh and session config | `ozma-node/src/registration.rs` unit tests | Pure |
 | Direct candidate fails | Host candidate is closed; the TURN relay candidate allocates and carries the session | `ozma-client/src/session.rs::direct_candidate_failure_falls_back_to_a_turn_relay_candidate` | In-process |
 | Direct candidate wins | A reachable host candidate is selected without allocating the relay | `ozma-client/src/session.rs::direct_candidate_wins_over_a_reachable_relay_candidate` | In-process |
 | Explicit relay failure | Relay-only candidate with an unreachable TURN server fails typedly; the direct descriptor endpoint is not dialled | `ozma-client/src/session.rs::failed_relay_candidate_does_not_fall_back_to_a_direct_dial` | In-process |
@@ -120,9 +122,12 @@ their selection mechanics differ:
   Hello/echo); a real coturn container remains a live gate.
 - Offers carry host/srflx/relay candidates with expiry and the client reports a
   typed path failure: automated.
-- Credentials are short-lived and absent from logs/events: covered by
-  `ozma-turn` redaction tests, offer/candidate `Debug` assertions and
-  `ozma-mesh` relay debug tests; controller issuance remains live.
+- Credentials are short-lived and absent from logs/events: controller issuance,
+  registration response shape, TTL expiry, typed missing-secret errors, node
+  parsing/injection and environment-precedence are automated in
+  `tests/unit/controller/test_turn_credentials.py` and
+  `ozma-node/src/registration.rs`; coturn's server-side TTL enforcement remains
+  a live gate.
 - Kernel QUIC parity: the adapter implements bind/connect/accept, bidi and uni
   streams, `QUIC_STREAM_INFO` ids, and RFC 9221 datagrams behind
   `kernel-quic`. UAPI/CMSG layout, PEM hygiene, typed missing-libquic errors and
