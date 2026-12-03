@@ -146,7 +146,12 @@ external client. A terminating-proxy test, fresh-key reconnect, revoke, and
 outage acceptance remain open. Windows/macOS compile CI is defined, while
 native credential-store acceptance remains pending before claiming those
 platforms alpha-supported.
-It accepts only the configured controller
+Explicit QUIC selection first registers the local QUIC identity, then requests
+`POST /api/v1/devices/{device_id}/quic-tunnel/grant`; ordinary config reads and
+WireGuard/automatic selection do not create grants. The client checks the
+grant's account, device, controller, registered identity generation, exact
+`10.200.0.254/32` route, audience, ALPN, relay pin, and maximum 15-minute
+lifetime. The local tunnel is stopped when that grant expires. It accepts only the configured controller
 `10.200.0.254/32` route and a client address in `10.200.0.2`–`10.200.0.253`.
 WireGuard requires a canonical relay key; QUIC requires a resolved endpoint and
 pinned certificate fingerprint. It reports connected only after a recent
