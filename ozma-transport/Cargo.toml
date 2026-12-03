@@ -15,7 +15,7 @@ quic = ["dep:quinn", "dep:rustls", "dep:rcgen", "dep:socket2", "dep:ozma-crypto"
 kernel-quic = ["quic", "dep:libc", "dep:libloading"]
 # WebTransport (HTTP/3) listener and native proof client. Mirrors `quic` byte
 # for byte on the channel framing and is what a browser connects to.
-webtransport = ["dep:wtransport", "tokio/net", "tokio/io-util"]
+webtransport = ["dep:wtransport", "dep:ozma-crypto", "tokio/net", "tokio/io-util"]
 # Test/development only: lets `WebTransportClient` skip certificate validation
 # instead of pinning a SHA-256 hash. Never enable this for a shippable build.
 webtransport-insecure = ["webtransport", "wtransport/dangerous-configuration"]

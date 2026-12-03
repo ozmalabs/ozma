@@ -21,7 +21,7 @@ Source baseline: `7876a7915`, with the first cutovers described below. This is a
 
 | Boundary | Current policy and migration gate |
 |---|---|
-| Native QUIC/TLS and WebTransport | **Implemented for native userspace sessions and mesh QUIC:** direct and TURN-relayed TLS 1.3 use the shared `ozma-crypto` hybrid-v1 provider and require `X25519MLKEM768`. Automatic session selection uses userspace, and explicit kernel selection is rejected. Existing certificate validation is unchanged. WebTransport, Android and kernel TLS need separate qualification. Mesh transport selection can still choose WireGuard; a WireGuard link does not inherit the QUIC profile. |
+| Native QUIC/TLS and WebTransport | Direct and TURN-relayed native userspace sessions, mesh QUIC, and the HTTP/3 WebTransport listener and Rust client require TLS 1.3 `X25519MLKEM768` through the shared `ozma-crypto` provider. Existing certificate checks apply. Native kernel selection is rejected; WireGuard remains a separate transport. Other browsers, Android device runtime and kernel TLS need separate qualification. |
 | TURN and STUN | `ozma-turn/src/{crypto,message}.rs`, `controller/turn_credentials.py`: MD5 credential derivation, HMAC-SHA-1 message integrity and separate coturn shared-secret credential issuance. Test RFC 8489 SHA-256 modes against actual servers; changing message integrity does not change coturn's credential issuance scheme. |
 | WireGuard, SSH and Android | `ozma-mesh`, `ozma-auth/src/ssh.rs`, `android/app/src/main/kotlin/labs/ozma/android/crypto`: WireGuard protocol suite, OpenSSH delegation, Keystore P-256 identities and AES-GCM wrapping, with platform-dependent availability. Select or replace whole protocols/providers without redefining their wire algorithms. |
 | Media and integrations | Browser/GStreamer WebRTC and DTLS-SRTP, Moonlight/Sunshine pairing and streaming, external HTTPS/OIDC and cloud-provider OAuth/SigV4. Document actual negotiated algorithms and external mandate by deployment target; keep these out of Ozma application-profile negotiation. |
@@ -31,7 +31,15 @@ rejection, mesh QUIC with pinned and CA-issued identities, and the five live
 coturn/TLS matrix rows. The TURN/TLS hop retains coturn's TLS profile; the
 end-to-end QUIC inside the relay requires hybrid exchange. Real rclone verified
 that encrypted configuration survives a controller agent restart. These
-checks do not establish on-device performance or browser TLS negotiation.
+checks do not establish on-device performance.
+
+Headless Chromium **159.0.8154.6** connected to the hybrid-only WebTransport
+listener, sent a control payload over a bidirectional stream, and rejected a
+flipped SHA-256 certificate pin. Because the listener offers only one TLS
+group, the successful handshake requires `X25519MLKEM768`. A classical-only
+Rust client with the correct pin was rejected with `NoKxGroupsInCommon`.
+Chromium **145.0.7632.6** failed with the same error. Browsers whose QUIC stack
+does not offer that group cannot open a session; Firefox and Safari are unverified.
 
 ## Verification and remaining work
 

@@ -220,6 +220,13 @@ Kernel datapath work is deferred until the exact mainline-next
 certificate plumbing) is pinned. At that point `KernelQuicBackend` implements
 the same trait; no wire or channel change is needed.
 
+### WebTransport TLS
+
+The HTTP/3 WebTransport listener and native WebTransport client also require
+`X25519MLKEM768`. Browsers must offer it in QUIC. SHA-256 certificate hash
+verification still applies; a correct hash alone cannot authorize a classical
+handshake. See [browser verification](crypto-inventory.md).
+
 ## Mesh transports (QUIC alternative to WireGuard)
 
 Mesh QUIC requires the same `X25519MLKEM768` group and retains its separate
