@@ -24,12 +24,13 @@ import os
 import secrets
 import time
 import unicodedata
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -44,6 +45,11 @@ from auth import (
 )
 from turn_credentials import TurnCredentialError, TurnCredentialIssuer
 from mesh_ca import MeshCaError, MeshCaIssuer
+
+if __package__:
+    from .app_host import APP_HOST_PATH, build_app_host_router
+else:
+    from app_host import APP_HOST_PATH, build_app_host_router
 
 
 def _graphql_requested() -> bool:
@@ -436,6 +442,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     # --- Authentication ---
 
     _auth = auth_config or AuthConfig(enabled=False)
+    app_host_router = None
     _signing_key = mesh_ca.controller_keypair if mesh_ca else None
     _verify_key = _signing_key.public_key if _signing_key else None
 
@@ -493,9 +500,14 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         "/auth/logout",
         "/auth/token",
         "/auth/userinfo",
+        "/ui/setup",
+        "/ui/setup/",
     }
 
-    _AUTH_EXEMPT_PREFIXES = ("/auth/login/", "/auth/callback/", "/console/", "/terminal/", "/.well-known/")
+    _AUTH_EXEMPT_PREFIXES = (
+        "/auth/login/", "/auth/callback/", "/console/", "/terminal/", "/.well-known/",
+        "/ui/assets/", "/ui/setup-client/", "/ui/models/",
+    )
 
     # Admin-only surfaces. Handler-level checks stay in place; this is the
     # central backstop so routes on other routers cannot bypass them.
@@ -566,6 +578,18 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
 
     @app.middleware("http")
     async def auth_middleware(request: Request, call_next):
+        path = request.url.path
+        # Publication accepts only the dedicated app-host credential, even when
+        # dashboard auth is disabled or WireGuard normally bypasses it.
+        app_host_ingest = (
+            (request.method == "POST" and path == APP_HOST_PATH)
+            or (request.method in {"PUT", "DELETE"} and path.rpartition("/")[0] == APP_HOST_PATH)
+        )
+        if app_host_ingest:
+            if app_host_router is None:
+                return JSONResponse(status_code=404, content={"detail": "App host publication is disabled"})
+            return await call_next(request)
+
         # Auth disabled — pass everything through (default until dashboard has login flow)
         if not _auth.enabled:
             request.state.auth = AuthContext(
@@ -574,8 +598,6 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
                 auth_method="none",
             )
             return await call_next(request)
-
-        path = request.url.path
 
         # Node software inventory is telemetry, like registration/heartbeat.
         # Only the ingest POST is exempt; the GET fleet views stay authenticated.
@@ -587,7 +609,8 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         node_clipboard_sync = path.startswith("/api/v1/clipboard/sync/nodes/")
 
         # Skip auth for exempt paths, prefixes, and static files
-        if (path in _AUTH_EXEMPT or software_ingest or node_clipboard_sync or path.startswith("/static") or path == "/"
+        ui_shell = request.method in {"GET", "HEAD"} and path in {"/ui", "/ui/"}
+        if (path in _AUTH_EXEMPT or ui_shell or software_ingest or node_clipboard_sync or path.startswith("/static") or path == "/"
                 or any(path.startswith(p) for p in _AUTH_EXEMPT_PREFIXES)):
             request.state.auth = AuthContext(
                 authenticated=True, scopes=ALL_SCOPES,
@@ -2249,6 +2272,8 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         method: str = "GET",
         body: dict | None = None,
         timeout: float = 5.0,
+        *,
+        bound_node: NodeInfo | None = None,
     ) -> tuple[int, Any]:
         """Proxy a request and return the node's HTTP status plus decoded body.
 
@@ -2257,7 +2282,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         """
         import urllib.error
         import urllib.request
-        node = state.nodes.get(node_id)
+        node = bound_node if bound_node is not None else state.nodes.get(node_id)
         if node is None:
             raise HTTPException(status_code=404, detail="Node not found")
         url = _registered_node_api_url(node, path)
@@ -2645,6 +2670,13 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
 
     # --- Native session proxy -------------------------------------------------
 
+    if __package__:
+        from .setup_sessions import ALTERNATIVE, SetupPlan
+    else:
+        from setup_sessions import ALTERNATIVE, SetupPlan
+
+    setup_plans: dict[str, SetupPlan] = {}
+
     _SESSION_SPEC_FIELDS = {
         "tracks", "audio", "input", "privacy", "transport", "ttl_seconds", "quality",
     }
@@ -2777,16 +2809,19 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             raise HTTPException(status_code=502, detail="Node returned an invalid session response")
         return JSONResponse(status_code=status, content=payload)
 
-    def _assert_session_owner(payload: Any, ctx: AuthContext) -> None:
+    def _assert_session_owner(payload: Any, ctx: AuthContext, *, allow_admin: bool = True) -> None:
         session = payload.get("session") if isinstance(payload, dict) else None
-        principal = session.get("principal") if isinstance(session, dict) else None
+        spec = session.get("spec") if isinstance(session, dict) else None
+        principal = spec.get("principal") if isinstance(spec, dict) else (
+            session.get("principal") if isinstance(session, dict) else None
+        )
         expected, _ = _session_identity(ctx)
-        if principal != expected and not has_scope(ctx, SCOPE_ADMIN):
+        if principal != expected and not (allow_admin and has_scope(ctx, SCOPE_ADMIN)):
             raise HTTPException(status_code=403, detail="This session belongs to another controller identity")
 
     def _safe_native_session_id(session_id: str) -> str:
         if (
-            not session_id or len(session_id) > 128
+            not session_id or session_id in {".", ".."} or len(session_id) > 128
             or any(char not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-" for char in session_id)
         ):
             raise HTTPException(status_code=400, detail="Invalid session id")
@@ -2813,6 +2848,97 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         status, payload = await _proxy_node_response(node_id, "/api/v1/sessions", "POST", spec)
         return _session_response(status, payload)
 
+    def _setup_residual(status: int, requirement: str, reason: str) -> JSONResponse:
+        return JSONResponse(status_code=status, content={"error": reason, "details": {"residuals": [{
+            "requirement": requirement, "reason": reason,
+            "recourse": "Check the selected target and review a fresh Setup plan.",
+        }]}})
+
+    @app.post("/api/v1/nodes/{node_id}/setup-plans")
+    async def preview_setup_session(request: Request, node_id: str, body: dict[str, Any]) -> Any:
+        node, ctx = _session_node(request, node_id, SCOPE_WRITE)
+        if set(body) - {"expected_input_owner"} != {"source", "control", "audio", "microphone", "clipboard", "quality", "ttl_seconds"} or any(
+            type(body[field]) is not bool for field in ("control", "audio", "microphone", "clipboard")
+        ):
+            raise HTTPException(400, "Supply only Setup choices; identity and grants are server-owned.")
+        if body["source"] != "controller":
+            return _setup_residual(422, "source", "The direct native route is only available from this controller's client.")
+        if body["audio"] or body["microphone"] or body["clipboard"]:
+            return _setup_residual(422, "capabilities", "This native Setup plan supports picture and optional keyboard/mouse only.")
+        choices = _validate_session_spec({name: body[name] for name in ("quality", "ttl_seconds")})
+        if not isinstance(choices["quality"], dict) or set(choices["quality"]) != _SESSION_QUALITY_FIELDS:
+            raise HTTPException(400, "Specify both video quality ceilings.")
+        choices["control"] = body["control"]
+        if "expected_input_owner" in body:
+            owner = body["expected_input_owner"]
+            if not isinstance(owner, str) or not body["control"]:
+                raise HTTPException(400, "A replacement requires a control session ID.")
+            choices["expected_input_owner"] = _safe_native_session_id(owner)
+        if "expected_input_owner" in choices:
+            owner_status, current = await _proxy_node_response(
+                node_id, f"/api/v1/sessions/{owner}", bound_node=node,
+            )
+            if owner_status >= 400:
+                return _setup_residual(409, "input", "The target could not confirm the current Setup session.")
+            _assert_session_owner(current, ctx, allow_admin=False)
+            if (current.get("setup") or {}).get("owns_input") is not True:
+                return _setup_residual(409, "input", "The current Setup session no longer owns target input.")
+        try:
+            status, binding = await _proxy_node_response(node_id, "/api/v1/sessions/setup", bound_node=node)
+        except HTTPException as error:
+            return _setup_residual(error.status_code, "target", str(error.detail))
+        if status in (404, 405):
+            return _setup_residual(501, "target", "This target does not implement native Setup plans.")
+        if status >= 400:
+            return _session_response(status, binding)
+        principal, client_id = _session_identity(ctx)
+        try:
+            candidate = SetupPlan.from_binding(principal, client_id, node_id,
+                _registered_node_api_url(node, "/api/v1/sessions/setup"), binding, choices)
+            clock = datetime.now(timezone.utc)
+            observed_at = datetime.fromisoformat(candidate.plan["valid_from"])
+            if not observed_at <= clock < candidate.expires_at:
+                raise ValueError("The target observation is stale or its clock is ahead of the controller.")
+        except (KeyError, TypeError, ValueError) as error:
+            return _setup_residual(409, "target", str(error))
+        for plan_id, plan in list(setup_plans.items()):
+            if plan.expires_at <= clock:
+                del setup_plans[plan_id]
+        if len(setup_plans) >= 256:
+            return _setup_residual(503, "plan", "Too many Setup previews are awaiting expiry. Try again shortly.")
+        setup_plans[candidate.plan["plan_id"]] = candidate
+        return {"plan": candidate.plan, "capture_name": binding["capture_name"], "browser": candidate.browser,
+                "expected_input_owner": candidate.expected_input_owner}
+
+    @app.post("/api/v1/nodes/{node_id}/setup-plans/{plan_id}/accept")
+    async def accept_setup_session(request: Request, node_id: str, plan_id: str, body: dict[str, Any]) -> Any:
+        node, ctx = _session_node(request, node_id, SCOPE_WRITE)
+        if set(body) != {"alternative_id"}:
+            raise HTTPException(400, "Only the reviewed alternative ID may be submitted.")
+        candidate = setup_plans.get(plan_id)
+        principal, _ = _session_identity(ctx)
+        api_url = _registered_node_api_url(node, "/api/v1/sessions/setup")
+        if (candidate is None or candidate.expires_at <= datetime.now(timezone.utc)
+                or candidate.principal != principal or candidate.node_id != node_id
+                or candidate.api_url != api_url or body["alternative_id"] != ALTERNATIVE):
+            return _setup_residual(409, "plan", "This plan is stale or does not match the approved target, requester or route.")
+        try:
+            admission = {"plan": candidate.plan, "alternative_id": ALTERNATIVE}
+            if candidate.expected_input_owner is not None:
+                admission["expected_input_owner"] = candidate.expected_input_owner
+            status, payload = await _proxy_node_response(node_id, "/api/v1/sessions/setup", "POST", {
+                "spec": candidate.spec,
+                "admission": admission,
+            }, bound_node=node)
+        except HTTPException as error:
+            return _setup_residual(error.status_code, "target", "The target did not confirm admission. Retry this same plan to recover its result.")
+        if status in (401, 403):
+            return _setup_residual(502, "authority", _node_auth_error(status))
+        details = payload.get("details") if isinstance(payload, dict) else None
+        if status >= 400 and isinstance(payload, dict) and not (isinstance(details, dict) and details.get("residuals")):
+            return _setup_residual(status, "admission", payload.get("message") or payload.get("error") or "The target refused admission.")
+        return _session_response(status, payload)
+
     @app.get("/api/v1/nodes/{node_id}/sessions/{session_id}")
     async def get_node_session(request: Request, node_id: str, session_id: str) -> Any:
         """Inspect a native session and its aperture receipt."""
@@ -2832,14 +2958,23 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         _node, ctx = _session_node(request, node_id, SCOPE_WRITE)
         session_id = _safe_native_session_id(session_id)
         status, current = await _proxy_node_response(
-            node_id, f"/api/v1/sessions/{session_id}", "GET"
+            node_id, f"/api/v1/sessions/{session_id}", "GET", bound_node=_node
         )
         if status >= 400:
             return _session_response(status, current)
         _assert_session_owner(current, ctx)
         status, payload = await _proxy_node_response(
-            node_id, f"/api/v1/sessions/{session_id}/{action}", "POST", body
+            node_id, f"/api/v1/sessions/{session_id}/{action}", "POST", body, bound_node=_node
         )
+        if action == "start" and status < 400 and isinstance(payload, dict) and payload.get("setup"):
+            transports = (payload.get("offer") or {}).get("transports", [])
+            browser = next((entry for entry in transports if entry.get("alpn") == "h3"), None)
+            if browser:
+                cert_status, cert = await _proxy_node_response(node_id, "/api/v1/webtransport", bound_node=_node)
+                if (cert_status == 200 and isinstance(cert, dict)
+                        and cert.get("fingerprint") == browser.get("certificate_fingerprint")
+                        and isinstance(cert.get("certificate_der_base64"), str)):
+                    payload["browser_certificate"] = cert["certificate_der_base64"]
         return _session_response(status, payload)
 
     @app.post("/api/v1/nodes/{node_id}/sessions/{session_id}/start")
@@ -3546,10 +3681,50 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     # --- Routing graph endpoints (Phase 1: observational) ---
 
     @app.get("/api/v1/graph")
-    async def get_graph(request: Request) -> dict[str, Any]:
+    async def get_graph(
+        request: Request, include_peripherals: bool = False, sensor_node: str | None = None,
+    ) -> dict[str, Any]:
         """Return the current routing graph (devices, ports, links)."""
         _require_scope(request, SCOPE_READ)
-        return state.routing_graph.to_dict()
+        snapshot = state.routing_graph.to_dict()
+        if not include_peripherals and sensor_node is None:
+            return snapshot
+
+        from routing.device_projection import load_device_catalog, project_local_usb, project_node_sensor
+        from routing.graph import RoutingGraph
+
+        projection = RoutingGraph()
+        residuals = []
+        if sensor_node is not None:
+            # Enforce ownership before forwarding the node's bearer token.
+            try:
+                node, _ = _session_node(request, sensor_node, SCOPE_READ)
+                status, payload = await _proxy_node_response(sensor_node, "/sensors")
+                if state.nodes.get(sensor_node) is not node:
+                    status, payload = 503, None
+            except HTTPException as error:
+                status, payload = error.status_code, None
+            residuals.extend(project_node_sensor(projection, f"node:{sensor_node}", status, payload))
+        if include_peripherals:
+            catalog = []
+            try:
+                catalog = load_device_catalog(os.environ.get("OZMA_DEVICE_CATALOG"))
+            except (OSError, ValueError) as error:
+                log.warning("Device catalog unavailable: %s", error)
+                residuals.append({
+                    "requirement": "model_identity",
+                    "reason": "Device catalog could not be loaded.",
+                    "recourse": "Check OZMA_DEVICE_CATALOG on the controller.",
+                })
+            residuals.extend(await asyncio.to_thread(project_local_usb, projection, catalog))
+
+        projected = projection.to_dict()
+        for key in ("devices", "links"):
+            snapshot[key].extend(projected[key])
+        for key, count in projected["stats"].items():
+            snapshot["stats"][key] += count
+        snapshot["device_residuals"] = residuals
+        return snapshot
 
     @app.get("/api/v1/graph/devices")
     async def list_graph_devices(request: Request) -> dict[str, Any]:
@@ -15477,6 +15652,9 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     )
     app.state.app_registry = _app_registry
     app.include_router(_build_ozma_apps_router(_app_registry, controls=controls))
+    app_host_router = build_app_host_router(_app_registry)
+    if app_host_router is not None:
+        app.include_router(app_host_router)
 
     # Display Shaders and Modifiers (/api/v1/display/effects/*)
     try:
@@ -15560,6 +15738,25 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     # Static files — mounted last so they don't shadow API routes
     static_dir = Path(__file__).parent / "static"
     if static_dir.exists():
+        @app.get("/ui/setup", include_in_schema=False)
+        @app.get("/ui/setup/", include_in_schema=False)
+        async def setup_page() -> FileResponse:
+            index = static_dir / "ui" / "index.html"
+            if not index.is_file():
+                raise HTTPException(404, "The controller UI bundle is not installed")
+            return FileResponse(index)
+
+        @app.get("/ui/setup-client/{asset}", include_in_schema=False)
+        async def setup_client_asset(asset: str) -> FileResponse:
+            if asset not in {"ozma_web.js", "ozma_web_bg.wasm"}:
+                raise HTTPException(404)
+            bundled = static_dir / "ui" / "setup-client" / asset
+            source_build = Path(__file__).resolve().parent.parent / "web" / "pkg" / asset
+            path = bundled if bundled.is_file() else source_build
+            if not path.is_file():
+                raise HTTPException(404, "The Ozma WebTransport client bundle is not installed")
+            return FileResponse(path, media_type="application/wasm" if asset.endswith(".wasm") else "text/javascript")
+
         app.mount("/", StaticFiles(directory=static_dir, html=True), name="static")
 
     return app

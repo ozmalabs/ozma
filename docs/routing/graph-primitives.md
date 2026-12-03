@@ -56,10 +56,18 @@ Device:
 
 #### HardwareIdentity
 
+Identity is resolved to the granularity needed for a decision. A class,
+family, model, or revision describes identities shared by multiple units; a
+serial or assigned instance ID can distinguish individual units. Catalog
+matching can use model evidence without asserting a unique unit match. A PCI
+vendor/device/subsystem tuple is model evidence and MUST NOT be used alone as
+the canonical serial or unique instance identifier.
+
 Every device SHOULD carry a `HardwareIdentity` containing every discoverable
 unique identifier for the device. Implementations MUST use the following
 discovery priority when selecting the canonical serial: USB serial > SMBIOS
-serial > MAC > PCI ID > user-assigned. If a device has no discoverable serial,
+serial > MAC > user-assigned, where the identifier is suitable for the device
+and unique in the relevant identity scope. If a device has no discoverable serial,
 the user MAY assign one manually (e.g., reading the serial sticker on the back
 of a monitor).
 
@@ -267,6 +275,16 @@ inference, but the router MUST NOT build pipelines through them.
 A port is a typed endpoint on a device. Ports MUST be directional — they are
 either sources (produce data) or sinks (consume data). A port describes what it
 can accept or produce.
+
+A physical connector is a separate identity from its graph ports. At inventory
+resolution it is an attachment point; at electrical resolution its description
+can include connector type and gender or mating geometry, pinout, electrical
+limits, and per-contact or per-mode roles. At routing resolution a connector
+can expose multiple directional ports, including a source and a sink on a
+full-duplex interface. Those ports share the same connector reference; do not
+duplicate the connector or its shared capacity. Physical mating orientation
+and graph flow direction are independent. Publish current direction or role
+as observed or negotiated state when it can change.
 
 Every port MUST have an `id`, `device_id`, `direction`, `media_type`,
 `capabilities`, and `current_state`.

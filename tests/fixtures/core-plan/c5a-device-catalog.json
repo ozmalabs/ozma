@@ -1,0 +1,30 @@
+[
+  {
+    "id": "fixture-keyboard",
+    "type": "keyboard",
+    "name": "Fixture keyboard",
+    "usb": [{"vid": "0x3434", "pid": "0x0930"}],
+    "keyboard": {"via_compatible": true},
+    "sources": [{"type": "fixture"}]
+  },
+  {
+    "id": "fixture-mouse-revision-a",
+    "type": "mouse",
+    "name": "Fixture mouse A",
+    "usb": [{"vid": "1234", "pid": "0002"}],
+    "rgb": {"led_count": 2}
+  },
+  {
+    "id": "fixture-mouse-revision-b",
+    "type": "mouse",
+    "name": "Fixture mouse B",
+    "usb": [{"vid": "1234", "pid": "0002"}]
+  },
+  {
+    "id": "fixture-dock",
+    "type": "dock",
+    "name": "Fixture dock",
+    "usb": [{"vid": "1234", "pid": "0003"}],
+    "dock": {"hub": {"ports": [{"id": "rear-usb", "speed": "usb2", "type": "type_a"}]}}
+  }
+]

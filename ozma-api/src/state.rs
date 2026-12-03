@@ -131,6 +131,36 @@ pub trait NodeBackend: Send + Sync + 'static {
     fn get_session(&self, id: &SessionId) -> Option<Session>;
     fn create_session(&self, spec: SessionSpec) -> Result<Session, ApiError>;
 
+    fn setup_binding(&self) -> Result<serde_json::Value, ApiError> {
+        Err(ApiError::new(
+            ozma_protocol::codes::UNSUPPORTED,
+            "Setup planning is not available",
+        ))
+    }
+
+    fn create_setup_session(
+        &self,
+        _spec: SessionSpec,
+        _admission: ozma_session::SetupAdmission,
+    ) -> Result<Session, ApiError> {
+        Err(ApiError::new(
+            ozma_protocol::codes::UNSUPPORTED,
+            "Setup planning is not available",
+        ))
+    }
+
+    fn setup_feedback(&self, _session: &Session) -> Option<serde_json::Value> {
+        None
+    }
+
+    /// Called by the target-local consent surface after presentation review.
+    fn handoff_setup_input(&self, _from: &SessionId, _to: &SessionId) -> Result<(), ApiError> {
+        Err(ApiError::new(
+            ozma_protocol::codes::UNSUPPORTED,
+            "Setup input handoff is not available",
+        ))
+    }
+
     /// Explain the requested and effective capability aperture for a session.
     /// Backends that do not evaluate aperture policy may leave this absent;
     /// clients must not infer policy enforcement when no receipt is returned.

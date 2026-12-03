@@ -43,6 +43,17 @@ ABSOLUTE_MAX = 32767
 VIRTUAL_DEVICE_PREFIX = "ozma-virtual-"
 
 
+def input_device_kinds(cap: dict) -> Iterator[str]:
+    """Classify an opened evdev provider using the capture driver's criteria."""
+    keys = cap.get(ecodes.EV_KEY, [])
+    if ecodes.KEY_A in keys:
+        yield "keyboard"
+    has_rel = ecodes.REL_X in cap.get(ecodes.EV_REL, [])
+    has_abs = ecodes.ABS_X in cap.get(ecodes.EV_ABS, [])
+    if (has_rel or has_abs) and ecodes.BTN_LEFT in keys:
+        yield "mouse"
+
+
 def find_keyboard_devices(virtual_only: bool = False) -> list[InputDevice]:
     devices = []
     for path in evdev.list_devices():
@@ -50,8 +61,7 @@ def find_keyboard_devices(virtual_only: bool = False) -> list[InputDevice]:
             dev = InputDevice(path)
             if virtual_only and not dev.name.startswith(VIRTUAL_DEVICE_PREFIX):
                 continue
-            cap = dev.capabilities()
-            if ecodes.EV_KEY in cap and ecodes.KEY_A in cap.get(ecodes.EV_KEY, []):
+            if "keyboard" in input_device_kinds(dev.capabilities()):
                 devices.append(dev)
         except Exception:
             pass
@@ -65,11 +75,7 @@ def find_mouse_devices(virtual_only: bool = False) -> list[InputDevice]:
             dev = InputDevice(path)
             if virtual_only and not dev.name.startswith(VIRTUAL_DEVICE_PREFIX):
                 continue
-            cap = dev.capabilities()
-            has_rel = ecodes.EV_REL in cap and ecodes.REL_X in cap.get(ecodes.EV_REL, [])
-            has_abs = ecodes.EV_ABS in cap and ecodes.ABS_X in cap.get(ecodes.EV_ABS, [])
-            has_buttons = ecodes.EV_KEY in cap and ecodes.BTN_LEFT in cap.get(ecodes.EV_KEY, [])
-            if (has_rel or has_abs) and has_buttons:
+            if "mouse" in input_device_kinds(dev.capabilities()):
                 devices.append(dev)
         except Exception:
             pass
