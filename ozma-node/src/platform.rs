@@ -15,8 +15,8 @@ use ozma_capture::{
 };
 #[cfg(target_os = "linux")]
 use ozma_capture::{
-    DBusDisplayConfig, LookingGlassProviderConfig, VirtualCaptureProvider,
-    VirtualCaptureProviderConfig, VirtualCaptureConfig, DBUS_DEFAULT_ID,
+    DBusDisplayConfig, LookingGlassProviderConfig, VirtualCaptureConfig, VirtualCaptureProvider,
+    VirtualCaptureProviderConfig, DBUS_DEFAULT_ID,
 };
 use ozma_input::SinkKind;
 use ozma_media::FrameFormat;
@@ -24,6 +24,14 @@ use ozma_qmp::SharedQmpClient;
 
 use crate::config::{NodeConfig, NodeProfile};
 use crate::hls::HlsConfig;
+
+// The managed v4l2loopback provider is Linux-only. Keep the VM registry's
+// signature available on every target while making the unsupported target
+// representation explicit in the type system.
+#[cfg(target_os = "linux")]
+type ManagedVirtualCaptureProvider = VirtualCaptureProvider;
+#[cfg(not(target_os = "linux"))]
+type ManagedVirtualCaptureProvider = ();
 
 /// Build the capture registry for this node.
 ///
@@ -95,9 +103,13 @@ pub fn virtual_capture_provider(
 pub fn capture_registry_with_virtual(
     config: &NodeConfig,
     shared: Option<&SharedQmpClient>,
-    _virtual_capture: Option<()>,
+    _virtual_capture: Option<ManagedVirtualCaptureProvider>,
 ) -> CaptureRegistry {
-    capture_registry_with_qmp_shared(config, shared)
+    match config.profile {
+        NodeProfile::Vm => vm_capture_registry(config, shared, _virtual_capture),
+        NodeProfile::Desktop => desktop_capture_registry(config),
+        NodeProfile::Hardware => CaptureRegistry::system_with_pipewire(),
+    }
 }
 
 /// Build the capture registry for a desktop node with a pre-resolved portal
@@ -340,7 +352,7 @@ fn fake_capture_registry(config: &NodeConfig) -> CaptureRegistry {
 fn vm_capture_registry(
     config: &NodeConfig,
     shared: Option<&SharedQmpClient>,
-    virtual_capture: Option<ozma_capture::VirtualCaptureProvider>,
+    _virtual_capture: Option<ManagedVirtualCaptureProvider>,
 ) -> CaptureRegistry {
     let capture = config
         .vm_providers()
@@ -362,7 +374,7 @@ fn vm_capture_registry(
             _ => CaptureRegistry::new(),
         },
         #[cfg(target_os = "linux")]
-        Some("virtual") => match virtual_capture {
+        Some("virtual") => match _virtual_capture {
             Some(provider) => CaptureRegistry::new().with(provider),
             None => CaptureRegistry::new(),
         },
@@ -963,6 +975,18 @@ mod tests {
         let scans = registry.scan();
         assert_eq!(scans.len(), 1);
         assert_eq!(scans[0].kind, ozma_protocol::CaptureKind::Qmp);
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    #[test]
+    fn non_linux_virtual_registry_wrapper_preserves_vm_qmp_provider() {
+        let mut vm = config("hid,video,audio");
+        vm.profile = crate::config::NodeProfile::Vm;
+        vm.qmp_socket = Some(std::path::PathBuf::from("/run/ozma/ctrl.qmp"));
+
+        let registry = capture_registry_with_virtual(&vm, None, None);
+        assert_eq!(registry.provider_count(), 1);
+        assert_eq!(registry.scan()[0].kind, ozma_protocol::CaptureKind::Qmp);
     }
 
     #[test]
