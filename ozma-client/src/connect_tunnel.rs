@@ -668,9 +668,7 @@ impl LinuxConnectTunnel {
         &self,
         challenge: &ConnectQuicIdentityChallenge,
     ) -> Result<ConnectQuicIdentityProof, ApiError> {
-        let device_id = canonical_device_id(&self.device_id)?;
-        let identity = load_quic_identity(&device_id)?;
-        build_quic_identity_proof(&identity, &device_id, challenge)
+        create_connect_quic_identity_proof(&self.device_id, challenge)
     }
 
     /// Check both the live transport link and the configured controller
@@ -791,6 +789,35 @@ impl LinuxConnectTunnel {
             }))),
         }
     }
+}
+
+/// Sign a fresh Connect challenge using the persistent identity used by the
+/// optional Linux QUIC tunnel. This helper does not create a TUN, configure
+/// routes, or require administrator privileges; it is also used by the
+/// `connect-account quic-identity` command before any tunnel grant exists.
+pub fn create_connect_quic_identity_proof(
+    device_id: &str,
+    challenge: &ConnectQuicIdentityChallenge,
+) -> Result<ConnectQuicIdentityProof, ApiError> {
+    let device_id = canonical_device_id(device_id)?;
+    let identity = load_quic_identity(&device_id)?;
+    build_quic_identity_proof(&identity, &device_id, challenge)
+}
+
+/// Register the persistent client QUIC identity for an already enrolled
+/// device. This only proves key ownership to Connect; it does not authorize or
+/// establish a routed tunnel.
+pub async fn register_connect_quic_identity(
+    client: &ConnectClient,
+    session: &ConnectSession,
+    device_id: &str,
+) -> Result<crate::connect::ConnectQuicIdentityRegistration, ApiError> {
+    let device_id = canonical_device_id(device_id)?;
+    let challenge = client.quic_identity_challenge(session, &device_id).await?;
+    let proof = create_connect_quic_identity_proof(&device_id, &challenge)?;
+    client
+        .register_quic_identity(session, &device_id, &proof)
+        .await
 }
 
 impl Drop for LinuxConnectTunnel {
