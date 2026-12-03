@@ -21,10 +21,12 @@ import re
 import time
 import unicodedata
 from dataclasses import asdict, dataclass, field
+from functools import wraps
 from pathlib import Path
-from typing import Any, Callable, Literal
+from threading import RLock
+from typing import Annotated, Any, Callable, Literal
 
-from fastapi import APIRouter, Body, HTTPException, Query
+from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -34,6 +36,11 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+
+if __package__:
+    from .app_identity import AppInstanceRef, LogicalId, PresentationBinding, ResourceRef
+else:
+    from app_identity import AppInstanceRef, LogicalId, PresentationBinding, ResourceRef
 
 try:
     from system_widgets import (
@@ -675,6 +682,37 @@ def _reference_apps() -> list[OzmaAppDefinition]:
     ]
 
 
+@dataclass
+class _BoundWindow:
+    binding: PresentationBinding
+    placement: dict[str, Any] = field(default_factory=dict)
+    last_frame_seq: int | None = None
+    last_nodes: list[dict[str, Any]] | None = None
+
+
+@dataclass
+class _RuntimeSnapshot:
+    nodes: list[dict[str, Any]]
+    bindings: dict[str, _BoundWindow] = field(default_factory=dict)
+    retired_binding_ids: set[str] = field(default_factory=set)
+
+
+def _window_ids(app: OzmaAppDefinition) -> set[str]:
+    windows = (app.widgets_ir or {}).get("windows") or []
+    return {
+        str(window.get("id") or "main") for window in windows if isinstance(window, dict)
+    } or {"main"}
+
+
+def _with_registry_lock(method):
+    @wraps(method)
+    def locked(self, *args, **kwargs):
+        with self._lock:
+            return method(self, *args, **kwargs)
+
+    return locked
+
+
 class OzmaAppRegistry:
     """Registry for reference, user-authored, and Connect-installed Ozma Apps."""
 
@@ -688,15 +726,19 @@ class OzmaAppRegistry:
         self._state_path = Path(state_path) if state_path is not None else None
         self._connect_client = connect_client
         self._now = now_fn
+        self._lock = RLock()
         self._apps: dict[str, OzmaAppDefinition] = {
             app.app_id: app for app in _reference_apps()
         }
         self._ir_frame_cache: dict[tuple[str, int], list[dict[str, Any]]] = {}
         self._window_targets: dict[str, dict[str, str]] = {}
         self._window_placements: dict[str, dict[str, dict[str, Any]]] = {}
+        self._runtimes: dict[AppInstanceRef, _RuntimeSnapshot] = {}
+        self._runtime_frame_seq = 0
         if self._state_path is not None and self._state_path.exists():
             self._load_state()
 
+    @_with_registry_lock
     def _save_state(self) -> None:
         if self._state_path is None:
             return
@@ -793,6 +835,7 @@ class OzmaAppRegistry:
                 code="ozma_app.invalid_dashboard",
             )
 
+    @_with_registry_lock
     def create_app(
         self,
         *,
@@ -862,6 +905,7 @@ class OzmaAppRegistry:
         self._save_state()
         return app_def
 
+    @_with_registry_lock
     def update_app(
         self,
         app_id: str,
@@ -899,15 +943,7 @@ class OzmaAppRegistry:
             existing.fabric_bindings = [FabricBinding(**b) for b in fabric_bindings]
         if widgets_ir is not None:
             existing.widgets_ir = dict(widgets_ir)
-            declared_windows = (existing.widgets_ir.get("windows") or [])
-            if declared_windows:
-                valid_window_ids = {
-                    str(window.get("id") or "main")
-                    for window in declared_windows
-                    if isinstance(window, dict)
-                }
-            else:
-                valid_window_ids = {"main"}
+            valid_window_ids = _window_ids(existing)
             targets = self._window_targets.get(app_id)
             if targets is not None:
                 self._window_targets[app_id] = {
@@ -922,12 +958,19 @@ class OzmaAppRegistry:
                     for window_id, placement in placements.items()
                     if window_id in valid_window_ids
                 }
+            for instance, runtime in self._runtimes.items():
+                if instance.app_id == app_id:
+                    for binding_id, bound in list(runtime.bindings.items()):
+                        if bound.binding.window.window_id not in valid_window_ids:
+                            del runtime.bindings[binding_id]
+                            runtime.retired_binding_ids.add(binding_id)
         if set_hints is not None:
             existing.set_hints = {k: dict(v) for k, v in set_hints.items()}
         existing.updated_at = self._now()
         self._save_state()
         return existing
 
+    @_with_registry_lock
     def delete_app(self, app_id: str) -> dict[str, Any]:
         existing = self.get_app(app_id)
         if existing.origin == "reference":
@@ -939,6 +982,9 @@ class OzmaAppRegistry:
         self._apps.pop(app_id, None)
         self._window_targets.pop(app_id, None)
         self._window_placements.pop(app_id, None)
+        for instance in list(self._runtimes):
+            if instance.app_id == app_id:
+                del self._runtimes[instance]
         self._save_state()
         return {"ok": True, "deleted": app_id}
 
@@ -968,6 +1014,62 @@ class OzmaAppRegistry:
             payload["native_ui"] = compile_app_for_native_set(app.to_dict(), delivery)
         return payload
 
+    @_with_registry_lock
+    def publish_runtime_snapshot(
+        self,
+        instance: AppInstanceRef,
+        nodes: list[dict[str, Any]],
+    ) -> None:
+        """Trusted host producer entry point; update UI without replacing its bindings."""
+        self.get_app(instance.app_id)
+        snapshot = copy.deepcopy(nodes)
+        runtime = self._runtimes.get(instance)
+        if runtime is None:
+            self._runtimes[instance] = _RuntimeSnapshot(snapshot)
+        else:
+            runtime.nodes = snapshot
+
+    @_with_registry_lock
+    def retire_runtime(self, instance: AppInstanceRef) -> None:
+        """The host has stopped this runtime; receiver disconnects do not retire it."""
+        self._runtimes.pop(instance, None)
+
+    def _runtime(self, app_id: str, instance: AppInstanceRef) -> _RuntimeSnapshot:
+        runtime = self._runtimes.get(instance) if instance.app_id == app_id else None
+        if runtime is None:
+            raise OzmaAppError("app runtime not found", status_code=404, code="ozma_app.runtime_not_found")
+        return runtime
+
+    @staticmethod
+    def _bound_window(runtime: _RuntimeSnapshot, binding_id: str) -> _BoundWindow:
+        bound = runtime.bindings.get(binding_id)
+        if bound is None:
+            raise OzmaAppError("presentation binding not found", status_code=404, code="ozma_app.binding_not_found")
+        return bound
+
+    @_with_registry_lock
+    def bind_window(self, app_id: str, binding: PresentationBinding) -> PresentationBinding:
+        runtime = self._runtime(app_id, binding.window.instance)
+        self._validate_window(self.get_app(app_id), binding.window.window_id)
+        bound = runtime.bindings.get(binding.binding_id)
+        if binding.binding_id in runtime.retired_binding_ids or (
+            bound is not None and bound.binding != binding
+        ):
+            raise OzmaAppError(
+                "binding ID already used; use a new ID",
+                status_code=409, code="ozma_app.binding_conflict",
+            )
+        if bound is None:
+            runtime.bindings[binding.binding_id] = _BoundWindow(binding)
+        return binding
+
+    @_with_registry_lock
+    def unbind_window(self, app_id: str, instance: AppInstanceRef, binding_id: str) -> None:
+        runtime = self._runtime(app_id, instance)
+        if runtime.bindings.pop(binding_id, None) is not None:
+            runtime.retired_binding_ids.add(binding_id)
+
+    @_with_registry_lock
     def remote_display_ir(
         self,
         app_id: str,
@@ -975,9 +1077,39 @@ class OzmaAppRegistry:
         frame_seq: int = 1,
         overlay_mode: str | None = None,
         base_seq: int | None = None,
+        instance: AppInstanceRef | None = None,
+        binding_id: str | None = None,
     ) -> dict[str, Any]:
         app = self.get_app(app_id)
         app_dict = app.to_dict()
+        if instance is not None:
+            runtime = self._runtime(app_id, instance)
+            bound = self._bound_window(runtime, binding_id) if binding_id is not None else None
+            app_dict["widgets_ir"]["nodes"] = runtime.nodes
+            self._runtime_frame_seq += 1
+            seq = self._runtime_frame_seq
+            base_nodes = None
+            placements = None
+            if bound is not None:
+                placements = {bound.binding.window.window_id: bound.placement}
+                if base_seq == bound.last_frame_seq:
+                    base_nodes = bound.last_nodes
+            frame = compile_remote_display_ir_frame(
+                app_dict,
+                frame_seq=seq,
+                overlay_mode=overlay_mode,
+                base_seq=base_seq,
+                base_nodes=base_nodes,
+                window_placements=placements,
+                instance=instance,
+                binding=bound.binding if bound is not None else None,
+            )
+            if bound is not None:
+                bound.last_frame_seq = seq
+                bound.last_nodes = runtime.nodes
+            return frame
+        if binding_id is not None:
+            raise OzmaAppError("a binding requires an app runtime selector")
         base_nodes: list[dict[str, Any]] | None = None
         if base_seq is not None:
             base_nodes = self._ir_frame_cache.get((app_id, base_seq))
@@ -994,6 +1126,16 @@ class OzmaAppRegistry:
         self._ir_frame_cache[(app_id, frame_seq)] = current_nodes
         return frame
 
+    @staticmethod
+    def _validate_window(app: OzmaAppDefinition, window_id: str) -> None:
+        if window_id not in _window_ids(app):
+            raise OzmaAppError(
+                f"unknown window '{window_id}' for app '{app.app_id}'",
+                status_code=404,
+                code="ozma_app.window_not_found",
+            )
+
+    @_with_registry_lock
     def move_remote_window(
         self,
         app_id: str,
@@ -1006,6 +1148,8 @@ class OzmaAppRegistry:
         width: int | None = None,
         height: int | None = None,
         display_layout: list[dict[str, Any]] | None = None,
+        instance: AppInstanceRef | None = None,
+        binding_id: str | None = None,
     ) -> dict[str, Any]:
         """Move/resize a remote top-level window in global desktop coordinates."""
         app = self.get_app(app_id)
@@ -1021,20 +1165,7 @@ class OzmaAppRegistry:
                 "display_id must be a non-empty logical display identifier",
                 code="ozma_app.invalid_display",
             )
-        windows = (app.widgets_ir or {}).get("windows") or [{"id": "main"}]
-        valid_ids = {
-            str(window.get("id") or "main")
-            for window in windows
-            if isinstance(window, dict)
-        }
-        if not valid_ids:
-            valid_ids = {"main"}
-        if window_id not in valid_ids:
-            raise OzmaAppError(
-                f"unknown window '{window_id}' for app '{app_id}'",
-                status_code=404,
-                code="ozma_app.window_not_found",
-            )
+        self._validate_window(app, window_id)
         if display_id is None and all(value is None for value in (x, y, width, height)):
             raise OzmaAppError(
                 "provide a display_id or window bounds",
@@ -1054,34 +1185,53 @@ class OzmaAppRegistry:
                     code="ozma_app.invalid_window_bounds",
                 )
             bounds = {"x": x, "y": y, "width": width, "height": height}
-        if display_id:
-            self._window_targets.setdefault(app_id, {})[window_id] = display_id
-        elif bounds is not None:
-            self._window_targets.get(app_id, {}).pop(window_id, None)
-        placement = self._window_placements.setdefault(app_id, {}).setdefault(window_id, {})
+        if instance is not None and binding_id is not None:
+            bound = self._bound_window(self._runtime(app_id, instance), binding_id)
+            if bound.binding.window.window_id != window_id or (
+                display_id is not None and display_id != bound.binding.display_id
+            ):
+                raise OzmaAppError(
+                    "placement does not match the selected binding",
+                    status_code=409, code="ozma_app.binding_conflict",
+                )
+            placement = bound.placement
+            display_id = bound.binding.display_id
+        elif instance is None and binding_id is None:
+            placement = self._window_placements.setdefault(app_id, {}).setdefault(window_id, {})
+            if display_id:
+                self._window_targets.setdefault(app_id, {})[window_id] = display_id
+                placement["display_id"] = display_id
+            elif bounds is not None:
+                self._window_targets.get(app_id, {}).pop(window_id, None)
+                placement.pop("display_id", None)
+        else:
+            raise OzmaAppError("runtime placement requires an instance and a binding")
         if bounds is not None:
             placement["bounds"] = bounds
         if display_layout is not None:
             placement["display_layout"] = copy.deepcopy(display_layout)
-        if display_id:
-            placement["display_id"] = display_id
-        elif bounds is not None:
-            placement.pop("display_id", None)
-        self._save_state()
-        latest_seq = max(
-            (seq for cached_app, seq in self._ir_frame_cache if cached_app == app_id),
-            default=frame_seq,
-        )
-        next_seq = max(frame_seq, latest_seq) + 1
+        if instance is None:
+            self._save_state()
+            latest_seq = max(
+                (seq for cached_app, seq in self._ir_frame_cache if cached_app == app_id),
+                default=frame_seq,
+            )
+            frame_seq = max(frame_seq, latest_seq)
         return {
             "ok": True,
             "app_id": app_id,
             "window_id": window_id,
             "display_id": display_id,
             "bounds": bounds,
-            "frame": self.remote_display_ir(app_id, frame_seq=next_seq),
+            "frame": self.remote_display_ir(
+                app_id,
+                frame_seq=frame_seq + 1,
+                instance=instance,
+                binding_id=binding_id,
+            ),
         }
 
+    @_with_registry_lock
     def handle_remote_display_action(
         self,
         app_id: str,
@@ -1348,6 +1498,29 @@ def _http_err(err: OzmaAppError) -> HTTPException:
     )
 
 
+def _select_runtime(
+    app_id: str,
+    host_scope: LogicalId | None = Query(None),
+    host_resource_id: LogicalId | None = Query(None),
+    instance_id: LogicalId | None = Query(None),
+) -> AppInstanceRef | None:
+    selectors = (host_scope, host_resource_id, instance_id)
+    if all(value is None for value in selectors):
+        return None
+    if any(value is None for value in selectors):
+        raise _http_err(OzmaAppError("provide host_scope, host_resource_id, and instance_id together"))
+    if not APP_ID_RE.fullmatch(app_id):
+        raise _http_err(OzmaAppError("invalid app_id", code="ozma_app.invalid_id"))
+    return AppInstanceRef(
+        app_id=app_id,
+        host=ResourceRef(scope=host_scope, resource_id=host_resource_id),
+        instance_id=instance_id,
+    )
+
+
+_RuntimeSelector = Annotated[AppInstanceRef | None, Depends(_select_runtime)]
+
+
 def build_ozma_apps_router(
     registry: OzmaAppRegistry,
     controls: Any | None = None,
@@ -1464,9 +1637,11 @@ def build_ozma_apps_router(
     @router.get("/{app_id}/remote-display-ir")
     def get_remote_display_ir(
         app_id: str,
+        instance: _RuntimeSelector,
         frame_seq: int = Query(1, ge=1),
         overlay_mode: str | None = Query(None),
         base_seq: int | None = Query(None, ge=1),
+        binding_id: LogicalId | None = Query(None),
     ) -> dict[str, Any]:
         try:
             return registry.remote_display_ir(
@@ -1474,6 +1649,8 @@ def build_ozma_apps_router(
                 frame_seq=frame_seq,
                 overlay_mode=overlay_mode,
                 base_seq=base_seq,
+                instance=instance,
+                binding_id=binding_id,
             )
         except OzmaAppError as err:
             raise _http_err(err) from err
@@ -1481,9 +1658,16 @@ def build_ozma_apps_router(
     @router.post("/{app_id}/remote-display-ir/action")
     async def post_remote_display_action(
         app_id: str,
+        instance: _RuntimeSelector,
         payload: _RemoteDisplayActionRequest = Body(...),
+        binding_id: LogicalId | None = Query(None),
     ) -> dict[str, Any]:
         try:
+            if instance is not None or binding_id is not None:
+                raise OzmaAppError(
+                    "runtime actions require host dispatch",
+                    status_code=501, code="ozma_app.runtime_actions_unavailable",
+                )
             descriptor = registry.declared_control_action(
                 app_id,
                 node_id=payload.node_id,
@@ -1628,7 +1812,10 @@ def build_ozma_apps_router(
 
     @router.post("/{app_id}/remote-display-ir/windows/placement")
     def move_remote_window(
-        app_id: str, payload: _RemoteWindowPlacementRequest = Body(...)
+        app_id: str,
+        instance: _RuntimeSelector,
+        payload: _RemoteWindowPlacementRequest = Body(...),
+        binding_id: LogicalId | None = Query(None),
     ) -> dict[str, Any]:
         try:
             return registry.move_remote_window(
@@ -1641,7 +1828,29 @@ def build_ozma_apps_router(
                 width=payload.width,
                 height=payload.height,
                 display_layout=payload.display_layout,
+                instance=instance,
+                binding_id=binding_id,
             )
+        except OzmaAppError as err:
+            raise _http_err(err) from err
+
+    @router.put("/{app_id}/remote-display-ir/bindings")
+    def bind_window(app_id: str, payload: PresentationBinding = Body(...)) -> PresentationBinding:
+        try:
+            return registry.bind_window(app_id, payload)
+        except OzmaAppError as err:
+            raise _http_err(err) from err
+
+    @router.delete("/{app_id}/remote-display-ir/bindings", status_code=204)
+    def unbind_window(
+        app_id: str,
+        instance: _RuntimeSelector,
+        binding_id: LogicalId = Query(...),
+    ) -> None:
+        try:
+            if instance is None:
+                raise OzmaAppError("unbinding requires an app runtime selector")
+            registry.unbind_window(app_id, instance, binding_id)
         except OzmaAppError as err:
             raise _http_err(err) from err
 
