@@ -95,6 +95,9 @@ pub const QUIC_TUNNEL_HEADER_LEN: usize = 1;
 /// is 1200; 1280 matches the IPv6 minimum path MTU and leaves room for the
 /// 1-byte tunnel header.
 const INITIAL_QUIC_MTU: u16 = 1280;
+/// Do not accept TLS early data on server-side QUIC handshakes. QUIC packets
+/// sent before handshake completion must not carry replayable mesh traffic.
+const QUIC_SERVER_MAX_EARLY_DATA_SIZE: u32 = 0;
 
 /// Certificate file written by [`MeshTlsIdentity::load_or_create`].
 pub const MESH_QUIC_CERT_FILE: &str = "quic-identity.cert.der";
@@ -1361,6 +1364,7 @@ impl QuicTunnelListener {
         Ok(QuicMeshLink::new(
             connection,
             peer,
+            fingerprint,
             mtu,
             Some(self.endpoint.clone()),
         ))
@@ -1529,7 +1533,14 @@ impl QuicTunnelConnector {
             mtu,
             "connected QUIC mesh tunnel"
         );
-        Ok(QuicMeshLink::new(connection, peer, mtu, Some(endpoint)))
+        let peer_fingerprint = connection_peer_fingerprint(&connection)?;
+        Ok(QuicMeshLink::new(
+            connection,
+            peer,
+            peer_fingerprint,
+            mtu,
+            Some(endpoint),
+        ))
     }
 
     /// Connect through a TURN allocation to `descriptor.endpoint`.
@@ -1636,7 +1647,14 @@ impl QuicTunnelConnector {
             mtu,
             "connected relayed QUIC mesh tunnel"
         );
-        Ok(QuicMeshLink::new(connection, peer, mtu, Some(endpoint)))
+        let peer_fingerprint = connection_peer_fingerprint(&connection)?;
+        Ok(QuicMeshLink::new(
+            connection,
+            peer,
+            peer_fingerprint,
+            mtu,
+            Some(endpoint),
+        ))
     }
 }
 
@@ -1644,6 +1662,7 @@ impl QuicTunnelConnector {
 pub struct QuicMeshLink {
     connection: Connection,
     peer: MeshNode,
+    peer_certificate_fingerprint: [u8; 32],
     mtu: u16,
     tx_bytes: AtomicU64,
     rx_bytes: AtomicU64,
@@ -1667,10 +1686,17 @@ impl fmt::Debug for QuicMeshLink {
 }
 
 impl QuicMeshLink {
-    fn new(connection: Connection, peer: MeshNode, mtu: u16, endpoint: Option<Endpoint>) -> Self {
+    fn new(
+        connection: Connection,
+        peer: MeshNode,
+        peer_certificate_fingerprint: [u8; 32],
+        mtu: u16,
+        endpoint: Option<Endpoint>,
+    ) -> Self {
         Self {
             connection,
             peer,
+            peer_certificate_fingerprint,
             mtu,
             tx_bytes: AtomicU64::new(0),
             rx_bytes: AtomicU64::new(0),
@@ -1684,6 +1710,16 @@ impl QuicMeshLink {
     /// Effective inner MTU negotiated for this connection.
     pub fn negotiated_mtu(&self) -> usize {
         usize::from(self.mtu)
+    }
+
+    /// SHA-256 fingerprint of the authenticated remote TLS leaf certificate.
+    ///
+    /// This is the exact peer certificate verified during the QUIC handshake;
+    /// it contains no certificate bytes or private key material. Callers can
+    /// bind this value to an external authorization record without treating
+    /// the local certificate or server pin as peer authorization.
+    pub fn peer_certificate_fingerprint(&self) -> [u8; 32] {
+        self.peer_certificate_fingerprint
     }
 
     fn usable(&self) -> bool {
@@ -1859,6 +1895,23 @@ fn fingerprint_bytes(certificate: &CertificateDer<'_>) -> [u8; 32] {
     bytes
 }
 
+fn connection_peer_fingerprint(connection: &Connection) -> Result<[u8; 32]> {
+    let certificates = connection
+        .peer_identity()
+        .and_then(|identity| identity.downcast::<Vec<CertificateDer<'static>>>().ok())
+        .ok_or_else(|| {
+            MeshError::TunnelUnauthenticated(
+                "QUIC mesh peer did not present a certificate".to_owned(),
+            )
+        })?;
+    let certificate = certificates.first().ok_or_else(|| {
+        MeshError::TunnelUnauthenticated(
+            "QUIC mesh peer presented an empty certificate chain".to_owned(),
+        )
+    })?;
+    Ok(fingerprint_bytes(certificate))
+}
+
 /// TLS alert carried by a QUIC crypto transport error, if any.
 fn tls_alert_code(error: &quinn::ConnectionError) -> Option<u8> {
     let code = match error {
@@ -1997,6 +2050,7 @@ fn build_server_config(
         .map_err(|error| {
             MeshError::TransportInvalid(format!("invalid QUIC mesh server certificate: {error}"))
         })?;
+    disable_server_early_data(&mut crypto);
     crypto.alpn_protocols = vec![config.alpn.as_bytes().to_vec()];
     let crypto = QuicServerConfig::try_from(crypto).map_err(|error| {
         MeshError::TransportInvalid(format!("invalid QUIC mesh TLS config: {error}"))
@@ -2004,6 +2058,10 @@ fn build_server_config(
     let mut server = ServerConfig::with_crypto(Arc::new(crypto));
     server.transport_config(Arc::new(transport_config(config, relayed)?));
     Ok(server)
+}
+
+fn disable_server_early_data(config: &mut rustls::ServerConfig) {
+    config.max_early_data_size = QUIC_SERVER_MAX_EARLY_DATA_SIZE;
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2440,5 +2498,28 @@ impl ClientCertVerifier for CaClientVerifier {
 
     fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
         self.inner.supported_verify_schemes()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quic_server_tls_config_disables_early_data() {
+        let identity = MeshTlsIdentity::generate("early-data-test").unwrap();
+        let mut config = rustls::ServerConfig::builder_with_provider(provider())
+            .with_protocol_versions(&[&rustls::version::TLS13])
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(vec![identity.certificate.clone()], identity.key())
+            .unwrap();
+
+        // Simulate a future Rustls default that enables early data, then apply
+        // the same guard used by the QUIC server config construction.
+        config.max_early_data_size = u32::MAX;
+        disable_server_early_data(&mut config);
+
+        assert_eq!(config.max_early_data_size, 0);
     }
 }
