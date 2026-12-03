@@ -465,6 +465,17 @@ Windows runtime behavior has not yet been qualified.
   render/capture endpoints, no default roles (`core_audio=partial`), and zero
   audio drivers. This is hosted software/test/package evidence; it does not
   qualify physical routing, hot-plug recovery, or driver lifecycle.
+- Windows run
+  [47032387013](https://github.com/ozmalabs/ozma/actions/runs/47032387013)
+  completed successfully at `acd8039` (`feat(audio): persist Windows endpoint
+  layout profiles`). The collector smoke job passed, and the Windows agent job
+  passed agent/node checks, Windows test-target compilation, the existing
+  resolver, process identity, mute-notification and endpoint-loopback tests,
+  `ozma-audio` and `ozma-agent` tests, and Windows release ZIP build/upload.
+  This validates Windows compilation, tests, package construction, and
+  collector execution for the saved-layout profile change. It does not qualify
+  a physical endpoint, native layout persistence, channel order, acoustic
+  output, routing, hot-plug behavior, or driver lifecycle.
 - Windows app-stream DTOs now include an optional transient process ID for
   diagnostics and future process-loopback targeting. It is not stored as a
   durable identity; PIDs can be reused after exit. Stable application matching
