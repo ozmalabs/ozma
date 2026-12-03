@@ -169,8 +169,15 @@ Windows runtime behavior has not yet been qualified.
   `MultiSourceMixBusPcmBlockProcessor` queues timestamped encoded packets by
   stable Plumb ID, supports per-source PCM encoding and the bus's declared
   output encoding, and reuses decode, render, and output buffers. The
-  multi-source processor is now used by the experimental Windows relay. It
-  does not resample or correct clock drift.
+  multi-source processor is now used by the experimental Windows relay. Each
+  capture source may use a nominal sample rate from one-half to twice the bus
+  rate; bounded linear interpolation maps packets to the bus clock using their
+  QPC start, including fractional packet phase and retained samples across
+  packet boundaries. The connected QPC drift estimator supplies a bounded
+  per-source correction when available; before a measurement or after reset,
+  the relay uses zero ppm. This is not a high-quality resampler, and neither
+  source synchronization nor drift behavior has been qualified on Windows
+  hardware.
 - The explicitly opted-in Windows experimental relay now handles saved
   multi-source mix-bus-to-output paths. It resolves source processes and the
   endpoint from a fresh complete graph and exposes start/stop controls. The
@@ -345,6 +352,12 @@ Windows runtime behavior has not yet been qualified.
   process identity from display names or claim that Ozma controls the player's
   audio route. Automatic package-to-executable identity resolution and live
   Windows GSMTC validation remain open.
+- Windows CI runs for the multi-rate synchronizer and QPC phase continuity
+  (`47006071764`), truncated-endpoint observation fix (`47007094352`), and
+  media-identity Plumb association (`47007958646`) are currently queued. These
+  runs have not yet supplied Windows build/test results; the existing portable
+  audio-store and UI checks do not qualify GSMTC runtime behavior, hot-plug
+  callbacks, or physical audio devices.
 - Windows app-stream DTOs now include an optional transient process ID for
   diagnostics and future process-loopback targeting. It is not stored as a
   durable identity; PIDs can be reused after exit. Stable application matching
@@ -784,8 +797,10 @@ The following are not yet implemented or validated:
   render the mix to the bus route's selected endpoint. The controller reports
   relay and bus state, and the UI exposes start/stop actions. This relay is not
   automatic policy enforcement and does not imply that arbitrary stored routes
-  are applied. It does not yet support resampling, virtual capture outputs, or
-  a no-duplicate guarantee.
+  are applied. It supports bounded linear source-rate conversion only for
+  source-to-bus rates between 1:2 and 2:1; this path remains unqualified on a
+  Windows host. Virtual capture outputs and a no-duplicate guarantee remain
+  unsupported.
   The relay starts process-loopback capture and then acquires a verified
   process-tree session mute lease, which restores prior mute state at teardown.
   Capture can begin before the lease is acquired, and session discovery/mute
