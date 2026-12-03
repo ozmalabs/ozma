@@ -553,3 +553,20 @@ def test_signalrgb_json_layout_and_html_theme_import() -> None:
     assert len(ext["shaders"]) == 1
     assert len(theme_res.widgets) == 2
 
+
+def test_wled_cfg_ledmap_and_presets_import() -> None:
+    import json
+    from display_importers.registry import import_source
+
+    cfg = {"hw": {"led": {"total": 60, "ins": [{"len": 60, "rgbw": True}]}}}
+    cfg_res = import_source("cfg.json", json.dumps(cfg).encode("utf-8"))
+    assert cfg_res.lossless
+    assert cfg_res.format == "wled"
+    assert cfg_res.extensions["wled"]["kind"] == "cfg"
+    assert cfg_res.extensions["wled"]["display_drivers"][0]["color_order"] == "rgbw"
+
+    ledmap = {"n": "Matrix 4x2", "width": 4, "height": 2, "map": [0, 1, 2, 3, 7, 6, 5, 4]}
+    map_res = import_source("ledmap.json", json.dumps(ledmap).encode("utf-8"))
+    assert map_res.extensions["wled"]["kind"] == "ledmap"
+    assert map_res.extensions["wled"]["display_drivers"][0]["topology"]["indices"] == [0, 1, 2, 3, 7, 6, 5, 4]
+

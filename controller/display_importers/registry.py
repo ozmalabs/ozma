@@ -14,6 +14,7 @@ from .base import BaseImporter, ImportContext, ImportError, ImportResult
 
 _CANDIDATE_CLASSES: tuple[tuple[str, str], ...] = (
     ("signalrgb", "SignalRgbImporter"),
+    ("wled", "WledImporter"),
     ("aida64", "Aida64Importer"),
     ("rainmeter", "RainmeterImporter"),
     ("wallpaper_engine", "WallpaperEngineImporter"),

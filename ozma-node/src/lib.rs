@@ -53,6 +53,7 @@ pub mod registration;
 pub mod rgb;
 pub mod rgb_graph;
 pub mod rpa;
+pub mod wled_compat;
 pub mod rtsp_runtime;
 pub mod scene_replay;
 pub mod seats;

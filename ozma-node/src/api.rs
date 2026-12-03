@@ -341,10 +341,12 @@ pub async fn serve_with_scene_replay_and_sink_and_browser_scene(
         Some(extra) => extra
             .merge(crate::parity_capabilities::parity_router())
             .merge(crate::rgb_graph::rgb_graph_router())
-            .merge(crate::display_driver_ir::display_driver_ir_router()),
+            .merge(crate::display_driver_ir::display_driver_ir_router())
+            .merge(crate::wled_compat::wled_compat_router()),
         None => crate::parity_capabilities::parity_router()
             .merge(crate::rgb_graph::rgb_graph_router())
-            .merge(crate::display_driver_ir::display_driver_ir_router()),
+            .merge(crate::display_driver_ir::display_driver_ir_router())
+            .merge(crate::wled_compat::wled_compat_router()),
     };
     let app = ozma_api::router::router_with_sinks_and_extra(
         dynamic,
