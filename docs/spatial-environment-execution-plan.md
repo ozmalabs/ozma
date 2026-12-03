@@ -66,8 +66,8 @@ Stages 0–1 are prerequisites. Stages 2–5 can proceed independently after int
 ## Execution status
 
 - Stage 0: recovered and documented in `docs/spatial-environment-baseline.md` (commit `4feb5a59e`).
-- Stage 1: implementation/tests remain unverified; the recovery worktree must be reconciled with the complete spatial history before attempting those changes. Cargo 1.75 cannot read lockfile v4.
-- Stage 2: not implemented; the worker correctly refused to add graph validation without a stable shared baseline.
+- Stage 1: implemented in `ozma-node/src/display_driver_ir.rs` (commit `de88416f5`): XYZ frame transform composition and oriented emitter/beam weighting, with unit tests. `git diff --check` passes; Rust test execution is blocked because Cargo 1.75 cannot read lockfile v4.
+- Stage 2: not implemented; the worker correctly refused to add graph validation without a stable shared baseline. Current frame traversal still picks the first parent on duplicate child frames and silently truncates cycles at the depth limit.
 - Stage 3: boundary documented in `docs/spatial-overlay-boundary.md` and `docs/spatial-presentation-ir-gap-analysis.md`; overlay revision replacement has a protocol test, but generic continuous spatial effect/lifecycle execution remains absent.
 - Stage 4: gap documented in `docs/calibration-observation-model-gap.md`; no observation model or calibration simulation implemented.
 - Stage 5: evidence audit in `docs/device-ir-stage5-audit.md`; Q3 Max claims remain unverified and physical validation is open.
