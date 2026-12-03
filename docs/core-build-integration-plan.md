@@ -119,6 +119,8 @@ and default-window callers still work.
 
 ### C4 — Presentation and input handoff
 
+**Incremental evidence:** [native presentation and focus handoff fixture](core-c4-handoff.md).
+
 **Owner:** session/presentation agent. Use the existing native scene and video
 paths for one live workload. Choose presentation representation, transform
 placement and interaction authority separately. Prepare the replacement before

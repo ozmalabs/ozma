@@ -15,11 +15,11 @@ use ozma_encode::{EncoderRegistry, SelectedEncoder};
 use ozma_input::{FakeInputSink, InputSink, SharedSink};
 use ozma_protocol::scene::SceneCommit;
 use ozma_protocol::{
-    transport::TransportInfo, ApiError, CheckStatus, ConsentRequirement, DiagnosticCheck,
+    transport::TransportInfo, ApiError, CheckStatus, ClientId, ConsentRequirement, DiagnosticCheck,
     DiagnosticReport, DisplayId, DisplayMode, DisplayTopology, DpmsState, EncoderBackend,
-    EndReason, NodeCapabilities, Permission, PermissionSet, PointerMode, RuntimeMetrics, Session,
-    SessionEvent, SessionId, SessionOffer, SessionSpec, SessionState, TrackKind, TransportMode,
-    TransportPreference, VirtualDisplaySpec,
+    EndReason, InputEvent, NodeCapabilities, Permission, PermissionSet, PointerMode,
+    RuntimeMetrics, Session, SessionEvent, SessionId, SessionOffer, SessionSpec, SessionState,
+    TrackKind, TransportMode, TransportPreference, VirtualDisplaySpec,
 };
 use ozma_session::{experimental_plan::*, SessionManager, SetupAdmission};
 use ozma_transport::candidate::{CandidateConfig, CandidateGatherer, CandidateSet, RelayPolicy};
@@ -127,10 +127,65 @@ pub struct SessionBackend {
     transport: Mutex<Option<TransportOffer>>,
     webtransport: Mutex<Option<TransportOffer>>,
     input: SharedSink,
+    native_focus: Mutex<NativeFocus>,
     scene_producer: Option<Arc<dyn SceneProducer>>,
     client_captures: Mutex<HashMap<SessionId, ClientCaptureHub>>,
     setup_instance: [u8; 16],
     setup_connections: Mutex<HashMap<SessionId, bool>>,
+}
+
+#[derive(Default)]
+struct NativeFocus {
+    owner: Option<SessionId>,
+    connections: HashMap<SessionId, FocusConnection>,
+    release_failed: bool,
+}
+
+struct FocusConnection {
+    client: ClientId,
+    sent_video: bool,
+    scene: bool,
+}
+
+/// Minimum presentation capability of the prepared replacement.
+#[derive(Clone, Copy, Debug)]
+pub enum NativePresentationRequirement {
+    Video,
+    Scene,
+}
+
+pub(crate) struct NativeInputConnection<'a> {
+    backend: &'a SessionBackend,
+    session: &'a SessionId,
+}
+
+impl NativeInputConnection<'_> {
+    pub(crate) fn prepared_video_sent(&self) {
+        let mut focus = self.backend.native_focus.lock().expect("native focus lock");
+        focus
+            .connections
+            .get_mut(self.session)
+            .expect("attached input connection")
+            .sent_video = true;
+    }
+}
+
+impl Drop for NativeInputConnection<'_> {
+    fn drop(&mut self) {
+        let mut focus = self.backend.native_focus.lock().expect("native focus lock");
+        let connection = focus
+            .connections
+            .remove(self.session)
+            .expect("attached input connection");
+        if focus.owner.as_ref() == Some(self.session) {
+            focus.owner = None;
+            let _ = self.backend.release_native_input(&mut focus);
+        }
+        let _ = self
+            .backend
+            .manager
+            .on_client_disconnect(self.session, &connection.client);
+    }
 }
 
 const SETUP_SCOPE: &str = "controller-native";
@@ -182,6 +237,7 @@ impl SessionBackend {
             transport: Mutex::new(None),
             webtransport: Mutex::new(None),
             input: Arc::new(FakeInputSink::default()),
+            native_focus: Mutex::new(NativeFocus::default()),
             scene_producer: None,
             client_captures: Mutex::new(HashMap::new()),
             setup_instance,
@@ -509,6 +565,134 @@ impl SessionBackend {
 
     pub fn input_sink(&self) -> &dyn InputSink {
         self.input.as_ref()
+    }
+
+    pub(crate) fn attach_native_input<'a>(
+        &'a self,
+        session: &'a SessionId,
+        client: &ClientId,
+        setup: bool,
+        scene: bool,
+    ) -> Result<NativeInputConnection<'a>, ApiError> {
+        let mut focus = self.native_focus.lock().expect("native focus lock");
+        if focus.connections.contains_key(session) || (setup && focus.owner.is_some()) {
+            return Err(ApiError::new(
+                ozma_protocol::codes::CONFLICT,
+                "The input connection is busy",
+            ));
+        }
+        if setup && focus.release_failed {
+            return Err(ApiError::new(
+                ozma_protocol::codes::CONFLICT,
+                "The target input sink could not release held input",
+            ));
+        }
+        self.manager.join(session, client)?;
+        if focus.owner.is_none()
+            && !focus.release_failed
+            && !self.manager.control_transferred(session)
+        {
+            match self.manager.claim_control(session, client) {
+                Ok(_) => focus.owner = Some(session.clone()),
+                Err(error) if setup => return Err(error),
+                Err(error) => tracing::debug!(%error, "Native connection remains view-only"),
+            }
+        }
+        focus.connections.insert(
+            session.clone(),
+            FocusConnection {
+                client: client.clone(),
+                sent_video: false,
+                scene: scene && self.scene_producer.is_some(),
+            },
+        );
+        Ok(NativeInputConnection {
+            backend: self,
+            session,
+        })
+    }
+
+    /// Target-local fixture operation. Call only after observing that the
+    /// replacement presents the same workload and satisfies its requirements.
+    /// Sending video alone is not evidence of a usable presentation. Pass the
+    /// exact requirements of the approved attempt; never relax them on retry.
+    pub fn transfer_native_focus(
+        &self,
+        from: &SessionId,
+        to: &SessionId,
+        required: NativePresentationRequirement,
+    ) -> Result<(), ApiError> {
+        let mut focus = self.native_focus.lock().expect("native focus lock");
+        let conflict = |message| ApiError::new(ozma_protocol::codes::CONFLICT, message);
+        if focus.owner.as_ref() != Some(from) || focus.release_failed {
+            return Err(conflict("The expected endpoint does not own target input"));
+        }
+        if self.manager.is_setup_session(from) || self.manager.is_setup_session(to) {
+            return Err(conflict(
+                "Setup control reservations do not support overlapping handoff",
+            ));
+        }
+        let next = focus
+            .connections
+            .get(to)
+            .filter(|next| next.sent_video)
+            .ok_or_else(|| {
+                conflict("The replacement control connection has not sent prepared video")
+            })?;
+        if matches!(required, NativePresentationRequirement::Scene) && !next.scene {
+            return Err(ApiError::new(
+                ozma_protocol::codes::UNSUPPORTED,
+                "The replacement cannot preserve the required scene presentation",
+            ));
+        }
+        let current = self.manager.get(from)?;
+        let replacement = self.manager.get(to)?;
+        if current.spec.tracks != replacement.spec.tracks
+            || current
+                .spec
+                .tracks
+                .first()
+                .and_then(|track| track.source_id.as_ref())
+                .is_none()
+        {
+            return Err(conflict(
+                "The replacement does not use the same capture tracks",
+            ));
+        }
+        let next_client = next.client.clone();
+        let previous_client = focus.connections[from].client.clone();
+        self.manager
+            .transfer_control(from, &previous_client, to, &next_client, || {
+                self.release_native_input(&mut focus)
+            })?;
+        focus.owner = Some(to.clone());
+        Ok(())
+    }
+
+    fn release_native_input(&self, focus: &mut NativeFocus) -> Result<(), ApiError> {
+        self.input.release_all().inspect_err(|error| {
+            // A sink can lose its local knowledge of held keys on failure.
+            // Don't admit another owner against an unknown target state.
+            focus.release_failed = true;
+            tracing::warn!(%error, "Native input release failed; target focus disabled");
+        })
+    }
+
+    pub(crate) fn submit_native_input(
+        &self,
+        session: &SessionId,
+        client: &ClientId,
+        event: &InputEvent,
+    ) -> Result<(), ApiError> {
+        let focus = self.native_focus.lock().expect("native focus lock");
+        if focus.owner.as_ref() != Some(session) || focus.release_failed {
+            return Err(ApiError::new(
+                ozma_protocol::codes::FORBIDDEN,
+                "The connection does not own target input",
+            ));
+        }
+        self.manager
+            .apply_input(session, client, || self.input.submit(event))
     }
 
     /// Replace the encoder registry with one that has been probed against the
