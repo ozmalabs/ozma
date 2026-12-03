@@ -757,9 +757,11 @@ Windows runtime behavior has not yet been qualified.
   unsupported app matchers, missing/ambiguous app streams or endpoints,
   inactive endpoints, unsupported routing capability, incomplete truncated
   inventories, and ready-but-unapplied routes. It matches application Plumbs
-  only by exact `application_id` to render/source streams and device Plumbs
-  only by exact stable ID to sink endpoints; it does not guess names or
-  executable paths. Runtime session/process and endpoint backend handles are
+  by exact stable application identity (`exe:` image path or package AUMID) to
+  render/source streams. On the Windows WASAPI graph it can resolve a full
+  `executable_path` when no explicit `application_id` is stored. Device Plumbs
+  match only by exact stable ID to sink endpoints; names are not guessed.
+  Runtime session/process and endpoint backend handles are
   returned only when each match is unique in a complete inventory. This
   assessment performs no audio mutation and never starts an experimental
   relay; `ready_but_unapplied` is not an applied route.
@@ -908,7 +910,10 @@ Windows runtime behavior has not yet been qualified.
   [registration requirements](https://learn.microsoft.com/en-us/windows/win32/api/audiopolicy/nf-audiopolicy-iaudiosessionmanager2-registersessionnotification)
   and [callback threading](https://learn.microsoft.com/en-us/windows/win32/api/audiopolicy/nf-audiopolicy-iaudiosessionnotification-onsessioncreated).
 
-The following are not yet implemented or validated:
+The following implementation and live-validation gates remain open. Software
+features already implemented are described in the completed-work record above;
+items below identify what is still missing or still needs an audio-equipped
+Windows host.
 
 - Automatic saved-route realization and normal route application. An
   explicitly started experimental relay can take multiple active stable
@@ -931,9 +936,7 @@ The following are not yet implemented or validated:
   windows through the saved graph, but startup timing, drift, underruns,
   whether muting affects process-loopback capture, and source restoration still
   require live Windows qualification before this can be reported as an applied
-  route. Live qualification must confirm the runtime behavior of the
-  lease-before-capture order, including session-creation timing and whether
-  muting affects process-loopback capture. Microsoft's
+  route. Microsoft's
   [`AUDCLNT_STREAMOPTIONS_POST_VOLUME_LOOPBACK` documentation](https://learn.microsoft.com/en-us/windows/win32/api/audioclient/ne-audioclient-audclnt_streamoptions)
   describes a loopback tap after volume/mute processing when requested; the
   default loopback tap is before that processing. Microsoft's
@@ -944,13 +947,17 @@ The following are not yet implemented or validated:
   describes capture scoped to a process tree and not tied to one physical
   endpoint. These documents do not specify whether muting a source render
   session preserves this process-loopback capture, so only a live host test can
-  answer that for the supported Windows path. Process-loopback startup waits up to
-  12 seconds; on timeout it requests cancellation and detaches the capture
+  answer that for the supported Windows path. Process-loopback startup waits up
+  to 12 seconds; on timeout it requests cancellation and detaches the capture
   worker so relay startup can restore the mute lease. A later return from a
   stalled native call observes cancellation and stops capture before
   publishing a successful startup. Core Audio mute and restore calls are
   synchronous and have no hard deadline, so an OS call that itself stalls can
   still delay startup cleanup or source restoration.
+- Live Windows validation of GSMTC session enumeration, metadata, playback
+  state, command availability, seek behavior, and session-to-stream association.
+  The node already enumerates sessions and exposes these controls in software;
+  hosted CI does not establish behavior with real media applications.
 - Enforcement of `Follow Windows default` or `Keep my routes` during default
   changes and hot-plug events.
 - A virtual audio driver, its signed installation lifecycle, or clean install,
@@ -968,7 +975,8 @@ The following are not yet implemented or validated:
   exist. See the [driver rollback constraint](windows-audio-driver-evaluation.md#installer-rollback-constraint).
 - Live Windows validation of hot-plug/default-change observations, endpoint
   notification behavior, native speaker-layout writes on representative
-  hardware, runtime, latency, drift, sleep/resume, and application compatibility.
+  hardware, relay runtime and acoustic output, latency, drift, sleep/resume, and
+  application compatibility.
 - Applied routing for either backend, including reliable realization reporting
   and enforcement of stored route/default policy.
 
@@ -1008,8 +1016,10 @@ making broad API changes.
   avoid duplicate audio when Ozma processes and re-renders it.
 - Play to a selected physical endpoint and measure round-trip latency, device
   removal recovery, and clock drift for two output devices.
-- Enumerate Windows media sessions and inspect metadata, playback state, and
-  which transport commands each session accepts.
+- Validate Windows media-session discovery and transport behavior with real
+  media applications; the GSMTC enumeration, metadata, playback-state, command,
+  timeline, and artwork paths are implemented, but their live Windows behavior
+  remains unqualified (see the open validation gates above).
 - Evaluate a maintained signed Sysvad-derived virtual audio driver for the
   needed render and capture endpoints. Record its license, signature chain,
   supported Windows versions, channel limits, installation privileges,
