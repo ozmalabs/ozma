@@ -1,0 +1,27 @@
+name: Controller OpenAPI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  drift:
+    name: Controller OpenAPI drift
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: astral-sh/setup-uv@v4
+      - name: Install controller dependencies
+        run: |
+          uv pip install --system cryptography
+          uv pip install --system -r controller/requirements.txt \
+            -c scripts/requirements-openapi.txt
+      - name: Regenerate controller OpenAPI
+        run: python3 scripts/gen-controller-openapi.py
+      - name: Check generated schema is committed
+        run: git diff --exit-code -- docs/openapi-controller.json

@@ -5301,6 +5301,7 @@ dependencies = [
  "quinn",
  "rand 0.8.5",
  "rcgen 0.13.2",
+ "ring",
  "rustls",
  "serde",
  "serde_json",
@@ -5312,6 +5313,7 @@ dependencies = [
  "tracing-subscriber",
  "tun-rs",
  "x25519-dalek",
+ "x509-parser 0.16.0",
  "zeroize",
 ]
 
@@ -5407,6 +5409,7 @@ dependencies = [
  "sysinfo 0.30.13",
  "tempfile",
  "thiserror 1.0.69",
+ "time",
  "tokio",
  "tokio-tungstenite",
  "tokio-util",
@@ -5633,6 +5636,8 @@ dependencies = [
  "async-trait",
  "bytes 1.11.1",
  "if-addrs 0.12.0",
+ "libc",
+ "libloading 0.8.9",
  "ozma-protocol",
  "ozma-turn",
  "quinn",

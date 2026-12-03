@@ -1,0 +1,10 @@
+# Pinned versions for the controller OpenAPI dump.
+#
+# FastAPI/Pydantic determine the resolved schema shape (notably the
+# PresentationBinding/WindowRef -Input/-Output split).  Install these with the
+# controller requirements when regenerating docs/openapi-controller.json so the
+# committed document is reproducible:
+#
+#   uv pip install -r controller/requirements.txt -c scripts/requirements-openapi.txt
+fastapi==0.135.3
+pydantic==2.12.5

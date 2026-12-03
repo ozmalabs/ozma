@@ -889,7 +889,25 @@ impl SessionBackend {
         }
     }
 
-    /// Session relay configuration from `OZMA_TURN_SERVERS` and credentials.
+    /// Apply controller-issued TURN credentials, overriding the development
+    /// `OZMA_TURN_*` values. Expired or malformed credentials are ignored so
+    /// the environment fallback remains usable.
+    pub fn with_turn_credentials(
+        mut self,
+        credentials: Option<&crate::registration::TurnCredentialSet>,
+    ) -> Self {
+        if let Some(credentials) = credentials {
+            if let Err(error) =
+                credentials.apply_to_candidate_config(&mut self.candidate_config, SystemTime::now())
+            {
+                tracing::warn!(%error, "controller TURN credentials ignored; keeping environment credentials");
+            }
+        }
+        self
+    }
+
+    /// Session relay configuration from `OZMA_TURN_SERVERS` and credentials,
+    /// or from controller-issued credentials when they were injected.
     pub fn relay_config(&self) -> Option<ozma_transport::TurnRelayConfig> {
         if self.candidate_config.relay_policy == RelayPolicy::Never {
             return None;

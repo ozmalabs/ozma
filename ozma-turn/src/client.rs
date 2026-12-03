@@ -54,6 +54,12 @@ pub struct TurnConfig {
     /// Run a background refresh task. Disable for one-shot tests or callers
     /// that refresh explicitly.
     pub auto_refresh: bool,
+    /// DER-encoded trust anchor for TURN over TLS.
+    ///
+    /// When set, this replaces the system/webpki roots so a private CA can be
+    /// validated without disabling certificate verification. `None` uses the
+    /// public roots. The value is runtime-only and never serialized.
+    pub tls_root_ca_der: Option<Vec<u8>>,
 }
 
 impl Default for TurnConfig {
@@ -64,6 +70,7 @@ impl Default for TurnConfig {
             lifetime: DEFAULT_LIFETIME,
             refresh_margin: Duration::from_secs(60),
             auto_refresh: true,
+            tls_root_ca_der: None,
         }
     }
 }
@@ -96,6 +103,15 @@ impl TurnConfig {
     /// Disable the background refresh task.
     pub fn without_auto_refresh(mut self) -> Self {
         self.auto_refresh = false;
+        self
+    }
+
+    /// Trust a private CA for TURN over TLS instead of the public roots.
+    ///
+    /// `ca_der` must be a DER-encoded X.509 certificate. Certificate
+    /// verification (name, validity and chain) stays enabled.
+    pub fn with_tls_root_ca_der(mut self, ca_der: impl Into<Vec<u8>>) -> Self {
+        self.tls_root_ca_der = Some(ca_der.into());
         self
     }
 }
@@ -198,6 +214,17 @@ impl TurnAllocation {
     /// Create or refresh a permission for a peer address.
     pub async fn create_permission(&self, peer: SocketAddr) -> Result<()> {
         self.inner.create_permission(peer).await
+    }
+
+    /// Create or refresh a permission for every port on `ip`.
+    ///
+    /// TURN permissions are keyed by IP (RFC 5766 section 8), so a listener
+    /// that accepts relayed peers from another TURN server authorizes that
+    /// server's relay IP, not one guessed port.
+    pub async fn create_permission_ip(&self, ip: IpAddr) -> Result<()> {
+        self.inner
+            .create_permission(SocketAddr::new(ip, 0))
+            .await
     }
 
     /// Bind a channel number to a peer, returning the channel.
@@ -421,7 +448,8 @@ impl ClientCore {
             TurnTransport::Tls => {
                 #[cfg(feature = "tls")]
                 {
-                    let stream = connect_tls(server, address).await?;
+                    let stream =
+                        connect_tls(server, address, config.tls_root_ca_der.as_deref()).await?;
                     let (io, abort) = stream_io(stream, Arc::clone(&dispatcher));
                     (io, abort)
                 }
@@ -829,14 +857,9 @@ impl Io {
                 Ok(())
             }
             Self::Stream { writer } => {
-                let length = u16::try_from(payload.len()).map_err(|_| {
-                    std::io::Error::new(
-                        std::io::ErrorKind::InvalidInput,
-                        "TURN frame exceeds the two-byte length field",
-                    )
-                })?;
+                // STUN and ChannelData both carry their own length field, so
+                // the stream is framed by those headers; no extra prefix.
                 let mut writer = writer.lock().await;
-                writer.write_all(&length.to_be_bytes()).await?;
                 writer.write_all(payload).await?;
                 writer.flush().await?;
                 Ok(())
@@ -958,21 +981,44 @@ fn spawn_stream_reader(
 ) -> AbortHandle {
     tokio::spawn(async move {
         loop {
-            let mut length = [0u8; 2];
-            if let Err(error) = reader.read_exact(&mut length).await {
-                debug!(error = %error, "TURN stream reader stopped");
-                return;
-            }
-            let length = usize::from(u16::from_be_bytes(length));
-            let mut payload = vec![0u8; length];
-            if let Err(error) = reader.read_exact(&mut payload).await {
-                debug!(error = %error, "TURN stream frame truncated");
-                return;
-            }
+            let payload = match read_stream_message(&mut reader).await {
+                Ok(payload) => payload,
+                Err(error) => {
+                    debug!(error = %error, "TURN stream reader stopped");
+                    return;
+                }
+            };
             dispatcher.dispatch(&payload).await;
         }
     })
     .abort_handle()
+}
+
+/// Read one RFC 5766 stream message.
+///
+/// STUN messages carry their body length in the header (total 20 + length);
+/// ChannelData carries the payload length at bytes 2..4 and is padded to a
+/// four-byte boundary. The first two bits distinguish the two formats.
+async fn read_stream_message(
+    reader: &mut ReadHalf<BoxedStream>,
+) -> std::io::Result<Vec<u8>> {
+    let mut header = [0u8; 4];
+    reader.read_exact(&mut header).await?;
+    let length = usize::from(u16::from_be_bytes([header[2], header[3]]));
+    let total = match header[0] & 0xC0 {
+        0x00 => 20 + length,
+        0x40 => 4 + ((length + 3) & !3),
+        _ => {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "TURN stream message has an unknown frame type",
+            ))
+        }
+    };
+    let mut payload = vec![0u8; total];
+    payload[..4].copy_from_slice(&header);
+    reader.read_exact(&mut payload[4..]).await?;
+    Ok(payload)
 }
 
 async fn resolve(authority: &str) -> Result<SocketAddr> {
@@ -1003,11 +1049,24 @@ fn lock<T>(mutex: &StdMutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 #[cfg(feature = "tls")]
-async fn connect_tls(server: &TurnServer, address: SocketAddr) -> Result<BoxedStream> {
-    use rustls::pki_types::ServerName;
+async fn connect_tls(
+    server: &TurnServer,
+    address: SocketAddr,
+    root_ca_der: Option<&[u8]>,
+) -> Result<BoxedStream> {
+    use rustls::pki_types::{CertificateDer, ServerName};
 
     let mut roots = rustls::RootCertStore::empty();
-    roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    match root_ca_der {
+        Some(ca_der) => {
+            roots
+                .add(CertificateDer::from(ca_der.to_vec()))
+                .map_err(|error| {
+                    TurnError::Tls(format!("invalid TURN TLS root CA certificate: {error}"))
+                })?;
+        }
+        None => roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned()),
+    }
     let config = rustls::ClientConfig::builder()
         .with_root_certificates(roots)
         .with_no_client_auth();
@@ -1015,7 +1074,10 @@ async fn connect_tls(server: &TurnServer, address: SocketAddr) -> Result<BoxedSt
     let stream = TcpStream::connect(address).await?;
     let server_name = ServerName::try_from(server.host.clone())
         .map_err(|error| TurnError::Config(format!("invalid TURN TLS server name: {error}")))?;
-    let stream = connector.connect(server_name, stream).await?;
+    let stream = connector
+        .connect(server_name, stream)
+        .await
+        .map_err(|error| TurnError::Tls(format!("TURN TLS handshake failed: {error}")))?;
     Ok(Box::new(stream))
 }
 
@@ -1054,6 +1116,10 @@ mod tests {
             .create_permission(peer_addr)
             .await
             .expect("permission");
+        allocation
+            .create_permission_ip(peer_addr.ip())
+            .await
+            .expect("permission by IP");
         assert_eq!(allocation.permissions(), vec![peer_addr.ip()]);
 
         // Send indication path before a channel exists.

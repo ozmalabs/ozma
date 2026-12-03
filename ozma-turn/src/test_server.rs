@@ -358,15 +358,9 @@ async fn serve_tcp(
     });
     let mut allocation = None;
     loop {
-        let mut length = [0u8; 2];
-        if reader.read_exact(&mut length).await.is_err() {
+        let Ok(payload) = read_message(&mut reader).await else {
             break;
-        }
-        let length = usize::from(u16::from_be_bytes(length));
-        let mut payload = vec![0u8; length];
-        if reader.read_exact(&mut payload).await.is_err() {
-            break;
-        }
+        };
         inner.stats.requests.fetch_add(1, Ordering::Relaxed);
         handle_packet(&inner, &payload, peer, &mut allocation, &out).await;
     }
@@ -374,12 +368,33 @@ async fn serve_tcp(
     Ok(())
 }
 
+/// STUN and ChannelData each carry their own length; no extra prefix.
+async fn read_message(
+    reader: &mut tokio::net::tcp::OwnedReadHalf,
+) -> std::io::Result<Vec<u8>> {
+    let mut header = [0u8; 4];
+    reader.read_exact(&mut header).await?;
+    let length = usize::from(u16::from_be_bytes([header[2], header[3]]));
+    let total = match header[0] & 0xC0 {
+        0x00 => 20 + length,
+        0x40 => 4 + ((length + 3) & !3),
+        _ => {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "unknown TURN stream frame",
+            ))
+        }
+    };
+    let mut payload = vec![0u8; total];
+    payload[..4].copy_from_slice(&header);
+    reader.read_exact(&mut payload[4..]).await?;
+    Ok(payload)
+}
+
 async fn write_frame(
     writer: &mut tokio::net::tcp::OwnedWriteHalf,
     payload: &[u8],
 ) -> std::io::Result<()> {
-    let length = u16::try_from(payload.len()).unwrap_or(u16::MAX);
-    writer.write_all(&length.to_be_bytes()).await?;
     writer.write_all(payload).await?;
     writer.flush().await
 }

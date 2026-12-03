@@ -2,7 +2,7 @@
 //! Pluggable QUIC backends.
 //!
 //! A session opens the same channels and uses the same framing whether its
-//! connection comes from the userspace `quinn` stack or from a future kernel
+//! connection comes from the userspace `quinn` stack or from the Linux kernel
 //! QUIC datapath. This module owns that boundary:
 //!
 //! - [`QuicBackend`] binds listeners and starts client connections;
@@ -11,15 +11,15 @@
 //! - [`QuicSendStream`] / [`QuicRecvStream`] are the byte-stream primitives.
 //!
 //! [`UserspaceQuicBackend`] adapts the existing `quinn` code. The kernel side
-//! is an honest probe and stub: [`KernelQuicProbe`] caches
-//! `socket(AF_INET, SOCK_DGRAM, IPPROTO_QUIC)` per process, and
-//! `KernelQuicBackend` (behind `kernel-quic`) returns a typed error instead of
-//! pretending the datapath exists.
+//! ([`KernelQuicBackend`], behind `kernel-quic`) implements the same traits on
+//! `socket(AF_INET, SOCK_DGRAM, IPPROTO_QUIC)` and loads `libquic` at runtime
+//! for the TLS handshake. [`KernelQuicProbe`] caches the socket probe per
+//! process.
 //!
 //! Selection is `OZMA_QUIC_BACKEND=auto|userspace|kernel` (default `auto`).
-//! Auto chooses the kernel backend only when it was compiled in *and* the
-//! probe succeeds; every other case uses userspace. Explicit `kernel` never
-//! falls back silently.
+//! Auto chooses the kernel backend only when it was compiled in, the probe
+//! succeeds, *and* libquic loads; every other case uses userspace. Explicit
+//! `kernel` never falls back silently.
 
 use std::fmt;
 use std::net::{IpAddr, SocketAddr};
@@ -38,6 +38,8 @@ use quinn::{
 };
 use tokio::time::timeout;
 
+#[cfg(all(feature = "kernel-quic", target_os = "linux"))]
+use super::kernel::KernelQuicBackend;
 use super::{
     build_client_config, build_server_config, timeout_error, QuicConfig, SelfSignedCertificate,
 };
@@ -431,6 +433,12 @@ pub enum QuicSendDatagramError {
     /// Datagram support is disabled locally.
     #[error("datagram support disabled")]
     Disabled,
+    /// The socket has no send buffer; the datagram may be retried.
+    #[error("datagram send would block")]
+    WouldBlock,
+    /// Any other datagram send error.
+    #[error("{0}")]
+    Other(String),
     /// The connection was lost.
     #[error("connection lost ({0:?})")]
     ConnectionLost(CloseReason),
@@ -882,55 +890,40 @@ fn quinn_close_reason(error: &ConnectionError, conn: &Connection) -> CloseReason
     }
 }
 
-/// Kernel QUIC backend. Compiled only with the `kernel-quic` feature.
+/// Linux kernel QUIC backend (compiled with `kernel-quic`).
 ///
-/// The adapter is deliberately a stub: construction succeeds only when the
-/// socket probe succeeds, and every bind/connect returns
-/// [`QuicBackendError::NotImplemented`] until the mainline-next kernel API is
-/// pinned. It never falls back to userspace on its own.
-#[cfg(feature = "kernel-quic")]
-#[derive(Clone, Debug)]
-pub struct KernelQuicBackend {
-    probe: KernelQuicProbe,
-}
+/// On Linux the real adapter lives in [`super::kernel`]. Other platforms keep
+/// a construction-only stub so selection still produces typed errors.
+#[cfg(all(feature = "kernel-quic", not(target_os = "linux")))]
+#[derive(Clone, Copy, Debug)]
+pub struct KernelQuicBackend;
 
-#[cfg(feature = "kernel-quic")]
+#[cfg(all(feature = "kernel-quic", not(target_os = "linux")))]
 impl KernelQuicBackend {
-    /// Construct after verifying that the kernel accepts a QUIC socket.
+    fn unavailable() -> QuicBackendError {
+        QuicBackendError::BackendUnavailable {
+            backend: QuicBackendKind::Kernel,
+            message: "the kernel QUIC backend is only implemented on Linux".to_owned(),
+        }
+    }
+
+    /// Construction always fails outside Linux.
     pub fn new() -> std::result::Result<Self, QuicBackendError> {
-        Self::from_probe(KernelQuicProbe::detect())
+        Err(Self::unavailable())
     }
 
-    /// Construct from an already-taken probe result. Used by selection so the
-    /// probe that gated the decision is the one recorded in the backend.
-    pub fn from_probe(probe: KernelQuicProbe) -> std::result::Result<Self, QuicBackendError> {
-        probe.ensure_available()?;
-        Ok(Self { probe })
+    /// Construction always fails outside Linux.
+    pub fn from_probe(_probe: KernelQuicProbe) -> std::result::Result<Self, QuicBackendError> {
+        Self::new()
     }
 
-    /// The probe that gated construction.
-    pub const fn probe(&self) -> &KernelQuicProbe {
-        &self.probe
-    }
-
-    /// Whether the kernel datapath adapter is wired. Always false in this
-    /// build; the constant flips with the real implementation.
+    /// Never ready outside Linux.
     pub const fn is_ready(&self) -> bool {
         false
     }
-
-    fn unavailable(&self) -> QuicBackendError {
-        QuicBackendError::NotImplemented {
-            backend: QuicBackendKind::Kernel,
-            message: "the kernel accepted IPPROTO_QUIC but the mainline-next \
-                      datapath API is not pinned in this build; use \
-                      OZMA_QUIC_BACKEND=userspace until the adapter lands"
-                .to_owned(),
-        }
-    }
 }
 
-#[cfg(feature = "kernel-quic")]
+#[cfg(all(feature = "kernel-quic", not(target_os = "linux")))]
 #[async_trait]
 impl QuicBackend for KernelQuicBackend {
     fn kind(&self) -> QuicBackendKind {
@@ -938,7 +931,7 @@ impl QuicBackend for KernelQuicBackend {
     }
 
     fn bind(&self, _addr: SocketAddr, _config: &QuicConfig) -> Result<Box<dyn QuicListener>> {
-        Err(self.unavailable().into())
+        Err(Self::unavailable().into())
     }
 
     async fn connect(
@@ -948,15 +941,34 @@ impl QuicBackend for KernelQuicBackend {
         _certificate_der: &[u8],
         _config: &QuicConfig,
     ) -> Result<Box<dyn QuicConnection>> {
-        Err(self.unavailable().into())
+        Err(Self::unavailable().into())
     }
+}
+
+/// True only when this build has the kernel adapter, the kernel accepts a
+/// QUIC socket, and `libquic` loads with every symbol the adapter needs.
+pub fn kernel_backend_ready() -> bool {
+    cfg!(all(feature = "kernel-quic", target_os = "linux"))
+        && KernelQuicProbe::detect().is_supported()
+        && kernel_libquic_available()
+}
+
+#[cfg(all(feature = "kernel-quic", target_os = "linux"))]
+fn kernel_libquic_available() -> bool {
+    super::kernel::libquic_available()
+}
+
+#[cfg(not(all(feature = "kernel-quic", target_os = "linux")))]
+fn kernel_libquic_available() -> bool {
+    false
 }
 
 /// Resolve a selection against a probe result.
 ///
 /// `kernel_compiled` is a parameter so tests can exercise both build shapes.
-/// Auto only selects kernel when the adapter is compiled *and* the probe
-/// succeeds. Explicit kernel reports its typed error instead of falling back.
+/// Auto only selects kernel when the adapter is compiled, the probe succeeds,
+/// *and* libquic loads. Explicit kernel reports its typed error instead of
+/// falling back.
 pub fn select_backend_with(
     selection: BackendSelection,
     probe: &KernelQuicProbe,
@@ -966,12 +978,42 @@ pub fn select_backend_with(
         BackendSelection::Userspace => Ok(Arc::new(UserspaceQuicBackend)),
         BackendSelection::Kernel => select_kernel(probe, kernel_compiled),
         BackendSelection::Auto => {
-            if kernel_compiled && probe.is_supported() {
-                select_kernel(probe, kernel_compiled)
+            if kernel_compiled && probe.is_supported() && kernel_libquic_available() {
+                match select_kernel(probe, kernel_compiled) {
+                    Ok(backend) => Ok(backend),
+                    // The library can disappear between the readiness check and
+                    // construction. Auto falls back; explicit kernel does not.
+                    Err(_) => Ok(Arc::new(UserspaceQuicBackend)),
+                }
             } else {
                 Ok(Arc::new(UserspaceQuicBackend))
             }
         }
+    }
+}
+
+/// Resolve a backend for a connection whose peer certificate may be pinned.
+/// The kernel adapter cannot enforce DER pins, so automatic selection must
+/// remain on userspace for pinned connections. Explicit kernel requests fail
+/// closed instead of weakening the requested peer authentication.
+pub fn select_connect_backend_with(
+    selection: BackendSelection,
+    probe: &KernelQuicProbe,
+    kernel_compiled: bool,
+    peer_certificate_der: &[u8],
+) -> std::result::Result<Arc<dyn QuicBackend>, QuicBackendError> {
+    if peer_certificate_der.is_empty() {
+        return select_backend_with(selection, probe, kernel_compiled);
+    }
+
+    match selection {
+        BackendSelection::Auto | BackendSelection::Userspace => Ok(Arc::new(UserspaceQuicBackend)),
+        BackendSelection::Kernel => Err(QuicBackendError::BackendUnavailable {
+            backend: QuicBackendKind::Kernel,
+            message: "kernel QUIC does not support pinned peer DER certificates; set \
+                     OZMA_QUIC_BACKEND=userspace or use auto"
+                .to_owned(),
+        }),
     }
 }
 
@@ -1115,9 +1157,14 @@ mod tests {
 
     #[cfg(feature = "kernel-quic")]
     #[test]
-    fn auto_uses_kernel_when_the_probe_succeeds_and_it_is_compiled() {
+    fn auto_uses_kernel_only_when_the_datapath_is_ready() {
         let backend = select_backend_with(BackendSelection::Auto, &probe(true), true).unwrap();
-        assert_eq!(backend.kind(), QuicBackendKind::Kernel);
+        let expected = if kernel_backend_ready() {
+            QuicBackendKind::Kernel
+        } else {
+            QuicBackendKind::Userspace
+        };
+        assert_eq!(backend.kind(), expected);
     }
 
     #[test]
@@ -1154,24 +1201,42 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "kernel-quic")]
     #[test]
-    fn kernel_backend_stub_never_fakes_a_connection() {
-        match KernelQuicBackend::new() {
-            // This host has no kernel QUIC module, which is the honest result.
-            Err(QuicBackendError::BackendUnavailable { backend, .. }) => {
+    fn pinned_connect_auto_and_userspace_select_userspace() {
+        for selection in [BackendSelection::Auto, BackendSelection::Userspace] {
+            let backend =
+                select_connect_backend_with(selection, &probe(true), true, b"pin").unwrap();
+            assert_eq!(backend.kind(), QuicBackendKind::Userspace);
+        }
+    }
+
+    #[test]
+    fn pinned_connect_explicit_kernel_is_typed_unavailable() {
+        let error =
+            select_connect_backend_with(BackendSelection::Kernel, &probe(true), true, b"pin")
+                .unwrap_err();
+        match error {
+            QuicBackendError::BackendUnavailable { backend, message } => {
                 assert_eq!(backend, QuicBackendKind::Kernel);
+                assert!(message.contains("pinned peer DER"));
             }
+            other => panic!("expected BackendUnavailable, got {other:?}"),
+        }
+    }
+
+    #[cfg(all(feature = "kernel-quic", target_os = "linux"))]
+    #[test]
+    fn kernel_backend_construction_matches_readiness() {
+        match KernelQuicBackend::new() {
             Ok(backend) => {
                 assert_eq!(backend.kind(), QuicBackendKind::Kernel);
-                assert!(!backend.is_ready());
-                assert!(matches!(
-                    backend.unavailable(),
-                    QuicBackendError::NotImplemented {
-                        backend: QuicBackendKind::Kernel,
-                        ..
-                    }
-                ));
+                assert!(backend.is_ready());
+                assert!(kernel_backend_ready());
+            }
+            Err(QuicBackendError::BackendUnavailable { backend, message }) => {
+                assert_eq!(backend, QuicBackendKind::Kernel);
+                assert!(!message.is_empty());
+                assert!(!kernel_backend_ready());
             }
             Err(other) => panic!("unexpected kernel backend error: {other:?}"),
         }

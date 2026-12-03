@@ -10,9 +10,10 @@
 //! `[channel: u8][payload]`; the channel must be marked unreliable by the
 //! negotiated [`ChannelMap`]. TLS 1.3 with ALPN `ozma/1` is mandatory.
 //!
-//! This is an adapter, not a WebTransport server: it uses raw QUIC with
-//! `quinn`, so a browser gateway (h3/WebTransport) can be layered on later
-//! without changing the channel contract.
+//! This is an adapter, not a WebTransport server: it uses raw QUIC through a
+//! pluggable backend (`quinn` by default, or Linux kernel QUIC behind
+//! `kernel-quic`), so a browser gateway (h3/WebTransport) can be layered on
+//! later without changing the channel contract.
 
 use std::fmt;
 use std::net::SocketAddr;
@@ -39,17 +40,23 @@ use crate::transport::SessionTransport;
 use ozma_turn::{RelaySocketConfig, TurnRelayConfig, TurnRelaySocket, TURN_RELAY_QUIC_MTU};
 
 pub mod backend;
-#[cfg(feature = "kernel-quic")]
+#[cfg(all(feature = "kernel-quic", target_os = "linux"))]
+#[allow(unsafe_code)]
+pub(crate) mod kernel;
+#[cfg(all(feature = "kernel-quic", not(target_os = "linux")))]
 pub use backend::KernelQuicBackend;
 pub use backend::{
-    backend_status, select_backend, select_backend_with, selected_backend, BackendSelection,
-    KernelQuicProbe, KernelQuicProbeResult, QuicBackend, QuicBackendError, QuicBackendKind,
-    QuicBackendStatus, QuicConnection, QuicConnectionError, QuicListener, QuicReadError,
-    QuicRecvStream, QuicSendDatagramError, QuicSendStream, UserspaceQuicBackend,
-    KERNEL_QUIC_IPPROTO, QUIC_BACKEND_ENV,
+    backend_status, kernel_backend_ready, select_backend, select_backend_with,
+    select_connect_backend_with, selected_backend, BackendSelection, KernelQuicProbe,
+    KernelQuicProbeResult, QuicBackend, QuicBackendError, QuicBackendKind, QuicBackendStatus,
+    QuicConnection, QuicConnectionError, QuicListener, QuicReadError, QuicRecvStream,
+    QuicSendDatagramError, QuicSendStream, UserspaceQuicBackend, KERNEL_QUIC_IPPROTO,
+    QUIC_BACKEND_ENV,
 };
 #[cfg(feature = "turn")]
 use backend::{bind_over_socket, connect_over_socket};
+#[cfg(all(feature = "kernel-quic", target_os = "linux"))]
+pub use kernel::KernelQuicBackend;
 
 /// ALPN for native Ozma QUIC sessions.
 pub const ALPN: &str = "ozma/1";
@@ -518,6 +525,18 @@ async fn send_payload(
                 "QUIC datagrams are not available on this connection",
             ))
         }
+        Err(QuicSendDatagramError::WouldBlock) => {
+            inner.metrics.record_send_error();
+            Err(transport_unavailable(
+                "QUIC datagram send would block; retry after the socket drains",
+            ))
+        }
+        Err(QuicSendDatagramError::Other(message)) => {
+            inner.metrics.record_send_error();
+            Err(transport_unavailable(format!(
+                "QUIC datagram send failed: {message}"
+            )))
+        }
         Err(QuicSendDatagramError::ConnectionLost(reason)) => {
             inner.metrics.record_send_error();
             inner.metrics.mark_closed();
@@ -689,6 +708,15 @@ impl QuicServer {
                 relay.server_authority()
             )));
         }
+        // A peer may allocate on a different TURN server. Its relayed packets
+        // arrive from that server's relay IP, which the controller signals in
+        // `permission_ips`; TURN permissions are per-IP.
+        for ip in &relay.permission_ips {
+            socket
+                .authorize_ip(*ip)
+                .await
+                .map_err(relay_api_error)?;
+        }
         let local = socket.relay_addr();
         let listener = bind_over_socket(
             socket.clone(),
@@ -802,7 +830,13 @@ impl QuicClient {
         config: QuicConfig,
         channels: ChannelMap,
     ) -> Result<QuicTransport> {
-        let backend = selected_backend()?;
+        let certificate_der = certificate_der.as_ref();
+        let backend = select_connect_backend_with(
+            BackendSelection::from_env()?,
+            &KernelQuicProbe::detect(),
+            cfg!(feature = "kernel-quic"),
+            certificate_der,
+        )?;
         Self::connect_with_backend(
             addr,
             server_name,
@@ -823,6 +857,15 @@ impl QuicClient {
         channels: ChannelMap,
         backend: &dyn QuicBackend,
     ) -> Result<QuicTransport> {
+        if backend.kind() == QuicBackendKind::Kernel && !certificate_der.as_ref().is_empty() {
+            return Err(QuicBackendError::BackendUnavailable {
+                backend: QuicBackendKind::Kernel,
+                message: "kernel QUIC cannot enforce the supplied peer DER certificate pin; \
+                         use the userspace backend"
+                    .to_owned(),
+            }
+            .into());
+        }
         let conn = backend
             .connect(addr, server_name, certificate_der.as_ref(), &config)
             .await?;
@@ -896,10 +939,22 @@ pub fn relay_config_from_protocol(relay: &ozma_protocol::TurnRelay) -> Result<Tu
     } else {
         Duration::from_secs(relay.ttl_seconds.min(3600))
     };
+    let permission_ips = relay
+        .permission_ips
+        .iter()
+        .map(|value| {
+            value.parse().map_err(|error| {
+                transport_unavailable(format!(
+                    "invalid TURN permission IP '{value}' in the session offer: {error}"
+                ))
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
     Ok(TurnRelayConfig {
         server,
         credentials,
         turn: ozma_turn::TurnConfig::default().with_lifetime(lifetime),
+        permission_ips,
     })
 }
 
@@ -925,7 +980,10 @@ pub(super) fn build_server_config_with_mtu(
     certificate: &SelfSignedCertificate,
     initial_mtu: Option<u16>,
 ) -> Result<ServerConfig> {
-    let mut crypto = rustls::ServerConfig::builder()
+    let crypto_provider = Arc::new(rustls::crypto::ring::default_provider());
+    let mut crypto = rustls::ServerConfig::builder_with_provider(crypto_provider)
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .map_err(|error| ApiError::internal(format!("invalid QUIC TLS versions: {error}")))?
         .with_no_client_auth()
         .with_single_cert(vec![certificate.certificate.clone()], certificate.key())
         .map_err(|error| ApiError::internal(format!("invalid QUIC server certificate: {error}")))?;
@@ -953,7 +1011,10 @@ pub(super) fn build_client_config_with_mtu(
     roots
         .add(CertificateDer::from(certificate_der.to_vec()))
         .map_err(|error| ApiError::internal(format!("invalid pinned QUIC certificate: {error}")))?;
-    let mut crypto = rustls::ClientConfig::builder()
+    let crypto_provider = Arc::new(rustls::crypto::ring::default_provider());
+    let mut crypto = rustls::ClientConfig::builder_with_provider(crypto_provider)
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .map_err(|error| ApiError::internal(format!("invalid QUIC TLS versions: {error}")))?
         .with_root_certificates(roots)
         .with_no_client_auth();
     crypto.alpn_protocols = config.alpn.clone();

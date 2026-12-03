@@ -190,6 +190,8 @@ pub fn turn_relay_from_proto(relay: &pb::TurnRelay) -> Result<TurnRelay, ApiErro
         credential: relay.credential.clone(),
         transport: transport_mode_from_proto(relay.transport)?,
         ttl_seconds: relay.ttl_seconds,
+        // Runtime-only signalling; the SDK/protobuf contract has no field yet.
+        permission_ips: Vec::new(),
     })
 }
 
