@@ -770,6 +770,29 @@ fn default_quality() -> String {
     "assumed".to_string()
 }
 
+/// Evidence attached to a value when producing world-model records. Kept
+/// additive/optional so existing WorldObject3d JSON remains compatible.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct WorldValueEvidence {
+    pub provenance: String,
+    pub confidence: f64,
+    /// Standard deviation in the value's declared unit; `None` means unknown.
+    #[serde(default)]
+    pub uncertainty: Option<f64>,
+}
+
+impl WorldValueEvidence {
+    pub fn validate(&self) -> Result<(), &'static str> {
+        if !self.confidence.is_finite() || !(0.0..=1.0).contains(&self.confidence) {
+            return Err("confidence must be finite and within [0, 1]");
+        }
+        if self.uncertainty.is_some_and(|v| !v.is_finite() || v < 0.0) {
+            return Err("uncertainty must be finite and non-negative when known");
+        }
+        Ok(())
+    }
+}
+
 /// Graph edge connecting a 3D World Model emitter/part to a Device / DisplayDriverIR pixel.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WorldDeviceEdge {
@@ -1034,12 +1057,69 @@ fn default_parent_type() -> String {
 /// Resolve the world-space origin `[x, y, z]` of `target_frame_id` by walking
 /// `WorldFrameEdge`s up the reference-frame hierarchy (with cycle guard).
 pub fn resolve_frame_origin_mm(frame_edges: &[WorldFrameEdge], target_frame_id: &str) -> [f64; 3] {
+    try_resolve_frame_origin_mm(frame_edges, target_frame_id).expect("invalid world frame graph")
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum WorldFrameGraphError {
+    #[error("frame {0:?} has more than one parent edge")]
+    DuplicateParent(String),
+    #[error("duplicate frame edge id {0:?}")]
+    DuplicateEdgeId(String),
+    #[error("cycle in frame graph at {0:?}")]
+    Cycle(String),
+    #[error("frame graph exceeds maximum depth of {0}")]
+    DepthExceeded(usize),
+    #[error("frame edge {edge:?} contains non-finite transform values")]
+    NonFiniteTransform { edge: String },
+}
+
+pub const WORLD_FRAME_MAX_DEPTH: usize = 32;
+
+/// Resolve an origin while reporting malformed graphs instead of silently
+/// selecting one parent or truncating a cycle/deep chain.
+pub fn try_resolve_frame_origin_mm(
+    frame_edges: &[WorldFrameEdge],
+    target_frame_id: &str,
+) -> Result<[f64; 3], WorldFrameGraphError> {
+    let mut by_child = BTreeMap::new();
+    let mut ids = std::collections::BTreeSet::new();
+    for edge in frame_edges {
+        if !ids.insert(&edge.id) {
+            return Err(WorldFrameGraphError::DuplicateEdgeId(edge.id.clone()));
+        }
+        if by_child
+            .insert(edge.child_frame_id.as_str(), edge)
+            .is_some()
+        {
+            return Err(WorldFrameGraphError::DuplicateParent(
+                edge.child_frame_id.clone(),
+            ));
+        }
+        if !edge
+            .translation_mm
+            .iter()
+            .chain(edge.rotation_deg.iter())
+            .all(|v| v.is_finite())
+        {
+            return Err(WorldFrameGraphError::NonFiniteTransform {
+                edge: edge.id.clone(),
+            });
+        }
+    }
     let mut chain = Vec::new();
     let mut cur = target_frame_id;
-    for _ in 0..32 {
-        let Some(edge) = frame_edges.iter().find(|e| e.child_frame_id == cur) else {
+    let mut visited = std::collections::BTreeSet::new();
+    for depth in 0..=WORLD_FRAME_MAX_DEPTH {
+        if !visited.insert(cur) {
+            return Err(WorldFrameGraphError::Cycle(cur.to_string()));
+        }
+        let Some(edge) = by_child.get(cur).copied() else {
             break;
         };
+        if depth == WORLD_FRAME_MAX_DEPTH {
+            return Err(WorldFrameGraphError::DepthExceeded(WORLD_FRAME_MAX_DEPTH));
+        }
         chain.push(edge);
         cur = &edge.parent_frame_id;
     }
@@ -1054,7 +1134,7 @@ pub fn resolve_frame_origin_mm(frame_edges: &[WorldFrameEdge], target_frame_id: 
         ];
         orientation = multiply_rotation(orientation, rotation_matrix(edge.rotation_deg));
     }
-    pos
+    Ok(pos)
 }
 
 #[derive(Serialize)]
@@ -1164,6 +1244,58 @@ mod tests {
             (p[0] - 10.0).abs() < 1e-9 && (p[1] - 5.0).abs() < 1e-9,
             "resolved origin was {p:?}"
         );
+    }
+
+    #[test]
+    fn frame_resolver_reports_duplicate_parent_cycle_and_depth() {
+        let edge = |id: &str, parent: &str, child: &str| WorldFrameEdge {
+            id: id.into(),
+            parent_frame_id: parent.into(),
+            parent_type: "world".into(),
+            child_frame_id: child.into(),
+            child_kind: WorldFrameKind::Object,
+            relationship: WorldRelationship::On,
+            slot: None,
+            translation_mm: [0.0; 3],
+            rotation_deg: [0.0; 3],
+        };
+        assert!(matches!(
+            try_resolve_frame_origin_mm(&[edge("a", "root", "x"), edge("b", "root2", "x")], "x"),
+            Err(WorldFrameGraphError::DuplicateParent(_))
+        ));
+        assert!(matches!(
+            try_resolve_frame_origin_mm(&[edge("a", "b", "a"), edge("b", "a", "b")], "a"),
+            Err(WorldFrameGraphError::Cycle(_))
+        ));
+        let deep: Vec<_> = (0..=WORLD_FRAME_MAX_DEPTH)
+            .map(|i| edge(&format!("e{i}"), &format!("f{i}"), &format!("f{}", i + 1)))
+            .collect();
+        assert!(matches!(
+            try_resolve_frame_origin_mm(&deep, "f0"),
+            Err(WorldFrameGraphError::DepthExceeded(_))
+        ));
+    }
+
+    #[test]
+    fn evidence_keeps_unknown_uncertainty_and_validates_ranges() {
+        let evidence = WorldValueEvidence {
+            provenance: "user_observation".into(),
+            confidence: 0.7,
+            uncertainty: None,
+        };
+        assert!(evidence.validate().is_ok());
+        assert!(serde_json::from_str::<WorldValueEvidence>(
+            &serde_json::to_string(&evidence).unwrap()
+        )
+        .unwrap()
+        .uncertainty
+        .is_none());
+        assert!(WorldValueEvidence {
+            confidence: 1.1,
+            ..evidence
+        }
+        .validate()
+        .is_err());
     }
 
     #[test]
