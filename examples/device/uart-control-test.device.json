@@ -1,0 +1,25 @@
+{
+  "ir_version": 1,
+  "id": "uart-control-test",
+  "name": "Generic UART control-path test fixture",
+  "provenance": {"source": "Ozma Device IR UART control integration fixture", "revision": "1"},
+  "buses": [
+    {"id": "serial0", "kind": "uart", "interface": "serial", "baud": 115200, "data_bits": 8, "parity": "none", "stop_bits": 1}
+  ],
+  "program": {
+    "init": [],
+    "sample": [],
+    "controls": {
+      "identify": [
+        {"op": "uart_write", "bus": "serial0", "data": [165, 90]},
+        {"op": "uart_read_frame", "bus": "serial0", "sync_prefix": [66, 77], "frame_length": 4, "max_scan_bytes": 8, "timeout_ms": 250, "into": "frame"},
+        {"op": "let", "name": "product_id", "value": {"fn": "bytes_int", "value": {"fn": "var", "name": "frame"}, "offset": 2, "width": 2, "endian": "big", "signed": false}},
+        {"op": "emit", "output": "product_id", "value": {"fn": "var", "name": "product_id"}}
+      ]
+    }
+  },
+  "outputs": [
+    {"id": "product_id", "kind": "sensor", "unit": "count", "decimal_places": 0, "range": [0, 65535], "provenance": {"source": "integration fixture", "references": [{"locator": "fake UART response frame", "confidence": "inferred"}]}}
+  ],
+  "limits": {"max_steps": 4, "max_total_delay_ms": 250, "max_transfer_bytes": 12, "max_repeat_count": 1, "max_variables": 2}
+}

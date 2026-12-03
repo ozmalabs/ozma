@@ -1273,6 +1273,58 @@ trait SerialPortOps: Send {
     fn clear_buffers(&mut self);
 }
 
+#[cfg(test)]
+struct FakeWritePort;
+
+#[cfg(test)]
+impl SerialPortOps for FakeWritePort {
+    fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+        Err(io::Error::new(io::ErrorKind::WouldBlock, "no fake RX data"))
+    }
+
+    fn write_all(&mut self, _: &[u8]) -> io::Result<()> {
+        Ok(())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+
+    fn try_clone_box(&self) -> io::Result<Box<dyn SerialPortOps>> {
+        Ok(Box::new(Self))
+    }
+
+    fn set_dtr(&mut self, _: bool) -> Result<(), serialport::Error> {
+        Err(fake_line_error())
+    }
+
+    fn set_rts(&mut self, _: bool) -> Result<(), serialport::Error> {
+        Err(fake_line_error())
+    }
+
+    fn read_pin(&mut self, _: SerialPin) -> Result<bool, serialport::Error> {
+        Err(fake_line_error())
+    }
+
+    fn set_break(&mut self) -> Result<(), serialport::Error> {
+        Err(fake_line_error())
+    }
+
+    fn clear_break(&mut self) -> Result<(), serialport::Error> {
+        Err(fake_line_error())
+    }
+
+    fn clear_buffers(&mut self) {}
+}
+
+#[cfg(test)]
+fn fake_line_error() -> serialport::Error {
+    serialport::Error::new(
+        serialport::ErrorKind::InvalidInput,
+        "fake serial line control unavailable",
+    )
+}
+
 #[derive(Clone, Copy, Debug)]
 enum SerialPin {
     Cts,
@@ -1877,6 +1929,13 @@ impl SerialService {
         let service = Self::new(config);
         lock(&service.inner.buffer).push(buffered);
         service.inner.connected.store(connected, Ordering::SeqCst);
+        service
+    }
+
+    #[cfg(test)]
+    pub(crate) fn fake_with_writer(config: SerialConfig, buffered: &[u8]) -> Self {
+        let service = Self::fake(config, buffered, true);
+        *lock(&service.inner.writer) = Some(Box::new(FakeWritePort));
         service
     }
 

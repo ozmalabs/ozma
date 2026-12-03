@@ -2410,8 +2410,13 @@ async fn run() -> std::process::ExitCode {
         error!("--device-ir-iio-map requires a selected Device IR artifact and cannot be combined with I²C, UART, or 1-Wire bindings");
         std::process::exit(2);
     }
+    let external_uart_control_requested = external_device_ir.as_ref().is_some_and(|artifact| {
+        !wants_device_ir_sensor
+            && !wants_external_device_ir
+            && !artifact.spec.program.controls.is_empty()
+    });
     if let Err(error) = validate_device_ir_uart_options(
-        wants_device_ir_sensor,
+        wants_device_ir_sensor || external_uart_control_requested,
         args.device_ir_uart_map.as_deref(),
         args.serial_device.is_some(),
         args.expansion_sensor_i2c_bus.is_some() || !args.device_ir_i2c_map.is_empty(),
@@ -4818,6 +4823,34 @@ async fn run() -> std::process::ExitCode {
         let i2c_addresses = parsed_maps.iter().filter_map(|(id, (_, address))| {
             address.map(|address| (id.clone(), address))
         }).collect();
+        let uart_services = if !wants_device_ir_sensor {
+            match args.device_ir_uart_map.as_deref() {
+                Some(entry) => {
+                    let binding_id = match validate_device_ir_uart_artifact_mapping(artifact, entry) {
+                        Ok(id) => id,
+                        Err(error) => {
+                            error!(error = %error, "invalid device IR UART mapping");
+                            return None;
+                        }
+                    };
+                    let Some(service) = serial_service.clone() else {
+                        error!("--device-ir-uart-map requires an explicitly configured --serial-device");
+                        return None;
+                    };
+                    let services = BTreeMap::from([(binding_id, service)]);
+                    if let Err(error) =
+                        ozma_node::device_ir_runtime::validate_uart_service_bindings(artifact, &services)
+                    {
+                        error!(error = %error, "invalid device IR UART service");
+                        return None;
+                    }
+                    services
+                }
+                None => BTreeMap::new(),
+            }
+        } else {
+            BTreeMap::new()
+        };
         let spi_maps = match validate_device_ir_spi_maps(
             artifact,
             &args.device_ir_spi_map,
@@ -4834,7 +4867,7 @@ async fn run() -> std::process::ExitCode {
             bus_state.clone(),
             i2c_maps,
             spi_maps,
-        ).map(|runtime| runtime.with_i2c_addresses(i2c_addresses)) {
+        ).map(|runtime| runtime.with_i2c_addresses(i2c_addresses).with_serial_services(uart_services)) {
             Ok(runtime) => match runtime.initialize() {
                 Ok(_) => Some(ozma_node::device_ir_control::DeviceIrControlService::new(artifact, runtime)),
                 Err(error) => {
@@ -6659,6 +6692,32 @@ fn parse_device_ir_uart_map(entry: &str) -> Result<String, String> {
     Ok(id.to_owned())
 }
 
+fn validate_device_ir_uart_artifact_mapping(
+    artifact: &ozma_device_ir::CompiledArtifact,
+    entry: &str,
+) -> Result<String, String> {
+    let id = parse_device_ir_uart_map(entry)?;
+    let uart_bindings: Vec<_> = artifact
+        .spec
+        .buses
+        .iter()
+        .filter(|binding| matches!(binding.bus, ozma_device_ir::Bus::Uart { .. }))
+        .collect();
+    if uart_bindings.len() != 1 {
+        return Err(format!(
+            "UART Device IR binding requires exactly one artifact UART bus; found {}",
+            uart_bindings.len()
+        ));
+    }
+    if uart_bindings[0].id != id {
+        return Err(format!(
+            "UART map ID `{id}` does not match artifact binding `{}`",
+            uart_bindings[0].id
+        ));
+    }
+    Ok(id)
+}
+
 fn validate_device_ir_uart_options(
     external_device_ir_selected: bool,
     uart_map: Option<&str>,
@@ -6672,7 +6731,7 @@ fn validate_device_ir_uart_options(
     };
     parse_device_ir_uart_map(mapping)?;
     if !external_device_ir_selected {
-        return Err("--device-ir-uart-map requires --expansion-sensor-type device-ir".into());
+        return Err("--device-ir-uart-map requires a selected Device IR sensor or an external control artifact".into());
     }
     if !serial_device_configured {
         return Err(
@@ -6691,6 +6750,14 @@ fn validate_device_ir_uart_options(
 #[cfg(test)]
 mod device_ir_uart_map_tests {
     use super::*;
+
+    fn uart_artifact() -> ozma_device_ir::CompiledArtifact {
+        let spec: ozma_device_ir::DeviceSpec = serde_json::from_str(include_str!(
+            "../../examples/device/uart-control-test.device.json"
+        ))
+        .unwrap();
+        ozma_device_ir::decode_artifact(&ozma_device_ir::compile(&spec).unwrap()).unwrap()
+    }
 
     fn parse_cli<I, T>(itr: I) -> Result<Box<Args>, clap::Error>
     where
@@ -6742,6 +6809,32 @@ mod device_ir_uart_map_tests {
         .unwrap();
         assert_eq!(parsed.device_ir_uart_map.as_deref(), Some("uart0"));
         assert!(parse_device_ir_uart_map("uart0:/dev/ttyUSB0").is_err());
+    }
+
+    #[test]
+    fn external_uart_control_requires_exact_artifact_binding() {
+        let artifact = uart_artifact();
+        assert_eq!(
+            validate_device_ir_uart_artifact_mapping(&artifact, "serial0").unwrap(),
+            "serial0"
+        );
+        assert!(validate_device_ir_uart_artifact_mapping(&artifact, "wrong")
+            .unwrap_err()
+            .contains("does not match artifact binding `serial0`"));
+        assert!(validate_device_ir_uart_options(false, Some("serial0"), true, false, false, false)
+            .is_err());
+        assert!(validate_device_ir_uart_options(true, Some("serial0"), true, false, false, false)
+            .is_ok());
+
+        let mut multiple = artifact.spec.clone();
+        let mut extra = multiple.buses[0].clone();
+        extra.id = "serial1".into();
+        multiple.buses.push(extra);
+        let multiple = ozma_device_ir::decode_artifact(&ozma_device_ir::compile(&multiple).unwrap())
+            .unwrap();
+        assert!(validate_device_ir_uart_artifact_mapping(&multiple, "serial0")
+            .unwrap_err()
+            .contains("exactly one artifact UART bus"));
     }
 }
 

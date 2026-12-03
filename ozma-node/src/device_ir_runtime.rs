@@ -8,10 +8,8 @@
 //! and initialization results persist across samples and controls.
 
 use crate::buses::{BusState, device_ir::DeviceRunner};
-use crate::serial::SerialService;
-use ozma_device_ir::{
-    CompiledArtifact, ExecutionError, ExecutionResult, Output, OutputKind, Value,
-};
+use crate::serial::{SerialParity, SerialService};
+use ozma_device_ir::{Bus, CompiledArtifact, ExecutionError, ExecutionResult, Output, OutputKind, Parity, Value};
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 use thiserror::Error;
@@ -21,6 +19,55 @@ use thiserror::Error;
 /// The values remain typed as the IR runtime's [`Value`] rather than being
 /// converted to JSON or to the legacy sensor representation.
 pub type DeviceIrValues = BTreeMap<String, Value>;
+
+/// Check an external UART control binding before runtime initialization. The
+/// map must name the artifact's sole UART bus exactly, and its existing
+/// SerialService must already carry the declared line settings.
+pub fn validate_uart_service_bindings(
+    artifact: &CompiledArtifact,
+    services: &BTreeMap<String, SerialService>,
+) -> Result<(), String> {
+    let uart_bindings: Vec<_> = artifact
+        .spec
+        .buses
+        .iter()
+        .filter(|binding| matches!(binding.bus, Bus::Uart { .. }))
+        .collect();
+    if uart_bindings.len() != 1 {
+        return Err(format!(
+            "UART Device IR control requires exactly one UART binding; found {}",
+            uart_bindings.len()
+        ));
+    }
+    let binding = uart_bindings[0];
+    if services.len() != 1 || !services.contains_key(&binding.id) {
+        return Err(format!(
+            "UART service map must contain exactly artifact binding `{}`",
+            binding.id
+        ));
+    }
+    let service = &services[&binding.id];
+    let Bus::Uart { baud, data_bits, parity, stop_bits, .. } = &binding.bus else {
+        unreachable!("binding was filtered as UART")
+    };
+    let expected_parity = match parity {
+        Parity::None => SerialParity::None,
+        Parity::Even => SerialParity::Even,
+        Parity::Odd => SerialParity::Odd,
+    };
+    let line = service.status().line;
+    if line.baud_rate != *baud
+        || line.data_bits != *data_bits
+        || line.parity != expected_parity
+        || line.stop_bits != *stop_bits
+    {
+        return Err(format!(
+            "UART binding `{}` line settings do not match the configured serial service",
+            binding.id
+        ));
+    }
+    Ok(())
+}
 
 #[derive(Debug, Error)]
 pub enum DeviceIrRuntimeError {
@@ -395,5 +442,58 @@ mod tests {
                 .to_string()
                 .contains("unknown control")
         );
+    }
+
+    #[test]
+    fn uart_service_binding_requires_one_exact_id_and_matching_line_settings() {
+        use crate::serial::{SerialConfig, SerialParity};
+        use ozma_device_ir::{decode_artifact, DeviceSpec};
+
+        let spec: DeviceSpec = serde_json::from_str(include_str!(
+            "../../examples/device/uart-control-test.device.json"
+        ))
+        .unwrap();
+        let artifact = decode_artifact(&compile(&spec).unwrap()).unwrap();
+        let service = |baud| {
+            let config = SerialConfig::new(
+                "/dev/ozma-uart-validation-test",
+                baud,
+                8,
+                SerialParity::None,
+                1,
+                Duration::from_millis(250),
+            )
+            .unwrap();
+            SerialService::fake(config, &[], true)
+        };
+        assert!(validate_uart_service_bindings(&artifact, &BTreeMap::new())
+            .unwrap_err()
+            .contains("exactly artifact binding `serial0`"));
+        assert!(validate_uart_service_bindings(
+            &artifact,
+            &BTreeMap::from([("other".into(), service(115_200))])
+        )
+        .unwrap_err()
+        .contains("exactly artifact binding `serial0`"));
+        assert!(validate_uart_service_bindings(
+            &artifact,
+            &BTreeMap::from([
+                ("serial0".into(), service(115_200)),
+                ("other".into(), service(115_200)),
+            ])
+        )
+        .unwrap_err()
+        .contains("exactly artifact binding `serial0`"));
+        assert!(validate_uart_service_bindings(
+            &artifact,
+            &BTreeMap::from([("serial0".into(), service(9_600))])
+        )
+        .unwrap_err()
+        .contains("line settings do not match"));
+        validate_uart_service_bindings(
+            &artifact,
+            &BTreeMap::from([("serial0".into(), service(115_200))]),
+        )
+        .unwrap();
     }
 }

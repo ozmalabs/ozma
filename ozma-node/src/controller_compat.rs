@@ -26323,6 +26323,11 @@ mod tests {
             ),
             ("GET", "/serial/read?max=16", None),
             ("GET", "/serial/stream?idle_ms=100", None),
+            (
+                "POST",
+                "/device-ir/uart-control-test/control/identify",
+                Some(serde_json::json!({})),
+            ),
             ("GET", "/api/v1/rpa/screen", None),
             (
                 "POST",
@@ -26425,6 +26430,16 @@ mod tests {
             .await
             .unwrap();
         assert_ne!(response.status(), StatusCode::UNAUTHORIZED);
+
+        let response = app
+            .clone()
+            .oneshot(authorized(
+                "POST",
+                "/device-ir/uart-control-test/control/identify",
+            ))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
 
         let response = app
             .clone()

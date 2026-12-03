@@ -238,10 +238,14 @@ artifacts can also be loaded with `--device-ir-artifact` and explicit
 `--device-ir-i2c-map ID:BUS` bindings, then invoked through guarded
 `POST /device-ir/{device}/control/{control}` routes. JSON parameters are typed
 and checked by the same IR runtime; `ozma-device-run` also accepts
-`--control-params JSON`. The node control service now accepts explicit I²C and SPI maps; UART mappings
-and other configured bus operations remain available through the standalone
-runner. SPI mappings are exact artifact logical IDs to allowlisted
+`--control-params JSON`. The node control service accepts explicit I²C, SPI,
+and UART mappings. UART uses `--device-ir-uart-map ID` to bind the artifact's
+sole UART logical ID to the already configured serial service; baud, data
+bits, parity, and stop bits must match before initialization. The runtime
+shares the service with the serial API and retains IR transfer and timeout
+bounds. SPI mappings are exact artifact logical IDs to allowlisted
 `/dev/spidevX.Y` paths. See [`device-ir-spi-control-acceptance.md`](device-ir-spi-control-acceptance.md)
+and [`device-ir-uart-control-acceptance.md`](device-ir-uart-control-acceptance.md),
 and [`device-ir-control.md`](device-ir-control.md).
 The datasheet-accepted BME280 definition is also compiled into the embedded
 catalog and can be selected by exact ID with `--device-ir-device-id bme280`; the deprecated
@@ -557,9 +561,8 @@ and typed parameter values before sensor construction. See
 
 **Remaining limits:** CAN-FD IR declares nominal/data bitrates and each
 operation's frame format, but does not configure the host interface; the
-operator must configure an FD-capable SocketCAN link before execution. The node daemon control service supports explicit logical I²C and SPI
-mappings; UART mappings and other configured adapters remain available through
-`ozma-device-run`. The generic
+operator must configure an FD-capable SocketCAN link before execution. The node daemon control service supports explicit logical I²C, SPI, and UART
+mappings; other configured adapters remain available through `ozma-device-run`. The generic
 ADC fixture emits raw counts until a concrete converter's scale is supplied.
 Renode's BME280 model does not provide nonzero calibration coefficients, so
 its simulator acceptance remains protocol/safe-guard coverage; Si7021 is the

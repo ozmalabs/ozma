@@ -295,10 +295,11 @@ mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(response.status(), StatusCode::OK);
+        let status = response.status();
         let body = axum::body::to_bytes(response.into_body(), 16 * 1024)
             .await
             .unwrap();
+        assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
         let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(json["outputs"]["level"], 42);
 
@@ -375,5 +376,69 @@ mod tests {
         assert_eq!(calls[0].1.tx, [0x9f, 0, 0, 0]);
         assert_eq!(calls[0].1.mode, 3);
         assert_eq!(calls[0].1.speed_hz, 2_000_000);
+    }
+
+    #[tokio::test]
+    async fn uart_control_artifact_uses_shared_serial_service_for_write_and_framed_read() {
+        use crate::buses::{BusConfig, BusState};
+        use crate::device_ir_runtime::{validate_uart_service_bindings, DeviceIrRuntime};
+        use crate::serial::{SerialConfig, SerialParity, SerialService};
+        use ozma_device_ir::{decode_artifact, DeviceSpec};
+        use std::collections::BTreeMap;
+        use std::time::Duration;
+
+        let spec: DeviceSpec = serde_json::from_str(include_str!(
+            "../../examples/device/uart-control-test.device.json"
+        ))
+        .unwrap();
+        let artifact = decode_artifact(&ozma_device_ir::compile(&spec).unwrap()).unwrap();
+        let serial_config = SerialConfig::new(
+            "/dev/ozma-uart-control-test",
+            115_200,
+            8,
+            SerialParity::None,
+            1,
+            Duration::from_millis(250),
+        )
+        .unwrap();
+        let serial = SerialService::fake_with_writer(serial_config, &[]);
+        let serial_map = BTreeMap::from([("serial0".to_owned(), serial.clone())]);
+        validate_uart_service_bindings(&artifact, &serial_map).unwrap();
+        let runtime = DeviceIrRuntime::new(
+            &artifact,
+            BusState::new(BusConfig::default()).unwrap(),
+            BTreeMap::new(),
+            BTreeMap::new(),
+        )
+        .unwrap()
+        .with_serial_services(serial_map);
+        runtime.initialize().unwrap();
+        let router = DeviceIrControlService::router(Some(DeviceIrControlService::new(
+            &artifact, runtime,
+        )));
+        let injector = serial.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(20));
+            injector.push_rx_for_test(&[0, 0x42, 0x4d, 0x01, 0x02]);
+        });
+        let response = router
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/device-ir/uart-control-test/control/identify")
+                    .header("content-type", "application/json")
+                    .body(Body::from("{}"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let status = response.status();
+        let body = axum::body::to_bytes(response.into_body(), 16 * 1024)
+            .await
+            .unwrap();
+        assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+        let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(body["outputs"]["product_id"], 0x0102);
+        assert_eq!(serial.status().bytes_out, 2);
     }
 }
