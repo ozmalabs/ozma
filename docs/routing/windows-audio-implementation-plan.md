@@ -352,12 +352,17 @@ Windows runtime behavior has not yet been qualified.
   process identity from display names or claim that Ozma controls the player's
   audio route. Automatic package-to-executable identity resolution and live
   Windows GSMTC validation remain open.
-- Windows CI runs for the multi-rate synchronizer and QPC phase continuity
-  (`47006071764`), truncated-endpoint observation fix (`47007094352`), and
-  media-identity Plumb association (`47007958646`) are currently queued. These
-  runs have not yet supplied Windows build/test results; the existing portable
-  audio-store and UI checks do not qualify GSMTC runtime behavior, hot-plug
-  callbacks, or physical audio devices.
+- Full Windows CI run [47006071764](https://github.com/ozmalabs/ozma/actions/runs/47006071764)
+  passed on `e1f6c0e` (multi-rate synchronization and QPC phase continuity).
+  The collector smoke check and Windows agent job passed, including Windows
+  agent/node checks, node test-target compilation, saved-route resolver,
+  session-mute notification and endpoint-loopback tests, `ozma-audio` and
+  `ozma-agent` tests, and Windows release ZIP build/upload. The collector
+  returned no physical endpoints on the headless runner, so this is compile,
+  test, packaging, and collector-smoke evidence only. The run predates the
+  later truncated-inventory and media-association changes; Windows CI for those
+  changes (`47007094352` and `47007958646`) remains queued. No run here qualifies
+  physical audio, hot-plug recovery, GSMTC behavior, or driver lifecycle.
 - Windows app-stream DTOs now include an optional transient process ID for
   diagnostics and future process-loopback targeting. It is not stored as a
   durable identity; PIDs can be reused after exit. Stable application matching
