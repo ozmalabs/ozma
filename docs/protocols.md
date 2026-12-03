@@ -536,7 +536,7 @@ both it and an HTTP 200 from the controller `/health` route.
 
 ## Security Envelope
 
-All protocols operate **inside a WireGuard mesh** (overlay network `10.200.0.0/16`, tunnel port UDP 51820). WireGuard provides mutual device authentication (Curve25519 keypairs) and encryption (ChaCha20-Poly1305) for every byte on every path. Where WireGuard is unavailable or blocked, the same overlay can be carried by a QUIC mesh tunnel with TLS 1.3 and mutual certificate pinning; the overlay address, route, DNS and policy behaviour is identical. No individual protocol needs its own encryption layer.
+All protocols operate **inside a WireGuard mesh** (overlay network `10.200.0.0/16`, tunnel port UDP 51820). WireGuard provides mutual device authentication (Curve25519 keypairs) and encryption (ChaCha20-Poly1305) for every byte on every path. Where WireGuard is unavailable or blocked, the same overlay can be carried by a QUIC mesh tunnel with TLS 1.3 and mutual certificate pinning; the overlay address, route, DNS and policy behaviour is identical. HID/control over the legacy UDP envelope additionally requires the controller's authenticated XChaCha20-Poly1305 session and is fail-closed; all other protocols rely on the overlay.
 
 See [security.md](security.md) for the full security architecture.
 
@@ -550,7 +550,7 @@ Port 51820 is the only port exposed on the physical network. All other ports are
 |---|---|---|---|
 | **51820** | **UDP** | **Any ↔ Controller** | **WireGuard tunnel** |
 | 51821 | UDP | Any ↔ Any | QUIC mesh tunnel listener (`OZMA_MESH_QUIC_PORT`) |
-| 7331 | UDP | Controller → Node | HID keyboard/mouse reports |
+| 7331 | UDP | Controller → Node | HID keyboard/mouse reports (AEAD session required; legacy UDP) |
 | 7332 | UDP | Controller → Node | MJPEG camera feed |
 | 6980 | UDP | Bidirectional | VBAN uncompressed audio |
 | 7340 | UDP | Bidirectional | Opus RTP compressed audio |
@@ -584,7 +584,7 @@ Nodes announce themselves using mDNS.
 | `cap` | `hid,audio,camera` | Comma-separated declared capabilities |
 | `api_port` | `7382` | Node HTTP API port |
 | `quic_port` | `4433` | Native QUIC/WebTransport port, when enabled |
-| `hid_port` | `7331` | HID listener port (legacy UDP) |
+| `hid_port` | `7331` | HID listener port (legacy UDP, AEAD session required) |
 | `audio_port` | `6980` | VBAN audio port |
 | `stream_port` / `stream_path` | `7382` / `/hls` | Capture stream endpoint |
 | `hw` | `milkv-duo-s` | Hardware platform identifier |
@@ -623,7 +623,12 @@ Mouse payload (6 bytes):
   X/Y are 0–32767 absolute coordinates.
 ```
 
-The Controller captures evdev events, translates to HID reports, and sends them over UDP to the active node's HID port.
+The Controller captures evdev events, translates to HID reports, and sends them
+over UDP to the active node's HID port **only after an authenticated encrypted
+session is established** (see [Encrypted Wire Format](#encrypted-wire-format)).
+The legacy UDP envelope is the `0x01`/`0x02` payload inside the AEAD frame, not
+the bare `type || payload` bytes. If the active node has no session, the
+controller drops and counts the event; there is no plaintext fallback.
 
 ---
 
@@ -820,6 +825,10 @@ Bytes 10-N:  Ciphertext + 16-byte Poly1305 MAC
 3. Node responds: version + ephemeral pubkey + signature + certificate + timestamp
 4. Both compute X25519 DH → HKDF-SHA256 → session keys (separate send/recv)
 5. Channel binding: both verify a session ID derived from the transcript hash
+6. PyNaCl is mandatory for all of the above. If it is missing, the controller
+   raises `CryptoConfigError` at startup and does not run degraded. There is no
+   plaintext or HMAC-only transport mode; `OZMA_ALLOW_INSECURE_TRANSPORT` has
+   been removed. Unauthenticated HID events are dropped and counted.
 
 ## Message Versioning
 
@@ -852,7 +861,9 @@ native sessions and JSON for the legacy/debug path. Consequences:
 
 The legacy UDP AEAD envelope is separate from the session protocol and remains
 in use by controller-compatible HID/audio until the encrypted path is
-implemented by the Rust node. The table above is the implementation contract;
+implemented by the Rust node. It is fail-closed: HID requires an authenticated
+session and is dropped otherwise, PyNaCl is mandatory, and no plaintext or
+HMAC-only fallback exists. The table above is the implementation contract;
 the older `protocol/specs` documents (which used different values) are retired
 and now live, unedited, in `sdk/spec/prose/protocol/`. The SDK owns the
 protocol specifications; this document is a summary, not the contract.

@@ -85,6 +85,30 @@ Mobile clients occupy a distinct `/16` (`10.202.0.0/16`) that is explicitly **ex
 
 ---
 
+## HID Transport Encryption (Fail-Closed)
+
+Input reaches a node over the legacy UDP HID path only inside an authenticated
+`SessionState` established by `controller/session.py` (X25519 + Ed25519 identity
+binding → HKDF-SHA-256 → XChaCha20-Poly1305). The hybrid QUIC/WebTransport path
+is the target transport; the legacy UDP envelope is only for
+controller-compatible nodes and has the same mandatory session gate.
+
+- If there is no `SessionManager`, no active node, or no session for that node,
+  `controller/hid.py` drops the event. It never falls back to `type || payload`
+  plaintext.
+- Session setup uses the authenticated HTTP `/session/init` handshake.
+  Keystrokes are never used to bootstrap a session.
+- Dropped events are counted (`HIDForwarder.status()` exposes
+  `encrypted_session_required`, `dropped_unauthenticated`, `last_drop_reason`)
+  and logged at most once every 10 seconds. Logs contain node IDs and counts,
+  never keystroke data.
+- `controller/transport.py` requires PyNaCl for key generation, Ed25519
+  signing/verification and XChaCha20-Poly1305 encrypt/decrypt. Missing PyNaCl
+  raises `CryptoConfigError` at `SessionManager` startup, so the controller does
+  not start degraded.
+- `OZMA_ALLOW_INSECURE_TRANSPORT` and the HMAC-only unencrypted mode have been
+  removed. There is no plaintext or authenticated-but-unencrypted fallback.
+
 ## Device Assurance Levels
 
 Every Ozma endpoint — hardware node, desktop agent, mobile app — is assigned a **device assurance level** at enrollment based on the hardware security capabilities it can demonstrate. This level is stored in the controller's device registry, surfaced in the admin UI, and can be used as a policy gate.
