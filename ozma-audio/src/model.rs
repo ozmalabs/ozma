@@ -165,6 +165,59 @@ pub struct AudioEndpointMixFormat {
 }
 
 impl AudioEndpointMixFormat {
+    /// Whether this known PCM format can be fed to a shared-mode WASAPI
+    /// renderer using `AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM` without changing
+    /// the declared channel layout. Sample rate and PCM encoding may differ;
+    /// channel count and speaker positions must agree.
+    pub fn supports_shared_mode_autoconvert_from(&self, input: &Self) -> bool {
+        fn canonical_mask(format: &AudioEndpointMixFormat) -> Option<u32> {
+            if let Some(mask) = format.channel_mask {
+                if mask != 0 {
+                    if mask & !0x0003_ffff != 0 || mask.count_ones() != u32::from(format.channels) {
+                        return None;
+                    }
+                    return Some(mask);
+                }
+            }
+            match format.channels {
+                1 => Some(0x4), // front center
+                2 => Some(0x3), // front left + front right
+                _ => None,
+            }
+        }
+
+        fn known_pcm(format: &AudioEndpointMixFormat) -> bool {
+            if !(8_000..=192_000).contains(&format.sample_rate_hz)
+                || !(1..=8).contains(&format.channels)
+                || format.block_align == 0
+            {
+                return false;
+            }
+            let bits_supported = match format.format_tag {
+                1 => matches!(format.bits_per_sample, 16 | 24 | 32),
+                3 => format.bits_per_sample == 32,
+                0xfffe => {
+                    format.valid_bits_per_sample == Some(format.bits_per_sample)
+                        && matches!(
+                            (format.sub_format_guid.as_deref(), format.bits_per_sample),
+                            (Some("00000001-0000-0010-8000-00aa00389b71"), 16 | 24 | 32)
+                                | (Some("00000003-0000-0010-8000-00aa00389b71"), 32)
+                        )
+                }
+                _ => false,
+            };
+            bits_supported
+                && format.channels.checked_mul(format.bits_per_sample / 8)
+                    == Some(format.block_align)
+                && canonical_mask(format).is_some()
+        }
+
+        known_pcm(self)
+            && known_pcm(input)
+            && self.channels == input.channels
+            && canonical_mask(self) == canonical_mask(input)
+    }
+
     /// Parse the fixed WAVEFORMATEX prefix and, when present, the standard
     /// WAVEFORMATEXTENSIBLE fields from Windows' native little-endian layout.
     /// Unknown extension payload is ignored. Malformed/truncated input is
@@ -809,6 +862,80 @@ mod default_policy_status_tests {
 #[cfg(test)]
 mod endpoint_mix_format_tests {
     use super::AudioEndpointMixFormat;
+
+    fn extensible_format(
+        channels: u16,
+        sample_rate_hz: u32,
+        bits_per_sample: u16,
+        channel_mask: u32,
+        sub_format_guid: &str,
+    ) -> AudioEndpointMixFormat {
+        AudioEndpointMixFormat {
+            format_tag: 0xfffe,
+            channels,
+            sample_rate_hz,
+            bits_per_sample,
+            block_align: channels * (bits_per_sample / 8),
+            valid_bits_per_sample: Some(bits_per_sample),
+            channel_mask: Some(channel_mask),
+            sub_format_guid: Some(sub_format_guid.to_owned()),
+        }
+    }
+
+    #[test]
+    fn shared_mode_conversion_accepts_rate_and_pcm_encoding_changes() {
+        let capture = extensible_format(2, 48_000, 16, 0x3, "00000001-0000-0010-8000-00aa00389b71");
+        let endpoint =
+            extensible_format(2, 44_100, 32, 0x3, "00000003-0000-0010-8000-00aa00389b71");
+
+        assert!(endpoint.supports_shared_mode_autoconvert_from(&capture));
+    }
+
+    #[test]
+    fn shared_mode_conversion_rejects_unknown_pcm_and_layout_changes() {
+        let capture = extensible_format(2, 48_000, 16, 0x3, "00000001-0000-0010-8000-00aa00389b71");
+        let surround =
+            extensible_format(6, 48_000, 16, 0x3f, "00000001-0000-0010-8000-00aa00389b71");
+        assert!(!surround.supports_shared_mode_autoconvert_from(&capture));
+
+        let reordered =
+            extensible_format(2, 48_000, 16, 0xc, "00000001-0000-0010-8000-00aa00389b71");
+        assert!(!reordered.supports_shared_mode_autoconvert_from(&capture));
+
+        let unknown = extensible_format(2, 48_000, 16, 0x3, "deadbeef-0000-0000-0000-000000000000");
+        assert!(!unknown.supports_shared_mode_autoconvert_from(&capture));
+    }
+
+    #[test]
+    fn shared_mode_conversion_infers_only_mono_and_stereo_default_masks() {
+        let capture = AudioEndpointMixFormat {
+            format_tag: 1,
+            channels: 2,
+            sample_rate_hz: 48_000,
+            bits_per_sample: 16,
+            block_align: 4,
+            valid_bits_per_sample: None,
+            channel_mask: None,
+            sub_format_guid: None,
+        };
+        let endpoint =
+            extensible_format(2, 44_100, 32, 0x3, "00000003-0000-0010-8000-00aa00389b71");
+        assert!(endpoint.supports_shared_mode_autoconvert_from(&capture));
+
+        let unknown_six_channel_layout = AudioEndpointMixFormat {
+            channels: 6,
+            channel_mask: None,
+            block_align: 12,
+            ..capture
+        };
+        assert!(
+            !unknown_six_channel_layout.supports_shared_mode_autoconvert_from(&surround_format())
+        );
+    }
+
+    fn surround_format() -> AudioEndpointMixFormat {
+        extensible_format(6, 48_000, 16, 0x3f, "00000001-0000-0010-8000-00aa00389b71")
+    }
 
     #[test]
     fn parses_waveformatex_shared_mode_fields() {

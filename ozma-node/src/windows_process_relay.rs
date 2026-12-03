@@ -130,7 +130,7 @@ fn create_multi_source_mix_bus_processor(
         || Some(target.output_format.sample_format) != to_bus_format(output_format).ok()
     {
         return Err(
-            "target mix-bus output format must exactly match the selected WASAPI render input format; sample-rate and channel conversion are unavailable"
+            "saved mix-bus output must match its source group's sample rate, channel count, and PCM encoding; source-to-bus conversion is unavailable"
                 .to_owned(),
         );
     }
@@ -2155,17 +2155,16 @@ impl WindowsProcessRelayManager {
                     });
                 }
             };
-            if !renderer
-                .negotiation
-                .endpoint_mix
-                .exactly_matches(&formats[0])
-            {
+            if !renderer.negotiation.shared_mode_autoconvert_compatible {
                 renderer.stop();
                 for (_, _, _, renderer, _) in relay_outputs.drain(..) {
                     renderer.stop();
                 }
                 let restore_errors = restore_multi_source_start(captures, leases);
-                let error = format!("output route {} endpoint mix format does not exactly match the saved bus output format", output.saved_route_id);
+                let error = format!(
+                    "output route {} has an endpoint format that cannot use shared-mode rate/encoding conversion without changing the speaker layout",
+                    output.saved_route_id
+                );
                 return Err(if restore_errors.is_empty() {
                     error
                 } else {
