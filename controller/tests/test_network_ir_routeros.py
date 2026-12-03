@@ -153,3 +153,67 @@ async def test_read_none_and_exception_are_recorded_not_empty_success():
     snapshot = RouterOSProvider().import_snapshot(raw, scope="router:test")
     assert snapshot["evidence"]["status"] == "partial"
     assert snapshot["provider_observations"]["read_errors"]
+
+
+def _rest_client(monkeypatch, handler):
+    import httpx
+    from controller.net_integrations import mikrotik
+
+    real = httpx.AsyncClient
+
+    def factory(*args, **kwargs):
+        kwargs["transport"] = httpx.MockTransport(handler)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(mikrotik.httpx, "AsyncClient", factory)
+    transport = mikrotik._RestTransport("192.0.2.1", "u", "p")
+
+    class Client:
+        async def _call(self, method, path):
+            return await transport.call(method, path)
+
+    return Client()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [401, 404, 500])
+async def test_rest_http_errors_are_partial_not_empty_success(monkeypatch, status):
+    import httpx
+
+    def handler(request):
+        if request.url.path.endswith("/bridge/vlan"):
+            return httpx.Response(status, json={"error": status, "message": "fixture"})
+        return httpx.Response(200, json=[])
+
+    raw = await RouterOSProvider(_rest_client(monkeypatch, handler)).read_raw()
+    assert raw["_read_errors"] == {"bridge_vlans": "unavailable"}
+    snapshot = RouterOSProvider().import_snapshot(raw, scope="router:chr-fixture")
+    assert snapshot["evidence"]["status"] == "partial"
+    assert snapshot["operation_support"] == {}
+
+
+@pytest.mark.asyncio
+async def test_rest_timeout_and_all_errors_are_unavailable(monkeypatch):
+    import httpx
+
+    def handler(request):
+        raise httpx.ConnectTimeout("fixture timeout", request=request)
+
+    raw = await RouterOSProvider(_rest_client(monkeypatch, handler)).read_raw()
+    assert set(raw["_read_errors"]) == {"bridge", "bridge_ports", "bridge_vlans"}
+    snapshot = RouterOSProvider().import_snapshot(raw, scope="router:chr-fixture")
+    assert snapshot["evidence"]["status"] == "unavailable"
+    result = RouterOSProvider().evaluate(snapshot, operation="inventory", now=NOW)
+    assert result.status is OperationStatus.INDETERMINATE
+
+
+@pytest.mark.asyncio
+async def test_rest_empty_body_is_not_reported_as_complete(monkeypatch):
+    import httpx
+
+    def handler(request):
+        return httpx.Response(200, content=b"")
+
+    raw = await RouterOSProvider(_rest_client(monkeypatch, handler)).read_raw()
+    snapshot = RouterOSProvider().import_snapshot(raw, scope="router:chr-fixture")
+    assert snapshot["evidence"]["status"] != "complete"

@@ -36,6 +36,8 @@ class RouterOSProvider:
                 continue
             if value is None:
                 errors[key] = "unavailable"
+            elif not isinstance(value, list):
+                errors[key] = "unexpected_response"
             else:
                 results[key] = value
         if errors:
