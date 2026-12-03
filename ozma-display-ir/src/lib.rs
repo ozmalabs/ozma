@@ -22,6 +22,7 @@ pub mod extract;
 pub mod model;
 pub mod remote_ui;
 pub mod scene;
+pub mod spatial_sampling;
 pub mod translate;
 pub mod vibe;
 pub mod workspace;
