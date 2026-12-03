@@ -241,6 +241,12 @@ Connect hostname, before publication. Use a
 tracked-only preview and stage explicit release paths: the website's
 `deploy.sh --dry-run` still runs `git add -A` and may rebuild `papers/`.
 
+**Routing preparation:** website commit `28053ef` on
+`core/website-integration` routes the exact `ozma.sh` hostname to the existing
+Fabric landing page, links to `connect.ozma.sh`, and preserves the `ozma.dev`
+SDK and lab routes. Local hostname checks passed. This commit has not been
+deployed; DNS/Cloudflare binding and release content remain C7 gates.
+
 ## Handoff and merge rules
 
 Give each execution agent this file, its phase ID, the approved fixtures or lab
