@@ -17,7 +17,7 @@ def test_golden_required_case_coverage():
         "scoped-rename-reimport", "connector-directions",
         "ordered-vlan-default-policy", "ip-and-non-ip-selectors",
         "unknown-critical-extension", "partial-evidence", "stale-evidence",
-        "model-firmware-deviation", "result-matrix",
+        "model-firmware-deviation", "result-matrix", "routeros-bridge-vlan-offload",
     }
 
 
@@ -70,3 +70,14 @@ def test_exact_unsupported_indeterminate_results_and_residuals():
     base["evidence"]["status"] = "unavailable"
     indeterminate = analyze(base, now=NOW, operation="op")
     assert indeterminate.status is OperationStatus.INDETERMINATE and indeterminate.residuals
+
+
+def test_routeros_fixture_keeps_configured_and_operational_offload_separate():
+    case = cases()["routeros-bridge-vlan-offload"]
+    port = case["raw"]["bridge_ports"][0]
+    assert case["expected"]["offload"] == {
+        "configured": port["hw_configured"],
+        "operational": port["hw_operational"],
+    }
+    assert case["expected"]["status"] == "partial"
+    assert "unavailable" in case["expected"]["residual"]
