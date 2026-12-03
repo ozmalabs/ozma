@@ -16,6 +16,7 @@ Implement persistent, general physical-world descriptions and capability-driven 
 - `origin/main` currently includes these implementations. The controller has older RGB graph/importer surfaces, which must be assessed for reuse rather than treated as the canonical model.
 - Known code gap: frame transforms are translation plus Euler rotation without scale/parent orientation semantics; diffusion currently needed orientation/beam handling. General world state persistence, confidence/provenance, calibration observations, and cross-device continuous presentation need acceptance-level proof.
 - Main repository working tree has unrelated uncommitted edits; do not touch or clean them.
+- Integration target was the current `origin/main` tip, not the older base from which the recovered spatial commits were authored. During merge review, unrelated historical changes were detected in hardware/audio parity files and explicitly kept at their current `origin/main` versions.
 
 ## Stages
 
