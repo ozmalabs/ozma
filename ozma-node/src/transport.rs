@@ -24,7 +24,7 @@ use ozma_media::{
 };
 use ozma_protocol::scene::{DisplayCapabilities, DisplayProfile};
 use ozma_protocol::{
-    ApiError, ChannelKind, ClientId, ControlMessage, DisplayId, InputEvent, Permission,
+    ApiError, ChannelKind, ClientId, ControlMessage, DisplayId, EndReason, InputEvent, Permission,
     ProtocolVersion, SessionEvent, SessionId, TransportCandidate, TransportCandidateKind,
     TransportMode, TurnRelay, WireFormat, CURRENT_PROTOCOL_VERSION,
 };
@@ -356,21 +356,35 @@ pub async fn run(runtime: QuicRuntime, backend: Arc<SessionBackend>) -> Result<(
                 "Native QUIC session listeners ready"
             );
             tokio::select! {
-                result = accept_loop(server, backend.clone()) => result,
-                result = accept_loop(relay.server, backend) => result,
+                result = accept_loop(server, backend.clone(), SetupListener::Direct) => result,
+                result = accept_loop(relay.server, backend, SetupListener::Relay) => result,
             }
         }
-        None => accept_loop(server, backend).await,
+        None => accept_loop(server, backend, SetupListener::Direct).await,
     }
 }
 
-async fn accept_loop(server: QuicServer, backend: Arc<SessionBackend>) -> Result<()> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SetupListener {
+    Direct,
+    Relay,
+    #[cfg(feature = "webtransport")]
+    Browser,
+}
+
+async fn accept_loop(
+    server: QuicServer,
+    backend: Arc<SessionBackend>,
+    listener: SetupListener,
+) -> Result<()> {
     loop {
         match server.accept().await {
             Ok(transport) => {
                 let backend = backend.clone();
                 tokio::spawn(async move {
-                    if let Err(error) = handle_connection(Box::new(transport), backend).await {
+                    if let Err(error) =
+                        handle_connection_on(Box::new(transport), backend, listener).await
+                    {
                         debug!(error = %error, "QUIC session ended with error");
                     }
                 });
@@ -406,7 +420,10 @@ pub async fn run_webtransport(
             Ok(transport) => {
                 let backend = backend.clone();
                 tokio::spawn(async move {
-                    if let Err(error) = handle_connection(Box::new(transport), backend).await {
+                    if let Err(error) =
+                        handle_connection_on(Box::new(transport), backend, SetupListener::Browser)
+                            .await
+                    {
                         debug!(error = %error, "WebTransport session ended with error");
                     }
                 });
@@ -425,9 +442,18 @@ pub async fn run_webtransport(
     }
 }
 
+#[cfg(test)]
 async fn handle_connection(
     transport: Box<dyn SessionTransport>,
     backend: Arc<SessionBackend>,
+) -> Result<()> {
+    handle_connection_on(transport, backend, SetupListener::Direct).await
+}
+
+async fn handle_connection_on(
+    transport: Box<dyn SessionTransport>,
+    backend: Arc<SessionBackend>,
+    listener: SetupListener,
 ) -> Result<()> {
     let mut transport = transport;
     let (hello_session_id, hello_token, display, client_wire_formats, client_protocol) =
@@ -512,7 +538,30 @@ async fn handle_connection(
             return Ok(());
         }
     };
-    if !session.state.is_active() {
+    let setup = backend.manager().setup_admission(&session.id);
+    let expected_listener = setup.as_ref().map(|setup| {
+        if setup.uses_browser() {
+            #[cfg(feature = "webtransport")]
+            return Some(SetupListener::Browser);
+            #[cfg(not(feature = "webtransport"))]
+            return None;
+        }
+        Some(SetupListener::Direct)
+    });
+    if expected_listener.is_some_and(|expected| expected != Some(listener)) {
+        let error = ApiError::new(
+            ozma_protocol::codes::CONFLICT,
+            "Connection does not use the approved Setup route",
+        );
+        let _ = send_control(
+            &transport,
+            WireFormat::Json,
+            &ControlMessage::Error { error },
+        )
+        .await;
+        return Ok(());
+    }
+    if !session.state.is_active() || (setup.is_some() && session.started_at.is_none()) {
         let _ = send_control(
             &transport,
             WireFormat::Json,
@@ -532,6 +581,23 @@ async fn handle_connection(
 
     let session_id = claims.session_id.clone();
     let client_id = claims.client_id.clone();
+    let _setup_connection = if setup.is_some() {
+        match backend.attach_setup(&session) {
+            Ok(connection) => Some(connection),
+            Err(error) => {
+                let _ = send_control(
+                    &transport,
+                    WireFormat::Json,
+                    &ControlMessage::Error { error },
+                )
+                .await;
+                return Ok(());
+            }
+        }
+    } else {
+        None
+    };
+    let mut events = backend.manager().subscribe();
     let _ = backend.manager().join(&session_id, &client_id);
     let can_control = session.permissions.contains(Permission::Control);
     if can_control {
@@ -546,8 +612,9 @@ async fn handle_connection(
         .unwrap_or_else(|_| session.clone());
     let selected_display = display
         .as_ref()
+        .filter(|_| setup.is_none())
         .map(|caps| caps.select(ChannelId::VIDEO.raw()));
-    send_control(
+    let hello_ack = send_control(
         &transport,
         WireFormat::Json,
         &ControlMessage::HelloAck {
@@ -557,11 +624,29 @@ async fn handle_connection(
             display: selected_display.clone(),
         },
     )
-    .await?;
+    .await;
+    if let Err(error) = hello_ack {
+        let _ = backend
+            .manager()
+            .on_client_disconnect(&session_id, &client_id);
+        if setup.is_some() {
+            let _ = backend
+                .manager()
+                .stop(&session_id, EndReason::TransportLost);
+        }
+        return Err(error.into());
+    }
 
     let mut pipeline = match start_media(&backend, &session).await {
         Ok(pipeline) => pipeline,
         Err(error) => {
+            debug!(session_id = %session_id, error = %error, "Session media preparation failed");
+            let _ = backend
+                .manager()
+                .on_client_disconnect(&session_id, &client_id);
+            if setup.is_some() {
+                let _ = backend.manager().stop(&session_id, EndReason::Failed);
+            }
             let _ = send_control(&transport, wire_format, &ControlMessage::Error { error }).await;
             let _ = transport
                 .close_with_reason(CloseReason::TransportError)
@@ -576,12 +661,15 @@ async fn handle_connection(
         None
     };
 
-    let mut events = backend.manager().subscribe();
     // Resolve browser uplink channels from the negotiated map rather than
     // assuming the conventional id layout.
     let channels = transport.channel_map();
-    let camera_channel = channels.channel_for_kind(ChannelKind::Camera);
-    let mic_channel = channels.channel_for_kind(ChannelKind::Mic);
+    let camera_channel = channels
+        .channel_for_kind(ChannelKind::Camera)
+        .filter(|_| setup.is_none());
+    let mic_channel = channels
+        .channel_for_kind(ChannelKind::Mic)
+        .filter(|_| setup.is_none());
     let display_channel = channels.channel_for_kind(ChannelKind::Display);
     let capture = backend.client_capture(&session_id);
     // Shared with control handling so an input-latency ack can name the most
@@ -620,7 +708,16 @@ async fn handle_connection(
     let _ = backend
         .manager()
         .on_client_disconnect(&session_id, &client_id);
-    let _ = backend.input_sink().release_all();
+    if setup.is_some() {
+        let _ = backend
+            .manager()
+            .stop(&session_id, EndReason::ClientDisconnected);
+        if can_control {
+            let _ = backend.input_sink().release_all();
+        }
+    } else {
+        let _ = backend.input_sink().release_all();
+    }
     let _ = transport.close_with_reason(CloseReason::Normal).await;
 
     result
@@ -635,11 +732,26 @@ async fn start_media(
         .tracks
         .first()
         .and_then(|track| track.source_id.as_deref());
-    let source = match backend.open_capture(source_id) {
+    let setup = backend.manager().setup_admission(&session.id);
+    let opened = if let Some(admission) = &setup {
+        let backend = backend.clone();
+        let admission = admission.clone();
+        let source_id = source_id.map(str::to_owned);
+        tokio::task::spawn_blocking(move || {
+            backend.recheck_setup_binding(&admission)?;
+            backend.open_capture(source_id.as_deref())
+        })
+        .await
+        .map_err(|error| ozma_protocol::ApiError::internal(error.to_string()))?
+    } else {
+        backend.open_capture(source_id)
+    };
+    let mut source = match opened {
         Ok(real) => {
-            tracing::info!(source = ?source_id, "Using real V4L2 capture for session");
+            tracing::info!(source = ?source_id, "Using named capture provider for session");
             SessionSource::Real(real)
         }
+        Err(error) if setup.is_some() => return Err(error),
         Err(error) => {
             tracing::debug!(error = %error, "No real capture available; using fake source");
             SessionSource::Fake(
@@ -651,9 +763,33 @@ async fn start_media(
     };
     let effective_max_fps = backend.effective_max_fps(&session.spec);
     let (effective_max_bitrate_kbps, _) = backend.effective_max_bitrate_kbps(&session.spec);
-    let input = source.format();
+    // Some providers (including QMP) learn geometry from the first frame.
+    // Prime those before constructing an encoder for the reviewed capture.
+    let first = if setup.is_some() && (source.format().width == 0 || source.format().height == 0) {
+        Some(
+            timeout(Duration::from_secs(5), source.next_frame())
+                .await
+                .map_err(|_| {
+                    ApiError::new(
+                        ozma_protocol::codes::CAPTURE_UNAVAILABLE,
+                        "The approved capture did not deliver a first frame",
+                    )
+                })??,
+        )
+    } else {
+        None
+    };
+    let input = first
+        .as_ref()
+        .map_or_else(|| source.format(), Frame::format);
     let encoder = match backend.build_encoder(input, effective_max_fps, effective_max_bitrate_kbps)
     {
+        Ok(ozma_encode::SelectedEncoder::Fake(_)) if setup.is_some() => {
+            return Err(ApiError::new(
+                ozma_protocol::codes::UNSUPPORTED,
+                "The approved capture has no usable H.264 encoder",
+            ));
+        }
         Ok(encoder) => {
             tracing::info!(
                 input = %input,
@@ -662,12 +798,14 @@ async fn start_media(
             );
             encoder
         }
+        Err(error) if setup.is_some() => return Err(error.into()),
         Err(error) => {
             tracing::warn!(error = %error, "No real H.264 encoder available; using fake encoder");
             SessionBackend::fake_fallback_encoder(input, effective_max_bitrate_kbps)
         }
     };
-    let source = FrameRateLimitedCapture::new(source, effective_max_fps);
+    let mut source = FrameRateLimitedCapture::new(source, effective_max_fps);
+    source.first = first;
     Pipeline::start(source, encoder, PipelineConfig::default()).map_err(Into::into)
 }
 
@@ -693,6 +831,7 @@ struct FrameRateLimitedCapture {
     source: SessionSource,
     max_fps: u32,
     last_frame_at: Option<Instant>,
+    first: Option<Frame>,
 }
 
 impl FrameRateLimitedCapture {
@@ -701,6 +840,7 @@ impl FrameRateLimitedCapture {
             source,
             max_fps: max_fps.max(1),
             last_frame_at: None,
+            first: None,
         }
     }
 }
@@ -718,7 +858,10 @@ impl CaptureSource for FrameRateLimitedCapture {
     async fn next_frame(&mut self) -> Result<Frame, MediaError> {
         let minimum_interval = Duration::from_secs_f64(1.0 / f64::from(self.max_fps));
         loop {
-            let frame = self.source.next_frame().await?;
+            let frame = match self.first.take() {
+                Some(frame) => frame,
+                None => self.source.next_frame().await?,
+            };
             let now = Instant::now();
             if self
                 .last_frame_at
@@ -925,6 +1068,8 @@ async fn session_loop(
     mut scene_stream: Option<SceneStream<'_>>,
 ) -> Result<()> {
     let mut camera_assembler = VideoAssembler::new(MAX_CAMERA_ACCESS_UNIT, 4);
+    let planned = backend.manager().is_setup_session(session_id);
+    let mut first_frame = true;
     loop {
         tokio::select! {
             event = transport.recv() => {
@@ -965,6 +1110,12 @@ async fn session_loop(
             frame = pipeline.recv() => {
                 match frame {
                     Some(frame) => {
+                        if planned && first_frame {
+                            first_frame = false;
+                            if backend.manager().mark_streaming(session_id).is_err() {
+                                break;
+                            }
+                        }
                         if let Err(error) = send_video_frame(&*transport, &frame).await {
                             debug!(error = %error, "sending video frame failed");
                             break;
@@ -990,7 +1141,12 @@ async fn session_loop(
                             }
                         }
                     }
-                    None => break,
+                    None => {
+                        if planned {
+                            let _ = backend.manager().stop(session_id, EndReason::CaptureLost);
+                        }
+                        break;
+                    }
                 }
             }
             audio_packet = async {
@@ -1009,7 +1165,11 @@ async fn session_loop(
             event = events.recv() => {
                 match event {
                     Ok(event) => {
+                        let ended = matches!(&event, SessionEvent::Ended { session_id: ended, .. } if ended == session_id);
                         let _ = send_control(transport, wire_format, &ControlMessage::Event { event }).await;
+                        if planned && ended {
+                            break;
+                        }
                     }
                     Err(broadcast::error::RecvError::Lagged(_)) => continue,
                     Err(broadcast::error::RecvError::Closed) => break,
@@ -1064,6 +1224,20 @@ async fn handle_control(
             format!("invalid control message: {}", error.message),
         )
     })?;
+    let planned = backend.manager().is_setup_session(session_id);
+    if planned
+        && matches!(
+            &message,
+            ControlMessage::CaptureStart { .. }
+                | ControlMessage::CaptureStop { .. }
+                | ControlMessage::CaptureState { .. }
+        )
+    {
+        return Err(ApiError::new(
+            ozma_protocol::codes::FORBIDDEN,
+            "Capture uplink is outside this Setup plan",
+        ));
+    }
     match message {
         ControlMessage::Input { event } => {
             match backend
@@ -1111,7 +1285,9 @@ async fn handle_control(
         }
         ControlMessage::Bye { reason } => {
             let _ = backend.manager().stop(session_id, reason);
-            let _ = backend.input_sink().release_all();
+            if !planned {
+                let _ = backend.input_sink().release_all();
+            }
         }
         ControlMessage::CaptureStart { video, audio } => {
             capture.start(video, audio)?;

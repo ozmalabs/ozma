@@ -44,6 +44,9 @@ use tokio::sync::broadcast;
 
 /// Default number of session events buffered for slow subscribers.
 pub const DEFAULT_EVENT_CAPACITY: usize = 128;
+const SETUP_ATTACH_TIMEOUT_SECONDS: u64 = 15;
+const SETUP_HISTORY_SECONDS: u64 = 3600;
+const MAX_SETUP_RECORDS: usize = 1024;
 /// Maximum number of participant records retained by a session.
 ///
 /// Participants are added by reconnect/join requests and remain in the
@@ -65,6 +68,42 @@ struct SessionRecord {
     session: Session,
     /// Absolute expiry derived from `created_at + ttl_seconds`.
     expires_at: u64,
+    setup: Option<SetupAdmission>,
+}
+
+/// The exact plan admitted by a node. The grant is still derived by the node.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetupAdmission {
+    pub plan: experimental_plan::Plan,
+    pub alternative_id: String,
+}
+
+impl SetupAdmission {
+    pub fn uses_browser(&self) -> bool {
+        self.plan
+            .alternative(&self.alternative_id)
+            .is_ok_and(|alternative| alternative.route_id.starts_with("webtransport:"))
+    }
+}
+
+fn reservation_deadline(record: &SessionRecord) -> u64 {
+    match (&record.setup, record.session.state) {
+        (Some(setup), SessionState::Ready) => record
+            .expires_at
+            .min(setup.plan.expires_at.timestamp() as u64)
+            .min(
+                record
+                    .session
+                    .started_at
+                    .unwrap_or_default()
+                    .saturating_add(SETUP_ATTACH_TIMEOUT_SECONDS),
+            ),
+        (Some(setup), SessionState::PendingConsent | SessionState::Preparing) => record
+            .expires_at
+            .min(setup.plan.expires_at.timestamp() as u64),
+        _ => record.expires_at,
+    }
 }
 
 #[derive(Default)]
@@ -135,6 +174,32 @@ impl SessionManager {
         granted_permissions: PermissionSet,
         now: u64,
     ) -> Result<Session> {
+        self.create_inner(spec, granted_permissions, now, None)
+    }
+
+    pub fn create_setup(
+        &self,
+        spec: SessionSpec,
+        granted_permissions: PermissionSet,
+        now: u64,
+        admission: SetupAdmission,
+        max_sessions: usize,
+    ) -> Result<Session> {
+        self.create_inner(
+            spec,
+            granted_permissions,
+            now,
+            Some((admission, max_sessions)),
+        )
+    }
+
+    fn create_inner(
+        &self,
+        spec: SessionSpec,
+        granted_permissions: PermissionSet,
+        now: u64,
+        setup: Option<(SetupAdmission, usize)>,
+    ) -> Result<Session> {
         if spec.client_id.is_empty() {
             return Err(ApiError::invalid(
                 "A session spec requires a non-empty client_id",
@@ -144,9 +209,64 @@ impl SessionManager {
         let needs_consent = self.consent_policy.requires_consent(spec.privacy.consent);
 
         let mut inner = self.state();
-        let sequence = inner.next_sequence;
-        inner.next_sequence = inner.next_sequence.wrapping_add(1);
-        let id = SessionId::new(format!("sess-{now}-{sequence}"));
+        let (id, setup) = if let Some((admission, max_sessions)) = setup {
+            inner.sessions.retain(|_, record| {
+                record.setup.is_none()
+                    || record
+                        .session
+                        .ended_at
+                        .is_none_or(|ended| now.saturating_sub(ended) < SETUP_HISTORY_SECONDS)
+            });
+            let id = SessionId::new(format!("setup-{}", admission.plan.plan_id));
+            if let Some(record) = inner.sessions.get(&id) {
+                if record.setup.as_ref() == Some(&admission)
+                    && record.session.spec == spec
+                    && record.session.permissions == granted_permissions
+                {
+                    return Ok(record.session.clone());
+                }
+                return Err(ApiError::new(
+                    codes::CONFLICT,
+                    "Setup plan was already used",
+                ));
+            }
+            if inner
+                .sessions
+                .values()
+                .filter(|record| record.setup.is_some())
+                .take(MAX_SETUP_RECORDS)
+                .count()
+                == MAX_SETUP_RECORDS
+            {
+                return Err(ApiError::new(
+                    codes::CONFLICT,
+                    "The target's Setup history is full. Try again later.",
+                ));
+            }
+            let mut open = inner
+                .sessions
+                .values()
+                .filter(|record| !record.session.state.is_terminal());
+            if open.clone().count() >= max_sessions {
+                return Err(ApiError::new(
+                    codes::CONFLICT,
+                    "The target has no free session capacity",
+                ));
+            }
+            if granted_permissions.contains(Permission::Control)
+                && open.any(|record| record.session.permissions.contains(Permission::Control))
+            {
+                return Err(ApiError::new(
+                    codes::CONFLICT,
+                    "The target already has a control session",
+                ));
+            }
+            (id, Some(admission))
+        } else {
+            let sequence = inner.next_sequence;
+            inner.next_sequence = inner.next_sequence.wrapping_add(1);
+            (SessionId::new(format!("sess-{now}-{sequence}")), None)
+        };
 
         let client_id = spec.client_id.clone();
         let ttl_seconds = spec.ttl_seconds;
@@ -161,6 +281,7 @@ impl SessionManager {
         let mut record = SessionRecord {
             session,
             expires_at: now.saturating_add(ttl_seconds),
+            setup,
         };
 
         if needs_consent {
@@ -173,7 +294,13 @@ impl SessionManager {
                 principal: record.session.spec.principal.clone(),
                 requested: record.session.spec.required_permissions(),
                 created_at: now,
-                expires_at: now.saturating_add(DEFAULT_CONSENT_TIMEOUT_SECONDS),
+                expires_at: now.saturating_add(DEFAULT_CONSENT_TIMEOUT_SECONDS).min(
+                    if record.setup.is_some() {
+                        reservation_deadline(&record)
+                    } else {
+                        u64::MAX
+                    },
+                ),
             };
             record.session.consent = Some(request.clone());
             self.emit(SessionEvent::ConsentRequested { request });
@@ -277,7 +404,7 @@ impl SessionManager {
 
         ensure_open(&record.session)?;
 
-        if now >= record.expires_at {
+        if now >= reservation_deadline(record) {
             self.end_record(record, EndReason::IdleTimeout, now)?;
             return Err(ApiError::new(
                 codes::SESSION_NOT_READY,
@@ -308,6 +435,8 @@ impl SessionManager {
                 .with_details(json!({ "session_id": session_id }))
                 .retryable());
             }
+            SessionState::Ready | SessionState::Streaming | SessionState::Degraded
+                if record.setup.is_some() => {}
             _ => return Err(invalid_state(&record.session, "start")),
         }
 
@@ -324,7 +453,7 @@ impl SessionManager {
             .ok_or_else(|| not_found(session_id))?;
 
         ensure_open(&record.session)?;
-        if now >= record.expires_at {
+        if now >= reservation_deadline(record) {
             self.end_record(record, EndReason::IdleTimeout, now)?;
             return Err(session_expired(session_id));
         }
@@ -419,7 +548,7 @@ impl SessionManager {
                 .sessions
                 .iter()
                 .filter(|(_, record)| {
-                    !record.session.state.is_terminal() && now >= record.expires_at
+                    !record.session.state.is_terminal() && now >= reservation_deadline(record)
                 })
                 .map(|(id, _)| id.clone())
                 .collect()
@@ -429,6 +558,7 @@ impl SessionManager {
             let mut inner = self.state();
             if let Some(record) = inner.sessions.get_mut(&id) {
                 if !record.session.state.is_terminal()
+                    && now >= reservation_deadline(record)
                     && self.end_record(record, EndReason::IdleTimeout, now).is_ok()
                 {
                     ended += 1;
@@ -523,6 +653,17 @@ impl SessionManager {
             .get(session_id)
             .map(|record| record.session.clone())
             .ok_or_else(|| not_found(session_id))
+    }
+
+    pub fn setup_admission(&self, id: &SessionId) -> Option<SetupAdmission> {
+        self.state().sessions.get(id)?.setup.clone()
+    }
+
+    pub fn is_setup_session(&self, id: &SessionId) -> bool {
+        self.state()
+            .sessions
+            .get(id)
+            .is_some_and(|record| record.setup.is_some())
     }
 
     /// Claim input ownership. Requires the session's `control` permission and
@@ -729,7 +870,8 @@ impl SessionManager {
         if !matches!(
             record.session.state,
             SessionState::Ready | SessionState::Streaming | SessionState::Degraded
-        ) {
+        ) || (record.setup.is_some() && self.now() >= reservation_deadline(record))
+        {
             return Err(ApiError::new(
                 codes::SESSION_NOT_READY,
                 "Input is not accepted before the session is ready",
