@@ -26,4 +26,44 @@ In Ozma, an **App** is an interface composition rather than a siloed binary:
    - `STANDARD_SET_HINTS` provides canonical layout/navigation defaults per set, while optional `set_hints` on an `OzmaAppDefinition` lets an app override hints across multiple native sets simultaneously.
    - `GET /api/v1/apps/{app_id}/remote-display-ir` emits a transmissible frame with an `org.ozma.application-graph/1` graph. The graph has one application node and stable window child nodes; each window may target a logical Ozma display ID.
    - `POST /api/v1/apps/{app_id}/remote-display-ir/windows/placement` moves/resizes a window in desktop-global coordinates. Frames include clipped regions for every intersected display, so one window can straddle displays. App requests return all window nodes. The application is marked for normal task switching, and each remote window is a native top-level window on the client. Apps without explicit `widgets_ir.windows` receive one stable `main` window.
-   - The controller web client opens each remote window as a separate popup window, keeps its OS position/size synchronized with the placement endpoint, and renders window widgets/actions. The Android client opens each window as a document activity with its own task/Recents entry and lets the user choose its target display.
+    - The controller web client opens each remote window as a separate popup window, keeps its OS position/size synchronized with the placement endpoint, and renders window widgets/actions. The Android client opens each window as a document activity with its own task/Recents entry and lets the user choose its target display.
+
+### Experimental app instance and presentation identity (C3)
+
+The controller's Remote Display IR API accepts the [C1 app and display
+references](core-plan-contract-c1.md#identity-and-json). A trusted host adapter
+calls `OzmaAppRegistry.publish_runtime_snapshot(instance, nodes)` with its
+stable `AppInstanceRef` and current widget nodes. The definition still declares
+logical windows, including the implicit `main`. The host owns the runtime; the
+registry caches its presentation snapshot and uses `retire_runtime(instance)`
+when the host reports that it has stopped. The host must assign a new instance
+ID to a new runtime under that definition and host.
+
+- `GET /api/v1/apps/{app_id}/remote-display-ir` accepts `host_scope`,
+  `host_resource_id`, and `instance_id` together. The graph includes an
+  `instance` on the application node and a `window` reference on each window
+  node. Their graph IDs stay stable across presentation bindings. With an
+  additional `binding_id`, the selected window includes `presentation_binding`
+  and that binding's display and placement. Runtime frames use server-issued
+  frame sequences. Deltas are available against the most recent frame of that
+  binding; omit `base_seq` for a fresh keyframe on reconnect.
+- `PUT .../remote-display-ir/bindings` accepts a C1 `PresentationBinding` for a
+  known instance and declared window. Repeating the same binding preserves its
+  placement. Another receiver or display uses a new binding ID within the
+  instance. Bindings can coexist; `DELETE .../remote-display-ir/bindings` with
+  the three runtime selectors and `binding_id` retires that binding. A retired
+  binding ID cannot be reused within that instance. Disconnecting the HTTP
+  client does not retire the instance or its bindings.
+- `POST .../remote-display-ir/windows/placement` with the runtime selectors and
+  `binding_id` writes desktop-global geometry and layout for that binding.
+  Coordinates are receiver-local; a new binding begins with definition geometry.
+  The binding identifies a presentation and confers no input authority. The
+  runtime-selected action route reports host dispatch unavailable.
+
+Requests without selectors continue using the definition-scoped legacy path.
+The registry retains the saved `window_targets` and `window_placements` under
+the original app and window IDs for those callers. There is no file migration
+or import of the old desktop placement into live bindings. Runtime snapshots
+and bindings are in memory; after a controller restart the host must republish
+and the presentation caller must recreate its bindings. The normal legacy web
+and Android clients continue to use the unselected API.
