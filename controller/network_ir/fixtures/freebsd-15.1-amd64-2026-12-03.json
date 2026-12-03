@@ -1,0 +1,104 @@
+{
+  "format": "ozma-network-ir-freebsd-observation-1",
+  "provenance": {
+    "source": "read-only and guest-only commands over SSH inside a disposable FreeBSD VM",
+    "observed_at": "2026-12-03",
+    "target": {
+      "os": "FreeBSD",
+      "version": "15.1-RELEASE-p8",
+      "arch": "amd64",
+      "board": "qemu guest (libvirt default NAT)",
+      "filesystem": "ufs",
+      "image": "FreeBSD-15.1-RELEASE-amd64-BASIC-CLOUDINIT-ufs.qcow2.xz (sha256 e4ca4db889f8559c9b9dfcacc70405c038476f4b6d41649b152d3809a2ed9e1f, matches the published CHECKSUM.SHA256)"
+    },
+    "commands": [
+      "ifconfig -a",
+      "netstat -rn",
+      "sysctl net.inet.ip.forwarding",
+      "pfctl -si",
+      "pfctl -sr",
+      "pfctl -a ozma-nettest -sr",
+      "pfctl -sA"
+    ],
+    "sanitization": "Hand-transcribed allow-list. Removed MAC address and MAC-derived IPv6 link-local addresses, hostname and host keys. Counters and timestamps omitted.",
+    "limitations": "Sanitized transcription of one stock FreeBSD guest, not pfSense or OPNsense. No live collector, no NAT/rdr, no forwarding, no reboot persistence."
+  },
+  "scope": "vm:freebsd-15.1-release-amd64",
+  "observations": {
+    "ip_json": {
+      "available": false,
+      "reason": "FreeBSD has no ip -j; ifconfig and netstat output is plain text and no parser exists"
+    },
+    "ifconfig": [
+      {
+        "name": "vtnet0",
+        "flags": [
+          "UP",
+          "BROADCAST",
+          "RUNNING",
+          "SIMPLEX",
+          "MULTICAST"
+        ],
+        "inet": [
+          "192.168.122.65/24"
+        ]
+      },
+      {
+        "name": "lo0",
+        "flags": [
+          "UP",
+          "LOOPBACK",
+          "RUNNING",
+          "MULTICAST"
+        ],
+        "inet": [
+          "127.0.0.1/8"
+        ]
+      }
+    ],
+    "netstat_rn_inet": [
+      {
+        "destination": "default",
+        "gateway": "192.168.122.1",
+        "flags": "UGS",
+        "netif": "vtnet0"
+      },
+      {
+        "destination": "192.168.122.0/24",
+        "gateway": "link#1",
+        "flags": "U",
+        "netif": "vtnet0"
+      }
+    ],
+    "ip_forwarding": 0,
+    "pf_before": {
+      "module_loaded": false,
+      "pfctl_si": "pfctl: /dev/pf: No such file or directory"
+    },
+    "pf_during_test": {
+      "main_rules": [
+        "pass quick proto tcp from any to any port = ssh flags S/SA keep state",
+        "anchor \"ozma-nettest\" all",
+        "pass all flags S/SA keep state"
+      ],
+      "anchors": [
+        "ozma-nettest"
+      ],
+      "anchor_rules": [
+        "block drop in quick proto tcp from any to any port = 65000 label \"ozma-nettest\""
+      ]
+    },
+    "pf_after": {
+      "anchor_rule_count": 0,
+      "module_loaded": false,
+      "pf_enable_rc": "NO"
+    }
+  },
+  "expected": {
+    "rtnetlink_status": "unavailable",
+    "nftables_status": "unavailable",
+    "pf_policy_default": "unknown",
+    "main_rule_count": 3,
+    "anchor_rule_count": 1
+  }
+}
