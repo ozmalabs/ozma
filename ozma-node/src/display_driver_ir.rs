@@ -682,7 +682,17 @@ pub struct WorldObject3d {
     pub world_object_id: String,
     pub kind: String,
     #[serde(default)]
-    pub room_id: Option<String>,
+    pub site: Option<String>,
+    #[serde(default)]
+    pub space: Option<String>,
+    #[serde(default)]
+    pub zone: Option<String>,
+    #[serde(default)]
+    pub placement: Option<String>,
+    #[serde(default)]
+    pub mobile: bool,
+    #[serde(default = "default_quality")]
+    pub quality: String,
     #[serde(default)]
     pub pose_mm: [f64; 3],
     #[serde(default)]
@@ -692,6 +702,10 @@ pub struct WorldObject3d {
     pub parts: Vec<WorldPart3d>,
     #[serde(default)]
     pub emitters: Vec<WorldLedEmitter3d>,
+}
+
+fn default_quality() -> String {
+    "assumed".to_string()
 }
 
 /// Graph edge connecting a 3D World Model emitter/part to a Device / DisplayDriverIR pixel.
@@ -753,7 +767,12 @@ pub fn build_generic_mouse_world_object() -> WorldObject3d {
     WorldObject3d {
         world_object_id: "world-mouse-3d".to_string(),
         kind: "mouse".to_string(),
-        room_id: Some("studio".to_string()),
+        site: Some("home".to_string()),
+        space: Some("studio".to_string()),
+        zone: Some("desk_area".to_string()),
+        placement: Some("on_desk".to_string()),
+        mobile: true,
+        quality: "user".to_string(),
         pose_mm: [0.0, 0.0, 0.0],
         rotation_deg: [0.0, 0.0, 0.0],
         bounds_mm: [64.0, 125.0, 40.0],
@@ -822,18 +841,54 @@ pub enum WorldFrameKind {
     Custom,
 }
 
-/// Directed transform edge between frames of reference in the World Model
-/// (e.g. `world -> room:studio -> pod:edit-bay -> workstation:desk-1`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorldRelationship {
+    // Ozma PhysicalLocation / RelativeLocation relationships (docs/routing/graph-primitives.md)
+    #[default]
+    On,
+    Under,
+    MountedOn,
+    Inside,
+    Beside,
+    Above,
+    Behind,
+    InFrontOf,
+    Attached,
+    // Cross-system World Graph edges (power, control, optical, sync, calibration)
+    PoweredBy,
+    DrivenBy,
+    Illuminates,
+    OccludedBy,
+    SyncedWith,
+    Mirrors,
+    AnchoredTo,
+    ObservedBy,
+}
+
+/// Directed edge between frames of reference / entities in the World Model,
+/// aligned with `RelativeLocation` (`parent_id`, `parent_type`, `relationship`,
+/// `slot`, `offset`) and extended with power, optical, sync, and anchor edges.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct WorldFrameEdge {
     pub id: String,
     pub parent_frame_id: String,
+    #[serde(default = "default_parent_type")]
+    pub parent_type: String,
     pub child_frame_id: String,
     pub child_kind: WorldFrameKind,
+    #[serde(default)]
+    pub relationship: WorldRelationship,
+    #[serde(default)]
+    pub slot: Option<String>,
     #[serde(default)]
     pub translation_mm: [f64; 3],
     #[serde(default)]
     pub rotation_deg: [f64; 3],
+}
+
+fn default_parent_type() -> String {
+    "space".to_string()
 }
 
 /// Resolve the world-space origin `[x, y, z]` of `target_frame_id` by walking
@@ -981,24 +1036,33 @@ mod tests {
             WorldFrameEdge {
                 id: "f1".into(),
                 parent_frame_id: "world".into(),
+                parent_type: "world".into(),
                 child_frame_id: "room:studio".into(),
                 child_kind: WorldFrameKind::Room,
+                relationship: WorldRelationship::Inside,
+                slot: None,
                 translation_mm: [1000.0, 2000.0, 0.0],
                 rotation_deg: [0.0, 0.0, 0.0],
             },
             WorldFrameEdge {
                 id: "f2".into(),
                 parent_frame_id: "room:studio".into(),
+                parent_type: "space".into(),
                 child_frame_id: "pod:alpha".into(),
                 child_kind: WorldFrameKind::Pod,
+                relationship: WorldRelationship::Inside,
+                slot: Some("north_bay".into()),
                 translation_mm: [500.0, 100.0, 0.0],
                 rotation_deg: [0.0, 0.0, 0.0],
             },
             WorldFrameEdge {
                 id: "f3".into(),
                 parent_frame_id: "pod:alpha".into(),
+                parent_type: "pod".into(),
                 child_frame_id: "workstation:main".into(),
                 child_kind: WorldFrameKind::Workstation,
+                relationship: WorldRelationship::On,
+                slot: Some("surface".into()),
                 translation_mm: [100.0, 50.0, 750.0],
                 rotation_deg: [0.0, 0.0, 0.0],
             },
