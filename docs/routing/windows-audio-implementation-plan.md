@@ -431,6 +431,19 @@ Windows runtime behavior has not yet been qualified.
   worktree with dependencies installed. This confirms the UI TypeScript compile
   and type validity for that revision; it does not exercise live Windows media
   controls, audio routing, endpoint changes, or driver behavior.
+- Windows run
+  [47024163697](https://github.com/ozmalabs/ozma/actions/runs/47024163697)
+  completed successfully at `43a76ca` (`feat(audio): match packaged media
+  sessions to streams`). The collector smoke job and Windows agent job passed:
+  agent/node checks, Windows test-target compilation, saved-route resolver,
+  process-mute notification coalescing, endpoint-loopback format/bounds tests,
+  `ozma-audio` and `ozma-agent` tests, and Windows release ZIP build/upload.
+  The read-only Windows Server 2022 collector found zero render/capture
+  endpoints, no default roles (`core_audio=partial`), and zero audio drivers.
+  This validates software compilation and tests for the AUMID matching change;
+  it does not verify live GSMTC session discovery or association, physical
+  routing, hot-plug behavior, or driver lifecycle. The run predates later
+  documentation-only commits and the unrelated device-IR commit now on `main`.
 - Windows app-stream DTOs now include an optional transient process ID for
   diagnostics and future process-loopback targeting. It is not stored as a
   durable identity; PIDs can be reused after exit. Stable application matching
