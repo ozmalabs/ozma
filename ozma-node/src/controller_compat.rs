@@ -13513,7 +13513,7 @@ async fn audio_saved_route_experimental_relay_start_post(
                         (StatusCode::ACCEPTED, Json(serde_json::json!({
                             "ok": true, "experimental": true, "applies_routes": false,
                             "duplicate_prevention_guaranteed": false,
-                            "limitation": "multi-source process-loopback relay uses a fixed QPC preroll/window policy, no sample-rate conversion, and no duplicate-prevention guarantee; runtime behavior requires Windows host qualification",
+                            "limitation": "multi-source process-loopback relay resamples source rates to the bus within a bounded 1:2..2:1 ratio with QPC phase continuity; sources must share channel count, speaker-position mask, and PCM encoding, and the bus output must match the first source rate; duplicate-free playback and runtime behavior require Windows host qualification",
                             "relay": relay, "relays": relays,
                         }))).into_response()
                     }
