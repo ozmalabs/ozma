@@ -2131,6 +2131,48 @@ def test_setup_plan_is_server_owned_and_bound_to_registered_target(fake_node, tm
     assert "permissions" not in spec and "grants" not in spec
 
 
+def test_setup_replacement_binds_owned_source_and_never_proxies_local_action(fake_node, tmp_path):
+    from datetime import datetime, timezone
+
+    principal = "operator"
+    owner = {"session": {"id": "original", "spec": {"principal": principal}}, "setup": {"owns_input": True}}
+    target = {"scope": "controller-native", "resource_id": NODE_ID}
+    binding = {"target": target, "route_id": "webtransport:x11", "capture_id": "x11",
+               "capture_name": "X11", "browser": True, "interaction": {"resource": target, "endpoint_id": "input"},
+               "observation": {"scope": target["scope"], "source": "node-native-session", "status": "complete",
+                               "observed_at": datetime.now(timezone.utc).isoformat(), "max_age_seconds": 120, "revision": "r1"}}
+
+    def respond(method, request):
+        if method == "POST":
+            return 201, {"session": {"id": "replacement"}}, "application/json"
+        return 200, owner if request["path"].endswith("/original") else binding, "application/json"
+
+    fake_node.responder = respond
+    app, _ = _build_app(fake_node.server_port, tmp_path, node_token=TOKEN)
+
+    # Use the controller's unauthenticated fixture identity, which still must own the source.
+    client = _client(app)
+    base = f"/api/v1/nodes/{NODE_ID}"
+    choices = {"source": "controller", "control": True, "audio": False, "microphone": False,
+               "clipboard": False, "quality": {"max_fps": 30, "max_bitrate_kbps": 2000},
+               "ttl_seconds": 600, "expected_input_owner": "original"}
+    assert client.post(f"{base}/setup-plans", json=choices).status_code == 403
+    owner["session"]["spec"]["principal"] = "none:testclient"
+    owner["setup"]["owns_input"] = False
+    assert client.post(f"{base}/setup-plans", json=choices).status_code == 409
+    owner["setup"]["owns_input"] = True
+    preview = client.post(f"{base}/setup-plans", json=choices)
+    assert preview.status_code == 200, preview.text
+    accept = f"{base}/setup-plans/{preview.json()['plan']['plan_id']}/accept"
+    assert client.post(accept, json={"alternative_id": "direct-native", "expected_input_owner": "different"}).status_code == 400
+    for _ in range(2):
+        assert client.post(accept, json={"alternative_id": "direct-native"}).status_code == 201
+    assert fake_node.requests[-1] == fake_node.requests[-2]
+    assert fake_node.requests[-1]["body"]["admission"]["expected_input_owner"] == "original"
+    assert client.post(f"{base}/sessions/replacement/handoff", json={}).status_code in {404, 405}
+    assert all("/local/" not in request["path"] for request in fake_node.requests)
+
+
 def test_setup_plan_rejects_stale_observation(fake_node, tmp_path):
     from datetime import datetime, timedelta, timezone
 

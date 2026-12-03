@@ -20,6 +20,7 @@ class SetupPlan:
     spec: dict
     expires_at: datetime
     browser: bool
+    expected_input_owner: str | None = None
 
     @classmethod
     def from_binding(cls, principal, client_id, node_id, api_url, binding, choices):
@@ -62,4 +63,5 @@ class SetupPlan:
             "privacy": {"consent": "always", "indicate": True},
             "transport": "quic", "ttl_seconds": choices["ttl_seconds"],
         }
-        return cls(principal, node_id, api_url, plan, spec, expires, binding["browser"] is True)
+        return cls(principal, node_id, api_url, plan, spec, expires, binding["browser"] is True,
+                   choices.get("expected_input_owner"))

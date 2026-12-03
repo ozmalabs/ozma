@@ -2809,16 +2809,19 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             raise HTTPException(status_code=502, detail="Node returned an invalid session response")
         return JSONResponse(status_code=status, content=payload)
 
-    def _assert_session_owner(payload: Any, ctx: AuthContext) -> None:
+    def _assert_session_owner(payload: Any, ctx: AuthContext, *, allow_admin: bool = True) -> None:
         session = payload.get("session") if isinstance(payload, dict) else None
-        principal = session.get("principal") if isinstance(session, dict) else None
+        spec = session.get("spec") if isinstance(session, dict) else None
+        principal = spec.get("principal") if isinstance(spec, dict) else (
+            session.get("principal") if isinstance(session, dict) else None
+        )
         expected, _ = _session_identity(ctx)
-        if principal != expected and not has_scope(ctx, SCOPE_ADMIN):
+        if principal != expected and not (allow_admin and has_scope(ctx, SCOPE_ADMIN)):
             raise HTTPException(status_code=403, detail="This session belongs to another controller identity")
 
     def _safe_native_session_id(session_id: str) -> str:
         if (
-            not session_id or len(session_id) > 128
+            not session_id or session_id in {".", ".."} or len(session_id) > 128
             or any(char not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-" for char in session_id)
         ):
             raise HTTPException(status_code=400, detail="Invalid session id")
@@ -2854,7 +2857,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     @app.post("/api/v1/nodes/{node_id}/setup-plans")
     async def preview_setup_session(request: Request, node_id: str, body: dict[str, Any]) -> Any:
         node, ctx = _session_node(request, node_id, SCOPE_WRITE)
-        if set(body) != {"source", "control", "audio", "microphone", "clipboard", "quality", "ttl_seconds"} or any(
+        if set(body) - {"expected_input_owner"} != {"source", "control", "audio", "microphone", "clipboard", "quality", "ttl_seconds"} or any(
             type(body[field]) is not bool for field in ("control", "audio", "microphone", "clipboard")
         ):
             raise HTTPException(400, "Supply only Setup choices; identity and grants are server-owned.")
@@ -2866,6 +2869,20 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         if not isinstance(choices["quality"], dict) or set(choices["quality"]) != _SESSION_QUALITY_FIELDS:
             raise HTTPException(400, "Specify both video quality ceilings.")
         choices["control"] = body["control"]
+        if "expected_input_owner" in body:
+            owner = body["expected_input_owner"]
+            if not isinstance(owner, str) or not body["control"]:
+                raise HTTPException(400, "A replacement requires a control session ID.")
+            choices["expected_input_owner"] = _safe_native_session_id(owner)
+        if "expected_input_owner" in choices:
+            owner_status, current = await _proxy_node_response(
+                node_id, f"/api/v1/sessions/{owner}", bound_node=node,
+            )
+            if owner_status >= 400:
+                return _setup_residual(409, "input", "The target could not confirm the current Setup session.")
+            _assert_session_owner(current, ctx, allow_admin=False)
+            if (current.get("setup") or {}).get("owns_input") is not True:
+                return _setup_residual(409, "input", "The current Setup session no longer owns target input.")
         try:
             status, binding = await _proxy_node_response(node_id, "/api/v1/sessions/setup", bound_node=node)
         except HTTPException as error:
@@ -2890,7 +2907,8 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         if len(setup_plans) >= 256:
             return _setup_residual(503, "plan", "Too many Setup previews are awaiting expiry. Try again shortly.")
         setup_plans[candidate.plan["plan_id"]] = candidate
-        return {"plan": candidate.plan, "capture_name": binding["capture_name"], "browser": candidate.browser}
+        return {"plan": candidate.plan, "capture_name": binding["capture_name"], "browser": candidate.browser,
+                "expected_input_owner": candidate.expected_input_owner}
 
     @app.post("/api/v1/nodes/{node_id}/setup-plans/{plan_id}/accept")
     async def accept_setup_session(request: Request, node_id: str, plan_id: str, body: dict[str, Any]) -> Any:
@@ -2905,9 +2923,12 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
                 or candidate.api_url != api_url or body["alternative_id"] != ALTERNATIVE):
             return _setup_residual(409, "plan", "This plan is stale or does not match the approved target, requester or route.")
         try:
+            admission = {"plan": candidate.plan, "alternative_id": ALTERNATIVE}
+            if candidate.expected_input_owner is not None:
+                admission["expected_input_owner"] = candidate.expected_input_owner
             status, payload = await _proxy_node_response(node_id, "/api/v1/sessions/setup", "POST", {
                 "spec": candidate.spec,
-                "admission": {"plan": candidate.plan, "alternative_id": ALTERNATIVE},
+                "admission": admission,
             }, bound_node=node)
         except HTTPException as error:
             return _setup_residual(error.status_code, "target", "The target did not confirm admission. Retry this same plan to recover its result.")
