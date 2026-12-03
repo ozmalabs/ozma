@@ -52,6 +52,16 @@ Windows runtime behavior has not yet been qualified.
   behavior. Windows hardware validation remains required before treating drift
   correction as production-qualified.
 
+- Windows CI run [46997632197](https://github.com/ozmalabs/ozma/actions/runs/46997632197)
+  for `d1ed29e` completed successfully. The Windows job passed the agent and
+  node checks, Windows test-target compilation, the saved-route resolver,
+  process-mute notification and endpoint-loopback format/bounds tests,
+  `ozma-audio` and `ozma-agent` tests, and the Windows release ZIP build. The
+  collector smoke job also passed on headless Windows Server 2022. This run
+  validates the estimator API and hosted software build/test path; it predates
+  the `fcc27b1` relay wiring and does not validate live drift correction,
+  physical endpoint behavior, or end-to-end routing.
+
 - Commit `977ee05` adds the endpoint's current shared-mode mix format to the
   Windows endpoint graph and Audio panel: channel count, sample rate, bit depth,
   WAVE format tag, and the extensible channel mask/subformat when present. This
