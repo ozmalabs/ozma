@@ -1385,6 +1385,10 @@ mod tests {
             },
         )
         .unwrap();
+        let error = io
+            .perform(&gpio_binding("gpiochip0", 4), BusAction::GpioRead)
+            .unwrap_err();
+        assert!(error.contains("allowlisted as an input"));
         assert_eq!(
             calls.lock().unwrap().as_slice(),
             [

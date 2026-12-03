@@ -68,6 +68,7 @@ controller/ui/*.tsbuildinfo
 # Site dependencies (install with npm install)
 site/node_modules/
 renderer/node_modules/
+web/display/node_modules/
 site/package-lock.json
 
 # Dev secrets / local overrides

@@ -643,6 +643,21 @@ pub trait MeshBackend: Send + Sync {
         ))
     }
 
+    /// Reload a controller-issued QUIC leaf and optionally a rotated CA trust
+    /// anchor. Backends without QUIC return a typed error.
+    async fn reload_quic_identity(
+        &self,
+        identity: ozma_mesh::MeshTlsIdentity,
+        ca_certificate_der: Option<Vec<u8>>,
+        trusted_ca_fingerprint: Option<String>,
+    ) -> Result<(), MeshServiceError> {
+        let _ = (identity, ca_certificate_der, trusted_ca_fingerprint);
+        Err(MeshServiceError::new(
+            "mesh.quic-unsupported",
+            "this mesh backend does not have a QUIC listener",
+        ))
+    }
+
     /// Secret-free rotation status, when the backend supports it.
     fn rotation_status(&self) -> Option<RotationStatus> {
         None
@@ -1164,6 +1179,25 @@ impl MeshBackend for BoringtunMeshBackend {
             .lock()
             .unwrap_or_else(|error| error.into_inner()) = Some(status.clone());
         Ok(status)
+    }
+
+    async fn reload_quic_identity(
+        &self,
+        identity: ozma_mesh::MeshTlsIdentity,
+        ca_certificate_der: Option<Vec<u8>>,
+        trusted_ca_fingerprint: Option<String>,
+    ) -> Result<(), MeshServiceError> {
+        let manager = self.manager.lock().await;
+        let Some(manager) = manager.as_ref() else {
+            return Err(MeshServiceError::new(
+                "mesh.not-running",
+                "the mesh manager is not running",
+            ));
+        };
+        manager
+            .reload_identity(identity, ca_certificate_der, trusted_ca_fingerprint)
+            .map(|_| ())
+            .map_err(|error| MeshServiceError::new("mesh.quic-identity-reload", error.to_string()))
     }
 
     fn rotation_status(&self) -> Option<RotationStatus> {
@@ -2414,6 +2448,21 @@ impl MeshService {
 
     pub fn identity(&self) -> Option<MeshIdentity> {
         self.backend.identity()
+    }
+
+    /// Reload a controller-issued QUIC leaf/CA for new handshakes.
+    ///
+    /// Existing QUIC links are untouched. A failure is typed and leaves the
+    /// previous in-memory identity usable.
+    pub async fn reload_quic_identity(
+        &self,
+        identity: ozma_mesh::MeshTlsIdentity,
+        ca_certificate_der: Option<Vec<u8>>,
+        trusted_ca_fingerprint: Option<String>,
+    ) -> Result<(), MeshServiceError> {
+        self.backend
+            .reload_quic_identity(identity, ca_certificate_der, trusted_ca_fingerprint)
+            .await
     }
 
     fn stop_packet_pump(&self) -> bool {

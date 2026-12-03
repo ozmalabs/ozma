@@ -8,13 +8,84 @@ candidate model prove in automated tests, and what still requires hardware or a
 live deployment. It complements the spec; it does not replace the controller
 and Connect acceptance work.
 
+## Live acceptance harness
+
+The in-process tests below are the normal CI gate. Rows that need privileges,
+real NAT, coturn or kernel facilities are runnable separately with
+[`scripts/transport-live-matrix.sh`](../scripts/transport-live-matrix.sh):
+
+```bash
+# Inspect every command without root, containers or namespaces.
+./scripts/transport-live-matrix.sh --dry-run all
+
+# Each row independently.
+./scripts/transport-live-matrix.sh direct
+./scripts/transport-live-matrix.sh turn
+sudo ./scripts/transport-live-matrix.sh nat
+./scripts/transport-live-matrix.sh mesh-failover
+sudo ./scripts/transport-live-matrix.sh kernel
+
+# Whole matrix; results are collected per row.
+sudo OZMA_LIVE_TURN_PORT=34780 ./scripts/transport-live-matrix.sh all
+```
+
+The harness writes `target/transport-live-matrix.json` and
+`target/transport-live-matrix.txt`, preserves failed logs under
+`target/transport-live-logs/`, and exits non-zero if any required row failed.
+Operator details, prerequisites, cleanup and troubleshooting are in
+[`transport-live-matrix.md`](./transport-live-matrix.md).
+
+Live prerequisites in brief:
+
+- Linux, Rust/Cargo 1.78+ (workspace `Cargo.lock` v4), `sdk` submodule.
+- `turn`: Docker with `coturn/coturn` (pulled on demand) or a local
+  `turnserver`, plus `openssl`, `base64` and `ss`.
+- `nat`: root or passwordless `sudo -n`, `ip`, `nft`, `tc`/netem, and the
+  `turn` prerequisites. Creates client/router/node namespaces and a host-side
+  veth for coturn.
+- `kernel`: root/sudo, the kernel `quic` module (`CONFIG_IP_QUIC=m`, Linux 7.5
+  net-next API) and libquic on the loader path or via
+  `OZMA_KERNEL_QUIC_LIB`. Missing pieces are reported as `skip`.
+
+Expected rows for a fully capable host:
+
+```
+direct                   pass   direct QUIC loopback + native client session
+turn/live-session        pass   session echo through two real coturn allocations
+turn/stun                pass   STUN binding against coturn
+turn/live-mesh           pass   mesh tunnel through real coturn
+turn/secret-hygiene      pass   TURN credentials absent from logs
+nat/direct               pass   direct QUIC through nftables masquerade
+nat/blocked              pass   direct QUIC is dropped by nftables
+nat/turn                 pass   TURN-relayed QUIC with direct UDP blocked
+nat/secret-hygiene       pass   TURN credentials absent from NAT logs
+mesh-failover            pass   WG drain -> QUIC switch; single active transport
+kernel                   pass   kernel QUIC stream + datagram echo
+```
+
+A host without the kernel module/libquic ends with `kernel skip` and exit 0.
+The `turn` and `nat` rows were executed on 2026-12-03 with the coturn container
+and a namespace NAT topology; the kernel row skipped because the host had no
+`quic` module. Kernel parity remains gated on a kernel-capable runner.
+
 ## Test matrix
 
 | Path | Scenario | Automated coverage | Layer |
 |---|---|---|---|
 | Direct QUIC session | Client connects to the node's host candidate | `ozma-client` candidate tests, `ozma-transport` director tests | In-process |
 | Session QUIC over TURN | Client allocates a relay, channel-binds the node's relayed endpoint and echoes a session frame through a fake TURN server | `ozma-transport/tests/quic_relay.rs::session_quic_echo_over_turn_relay` | In-process |
+| Session QUIC over live TURN | Two real coturn allocations carry a pinned QUIC control echo; the TURN password and static secret must stay out of logs | `ozma-transport/tests/live_turn.rs`, `scripts/transport-live-matrix.sh turn` | Live |
+| STUN over live TURN | Binding against coturn's STUN listener returns a mapped address | `ozma-transport/tests/live_turn.rs::live_stun_binding_reports_a_mapped_address` | Live |
+| Mesh QUIC over live TURN | Two mesh peers exchange an inner IPv4 packet through real coturn allocations with no direct path | `ozma-mesh/tests/live_turn.rs`, `scripts/transport-live-matrix.sh turn` | Live |
+| NAT direct and TURN fallback | Direct QUIC through nftables masquerade; the direct port is then dropped and the same client connects through coturn | `ozma-transport/tests/live_nat.rs`, `scripts/transport-live-matrix.sh nat` | Live/namespaces |
 | Session relay offer | Node binds a relay listener at startup and advertises the candidate only after the allocation; expiry removes it | `ozma-node/tests/quic_session.rs` | In-process |
+| Controller TURN credentials | HMAC-SHA1 format, TTL/expiry, typed missing secret/not configured, read scope, registration response shape, secret absent from responses/logs | `tests/unit/controller/test_turn_credentials.py` | Pure/API |
+| Node TURN credential injection | Registration/prefetch parsing, expired credential rejection, precedence over environment relay for mesh and session config | `ozma-node/src/registration.rs` unit tests | Pure |
+| Controller mesh CA | CA creation/reload, `0700`/`0600` permissions, 10-year CA, CSR signing, SAN/CN mismatch, statement expiry | `tests/unit/controller/test_mesh_ca.py` | Pure/API |
+| Registration mesh CA fields | `mesh_ca_csr` request, `mesh_ca_certificate`/`mesh_ca_chain`/`mesh_ca_expires_at` response, bad CSR does not fail registration, disabled CA omits fields | `tests/unit/controller/test_mesh_ca.py`, `ozma-node/src/registration.rs` unit tests | API/Pure |
+| Controller-issued identity persistence | PEM leaf/chain parse, chain+SAN+key validation, private files, malformed response leaves the old identity | `ozma-mesh/tests/quic_enrollment.rs` | In-process |
+| CA vs self-signed trust mode | `provision_with_issued`/`from_issued` selects `MeshCa`; self-signed config stays `SelfSignedPin` | `ozma-mesh/tests/quic_enrollment.rs` | In-process |
+| Mesh CA rotation | Re-enrollment keeps the old QUIC link, new handshakes use the new leaf, listener/connector reload under the same CA; near-expiry renewal threshold | `ozma-mesh/tests/quic_enrollment.rs` | In-process |
 | Direct candidate fails | Host candidate is closed; the TURN relay candidate allocates and carries the session | `ozma-client/src/session.rs::direct_candidate_failure_falls_back_to_a_turn_relay_candidate` | In-process |
 | Direct candidate wins | A reachable host candidate is selected without allocating the relay | `ozma-client/src/session.rs::direct_candidate_wins_over_a_reachable_relay_candidate` | In-process |
 | Explicit relay failure | Relay-only candidate with an unreachable TURN server fails typedly; the direct descriptor endpoint is not dialled | `ozma-client/src/session.rs::failed_relay_candidate_does_not_fall_back_to_a_direct_dial` | In-process |
@@ -98,14 +169,18 @@ their selection mechanics differ:
   carries the same candidates, and a native WebTransport client may apply the
   ordering itself.
 
-## Not covered automatically (hardware/live only)
+## Not covered by pull-request CI (live/hardware only)
+
+The live harness above can execute several of these rows on a capable host, but
+they are not part of pull-request CI and still need operator-supplied topology
+or hardware.
 
 | Area | Why | Required evidence |
 |---|---|---|
-| Real NAT matrix (full cone, symmetric, UDP blocked) | Needs external NAT topology and a real coturn deployment | Live or containerized network-namespace run with controller-issued credentials |
+| Extended NAT matrix (full cone, symmetric, IPv6) | The live harness covers one masquerading router plus a UDP-blocked direct path; full NAT-type and IPv6 matrices need more topologies | Extend `scripts/transport-live-matrix.sh nat` with full-cone/symmetric and IPv6 namespaces |
 | Cross-server TURN relay | Node permissions are created for its own relay server; a client relayed through a different server cannot be admitted without signalling | Two TURN servers with a permission-signalling design, then live coturn |
-| TURN over TCP/TLS when UDP is blocked | Fake server covers UDP allocation; TCP/TLS sockets are unit-tested but not end-to-end | Live coturn with UDP blocked at the client |
-| Kernel QUIC backend | Requires mainline-next `IPPROTO_QUIC` | CI job on a kernel-capable host; wire vectors must match userspace |
+| TURN over TCP/TLS when UDP is blocked | Fake server covers UDP allocation; TCP/TLS sockets are unit-tested but not end-to-end | Live coturn with UDP blocked at the client; the matrix currently uses UDP TURN |
+| Kernel QUIC backend on real kernel | The live echo is env-gated and needs the kernel `quic` module + libquic; ordinary hosts skip it | `sudo ./scripts/transport-live-matrix.sh kernel`, or `OZMA_KERNEL_QUIC_TEST=1 cargo test -p ozma-transport --features kernel-quic --test quic_kernel -- --ignored --nocapture` on a kernel-capable host | Live |
 | Hardware WireGuard module absence | In-process managers use userspace boringtun | Boot an SBC/VM without the `wireguard` module and verify mesh routes/DNS |
 | MTU/PMTUD black holes on real links | Loopback does not exercise path MTU discovery | Long-haul/lossy link with 1280/1200 payloads and PMTUD probes |
 | Relay quotas, abuse limits, credential TTL enforcement | Controller/Connect policy | Connect/cloud-controller acceptance suite |
@@ -117,20 +192,33 @@ their selection mechanics differ:
 
 - Direct and TURN-relayed native QUIC sessions: automated end to end with the
   fake TURN server (session offer, relay listener, client allocation, session
-  Hello/echo); a real coturn container remains a live gate.
+  Hello/echo), and with real coturn in `scripts/transport-live-matrix.sh turn`.
 - Offers carry host/srflx/relay candidates with expiry and the client reports a
   typed path failure: automated.
-- Credentials are short-lived and absent from logs/events: covered by
-  `ozma-turn` redaction tests, offer/candidate `Debug` assertions and
-  `ozma-mesh` relay debug tests; controller issuance remains live.
-- Kernel QUIC parity: not automated here; see hardware/live table.
+- Credentials are short-lived and absent from logs/events: controller issuance,
+  registration response shape, TTL expiry, typed missing-secret errors, node
+  parsing/injection and environment-precedence are automated in
+  `tests/unit/controller/test_turn_credentials.py` and
+  `ozma-node/src/registration.rs`; the live harness also asserts the generated
+  coturn password and static secret never appear in logs. coturn's server-side
+  TTL enforcement remains a live gate.
+- Kernel QUIC parity: the adapter implements bind/connect/accept, bidi and uni
+  streams, `QUIC_STREAM_INFO` ids, and RFC 9221 datagrams behind
+  `kernel-quic`. UAPI/CMSG layout, PEM hygiene, typed missing-libquic errors and
+  auto fallback are automated. The end-to-end echo (control stream + video
+  datagram) is env-gated (`OZMA_KERNEL_QUIC_TEST=1`) and skips when the `quic`
+  module or libquic is absent; `scripts/transport-live-matrix.sh kernel` is the
+  operator entry point on a kernel-capable host.
 - UDP-blocked fallback to TCP/TLS TURN or TCP-interleaved: partially automated
-  in `ozma-turn`; full session fallback remains live.
+  in `ozma-turn`; the NAT row proves UDP TURN fallback when direct INET UDP is
+  blocked, but full TCP/TLS session fallback remains live.
 - Metrics expose candidate type, RTT/loss, relay usage and fallback reason:
   transport metrics exist; dashboard wiring is controller work.
-- Mesh link over QUIC without WireGuard: automated in-process.
+- Mesh link over QUIC without WireGuard: automated in-process; the live TURN
+  row proves a relayed mesh link with real coturn.
 - QUIC through TURN and WG→QUIC failover without an indefinite route drop:
-  automated in-process with fake TURN.
+  automated in-process with fake TURN, and through real coturn for the session
+  and mesh relay rows; `mesh-failover` covers the WG drain/switch.
 - `auto|wg|quic` selection and single-active transport: automated.
 - MTU/PMTUD at 1280 and lower: automated at the datagram boundary; real path
   PMTUD remains live.

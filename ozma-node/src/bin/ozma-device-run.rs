@@ -34,9 +34,18 @@ struct Args {
     #[arg(long, value_name = "BUS:ADDR", value_delimiter = ',')]
     i2c_allow: Vec<String>,
 
-    /// Trusted device IR signing key (KEY_ID=64-hex-public-key, repeatable).
+    /// Trusted device IR signing key
+    /// (KEY_ID=64-hex-public-key[@not-before[@not-after]], repeatable).
     #[arg(long = "device-ir-trusted-key", value_name = "KEY_ID=HEX")]
     device_ir_trusted_keys: Vec<String>,
+
+    /// Revoke a device IR signer key id even if it is still trusted (repeatable).
+    #[arg(long = "device-ir-revoked-key", value_name = "KEY_ID")]
+    device_ir_revoked_keys: Vec<String>,
+
+    /// Revoke one 128-hex device IR signature (repeatable).
+    #[arg(long = "device-ir-revoked-signature", value_name = "HEX")]
+    device_ir_revoked_signatures: Vec<String>,
 
     /// Reject unsigned device IR artifacts.
     #[arg(long = "device-ir-require-signature")]
@@ -170,16 +179,21 @@ fn run() -> Result<(), String> {
         .clone()
         .or(args.artifact_positional.clone())
         .ok_or_else(|| "missing artifact; pass --artifact PATH or ARTIFACT".to_owned())?;
-    let trust_policy =
-        if args.device_ir_trusted_keys.is_empty() && !args.device_ir_require_signature {
-            DeviceTrustPolicy::from_env()
-                .map_err(|error| format!("invalid device IR trust configuration: {error}"))?
-        } else {
-            DeviceTrustPolicy::from_cli(
-                &args.device_ir_trusted_keys,
-                args.device_ir_require_signature,
-            )?
-        };
+    let trust_policy = if args.device_ir_trusted_keys.is_empty()
+        && args.device_ir_revoked_keys.is_empty()
+        && args.device_ir_revoked_signatures.is_empty()
+        && !args.device_ir_require_signature
+    {
+        DeviceTrustPolicy::from_env()
+            .map_err(|error| format!("invalid device IR trust configuration: {error}"))?
+    } else {
+        DeviceTrustPolicy::from_cli(
+            &args.device_ir_trusted_keys,
+            &args.device_ir_revoked_keys,
+            &args.device_ir_revoked_signatures,
+            args.device_ir_require_signature,
+        )?
+    };
     let artifact = load_artifact_file_with_policy(&artifact_path, &trust_policy)?;
 
     let bus_config = BusConfig::from_cli_all(
@@ -517,7 +531,7 @@ fn parse_control_params(raw: &str) -> Result<BTreeMap<String, Value>, String> {
 }
 
 fn decode_hex(value: &str) -> Option<Vec<u8>> {
-    if value.len() % 2 != 0 {
+    if !value.len().is_multiple_of(2) {
         return None;
     }
     (0..value.len())

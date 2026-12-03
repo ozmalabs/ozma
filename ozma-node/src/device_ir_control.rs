@@ -156,7 +156,7 @@ fn parse_params(
 }
 
 fn decode_hex(value: &str) -> Option<Vec<u8>> {
-    if value.len() % 2 != 0 {
+    if !value.len().is_multiple_of(2) {
         return None;
     }
     (0..value.len())
@@ -350,9 +350,8 @@ mod tests {
         )
         .unwrap();
         runtime.initialize().unwrap();
-        let router = DeviceIrControlService::router(Some(DeviceIrControlService::new(
-            &artifact, runtime,
-        )));
+        let router =
+            DeviceIrControlService::router(Some(DeviceIrControlService::new(&artifact, runtime)));
         let response = router
             .oneshot(
                 Request::builder()

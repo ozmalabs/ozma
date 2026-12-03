@@ -2752,6 +2752,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::field_reassign_with_default)]
     fn mic_vban_args_are_scoped_to_assigned_vm_and_named_input_sink() {
         let mut options = ChildOptions::default();
         options.vban_mic = VbanMicChildOptions {
@@ -3173,7 +3174,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(value_after(&built.args, "--capture-provider"), Some("qmp"));
-        assert!(built.args.contains(&"--virtual-capture-device-number".to_owned()) == false);
+        assert!(!built.args.contains(&"--virtual-capture-device-number".to_owned()));
         assert!(built.warnings.iter().any(|warning| {
             warning.flag == "--virtual-capture-device-number"
         }));

@@ -173,8 +173,8 @@ impl PartialDbcImport {
             if line.is_empty() || line.starts_with("//") {
                 continue;
             }
-            if line.starts_with("VERSION") {
-                let rest = line["VERSION".len()..].trim();
+            if let Some(rest) = line.strip_prefix("VERSION") {
+                let rest = rest.trim();
                 device.version = Some(parse_quoted(rest, line_number + 1)?);
                 current_message = None;
             } else if line == "BS_:" || line.starts_with("BS_:") {
@@ -192,8 +192,8 @@ impl PartialDbcImport {
                     }
                 }
                 current_message = None;
-            } else if line.starts_with("BU_:") {
-                let nodes = line[4..].split_whitespace();
+            } else if let Some(rest) = line.strip_prefix("BU_:") {
+                let nodes = rest.split_whitespace();
                 for node in nodes {
                     if device.nodes.len() >= MAX_NODES {
                         return Err(invalid(
@@ -206,8 +206,7 @@ impl PartialDbcImport {
                     }
                 }
                 current_message = None;
-            } else if line.starts_with("BO_ ") {
-                let rest = &line[4..];
+            } else if let Some(rest) = line.strip_prefix("BO_ ") {
                 let (left, right) = rest
                     .split_once(':')
                     .ok_or_else(|| invalid(line_number + 1, "message is missing ':'"))?;
@@ -279,10 +278,9 @@ impl PartialDbcImport {
                     signals: Vec::new(),
                 });
                 current_message = Some(device.messages.len() - 1);
-            } else if line.starts_with("SG_ ") {
+            } else if let Some(rest) = line.strip_prefix("SG_ ") {
                 let message_index = current_message
                     .ok_or_else(|| invalid(line_number + 1, "signal appears outside a message"))?;
-                let rest = &line[4..];
                 let (left, right) = rest
                     .split_once(':')
                     .ok_or_else(|| invalid(line_number + 1, "signal is missing ':'"))?;
@@ -385,8 +383,7 @@ impl PartialDbcImport {
                         "signal multiplexing markers were retained as metadata but not interpreted",
                     );
                 }
-            } else if line.starts_with("VAL_ ") {
-                let rest = &line[5..];
+            } else if let Some(rest) = line.strip_prefix("VAL_ ") {
                 let mut prefix = rest
                     .splitn(3, char::is_whitespace)
                     .filter(|part| !part.is_empty());
@@ -417,14 +414,13 @@ impl PartialDbcImport {
                     signal,
                     values,
                 });
-            } else if line.starts_with("CM_ ") {
+            } else if let Some(rest) = line.strip_prefix("CM_ ") {
                 if device.comments.len() >= MAX_COMMENTS {
                     return Err(invalid(
                         line_number + 1,
                         format!("comment count exceeds {MAX_COMMENTS}"),
                     ));
                 }
-                let rest = &line[4..];
                 let (target, text) = parse_comment(rest, line_number + 1)?;
                 device.comments.push(DbcComment { target, text });
             } else if line.starts_with("NS_")
@@ -568,20 +564,19 @@ fn scan_quoted(value: &str, line: usize) -> Result<(String, usize), DbcImportErr
     Err(invalid(line, "unterminated quoted string"))
 }
 
+type ParsedSignalAttributes = (
+    f64,
+    f64,
+    Option<f64>,
+    Option<f64>,
+    Option<String>,
+    Vec<String>,
+);
+
 fn parse_signal_attributes<'a>(
     parts: &mut impl Iterator<Item = &'a str>,
     line: usize,
-) -> Result<
-    (
-        f64,
-        f64,
-        Option<f64>,
-        Option<f64>,
-        Option<String>,
-        Vec<String>,
-    ),
-    DbcImportError,
-> {
+) -> Result<ParsedSignalAttributes, DbcImportError> {
     let scaling = parts
         .next()
         .ok_or_else(|| invalid(line, "signal is missing scaling"))?;

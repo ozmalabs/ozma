@@ -1,7 +1,7 @@
 # Ozma browser display adapter
 
-A dependency-free browser client for the Ozma **protobuf Display protocol** on
-the controller's native screen WebSocket server (port `7391`).
+A browser client for the Ozma **protobuf Display protocol** on the controller's
+native screen WebSocket server (port `7391`).
 
 The controller sends a JSON registration acknowledgement and then binary
 Display frames over the same socket:
@@ -13,7 +13,9 @@ Display frames over the same socket:
 ```
 
 This adapter implements the subset needed to display a definition, stream
-typed values, and invoke actions. It has no npm dependencies and no build step.
+typed values, and invoke actions. The protobuf message definitions come from
+the generated [`@ozma/sdk`](../../sdk/typescript) TypeScript package; there are
+no hand-written protobuf definitions in this directory.
 
 For non-browser devices (Linux SBC/e-ink, ESP32, Stream Deck, MIDI/OSC, RGB,
 and native desktop), see
@@ -26,11 +28,39 @@ the reusable Python client in [`controller/display_client.py`](../../controller/
 |---|---|
 | `index.html` | Minimal display page with server address, status, fields, and log. |
 | `client.js` | WebSocket registration, rendering, data binding, actions, reconnect. |
-| `protocol.js` | Pure ES-module Display frame/protobuf codec. No DOM access. |
+| `protocol.ts` | TypeScript source for the Display frame codec, built on `@ozma/sdk`. |
+| `protocol.js` | **Build output** (esbuild ESM bundle) imported by `client.js` and browsers. Do not edit. |
+| `tsconfig.json` | `tsc --noEmit` configuration for `protocol.ts`. |
 | `style.css` | Responsive dark display styling. |
-| `protocol.test.mjs` | `node:test` codec tests with handcrafted frames. |
-| `package.json` | Marks the directory as an ES module package for Node tests. |
+| `protocol.test.mjs` | `node:test` codec tests with handcrafted frames and generated-schema checks. |
+| `package.json` | Build, type-check, and test scripts; pins the local SDK package. |
 | [`editor/`](editor/README.md) | Optional dependency-free `ScreenLayout` layout editor (WGT-067). |
+
+## Build
+
+The adapter consumes the generated SDK package, so build the SDK first. From
+the repository root:
+
+```bash
+npm ci --prefix sdk/typescript
+npm run build --prefix sdk/typescript
+
+npm ci --prefix web/display
+npm run build --prefix web/display   # protocol.ts -> protocol.js
+npm run typecheck --prefix web/display
+npm test --prefix web/display
+```
+
+`web/display` depends on `@ozma/sdk` through
+`file:../../sdk/typescript`, whose `main`/`types` point at `dist/`. Running
+`npm run build` before `npm ci` in the adapter, or forgetting the SDK build,
+leaves `protocol.js` stale or makes import resolution fail. The
+`display-platform.yml` CI job runs the same order.
+
+`protocol.js` is committed so the static page works without a bundler at serve
+time. Rebuild and commit it whenever `protocol.ts` or the SDK changes. Do not
+hand-edit it.
+
 
 ## Run the controller screen server
 
@@ -92,6 +122,14 @@ http://localhost:8080/?autoconnect=0
 - `[tag][protobuf]` Display framing and the standard tag constants
   (`definition=1`, `data_update=5`, `action_invoke=6`, `interaction_event=7`,
   and the other known tags).
+- Message bodies are encoded and decoded with the generated
+  `DisplayDefinition`, `DataUpdate`, `FieldValue`, `ActionInvoke`,
+  `PointerEvent`, `SemanticEvent`, and `InteractionEvent` types from
+  `@ozma/sdk`. `protocol.ts` keeps the browser-facing plain-object shape and
+  the one-byte tag framing; it does not define any protobuf messages.
+- A descriptor-driven wire check drops known fields whose wire type does not
+  match the generated schema, matching proto3 unknown-field handling instead of
+  letting a mismatched field consume unrelated bytes.
 - **DisplayDefinition (tag 1)**: extracts `id`, `version`, `hash`,
   `definition_json` (field 4), and parses the definition JSON. Unknown fields
   are skipped. A `definition_zstd` payload is flagged but not decompressed.
@@ -181,10 +219,16 @@ existing controller `NativeRenderProtobufDriver`.
 ## Tests
 
 ```bash
-node --test web/display/protocol.test.mjs
+cd web/display
+npm run build
+npm test
+npx tsc --noEmit
 ```
 
-The tests build frames by hand (independent of the implementation) and cover:
+The tests import the built `protocol.js` and build frames by hand (independent
+of the implementation). They also import the generated `@ozma/sdk` schemas and
+assert the Display tag values and the definition/data/action/interaction field
+numbers, so generated-schema drift fails the suite. Coverage includes:
 
 - varint boundaries, truncation, and overlong values;
 - zigzag edge cases including 32-bit and 64-bit extremes;
@@ -192,8 +236,9 @@ The tests build frames by hand (independent of the implementation) and cover:
 - DisplayDefinition JSON, id/version/hash, unknown fields, and invalid JSON;
 - ActionInvoke encode/decode round-trip;
 - pointer/semantic InteractionEvent encoding and decoding;
-- unknown tags, unknown fields, groups, truncation, zero keys, and invalid wire
-  types.
+- unknown display tags, unknown protobuf fields, groups, truncation, zero keys,
+  and invalid wire types;
+- generated tag/field-number contract checks.
 
 Syntax checks:
 

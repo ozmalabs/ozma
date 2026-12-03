@@ -2,8 +2,8 @@
 //! Datasheet-timing transcript for the embedded WS2812 SPI profile.
 
 use ozma_device_ir::{
-    Bus, BusAction, BusBinding, DeviceInstance, DeviceIo, Expr, Step, Value, compile,
-    decode_artifact,
+    compile, decode_artifact, Bus, BusAction, BusBinding, DeviceInstance, DeviceIo, Expr, Step,
+    Value,
 };
 use std::collections::BTreeMap;
 
@@ -77,7 +77,7 @@ impl DeviceIo for NoIo {
 fn expected_waveform(rgb: &[u8]) -> Vec<u8> {
     assert_eq!(rgb.len() % 3, 0);
     let mut result = Vec::with_capacity(rgb.len() * 8 + 225);
-    for pixel in rgb.chunks_exact(3) {
+    for pixel in rgb.as_chunks::<3>().0 {
         for component in [pixel[1], pixel[0], pixel[2]] {
             for shift in (0..8).rev() {
                 result.push(if component & (1 << shift) != 0 {
@@ -140,9 +140,7 @@ fn rejects_partial_pixel_groups_and_invalid_channel_permutations() {
     };
     *byte_order = vec![1, 1, 2];
     let errors = ozma_device_ir::validate(&spec, Default::default()).unwrap_err();
-    assert!(
-        errors
-            .iter()
-            .any(|error| error.message.contains("permutation"))
-    );
+    assert!(errors
+        .iter()
+        .any(|error| error.message.contains("permutation")));
 }

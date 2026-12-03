@@ -17,16 +17,19 @@ use tempfile::NamedTempFile;
 use crate::error::AudioError;
 use crate::model::{AudioDefaultPolicy, AudioDirection};
 
-pub const AUDIO_INTENT_STORE_SCHEMA_VERSION: u16 = 6;
+pub const AUDIO_INTENT_STORE_SCHEMA_VERSION: u16 = 7;
 const LEGACY_AUDIO_INTENT_STORE_SCHEMA_VERSION_V1: u16 = 1;
 const LEGACY_AUDIO_INTENT_STORE_SCHEMA_VERSION_V2: u16 = 2;
 const LEGACY_AUDIO_INTENT_STORE_SCHEMA_VERSION_V3: u16 = 3;
 const LEGACY_AUDIO_INTENT_STORE_SCHEMA_VERSION_V4: u16 = 4;
 const LEGACY_AUDIO_INTENT_STORE_SCHEMA_VERSION_V5: u16 = 5;
+const LEGACY_AUDIO_INTENT_STORE_SCHEMA_VERSION_V6: u16 = 6;
+const AUDIO_INTENT_STORE_SCHEMA_VERSION_V6: u16 = 6;
 pub const MAX_AUDIO_INTENT_STORE_BYTES: u64 = 256 * 1024;
 pub const MAX_AUDIO_INTENT_PLUMBS: usize = 1024;
 pub const MAX_AUDIO_INTENT_ROUTES: usize = 2048;
 pub const MAX_AUDIO_INTENT_MIX_BUSES: usize = 64;
+pub const MAX_AUDIO_INTENT_ENDPOINT_LAYOUTS: usize = 128;
 pub const MAX_AUDIO_INTENT_BUS_INPUTS: usize = 128;
 pub const MAX_AUDIO_INTENT_TOTAL_BUS_INPUTS: usize = 1024;
 pub const MAX_AUDIO_INTENT_ID_BYTES: usize = 128;
@@ -50,6 +53,10 @@ pub struct AudioIntentDocument {
     /// Durable preferred render endpoint for `keep_selected_routes`.
     #[serde(default)]
     pub selected_output_id: Option<String>,
+    /// Saved native Windows speaker masks keyed by durable Windows endpoint
+    /// IDs. These are desired native settings, not route channel maps.
+    #[serde(default)]
+    pub endpoint_layouts: Vec<AudioIntentEndpointLayout>,
 }
 
 impl Default for AudioIntentDocument {
@@ -61,8 +68,17 @@ impl Default for AudioIntentDocument {
             mix_buses: Vec::new(),
             default_policy: AudioDefaultPolicy::FollowSystem,
             selected_output_id: None,
+            endpoint_layouts: Vec::new(),
         }
     }
+}
+
+/// Desired native speaker layout for one durable Windows endpoint.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AudioIntentEndpointLayout {
+    pub endpoint_id: String,
+    pub channel_mask: u32,
 }
 
 /// Persistent logical endpoint and user-supplied matching preferences.
@@ -210,7 +226,7 @@ impl AudioIntentStore {
         let metadata = match fs::symlink_metadata(&self.path) {
             Ok(metadata) => metadata,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                return Ok(AudioIntentDocument::default())
+                return Ok(AudioIntentDocument::default());
             }
             Err(error) => return Err(self.io_error("inspect", error)),
         };
@@ -252,6 +268,7 @@ impl AudioIntentStore {
             && version != LEGACY_AUDIO_INTENT_STORE_SCHEMA_VERSION_V3
             && version != LEGACY_AUDIO_INTENT_STORE_SCHEMA_VERSION_V4
             && version != LEGACY_AUDIO_INTENT_STORE_SCHEMA_VERSION_V5
+            && version != LEGACY_AUDIO_INTENT_STORE_SCHEMA_VERSION_V6
         {
             return Err(invalid(
                 "schema_version",
@@ -263,6 +280,7 @@ impl AudioIntentStore {
         reject_legacy_route_controls(&value)?;
         reject_legacy_channel_map(&value)?;
         reject_legacy_mix_buses(&value)?;
+        reject_legacy_endpoint_layouts(&value)?;
         let mut document: AudioIntentDocument = serde_json::from_value(value)
             .map_err(|error| invalid("document", format!("invalid JSON: {error}")))?;
         if version == LEGACY_AUDIO_INTENT_STORE_SCHEMA_VERSION_V1
@@ -473,7 +491,7 @@ pub fn reject_legacy_channel_map(value: &Value) -> Result<(), AudioError> {
 
 /// Reject non-empty mix-bus definitions under a schema predating buses.
 pub fn reject_legacy_mix_buses(value: &Value) -> Result<(), AudioError> {
-    if read_schema_version(value)? >= AUDIO_INTENT_STORE_SCHEMA_VERSION {
+    if read_schema_version(value)? >= AUDIO_INTENT_STORE_SCHEMA_VERSION_V6 {
         return Ok(());
     }
     let has_legacy_mix_buses = value
@@ -482,6 +500,21 @@ pub fn reject_legacy_mix_buses(value: &Value) -> Result<(), AudioError> {
         .is_some_and(|buses| !buses.is_empty());
     if has_legacy_mix_buses {
         return Err(invalid("mix_buses", "requires schema version 6"));
+    }
+    Ok(())
+}
+
+/// Reject saved Windows endpoint layouts under a schema predating profiles.
+pub fn reject_legacy_endpoint_layouts(value: &Value) -> Result<(), AudioError> {
+    if read_schema_version(value)? >= AUDIO_INTENT_STORE_SCHEMA_VERSION {
+        return Ok(());
+    }
+    if value
+        .get("endpoint_layouts")
+        .and_then(Value::as_array)
+        .is_some_and(|layouts| !layouts.is_empty())
+    {
+        return Err(invalid("endpoint_layouts", "requires schema version 7"));
     }
     Ok(())
 }
@@ -511,8 +544,32 @@ fn validate_document(document: &AudioIntentDocument) -> Result<(), AudioError> {
             format!("count exceeds {MAX_AUDIO_INTENT_MIX_BUSES}"),
         ));
     }
+    if document.endpoint_layouts.len() > MAX_AUDIO_INTENT_ENDPOINT_LAYOUTS {
+        return Err(invalid(
+            "endpoint_layouts",
+            format!("count exceeds {MAX_AUDIO_INTENT_ENDPOINT_LAYOUTS}"),
+        ));
+    }
     if let Some(selected_output_id) = &document.selected_output_id {
         validate_text("selected_output_id", selected_output_id, MAX_SELECTOR_BYTES)?;
+    }
+
+    let mut layout_endpoint_ids =
+        std::collections::HashSet::with_capacity(document.endpoint_layouts.len());
+    for layout in &document.endpoint_layouts {
+        validate_windows_endpoint_id("endpoint_layouts.endpoint_id", &layout.endpoint_id)?;
+        if layout.channel_mask == 0 || layout.channel_mask & !0x0003_ffff != 0 {
+            return Err(invalid(
+                "endpoint_layouts.channel_mask",
+                "must be a non-zero Windows speaker-position mask using bits 0 through 17",
+            ));
+        }
+        if !layout_endpoint_ids.insert(layout.endpoint_id.as_str()) {
+            return Err(invalid(
+                "endpoint_layouts.endpoint_id",
+                format!("duplicate endpoint profile {}", layout.endpoint_id),
+            ));
+        }
     }
 
     let mut plumb_ids = std::collections::HashSet::with_capacity(document.plumbs.len());
@@ -695,6 +752,21 @@ fn validate_document(document: &AudioIntentDocument) -> Result<(), AudioError> {
                 "destination Plumb direction must be sink or bidirectional",
             ));
         }
+    }
+    Ok(())
+}
+
+/// Validate a durable endpoint identity emitted by the Windows Core Audio
+/// backend, rather than accepting an ephemeral runtime endpoint handle.
+pub fn validate_windows_endpoint_id(field: &str, endpoint_id: &str) -> Result<(), AudioError> {
+    const PREFIX: &str = "windows.wasapi:";
+    validate_text(field, endpoint_id, 2048)?;
+    let raw_id = endpoint_id.strip_prefix(PREFIX).unwrap_or_default();
+    if raw_id.is_empty() {
+        return Err(invalid(
+            field,
+            "must be a durable windows.wasapi endpoint ID",
+        ));
     }
     Ok(())
 }
@@ -917,7 +989,7 @@ mod tests {
 
     #[test]
     fn older_routes_migrate_newer_fields_to_defaults() {
-        for version in [1, 2, 3, 4, 5] {
+        for version in [1, 2, 3, 4, 5, 6] {
             let directory = tempfile::tempdir().unwrap();
             let path = directory.path().join("intent.json");
             let auto_reconcile = version == 3;
@@ -1087,6 +1159,47 @@ mod tests {
         assert_eq!(value["mix_buses"][0]["inputs"][0]["source_id"], "app");
         let roundtrip: AudioIntentDocument = serde_json::from_value(value).unwrap();
         assert_eq!(roundtrip, document);
+    }
+
+    #[test]
+    fn endpoint_layout_profiles_roundtrip_and_validate_stable_windows_ids() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = AudioIntentStore::new(directory.path().join("intent.json"));
+        let mut document = AudioIntentDocument::default();
+        document.endpoint_layouts.push(AudioIntentEndpointLayout {
+            endpoint_id: "windows.wasapi:{0.0.0.00000000}.{abc}".to_owned(),
+            channel_mask: 0x3f,
+        });
+        store.save(&document).unwrap();
+        assert_eq!(store.load().unwrap(), document);
+
+        let mut duplicate = document.clone();
+        duplicate
+            .endpoint_layouts
+            .push(duplicate.endpoint_layouts[0].clone());
+        assert!(validate_document(&duplicate).is_err());
+
+        let mut malformed = document.clone();
+        malformed.endpoint_layouts[0].endpoint_id = "runtime-endpoint-7".to_owned();
+        assert!(validate_document(&malformed).is_err());
+
+        let mut invalid_mask = document;
+        invalid_mask.endpoint_layouts[0].channel_mask = 0x40000;
+        assert!(validate_document(&invalid_mask).is_err());
+    }
+
+    #[test]
+    fn schema_six_migrates_mix_buses_without_endpoint_profiles() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("intent.json");
+        let mut json = serde_json::to_value(mix_bus_document()).unwrap();
+        json["schema_version"] = serde_json::json!(6);
+        json.as_object_mut().unwrap().remove("endpoint_layouts");
+        fs::write(&path, serde_json::to_vec(&json).unwrap()).unwrap();
+        let loaded = AudioIntentStore::new(path).load().unwrap();
+        assert_eq!(loaded.schema_version, AUDIO_INTENT_STORE_SCHEMA_VERSION);
+        assert!(loaded.endpoint_layouts.is_empty());
+        assert_eq!(loaded.mix_buses.len(), 1);
     }
 
     #[test]

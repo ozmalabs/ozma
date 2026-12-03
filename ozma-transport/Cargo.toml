@@ -10,10 +10,9 @@ default = ["quic", "turn"]
 # Native QUIC adapter (quinn + rustls + rcgen). Disable this when a dependent
 # crate must build without a QUIC stack.
 quic = ["dep:quinn", "dep:rustls", "dep:rcgen", "dep:socket2", "tokio/net", "tokio/io-util"]
-# Linux kernel QUIC adapter. The probe runs whenever `quic` is enabled so
-# diagnostics can report kernel support; this feature compiles the adapter that
-# will use the mainline-next `IPPROTO_QUIC` datapath once that API is pinned.
-kernel-quic = ["quic"]
+# Linux kernel QUIC adapter (`IPPROTO_QUIC`, CONFIG_IP_QUIC). libquic is loaded
+# at runtime; enabling this feature adds no build-time GnuTLS or library link.
+kernel-quic = ["quic", "dep:libc", "dep:libloading"]
 # WebTransport (HTTP/3) listener and native proof client. Mirrors `quic` byte
 # for byte on the channel framing and is what a browser connects to.
 webtransport = ["dep:wtransport", "tokio/net", "tokio/io-util"]
@@ -34,6 +33,12 @@ thiserror = "1"
 tokio = { version = "1", default-features = false, features = ["sync", "time", "rt", "macros"] }
 tracing = "0.1"
 if-addrs = { version = "0.12", optional = true }
+# Kernel QUIC syscall/FFI surface (SOL_QUIC socket options). Used only by the
+# `kernel-quic` feature.
+libc = { workspace = true, optional = true }
+# libquic is resolved at runtime by the kernel QUIC backend; there is no
+# build-time GnuTLS or libquic dependency.
+libloading = { workspace = true, optional = true }
 
 # QUIC is opt-in at crate-feature level and on by default. We deliberately use
 # ring (not aws-lc) so the workspace needs no extra native build tooling.
@@ -65,4 +70,16 @@ required-features = ["quic"]
 [[test]]
 name = "quic_relay"
 required-features = ["quic", "turn"]
+
+[[test]]
+name = "live_turn"
+required-features = ["quic", "turn"]
+
+[[test]]
+name = "live_nat"
+required-features = ["quic", "turn"]
+
+[[test]]
+name = "quic_kernel"
+required-features = ["kernel-quic"]
 

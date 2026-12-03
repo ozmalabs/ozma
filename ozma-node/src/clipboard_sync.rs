@@ -141,7 +141,7 @@ pub async fn run(
                     // this request was in flight. At startup, accept the peer's
                     // latest value only if the local clipboard stayed stable.
                     let after_poll = controls.clipboard().await.ok().map(|clip| clip.text);
-                    if update.text.as_bytes().len() <= MAX_CLIPBOARD_BYTES
+                    if update.text.len() <= MAX_CLIPBOARD_BYTES
                         && !update.text.contains('\0')
                         && before_poll.as_ref() == after_poll.as_ref()
                         && (local_text.is_none() || before_poll.as_ref() == local_text.as_ref())

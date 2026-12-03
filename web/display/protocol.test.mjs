@@ -1,12 +1,26 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
 /**
- * Tests for the dependency-free Display protobuf codec.
+ * Tests for the Display protobuf codec.
+ *
+ * The codec is built from `protocol.ts` with esbuild; these tests run against
+ * the checked-in browser bundle (`protocol.js`). The generated `@ozma/sdk`
+ * schemas are imported directly so tag/field-number drift fails here.
  *
  * Run with: node --test web/display/protocol.test.mjs
  */
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+
+import {
+  ActionInvokeSchema,
+  DataUpdateSchema,
+  DisplayDefinitionSchema,
+  FieldValueSchema,
+  InteractionEventSchema,
+  PointerEventSchema,
+  SemanticEventSchema,
+} from '@ozma/sdk';
 
 import {
   EmptyFrameError,
@@ -120,6 +134,94 @@ function dataUpdate(...values) {
 function frame(tag, payload) {
   return concat(Uint8Array.of(tag), payload);
 }
+
+function fieldNumbers(schema) {
+  return Object.fromEntries(schema.fields.map((field) => [field.localName, field.number]));
+}
+
+/* ------------------------------------------------------------------------- */
+/* Wire contract                                                              */
+/* ------------------------------------------------------------------------- */
+
+test('display tags and generated SDK field numbers match the wire contract', () => {
+  assert.deepEqual(
+    {
+      definition: TAG_DEFINITION,
+      definition_ref: 0x02,
+      definition_patch: 0x03,
+      scene_commit: 0x04,
+      data_update: TAG_DATA_UPDATE,
+      action_invoke: TAG_ACTION_INVOKE,
+      interaction_event: TAG_INTERACTION_EVENT,
+      scene_snapshot: 0x08,
+    },
+    {
+      definition: 1,
+      definition_ref: 2,
+      definition_patch: 3,
+      scene_commit: 4,
+      data_update: 5,
+      action_invoke: 6,
+      interaction_event: 7,
+      scene_snapshot: 8,
+    },
+  );
+
+  assert.deepEqual(fieldNumbers(DisplayDefinitionSchema), {
+    id: 1,
+    version: 2,
+    hash: 3,
+    definitionJson: 4,
+    definitionZstd: 5,
+    fields: 6,
+    actions: 7,
+  });
+  assert.deepEqual(fieldNumbers(DataUpdateSchema), {
+    definitionVersion: 1,
+    values: 2,
+    sequence: 3,
+    timestampMicros: 4,
+  });
+  assert.deepEqual(fieldNumbers(FieldValueSchema), {
+    fieldId: 1,
+    integer: 2,
+    unsigned: 3,
+    real: 4,
+    flag: 5,
+    text: 6,
+    enumValue: 7,
+    blob: 8,
+    timestampMicros: 9,
+  });
+  assert.deepEqual(fieldNumbers(ActionInvokeSchema), {
+    actionId: 1,
+    params: 2,
+    idempotencyKey: 3,
+    paramsJson: 4,
+    timestampMicros: 5,
+  });
+  assert.deepEqual(fieldNumbers(PointerEventSchema), {
+    x: 1,
+    y: 2,
+    phase: 3,
+    button: 4,
+    pressurePpt: 5,
+    wheelDelta: 6,
+  });
+  assert.deepEqual(fieldNumbers(SemanticEventSchema), {
+    name: 1,
+    params: 2,
+  });
+  assert.deepEqual(fieldNumbers(InteractionEventSchema), {
+    nodeId: 1,
+    targetId: 2,
+    timestampMicros: 3,
+    pointer: 4,
+    key: 5,
+    semantic: 6,
+    action: 7,
+  });
+});
 
 /* ------------------------------------------------------------------------- */
 /* Varints and zigzag                                                         */
@@ -442,6 +544,23 @@ test('unknown display tags are returned without throwing', () => {
   assert.equal(decoded.tag, 200);
   assert.equal(decoded.kind, null);
   assert.deepEqual(Array.from(decoded.payload), [1, 2, 3]);
+});
+
+test('unknown protobuf fields are skipped and invalid wire tags are rejected', () => {
+  // Unknown field 20 is skipped while the known definition_version is decoded.
+  const payload = concat(fieldVarint(20, 123), fieldVarint(1, 4));
+  const decoded = decodeDataUpdate(payload);
+  assert.equal(decoded.definitionVersion, 4);
+
+  // Wire types 6 and 7 do not exist.
+  assert.throws(
+    () => decodeFrame(Uint8Array.of(TAG_DATA_UPDATE, 0x0e)),
+    InvalidFrameError,
+  );
+  assert.throws(
+    () => decodeFrame(Uint8Array.of(TAG_DATA_UPDATE, 0x0f)),
+    InvalidFrameError,
+  );
 });
 
 test('splitFrame enforces the header and payload limits', () => {

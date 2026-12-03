@@ -147,15 +147,15 @@ pub use mix_bus::{
     MultiSourcePcmFormat, MAX_MIX_BLOCK_FRAMES, MAX_MIX_GRAPH_OUTPUT_BYTES,
 };
 pub use model::{
-    reconcile_audio_default_status, AudioBackendState, AudioCapabilities, AudioDefaultDevices,
-    AudioDefaultPolicy, AudioDefaultStatus, AudioDeviceRole, AudioDirection, AudioEndpoint,
-    AudioEndpointKind, AudioEndpointMeter, AudioEndpointMeterStatus, AudioEndpointMixFormat,
-    AudioEndpointNotificationAvailability, AudioEndpointNotificationEvent,
-    AudioEndpointNotificationKind, AudioEndpointNotificationStatus, AudioGraph, AudioGraphChanges,
-    AudioMediaArtwork, AudioMediaCommandResult, AudioMediaSeekResult, AudioMediaSession,
-    AudioMediaTimeline, AudioNativeChannelConfiguration, AudioRoute, AudioRouteStatus,
-    AudioRuntime, AudioRuntimeStatus, AudioSpeakerPosition, AudioStream, MediaPlaybackState,
-    MediaTransportAction, MediaTransportCapabilities,
+    is_valid_package_application_user_model_id, reconcile_audio_default_status, AudioBackendState,
+    AudioCapabilities, AudioDefaultDevices, AudioDefaultPolicy, AudioDefaultStatus,
+    AudioDeviceRole, AudioDirection, AudioEndpoint, AudioEndpointKind, AudioEndpointMeter,
+    AudioEndpointMeterStatus, AudioEndpointMixFormat, AudioEndpointNotificationAvailability,
+    AudioEndpointNotificationEvent, AudioEndpointNotificationKind, AudioEndpointNotificationStatus,
+    AudioGraph, AudioGraphChanges, AudioMediaArtwork, AudioMediaCommandResult,
+    AudioMediaSeekResult, AudioMediaSession, AudioMediaTimeline, AudioNativeChannelConfiguration,
+    AudioRoute, AudioRouteStatus, AudioRuntime, AudioRuntimeStatus, AudioSpeakerPosition,
+    AudioStream, MediaPlaybackState, MediaTransportAction, MediaTransportCapabilities,
 };
 pub use multi_source_sync::{
     DriftEstimateError, MultiSourcePcmSynchronizer, QpcDriftEstimator, SourceSyncStats, SyncError,
@@ -182,9 +182,11 @@ pub use router::{
     NULL_SINK_MODULE, PACTL, PAPLAY, PW_PLAY, REMAP_SOURCE_MODULE,
 };
 pub use routing_store::{
-    reject_legacy_auto_reconcile_opt_in, reject_legacy_channel_map, reject_legacy_mix_buses,
-    validate_channel_map, AudioDeviceMatch, AudioIntentBusFormat, AudioIntentBusSampleFormat,
-    AudioIntentDocument, AudioIntentMixBus, AudioIntentMixBusInput, AudioIntentPlumb,
+    reject_legacy_auto_reconcile_opt_in, reject_legacy_channel_map,
+    reject_legacy_endpoint_layouts, reject_legacy_mix_buses, validate_channel_map,
+    validate_windows_endpoint_id, AudioDeviceMatch, AudioIntentBusFormat,
+    AudioIntentBusSampleFormat, AudioIntentDocument, AudioIntentEndpointLayout,
+    AudioIntentMixBus, AudioIntentMixBusInput, AudioIntentPlumb,
     AudioIntentPlumbKind, AudioIntentRoute, AudioIntentStore, AudioMatchPreference,
     AUDIO_INTENT_STORE_SCHEMA_VERSION, MAX_AUDIO_INTENT_BUS_INPUTS, MAX_AUDIO_INTENT_ID_BYTES,
     MAX_AUDIO_INTENT_MIX_BUSES, MAX_AUDIO_INTENT_NAME_BYTES, MAX_AUDIO_INTENT_PLUMBS,

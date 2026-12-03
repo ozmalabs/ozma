@@ -58,10 +58,12 @@ pub use connect::{
     new_connect_registration_id, ConnectClient, ConnectClientBuilder, ConnectController,
     ConnectControllerProvisioningState, ConnectDevice, ConnectDeviceEnrollmentRequest,
     ConnectDeviceEnrollmentResponse, ConnectDeviceStatus, ConnectInvitationRedeemRequest,
-    ConnectLoginRequest, ConnectRemoteAccessConfig, ConnectRemoteConfigStatus, ConnectServiceId,
-    ConnectServiceSessionAudience, ConnectServiceSessionOffer, ConnectServiceSessionRequest,
-    ConnectServiceSessionTicket, ConnectServiceSignalBatch, ConnectServiceSignalEvent,
-    ConnectServiceSignalPayload, ConnectServiceSignalSender, ConnectSession, ConnectUser,
+    ConnectLoginRequest, ConnectQuicIdentityChallenge, ConnectQuicIdentityProof,
+    ConnectQuicIdentityRegistration, ConnectRemoteAccessConfig, ConnectRemoteConfigStatus,
+    ConnectServiceId, ConnectServiceSessionAudience, ConnectServiceSessionOffer,
+    ConnectServiceSessionRequest, ConnectServiceSessionTicket, ConnectServiceSignalBatch,
+    ConnectServiceSignalEvent, ConnectServiceSignalPayload, ConnectServiceSignalSender,
+    ConnectSession, ConnectUser,
 };
 #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 pub use connect_key_store::SecretServiceConnectDeviceKeyStore;
