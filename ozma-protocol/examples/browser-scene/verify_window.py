@@ -262,41 +262,34 @@ def run(args, client, viewer, scratch):
                 raise
             native_scrolled.save(args.output / "native-scrolled.png")
 
-            preview = check(
-                client.post(
-                    proxy + "/setup-plans",
-                    json={
-                        "source": "controller",
-                        "control": False,
-                        "audio": False,
-                        "microphone": False,
-                        "clipboard": False,
-                        "quality": {"max_fps": 30, "max_bitrate_kbps": 2000},
-                        "ttl_seconds": 120,
-                    },
-                )
-            )["plan"]
+            choices = {
+                "source": "controller",
+                "control": False,
+                "audio": False,
+                "microphone": False,
+                "clipboard": False,
+                "quality": {"max_fps": 30, "max_bitrate_kbps": 2000},
+                "ttl_seconds": 120,
+            }
+            preview = check(client.post(proxy + "/setup-plans", json=choices))["plan"]
             (alternative,) = preview["alternatives"]
             assert alternative["route_id"] == f"webtransport:{capture}"
             accept_url = f"{proxy}/setup-plans/{preview['plan_id']}/accept"
             selection = {"alternative_id": alternative["id"]}
             overlap_admission = client.post(accept_url, json=selection)
-            assert overlap_admission.status_code == 409, overlap_admission.text
-            assert (
-                overlap_admission.json()["error"]["message"]
-                == "The target has no free session capacity"
-            )
-            assert native_at(y) is not None
-
-            # Honor the target's one-session budget. Keep the app and original
-            # registry binding alive while verifying sequential presentation.
-            detach_started = time.monotonic()
-            process.terminate()
-            process.wait(timeout=5)
-            client.post(f"{direct}/{initial['id']}/stop", json={}).raise_for_status()
-            sessions.remove((direct, initial["id"]))
-            replacement = check(client.post(accept_url, json=selection))["session"]
+            replacement = check(overlap_admission)["session"]
+            assert replacement["state"] == "pending_consent"
+            assert "offer" not in overlap_admission.json()
             sessions.append((proxy + "/sessions", replacement["id"]))
+            retry = check(client.post(accept_url, json=selection))
+            assert retry["session"]["id"] == replacement["id"]
+            another_plan = check(client.post(proxy + "/setup-plans", json=choices))["plan"]
+            overflow = client.post(
+                f"{proxy}/setup-plans/{another_plan['plan_id']}/accept",
+                json={"alternative_id": another_plan["alternatives"][0]["id"]},
+            )
+            assert overflow.status_code == 409, overflow.text
+            assert overflow.json()["error"]["message"] == "The target has no free session capacity"
             started = start(
                 client, proxy + "/sessions", replacement["id"], consent=True
             )
@@ -328,7 +321,6 @@ def run(args, client, viewer, scratch):
                 "replacement canvas at the published scroll position",
             )
             second_ms = round((time.monotonic() - second_start) * 1000)
-            sequential_ms = round((time.monotonic() - detach_started) * 1000)
             browser.save(args.output / "browser-rebound.png")
             rebound_id, rebound = registry(second)
             assert rebound_id == window_id and rebound["scroll"] == state["scroll"]
@@ -336,6 +328,27 @@ def run(args, client, viewer, scratch):
                 rebound["scene_revision"] == state["scene_revision"]
                 and rebound["video_frame"] > state["video_frame"]
             )
+
+            # Require the original to produce fresh composited frames after
+            # the replacement has shown matching, usable pixels.
+            frame_bytes = 16 + SIZE[0] * SIZE[1] * 4
+            frame_count = raw.stat().st_size // frame_bytes
+
+            def fresh_native_picture():
+                if raw.stat().st_size // frame_bytes > frame_count:
+                    return native_at(y)
+                return None
+
+            native_overlap = until(
+                fresh_native_picture,
+                "fresh native scene picture while replacement canvas is usable",
+            )
+            native_overlap.save(args.output / "native-overlap.png")
+            assert registry(original)[0] == window_id
+            process.terminate()
+            process.wait(timeout=5)
+            client.post(f"{direct}/{initial['id']}/stop", json={}).raise_for_status()
+            sessions.remove((direct, initial["id"]))
 
             client.delete(
                 frame_api + "/bindings",
@@ -367,12 +380,15 @@ def run(args, client, viewer, scratch):
                         ],
                         "before": before,
                         "rebound": rebound,
-                        "overlap_admission": overlap_admission.json()["error"],
+                        "overlap_admission": overlap_admission.status_code,
+                        "overflow_admission": overflow.status_code,
                         "native_spawn_to_picture_ms": first_ms,
                         "browser_connect_to_picture_ms": second_ms,
-                        "native_detach_request_to_browser_picture_ms": sequential_ms,
                         "pixels": list(
-                            map(picture_state, (first, native_scrolled, browser, after))
+                            map(
+                                picture_state,
+                                (first, native_scrolled, browser, native_overlap, after),
+                            )
                         ),
                     },
                     indent=2,

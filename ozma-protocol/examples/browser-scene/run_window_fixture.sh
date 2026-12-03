@@ -70,7 +70,8 @@ page=$!
 for _ in {1..100}; do curl -fsS http://127.0.0.1:7380/api/v1/apps >/dev/null 2>&1 && break; sleep .1; done
 "$repo/target/debug/ozma-node" --name c4-window --profile desktop --capture-provider x11 \
     --x11-display "$DISPLAY" --x11-width 640 --x11-height 480 --x11-fps 30 \
-    --input-provider fake-recording --webtransport-port 7443 --register-url http://127.0.0.1:7380 \
+    --input-provider fake-recording --webtransport-port 7443 --max-setup-sessions 2 \
+    --register-url http://127.0.0.1:7380 \
     --register-host 127.0.0.1 --api-token "$OZMA_API_TOKEN" >node.log 2>&1 &
 node=$!
 for _ in {1..100}; do
