@@ -406,10 +406,22 @@ Windows runtime behavior has not yet been qualified.
   report is a read-only inventory from Windows Server 2022: zero render and
   capture endpoints, no defaults (Core Audio reports partial), and zero audio
   drivers. It does not qualify physical routing, hot-plug recovery, or driver
-  installation/lifecycle. Current `main` is later commit `186206b`, a UI/WASM
-  asset-only change; run `47021786489` was still in progress when this evidence
-  was recorded, so `47020512000` is not presented as coverage of that later
-  commit.
+  installation/lifecycle. At that point `main` had advanced to `186206b`, a
+  UI/WASM asset-only change beyond the `47020512000` head.
+- Windows run
+  [47021786489](https://github.com/ozmalabs/ozma/actions/runs/47021786489)
+  completed successfully at `186206b` (`perf(ui): ship wasm-only intent
+  runtime`). The collector smoke job and Windows agent job both passed. The
+  agent job passed `Check ozma-agent`, the Windows `ozma-node` cross-platform
+  check and test-target compilation, saved-route resolver, process-mute
+  notification coalescing and endpoint-loopback format/bounds tests,
+  `ozma-audio` and `ozma-agent` tests, and Windows release ZIP build and
+  artifact upload. The collector was a read-only Windows Server 2022 inventory:
+  zero render/capture endpoints, no default roles (`core_audio=partial`), and
+  zero audio drivers. It does not qualify physical routing, hot-plug recovery,
+  or driver installation/lifecycle. This run covers the audio/UI tree at
+  `186206b`; it predates later documentation-only commits and the unrelated
+  device-IR commit now on `main`.
 - `npm run typecheck` completed successfully in `controller/ui` at commit
   `186206b` (`perf(ui): ship wasm-only intent runtime`), using an isolated
   worktree with dependencies installed. This confirms the UI TypeScript compile
