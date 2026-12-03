@@ -75,6 +75,7 @@ use rustls::server::{ParsedCertificate, WebPkiClientVerifier};
 use rustls::{DigitallySignedStruct, DistinguishedName, RootCertStore, SignatureScheme};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use tokio::sync::Semaphore;
 use tracing::{debug, warn};
 use x509_parser::prelude::FromDer;
 
@@ -1202,6 +1203,9 @@ fn certificate_matches_node(certificate: &CertificateDer<'_>, node_id: &str) -> 
 }
 
 /// QUIC tunnel configuration.
+///
+/// The admission limits below bound pending Incoming state and concurrent
+/// listener accepts. They do not implement per-source IP rate limiting.
 #[derive(Clone, Debug)]
 pub struct QuicTunnelConfig {
     /// ALPN offered/accepted. Defaults to `ozma-mesh/1`.
@@ -1210,6 +1214,18 @@ pub struct QuicTunnelConfig {
     pub mtu: u16,
     /// TLS handshake timeout.
     pub handshake_timeout: Duration,
+    /// Maximum number of incoming connections waiting for application
+    /// acceptance. Defaults to 128, below Quinn's 65,536 default.
+    pub max_pending_incoming: usize,
+    /// Maximum bytes buffered for one incoming connection before acceptance.
+    /// Defaults to 64 KiB, below Quinn's 10 MiB default.
+    pub max_incoming_buffer_bytes: u64,
+    /// Maximum bytes buffered across all incoming connections before
+    /// acceptance. Defaults to 4 MiB, below Quinn's 100 MiB default.
+    pub max_total_incoming_buffer_bytes: u64,
+    /// Maximum simultaneous calls to [`QuicTunnelListener::accept`] that may
+    /// wait for or complete a TLS handshake. Defaults to 8.
+    pub max_concurrent_handshakes: usize,
     /// QUIC idle timeout.
     pub idle_timeout: Duration,
     /// Keep-alive interval.
@@ -1225,6 +1241,10 @@ impl Default for QuicTunnelConfig {
             alpn: DEFAULT_MESH_ALPN.to_owned(),
             mtu: MAX_QUIC_TUNNEL_MTU,
             handshake_timeout: Duration::from_secs(10),
+            max_pending_incoming: 128,
+            max_incoming_buffer_bytes: 64 * 1024,
+            max_total_incoming_buffer_bytes: 4 * 1024 * 1024,
+            max_concurrent_handshakes: 8,
             idle_timeout: Duration::from_secs(30),
             keep_alive_interval: Some(Duration::from_secs(10)),
             server_name: "ozma-mesh".to_owned(),
@@ -1248,6 +1268,31 @@ impl QuicTunnelConfig {
         if self.server_name.is_empty() {
             return Err(MeshError::TransportInvalid(
                 "QUIC tunnel server name must not be empty".to_owned(),
+            ));
+        }
+        if self.max_pending_incoming == 0 || self.max_pending_incoming > 65_536 {
+            return Err(MeshError::TransportInvalid(
+                "QUIC pending incoming limit must be in 1..=65536".to_owned(),
+            ));
+        }
+        if self.max_incoming_buffer_bytes == 0 || self.max_incoming_buffer_bytes > 10 * 1024 * 1024
+        {
+            return Err(MeshError::TransportInvalid(
+                "QUIC per-incoming buffer limit must be in 1..=10485760 bytes".to_owned(),
+            ));
+        }
+        if self.max_total_incoming_buffer_bytes < self.max_incoming_buffer_bytes
+            || self.max_total_incoming_buffer_bytes > 100 * 1024 * 1024
+        {
+            return Err(MeshError::TransportInvalid(
+                "QUIC total incoming buffer limit must be at least the per-incoming limit and at most 104857600 bytes".to_owned(),
+            ));
+        }
+        if self.max_concurrent_handshakes == 0
+            || self.max_concurrent_handshakes > self.max_pending_incoming
+        {
+            return Err(MeshError::TransportInvalid(
+                "QUIC concurrent handshake limit must be in 1..=max_pending_incoming".to_owned(),
             ));
         }
         Ok(())
@@ -1637,6 +1682,7 @@ pub fn parse_mesh_quic_bind(bind: Option<&str>, port: u16) -> Result<SocketAddr>
 pub struct QuicTunnelListener {
     endpoint: Endpoint,
     config: QuicTunnelConfig,
+    handshake_slots: Arc<Semaphore>,
     identity: Arc<Mutex<MeshTlsIdentity>>,
     trust: Arc<Mutex<MeshTrustSet>>,
     ca: Arc<Mutex<Option<Arc<CaTrust>>>>,
@@ -1769,6 +1815,7 @@ impl QuicTunnelListener {
         })?;
         Ok(Self {
             endpoint,
+            handshake_slots: Arc::new(Semaphore::new(config.max_concurrent_handshakes)),
             config,
             identity: Arc::new(Mutex::new(identity)),
             trust,
@@ -1851,6 +1898,7 @@ impl QuicTunnelListener {
         );
         Ok(Self {
             endpoint,
+            handshake_slots: Arc::new(Semaphore::new(config.max_concurrent_handshakes)),
             config,
             identity: Arc::new(Mutex::new(identity)),
             trust,
@@ -2024,6 +2072,7 @@ impl QuicTunnelListener {
     /// call with a typed transport-unavailable error.
     pub fn close(&self) {
         self.closed.store(true, Ordering::SeqCst);
+        self.handshake_slots.close();
         self.endpoint.close(0u32.into(), b"mesh listener closed");
     }
 
@@ -2039,6 +2088,16 @@ impl QuicTunnelListener {
                 "QUIC mesh listener is closed".to_owned(),
             ));
         }
+        let _handshake_slot = Arc::clone(&self.handshake_slots)
+            .try_acquire_owned()
+            .map_err(|error| match error {
+                tokio::sync::TryAcquireError::NoPermits => MeshError::TransportUnavailable(
+                    "QUIC mesh listener handshake limit reached".to_owned(),
+                ),
+                tokio::sync::TryAcquireError::Closed => {
+                    MeshError::TransportUnavailable("QUIC mesh listener is closed".to_owned())
+                }
+            })?;
         let endpoint = self.endpoint.clone();
         let handshake_timeout = self.config.handshake_timeout;
         let connection = tokio::time::timeout(handshake_timeout, async {
@@ -2859,6 +2918,10 @@ fn build_server_config(
         MeshError::TransportInvalid(format!("invalid QUIC mesh TLS config: {error}"))
     })?;
     let mut server = ServerConfig::with_crypto(Arc::new(crypto));
+    server
+        .max_incoming(config.max_pending_incoming)
+        .incoming_buffer_size(config.max_incoming_buffer_bytes)
+        .incoming_buffer_size_total(config.max_total_incoming_buffer_bytes);
     server.transport_config(Arc::new(transport_config(config, relayed)?));
     Ok(server)
 }
@@ -3316,6 +3379,128 @@ impl ClientCertVerifier for CaClientVerifier {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quic_admission_config_rejects_zero_and_excessive_limits() {
+        let mut config = QuicTunnelConfig::default();
+        assert!(config.validate().is_ok());
+
+        config.max_pending_incoming = 0;
+        assert!(config.validate().is_err());
+        config = QuicTunnelConfig::default();
+        config.max_pending_incoming = 65_537;
+        assert!(config.validate().is_err());
+
+        config = QuicTunnelConfig::default();
+        config.max_incoming_buffer_bytes = 0;
+        assert!(config.validate().is_err());
+        config = QuicTunnelConfig::default();
+        config.max_incoming_buffer_bytes = 10 * 1024 * 1024 + 1;
+        assert!(config.validate().is_err());
+
+        config = QuicTunnelConfig::default();
+        config.max_total_incoming_buffer_bytes = config.max_incoming_buffer_bytes - 1;
+        assert!(config.validate().is_err());
+        config = QuicTunnelConfig::default();
+        config.max_total_incoming_buffer_bytes = 100 * 1024 * 1024 + 1;
+        assert!(config.validate().is_err());
+
+        config = QuicTunnelConfig::default();
+        config.max_concurrent_handshakes = 0;
+        assert!(config.validate().is_err());
+        config = QuicTunnelConfig::default();
+        config.max_concurrent_handshakes = config.max_pending_incoming + 1;
+        assert!(config.validate().is_err());
+    }
+
+    #[test]
+    fn server_config_applies_quic_admission_limits() {
+        let config = QuicTunnelConfig {
+            max_pending_incoming: 7,
+            max_incoming_buffer_bytes: 32 * 1024,
+            max_total_incoming_buffer_bytes: 256 * 1024,
+            max_concurrent_handshakes: 3,
+            ..QuicTunnelConfig::default()
+        };
+        let identity = MeshTlsIdentity::generate("admission-test").unwrap();
+        let server = build_server_config(
+            &identity,
+            Arc::new(Mutex::new(MeshTrustSet::default())),
+            None,
+            Arc::new(std::sync::RwLock::new(RevokedSet::default())),
+            &config,
+            false,
+        )
+        .unwrap();
+        let debug = format!("{server:?}");
+        assert!(debug.contains("max_incoming: 7"), "{debug}");
+        assert!(debug.contains("incoming_buffer_size: 32768"), "{debug}");
+        assert!(
+            debug.contains("incoming_buffer_size_total: 262144"),
+            "{debug}"
+        );
+    }
+
+    #[tokio::test]
+    async fn listener_handshake_slot_is_released_after_timeout() {
+        let config = QuicTunnelConfig {
+            handshake_timeout: Duration::from_millis(30),
+            max_concurrent_handshakes: 1,
+            ..QuicTunnelConfig::default()
+        };
+        let listener = QuicTunnelListener::bind_dynamic(
+            "127.0.0.1:0".parse().unwrap(),
+            MeshTlsIdentity::generate("timeout-test").unwrap(),
+            config,
+        )
+        .unwrap();
+
+        assert!(listener.accept().await.is_err());
+        assert_eq!(listener.handshake_slots.available_permits(), 1);
+        listener.close();
+    }
+
+    #[tokio::test]
+    async fn listener_rejects_excess_accepts_and_close_unblocks_admitted_call() {
+        let config = QuicTunnelConfig {
+            handshake_timeout: Duration::from_secs(30),
+            max_concurrent_handshakes: 1,
+            ..QuicTunnelConfig::default()
+        };
+        let listener = Arc::new(
+            QuicTunnelListener::bind_dynamic(
+                "127.0.0.1:0".parse().unwrap(),
+                MeshTlsIdentity::generate("close-test").unwrap(),
+                config,
+            )
+            .unwrap(),
+        );
+        let first = {
+            let listener = Arc::clone(&listener);
+            tokio::spawn(async move { listener.accept().await })
+        };
+        tokio::time::timeout(Duration::from_secs(1), async {
+            while listener.handshake_slots.available_permits() != 0 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("first accept should acquire the only handshake slot");
+        assert_eq!(listener.handshake_slots.available_permits(), 0);
+
+        let second = tokio::time::timeout(Duration::from_millis(100), listener.accept())
+            .await
+            .expect("excess accept should fail without waiting")
+            .expect_err("listener must reject accepts above its configured limit");
+        assert!(matches!(second, MeshError::TransportUnavailable(_)));
+
+        listener.close();
+        assert!(tokio::time::timeout(Duration::from_secs(1), first)
+            .await
+            .expect("first accept should unblock")
+            .unwrap()
+            .is_err());
+    }
 
     #[test]
     fn rotation_overlap_trusts_both_cas_and_reports_the_current_one() {
