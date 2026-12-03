@@ -8,11 +8,49 @@ from controller.network_ir.routeros import RouterOSProvider
 
 FIXTURES = Path(__file__).parents[1] / "network_ir" / "fixtures" / "routeros-cases.json"
 LIVE_FIXTURE = Path(__file__).parents[1] / "network_ir" / "fixtures" / "routeros-live-rb5009-2026-12-03.json"
+CHR_FIXTURE = Path(__file__).parents[1] / "network_ir" / "fixtures" / "routeros-live-chr-7.25.2-2026-12-03.json"
 NOW = "2026-01-01T00:00:00Z"
 
 
 def cases():
     return {item["id"]: item for item in json.loads(FIXTURES.read_text())["cases"]}
+
+
+def chr_cases():
+    fixture = json.loads(CHR_FIXTURE.read_text())
+    return fixture["scope"], {item["id"]: item for item in fixture["cases"]}
+
+
+@pytest.mark.parametrize("case_id", ["factory-empty", "test-bridge-vlan999"])
+def test_sanitized_chr_rest_observation_imports_without_inference(case_id):
+    scope, all_cases = chr_cases()
+    case = all_cases[case_id]
+    provider = RouterOSProvider()
+    snapshot = provider.import_snapshot(case["raw"], scope=scope)
+
+    assert snapshot["evidence"]["status"] == case["expected"]["status"]
+    assert len(snapshot["interfaces"]) == case["expected"]["interface_count"]
+    assert snapshot["policy"] == {"default": "unknown", "rules": []}
+    result = provider.evaluate(snapshot, operation="inventory", now=snapshot["evidence"]["observed_at"])
+    assert result.status is OperationStatus.EXACT
+
+
+def test_chr_rest_values_and_missing_offload_are_not_interpreted():
+    scope, all_cases = chr_cases()
+    case = all_cases["test-bridge-vlan999"]
+    snapshot = RouterOSProvider().import_snapshot(case["raw"], scope=scope)
+    interface = snapshot["interfaces"][0]
+
+    # CHR bridge ports report no hw field; no offload state is invented.
+    assert "offload" not in interface
+    # REST returns string booleans; the importer keeps them as observed.
+    assert interface["routeros"]["pvid"] == "999"
+    assert snapshot["provider_observations"]["bridges"][0]["vlan-filtering"] == "true"
+    vlans = snapshot["provider_observations"]["vlan_entries"]
+    assert len(vlans) == case["expected"]["vlan_row_count"]
+    assert sum(v["dynamic"] == "true" for v in vlans) == case["expected"]["dynamic_vlan_row_count"]
+    policy = RouterOSProvider().evaluate(snapshot, operation="allow-traffic", now=NOW)
+    assert policy.status is OperationStatus.INDETERMINATE
 
 
 def test_sanitized_live_rb5009_observation_imports_without_inference():

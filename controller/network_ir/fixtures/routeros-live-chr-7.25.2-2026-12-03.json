@@ -1,0 +1,114 @@
+{
+  "format": "ozma-network-ir-routeros-fixture-observation-1",
+  "provenance": {
+    "source": "RouterOS REST GET via RouterOSProvider.read_raw against a disposable CHR guest",
+    "observed_at": "2026-12-03",
+    "target": {
+      "model": "CHR (QEMU/KVM, libvirt default NAT)",
+      "routeros_version": "7.25.2 (stable)",
+      "architecture": "x86_64",
+      "license": "free tier"
+    },
+    "commands": [
+      "GET /rest/interface/bridge",
+      "GET /rest/interface/bridge/port",
+      "GET /rest/interface/bridge/vlan"
+    ],
+    "sanitization": "Field allow-list only. MAC addresses, bridge IDs, RSTP debug-info, .id values, addresses and credentials removed.",
+    "limitations": "Sanitized checked-in transcription of two reads of one CHR guest. Test objects were guest-only and removed afterwards. No forwarding, firewall, persistence or hardware-offload qualification."
+  },
+  "scope": "router:chr-7.25.2-fixture",
+  "cases": [
+    {
+      "id": "factory-empty",
+      "description": "Fresh CHR, no bridges configured.",
+      "raw": {
+        "bridge": [],
+        "bridge_ports": [],
+        "bridge_vlans": []
+      },
+      "expected": {
+        "status": "complete",
+        "interface_count": 0
+      }
+    },
+    {
+      "id": "test-bridge-vlan999",
+      "description": "Guest-only test bridge with one VLAN 999 sub-interface port and one static bridge VLAN row.",
+      "raw": {
+        "bridge": [
+          {
+            "name": "ozma-test-br",
+            "vlan-filtering": "true",
+            "protocol-mode": "rstp",
+            "pvid": "1",
+            "frame-types": "admit-all",
+            "ingress-filtering": "true",
+            "disabled": "false",
+            "dynamic": "false",
+            "running": "true",
+            "comment": "ozma-nettest"
+          }
+        ],
+        "bridge_ports": [
+          {
+            "interface": "ozma-test-v999",
+            "bridge": "ozma-test-br",
+            "pvid": "999",
+            "frame-types": "admit-all",
+            "ingress-filtering": "true",
+            "inactive": "false",
+            "disabled": "false",
+            "dynamic": "false",
+            "status": "in-bridge",
+            "role": "designated-port",
+            "forwarding": "true",
+            "learning": "true",
+            "comment": "ozma-nettest"
+          }
+        ],
+        "bridge_vlans": [
+          {
+            "bridge": "ozma-test-br",
+            "vlan-ids": "1",
+            "tagged": "",
+            "untagged": "ozma-test-br",
+            "current-tagged": "",
+            "current-untagged": "ozma-test-br",
+            "dynamic": "true",
+            "disabled": "false",
+            "comment": "added by pvid"
+          },
+          {
+            "bridge": "ozma-test-br",
+            "vlan-ids": "999",
+            "tagged": "",
+            "untagged": "ozma-test-v999",
+            "current-tagged": "",
+            "current-untagged": "ozma-test-v999",
+            "dynamic": "true",
+            "disabled": "false",
+            "comment": "added by pvid"
+          },
+          {
+            "bridge": "ozma-test-br",
+            "vlan-ids": "999",
+            "tagged": "ozma-test-br",
+            "untagged": "",
+            "current-tagged": "ozma-test-br",
+            "current-untagged": "",
+            "dynamic": "false",
+            "disabled": "false",
+            "comment": "ozma-nettest"
+          }
+        ]
+      },
+      "expected": {
+        "status": "complete",
+        "interface_count": 1,
+        "vlan_row_count": 3,
+        "dynamic_vlan_row_count": 2
+      }
+    }
+  ]
+}
