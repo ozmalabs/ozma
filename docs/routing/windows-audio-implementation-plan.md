@@ -791,6 +791,17 @@ The following are not yet implemented or validated:
   changes and hot-plug events.
 - A virtual audio driver, its signed installation lifecycle, or clean install,
   update, rollback, and removal behavior.
+  The driver evaluation now distinguishes package staging/removal commands
+  from a tested rollback: Microsoft documents that `pnputil /add-driver`
+  with `/install` does not force a lower-ranked package, while
+  `pnputil /delete-driver` with `/uninstall` removes the package and `/force`
+  can remove one still in use.
+  Retaining and restoring a known-good package therefore needs an installer-
+  supported recovery path tested against endpoint IDs, loaded version, reboot,
+  and Driver Store inventory. The cited command behavior is public Windows
+  documentation, not evidence for any Ozma or vendor installer; no driver
+  lifecycle code can be qualified until a candidate package and installer
+  exist. See the [driver rollback constraint](windows-audio-driver-evaluation.md#installer-rollback-constraint).
 - Live Windows validation of hot-plug/default-change observations, endpoint
   notification behavior, native speaker-layout writes on representative
   hardware, runtime, latency, drift, sleep/resume, and application compatibility.

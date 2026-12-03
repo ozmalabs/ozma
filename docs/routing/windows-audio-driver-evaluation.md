@@ -538,6 +538,36 @@ catalog membership for non-INF/SYS payloads, successful installation, or
 acceptance across Windows versions. `pnputil` install/remove exercises and a
 clean retail-mode reboot remain separate gates.
 
+### Installer rollback constraint
+
+Treat rollback as a product-level recovery flow, not as the inverse of
+`pnputil /add-driver`. Microsoft documents `/add-driver <inf> /install` as
+staging a package and installing/updating matching devices, but says PnPUtil
+does not force a package onto a device when it is not the highest-ranked
+match. `/delete-driver <oem#.inf> /uninstall` removes a package from devices
+and the Driver Store; `/force` can remove a package even while devices use it.
+Those commands are useful test tools, but neither guarantees that an older
+known-good audio driver is active again or that its endpoints return.
+
+For each proposed Ozma installer candidate, retain the exact previous package
+and its hash until an update has passed endpoint and reboot checks. Test the
+installer's documented recovery path on a disposable clean Windows image:
+install version A, record the Driver Store identity and endpoint IDs, update
+to B, induce an update failure, restore A using the installer-supported
+procedure, and verify the loaded driver version and endpoint behavior after a
+reboot. Separately test full removal, including whether endpoint devices and
+package-store entries are gone. Record the before/after `pnputil /enum-drivers`
+and device inventory, installer logs, exit status, and reboot requirement.
+Do not use `/force` as a normal rollback or uninstall step without a tested
+recovery procedure. These are proposed qualification steps; no Ozma installer
+or driver package is currently available to run them.
+
+Microsoft references: [PnPUtil command syntax](https://learn.microsoft.com/en-us/windows-hardware/drivers/devtest/pnputil-command-syntax)
+documents the package ranking and add/delete behavior; [Driver Store](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/driver-store)
+explains that packages are staged before use; and [SetupAPI uninstall guidance](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/using-setupapi-to-uninstall-devices-and-driver-packages)
+describes removal behavior. These tools do not qualify a particular vendor
+installer or establish that Ozma can redistribute a package.
+
 Those public statements do **not** establish Microsoft Hardware Dev Center
 signing, retail Windows kernel trust, WHQL/WHCP certification, or successful
 installation with Secure Boot and normal Code Integrity settings. The signing
