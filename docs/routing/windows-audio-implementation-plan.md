@@ -449,6 +449,22 @@ Windows runtime behavior has not yet been qualified.
   it does not verify live GSMTC session discovery or association, physical
   routing, hot-plug behavior, or driver lifecycle. The run predates later
   documentation-only commits and the unrelated device-IR commit now on `main`.
+- Current-main Windows run
+  [47027765848](https://github.com/ozmalabs/ozma/actions/runs/47027765848)
+  completed successfully at `ce09436` (`Fix packaged app resolver test
+  fixture`). Both the collector smoke job and Windows agent job passed. The
+  agent job passed agent/node checks, Windows test-target compilation, the
+  multi-source resolver, packaged AUMID saved-route resolver, process identity
+  selector, process-mute notification coalescing and endpoint-loopback
+  format/bounds tests, `ozma-audio` and `ozma-agent` tests, and Windows release
+  ZIP build/upload. Predecessor run
+  [47026512982](https://github.com/ozmalabs/ozma/actions/runs/47026512982)
+  failed in the packaged AUMID resolver test because its fixture supplied
+  fewer than the required two direct application inputs; `ce09436` corrected
+  the fixture. The read-only Windows Server 2022 collector found zero
+  render/capture endpoints, no default roles (`core_audio=partial`), and zero
+  audio drivers. This is hosted software/test/package evidence; it does not
+  qualify physical routing, hot-plug recovery, or driver lifecycle.
 - Windows app-stream DTOs now include an optional transient process ID for
   diagnostics and future process-loopback targeting. It is not stored as a
   durable identity; PIDs can be reused after exit. Stable application matching
