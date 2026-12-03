@@ -2114,13 +2114,16 @@ class AssetRepository:
         if isinstance(payload, Mapping):
             raw_signature = payload.get("signature")
             if isinstance(raw_signature, Mapping):
-                # Connect indexes sign canonical JSON without the signature
-                # envelope; the controller must verify that same payload.
+                # Legacy verifier callbacks receive canonical unsigned JSON.
+                # ML-DSA verifiers also need the envelope to authenticate its metadata.
                 signature = str(raw_signature.get("value") or "")
+                if not signature:
+                    raise AssetSignatureError("index signature envelope is missing its value")
                 unsigned = {
                     key: value for key, value in payload.items() if key != "signature"
                 }
-                signed_payload = _canonical_json(unsigned)
+                if raw_signature.get("algorithm") != "ml-dsa-65-v1":
+                    signed_payload = _canonical_json(unsigned)
             else:
                 signature = str(raw_signature or "")
         if signature:

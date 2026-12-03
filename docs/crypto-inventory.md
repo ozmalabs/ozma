@@ -13,7 +13,7 @@ Source baseline: `7876a7915`, with the first cutovers described below. This is a
 | Connect DataChannel | `ozma-client/src/{service_channel_crypto,connect_key_store}.rs`, `ozma-controller-service/src/adapter_handshake.rs`: ephemeral X25519, Ed25519 proofs, transcript-bound HKDF/HMAC and AEAD. | Coordinate client, adapter and private Connect contracts. Prefer a standard authenticated channel; qualify relay end-to-end trust before deleting the current protection. |
 | Connect native QUIC tunnel | `ozma-client/src/connect_tunnel.rs` dials through the mesh QUIC connector. | The client now requires the hybrid group. A private relay that only offers classical exchange cannot connect; update and test the relay in lockstep. |
 | Mesh discovery and private PKI | `ozma-mesh/src/{discovery_auth,mesh_ca,quic_tunnel,revocations}.rs`, `controller/{mesh_ca,mesh_revocations}.py`: cluster Ed25519 advertisements; ECDSA P-256 X.509 and revocation signatures; SHA-256 certificate identifiers. | Version signed payloads, key purpose, trust stores and revocation policy. Test offline admission, stale feed handling, CA overlap expiry and revocation end to end. |
-| Artifacts and software trust | `ozma-device-ir/src/artifact.rs`, `ozma-component/src/{distribution,update_contract}.rs`, `controller/{asset_trust,update_manager}.py`, `scripts/display_keys.py`: signing and verification paths, canonical content digests and publisher keys. | Device IR artifacts and embedded catalogs use ML-DSA-65 with distinct authenticated domains. Component, controller and display release signatures, and firmware verifier qualification remain open. |
+| Artifacts and software trust | `ozma-device-ir/src/artifact.rs`, `ozma-component/src/{distribution,update_contract}.rs`, `controller/{asset_trust,update_manager}.py`, `scripts/display_keys.py`: signing and verification paths, canonical content digests and publisher keys. | Device IR artifacts and embedded catalogs use ML-DSA-65. New display asset keys default to ML-DSA-65; Ozma verifies signed indexes and pack manifests. The Connect publisher still needs its own cutover. Component and firmware update signing remain open. |
 | Local secrets and recordings | `controller/{key_store,camera_recording,cloud_backup,connect,pairing}.py`: Argon2id, HKDF, ChaCha20-Poly1305, AES-GCM and NaCl SecretBox across different stores. | **Implemented for cloud backup:** authenticated v2 AES-256-GCM/HKDF-SHA-256 OAuth credentials and encrypted rclone configuration use separate persistent mode-0600 keys, independent of mesh identity. Restore each key with its corresponding ciphertext. Reprovision legacy credentials and rclone remotes at cutover; there is no fallback reader. Key rotation and the other stores remain open. |
 | Content and audit integrity | `ozma-sync`, `ozma-display-definition`, `ozma-display-ir`, `ozma-firmware-core`, `controller/audit_log.py`: BLAKE3/SHA-256 content IDs, artifact digests and audit chaining. | Put digest IDs in Ozma-owned formats. Retain external IDs such as Git LFS SHA-256. A content digest or unkeyed log chain does not authenticate a publisher. |
 
@@ -42,6 +42,20 @@ Chromium **145.0.7632.6** failed with the same error. Browsers whose QUIC stack
 does not offer that group cannot open a session; Firefox and Safari are unverified.
 
 ## Verification and remaining work
+
+### Display asset signing
+
+`scripts/display_keys.py generate` defaults to `ml-dsa-65-v1` with an
+ML-DSA-capable `cryptography` installation (tested with 50.0.2). Provision the
+resulting public JSON key in `OZMA_DISPLAY_TRUST_KEYS`; use `sign-index` or
+`sign-manifest` with the new private PEM. The signature covers the ASCII
+domain `ozma-display-asset-signature-v1`, a zero byte, canonical JSON with
+`algorithm`, `key_id` and `kind` (`index` or `manifest`), another zero byte,
+and the existing canonical unsigned document. A bare ML-DSA signature is
+rejected. Existing Connect assets remain verifiable using their explicitly
+trusted legacy keys; to require ML-DSA, configure only the ML-DSA key.
+
+### Transport verification
 
 The baseline `Cargo.lock` resolves `rustls` 0.23.38, `ring` 0.17.14,
 `rustls-webpki` 0.103.11, `rcgen` 0.13.2/0.14.10, `x509-parser`
