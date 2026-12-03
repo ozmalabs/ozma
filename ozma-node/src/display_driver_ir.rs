@@ -1154,7 +1154,7 @@ async fn list_world_frame_edges(
 async fn upsert_world_frame_edge(
     State(state): State<DisplayDriverRegistryState>,
     Json(edge): Json<WorldFrameEdge>,
-) -> Result<(StatusCode, Json<WorldFrameEdge>), StatusCode> {
+) -> Result<(StatusCode, Json<WorldFrameEdge>), (StatusCode, Json<serde_json::Value>)> {
     let mut guard = state.frame_edges.lock().unwrap_or_else(|e| e.into_inner());
     let mut candidate = guard.clone();
     if let Some(existing) = candidate.iter_mut().find(|e| e.id == edge.id) {
@@ -1162,11 +1162,68 @@ async fn upsert_world_frame_edge(
     } else {
         candidate.push(edge.clone());
     }
+    if let Err(error) = validate_world_frame_graph(&candidate) {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"error": error.to_string()})),
+        ));
+    }
     if let Some(path) = &state.frame_edges_path {
-        save_frame_edges(path, &candidate).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        save_frame_edges(path, &candidate).map_err(|_| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({"error": "failed to persist frame edges"})),
+            )
+        })?;
     }
     *guard = candidate;
     Ok((StatusCode::OK, Json(edge)))
+}
+
+/// Validate graph-wide invariants independent of which frame will be resolved.
+fn validate_world_frame_graph(edges: &[WorldFrameEdge]) -> Result<(), WorldFrameGraphError> {
+    let mut ids = std::collections::BTreeSet::new();
+    let mut children = BTreeMap::new();
+    for edge in edges {
+        if !ids.insert(&edge.id) {
+            return Err(WorldFrameGraphError::DuplicateEdgeId(edge.id.clone()));
+        }
+        if children
+            .insert(edge.child_frame_id.as_str(), edge)
+            .is_some()
+        {
+            return Err(WorldFrameGraphError::DuplicateParent(
+                edge.child_frame_id.clone(),
+            ));
+        }
+        if !edge
+            .translation_mm
+            .iter()
+            .chain(edge.rotation_deg.iter())
+            .all(|v| v.is_finite())
+        {
+            return Err(WorldFrameGraphError::NonFiniteTransform {
+                edge: edge.id.clone(),
+            });
+        }
+    }
+    for edge in edges {
+        let mut current = edge.child_frame_id.as_str();
+        let mut visited = std::collections::BTreeSet::new();
+        for depth in 0..=WORLD_FRAME_MAX_DEPTH {
+            if !visited.insert(current) {
+                return Err(WorldFrameGraphError::Cycle(current.to_owned()));
+            }
+            let Some(parent_edge) = children.get(current).copied() else {
+                break;
+            };
+            if depth == WORLD_FRAME_MAX_DEPTH {
+                return Err(WorldFrameGraphError::DepthExceeded(WORLD_FRAME_MAX_DEPTH));
+            }
+            current = &parent_edge.parent_frame_id;
+        }
+    }
+    Ok(())
 }
 
 async fn get_world_object3d(
@@ -1507,5 +1564,65 @@ mod tests {
         let state = DisplayDriverRegistryState::with_frame_edges_path(Some(parent_file.join("edges.json")));
         assert!(save_frame_edges(state.frame_edges_path.as_ref().unwrap(), &[]).is_err());
         assert!(state.frame_edges.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn frame_edge_upsert_rejects_invalid_candidate_atomically() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("frames.json");
+        let state = DisplayDriverRegistryState::with_frame_edges_path(Some(path.clone()));
+        let app = Router::new()
+            .route(
+                "/edges",
+                get(list_world_frame_edges).post(upsert_world_frame_edge),
+            )
+            .with_state(state);
+        let payload = |id: &str, parent: &str, child: &str| {
+            serde_json::json!({
+                "id": id,
+                "parent_frame_id": parent,
+                "parent_type": "world",
+                "child_frame_id": child,
+                "child_kind": "object",
+                "relationship": "on",
+                "translation_mm": [0.0, 0.0, 0.0],
+                "rotation_deg": [0.0, 0.0, 0.0]
+            })
+        };
+        for (id, parent, child, expected) in [
+            ("a", "b", "a", StatusCode::OK),
+            ("b", "a", "b", StatusCode::BAD_REQUEST),
+        ] {
+            let response = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method("POST")
+                        .uri("/edges")
+                        .header("content-type", "application/json")
+                        .body(Body::from(payload(id, parent, child).to_string()))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.status(), expected);
+        }
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .uri("/edges")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let edges: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(edges["frame_edges"].as_array().unwrap().len(), 1);
+        let saved: Vec<WorldFrameEdge> = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(saved.len(), 1);
+        assert_eq!(saved[0].id, "a");
     }
 }

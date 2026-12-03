@@ -90,12 +90,25 @@ pub fn solve(
     {
         return Err("confidence and ambiguity thresholds must be in [0, 1]");
     }
-    if frames.iter().any(|f| {
-        frames
-            .first()
-            .is_some_and(|first| f.code.len() != first.code.len())
-    }) {
+    let width = frames.first().map_or(0, |f| f.code.len());
+    let mut ids = std::collections::HashSet::with_capacity(frames.len());
+    if frames
+        .iter()
+        .any(|f| f.emitter_id.trim().is_empty() || !ids.insert(&f.emitter_id))
+    {
+        return Err("emitter IDs must be non-empty and unique");
+    }
+    if frames.iter().any(|f| f.code.len() != width) {
         return Err("emitter codes must have equal width");
+    }
+    let mut frame_indices =
+        std::collections::HashSet::with_capacity(observation.observations.len());
+    if observation
+        .observations
+        .iter()
+        .any(|o| o.frame_index >= width || !frame_indices.insert(o.frame_index))
+    {
+        return Err("observation frame indices must be unique and in range");
     }
     let mut scores: Vec<CandidateScore> = frames
         .iter()
@@ -233,5 +246,27 @@ mod tests {
                 .discovery,
             Discovery::Ambiguous { .. }
         ));
+    }
+
+    #[test]
+    fn rejects_invalid_emitter_ids_and_frame_indices() {
+        let frames = emitters(4, CodeKind::Gray);
+        let good = obs(&frames[1].code);
+
+        let mut duplicate_ids = frames.clone();
+        duplicate_ids[1].emitter_id = duplicate_ids[0].emitter_id.clone();
+        assert!(solve(CodeKind::Gray, &duplicate_ids, &good, 0.0, 0.0).is_err());
+
+        let mut blank_id = frames.clone();
+        blank_id[0].emitter_id = "  ".into();
+        assert!(solve(CodeKind::Gray, &blank_id, &good, 0.0, 0.0).is_err());
+
+        let mut out_of_range = good.clone();
+        out_of_range.observations[0].frame_index = frames[0].code.len();
+        assert!(solve(CodeKind::Gray, &frames, &out_of_range, 0.0, 0.0).is_err());
+
+        let mut repeated = good.clone();
+        repeated.observations[1].frame_index = 0;
+        assert!(solve(CodeKind::Gray, &frames, &repeated, 0.0, 0.0).is_err());
     }
 }
