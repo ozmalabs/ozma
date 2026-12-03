@@ -1110,6 +1110,60 @@ pub struct Args {
     )]
     pub device_ir_revoked_releases: Vec<String>,
 
+    /// Trusted ML-DSA-65 Device IR artifact key, KEY_ID=HEX[@NOT_BEFORE[@NOT_AFTER]],
+    /// repeatable or comma-separated.
+    #[arg(
+        long = "device-ir-trusted-key",
+        env = "OZMA_DEVICE_IR_TRUSTED_KEYS",
+        value_delimiter = ','
+    )]
+    pub device_ir_trusted_keys: Vec<String>,
+
+    /// Revoke a Device IR artifact signer key id, repeatable or comma-separated.
+    #[arg(
+        long = "device-ir-revoked-key",
+        env = "OZMA_DEVICE_IR_REVOKED_KEYS",
+        value_delimiter = ','
+    )]
+    pub device_ir_revoked_keys: Vec<String>,
+
+    /// Revoke one ML-DSA-65 artifact signature, repeatable or comma-separated.
+    #[arg(
+        long = "device-ir-revoked-signature",
+        env = "OZMA_DEVICE_IR_REVOKED_SIGNATURES",
+        value_delimiter = ','
+    )]
+    pub device_ir_revoked_signatures: Vec<String>,
+
+    /// Require an ML-DSA-65 envelope on external and assigned artifacts
+    /// (default: true). Pass `=false` only for development.
+    #[arg(
+        long = "device-ir-require-signature",
+        env = "OZMA_DEVICE_IR_REQUIRE_SIGNATURE",
+        num_args = 0..=1,
+        default_missing_value = "true",
+        value_name = "BOOL"
+    )]
+    pub device_ir_require_signature: Option<bool>,
+
+    /// Explicit development override: accept unsigned external and assigned
+    /// artifacts. Mutually exclusive with requiring signatures.
+    #[arg(
+        long = "device-ir-allow-unsigned",
+        env = "OZMA_DEVICE_IR_ALLOW_UNSIGNED"
+    )]
+    pub device_ir_allow_unsigned: bool,
+
+    /// Require a signed embedded Device IR catalog manifest (default: false).
+    #[arg(
+        long = "device-ir-require-catalog-signature",
+        env = "OZMA_DEVICE_IR_REQUIRE_CATALOG_SIGNATURE",
+        num_args = 0..=1,
+        default_missing_value = "true",
+        value_name = "BOOL"
+    )]
+    pub device_ir_require_catalog_signature: Option<bool>,
+
     /// Optional artifact-declared control to run after initialization and before
     /// the first sample of a selected I²C Device IR sensor.
     #[arg(long, env = "OZMA_DEVICE_IR_STARTUP_CONTROL")]
@@ -2712,13 +2766,29 @@ async fn run() -> std::process::ExitCode {
         };
     }
 
-    let embedded_devices = match ozma_node::device_registry::embedded_catalog() {
-        Ok(devices) => devices,
+    let mut device_trust = match ozma_node::device_registry::DeviceTrustPolicy::from_cli(
+        &args.device_ir_trusted_keys,
+        &args.device_ir_revoked_keys,
+        &args.device_ir_revoked_signatures,
+        args.device_ir_require_signature,
+        args.device_ir_allow_unsigned,
+    ) {
+        Ok(policy) => policy,
         Err(error) => {
-            error!(error = %error, "embedded device IR catalog is invalid");
+            error!(error = %error, "invalid Device IR artifact trust configuration");
             return std::process::ExitCode::FAILURE;
         }
     };
+    device_trust.require_catalog_signature =
+        args.device_ir_require_catalog_signature.unwrap_or(false);
+    let embedded_devices =
+        match ozma_node::device_registry::embedded_catalog_with_policy(&device_trust) {
+            Ok(devices) => devices,
+            Err(error) => {
+                error!(error = %error, "embedded device IR catalog is invalid");
+                return std::process::ExitCode::FAILURE;
+            }
+        };
     info!(
         device_definitions = embedded_devices.len(),
         "embedded device IR catalog verified"
@@ -2822,6 +2892,7 @@ async fn run() -> std::process::ExitCode {
                     .collect::<BTreeSet<_>>(),
                 &assignment.payload.allowed_bindings,
                 &capabilities,
+                &device_trust,
                 &bytes,
             )
             .map(|verified| (assignment, bytes, verified.artifact))
@@ -2842,7 +2913,10 @@ async fn run() -> std::process::ExitCode {
         Some(artifact.clone())
     } else {
         match args.device_ir_artifact.as_deref() {
-            Some(path) => match ozma_node::device_registry::load_artifact_file(path) {
+            Some(path) => match ozma_node::device_registry::load_artifact_file_with_policy(
+                path,
+                &device_trust,
+            ) {
                 Ok(artifact) => {
                     info!(device_id = %artifact.device_id, path = %path.display(), "external device IR artifact verified");
                     Some(artifact)
@@ -2856,13 +2930,15 @@ async fn run() -> std::process::ExitCode {
         }
     };
     let power_device_ir_artifact = match args.power_device_ir_artifact.as_deref() {
-        Some(path) => match ozma_node::device_registry::load_artifact_file(path) {
-            Ok(artifact) => Some(artifact),
-            Err(error) => {
-                error!(error = %error, "power Device IR artifact rejected");
-                return std::process::ExitCode::FAILURE;
+        Some(path) => {
+            match ozma_node::device_registry::load_artifact_file_with_policy(path, &device_trust) {
+                Ok(artifact) => Some(artifact),
+                Err(error) => {
+                    error!(error = %error, "power Device IR artifact rejected");
+                    return std::process::ExitCode::FAILURE;
+                }
             }
-        },
+        }
         None => None,
     };
     if let Err(error) =
@@ -5383,6 +5459,7 @@ async fn run() -> std::process::ExitCode {
                 .iter()
                 .cloned()
                 .collect(),
+            device_trust: device_trust.clone(),
             buses: bus_state.clone(),
             i2c: i2c_maps.clone(),
             spi: spi_maps.clone(),
@@ -5402,6 +5479,7 @@ async fn run() -> std::process::ExitCode {
                     &context.revoked,
                     &context.backend_allowed_bindings,
                     &context.allowed_capabilities,
+                    &context.device_trust,
                     context.buses.clone(),
                     context.i2c.clone(),
                     context.spi.clone(),
@@ -10979,6 +11057,29 @@ mod tests {
         );
         assert_eq!(parsed.onewire.as_deref(), Some("true"));
         assert!(parsed.expansion_sensor_i2c_bus.is_none());
+    }
+
+    #[test]
+    fn device_ir_artifact_trust_cli_requires_signatures_by_default() {
+        let defaults = parse_args(["ozma-node"]);
+        assert_eq!(defaults.device_ir_require_signature, None);
+        assert!(!defaults.device_ir_allow_unsigned);
+        assert!(defaults.device_ir_trusted_keys.is_empty());
+
+        let required = parse_args(["ozma-node", "--device-ir-require-signature"]);
+        assert_eq!(required.device_ir_require_signature, Some(true));
+
+        let development = parse_args(["ozma-node", "--device-ir-allow-unsigned"]);
+        assert!(development.device_ir_allow_unsigned);
+
+        let keys = parse_args([
+            "ozma-node",
+            "--device-ir-trusted-key",
+            "release-a=00",
+            "--device-ir-trusted-key",
+            "release-b=11",
+        ]);
+        assert_eq!(keys.device_ir_trusted_keys.len(), 2);
     }
 
     #[test]

@@ -18,6 +18,7 @@ use sha2::{Digest, Sha256};
 use crate::{
     buses::BusState,
     device_ir_distribution::{load_verified_device_ir, DeviceIrUpdateError, LoadDeviceIrError},
+    device_registry::DeviceTrustPolicy,
     serial::SerialService,
 };
 use ozma_component::update_contract::SignedUpdate;
@@ -174,6 +175,9 @@ pub struct DeviceIrLifecycleContext {
     pub revoked: BTreeSet<String>,
     pub backend_allowed_bindings: BTreeSet<String>,
     pub allowed_capabilities: BTreeSet<String>,
+    /// ML-DSA-65 envelope policy for the artifact itself. This is separate
+    /// from the Ed25519 publisher/assignment envelopes and fails closed.
+    pub device_trust: DeviceTrustPolicy,
     pub buses: BusState,
     pub i2c: BTreeMap<String, u16>,
     pub spi: BTreeMap<String, String>,
@@ -217,6 +221,7 @@ impl DeviceIrLifecycleContext {
             &self.revoked,
             &assignment.payload.allowed_bindings,
             &self.allowed_capabilities,
+            &self.device_trust,
             bytes,
             self.buses.clone(),
             self.i2c.clone(),
@@ -310,6 +315,7 @@ impl DeviceIrLifecycleStore {
         state.last_error = Some(message.chars().take(512).collect());
         self.write_state(&state)
     }
+    #[allow(clippy::too_many_arguments)]
     pub fn stage(
         &self,
         assignment: &SignedAssignment,
@@ -322,6 +328,7 @@ impl DeviceIrLifecycleStore {
         revoked: &BTreeSet<String>,
         backend_allowed_bindings: &BTreeSet<String>,
         allowed_capabilities: &BTreeSet<String>,
+        device_trust: &DeviceTrustPolicy,
         buses: BusState,
         i2c: BTreeMap<String, u16>,
         spi: BTreeMap<String, String>,
@@ -348,6 +355,7 @@ impl DeviceIrLifecycleStore {
             revoked,
             declared,
             allowed_capabilities,
+            device_trust,
             &bytes,
             buses,
             i2c,
@@ -723,6 +731,13 @@ mod tests {
     use ozma_device_ir::{compile, DeviceSpec, DEVICE_RUNTIME_ABI};
     use tempfile::tempdir;
 
+    fn development_policy() -> DeviceTrustPolicy {
+        DeviceTrustPolicy {
+            require_signature: false,
+            ..DeviceTrustPolicy::default()
+        }
+    }
+
     fn bundle(binding: &str) -> Vec<u8> {
         let spec: DeviceSpec = serde_json::from_value(serde_json::json!({
             "ir_version":1,"id":"lifecycle-test","name":"test","provenance":{"source":"test"},
@@ -815,6 +830,7 @@ mod tests {
             &BTreeSet::new(),
             allowed,
             &BTreeSet::new(),
+            &development_policy(),
             BusState::default(),
             BTreeMap::new(),
             BTreeMap::new(),
@@ -838,6 +854,37 @@ mod tests {
         assert!(matches!(result, Err(LifecycleError::OperatorPermission)));
         assert_eq!(store.state().unwrap(), LifecycleState::default());
     }
+    #[test]
+    fn unsigned_assignment_is_rejected_by_the_default_trust_policy() {
+        let dir = tempdir().unwrap();
+        let store = DeviceIrLifecycleStore::open(dir.path()).unwrap();
+        let (assignment, assignment_keys, publisher_keys) = assignment(1, "bus-a");
+        let result = store.stage(
+            &assignment,
+            &assignment_keys,
+            &publisher_keys,
+            1,
+            "node-1",
+            "board-r1",
+            &BTreeSet::from(["device_ir.assign".into(), "device_ir.activate".into()]),
+            &BTreeSet::new(),
+            &BTreeSet::from(["bus-a".into()]),
+            &BTreeSet::new(),
+            &DeviceTrustPolicy::default(),
+            BusState::default(),
+            BTreeMap::new(),
+            BTreeMap::new(),
+            BTreeMap::<String, SerialService>::new(),
+        );
+        assert!(matches!(
+            result,
+            Err(LifecycleError::Load(LoadDeviceIrError::Admission(
+                DeviceIrUpdateError::Artifact(ozma_device_ir::ArtifactError::MissingSignature)
+            )))
+        ));
+        assert_eq!(store.state().unwrap(), LifecycleState::default());
+    }
+
     fn context(
         ak: &HashMap<String, [u8; 32]>,
         pk: &HashMap<String, [u8; 32]>,
@@ -853,6 +900,7 @@ mod tests {
             revoked: BTreeSet::new(),
             backend_allowed_bindings: allowed.iter().map(|v| (*v).into()).collect(),
             allowed_capabilities: BTreeSet::new(),
+            device_trust: development_policy(),
             buses: BusState::default(),
             i2c: BTreeMap::new(),
             spi: BTreeMap::new(),

@@ -13,6 +13,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const TRUSTED_KEYS_ENV: &str = "OZMA_DEVICE_IR_TRUSTED_KEYS";
 pub const REQUIRE_SIGNATURE_ENV: &str = "OZMA_DEVICE_IR_REQUIRE_SIGNATURE";
+pub const ALLOW_UNSIGNED_ENV: &str = "OZMA_DEVICE_IR_ALLOW_UNSIGNED";
 pub const REVOKED_KEYS_ENV: &str = "OZMA_DEVICE_IR_REVOKED_KEYS";
 pub const REVOKED_SIGNATURES_ENV: &str = "OZMA_DEVICE_IR_REVOKED_SIGNATURES";
 pub const REQUIRE_CATALOG_SIGNATURE_ENV: &str = "OZMA_DEVICE_IR_REQUIRE_CATALOG_SIGNATURE";
@@ -133,7 +134,9 @@ pub fn catalog_trust(
 /// Embedded artifacts compiled into the node binary are trusted build inputs;
 /// the catalog manifest and every external artifact are checked against this
 /// policy. Revoked keys are rejected even when they remain in `trusted_keys`.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// Signatures are required by default; accepting an unsigned artifact needs an
+/// explicit development opt-in.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DeviceTrustPolicy {
     pub trusted_keys: BTreeMap<String, TrustedKey>,
     pub revoked_keys: BTreeSet<String>,
@@ -143,6 +146,18 @@ pub struct DeviceTrustPolicy {
     pub require_signature: bool,
     /// When true the embedded catalog manifest must carry a valid signature.
     pub require_catalog_signature: bool,
+}
+
+impl Default for DeviceTrustPolicy {
+    fn default() -> Self {
+        Self {
+            trusted_keys: BTreeMap::new(),
+            revoked_keys: BTreeSet::new(),
+            revoked_signatures: BTreeSet::new(),
+            require_signature: true,
+            require_catalog_signature: false,
+        }
+    }
 }
 
 /// Result of evaluating one artifact against the trust policy.
@@ -156,12 +171,46 @@ impl DeviceTrustPolicy {
     /// Read `OZMA_DEVICE_IR_TRUSTED_KEYS` (comma/semicolon separated
     /// `KEY_ID=PUBLIC_KEY[@not-before[@not-after]]`),
     /// `OZMA_DEVICE_IR_REVOKED_KEYS`, `OZMA_DEVICE_IR_REVOKED_SIGNATURES`,
-    /// `OZMA_DEVICE_IR_REQUIRE_SIGNATURE` and
-    /// `OZMA_DEVICE_IR_REQUIRE_CATALOG_SIGNATURE`.
+    /// `OZMA_DEVICE_IR_REQUIRE_SIGNATURE`,
+    /// `OZMA_DEVICE_IR_ALLOW_UNSIGNED` and
+    /// `OZMA_DEVICE_IR_REQUIRE_CATALOG_SIGNATURE`. Signatures are required
+    /// unless `OZMA_DEVICE_IR_ALLOW_UNSIGNED=true` is set explicitly.
     pub fn from_env() -> Result<Self, String> {
+        Self::from_env_with_default(true)
+    }
+
+    /// Environment policy for `ozma-device-run`, whose explicit
+    /// `--device-ir-require-signature` flag remains the opt-in for signing.
+    pub fn from_env_dev() -> Result<Self, String> {
+        Self::from_env_with_default(false)
+    }
+
+    fn from_env_with_default(require_signature_default: bool) -> Result<Self, String> {
         let keys = std::env::var(TRUSTED_KEYS_ENV).ok();
         let require = std::env::var(REQUIRE_SIGNATURE_ENV).ok();
-        let mut policy = Self::from_config(keys.as_deref(), require.as_deref())?;
+        let mut policy = Self {
+            require_signature: require_signature_default,
+            ..Self::default()
+        };
+        if let Some(entries) = keys.as_deref() {
+            for entry in split_entries(entries) {
+                policy.add_trusted_key(entry)?;
+            }
+        }
+        if let Some(value) = require.as_deref() {
+            policy.require_signature = parse_bool(REQUIRE_SIGNATURE_ENV, value)?;
+        }
+        if let Ok(value) = std::env::var(ALLOW_UNSIGNED_ENV) {
+            if parse_bool(ALLOW_UNSIGNED_ENV, &value)? {
+                if require.is_some() && policy.require_signature {
+                    return Err(format!(
+                        "{ALLOW_UNSIGNED_ENV} cannot be combined with an explicit \
+                         {REQUIRE_SIGNATURE_ENV}=true"
+                    ));
+                }
+                policy.require_signature = false;
+            }
+        }
         if let Ok(entries) = std::env::var(REVOKED_KEYS_ENV) {
             for entry in split_entries(&entries) {
                 policy.add_revoked_key(entry)?;
@@ -179,7 +228,7 @@ impl DeviceTrustPolicy {
     }
 
     /// Parse explicit trusted-key and signature-requirement configuration.
-    /// `None` leaves the default.
+    /// `None` leaves the default (signatures required).
     pub fn from_config(
         trusted_keys: Option<&str>,
         require_signature: Option<&str>,
@@ -196,13 +245,27 @@ impl DeviceTrustPolicy {
         Ok(policy)
     }
 
-    /// Build a policy from repeated CLI values.
+    /// Build a policy from repeated CLI values. `None` keeps the default
+    /// (signature required); `allow_unsigned` is the explicit development
+    /// override and cannot be combined with an explicit requirement.
     pub fn from_cli(
         trusted_keys: &[String],
         revoked_keys: &[String],
         revoked_signatures: &[String],
-        require_signature: bool,
+        require_signature: Option<bool>,
+        allow_unsigned: bool,
     ) -> Result<Self, String> {
+        if require_signature == Some(true) && allow_unsigned {
+            return Err(
+                "--device-ir-require-signature cannot be combined with --device-ir-allow-unsigned"
+                    .to_owned(),
+            );
+        }
+        let require_signature = match (require_signature, allow_unsigned) {
+            (Some(value), _) => value,
+            (None, true) => false,
+            (None, false) => true,
+        };
         let mut policy = Self {
             require_signature,
             ..Self::default()
@@ -378,15 +441,19 @@ mod tests {
     }
 
     fn trusted_policy() -> DeviceTrustPolicy {
-        let mut policy = DeviceTrustPolicy {
-            require_signature: true,
-            ..DeviceTrustPolicy::default()
-        };
+        let mut policy = DeviceTrustPolicy::default();
         policy.trusted_keys.insert(
             KEY_ID.to_owned(),
             TrustedKey::new(signing_public_key(&SEED).unwrap()),
         );
         policy
+    }
+
+    fn development_policy() -> DeviceTrustPolicy {
+        DeviceTrustPolicy {
+            require_signature: false,
+            ..DeviceTrustPolicy::default()
+        }
     }
 
     #[test]
@@ -430,8 +497,7 @@ mod tests {
         let bytes = ozma_device_ir::compile(&spec).unwrap();
         let path = temp_path("valid");
         std::fs::write(&path, bytes).unwrap();
-        let artifact =
-            load_artifact_file_with_policy(&path, &DeviceTrustPolicy::default()).unwrap();
+        let artifact = load_artifact_file_with_policy(&path, &development_policy()).unwrap();
         assert_eq!(artifact.device_id, "si7021");
         std::fs::remove_file(path).unwrap();
     }
@@ -491,13 +557,16 @@ mod tests {
     fn accepts_unsigned_artifact_in_development_mode() {
         let path = temp_path("unsigned-optional");
         std::fs::write(&path, compiled()).unwrap();
-        let artifact =
-            load_artifact_file_with_policy(&path, &DeviceTrustPolicy::default()).unwrap();
+        let artifact = load_artifact_file_with_policy(&path, &development_policy()).unwrap();
         assert_eq!(artifact.device_id, "si7021");
         assert_eq!(
-            verify_artifact_trust(&artifact, &DeviceTrustPolicy::default()).unwrap(),
+            verify_artifact_trust(&artifact, &development_policy()).unwrap(),
             ArtifactTrust::Unsigned
         );
+        assert!(matches!(
+            load_artifact_file_with_policy(&path, &DeviceTrustPolicy::default()),
+            Err(error) if error.contains("unsigned but a signature is required")
+        ));
         std::fs::remove_file(path).unwrap();
     }
 
@@ -510,6 +579,12 @@ mod tests {
         assert!(policy.require_signature);
         assert_eq!(policy.trusted_keys.len(), 2);
         assert!(policy.trusted_keys.contains_key(KEY_ID));
+
+        assert!(
+            DeviceTrustPolicy::from_config(Some(&trusted), None)
+                .unwrap()
+                .require_signature
+        );
 
         let policy = DeviceTrustPolicy::from_config(Some(&trusted), Some("false")).unwrap();
         assert!(!policy.require_signature);
@@ -528,7 +603,8 @@ mod tests {
             &[format!("{KEY_ID}={public_hex}@100@200")],
             &[KEY_ID.to_owned()],
             &[signature_hex],
-            true,
+            Some(true),
+            false,
         )
         .unwrap();
         assert!(policy.require_signature);
@@ -538,22 +614,34 @@ mod tests {
         assert!(policy.revoked_keys.contains(KEY_ID));
         assert_eq!(policy.revoked_signatures.len(), 1);
 
+        let default = DeviceTrustPolicy::from_cli(&[], &[], &[], None, false).unwrap();
+        assert!(default.require_signature);
+        let development = DeviceTrustPolicy::from_cli(&[], &[], &[], None, true).unwrap();
+        assert!(!development.require_signature);
+        assert!(DeviceTrustPolicy::from_cli(&[], &[], &[], Some(true), true)
+            .unwrap_err()
+            .contains("cannot be combined"));
+
         let invalid =
-            DeviceTrustPolicy::from_cli(&[], &["bad key id".to_owned()], &[], false).unwrap_err();
+            DeviceTrustPolicy::from_cli(&[], &["bad key id".to_owned()], &[], None, false)
+                .unwrap_err();
         assert!(invalid.contains("invalid revoked key"), "{invalid}");
     }
 
     #[test]
     fn rejects_revoked_signer_and_revoked_signature() {
         let path = temp_path("revoked");
-        std::fs::write(&path, signed_bytes()).unwrap();
+        // ML-DSA signing is hedged, so revoke the signature from the exact
+        // bytes written to disk rather than re-signing the artifact.
+        let bytes = signed_bytes();
+        std::fs::write(&path, &bytes).unwrap();
 
         let mut revoked_key = trusted_policy();
         revoked_key.add_revoked_key(KEY_ID).unwrap();
         let error = load_artifact_file_with_policy(&path, &revoked_key).unwrap_err();
         assert!(error.contains("has been revoked"), "{error}");
 
-        let artifact = decode_artifact(&signed_bytes()).unwrap();
+        let artifact = decode_artifact(&bytes).unwrap();
         let signature = artifact.signature.as_ref().unwrap().signature_hex.clone();
         let mut revoked_signature = trusted_policy();
         revoked_signature.add_revoked_signature(&signature).unwrap();

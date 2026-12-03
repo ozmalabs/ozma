@@ -68,18 +68,24 @@ fn signed_artifact_file_loads_and_verifies() {
 fn unsigned_artifact_file_is_development_only() {
     let path = temp_path("unsigned");
     write_artifact(&path, false);
+    let development = DeviceTrustPolicy {
+        require_signature: false,
+        ..DeviceTrustPolicy::default()
+    };
 
-    let artifact = load_artifact_file_with_policy(&path, &DeviceTrustPolicy::default()).unwrap();
+    let artifact = load_artifact_file_with_policy(&path, &development).unwrap();
     assert!(artifact.signature.is_none());
     assert_eq!(
-        verify_artifact_trust(&artifact, &DeviceTrustPolicy::default()).unwrap(),
+        verify_artifact_trust(&artifact, &development).unwrap(),
         ArtifactTrust::Unsigned
     );
 
-    let error = load_artifact_file_with_policy(&path, &trusted_policy(true)).unwrap_err();
-    assert!(
-        error.contains("unsigned but a signature is required"),
-        "{error}"
-    );
+    for policy in [trusted_policy(true), DeviceTrustPolicy::default()] {
+        let error = load_artifact_file_with_policy(&path, &policy).unwrap_err();
+        assert!(
+            error.contains("unsigned but a signature is required"),
+            "{error}"
+        );
+    }
     std::fs::remove_file(path).unwrap();
 }

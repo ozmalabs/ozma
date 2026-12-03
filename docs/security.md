@@ -553,6 +553,17 @@ update `controller/scripts/sign_release.py`, the CI `sign-ota` job,
 `UpdateManager`, and this document together, with a documented dual-read
 migration window. Do not change one signer or verifier in isolation.
 
+### Device IR Artifacts
+
+Device IR artifact format 2 uses ML-DSA-65 envelopes over a domain-separated
+payload that binds the signature-profile suite byte, artifact version, runtime
+ABI, device id, spec digest, signer key id and optional signing time. The node
+verifies the artifact envelope in addition to the Ed25519 publisher update
+envelope; external and assigned artifacts fail closed by default. Unsigned
+artifacts are accepted only with the explicit development override, and version
+1 artifacts are rejected with a typed legacy Ed25519 error rather than loaded as
+unsigned. See `docs/device-ir-artifact-signing.md`.
+
 ### Firmware Manifest
 
 Node firmware images are signed with Ed25519. Nodes verify the signature before writing to the inactive partition. An image that fails verification is rejected.
