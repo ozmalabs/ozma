@@ -23,6 +23,7 @@ def test_rtnetlink_fixture_result_matrix_and_raw_preservation():
     complete = import_rtnetlink(cases()["rtnetlink-complete"]["raw"], scope="host:fixture", observed_at=NOW)
     assert complete["routes"] == cases()["rtnetlink-complete"]["raw"]["routes"]
     assert complete["interfaces"][1]["raw"]["link"]["linkinfo"]["data"]["id"] == 20
+    assert complete["policy"]["default"] == "unknown"
     partial = import_rtnetlink(cases()["rtnetlink-partial"]["raw"], scope="host:partial", observed_at=NOW)
     assert "routes observation unavailable" in partial["evidence"]["errors"]
     assert partial["interfaces"][0]["raw"]["link"]["vendor_extension"] == {"x": 1}
@@ -34,6 +35,7 @@ def test_nftables_fixture_import_and_offline_lowering_are_non_mutating():
         snapshot = import_nftables(case["raw"], scope=case["scope"], observed_at=NOW)
         assert snapshot["evidence"]["status"] == case["expected"]["status"]
         assert snapshot["evidence"]["raw"] == case["raw"]
+        assert snapshot["policy"]["default"] == "unknown"
         lowered = lower_nftables(snapshot)
         assert lowered["status"] == "unsupported"
         assert lowered["ruleset"] is None
@@ -47,3 +49,24 @@ def test_nft_error_field_makes_evidence_partial_not_complete():
     snapshot = import_nftables(raw, scope="host:partial", observed_at=NOW)
     assert snapshot["evidence"]["status"] == "partial"
     assert snapshot["evidence"]["raw"] == raw
+
+
+def test_nftables_missing_or_mismatched_scope_is_partial_with_residual():
+    for raw in ({"nftables": []}, {"scope": "host:other", "nftables": []}):
+        snapshot = import_nftables(raw, scope="host:requested", observed_at=NOW)
+        assert snapshot["evidence"]["status"] == "partial"
+        assert snapshot["evidence"]["errors"]
+        assert snapshot["operation_support"] == {}
+        assert snapshot["policy"]["default"] == "unknown"
+
+
+def test_opaque_critical_nftables_rules_make_analysis_indeterminate():
+    from controller.network_ir.model import analyze
+
+    snapshot = import_nftables(
+        {"scope": "host:opaque", "nftables": [{"rule": "unknown"}]},
+        scope="host:opaque", observed_at=NOW,
+    )
+    result = analyze(snapshot, now=NOW, operation="isolate")
+    assert result.status.value == "indeterminate"
+    assert any("critical extension" in residual.reason for residual in result.residuals)

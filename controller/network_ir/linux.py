@@ -45,7 +45,8 @@ def import_rtnetlink(raw: dict[str, Any] | None, *, scope: str,
                      "status": status, "observed_at": observed_at,
                      "max_age_seconds": max_age_seconds,
                      "errors": errors, "raw": source},
-        "policy": {"default": "deny", "rules": []},
+        # rtnetlink observes topology, not firewall policy.
+        "policy": {"default": "unknown", "rules": []},
         "routes": deepcopy(routes),
         "operation_support": {"inventory": "exact"} if status == "complete" else {},
     }
@@ -55,11 +56,11 @@ def import_rtnetlink(raw: dict[str, Any] | None, *, scope: str,
 def import_nftables(raw: dict[str, Any] | None, *, scope: str,
                     observed_at: str, max_age_seconds: int = 60) -> dict[str, Any]:
     """Import scoped nft JSON as opaque evidence; no unsafe rule translation."""
-    scoped = isinstance(raw, dict) and raw.get("scope", scope) == scope
+    scoped = isinstance(raw, dict) and raw.get("scope") == scope
     available = scoped and isinstance(raw.get("nftables"), list)
     status = ("partial" if available and raw.get("error") else
               "complete" if available else ("partial" if raw is not None else "unavailable"))
-    error = (["nftables scope mismatch"] if isinstance(raw, dict) and raw.get("scope", scope) != scope else
+    error = (["nftables scope missing or mismatch"] if isinstance(raw, dict) and raw.get("scope") != scope else
              [str(raw["error"])] if available and raw.get("error") else
              [] if available else ["nftables ruleset unavailable or malformed"])
     return {
@@ -68,7 +69,9 @@ def import_nftables(raw: dict[str, Any] | None, *, scope: str,
                      "status": status, "observed_at": observed_at,
                      "max_age_seconds": max_age_seconds, "errors": error,
                      "raw": deepcopy(raw)},
-        "policy": {"default": "deny", "rules": []},
+        # Raw nft rules remain opaque; even their default verdict is not
+        # normalized into this policy model.
+        "policy": {"default": "unknown", "rules": []},
         "extensions": [{"namespace": "linux:nftables", "name": "raw-ruleset",
                         "critical": True, "value": deepcopy(raw)}] if available else [],
         "operation_support": {},
