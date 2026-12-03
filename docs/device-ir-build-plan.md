@@ -565,6 +565,16 @@ and exact GPIO input allowlist cover the declared buses. See
 [`device-ir-artifact-selection-acceptance.md`](device-ir-artifact-selection-acceptance.md)
 and [`device-ir-mixed-i2c-gpio-sensor-acceptance.md`](device-ir-mixed-i2c-gpio-sensor-acceptance.md).
 
+An external sensor artifact can also combine exactly one I²C binding with one
+ADC binding. The node requires exact `--device-ir-i2c-map` and
+`--device-ir-iio-map` logical IDs and checks both target/channel allowlists
+before sampling; the same generic runner performs both bus operations and
+publishes the declared outputs. Startup controls and I²C address overrides
+remain available on the I²C binding. Fake I²C and temporary sysfs fixtures
+cover output/history/metrics and pre-sample rejection; no physical hardware
+validation is claimed. See
+[`device-ir-i2c-adc-sensor-acceptance.md`](device-ir-i2c-adc-sensor-acceptance.md).
+
 **Remaining limits:** CAN-FD IR declares nominal/data bitrates and each
 operation's frame format, but does not configure the host interface; the
 operator must configure an FD-capable SocketCAN link before execution. The node daemon control service supports explicit logical I²C, SPI, UART, and IIO

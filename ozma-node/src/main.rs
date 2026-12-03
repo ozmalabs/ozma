@@ -2351,6 +2351,19 @@ async fn run() -> std::process::ExitCode {
             .as_ref()
             .is_some_and(|external| external.device_id == selected.artifact.device_id)
     });
+    let selected_i2c_adc_sensor = selected_device_ir.as_ref().is_some_and(|selected| {
+        is_i2c_adc_sensor_artifact(&selected.artifact)
+    });
+    if selected_i2c_adc_sensor
+        && (args.device_ir_i2c_map.len() != 1
+            || args.device_ir_iio_map.len() != 1
+            || args.expansion_sensor_i2c_bus.is_some()
+            || args.device_ir_uart_map.is_some()
+            || args.device_ir_onewire_rom_id.is_some())
+    {
+        error!("an I²C+ADC Device IR sensor requires exactly one --device-ir-i2c-map and one --device-ir-iio-map, with no other sensor bus binding");
+        return std::process::ExitCode::FAILURE;
+    }
     if !args.device_ir_spi_map.is_empty() {
         let Some(artifact) = external_device_ir.as_ref() else {
             error!("--device-ir-spi-map requires --device-ir-artifact PATH");
@@ -2409,12 +2422,13 @@ async fn run() -> std::process::ExitCode {
     });
     if !args.device_ir_iio_map.is_empty()
         && ((!wants_device_ir_sensor && !external_iio_control_requested)
-            || args.expansion_sensor_i2c_bus.is_some()
-            || !args.device_ir_i2c_map.is_empty()
-            || args.device_ir_onewire_rom_id.is_some()
-            || args.device_ir_uart_map.is_some())
+            || (!selected_i2c_adc_sensor
+                && (args.expansion_sensor_i2c_bus.is_some()
+                    || !args.device_ir_i2c_map.is_empty()
+                    || args.device_ir_onewire_rom_id.is_some()
+                    || args.device_ir_uart_map.is_some())))
     {
-        error!("--device-ir-iio-map requires a selected Device IR sensor or external control artifact and cannot be combined with I²C, UART, or 1-Wire bindings");
+        error!("--device-ir-iio-map requires a selected Device IR sensor or external control artifact; only an exact I²C+ADC sensor may combine it with an I²C map");
         std::process::exit(2);
     }
     if wants_device_ir_sensor && args.device_ir_iio_map.len() > 1 {
@@ -4657,7 +4671,67 @@ async fn run() -> std::process::ExitCode {
         || bus_status.pwm.configured
         || bus_status.ddc.configured;
     set_capability(&mut args, &mut config, "buses", buses_configured);
-    let expansion_sensor = if let Some(binding_id) = args.device_ir_uart_map.as_deref() {
+    let expansion_sensor = if selected_i2c_adc_sensor {
+        #[cfg(target_os = "linux")]
+        {
+            let result = (|| {
+                let selected = selected_device_ir.as_ref().ok_or_else(|| {
+                    "select a Device IR artifact for mixed I²C/ADC sensor mode".to_owned()
+                })?;
+                let adc_channels = validate_device_ir_iio_maps(
+                    &selected.artifact,
+                    &args.device_ir_iio_map,
+                    &bus_state.config().iio,
+                )?;
+                let (bus, address) = resolve_sensor_i2c_binding(
+                    selected,
+                    args.expansion_sensor_i2c_bus,
+                    &args.device_ir_i2c_map,
+                    SensorModelOverrides::from(&args),
+                )?;
+                let i2c_id = selected
+                    .artifact
+                    .spec
+                    .buses
+                    .iter()
+                    .find(|binding| matches!(binding.bus, ozma_device_ir::Bus::I2c { .. }))
+                    .map(|binding| binding.id.clone())
+                    .ok_or_else(|| "mixed sensor artifact is missing its I²C binding".to_owned())?;
+                let sensor = ozma_node::device_ir_sensor::DeviceIrSensor::on_i2c_adc_channels(
+                    &selected.artifact,
+                    bus_state.clone(),
+                    BTreeMap::from([(i2c_id, (bus, address))]),
+                    adc_channels,
+                )?;
+                if let Some((control, params)) = sensor_device_ir_startup.as_ref() {
+                    let mut sensor = sensor;
+                    sensor.set_startup_control(control.clone(), params.clone());
+                    return Ok::<_, String>(Arc::new(sensor) as Arc<dyn expansion_sensors::ExpansionSensor>);
+                }
+                Ok(Arc::new(sensor) as Arc<dyn expansion_sensors::ExpansionSensor>)
+            })();
+            match result {
+                Ok(sensor) => {
+                    info!(
+                        sensor = sensor.sensor_id(),
+                        sensor_type = sensor.sensor_type(),
+                        "mixed I2C/ADC Device IR sensor configured"
+                    );
+                    set_capability(&mut args, &mut config, "sensors", true);
+                    Some(sensor)
+                }
+                Err(error) => {
+                    error!(error = %error, "mixed I2C/ADC Device IR sensor configuration rejected");
+                    std::process::exit(2);
+                }
+            }
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            error!("I²C+ADC Device IR sensors are supported only on Linux");
+            std::process::exit(2);
+        }
+    } else if let Some(binding_id) = args.device_ir_uart_map.as_deref() {
         let result = parse_device_ir_uart_map(binding_id).and_then(|binding_id| {
             let artifact = selected_device_ir.as_ref().map(|selected| &selected.artifact)
                 .ok_or_else(|| "select an embedded catalog id or --device-ir-artifact for UART Device IR".to_owned())?;
@@ -6050,6 +6124,24 @@ impl From<&Args> for SensorModelOverrides {
     }
 }
 
+fn is_i2c_adc_sensor_artifact(artifact: &ozma_device_ir::CompiledArtifact) -> bool {
+    artifact.spec.buses.len() == 2
+        && artifact
+            .spec
+            .buses
+            .iter()
+            .filter(|binding| matches!(binding.bus, ozma_device_ir::Bus::I2c { .. }))
+            .count()
+            == 1
+        && artifact
+            .spec
+            .buses
+            .iter()
+            .filter(|binding| matches!(binding.bus, ozma_device_ir::Bus::Adc { .. }))
+            .count()
+            == 1
+}
+
 fn resolve_sensor_i2c_binding(
     selected: &ResolvedSensorDeviceIr,
     fallback_bus: Option<u16>,
@@ -6443,7 +6535,7 @@ fn validate_device_ir_startup_options(
     device_ir_sensor_selected: bool,
     i2c_binding_selected: bool,
     onewire_binding_selected: bool,
-    iio_binding_selected: bool,
+    _iio_binding_selected: bool,
     artifact: Option<&ozma_device_ir::CompiledArtifact>,
     control: Option<&str>,
     params_json: Option<&str>,
@@ -6454,7 +6546,7 @@ fn validate_device_ir_startup_options(
     if !device_ir_sensor_selected {
         return Err("--device-ir-startup-control/--device-ir-startup-params require a selected Device IR sensor artifact".into());
     }
-    if !i2c_binding_selected || onewire_binding_selected || iio_binding_selected {
+    if !i2c_binding_selected || onewire_binding_selected {
         return Err("Device IR startup controls require an I²C sensor binding".into());
     }
     let control = control
@@ -6486,6 +6578,14 @@ mod device_ir_startup_option_tests {
     #[test]
     fn startup_control_requires_external_i2c_binding_and_control_name() {
         let artifact = artifact();
+        let mixed_spec: ozma_device_ir::DeviceSpec = serde_json::from_str(include_str!(
+            "../../examples/device/i2c-adc-combined-sensor.device.json"
+        ))
+        .unwrap();
+        let mixed = ozma_device_ir::decode_artifact(
+            &ozma_device_ir::compile(&mixed_spec).unwrap(),
+        )
+        .unwrap();
         assert_eq!(
             validate_device_ir_startup_options(false, false, false, false, None, None, None)
                 .unwrap(),
@@ -6521,6 +6621,17 @@ mod device_ir_startup_option_tests {
             Some(&artifact),
             Some("configure"),
             Some(r#"{"shunt_microohms":2000}"#)
+        )
+        .unwrap()
+        .is_some());
+        assert!(validate_device_ir_startup_options(
+            true,
+            true,
+            false,
+            true,
+            Some(&mixed),
+            Some("configure"),
+            Some("{}")
         )
         .unwrap()
         .is_some());
@@ -6964,6 +7075,14 @@ mod device_ir_iio_map_tests {
         ozma_device_ir::decode_artifact(&ozma_device_ir::compile(&spec).unwrap()).unwrap()
     }
 
+    fn mixed_i2c_adc_artifact() -> ozma_device_ir::CompiledArtifact {
+        let spec: ozma_device_ir::DeviceSpec = serde_json::from_str(include_str!(
+            "../../examples/device/i2c-adc-combined-sensor.device.json"
+        ))
+        .unwrap();
+        ozma_device_ir::decode_artifact(&ozma_device_ir::compile(&spec).unwrap()).unwrap()
+    }
+
     #[test]
     fn parses_canonical_iio_binding() {
         assert_eq!(
@@ -7041,6 +7160,49 @@ mod device_ir_iio_map_tests {
                 "adc1:iio:device1:voltage1"
             ]
         );
+    }
+
+    #[test]
+    fn mixed_i2c_adc_cli_accepts_both_exact_binding_flags() {
+        let parsed = parse_cli([
+            "ozma-node",
+            "--device-ir-artifact",
+            "mixed.json",
+            "--device-ir-i2c-map",
+            "sensor:1:0x49",
+            "--device-ir-iio-map",
+            "adc:iio:device7:voltage0",
+        ])
+        .unwrap();
+        assert_eq!(parsed.device_ir_i2c_map, ["sensor:1:0x49"]);
+        assert_eq!(parsed.device_ir_iio_map, ["adc:iio:device7:voltage0"]);
+        assert!(is_i2c_adc_sensor_artifact(&mixed_i2c_adc_artifact()));
+    }
+
+    #[test]
+    fn mixed_i2c_adc_iio_binding_is_exact_and_allowlisted() {
+        let artifact = mixed_i2c_adc_artifact();
+        let allowlist = ozma_node::buses::iio::IioConfig::from_entries(["iio:device7:voltage0"])
+            .unwrap();
+        assert_eq!(
+            validate_device_ir_iio_maps(
+                &artifact,
+                &["adc:iio:device7:voltage0".into()],
+                &allowlist,
+            )
+            .unwrap()["adc"],
+            ("iio:device7".into(), "voltage0".into())
+        );
+        assert!(validate_device_ir_iio_maps(&artifact, &[], &allowlist)
+            .unwrap_err()
+            .contains("missing: [\"adc\"]"));
+        assert!(validate_device_ir_iio_maps(
+            &artifact,
+            &["other:iio:device7:voltage0".into()],
+            &allowlist,
+        )
+        .unwrap_err()
+        .contains("extra: [\"other\"]"));
     }
 }
 
