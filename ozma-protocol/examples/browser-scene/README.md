@@ -83,3 +83,98 @@ socket. The hub also enforces:
 Video records are accepted as bounded metadata only. This adapter does not
 ingest WebCodecs frames or forward browser video into the native video channel.
 The node's normal capture pipeline remains the video source.
+
+## App host publication
+
+`publish_app.py` runs the existing browser producer and publishes its observed
+scroll position, scene placement/revision, and advancing video frame counter as
+read-only app widgets. It listens for the page's `ozma-scene` events; the host
+process holds the controller credential. Each launch opens a separate browser
+context and registers its own instance. Normal shutdown retires that instance.
+
+Create a `browser-scene` definition in the controller's existing apps API,
+then configure a publisher before starting the controller. Generate a unique
+token with `python3 -c 'import secrets; print(secrets.token_urlsafe(32))'` and
+use it in place of `<token>`:
+
+```sh
+export OZMA_APP_HOST_PUBLISHERS='[{"host":{"scope":"lab","resource_id":"browser-host"},"app_id":"browser-scene","token":"<token>"}]'
+```
+
+On the host, install `playwright` and its Chromium browser (`python3 -m
+playwright install chromium`), serve this directory as above, and run:
+
+```sh
+export OZMA_APP_HOST_TOKEN='<token>'
+python3 publish_app.py --controller http://127.0.0.1:7380 --page http://127.0.0.1:8080/
+```
+
+Use HTTPS for a remote controller. Scroll the browser window manually, or use
+`--headless` for automation. The publisher prints the controller's `AppInstanceRef`
+on stdout, including the registry-issued `instance_id`. Use that reference with
+the [existing frame and binding APIs](../../../docs/apps-architecture.md#experimental-app-instance-and-presentation-identity-c3).
+The publication path carries observations only; it does not ingest video pixels
+or associate a node capture or session with the instance.
+
+## Live window continuity (C4)
+
+`verify_window.py` joins the three existing paths in a dedicated, view-only
+Linux fixture. Use one fresh 640×480 Xvfb display with a window manager that
+honors Chromium's fullscreen request, and one headed publisher:
+`publish_app.py --kiosk` on a `?desktop-capture&scene-ws=…` page. The capture
+layout aligns stage-relative scene coordinates with X11 capture coordinates.
+The node uses its existing Browser Scene WebSocket for resources/placements
+and its X11 capture for real picture pixels. The verifier opens a native QUIC
+`scene_rgba --scene` receiver and a WebTransport/WebCodecs canvas admitted via
+the normal Setup HTTP plan/accept/consent/start endpoints. It binds each
+receiver to the same published `main` window in Remote Display IR.
+
+`run_window_fixture.sh` starts the controller, node, publisher and
+bearer-authenticating scene relay with disposable credentials inside a
+network namespace. It needs Xvfb, Openbox, FFmpeg, libXtst, `ip`, `curl`,
+`xdpyinfo`, Playwright with Chromium installed, and the controller's Python
+dependencies plus `httpx`, Pillow and `websockets`. Choose an unused X display
+number. Set `PYTHON` to your virtual environment's Python if needed.
+
+```sh
+cargo build --locked -p ozma-node --bin ozma-node -p ozma-client --example scene_rgba
+bash web/build.sh
+DISPLAY=:198 unshare -Urn ozma-protocol/examples/browser-scene/run_window_fixture.sh \
+  "$(mktemp -d)"
+```
+
+The verifier applies one local X11 wheel event, observes scroll and scene
+revision in the registry, and checks decoded pixels before retiring the old
+binding. The launcher opts into `--max-setup-sessions 2`: the verifier
+checks the replacement canvas and fresh native output while both sessions
+are active. The publisher and logical window remain alive throughout. The
+verifier's JSON output maps both session IDs to their
+bindings and emits rendered-pixel observations alongside saved PNGs. That join
+belongs to the fixture: the node scene hub is shared and its wire records and
+capture sessions do not carry `WindowRef`. The native compositor overlays a
+scene PNG on full-display video that still contains the underlying window; the
+fixture does not demonstrate layer extraction or a general placement transform.
+
+### Target-observed control follow-up
+
+Build the opt-in Linux test alongside the browser client:
+
+```sh
+cargo test --locked -p ozma-node --test scene_reconnect --no-run
+bash web/build.sh
+# Use the absolute scene_reconnect test executable printed by Cargo.
+DISPLAY=:198 C4_LIVE_CONTROL_TEST=/absolute/path/to/scene_reconnect-test \
+  unshare -Urn ozma-protocol/examples/browser-scene/run_window_fixture.sh \
+  "$(mktemp -d)"
+```
+
+This mode runs the native backend in-process, uses the actual target-local
+consent route, and invokes the existing Rust focus operation directly. It
+starts two consented legacy native sessions, uses the real WebTransport
+listener for the replacement, and uses a test-only KeyA XTEST sink on the
+dedicated Xvfb. Chromium publishes observed key transitions and renders a
+marker that the real capture and browser canvas must reproduce. The verifier
+checks viewability before cutover, denies browser input before cutover,
+checks source release and stale rejection, then observes replacement keydown
+and keyup on the target and on the browser canvas. Setup's control limits
+and production input providers are unchanged.

@@ -6,6 +6,8 @@
 
 use std::collections::BTreeMap;
 use std::f64::consts::PI;
+use std::fs;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use axum::extract::{Path as AxumPath, State};
@@ -558,20 +560,55 @@ pub struct DisplayDriverRegistryState {
     pub drivers: Arc<Mutex<BTreeMap<String, DisplayDriverIR>>>,
     pub edges: Arc<Mutex<Vec<DeviceDisplayEdge>>>,
     pub frame_edges: Arc<Mutex<Vec<WorldFrameEdge>>>,
+    frame_edges_path: Option<PathBuf>,
 }
 
 impl Default for DisplayDriverRegistryState {
     fn default() -> Self {
+        Self::with_frame_edges_path(frame_edges_path_from_env())
+    }
+}
+
+impl DisplayDriverRegistryState {
+    fn with_frame_edges_path(path: Option<PathBuf>) -> Self {
         let mut map = BTreeMap::new();
         for drv in builtin_display_driver_catalog() {
             map.insert(drv.id.clone(), drv);
         }
+        let frame_edges = path.as_ref().and_then(|path| {
+            fs::read(path).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        }).unwrap_or_default();
         Self {
             drivers: Arc::new(Mutex::new(map)),
             edges: Arc::new(Mutex::new(Vec::new())),
-            frame_edges: Arc::new(Mutex::new(Vec::new())),
+            frame_edges: Arc::new(Mutex::new(frame_edges)),
+            frame_edges_path: path,
         }
     }
+}
+
+fn frame_edges_path_from_env() -> Option<PathBuf> {
+    std::env::var_os("OZMA_WORLD_FRAME_EDGES_PATH")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("OZMA_NODE_CONFIG_DIR").map(|dir| PathBuf::from(dir).join("world-frame-edges.json")))
+}
+
+fn save_frame_edges(path: &std::path::Path, edges: &[WorldFrameEdge]) -> std::io::Result<()> {
+    let parent = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(std::path::Path::new("."));
+    fs::create_dir_all(parent)?;
+    let bytes = serde_json::to_vec_pretty(edges).map_err(std::io::Error::other)?;
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let temp = parent.join(format!(".{name}.{}.tmp", std::process::id()));
+    let result = (|| {
+        use std::io::Write;
+        let mut file = fs::File::create(&temp)?;
+        file.write_all(&bytes)?;
+        file.sync_all()?;
+        fs::rename(&temp, path)?;
+        Ok(())
+    })();
+    if result.is_err() { let _ = fs::remove_file(temp); }
+    result
 }
 
 #[derive(Serialize)]
@@ -733,6 +770,29 @@ fn default_quality() -> String {
     "assumed".to_string()
 }
 
+/// Evidence attached to a value when producing world-model records. Kept
+/// additive/optional so existing WorldObject3d JSON remains compatible.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct WorldValueEvidence {
+    pub provenance: String,
+    pub confidence: f64,
+    /// Standard deviation in the value's declared unit; `None` means unknown.
+    #[serde(default)]
+    pub uncertainty: Option<f64>,
+}
+
+impl WorldValueEvidence {
+    pub fn validate(&self) -> Result<(), &'static str> {
+        if !self.confidence.is_finite() || !(0.0..=1.0).contains(&self.confidence) {
+            return Err("confidence must be finite and within [0, 1]");
+        }
+        if self.uncertainty.is_some_and(|v| !v.is_finite() || v < 0.0) {
+            return Err("uncertainty must be finite and non-negative when known");
+        }
+        Ok(())
+    }
+}
+
 /// Graph edge connecting a 3D World Model emitter/part to a Device / DisplayDriverIR pixel.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WorldDeviceEdge {
@@ -765,16 +825,55 @@ pub fn simulate_world_diffusion_field(
         let Some(&rgb) = pixels.get(edge.led_index) else {
             continue;
         };
-        let r_max = em.diffusion_radius_mm.max(1.0);
-        let wx = obj.pose_mm[0] + em.position_mm[0];
-        let wy = obj.pose_mm[1] + em.position_mm[1];
-        let wz = obj.pose_mm[2] + em.position_mm[2];
+        let r_max = if em.diffusion_radius_mm.is_finite() {
+            em.diffusion_radius_mm.max(1.0)
+        } else {
+            continue;
+        };
+        if !em.position_mm.iter().all(|v| v.is_finite())
+            || !em.normal_vec.iter().all(|v| v.is_finite())
+            || !sample_mm.iter().all(|v| v.is_finite())
+            || !obj.pose_mm.iter().all(|v| v.is_finite())
+            || !obj.rotation_deg.iter().all(|v| v.is_finite())
+            || !em.beam_half_angle_deg.is_finite()
+        {
+            continue;
+        }
+        let local = rotate_xyz(em.position_mm, obj.rotation_deg);
+        let wx = obj.pose_mm[0] + local[0];
+        let wy = obj.pose_mm[1] + local[1];
+        let wz = obj.pose_mm[2] + local[2];
         let dx = sample_mm[0] - wx;
         let dy = sample_mm[1] - wy;
         let dz = sample_mm[2] - wz;
         let dist_sq = dx * dx + dy * dy + dz * dz;
+        if !dist_sq.is_finite() {
+            continue;
+        }
         let sigma_sq = r_max * r_max * 0.5;
-        let weight = (-dist_sq / sigma_sq).exp();
+        let distance = dist_sq.sqrt();
+        let normal = rotate_xyz(em.normal_vec, obj.rotation_deg);
+        let normal_len =
+            (normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]).sqrt();
+        let beam = if distance <= 1.0e-9 {
+            1.0
+        } else if !normal_len.is_finite() || normal_len <= 1.0e-9 {
+            0.0
+        } else {
+            let dot = (normal[0] * dx + normal[1] * dy + normal[2] * dz) / (normal_len * distance);
+            let angle = em.beam_half_angle_deg.clamp(0.0, 180.0).to_radians();
+            let edge_cos = angle.cos();
+            if dot < edge_cos {
+                0.0
+            } else if edge_cos >= 1.0 - 1.0e-12 {
+                1.0
+            } else {
+                (dot.clamp(-1.0, 1.0).acos() / angle.max(1.0e-12))
+                    .cos()
+                    .max(0.0)
+            }
+        };
+        let weight = (-dist_sq / sigma_sq).exp() * beam;
         accum[0] += rgb[0] as f64 * weight;
         accum[1] += rgb[1] as f64 * weight;
         accum[2] += rgb[2] as f64 * weight;
@@ -783,6 +882,45 @@ pub fn simulate_world_diffusion_field(
         accum[0].clamp(0.0, 255.0),
         accum[1].clamp(0.0, 255.0),
         accum[2].clamp(0.0, 255.0),
+    ]
+}
+
+fn rotate_xyz(v: [f64; 3], rotation_deg: [f64; 3]) -> [f64; 3] {
+    let (sx, cx) = rotation_deg[0].to_radians().sin_cos();
+    let (sy, cy) = rotation_deg[1].to_radians().sin_cos();
+    let (sz, cz) = rotation_deg[2].to_radians().sin_cos();
+    let x = [v[0], v[1] * cx - v[2] * sx, v[1] * sx + v[2] * cx];
+    let y = [x[0] * cy + x[2] * sy, x[1], -x[0] * sy + x[2] * cy];
+    [y[0] * cz - y[1] * sz, y[0] * sz + y[1] * cz, y[2]]
+}
+
+type Rotation3 = [[f64; 3]; 3];
+fn rotation_matrix(r: [f64; 3]) -> Rotation3 {
+    let (sx, cx) = r[0].to_radians().sin_cos();
+    let (sy, cy) = r[1].to_radians().sin_cos();
+    let (sz, cz) = r[2].to_radians().sin_cos();
+    [
+        [cz * cy, cz * sy * sx - sz * cx, cz * sy * cx + sz * sx],
+        [sz * cy, sz * sy * sx + cz * cx, sz * sy * cx - cz * sx],
+        [-sy, cy * sx, cy * cx],
+    ]
+}
+fn multiply_rotation(a: Rotation3, b: Rotation3) -> Rotation3 {
+    let mut o = [[0.0; 3]; 3];
+    for i in 0..3 {
+        for j in 0..3 {
+            for k in 0..3 {
+                o[i][j] += a[i][k] * b[k][j];
+            }
+        }
+    }
+    o
+}
+fn apply_rotation(r: Rotation3, v: [f64; 3]) -> [f64; 3] {
+    [
+        r[0][0] * v[0] + r[0][1] * v[1] + r[0][2] * v[2],
+        r[1][0] * v[0] + r[1][1] * v[1] + r[1][2] * v[2],
+        r[2][0] * v[0] + r[2][1] * v[1] + r[2][2] * v[2],
     ]
 }
 
@@ -919,28 +1057,84 @@ fn default_parent_type() -> String {
 /// Resolve the world-space origin `[x, y, z]` of `target_frame_id` by walking
 /// `WorldFrameEdge`s up the reference-frame hierarchy (with cycle guard).
 pub fn resolve_frame_origin_mm(frame_edges: &[WorldFrameEdge], target_frame_id: &str) -> [f64; 3] {
+    try_resolve_frame_origin_mm(frame_edges, target_frame_id).expect("invalid world frame graph")
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum WorldFrameGraphError {
+    #[error("frame {0:?} has more than one parent edge")]
+    DuplicateParent(String),
+    #[error("duplicate frame edge id {0:?}")]
+    DuplicateEdgeId(String),
+    #[error("cycle in frame graph at {0:?}")]
+    Cycle(String),
+    #[error("frame graph exceeds maximum depth of {0}")]
+    DepthExceeded(usize),
+    #[error("frame edge {edge:?} contains non-finite transform values")]
+    NonFiniteTransform { edge: String },
+}
+
+pub const WORLD_FRAME_MAX_DEPTH: usize = 32;
+
+/// Resolve an origin while reporting malformed graphs instead of silently
+/// selecting one parent or truncating a cycle/deep chain.
+pub fn try_resolve_frame_origin_mm(
+    frame_edges: &[WorldFrameEdge],
+    target_frame_id: &str,
+) -> Result<[f64; 3], WorldFrameGraphError> {
+    let mut by_child = BTreeMap::new();
+    let mut ids = std::collections::BTreeSet::new();
+    for edge in frame_edges {
+        if !ids.insert(&edge.id) {
+            return Err(WorldFrameGraphError::DuplicateEdgeId(edge.id.clone()));
+        }
+        if by_child
+            .insert(edge.child_frame_id.as_str(), edge)
+            .is_some()
+        {
+            return Err(WorldFrameGraphError::DuplicateParent(
+                edge.child_frame_id.clone(),
+            ));
+        }
+        if !edge
+            .translation_mm
+            .iter()
+            .chain(edge.rotation_deg.iter())
+            .all(|v| v.is_finite())
+        {
+            return Err(WorldFrameGraphError::NonFiniteTransform {
+                edge: edge.id.clone(),
+            });
+        }
+    }
     let mut chain = Vec::new();
     let mut cur = target_frame_id;
-    for _ in 0..32 {
-        let Some(edge) = frame_edges.iter().find(|e| e.child_frame_id == cur) else {
+    let mut visited = std::collections::BTreeSet::new();
+    for depth in 0..=WORLD_FRAME_MAX_DEPTH {
+        if !visited.insert(cur) {
+            return Err(WorldFrameGraphError::Cycle(cur.to_string()));
+        }
+        let Some(edge) = by_child.get(cur).copied() else {
             break;
         };
+        if depth == WORLD_FRAME_MAX_DEPTH {
+            return Err(WorldFrameGraphError::DepthExceeded(WORLD_FRAME_MAX_DEPTH));
+        }
         chain.push(edge);
         cur = &edge.parent_frame_id;
     }
     let mut pos = [0.0_f64; 3];
+    let mut orientation = rotation_matrix([0.0; 3]);
     for edge in chain.into_iter().rev() {
-        let yaw = edge.rotation_deg[2] * PI / 180.0;
-        let (sin_z, cos_z) = yaw.sin_cos();
-        let rx = pos[0] * cos_z - pos[1] * sin_z;
-        let ry = pos[0] * sin_z + pos[1] * cos_z;
+        let translated = apply_rotation(orientation, edge.translation_mm);
         pos = [
-            edge.translation_mm[0] + rx,
-            edge.translation_mm[1] + ry,
-            edge.translation_mm[2] + pos[2],
+            pos[0] + translated[0],
+            pos[1] + translated[1],
+            pos[2] + translated[2],
         ];
+        orientation = multiply_rotation(orientation, rotation_matrix(edge.rotation_deg));
     }
-    pos
+    Ok(pos)
 }
 
 #[derive(Serialize)]
@@ -960,14 +1154,76 @@ async fn list_world_frame_edges(
 async fn upsert_world_frame_edge(
     State(state): State<DisplayDriverRegistryState>,
     Json(edge): Json<WorldFrameEdge>,
-) -> (StatusCode, Json<WorldFrameEdge>) {
+) -> Result<(StatusCode, Json<WorldFrameEdge>), (StatusCode, Json<serde_json::Value>)> {
     let mut guard = state.frame_edges.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(existing) = guard.iter_mut().find(|e| e.id == edge.id) {
+    let mut candidate = guard.clone();
+    if let Some(existing) = candidate.iter_mut().find(|e| e.id == edge.id) {
         *existing = edge.clone();
     } else {
-        guard.push(edge.clone());
+        candidate.push(edge.clone());
     }
-    (StatusCode::OK, Json(edge))
+    if let Err(error) = validate_world_frame_graph(&candidate) {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"error": error.to_string()})),
+        ));
+    }
+    if let Some(path) = &state.frame_edges_path {
+        save_frame_edges(path, &candidate).map_err(|_| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({"error": "failed to persist frame edges"})),
+            )
+        })?;
+    }
+    *guard = candidate;
+    Ok((StatusCode::OK, Json(edge)))
+}
+
+/// Validate graph-wide invariants independent of which frame will be resolved.
+fn validate_world_frame_graph(edges: &[WorldFrameEdge]) -> Result<(), WorldFrameGraphError> {
+    let mut ids = std::collections::BTreeSet::new();
+    let mut children = BTreeMap::new();
+    for edge in edges {
+        if !ids.insert(&edge.id) {
+            return Err(WorldFrameGraphError::DuplicateEdgeId(edge.id.clone()));
+        }
+        if children
+            .insert(edge.child_frame_id.as_str(), edge)
+            .is_some()
+        {
+            return Err(WorldFrameGraphError::DuplicateParent(
+                edge.child_frame_id.clone(),
+            ));
+        }
+        if !edge
+            .translation_mm
+            .iter()
+            .chain(edge.rotation_deg.iter())
+            .all(|v| v.is_finite())
+        {
+            return Err(WorldFrameGraphError::NonFiniteTransform {
+                edge: edge.id.clone(),
+            });
+        }
+    }
+    for edge in edges {
+        let mut current = edge.child_frame_id.as_str();
+        let mut visited = std::collections::BTreeSet::new();
+        for depth in 0..=WORLD_FRAME_MAX_DEPTH {
+            if !visited.insert(current) {
+                return Err(WorldFrameGraphError::Cycle(current.to_owned()));
+            }
+            let Some(parent_edge) = children.get(current).copied() else {
+                break;
+            };
+            if depth == WORLD_FRAME_MAX_DEPTH {
+                return Err(WorldFrameGraphError::DepthExceeded(WORLD_FRAME_MAX_DEPTH));
+            }
+            current = &parent_edge.parent_frame_id;
+        }
+    }
+    Ok(())
 }
 
 async fn get_world_object3d(
@@ -1011,6 +1267,148 @@ mod tests {
     use axum::body::Body;
     use axum::http::Request;
     use tower::ServiceExt;
+
+    #[test]
+    fn rotations_apply_to_emitters_and_nested_frame_translations() {
+        let rotated = rotate_xyz([1.0, 0.0, 0.0], [0.0, 0.0, 90.0]);
+        assert!(rotated[0].abs() < 1e-9 && (rotated[1] - 1.0).abs() < 1e-9);
+        let edges = vec![
+            WorldFrameEdge {
+                id: "a".into(),
+                parent_frame_id: "world".into(),
+                parent_type: "world".into(),
+                child_frame_id: "parent".into(),
+                child_kind: WorldFrameKind::Object,
+                relationship: WorldRelationship::On,
+                slot: None,
+                translation_mm: [10.0, 0.0, 0.0],
+                rotation_deg: [0.0, 0.0, 90.0],
+            },
+            WorldFrameEdge {
+                id: "b".into(),
+                parent_frame_id: "parent".into(),
+                parent_type: "object".into(),
+                child_frame_id: "child".into(),
+                child_kind: WorldFrameKind::Object,
+                relationship: WorldRelationship::On,
+                slot: None,
+                translation_mm: [5.0, 0.0, 0.0],
+                rotation_deg: [0.0, 0.0, 0.0],
+            },
+        ];
+        let p = resolve_frame_origin_mm(&edges, "child");
+        assert!(
+            (p[0] - 10.0).abs() < 1e-9 && (p[1] - 5.0).abs() < 1e-9,
+            "resolved origin was {p:?}"
+        );
+    }
+
+    #[test]
+    fn frame_resolver_reports_duplicate_parent_cycle_and_depth() {
+        let edge = |id: &str, parent: &str, child: &str| WorldFrameEdge {
+            id: id.into(),
+            parent_frame_id: parent.into(),
+            parent_type: "world".into(),
+            child_frame_id: child.into(),
+            child_kind: WorldFrameKind::Object,
+            relationship: WorldRelationship::On,
+            slot: None,
+            translation_mm: [1.0, 0.0, 0.0],
+            rotation_deg: [0.0; 3],
+        };
+        assert!(matches!(
+            try_resolve_frame_origin_mm(&[edge("a", "root", "x"), edge("b", "root2", "x")], "x"),
+            Err(WorldFrameGraphError::DuplicateParent(_))
+        ));
+        assert!(matches!(
+            try_resolve_frame_origin_mm(&[edge("a", "b", "a"), edge("b", "a", "b")], "a"),
+            Err(WorldFrameGraphError::Cycle(_))
+        ));
+        let deep: Vec<_> = (0..=WORLD_FRAME_MAX_DEPTH)
+            .map(|i| edge(&format!("e{i}"), &format!("f{i}"), &format!("f{}", i + 1)))
+            .collect();
+        assert_eq!(
+            try_resolve_frame_origin_mm(&deep, &format!("f{WORLD_FRAME_MAX_DEPTH}")),
+            Ok([WORLD_FRAME_MAX_DEPTH as f64, 0.0, 0.0])
+        );
+        assert_eq!(
+            try_resolve_frame_origin_mm(&deep, &format!("f{}", WORLD_FRAME_MAX_DEPTH + 1)),
+            Err(WorldFrameGraphError::DepthExceeded(WORLD_FRAME_MAX_DEPTH))
+        );
+    }
+
+    #[test]
+    fn evidence_keeps_unknown_uncertainty_and_validates_ranges() {
+        let evidence = WorldValueEvidence {
+            provenance: "user_observation".into(),
+            confidence: 0.7,
+            uncertainty: None,
+        };
+        assert!(evidence.validate().is_ok());
+        assert!(serde_json::from_str::<WorldValueEvidence>(
+            &serde_json::to_string(&evidence).unwrap()
+        )
+        .unwrap()
+        .uncertainty
+        .is_none());
+        assert!(WorldValueEvidence {
+            confidence: 1.1,
+            ..evidence
+        }
+        .validate()
+        .is_err());
+    }
+
+    #[test]
+    fn optical_beam_rejects_behind_emitter_and_handles_zero_distance() {
+        let mut object = build_generic_mouse_world_object();
+        object.emitters.truncate(1);
+        object.emitters[0].normal_vec = [0.0, 0.0, 1.0];
+        let edges = [WorldDeviceEdge {
+            id: "e".into(),
+            world_object_id: object.world_object_id.clone(),
+            emitter_id: "wheel-led".into(),
+            device_id: "d".into(),
+            led_index: 0,
+        }];
+        let frames = BTreeMap::from([("d".into(), vec![[255, 0, 0]])]);
+        assert_eq!(
+            simulate_world_diffusion_field(&object, &edges, &frames, [32.0, 26.0, -100.0]),
+            [0.0; 3]
+        );
+        assert!(
+            simulate_world_diffusion_field(
+                &object,
+                &edges,
+                &frames,
+                object.emitters[0].position_mm
+            )[0] > 0.0
+        );
+    }
+
+    #[test]
+    fn optical_emitter_pose_rotation_changes_world_position() {
+        let mut object = build_generic_mouse_world_object();
+        object.emitters.truncate(1);
+        object.emitters[0].normal_vec = [0.0, 0.0, 1.0];
+        object.rotation_deg = [0.0, 0.0, 90.0];
+        let edges = [WorldDeviceEdge {
+            id: "e".into(),
+            world_object_id: object.world_object_id.clone(),
+            emitter_id: "wheel-led".into(),
+            device_id: "d".into(),
+            led_index: 0,
+        }];
+        let frames = BTreeMap::from([("d".into(), vec![[255, 0, 0]])]);
+        let at_rotated_emitter = [-26.0, 32.0, 30.0];
+        assert!(
+            simulate_world_diffusion_field(&object, &edges, &frames, at_rotated_emitter)[0] > 250.0
+        );
+        assert_eq!(
+            simulate_world_diffusion_field(&object, &edges, &frames, [32.0, 26.0, 30.0]),
+            [0.0; 3]
+        );
+    }
 
     #[test]
     fn helix_embedding_and_generic_packet_vm() {
@@ -1138,5 +1536,97 @@ mod tests {
         let parsed: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
         // DRGBW header [3, 2] + RGBW [0, 10, 20, 10] -> 0302000a140a
         assert_eq!(parsed["packets_hex"][0], "0302000a140a");
+    }
+
+    #[tokio::test]
+    async fn world_frame_edges_persist_and_reload() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("frames.json");
+        let state = DisplayDriverRegistryState::with_frame_edges_path(Some(path.clone()));
+        let app = Router::new()
+            .route("/edges", get(list_world_frame_edges).post(upsert_world_frame_edge))
+            .with_state(state);
+        let payload = serde_json::json!({
+            "id":"desk-edge", "parent_frame_id":"room", "parent_type":"room",
+            "child_frame_id":"desk", "child_kind":"desk", "relationship":"inside",
+            "translation_mm":[1.0,2.0,3.0], "rotation_deg":[0.0,0.0,0.0]
+        });
+        let response = app.clone().oneshot(Request::builder().method("POST").uri("/edges")
+            .header("content-type", "application/json").body(Body::from(payload.to_string())).unwrap()).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let saved: Vec<WorldFrameEdge> = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(saved.len(), 1);
+        let restarted = DisplayDriverRegistryState::with_frame_edges_path(Some(path));
+        assert_eq!(restarted.frame_edges.lock().unwrap().as_slice(), saved.as_slice());
+    }
+
+    #[test]
+    fn frame_edge_save_failure_does_not_replace_candidate_state() {
+        let dir = tempfile::tempdir().unwrap();
+        let parent_file = dir.path().join("not-a-directory");
+        fs::write(&parent_file, b"x").unwrap();
+        let state = DisplayDriverRegistryState::with_frame_edges_path(Some(parent_file.join("edges.json")));
+        assert!(save_frame_edges(state.frame_edges_path.as_ref().unwrap(), &[]).is_err());
+        assert!(state.frame_edges.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn frame_edge_upsert_rejects_invalid_candidate_atomically() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("frames.json");
+        let state = DisplayDriverRegistryState::with_frame_edges_path(Some(path.clone()));
+        let app = Router::new()
+            .route(
+                "/edges",
+                get(list_world_frame_edges).post(upsert_world_frame_edge),
+            )
+            .with_state(state);
+        let payload = |id: &str, parent: &str, child: &str| {
+            serde_json::json!({
+                "id": id,
+                "parent_frame_id": parent,
+                "parent_type": "world",
+                "child_frame_id": child,
+                "child_kind": "object",
+                "relationship": "on",
+                "translation_mm": [0.0, 0.0, 0.0],
+                "rotation_deg": [0.0, 0.0, 0.0]
+            })
+        };
+        for (id, parent, child, expected) in [
+            ("a", "b", "a", StatusCode::OK),
+            ("b", "a", "b", StatusCode::BAD_REQUEST),
+        ] {
+            let response = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method("POST")
+                        .uri("/edges")
+                        .header("content-type", "application/json")
+                        .body(Body::from(payload(id, parent, child).to_string()))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.status(), expected);
+        }
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .uri("/edges")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let edges: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(edges["frame_edges"].as_array().unwrap().len(), 1);
+        let saved: Vec<WorldFrameEdge> = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(saved.len(), 1);
+        assert_eq!(saved[0].id, "a");
     }
 }

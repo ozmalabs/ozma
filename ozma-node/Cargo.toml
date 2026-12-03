@@ -82,6 +82,7 @@ base64 = "0.22"
 rand = "0.8"
 sha2 = "0.10"
 md-5 = "0.10"
+chrono = { workspace = true }
 
 # CLI
 clap = { version = "4", features = ["derive", "env"] }

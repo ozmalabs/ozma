@@ -54,6 +54,10 @@ pub trait ExpansionSensor: Send + Sync {
     }
     fn sample(&self) -> Result<(), String>;
     fn latest_json(&self) -> Option<Value>;
+    /// Provider and binding evidence, when the adapter can describe it.
+    fn provider_evidence(&self) -> Option<&Value> {
+        None
+    }
     fn history_json(&self) -> Vec<Value>;
     fn metrics_json(&self) -> Option<Value>;
 }

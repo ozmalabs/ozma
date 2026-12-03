@@ -148,6 +148,11 @@ pub struct Args {
     #[arg(long, env = "OZMA_WEBTRANSPORT_PORT", default_value_t = 0)]
     pub webtransport_port: u16,
 
+    /// Native Setup admission capacity. Use 2 only on a target qualified for
+    /// two concurrent capture/encode sessions. Consent and focus still apply.
+    #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u16).range(1..=2))]
+    pub max_setup_sessions: u16,
+
     /// Bind address for the WebTransport listener. The default is loopback;
     /// use `0.0.0.0` to accept browsers on the LAN.
     #[arg(long, env = "OZMA_WEBTRANSPORT_BIND", default_value = "127.0.0.1")]
@@ -3727,6 +3732,7 @@ async fn run() -> std::process::ExitCode {
         );
     }
     let mut capabilities = platform::detect_with_registry(&config, &capture_registry);
+    capabilities.budget.max_sessions = args.max_setup_sessions;
     if config.profile == NodeProfile::Vm && capabilities.capture.is_empty() {
         if let Some(source) = config.capture_display_source().ok().flatten() {
             if source.backend == ozma_display::vm::VmConsoleBackend::LookingGlass {
@@ -9422,6 +9428,18 @@ mod tests {
             .expect("spawn cli parser thread")
             .join()
             .expect("cli parser thread panicked")
+    }
+
+    #[test]
+    fn setup_capacity_is_single_session_by_default_and_bounded_when_configured() {
+        assert_eq!(parse_args(["ozma-node"]).max_setup_sessions, 1);
+        assert_eq!(
+            parse_args(["ozma-node", "--max-setup-sessions", "2"]).max_setup_sessions,
+            2
+        );
+        for invalid in ["0", "3"] {
+            assert!(try_parse_args(["ozma-node", "--max-setup-sessions", invalid]).is_err());
+        }
     }
 
     #[test]

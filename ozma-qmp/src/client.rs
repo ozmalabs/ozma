@@ -488,6 +488,10 @@ impl QmpClient {
             return Err(QmpError::NotConnected);
         };
 
+        // If capture is cancelled while a command is in flight, the taken
+        // socket is dropped. A later session must reconnect instead of
+        // observing a stale connected flag for the empty slot.
+        self.control_connected.store(false, Ordering::SeqCst);
         let result = execute_control(
             &mut connection,
             &payload,

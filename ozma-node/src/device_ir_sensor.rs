@@ -28,6 +28,7 @@ struct State {
     startup_control: Option<(String, BTreeMap<String, IrValue>)>,
     startup_control_done: bool,
     latest: Option<Reading>,
+    latest_sample_succeeded: bool,
     history: VecDeque<Reading>,
 }
 
@@ -39,6 +40,7 @@ pub struct DeviceIrSensor {
     device_id: String,
     sampling_interval: Duration,
     outputs: BTreeMap<String, Output>,
+    provider_evidence: Option<Value>,
     state: Mutex<State>,
 }
 
@@ -380,16 +382,43 @@ impl DeviceIrSensor {
         let address = u8::try_from(address)
             .map_err(|_| "ExpansionSensor adapter requires an 8-bit I²C address".to_owned())?;
 
+        let bindings = artifact
+            .spec
+            .buses
+            .iter()
+            .map(|binding| {
+                let Bus::I2c { address, ten_bit } = &binding.bus else {
+                    return None;
+                };
+                let bus = i2c_bus_numbers.get(&binding.id)?;
+                let address = i2c_addresses.get(&binding.id).unwrap_or(address);
+                Some(serde_json::json!({
+                    "id": binding.id, "kind": "i2c", "bus": bus,
+                    "address": address, "ten_bit": ten_bit,
+                }))
+            })
+            .collect::<Option<Vec<_>>>();
         let runner = DeviceRunner::new(artifact, bus_state, i2c_bus_numbers)
             .map_err(|error| error.to_string())?
             .with_i2c_addresses(i2c_addresses)
             .with_spi_device_paths(spi_device_paths);
-        Self::with_runner(
+        let mut sensor = Self::with_runner(
             artifact,
             runner,
             Some(address),
             format!("{}-{address:02x}", artifact.device_id),
-        )
+        )?;
+        if let Some(bindings) = bindings {
+            sensor.provider_evidence = Some(serde_json::json!({
+                "id": "device_ir",
+                "artifact_id": artifact.device_id,
+                "artifact_version": artifact.artifact_version,
+                "spec_digest": artifact.spec_digest,
+                "provenance": artifact.spec.provenance,
+                "bindings": bindings,
+            }));
+        }
+        Ok(sensor)
     }
 
     fn with_runner(
@@ -431,12 +460,14 @@ impl DeviceIrSensor {
                     .unwrap_or(crate::expansion_sensors::SAMPLE_INTERVAL.as_millis() as u32),
             )),
             outputs,
+            provider_evidence: None,
             state: Mutex::new(State {
                 runner,
                 initialized: false,
                 startup_control: None,
                 startup_control_done: false,
                 latest: None,
+                latest_sample_succeeded: false,
                 history: VecDeque::new(),
             }),
         })
@@ -456,6 +487,7 @@ impl DeviceIrSensor {
             .state
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
+        state.latest_sample_succeeded = false;
         if !state.initialized {
             state
                 .runner
@@ -479,6 +511,7 @@ impl DeviceIrSensor {
             state.history.pop_front();
         }
         state.latest = Some(reading);
+        state.latest_sample_succeeded = true;
         Ok(())
     }
 
@@ -549,10 +582,15 @@ impl ExpansionSensor for DeviceIrSensor {
             .state
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        state
-            .latest
-            .as_ref()
-            .map(|reading| self.reading_json(reading))
+        state.latest.as_ref().map(|reading| {
+            let mut latest = self.reading_json(reading);
+            latest["sample_current"] = Value::Bool(state.latest_sample_succeeded);
+            latest
+        })
+    }
+
+    fn provider_evidence(&self) -> Option<&Value> {
+        self.provider_evidence.as_ref()
     }
 
     fn history_json(&self) -> Vec<Value> {
@@ -1139,7 +1177,10 @@ mod tests {
         }
     }
 
-    struct Sht31Bus;
+    #[derive(Default)]
+    struct Sht31Bus {
+        bad_crc: std::sync::atomic::AtomicBool,
+    }
 
     impl i2c::I2cBackend for Sht31Bus {
         fn detect(&self, _: u16, _: Duration) -> Result<Vec<u8>, BusError> {
@@ -1162,7 +1203,8 @@ mod tests {
                     ..
                 }] if command == &[0x24, 0x00] => Ok(vec![vec![]]),
                 [i2c::I2cRdwrOp { kind: Read(6), .. }] => {
-                    Ok(vec![vec![0x66, 0x66, 0x93, 0x80, 0x00, 0xa2]])
+                    let bad_crc = self.bad_crc.load(std::sync::atomic::Ordering::Relaxed);
+                    Ok(vec![vec![0x66, 0x66, 0x93 ^ u8::from(bad_crc), 0x80, 0x00, 0xa2]])
                 }
                 _ => panic!("unexpected SHT31 transaction: {messages:?}"),
             }
@@ -1507,29 +1549,82 @@ mod tests {
         assert_eq!(metrics["sensor.si7021.temperature"], 24.66);
     }
 
-    #[test]
-    fn migrated_sht31_definition_runs_through_the_node_provider() {
-        let spec: ozma_device_ir::DeviceSpec =
-            serde_json::from_str(include_str!("../../examples/device/sht31.device.json")).unwrap();
-        let artifact =
-            ozma_device_ir::decode_artifact(&ozma_device_ir::compile(&spec).unwrap()).unwrap();
+    #[tokio::test]
+    async fn migrated_sht31_definition_runs_through_the_node_provider() {
+        use crate::controller_compat::{CompatStats, ConnectionInfo, ConnectionState, legacy_router};
+        use axum::body::{Body, to_bytes};
+        use axum::http::{Request, StatusCode};
+        use tower::ServiceExt;
+
+        let artifact = crate::device_registry::embedded_catalog()
+            .unwrap()
+            .into_iter()
+            .find(|artifact| artifact.device_id == "sht31")
+            .expect("SHT31 is an embedded Device IR artifact");
         let bus_config = BusConfig::new()
             .with_i2c_allow(&["1:0x44".to_owned()])
             .unwrap();
-        let bus_state =
-            BusState::with_backends(bus_config, Arc::new(Sht31Bus), Arc::new(UnusedSpi)).unwrap();
-        let sensor = DeviceIrSensor::on_i2c_bus(&artifact, bus_state, 1).unwrap();
+        let bus = Arc::new(Sht31Bus::default());
+        let bus_state = BusState::with_backends(bus_config, bus.clone(), Arc::new(UnusedSpi)).unwrap();
+        let sensor = Arc::new(DeviceIrSensor::on_i2c_bus(&artifact, bus_state, 1).unwrap());
         assert_eq!(sensor.sensor_type(), "sht31");
         assert_eq!(sensor.address(), 0x44);
         assert_eq!(
             sensor.sampling_interval(),
             crate::expansion_sensors::SAMPLE_INTERVAL
         );
+        assert!(sensor.latest_json().is_none());
+        let provider = sensor.provider_evidence().unwrap();
+        assert_eq!(provider["artifact_id"], "sht31");
+        assert_eq!(provider["spec_digest"], artifact.spec_digest);
+        assert_eq!(
+            provider["provenance"]["source"],
+            artifact.spec.provenance.source
+        );
+        assert_eq!(
+            provider["bindings"][0],
+            serde_json::json!({
+                "id": "i2c", "kind": "i2c", "bus": 1, "address": 68, "ten_bit": false,
+            })
+        );
 
-        ExpansionSensor::sample(&sensor).unwrap();
+        sensor.sample().unwrap();
         let latest = sensor.latest_json().unwrap();
         assert_eq!(latest["values"]["temperature"], 25.0);
         assert_eq!(latest["values"]["relative_humidity"], 50.0);
+
+        let app = legacy_router(
+            ConnectionState::new(
+                ConnectionInfo::new("fixture-node", "hardware", 7382, 7384, 7331, "none"),
+                CompatStats::default(),
+            )
+            .with_expansion_sensor(Some(sensor.clone())),
+        );
+        let response = app
+            .clone()
+            .oneshot(Request::get("/sensors").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let bytes = to_bytes(response.into_body(), 8192).await.unwrap();
+        let body: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(
+            &body["sensors"][0]["provider"],
+            sensor.provider_evidence().unwrap()
+        );
+        assert_eq!(body["sensors"][0]["values"], latest["values"]);
+        assert_eq!(body["sensors"][0]["sample_current"], true);
+
+        bus.bad_crc.store(true, std::sync::atomic::Ordering::Relaxed);
+        assert!(sensor.sample().is_err());
+        let response = app
+            .oneshot(Request::get("/sensors").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        let bytes = to_bytes(response.into_body(), 8192).await.unwrap();
+        let body: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(body["sensors"][0]["sample_current"], false);
+        assert_eq!(body["sensors"][0]["values"], latest["values"]);
     }
 
     struct Scd40ProviderBus;
@@ -1898,7 +1993,7 @@ mod tests {
             .with_i2c_allow(&["1:0x45".to_owned()])
             .unwrap();
         let bus_state =
-            BusState::with_backends(bus_config, Arc::new(Sht31Bus), Arc::new(UnusedSpi)).unwrap();
+            BusState::with_backends(bus_config, Arc::new(Sht31Bus::default()), Arc::new(UnusedSpi)).unwrap();
         let sensor =
             DeviceIrSensor::on_i2c_bus_with_address(&artifact, bus_state, 1, 0x45).unwrap();
         assert_eq!(sensor.address(), 0x45);

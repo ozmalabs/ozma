@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::{ConnectInfo, Path as AxumPath, Request, State};
+use axum::extract::{ConnectInfo, FromRequest, Path as AxumPath, Request, State};
 use axum::http::{header, HeaderMap};
 use axum::middleware::{self, Next};
 use axum::response::Html;
@@ -151,6 +151,10 @@ pub fn router_with_principals_and_extra(
         .route("/metrics", get(metrics_text))
         .route("/api/v1/sessions", get(list_sessions).post(create_session))
         .route(
+            "/api/v1/sessions/setup",
+            get(setup_binding).post(create_setup_session),
+        )
+        .route(
             "/api/v1/sessions/:id",
             get(get_session).delete(delete_session),
         )
@@ -165,6 +169,10 @@ pub fn router_with_principals_and_extra(
             post(local_approve_session),
         )
         .route("/api/v1/local/consent/:id/deny", post(local_deny_session))
+        .route(
+            "/api/v1/local/consent/:id/handoff",
+            post(local_handoff_setup_input),
+        )
         .route("/api/v1/sessions/:id/resume", post(resume_session))
         .route("/api/v1/sessions/:id/events", get(session_events))
         .route("/api/v1/displays", get(list_displays).post(create_display))
@@ -245,7 +253,9 @@ async fn require_bearer(
                 let mut parts = tail.split('/');
                 let id = parts.next().unwrap_or_default();
                 let action = parts.next().unwrap_or_default();
-                !id.is_empty() && parts.next().is_none() && matches!(action, "approve" | "deny")
+                !id.is_empty()
+                    && parts.next().is_none()
+                    && matches!(action, "approve" | "deny" | "handoff")
             });
     if local_consent_route {
         return Ok(next.run(request).await);
@@ -507,6 +517,8 @@ struct SessionResponse {
     quality: Option<serde_json::Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     offer: Option<SessionOffer>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    setup: Option<serde_json::Value>,
 }
 
 fn session_response(backend: &Backend, session: Session) -> Result<SessionResponse, ApiFailure> {
@@ -514,11 +526,39 @@ fn session_response(backend: &Backend, session: Session) -> Result<SessionRespon
     let aperture = backend.permission_aperture(&session)?;
     let quality = backend.quality_receipt(&session)?;
     Ok(SessionResponse {
+        setup: backend.setup_feedback(&session),
         session,
         aperture,
         quality,
         offer,
     })
+}
+
+async fn setup_binding(State(backend): State<Backend>) -> ApiResult<serde_json::Value> {
+    let binding = tokio::task::spawn_blocking(move || backend.setup_binding())
+        .await
+        .map_err(|error| ApiError::internal(error.to_string()))??;
+    Ok(Json(binding))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SetupSessionRequest {
+    spec: SessionSpec,
+    admission: ozma_session::SetupAdmission,
+}
+
+async fn create_setup_session(
+    State(backend): State<Backend>,
+    Json(request): Json<SetupSessionRequest>,
+) -> Result<(axum::http::StatusCode, Json<SessionResponse>), ApiFailure> {
+    let response = tokio::task::spawn_blocking(move || {
+        let session = backend.create_setup_session(request.spec, request.admission)?;
+        session_response(&backend, session)
+    })
+    .await
+    .map_err(|error| ApiError::internal(error.to_string()))??;
+    Ok((axum::http::StatusCode::CREATED, Json(response)))
 }
 
 async fn create_session(
@@ -548,8 +588,13 @@ async fn start_session(
     State(backend): State<Backend>,
     AxumPath(id): AxumPath<String>,
 ) -> ApiResult<SessionResponse> {
-    let session = backend.start_session(&session_id(id))?;
-    Ok(Json(session_response(&backend, session)?))
+    let response = tokio::task::spawn_blocking(move || {
+        let session = backend.start_session(&session_id(id))?;
+        session_response(&backend, session)
+    })
+    .await
+    .map_err(|error| ApiError::internal(error.to_string()))??;
+    Ok(Json(response))
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -782,7 +827,33 @@ const LOCAL_CONSENT_HTML: &str = r##"<!doctype html>
           card.append(title, requester, intro, permissions, expiry, actions);
           root.append(card);
         }
-        if (!data.sessions.length) root.textContent = 'No access requests are waiting.';
+         for (const handoff of data.handoffs) {
+           const card = document.createElement('section');
+           const title = document.createElement('h2');
+           title.textContent = 'Transfer keyboard and mouse';
+           const detail = document.createElement('p');
+           detail.textContent = `Ozma account: ${handoff.principal}. Current: ${handoff.expected_input_owner}. Replacement: ${handoff.id}. Confirm with the operator that the replacement shows the intended picture before transferring input.`;
+           const transfer = document.createElement('button');
+           transfer.textContent = 'Transfer input to replacement';
+           transfer.onclick = async () => {
+             transfer.disabled = true;
+             try {
+               const result = await fetch(`/api/v1/local/consent/${encodeURIComponent(handoff.id)}/handoff`, {
+                 method: 'POST', headers: {'Content-Type': 'application/json'},
+                 body: JSON.stringify({expected_input_owner: handoff.expected_input_owner}),
+               });
+               if (!result.ok) throw new Error('The target did not transfer input. Check the current owner and replacement.');
+               notice.textContent = 'Input transferred. Refresh Setup to see the target’s focus state.';
+               await refresh();
+             } catch (error) {
+               notice.textContent = error.message;
+               transfer.disabled = false;
+             }
+           };
+           card.append(title, detail, transfer);
+           root.append(card);
+         }
+         if (!data.sessions.length && !data.handoffs.length) root.textContent = 'No access requests or prepared handoffs are waiting.';
       } catch (error) {
         root.textContent = error instanceof Error ? error.message : 'Could not load requests.';
       }
@@ -812,6 +883,14 @@ async fn local_consent_page(request: Request) -> Result<Response, ApiFailure> {
 #[derive(Serialize)]
 struct PendingConsentList {
     sessions: Vec<PendingConsentMetadata>,
+    handoffs: Vec<LocalHandoffMetadata>,
+}
+
+#[derive(Serialize)]
+struct LocalHandoffMetadata {
+    id: SessionId,
+    principal: String,
+    expected_input_owner: SessionId,
 }
 
 #[derive(Serialize)]
@@ -827,8 +906,23 @@ async fn local_pending_consent(
     request: Request,
 ) -> Result<Json<PendingConsentList>, ApiFailure> {
     ensure_local_request(&request)?;
-    let sessions = backend
-        .list_sessions()
+    let records = backend.list_sessions();
+    let handoffs = records
+        .iter()
+        .filter(|session| session.state.is_active())
+        .filter_map(|session| {
+            let setup = backend.setup_feedback(session)?;
+            if setup["handoff_available"] != true {
+                return None;
+            }
+            Some(LocalHandoffMetadata {
+                id: session.id.clone(),
+                principal: session.spec.principal.clone(),
+                expected_input_owner: SessionId::new(setup["expected_input_owner"].as_str()?),
+            })
+        })
+        .collect();
+    let sessions = records
         .into_iter()
         .filter(|session| session.state == ozma_protocol::SessionState::PendingConsent)
         .filter_map(|session| {
@@ -844,7 +938,7 @@ async fn local_pending_consent(
             })
         })
         .collect();
-    Ok(Json(PendingConsentList { sessions }))
+    Ok(Json(PendingConsentList { sessions, handoffs }))
 }
 
 async fn local_approve_session(
@@ -865,6 +959,29 @@ async fn local_deny_session(
     ensure_local_request(&request)?;
     let session = backend.deny_consent(&session_id(id), &local_actor())?;
     Ok(Json(session_response(&backend, session)?))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SetupHandoffRequest {
+    expected_input_owner: SessionId,
+}
+
+async fn local_handoff_setup_input(
+    State(backend): State<Backend>,
+    AxumPath(id): AxumPath<String>,
+    request: Request,
+) -> Result<axum::http::StatusCode, ApiFailure> {
+    ensure_local_request(&request)?;
+    let Json(body) = Json::<SetupHandoffRequest>::from_request(request, &())
+        .await
+        .map_err(|error| ApiError::invalid(error.body_text()))?;
+    tokio::task::spawn_blocking(move || {
+        backend.handoff_setup_input(&body.expected_input_owner, &session_id(id))
+    })
+    .await
+    .map_err(|error| ApiError::internal(error.to_string()))??;
+    Ok(axum::http::StatusCode::NO_CONTENT)
 }
 
 #[derive(Debug, Deserialize)]
@@ -1747,6 +1864,30 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(pending.status(), StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn setup_handoff_bearer_does_not_replace_local_consent_boundary() {
+        let app = router_with_token(backend(), Some("secret-token".into()));
+        for (peer, origin) in [
+            (Ipv4Addr::new(192, 0, 2, 1), Some("http://127.0.0.1:3000")),
+            (Ipv4Addr::LOCALHOST, None),
+            (Ipv4Addr::LOCALHOST, Some("http://controller.test")),
+        ] {
+            let mut request = request_with_peer(
+                "POST",
+                "/api/v1/local/consent/setup-target/handoff",
+                IpAddr::V4(peer),
+                origin,
+                Body::from(r#"{"expected_input_owner":"setup-source"}"#),
+            );
+            request.headers_mut().insert(
+                header::AUTHORIZATION,
+                header::HeaderValue::from_static("Bearer secret-token"),
+            );
+            let response = app.clone().oneshot(request).await.unwrap();
+            assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        }
     }
 
     #[tokio::test]

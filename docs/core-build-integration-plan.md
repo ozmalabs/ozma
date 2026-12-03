@@ -63,6 +63,8 @@ unavailable device blocks only the corresponding live claim.
 
 ### C1 — Identity, plan and feedback contracts
 
+See the [experimental contract and fixture handoff](core-plan-contract-c1.md).
+
 **Owner:** contract agent. Define the minimal identities and references used
 by the fixture: resource and connector/port, app definition and instance,
 logical window, presentation binding, interaction endpoint. Define an
@@ -117,6 +119,8 @@ and default-window callers still work.
 
 ### C4 — Presentation and input handoff
 
+**Incremental evidence:** [native presentation and focus handoff fixture](core-c4-handoff.md).
+
 **Owner:** session/presentation agent. Use the existing native scene and video
 paths for one live workload. Choose presentation representation, transform
 placement and interaction authority separately. Prepare the replacement before
@@ -165,7 +169,11 @@ on the host and the named board through their own bindings. Missing HAL
 capability, incompatible artifact and denied operation are distinguishable.
 Track real board/programming/recovery separately if hardware is unavailable.
 
+**Evidence:** [C5b host conformance and remaining board gates](core-c5b-portable-conformance.md).
+
 ### C6 — Scoped peer authority and offline operation
+
+**Incremental evidence:** [isolated mesh admission, handoff and link-cut fixture](core-c6-offline.md).
 
 **Owner:** mesh/session agent. Use the existing peer dataplane, retained local
 identity and endpoint-owned policy. Specify cached discovery/grant scope and
@@ -227,6 +235,23 @@ both domains, the runtime commit and SDK tag, and the previous known-good
 website revision for rollback. A deployed site pointing at an unqualified or
 unreleased SDK does not pass. If a route or deployment permission cannot be
 verified, report that domain as blocked rather than marking publication done.
+
+**Preflight (2026-12-03): PARTIAL.** At website revision `b52af6bf`, public
+`ozma.dev/` and `/sdk/` served the SDK portal and `/sdk/ir/` served the IR
+guide. The portal referenced `v0.1.0-dev.6`; `/docs/`, `/install`, and
+`/download` returned `404`. `ozma.sh` had no apex A, AAAA, or CNAME response
+and `www.ozma.sh` returned `NXDOMAIN`. A local Worker preview served the lab
+home at `ozma.sh/` and the product page at `/product/`; add the Fabric apex
+mapping and verify the active Cloudflare bindings, including the distinct
+Connect hostname, before publication. Use a
+tracked-only preview and stage explicit release paths: the website's
+`deploy.sh --dry-run` still runs `git add -A` and may rebuild `papers/`.
+
+**Routing preparation:** website commit `28053ef` on
+`core/website-integration` routes the exact `ozma.sh` hostname to the existing
+Fabric landing page, links to `connect.ozma.sh`, and preserves the `ozma.dev`
+SDK and lab routes. Local hostname checks passed. This commit has not been
+deployed; DNS/Cloudflare binding and release content remain C7 gates.
 
 ## Handoff and merge rules
 

@@ -1495,6 +1495,106 @@ mod tests {
         assert!(error.contains("not allowlisted"));
     }
 
+    // Use the same feature description and reference value as
+    // ozma-device-ir/tests/adc_input.rs, but bind it through the node's IIO adapter.
+    fn adc_conformance_artifact() -> Vec<u8> {
+        let spec = serde_json::from_str(include_str!(
+            "../../../examples/device/adc-input.device.json"
+        ))
+        .unwrap();
+        ozma_device_ir::compile(&spec).unwrap()
+    }
+
+    #[test]
+    fn adc_conformance_matches_reference_on_linux_iio_binding() {
+        use crate::device_registry::{load_artifact_file_with_policy, DeviceTrustPolicy};
+
+        let root = TempDir::new().unwrap();
+        let device = root.path().join("iio:device7");
+        fs::create_dir(&device).unwrap();
+        fs::write(device.join("in_voltage2_raw"), "1234\n").unwrap();
+        let config = BusConfig::new()
+            .with_iio_root(root.path())
+            .unwrap()
+            .with_iio_allow(&["iio:device7:voltage2".into()])
+            .unwrap();
+        let package = root.path().join("adc.artifact.json");
+        fs::write(&package, adc_conformance_artifact()).unwrap();
+        let artifact =
+            load_artifact_file_with_policy(&package, &DeviceTrustPolicy::default()).unwrap();
+        let mut runner = DeviceRunner::new(&artifact, state_with_config(config), BTreeMap::new())
+            .unwrap()
+            .with_adc_channels(BTreeMap::from([(
+                "adc".into(),
+                ("iio:device7".into(), "voltage2".into()),
+            )]));
+
+        assert!(runner.initialize().unwrap().values.is_empty());
+        assert_eq!(
+            runner.sample().unwrap().values,
+            BTreeMap::from([("raw".into(), Value::Integer(1234))])
+        );
+    }
+
+    #[test]
+    fn adc_conformance_distinguishes_missing_binding_from_denied_operation() {
+        let root = TempDir::new().unwrap();
+        let device = root.path().join("iio:device0");
+        fs::create_dir(&device).unwrap();
+        // voltage0 has a reading when denied; voltage1 is allowlisted but absent.
+        fs::write(device.join("in_voltage0_raw"), "1234\n").unwrap();
+        let config = BusConfig::new()
+            .with_iio_root(root.path())
+            .unwrap()
+            .with_iio_allow(&["iio:device0:voltage1".into()])
+            .unwrap();
+        let state = state_with_config(config);
+        let artifact = ozma_device_ir::decode_artifact(&adc_conformance_artifact()).unwrap();
+
+        for (channel, expected_code) in [
+            ("voltage0", "bus.not-allowed"),
+            ("voltage1", "bus.unavailable"),
+        ] {
+            let bus_error = state.iio_channel("iio:device0", channel).unwrap_err();
+            assert_eq!(bus_error.code(), expected_code);
+            let mut runner = DeviceRunner::new(&artifact, state.clone(), BTreeMap::new())
+                .unwrap()
+                .with_adc_channels(BTreeMap::from([(
+                    "adc".into(),
+                    ("iio:device0".into(), channel.into()),
+                )]));
+            assert!(runner.initialize().unwrap().values.is_empty());
+
+            let execution_error = runner.sample().unwrap_err();
+            assert_eq!(execution_error.path, "program.sample[0]");
+            assert_eq!(execution_error.message, bus_error.to_string());
+            assert!(runner.values().is_empty());
+        }
+    }
+
+    #[test]
+    fn adc_conformance_rejects_incompatible_package_before_execution() {
+        use crate::device_registry::{load_artifact_file_with_policy, DeviceTrustPolicy};
+        use ozma_device_ir::{decode_artifact, ArtifactError, DEVICE_RUNTIME_ABI};
+
+        let mut artifact = decode_artifact(&adc_conformance_artifact()).unwrap();
+        artifact.runtime_abi = DEVICE_RUNTIME_ABI + 1;
+        let bytes = serde_json::to_vec(&artifact).unwrap();
+
+        assert!(matches!(
+            decode_artifact(&bytes),
+            Err(ArtifactError::RuntimeAbi { found, expected })
+                if found == DEVICE_RUNTIME_ABI + 1 && expected == DEVICE_RUNTIME_ABI
+        ));
+
+        let root = TempDir::new().unwrap();
+        let package = root.path().join("adc.artifact.json");
+        fs::write(&package, bytes).unwrap();
+        let error =
+            load_artifact_file_with_policy(&package, &DeviceTrustPolicy::default()).unwrap_err();
+        assert!(error.contains("device artifact runtime ABI"));
+    }
+
     fn onewire_binding(bus: &str) -> BusBinding {
         BusBinding {
             id: "w1".into(),

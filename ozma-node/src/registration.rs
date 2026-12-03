@@ -910,9 +910,11 @@ mod tests {
         let mic =
             RegistrationExtras::resolve(None, None, None, None).with_mic_vban_port(Some(6982));
         assert_eq!(mic.mic_vban_port, Some(6982));
-        assert!(!mic
-            .unsupported_controller_fields
-            .contains(&"mic_vban_port".to_owned()));
+        assert_eq!(serde_json::to_value(&mic).unwrap()["mic_vban_port"], 6982);
+        assert!(
+            !mic.unsupported_controller_fields
+                .contains(&"mic_vban_port".to_owned())
+        );
         let mut txt = desktop_txt();
         mic.apply_to_txt(&mut txt);
         assert_eq!(txt["mic_vban_port"], "6982");
