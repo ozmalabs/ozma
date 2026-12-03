@@ -1185,7 +1185,8 @@ fn parse_quic_pin(fingerprint: Option<&str>) -> Result<String, ConnectTunnelTran
 }
 
 fn load_quic_identity(device_id: &str) -> Result<MeshTlsIdentity, ApiError> {
-    let directory = connect_quic_state_directory(device_id)?;
+    let device_id = canonical_device_id(device_id)?;
+    let directory = connect_quic_state_directory(&device_id)?;
     MeshTlsIdentity::load_or_create(&directory, &format!("connect-{device_id}")).map_err(
         |error| {
             ApiError::new("client.connect-tunnel", error.to_string())
@@ -1227,8 +1228,7 @@ fn build_quic_identity_proof(
 }
 
 fn connect_quic_state_directory(device_id: &str) -> Result<PathBuf, ApiError> {
-    Uuid::parse_str(device_id)
-        .map_err(|_| tunnel_error("Connect returned a non-UUID device ID."))?;
+    let device_id = canonical_device_id(device_id)?;
     let base = if let Some(path) = std::env::var_os(CONNECT_STATE_DIR_ENV) {
         PathBuf::from(path)
     } else if let Some(path) = std::env::var_os("XDG_STATE_HOME") {
@@ -1484,6 +1484,15 @@ mod tests {
         assert!(format!("{identity:?}").contains("<redacted>"));
 
         std::fs::remove_dir_all(directory).expect("remove test identity");
+    }
+
+    #[test]
+    fn quic_identity_state_directory_uses_canonical_device_uuid() {
+        let device_id = Uuid::new_v4().to_string();
+        assert_eq!(
+            connect_quic_state_directory(&device_id.to_uppercase()).unwrap(),
+            connect_quic_state_directory(&device_id).unwrap()
+        );
     }
 
     fn relay_config(endpoint: SocketAddr, fingerprint: String) -> ValidatedQuicConfig {
