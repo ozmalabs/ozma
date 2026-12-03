@@ -250,9 +250,10 @@ impl DeviceIrSensor {
         )
     }
 
-    /// Bind every I²C bus in a sensor definition to one explicitly configured
-    /// physical bus number. The device's own address and exact allowlist entry
-    /// must agree before construction succeeds.
+    /// Bind a sensor definition's I²C buses to an explicitly configured
+    /// physical bus number and validate any declared GPIO inputs against the
+    /// exact operator allowlist before sampling. Other bus kinds are rejected
+    /// by this compatibility constructor.
     pub fn on_i2c_bus(
         artifact: &CompiledArtifact,
         bus_state: BusState,
@@ -285,25 +286,46 @@ impl DeviceIrSensor {
         let mut i2c_bus_numbers = BTreeMap::new();
         let mut i2c_addresses = BTreeMap::new();
         for binding in &artifact.spec.buses {
-            let ozma_device_ir::Bus::I2c { address, ten_bit } = &binding.bus else {
-                return Err(format!(
-                    "node sensor provider does not support {:?} binding `{}` yet",
-                    binding.bus, binding.id
-                ));
-            };
-            let target = address_override.unwrap_or(*address);
-            if !bus_state
-                .config()
-                .i2c
-                .allows_target(bus_number, target, *ten_bit)
-            {
-                return Err(format!(
-                    "device IR I²C target 0x{target:x} is not allowlisted on bus {bus_number}; add --i2c-allow {bus_number}:0x{target:x}"
-                ));
-            }
-            i2c_bus_numbers.insert(binding.id.clone(), bus_number);
-            if let Some(target) = address_override {
-                i2c_addresses.insert(binding.id.clone(), target);
+            match &binding.bus {
+                ozma_device_ir::Bus::I2c { address, ten_bit } => {
+                    let target = address_override.unwrap_or(*address);
+                    if !bus_state
+                        .config()
+                        .i2c
+                        .allows_target(bus_number, target, *ten_bit)
+                    {
+                        return Err(format!(
+                            "device IR I²C target 0x{target:x} is not allowlisted on bus {bus_number}; add --i2c-allow {bus_number}:0x{target:x}"
+                        ));
+                    }
+                    i2c_bus_numbers.insert(binding.id.clone(), bus_number);
+                    if let Some(target) = address_override {
+                        i2c_addresses.insert(binding.id.clone(), target);
+                    }
+                }
+                ozma_device_ir::Bus::Gpio { chip, line } => {
+                    let config = &bus_state.config().gpio;
+                    let chip = crate::buses::gpio::parse_chip(chip)
+                        .map_err(|error| error.to_string())?;
+                    if !config.allows(&chip, *line) {
+                        return Err(format!(
+                            "GPIO input {chip}:{line} is not allowlisted; add --gpio-allow {chip}:{line}:input"
+                        ));
+                    }
+                    if config.direction(&chip, *line)
+                        != Some(crate::buses::gpio::GpioDirection::Input)
+                    {
+                        return Err(format!(
+                            "GPIO line {chip}:{line} must be allowlisted as input for Device IR sensor sampling"
+                        ));
+                    }
+                }
+                other => {
+                    return Err(format!(
+                        "node sensor provider does not support {other:?} binding `{}` yet",
+                        binding.id
+                    ));
+                }
             }
         }
         Self::new_with_i2c_addresses(
@@ -743,12 +765,175 @@ fn convert_output(output: &Output, value: &IrValue) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::buses::{i2c, spi, BusConfig, BusError, BusState};
+    use crate::buses::{can, gpio, i2c, spi, BusConfig, BusError, BusState};
     use std::path::Path;
     use std::sync::Arc;
     use std::time::Duration;
 
     const ONE_WIRE_ROM: &str = "28-000000000001";
+
+    #[derive(Clone, Default)]
+    struct MixedBusCalls {
+        i2c: Arc<Mutex<Vec<(u16, u16)>>>,
+        gpio: Arc<Mutex<Vec<String>>>,
+    }
+
+    struct MixedBusI2c(MixedBusCalls);
+
+    impl i2c::I2cBackend for MixedBusI2c {
+        fn detect(&self, _: u16, _: Duration) -> Result<Vec<u8>, BusError> {
+            Ok(vec![])
+        }
+
+        fn read(&self, _: u16, _: u8, _: &i2c::I2cReadOp, _: bool) -> Result<Vec<u8>, BusError> {
+            Ok(vec![0x01, 0x23])
+        }
+
+        fn write(&self, _: u16, _: u8, _: &i2c::I2cWriteOp, _: bool) -> Result<(), BusError> {
+            Ok(())
+        }
+
+        fn rdwr(&self, bus: u16, messages: &[i2c::I2cRdwrOp]) -> Result<Vec<Vec<u8>>, BusError> {
+            if let Some(message) = messages.first() {
+                self.0.i2c.lock().unwrap().push((bus, message.address));
+            }
+            Ok(messages
+                .iter()
+                .map(|message| match &message.kind {
+                    i2c::I2cRdwrOpKind::Read(length) => vec![0x01, 0x23][..*length].to_vec(),
+                    i2c::I2cRdwrOpKind::Write(_) => vec![],
+                })
+                .collect())
+        }
+    }
+
+    struct MixedBusGpio(MixedBusCalls);
+
+    impl gpio::GpioBackend for MixedBusGpio {
+        fn info(&self, chip: &str, line: u32) -> Result<gpio::GpioLineInfo, BusError> {
+            self.0.gpio.lock().unwrap().push(format!("info:{chip}:{line}"));
+            Ok(gpio::GpioLineInfo {
+                chip: chip.to_owned(),
+                line,
+                device: format!("/dev/{chip}"),
+                available: true,
+                kernel_direction: None,
+                kernel_name: Some("ready".into()),
+                consumer: None,
+                kernel: false,
+                active_low: false,
+                open_drain: false,
+                open_source: false,
+                bias: None,
+            })
+        }
+
+        fn get(&self, chip: &str, line: u32) -> Result<u8, BusError> {
+            self.0.gpio.lock().unwrap().push(format!("get:{chip}:{line}"));
+            Ok(1)
+        }
+
+        fn set(&self, _: &str, _: u32, _: u8) -> Result<gpio::GpioSetOutcome, BusError> {
+            Err(BusError::Unsupported { detail: "test input only".into() })
+        }
+
+        fn pulse(
+            &self,
+            _: &str,
+            _: u32,
+            _: u8,
+            _: Duration,
+        ) -> Result<gpio::GpioPulseOutcome, BusError> {
+            Err(BusError::Unsupported { detail: "test input only".into() })
+        }
+    }
+
+    fn mixed_i2c_gpio_artifact() -> CompiledArtifact {
+        let spec: ozma_device_ir::DeviceSpec = serde_json::from_str(include_str!(
+            "../../examples/device/i2c-gpio-ready-sensor.device.json"
+        ))
+        .unwrap();
+        ozma_device_ir::decode_artifact(&ozma_device_ir::compile(&spec).unwrap()).unwrap()
+    }
+
+    fn mixed_bus_state(config: BusConfig, calls: MixedBusCalls) -> BusState {
+        BusState::with_all_backends(
+            config,
+            Arc::new(MixedBusI2c(calls.clone())),
+            Arc::new(spi::RealSpiBackend),
+            Arc::new(MixedBusGpio(calls)),
+            Arc::new(can::RealCanBackend::default()),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn mixed_i2c_gpio_sensor_samples_only_explicitly_allowlisted_buses() {
+        let calls = MixedBusCalls::default();
+        let config = BusConfig::new()
+            .with_i2c_allow(&["1:0x48".into()])
+            .unwrap()
+            .with_gpio_allow(&["gpiochip0:7:input".into()])
+            .unwrap();
+        let sensor = DeviceIrSensor::on_i2c_bus(
+            &mixed_i2c_gpio_artifact(),
+            mixed_bus_state(config, calls.clone()),
+            1,
+        )
+        .unwrap();
+        sensor.sample().unwrap();
+        let latest = sensor.latest_json().unwrap();
+        assert_eq!(latest["values"]["raw"], 291.0);
+        assert_eq!(latest["units"]["raw"], "raw");
+        assert_eq!(latest["values"]["ready"], true);
+        assert_eq!(*calls.i2c.lock().unwrap(), [(1, 0x48)]);
+        assert_eq!(
+            *calls.gpio.lock().unwrap(),
+            ["info:gpiochip0:7", "get:gpiochip0:7"]
+        );
+    }
+
+    #[test]
+    fn mixed_i2c_gpio_sensor_rejects_unallowlisted_ready_line_before_bus_io() {
+        let calls = MixedBusCalls::default();
+        let config = BusConfig::new()
+            .with_i2c_allow(&["1:0x48".into()])
+            .unwrap()
+            .with_gpio_allow(&["gpiochip0:8:input".into()])
+            .unwrap();
+        let error = match DeviceIrSensor::on_i2c_bus(
+            &mixed_i2c_gpio_artifact(),
+            mixed_bus_state(config, calls.clone()),
+            1,
+        ) {
+            Ok(_) => panic!("unallowlisted GPIO input must be rejected"),
+            Err(error) => error,
+        };
+        assert!(error.contains("GPIO input gpiochip0:7 is not allowlisted"));
+        assert!(calls.i2c.lock().unwrap().is_empty());
+        assert!(calls.gpio.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn mixed_i2c_gpio_sensor_rejects_output_ready_line_before_bus_io() {
+        let calls = MixedBusCalls::default();
+        let config = BusConfig::new()
+            .with_i2c_allow(&["1:0x48".into()])
+            .unwrap()
+            .with_gpio_allow(&["gpiochip0:7:output".into()])
+            .unwrap();
+        let error = match DeviceIrSensor::on_i2c_bus(
+            &mixed_i2c_gpio_artifact(),
+            mixed_bus_state(config, calls.clone()),
+            1,
+        ) {
+            Ok(_) => panic!("output GPIO line must not be accepted as a ready input"),
+            Err(error) => error,
+        };
+        assert!(error.contains("must be allowlisted as input"));
+        assert!(calls.i2c.lock().unwrap().is_empty());
+        assert!(calls.gpio.lock().unwrap().is_empty());
+    }
 
     fn adc_artifact() -> CompiledArtifact {
         let spec: ozma_device_ir::DeviceSpec = serde_json::from_str(include_str!(

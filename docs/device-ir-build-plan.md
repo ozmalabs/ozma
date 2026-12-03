@@ -243,7 +243,7 @@ UART, and IIO mappings. UART uses `--device-ir-uart-map ID` to bind the artifact
 sole UART logical ID to the already configured serial service; baud, data
 bits, parity, and stop bits must match before initialization. The runtime
 shares the service with the serial API and retains IR transfer and timeout
-bounds. ADC bindings use repeatable `--device-ir-iio-map ID:DEVICE:CHANNEL`
+ bounds. ADC bindings use repeatable `--device-ir-iio-map ID:DEVICE:CHANNEL`
 entries and exact `--iio-allow` pairs; they are validated before sysfs access,
 and raw values retain raw units. SPI mappings are exact artifact logical IDs to allowlisted
 `/dev/spidevX.Y` paths. See [`device-ir-spi-control-acceptance.md`](device-ir-spi-control-acceptance.md),
@@ -559,12 +559,15 @@ remain available for other bus kinds.
 paths now share one resolver and one generic I²C/UART/IIO/1-Wire sensor branch.
 The old model-name aliases remain deprecated compatibility inputs; INA226
 shunt calibration and SCD40 measurement startup become declared control name
-and typed parameter values before sensor construction. See
-[`device-ir-artifact-selection-acceptance.md`](device-ir-artifact-selection-acceptance.md).
+and typed parameter values before sensor construction. Generic sensor sampling
+also supports a mixed I²C plus GPIO-ready-input artifact when the I²C mapping
+and exact GPIO input allowlist cover the declared buses. See
+[`device-ir-artifact-selection-acceptance.md`](device-ir-artifact-selection-acceptance.md)
+and [`device-ir-mixed-i2c-gpio-sensor-acceptance.md`](device-ir-mixed-i2c-gpio-sensor-acceptance.md).
 
 **Remaining limits:** CAN-FD IR declares nominal/data bitrates and each
 operation's frame format, but does not configure the host interface; the
-operator must configure an FD-capable SocketCAN link before execution. The node daemon control service supports explicit logical I²C, SPI, and UART
+operator must configure an FD-capable SocketCAN link before execution. The node daemon control service supports explicit logical I²C, SPI, UART, and IIO
 mappings; other configured adapters remain available through `ozma-device-run`. The generic
 ADC fixture emits raw counts until a concrete converter's scale is supplied.
 Renode's BME280 model does not provide nonzero calibration coefficients, so

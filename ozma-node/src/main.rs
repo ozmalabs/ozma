@@ -6364,6 +6364,34 @@ mod device_ir_artifact_selection_tests {
     }
 
     #[test]
+    fn mixed_i2c_gpio_artifact_keeps_exact_i2c_logical_mapping() {
+        let selected = ResolvedSensorDeviceIr {
+            artifact: artifact(include_str!(
+                "../../examples/device/i2c-gpio-ready-sensor.device.json"
+            )),
+            legacy_alias: None,
+        };
+        assert_eq!(
+            resolve_sensor_i2c_binding(
+                &selected,
+                None,
+                &["sensor:1".into()],
+                SensorModelOverrides::default(),
+            )
+            .unwrap(),
+            (1, None)
+        );
+        assert!(resolve_sensor_i2c_binding(
+            &selected,
+            None,
+            &["wrong:1".into()],
+            SensorModelOverrides::default(),
+        )
+        .unwrap_err()
+        .contains("exact logical binding `sensor`"));
+    }
+
+    #[test]
     fn legacy_startup_defaults_are_declared_controls_and_generic_selection_is_explicit() {
         let catalog = embedded();
         let ina = resolve_sensor_device_ir(Some("ina226"), None, None, &catalog, false, false)
