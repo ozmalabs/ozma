@@ -175,7 +175,7 @@ logs or session events. See
 [`sdk/spec/prose/transport.quic-turn.md`](../sdk/spec/prose/transport.quic-turn.md)
 for the full model and phases.
 
-### QUIC backends and kernel probe (Q3)
+### QUIC backends and kernel QUIC (Q3)
 
 Native sessions run over a pluggable `QuicBackend` in `ozma-transport`. The
 trait covers listener bind/accept, client connect, bidirectional and
@@ -185,27 +185,71 @@ addresses, ALPN and certificate handling:
 - `UserspaceQuicBackend` adapts the existing `quinn` + `rustls` + `rcgen` code.
   ALPN, certificate pinning, channel ids and the
   `[channel: u8][length: u32 BE][payload]` framing are unchanged.
-- `KernelQuicBackend` is compiled behind the `kernel-quic` feature. It is an
-  honest stub: construction requires a successful probe, and every
-  bind/connect returns a typed `NotImplemented` until the mainline-next kernel
-  API is pinned. It never falls back to userspace internally.
+- `KernelQuicBackend` is compiled behind the `kernel-quic` feature and uses the
+  Linux kernel QUIC datapath (`IPPROTO_QUIC`, `CONFIG_IP_QUIC=m`, module
+  `quic`). It implements the same traits, so the session framing is byte
+  compatible with userspace QUIC.
 
 Selection is process-wide:
 
 | `OZMA_QUIC_BACKEND` | Behaviour |
 |---|---|
-| `auto` (default) | Kernel only when `kernel-quic` is compiled **and** the probe succeeds; userspace otherwise |
+| `auto` (default) | Kernel only when `kernel-quic` is compiled, the socket probe succeeds, **and** libquic loads; userspace otherwise |
 | `userspace` | Always `quinn` |
-| `kernel` | Kernel only; typed `BackendUnavailable` when the feature or probe is missing, `NotImplemented` while the adapter is a stub |
+| `kernel` | Kernel only; typed `BackendUnavailable` when the feature, probe, or libquic is missing |
+
+#### Kernel datapath and handshake
+
+- `include/uapi/linux/quic.h` defines `IPPROTO_QUIC=261` and `SOL_QUIC=288`.
+  The adapter creates `socket(AF_INET, SOCK_DGRAM, IPPROTO_QUIC)`, then uses the
+  normal `bind`/`connect`/`listen`/`accept` calls.
+- TLS is userspace. `libquic` (loaded at runtime with `libloading`) runs
+  `quic_client_handshake(sockfd, pkey, hostname, alpns)` or
+  `quic_server_handshake(sockfd, pkey, cert, alpns)` with GnuTLS and installs
+  the keys through `QUIC_SOCKOPT_CRYPTO_SECRET`. ALPN is `ozma/1`. The server
+  identity is written as PEM files with mode `0600` in a `0700` temporary
+  directory and removed when the listener drops; the client runs x509 mode with
+  no PSK file.
+- libquic is not a build dependency. The loader tries `libquic.so.1` and
+  `libquic.so`; `OZMA_KERNEL_QUIC_LIB` overrides the path. A missing library or
+  symbol is a typed `BackendUnavailable`, never a silent userspace fallback.
+- Data uses `quic_sendmsg` / `quic_recvmsg`, which carry stream metadata in the
+  `QUIC_STREAM_INFO` CMSG (`struct quic_stream_info`, 16 bytes). The UAPI
+  constants are `QUIC_SOCKOPT_EVENT=0`, `STREAM_OPEN=1`, `STREAM_RESET=2`,
+  `STREAM_STOP_SENDING=3`, `CONNECTION_ID=4`, `CONNECTION_CLOSE=5`,
+  `CONNECTION_MIGRATION=6`, `KEY_UPDATE=7`, `TRANSPORT_PARAM=8`, `CONFIG=9`,
+  `TOKEN=10`, `ALPN=11`, `SESSION_TICKET=12`, `CRYPTO_SECRET=13`,
+  `TRANSPORT_PARAM_EXT=14`.
+- Streams are allocated with `getsockopt(QUIC_SOCKOPT_STREAM_OPEN)`; the kernel
+  returns the id in `quic_stream_info.stream_id`. Peer-opened streams are
+  discovered from the CMSG on `quic_recvmsg`. The adapter supports the one
+  bidirectional control stream, bidirectional streams generally, and the
+  unidirectional resource streams used by `send_resource`/`recv_resource`.
+- Datagrams map to `MSG_QUIC_DATAGRAM` (`MSG_RST`). Both sides advertise
+  `max_datagram_frame_size` in `QUIC_SOCKOPT_TRANSPORT_PARAM`; sends are capped
+  at the peer's value minus the 3-byte DATAGRAM frame overhead. If the peer did
+  not advertise datagrams, `max_datagram_size()` is `None` and sends fail with
+  the typed `UNSUPPORTED` error rather than falling back.
+- A single blocking reader task per connection demultiplexes stream frames and
+  datagrams. `QuicTransport`'s existing framing, metrics, and channel map run
+  unchanged on top.
+
+Certificate pinning caveat: libquic's x509 client helper uses GnuTLS defaults
+and exposes no trust-anchor or pin parameter, so the kernel backend cannot
+enforce the DER pin passed by `QuicClient`. Use the userspace backend when the
+peer certificate pin is the authorization boundary. Server-side identity and
+ALPN are fully configured.
+
+#### Probe and diagnostics
 
 The probe (`KernelQuicProbe`) is Linux-only and cached for the life of the
 process. It attempts
 `socket(AF_INET, SOCK_DGRAM, IPPROTO_QUIC=261)` through `socket2` (constant 261
 is used because `libc` 0.2 does not define it yet) and reports
 `Supported` or `Unavailable { message }` with the OS error. No socket is kept
-open. Non-Linux hosts report unavailable. Because the socket can exist before
-the datapath adapter is wired, the feature is off by default and userspace
-remains the shipping default.
+open. Non-Linux hosts report unavailable. `kernel_backend_ready()` is true only
+when the adapter is compiled, the probe succeeds, and libquic loads; auto
+selection uses exactly that predicate.
 
 `ozma_transport::quic::backend_status()` returns the requested selection, the
 resolved backend (`None` on a typed selection failure), the cached probe result
@@ -214,10 +258,18 @@ snapshot as the `quic-backend` check. Session listeners can also be bound with
 an explicit backend (`QuicServer::bind_with_backend` /
 `QuicClient::connect_with_backend`) for tests and CI matrices.
 
-Kernel datapath work is deferred until the exact mainline-next
-`IPPROTO_QUIC` API (socket options, stream/datagram syscalls, ALPN and
-certificate plumbing) is pinned. At that point `KernelQuicBackend` implements
-the same trait; no wire or channel change is needed.
+Live coverage is env-gated:
+
+```bash
+OZMA_KERNEL_QUIC_TEST=1 cargo test -p ozma-transport --features kernel-quic \
+  --test quic_kernel -- --ignored --nocapture
+```
+
+The test skips (returns early) when the `quic` module or libquic is absent; it
+runs a client/server handshake and echoes one reliable control message and one
+video datagram through `QuicTransport`. Unit tests cover the UAPI constants,
+`quic_stream_info`/`quic_transport_param`/CMSG layout, PEM hygiene, the typed
+missing-library error, and auto fallback.
 
 ## Mesh transports (QUIC alternative to WireGuard)
 

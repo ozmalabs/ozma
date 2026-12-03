@@ -105,7 +105,7 @@ their selection mechanics differ:
 | Real NAT matrix (full cone, symmetric, UDP blocked) | Needs external NAT topology and a real coturn deployment | Live or containerized network-namespace run with controller-issued credentials |
 | Cross-server TURN relay | Node permissions are created for its own relay server; a client relayed through a different server cannot be admitted without signalling | Two TURN servers with a permission-signalling design, then live coturn |
 | TURN over TCP/TLS when UDP is blocked | Fake server covers UDP allocation; TCP/TLS sockets are unit-tested but not end-to-end | Live coturn with UDP blocked at the client |
-| Kernel QUIC backend | Requires mainline-next `IPPROTO_QUIC` | CI job on a kernel-capable host; wire vectors must match userspace |
+| Kernel QUIC backend | Implemented in `kernel-quic`; live test requires the kernel `quic` module + libquic, so it is env-gated and skipped on hosts without them | `OZMA_KERNEL_QUIC_TEST=1 cargo test -p ozma-transport --features kernel-quic --test quic_kernel -- --ignored --nocapture` | Live |
 | Hardware WireGuard module absence | In-process managers use userspace boringtun | Boot an SBC/VM without the `wireguard` module and verify mesh routes/DNS |
 | MTU/PMTUD black holes on real links | Loopback does not exercise path MTU discovery | Long-haul/lossy link with 1280/1200 payloads and PMTUD probes |
 | Relay quotas, abuse limits, credential TTL enforcement | Controller/Connect policy | Connect/cloud-controller acceptance suite |
@@ -123,7 +123,12 @@ their selection mechanics differ:
 - Credentials are short-lived and absent from logs/events: covered by
   `ozma-turn` redaction tests, offer/candidate `Debug` assertions and
   `ozma-mesh` relay debug tests; controller issuance remains live.
-- Kernel QUIC parity: not automated here; see hardware/live table.
+- Kernel QUIC parity: the adapter implements bind/connect/accept, bidi and uni
+  streams, `QUIC_STREAM_INFO` ids, and RFC 9221 datagrams behind
+  `kernel-quic`. UAPI/CMSG layout, PEM hygiene, typed missing-libquic errors and
+  auto fallback are automated. The end-to-end echo (control stream + video
+  datagram) is env-gated (`OZMA_KERNEL_QUIC_TEST=1`) and skips when the `quic`
+  module or libquic is absent; a CI host with both must run it.
 - UDP-blocked fallback to TCP/TLS TURN or TCP-interleaved: partially automated
   in `ozma-turn`; full session fallback remains live.
 - Metrics expose candidate type, RTT/loss, relay usage and fallback reason:

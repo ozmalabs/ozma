@@ -10,9 +10,10 @@
 //! `[channel: u8][payload]`; the channel must be marked unreliable by the
 //! negotiated [`ChannelMap`]. TLS 1.3 with ALPN `ozma/1` is mandatory.
 //!
-//! This is an adapter, not a WebTransport server: it uses raw QUIC with
-//! `quinn`, so a browser gateway (h3/WebTransport) can be layered on later
-//! without changing the channel contract.
+//! This is an adapter, not a WebTransport server: it uses raw QUIC through a
+//! pluggable backend (`quinn` by default, or Linux kernel QUIC behind
+//! `kernel-quic`), so a browser gateway (h3/WebTransport) can be layered on
+//! later without changing the channel contract.
 
 use std::fmt;
 use std::net::SocketAddr;
@@ -39,17 +40,22 @@ use crate::transport::SessionTransport;
 use ozma_turn::{RelaySocketConfig, TurnRelayConfig, TurnRelaySocket, TURN_RELAY_QUIC_MTU};
 
 pub mod backend;
-#[cfg(feature = "kernel-quic")]
+#[cfg(all(feature = "kernel-quic", target_os = "linux"))]
+#[allow(unsafe_code)]
+pub(crate) mod kernel;
+#[cfg(all(feature = "kernel-quic", not(target_os = "linux")))]
 pub use backend::KernelQuicBackend;
 pub use backend::{
-    backend_status, select_backend, select_backend_with, selected_backend, BackendSelection,
-    KernelQuicProbe, KernelQuicProbeResult, QuicBackend, QuicBackendError, QuicBackendKind,
-    QuicBackendStatus, QuicConnection, QuicConnectionError, QuicListener, QuicReadError,
-    QuicRecvStream, QuicSendDatagramError, QuicSendStream, UserspaceQuicBackend,
+    backend_status, kernel_backend_ready, select_backend, select_backend_with, selected_backend,
+    BackendSelection, KernelQuicProbe, KernelQuicProbeResult, QuicBackend, QuicBackendError,
+    QuicBackendKind, QuicBackendStatus, QuicConnection, QuicConnectionError, QuicListener,
+    QuicReadError, QuicRecvStream, QuicSendDatagramError, QuicSendStream, UserspaceQuicBackend,
     KERNEL_QUIC_IPPROTO, QUIC_BACKEND_ENV,
 };
 #[cfg(feature = "turn")]
 use backend::{bind_over_socket, connect_over_socket};
+#[cfg(all(feature = "kernel-quic", target_os = "linux"))]
+pub use kernel::KernelQuicBackend;
 
 /// ALPN for native Ozma QUIC sessions.
 pub const ALPN: &str = "ozma/1";
@@ -517,6 +523,18 @@ async fn send_payload(
                 codes::UNSUPPORTED,
                 "QUIC datagrams are not available on this connection",
             ))
+        }
+        Err(QuicSendDatagramError::WouldBlock) => {
+            inner.metrics.record_send_error();
+            Err(transport_unavailable(
+                "QUIC datagram send would block; retry after the socket drains",
+            ))
+        }
+        Err(QuicSendDatagramError::Other(message)) => {
+            inner.metrics.record_send_error();
+            Err(transport_unavailable(format!(
+                "QUIC datagram send failed: {message}"
+            )))
         }
         Err(QuicSendDatagramError::ConnectionLost(reason)) => {
             inner.metrics.record_send_error();

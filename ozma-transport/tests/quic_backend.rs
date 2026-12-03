@@ -192,10 +192,10 @@ fn auto_falls_back_to_userspace_when_the_kernel_probe_fails() {
             status.detail
         );
     } else {
-        // A kernel-capable host is expected to select the kernel adapter only
-        // when it was compiled in; otherwise auto still uses userspace.
+        // A kernel-capable host selects the kernel adapter only when libquic
+        // also loads; otherwise auto still uses userspace.
         let status = ozma_transport::backend_status();
-        let expected = if cfg!(feature = "kernel-quic") {
+        let expected = if ozma_transport::quic::kernel_backend_ready() {
             QuicBackendKind::Kernel
         } else {
             QuicBackendKind::Userspace
