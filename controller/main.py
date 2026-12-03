@@ -858,13 +858,17 @@ async def run(config: Config) -> None:
             try:
                 ota_pubkey = bytes.fromhex(ota_pub_path.read_text().strip())
             except ValueError:
-                log.warning("Invalid OTA public key in %s — signature verification disabled",
-                            ota_pub_path)
+                log.error("Invalid OTA public key in %s — OTA updates disabled "
+                          "(fail-closed)", ota_pub_path)
         else:
-            log.warning("OTA signing public key not found (%s) — signature verification disabled",
-                        ota_pub_path)
+            log.error("OTA signing public key not found (%s) — OTA updates "
+                      "disabled (fail-closed)", ota_pub_path)
         update_mgr = UpdateManager(firmware_ca_pubkey=ota_pubkey)
-        asyncio.create_task(update_mgr.check_loop(), name="update-checker")
+        if update_mgr.enabled:
+            asyncio.create_task(update_mgr.check_loop(), name="update-checker")
+        else:
+            log.error("OTA update manager disabled: %s",
+                      update_mgr.status()["disabled_detail"])
 
     # Live transcription — optional; requires whisper.cpp on PATH
     transcription_mgr = None

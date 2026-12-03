@@ -495,9 +495,43 @@ Sensitive files are written with restrictive permissions:
 
 ## OTA Firmware Signing
 
-Firmware images are signed with Ed25519. Nodes verify the signature before writing to the inactive partition. An image that fails verification is rejected.
+All OTA paths are fail-closed. An artifact is never written to an inactive
+partition unless both its SHA-256 digest and its Ed25519 signature verify
+against a pinned public key. A missing key, missing signature, or malformed
+signature is a rejection, not a warning.
+
+### Controller A/B Updates
+
+The controller appliance updates its A/B root partitions through
+`controller/update_manager.py`. Release artifacts are signed by
+`controller/scripts/sign_release.py` (or the CI `sign-ota` job) over the exact
+artifact bytes, and the manifest carries `sha256` plus a base64-encoded
+64-byte Ed25519 `signature` over those same bytes.
+
+At startup the controller loads `controller/ota_signing.pub` as 32 raw bytes.
+If the file is absent, is not a 32-byte Ed25519 key, or the Ed25519 backend
+cannot be imported, the update manager is disabled. In that state
+`check_for_update()` and `apply_update()` return typed `disabled` failures and
+do not contact the update server, download an artifact, or run `dd`. The
+manager reports `enabled`, `disabled_reason`, `disabled_detail`,
+`signing_key_fingerprint`, and `last_error` through `status()`
+(`GET /api/v1/update/status`).
+
+Every update must carry a non-empty signature. The manager strictly decodes
+the base64, rejects anything that is not exactly 64 bytes, and verifies the
+signature unconditionally before writing. SHA-256 remains mandatory, but a
+matching digest alone is never sufficient to apply an update.
+
+**Migration TODO:** the current contract signs raw artifact bytes without a
+format version or domain-separation tag. Moving to a versioned payload (for
+example `ozma-ota-v2` with an explicit domain prefix and length binding) must
+update `controller/scripts/sign_release.py`, the CI `sign-ota` job,
+`UpdateManager`, and this document together, with a documented dual-read
+migration window. Do not change one signer or verifier in isolation.
 
 ### Firmware Manifest
+
+Node firmware images are signed with Ed25519. Nodes verify the signature before writing to the inactive partition. An image that fails verification is rejected.
 
 ```json
 {

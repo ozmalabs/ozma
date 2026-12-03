@@ -10941,14 +10941,14 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         @app.post("/api/v1/update/check")
         async def update_check(request: Request) -> dict:
             _require_scope(request, SCOPE_READ)
-            info = await update_mgr.check_for_update()
-            return {"available": info is not None, "update": info}
+            result = await update_mgr.check_for_update()
+            return result.to_dict()
 
         @app.post("/api/v1/update/apply")
         async def update_apply(body: dict, request: Request) -> dict:
             _require_scope(request, SCOPE_ADMIN)
-            ok = await update_mgr.apply_update(body)
-            return {"ok": ok}
+            result = await update_mgr.apply_update(body)
+            return result.to_dict()
 
     # --- Live transcription ---
 
