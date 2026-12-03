@@ -410,6 +410,24 @@ interface WindowsProcessRelay {
   dropped_frames: number
   fanout_dropped_frames?: number
   source_session_poll_interval_ms: number
+  sources?: Array<{
+    source_plumb_id: string
+    application_id: string
+    process_id: number
+    sample_rate_hz: number
+    channels: number
+    channel_mask: number | null
+    capture_packets: number
+    capture_frames: number
+    capture_dropped_frames: number
+    estimated_clock_drift_ppm: number | null
+    drift_estimator_resets: number
+    underrun_frames: number
+    late_frames: number
+    mute_sessions_initial: number
+    mute_sessions_tracked: number
+    error: string | null
+  }>
   detail?: string | null
   error?: string | null
 }
@@ -1276,9 +1294,17 @@ function WindowsSavedMixBusRelay({
 }) {
   const associated = [...relays].reverse().find((relay) => relay.saved_route_id === route.id && relay.status !== 'failed' && relay.status !== 'stopped')
   return <div className="mt-3 rounded border border-amber-400/15 bg-amber-400/5 p-3 space-y-2">
-    <p className="text-xs font-medium text-amber-100">Experimental one-source mix-bus relay</p>
-    <p className="text-xs text-oz-muted">Manual only. Requires exactly one active stable exe source and an exact capture/bus format match; no resampling. This does not apply routes, guarantee duplicate prevention, or provide a virtual capture endpoint/driver.</p>
+    <p className="text-xs font-medium text-amber-100">Experimental multi-source mix-bus relay</p>
+    <p className="text-xs text-oz-muted">Requires eligible stable exe sources and compatible capture, bus, and render formats. The relay uses bounded linear interpolation from a one-second QPC drift estimate for each source; it starts at 0 ppm and returns to 0 ppm after an estimator reset. The estimate is diagnostic and does not establish hardware clock accuracy. This relay does not apply normal saved route policy, guarantee duplicate-free playback, or provide a virtual capture endpoint/driver.</p>
     {associated ? <><p className="text-xs text-oz-muted">{associated.status} · bus {associated.saved_mix_bus_id ?? 'unknown'} · {associated.verified_application_id} · endpoint {associated.endpoint_id}</p>
+      {associated.sources?.length ? <div className="space-y-1" aria-label="Per-source drift status">
+        {associated.sources.map((source) => (
+          <p key={source.source_plumb_id} className="text-xs text-oz-muted">
+            {source.source_plumb_id} · {source.estimated_clock_drift_ppm == null ? 'drift estimate pending' : `${source.estimated_clock_drift_ppm > 0 ? '+' : ''}${source.estimated_clock_drift_ppm} ppm`} · {source.capture_packets} packets / {source.capture_frames} frames · {source.capture_dropped_frames} dropped · {source.underrun_frames} underrun / {source.late_frames} late · {source.drift_estimator_resets} estimator resets
+            {source.error ? ` · ${source.error}` : ''}
+          </p>
+        ))}
+      </div> : <p className="text-xs text-oz-muted">Per-source drift telemetry is not available.</p>}
       <button type="button" onClick={() => onStop(associated.route_id)} disabled={pending} className="rounded bg-white/10 px-3 py-2 text-sm text-oz-text disabled:opacity-40">Stop bus relay</button></>
       : <button type="button" onClick={() => onStart(route.id)} disabled={pending || !route.enabled} className="rounded bg-amber-400/15 px-3 py-2 text-sm text-amber-100 disabled:opacity-40">Start experimental bus relay</button>}
   </div>
