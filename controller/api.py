@@ -34,6 +34,24 @@ from fastapi.responses import FileResponse, JSONResponse, Response, StreamingRes
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from api_models import (
+    CameraListResponse,
+    CameraResponse,
+    ControllerTokenResponse,
+    GuestInvite,
+    GuestInviteResponse,
+    GuestListResponse,
+    MobileSessionResponse,
+    NodeListResponse,
+    NodeResponse,
+    NotificationListResponse,
+    PushRegisterResponse,
+    PushRegistrationListResponse,
+    ScenarioListResponse,
+    ScenarioResponse,
+    WhipSessionListResponse,
+)
+
 import asyncio
 import json
 import logging
@@ -838,7 +856,11 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
 
     # --- Auth endpoints ---
 
-    @app.post("/api/v1/auth/token")
+    @app.post(
+        "/api/v1/auth/token",
+        response_model=ControllerTokenResponse,
+        response_model_exclude_unset=True,
+    )
     async def create_token(body: dict) -> dict[str, Any]:
         """Authenticate with username+password (or legacy password-only) and receive a JWT."""
         password = body.get("password", "")
@@ -1897,7 +1919,11 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         node.last_seen = time.monotonic()
         return {"ok": True}
 
-    @app.get("/api/v1/nodes")
+    @app.get(
+        "/api/v1/nodes",
+        response_model=NodeListResponse,
+        response_model_exclude_unset=True,
+    )
     async def list_nodes(request: Request) -> dict[str, Any]:
         _require_scope(request, SCOPE_READ)
         active = state.active_node_id
@@ -1918,7 +1944,11 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             "active_node_id": active,
         }
 
-    @app.get("/api/v1/nodes/{node_id}")
+    @app.get(
+        "/api/v1/nodes/{node_id}",
+        response_model=NodeResponse,
+        response_model_exclude_unset=True,
+    )
     async def get_node(request: Request, node_id: str) -> dict[str, Any]:
         _require_scope(request, SCOPE_READ)
         node = state.nodes.get(node_id)
@@ -4640,7 +4670,11 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
 
     # --- Scenario endpoints ---
 
-    @app.get("/api/v1/scenarios")
+    @app.get(
+        "/api/v1/scenarios",
+        response_model=ScenarioListResponse,
+        response_model_exclude_unset=True,
+    )
     async def list_scenarios(request: Request) -> dict[str, Any]:
         _require_scope(request, SCOPE_READ)
         return {
@@ -4648,7 +4682,11 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             "active_id": scenarios.active_id,
         }
 
-    @app.get("/api/v1/scenarios/{scenario_id}")
+    @app.get(
+        "/api/v1/scenarios/{scenario_id}",
+        response_model=ScenarioResponse,
+        response_model_exclude_unset=True,
+    )
     async def get_scenario(request: Request, scenario_id: str) -> dict[str, Any]:
         _require_scope(request, SCOPE_READ)
         s = scenarios.get(scenario_id)
@@ -8608,7 +8646,11 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
 
     # --- Camera endpoints ---
 
-    @app.get("/api/v1/cameras")
+    @app.get(
+        "/api/v1/cameras",
+        response_model=CameraListResponse,
+        response_model_exclude_unset=True,
+    )
     async def list_cameras(request: Request) -> dict[str, Any]:
         _require_scope(request, SCOPE_READ)
         if not camera_mgr:
@@ -8618,7 +8660,13 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             "privacy_notice": "Camera streams may record individuals. Ensure all parties are aware of recording. Access is logged.",
         }
 
-    @app.get("/api/v1/cameras/{camera_id}")
+    @app.get(
+        "/api/v1/cameras/{camera_id}",
+        # ``camera_id == "whip"`` aliases the WHIP session list for older
+        # clients; every other id returns a camera.
+        response_model=CameraResponse | WhipSessionListResponse,
+        response_model_exclude_unset=True,
+    )
     async def get_camera(request: Request, camera_id: str) -> dict[str, Any]:
         _require_scope(request, SCOPE_READ)
         # Route /cameras/whip is a WHIP session list — forward to that handler
@@ -8871,7 +8919,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
 
     # --- WHIP (mobile camera ingest) endpoints ---
 
-    @app.get("/api/v1/cameras/whip")
+    @app.get("/api/v1/cameras/whip", response_model=WhipSessionListResponse)
     async def whip_sessions_list(request: Request) -> dict[str, Any]:
         """List active WHIP (WebRTC HTTP Ingest Protocol) sessions."""
         _require_scope(request, SCOPE_READ)
@@ -8971,7 +9019,10 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         await mobile_cam.end_session(session_id)
         return {"ok": True}
 
-    @app.get("/api/v1/cameras/whip/{session_id}")
+    @app.get(
+        "/api/v1/cameras/whip/{session_id}",
+        response_model=MobileSessionResponse,
+    )
     async def whip_get(request: Request, session_id: str) -> dict[str, Any]:
         """Get stats/status for a WHIP session."""
         _require_scope(request, SCOPE_READ)
@@ -10547,7 +10598,10 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
 
     # --- Notification endpoints ---
 
-    @app.get("/api/v1/notifications")
+    @app.get(
+        "/api/v1/notifications",
+        response_model=NotificationListResponse,
+    )
     async def notification_list(request: Request) -> dict[str, Any]:
         """Return notification list.
 
@@ -10599,7 +10653,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     # registrations (e.g. connected agents) are handled.
     _push_registrations: dict[str, dict[str, Any]] = {}
 
-    @app.post("/api/v1/push/register")
+    @app.post("/api/v1/push/register", response_model=PushRegisterResponse)
     async def push_register(request: Request, body: dict = {}) -> dict[str, Any]:
         """Register a mobile device token for push notifications.
 
@@ -10664,7 +10718,10 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         await _broadcast({"type": "push.unregistered", "device_token": device_token})
         return {"ok": True}
 
-    @app.get("/api/v1/push/registrations")
+    @app.get(
+        "/api/v1/push/registrations",
+        response_model=PushRegistrationListResponse,
+    )
     async def push_list_registrations(request: Request) -> dict[str, Any]:
         """List all registered device tokens (admin view)."""
         _require_scope(request, SCOPE_READ)
@@ -10724,7 +10781,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         base = str(request.base_url).rstrip("/")
         return f"{base}/invite/{invite_id}?token={token}"
 
-    @app.get("/api/v1/guests")
+    @app.get("/api/v1/guests", response_model=GuestListResponse)
     async def guest_list(request: Request) -> dict[str, Any]:
         """List all guest invites (active + expired, not revoked unless ?include_revoked=1)."""
         _require_scope(request, SCOPE_READ)
@@ -10735,7 +10792,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         ]
         return {"invites": invites}
 
-    @app.post("/api/v1/guests/invite")
+    @app.post("/api/v1/guests/invite", response_model=GuestInviteResponse)
     async def guest_create_invite(request: Request, body: dict = {}) -> dict[str, Any]:
         """Create a new guest camera-only invite link.
 
@@ -10779,7 +10836,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         await _broadcast({"type": "guest.invite.created", "invite_id": invite_id, "label": label})
         return {"ok": True, "invite": public_invite}
 
-    @app.get("/api/v1/guests/invite/{invite_id}")
+    @app.get("/api/v1/guests/invite/{invite_id}", response_model=GuestInvite)
     async def guest_get_invite(request: Request, invite_id: str) -> dict[str, Any]:
         """Get a single invite by ID."""
         _require_scope(request, SCOPE_READ)

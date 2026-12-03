@@ -17516,10 +17516,94 @@ export interface components {
             /** Instance Id */
             instance_id: string;
         };
+        /**
+         * AuthUserResponse
+         * @description ``User.to_dict()`` for the user included in a named login response.
+         */
+        AuthUserResponse: {
+            /** Connect Account Id */
+            connect_account_id: string;
+            /** Created At */
+            created_at: number;
+            /** Display Name */
+            display_name: string;
+            /** Email */
+            email: string;
+            /** Id */
+            id: string;
+            /** Last Seen */
+            last_seen: number;
+            /** Role */
+            role: string;
+            /** Username */
+            username: string;
+        };
         /** BindNodeRequest */
         BindNodeRequest: {
             /** Node Id */
             node_id?: string | null;
+        };
+        /** CameraListResponse */
+        CameraListResponse: {
+            /** Cameras */
+            cameras: components["schemas"]["CameraResponse"][];
+            /** Privacy Notice */
+            privacy_notice?: string | null;
+        };
+        /** CameraPrivacyResponse */
+        CameraPrivacyResponse: {
+            /** Acknowledged */
+            acknowledged: boolean;
+            /** Acknowledged By */
+            acknowledged_by: string;
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "disabled" | "local_only" | "network" | "public";
+            /** Recording Notice */
+            recording_notice: boolean;
+            /** Zones */
+            zones: components["schemas"]["PrivacyZoneResponse"][];
+        };
+        /**
+         * CameraResponse
+         * @description ``CameraSource.to_dict()``.
+         *
+         *     ``node_id`` and ``frigate_name`` are reserved for camera-node/Frigate
+         *     integrations: local cameras omit them, and the route keeps them absent
+         *     from the payload until a producer supplies them.
+         */
+        CameraResponse: {
+            /** Active */
+            active: boolean;
+            /** Fps */
+            fps: number;
+            /** Frigate Name */
+            frigate_name?: string | null;
+            /** Height */
+            height: number;
+            /** Id */
+            id: string;
+            /** Mjpeg Path */
+            mjpeg_path: string | null;
+            /** Name */
+            name: string;
+            /** Node Id */
+            node_id?: string | null;
+            /** Path */
+            path: string;
+            privacy: components["schemas"]["CameraPrivacyResponse"];
+            /** Snapshot Path */
+            snapshot_path: string;
+            /** Stream Path */
+            stream_path: string | null;
+            /** Tags */
+            tags: string[];
+            /** Type */
+            type: string;
+            /** Width */
+            width: number;
         };
         /** CodecConfig */
         CodecConfig: {
@@ -17608,6 +17692,22 @@ export interface components {
              * @default
              */
             name: string;
+        };
+        /**
+         * ControllerTokenResponse
+         * @description Response from ``POST /api/v1/auth/token``.
+         *
+         *     ``user`` is present only for named-user logins; the legacy password-only
+         *     path omits it.
+         */
+        ControllerTokenResponse: {
+            /** Expires In */
+            expires_in: number;
+            /** Scopes */
+            scopes: string[];
+            /** Token */
+            token: string;
+            user?: components["schemas"]["AuthUserResponse"] | null;
         };
         /** CreateCampaignRequest */
         CreateCampaignRequest: {
@@ -18184,6 +18284,43 @@ export interface components {
             /** Source Id */
             source_id: string;
         };
+        /**
+         * GuestInvite
+         * @description A guest invite with the server-side token removed.
+         */
+        GuestInvite: {
+            /** Accepted At */
+            accepted_at: string | null;
+            /** Accepted By Email */
+            accepted_by_email: string | null;
+            /** Camera Ids */
+            camera_ids: string[];
+            /** Created At */
+            created_at: string;
+            /** Created By */
+            created_by: string;
+            /** Expires At */
+            expires_at: string;
+            /** Id */
+            id: string;
+            /** Invite Url */
+            invite_url: string;
+            /** Label */
+            label: string | null;
+            /** Revoked */
+            revoked: boolean;
+        };
+        /** GuestInviteResponse */
+        GuestInviteResponse: {
+            invite: components["schemas"]["GuestInvite"];
+            /** Ok */
+            ok: boolean;
+        };
+        /** GuestListResponse */
+        GuestListResponse: {
+            /** Invites */
+            invites: components["schemas"]["GuestInvite"][];
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -18453,6 +18590,29 @@ export interface components {
              */
             node_id: string;
         };
+        /**
+         * MobileSessionResponse
+         * @description ``MobileSession.to_dict()``; ended sessions are not retained.
+         */
+        MobileSessionResponse: {
+            /** Bytes Received */
+            bytes_received: number;
+            /** Camera Id */
+            camera_id: string;
+            /** Created At */
+            created_at: number;
+            /** Name */
+            name: string;
+            /** Relay Rtmp Url */
+            relay_rtmp_url: string;
+            /** Session Id */
+            session_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "connecting" | "active";
+        };
         /** MuteRequest */
         MuteRequest: {
             /** Mute */
@@ -18506,6 +18666,169 @@ export interface components {
             ticket_severity_threshold?: string | null;
             /** Vuln Scan Interval */
             vuln_scan_interval?: number | null;
+        };
+        /**
+         * NodeDisplay
+         * @description Display geometry derived from a node's ``display_outputs``.
+         */
+        NodeDisplay: {
+            /** Height */
+            height: number;
+            /** Index */
+            index: number;
+            /** Name */
+            name: string;
+            /** Width */
+            width: number;
+        };
+        /** NodeListResponse */
+        NodeListResponse: {
+            /** Active Node Id */
+            active_node_id: string | null;
+            /** Nodes */
+            nodes: components["schemas"]["NodeResponse"][];
+        };
+        /**
+         * NodeResponse
+         * @description ``NodeInfo.to_dict()`` plus the list/detail route decorations.
+         */
+        NodeResponse: {
+            /** Api Port */
+            api_port?: number | null;
+            /** Audio Sink */
+            audio_sink?: string | null;
+            /** Audio Type */
+            audio_type?: string | null;
+            /** Audio Vban Port */
+            audio_vban_port?: number | null;
+            /** Camera Streams */
+            camera_streams?: {
+                [key: string]: unknown;
+            }[] | null;
+            /** Capabilities */
+            capabilities: string[];
+            /** Capture Device */
+            capture_device?: string | null;
+            /** Display Outputs */
+            display_outputs: {
+                [key: string]: unknown;
+            }[];
+            /** Displays */
+            displays: components["schemas"]["NodeDisplay"][];
+            /** Frigate Host */
+            frigate_host?: string | null;
+            /** Frigate Port */
+            frigate_port?: number | null;
+            /** Fw Version */
+            fw_version: string;
+            /** Hid Active */
+            hid_active: boolean;
+            /** Host */
+            host: string;
+            /** Hw */
+            hw: string;
+            /** Id */
+            id: string;
+            /** Last Seen */
+            last_seen: number;
+            /** Machine Class */
+            machine_class: string;
+            /** Mesh Quic Fingerprint */
+            mesh_quic_fingerprint?: string | null;
+            /** Mesh Quic Port */
+            mesh_quic_port?: number | null;
+            /** Mesh Transports */
+            mesh_transports: string[];
+            /** Mic Vban Port */
+            mic_vban_port?: number | null;
+            /** Owner Id */
+            owner_id?: string | null;
+            /** Owner User Id */
+            owner_user_id?: string | null;
+            /** Parent Node Id */
+            parent_node_id?: string | null;
+            /** Pci Devices */
+            pci_devices?: string[] | null;
+            /** Port */
+            port: number;
+            /** Proto Major */
+            proto_major?: number | null;
+            /** Proto Minor */
+            proto_minor?: number | null;
+            /** Proto Version */
+            proto_version: number;
+            /** Role */
+            role: string;
+            /** Seat Config */
+            seat_config?: {
+                [key: string]: unknown;
+            } | null;
+            /** Seat Count */
+            seat_count?: number | null;
+            /** Seat Id */
+            seat_id?: string | null;
+            /** Share Permissions */
+            share_permissions?: {
+                [key: string]: string;
+            } | null;
+            /** Shared With */
+            shared_with?: string[] | null;
+            /** Stream Url */
+            stream_url?: string | null;
+            /** Sunshine Port */
+            sunshine_port?: number | null;
+            /** Vm Guest Ip */
+            vm_guest_ip?: string | null;
+            /** Vnc Host */
+            vnc_host?: string | null;
+            /** Vnc Port */
+            vnc_port?: number | null;
+        };
+        /**
+         * NotificationChannelListResponse
+         * @description Legacy dashboard shape returned when ``format`` is not ``mobile``.
+         */
+        NotificationChannelListResponse: {
+            /** Channels */
+            channels: {
+                [key: string]: unknown;
+            }[];
+            /** Recent */
+            recent: {
+                [key: string]: unknown;
+            }[];
+        };
+        /** NotificationMobileListResponse */
+        NotificationMobileListResponse: {
+            /** Limit */
+            limit: number;
+            /** Notifications */
+            notifications: components["schemas"]["NotificationRecord"][];
+            /** Offset */
+            offset: number;
+            /** Unread Count */
+            unread_count: number;
+        };
+        /** NotificationRecord */
+        NotificationRecord: {
+            /** Body */
+            body: string;
+            /** Camera Id */
+            camera_id: string | null;
+            /** Created At */
+            created_at: string;
+            /** Event Type */
+            event_type: string;
+            /** Id */
+            id: string;
+            /** Node Id */
+            node_id: string | null;
+            /** Read */
+            read: boolean;
+            /** Snapshot Url */
+            snapshot_url: string | null;
+            /** Title */
+            title: string;
         };
         /** OnCallUserRequest */
         OnCallUserRequest: {
@@ -18602,6 +18925,22 @@ export interface components {
             receiver: components["schemas"]["ResourceRef"];
             window: components["schemas"]["WindowRef-Output"];
         };
+        /** PrivacyZoneResponse */
+        PrivacyZoneResponse: {
+            /** Height */
+            height: number;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "blur" | "blackout";
+            /** Width */
+            width: number;
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
+        };
         /** PushClipboardRequest */
         PushClipboardRequest: {
             /**
@@ -18611,6 +18950,36 @@ export interface components {
             source: string;
             /** Text */
             text: string;
+        };
+        /** PushRegisterResponse */
+        PushRegisterResponse: {
+            /** Ok */
+            ok: boolean;
+            /** Registration Id */
+            registration_id: string;
+        };
+        /** PushRegistration */
+        PushRegistration: {
+            /** Device Name */
+            device_name: string | null;
+            /** Device Token */
+            device_token: string;
+            /** Id */
+            id: string;
+            /** Last Used */
+            last_used: string | null;
+            /**
+             * Platform
+             * @enum {string}
+             */
+            platform: "ios" | "android";
+            /** Registered At */
+            registered_at: string;
+        };
+        /** PushRegistrationListResponse */
+        PushRegistrationListResponse: {
+            /** Registrations */
+            registrations: components["schemas"]["PushRegistration"][];
         };
         /** RcloneConfigureRemoteRequest */
         RcloneConfigureRemoteRequest: {
@@ -18774,6 +19143,55 @@ export interface components {
             virtual_entries?: {
                 [key: string]: unknown;
             }[];
+        };
+        /** ScenarioListResponse */
+        ScenarioListResponse: {
+            /** Active Id */
+            active_id: string | null;
+            /** Scenarios */
+            scenarios: components["schemas"]["ScenarioResponse"][];
+        };
+        /**
+         * ScenarioResponse
+         * @description ``Scenario.to_dict()``; optional blocks are omitted when unused.
+         */
+        ScenarioResponse: {
+            /** Bluetooth */
+            bluetooth?: {
+                [key: string]: unknown;
+            } | null;
+            /** Capture Source */
+            capture_source?: string | null;
+            /** Capture Sources */
+            capture_sources?: string[] | null;
+            /** Color */
+            color: string;
+            /** Id */
+            id: string;
+            /** Motion */
+            motion?: {
+                [key: string]: unknown;
+            } | null;
+            /** Name */
+            name: string;
+            /** Node Id */
+            node_id: string | null;
+            /** Setup Profile */
+            setup_profile?: {
+                [key: string]: unknown;
+            } | null;
+            transition_in: components["schemas"]["ScenarioTransition"];
+            /** Wallpaper */
+            wallpaper?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** ScenarioTransition */
+        ScenarioTransition: {
+            /** Duration Ms */
+            duration_ms: number;
+            /** Style */
+            style: string;
         };
         /** SelectOutputRequest */
         SelectOutputRequest: {
@@ -19084,6 +19502,11 @@ export interface components {
             overlay_ip: string;
             /** Public Key */
             public_key: string;
+        };
+        /** WhipSessionListResponse */
+        WhipSessionListResponse: {
+            /** Sessions */
+            sessions: components["schemas"]["MobileSessionResponse"][];
         };
         /** WindowRef */
         "WindowRef-Input": {
@@ -23497,9 +23920,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["ControllerTokenResponse"];
                 };
             };
             /** @description Validation Error */
@@ -25176,9 +25597,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["CameraListResponse"];
                 };
             };
         };
@@ -25423,9 +25842,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["WhipSessionListResponse"];
                 };
             };
         };
@@ -25479,9 +25896,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["MobileSessionResponse"];
                 };
             };
             /** @description Validation Error */
@@ -25576,9 +25991,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["CameraResponse"] | components["schemas"]["WhipSessionListResponse"];
                 };
             };
             /** @description Validation Error */
@@ -32366,9 +32779,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["GuestListResponse"];
                 };
             };
         };
@@ -32394,9 +32805,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["GuestInviteResponse"];
                 };
             };
             /** @description Validation Error */
@@ -32427,9 +32836,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["GuestInvite"];
                 };
             };
             /** @description Validation Error */
@@ -38141,9 +38548,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["NodeListResponse"];
                 };
             };
         };
@@ -38296,9 +38701,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["NodeResponse"];
                 };
             };
             /** @description Validation Error */
@@ -42551,9 +42954,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["NotificationMobileListResponse"] | components["schemas"]["NotificationChannelListResponse"];
                 };
             };
         };
@@ -44691,9 +45092,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["PushRegisterResponse"];
                 };
             };
             /** @description Validation Error */
@@ -44722,9 +45121,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["PushRegistrationListResponse"];
                 };
             };
         };
@@ -46957,9 +47354,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["ScenarioListResponse"];
                 };
             };
         };
@@ -47018,9 +47413,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["ScenarioResponse"];
                 };
             };
             /** @description Validation Error */

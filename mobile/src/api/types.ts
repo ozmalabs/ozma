@@ -3,12 +3,22 @@
  * All types map directly to JSON responses from the controller's FastAPI endpoints.
  *
  * `generated.ts` holds the controller's OpenAPI projection (`npm run gen:api`).
- * These DTOs stay hand-written because the mobile-facing routes are still
- * untyped `dict` endpoints; see README.md for coverage and the migration gate.
+ * Endpoints with a Pydantic response model are aliased to their generated
+ * component; the remaining hand-written DTOs cover routes that are still
+ * untyped `dict` endpoints. See README.md for coverage and the migration gate.
  */
+
+import type {components} from './generated';
+
+type Schemas = components['schemas'];
 
 // ── Auth ─────────────────────────────────────────────────────────────────────
 
+/**
+ * Shape of the OIDC token endpoint (`/auth/token`), which delegates to the
+ * configured identity provider and is not part of the controller's static
+ * OpenAPI schema. `POST /api/v1/auth/token` uses `ControllerTokenResponse`.
+ */
 export interface AuthTokenResponse {
   access_token: string;
   token_type: string;
@@ -26,51 +36,20 @@ export interface OIDCTokens {
 
 // ── Cameras ──────────────────────────────────────────────────────────────────
 
-export type PrivacyLevel = 'disabled' | 'local_only' | 'network' | 'public';
+export type PrivacyLevel = Schemas['CameraPrivacyResponse']['level'];
 
-export interface PrivacyZone {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  mode: 'blur' | 'blackout';
-}
+export type PrivacyZone = Schemas['PrivacyZoneResponse'];
 
-export interface Camera {
-  id: string;
-  name: string;
-  node_id: string | null;
-  /** Camera source type: v4l2, rtsp, onvif, ndi, virtual */
-  type: string;
-  /**
-   * Relative HLS stream path, e.g. /cameras/{id}/stream.m3u8
-   * Null when not capturing. Resolve against the controller base URL.
-   */
-  stream_path: string | null;
-  /** Relative MJPEG path. Null when not capturing. */
-  mjpeg_path: string | null;
-  /** Relative JPEG snapshot path, always present. */
-  snapshot_path: string;
-  privacy: {
-    level: PrivacyLevel;
-    acknowledged: boolean;
-    zones: PrivacyZone[];
-  };
-  /** true when ffmpeg is actively capturing */
-  active: boolean;
-  /** Frigate camera name if backed by Frigate */
-  frigate_name: string | null;
-  /** Pixel dimensions */
-  width: number;
-  height: number;
-  fps: number;
-  tags: string[];
-}
+/**
+ * `GET /api/v1/cameras` / `GET /api/v1/cameras/{id}`.
+ *
+ * The generated model includes every field the controller returns (`path`,
+ * privacy details) plus the optional camera-node/Frigate fields the mobile UI
+ * reads when a producer supplies them.
+ */
+export type Camera = Schemas['CameraResponse'];
 
-export interface CameraListResponse {
-  cameras: Camera[];
-  privacy_notice: string;
-}
+export type CameraListResponse = Schemas['CameraListResponse'];
 
 export interface CameraAccessLogEntry {
   camera_id: string;
@@ -122,8 +101,9 @@ export interface WoLResponse {
 
 // ── Notifications ─────────────────────────────────────────────────────────────
 
-export type NotificationPlatform = 'ios' | 'android';
+export type NotificationPlatform = Schemas['PushRegistration']['platform'];
 
+/** Request body for `POST /api/v1/push/register` (still a plain `dict` route). */
 export interface PushRegisterRequest {
   device_token: string;
   platform: NotificationPlatform;
@@ -131,59 +111,21 @@ export interface PushRegisterRequest {
   device_name?: string;
 }
 
-export interface PushRegistration {
-  id: string;
-  device_token: string;
-  platform: NotificationPlatform;
-  device_name: string | null;
-  registered_at: string;
-  last_used: string | null;
-}
+export type PushRegistration = Schemas['PushRegistration'];
 
-export interface PushRegisterResponse {
-  ok: boolean;
-  registration_id: string;
-}
+export type PushRegisterResponse = Schemas['PushRegisterResponse'];
 
-export interface NotificationRecord {
-  id: string;
-  title: string;
-  body: string;
-  /** ISO 8601 */
-  created_at: string;
-  /** Optional JPEG snapshot attached to the notification */
-  snapshot_url: string | null;
-  camera_id: string | null;
-  node_id: string | null;
-  event_type: string;
-  read: boolean;
-}
+export type NotificationRecord = Schemas['NotificationRecord'];
 
-export interface NotificationListResponse {
-  notifications: NotificationRecord[];
-  unread_count: number;
-}
+/** The `?format=mobile` branch of `GET /api/v1/notifications`. */
+export type NotificationListResponse =
+  Schemas['NotificationMobileListResponse'];
 
 // ── Guest invites ─────────────────────────────────────────────────────────────
 
-export interface GuestInvite {
-  id: string;
-  invite_url: string;
-  /** ISO 8601 */
-  expires_at: string;
-  /** Camera IDs this guest can view. Empty = all cameras. */
-  camera_ids: string[];
-  /** Display name for the invite */
-  label: string | null;
-  created_by: string;
-  created_at: string;
-  /** null = not yet accepted */
-  accepted_at: string | null;
-  /** null = not yet accepted */
-  accepted_by_email: string | null;
-  revoked: boolean;
-}
+export type GuestInvite = Schemas['GuestInvite'];
 
+/** Request body for `POST /api/v1/guests/invite` (still a plain `dict` route). */
 export interface GuestInviteRequest {
   label?: string;
   camera_ids?: string[];
@@ -191,14 +133,9 @@ export interface GuestInviteRequest {
   ttl?: number;
 }
 
-export interface GuestInviteResponse {
-  ok: boolean;
-  invite: GuestInvite;
-}
+export type GuestInviteResponse = Schemas['GuestInviteResponse'];
 
-export interface GuestListResponse {
-  invites: GuestInvite[];
-}
+export type GuestListResponse = Schemas['GuestListResponse'];
 
 // ── Controller info ───────────────────────────────────────────────────────────
 
@@ -266,17 +203,10 @@ export interface AudioSink {
 
 /**
  * A WHIP ingest session on the controller.
- * Mirrors MobileSession.to_dict() in controller/mobile_camera.py.
+ * `MobileSession.to_dict()` only emits `connecting` or `active`; ended
+ * sessions are removed from the controller's session table.
  */
-export interface MobileSession {
-  session_id: string;
-  camera_id: string;
-  name: string;
-  created_at: number;
-  relay_rtmp_url: string;
-  bytes_received: number;
-  status: 'connecting' | 'active' | 'ended';
-}
+export type MobileSession = Schemas['MobileSessionResponse'];
 
 /**
  * A saved stream destination on the mobile client.

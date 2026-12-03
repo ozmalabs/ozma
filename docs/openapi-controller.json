@@ -283,6 +283,55 @@
         "title": "AppInstanceRef",
         "type": "object"
       },
+      "AuthUserResponse": {
+        "description": "``User.to_dict()`` for the user included in a named login response.",
+        "properties": {
+          "connect_account_id": {
+            "title": "Connect Account Id",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "number"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "last_seen": {
+            "title": "Last Seen",
+            "type": "number"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "username",
+          "display_name",
+          "email",
+          "connect_account_id",
+          "role",
+          "created_at",
+          "last_seen"
+        ],
+        "title": "AuthUserResponse",
+        "type": "object"
+      },
       "BindNodeRequest": {
         "properties": {
           "node_id": {
@@ -298,6 +347,187 @@
           }
         },
         "title": "BindNodeRequest",
+        "type": "object"
+      },
+      "CameraListResponse": {
+        "properties": {
+          "cameras": {
+            "items": {
+              "$ref": "#/components/schemas/CameraResponse"
+            },
+            "title": "Cameras",
+            "type": "array"
+          },
+          "privacy_notice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Privacy Notice"
+          }
+        },
+        "required": [
+          "cameras"
+        ],
+        "title": "CameraListResponse",
+        "type": "object"
+      },
+      "CameraPrivacyResponse": {
+        "properties": {
+          "acknowledged": {
+            "title": "Acknowledged",
+            "type": "boolean"
+          },
+          "acknowledged_by": {
+            "title": "Acknowledged By",
+            "type": "string"
+          },
+          "level": {
+            "enum": [
+              "disabled",
+              "local_only",
+              "network",
+              "public"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "recording_notice": {
+            "title": "Recording Notice",
+            "type": "boolean"
+          },
+          "zones": {
+            "items": {
+              "$ref": "#/components/schemas/PrivacyZoneResponse"
+            },
+            "title": "Zones",
+            "type": "array"
+          }
+        },
+        "required": [
+          "level",
+          "acknowledged",
+          "acknowledged_by",
+          "zones",
+          "recording_notice"
+        ],
+        "title": "CameraPrivacyResponse",
+        "type": "object"
+      },
+      "CameraResponse": {
+        "description": "``CameraSource.to_dict()``.\n\n``node_id`` and ``frigate_name`` are reserved for camera-node/Frigate\nintegrations: local cameras omit them, and the route keeps them absent\nfrom the payload until a producer supplies them.",
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "fps": {
+            "title": "Fps",
+            "type": "integer"
+          },
+          "frigate_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Frigate Name"
+          },
+          "height": {
+            "title": "Height",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "mjpeg_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mjpeg Path"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "node_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Node Id"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "privacy": {
+            "$ref": "#/components/schemas/CameraPrivacyResponse"
+          },
+          "snapshot_path": {
+            "title": "Snapshot Path",
+            "type": "string"
+          },
+          "stream_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stream Path"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          },
+          "width": {
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "type",
+          "path",
+          "width",
+          "height",
+          "fps",
+          "active",
+          "tags",
+          "privacy",
+          "stream_path",
+          "mjpeg_path",
+          "snapshot_path"
+        ],
+        "title": "CameraResponse",
         "type": "object"
       },
       "CodecConfig": {
@@ -405,6 +635,43 @@
           "mac"
         ],
         "title": "CompleteOnboardingRequest",
+        "type": "object"
+      },
+      "ControllerTokenResponse": {
+        "description": "Response from ``POST /api/v1/auth/token``.\n\n``user`` is present only for named-user logins; the legacy password-only\npath omits it.",
+        "properties": {
+          "expires_in": {
+            "title": "Expires In",
+            "type": "integer"
+          },
+          "scopes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Scopes",
+            "type": "array"
+          },
+          "token": {
+            "title": "Token",
+            "type": "string"
+          },
+          "user": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AuthUserResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "token",
+          "expires_in",
+          "scopes"
+        ],
+        "title": "ControllerTokenResponse",
         "type": "object"
       },
       "CreateCampaignRequest": {
@@ -1263,6 +1530,122 @@
         "title": "GoogleCredentialsRequest",
         "type": "object"
       },
+      "GuestInvite": {
+        "description": "A guest invite with the server-side token removed.",
+        "properties": {
+          "accepted_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accepted At"
+          },
+          "accepted_by_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accepted By Email"
+          },
+          "camera_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Camera Ids",
+            "type": "array"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "title": "Created By",
+            "type": "string"
+          },
+          "expires_at": {
+            "title": "Expires At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "invite_url": {
+            "title": "Invite Url",
+            "type": "string"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "revoked": {
+            "title": "Revoked",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "invite_url",
+          "expires_at",
+          "camera_ids",
+          "label",
+          "created_by",
+          "created_at",
+          "accepted_at",
+          "accepted_by_email",
+          "revoked"
+        ],
+        "title": "GuestInvite",
+        "type": "object"
+      },
+      "GuestInviteResponse": {
+        "properties": {
+          "invite": {
+            "$ref": "#/components/schemas/GuestInvite"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok",
+          "invite"
+        ],
+        "title": "GuestInviteResponse",
+        "type": "object"
+      },
+      "GuestListResponse": {
+        "properties": {
+          "invites": {
+            "items": {
+              "$ref": "#/components/schemas/GuestInvite"
+            },
+            "title": "Invites",
+            "type": "array"
+          }
+        },
+        "required": [
+          "invites"
+        ],
+        "title": "GuestListResponse",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -1882,6 +2265,54 @@
         "title": "MeshUnrevokeRequest",
         "type": "object"
       },
+      "MobileSessionResponse": {
+        "description": "``MobileSession.to_dict()``; ended sessions are not retained.",
+        "properties": {
+          "bytes_received": {
+            "title": "Bytes Received",
+            "type": "integer"
+          },
+          "camera_id": {
+            "title": "Camera Id",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "number"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "relay_rtmp_url": {
+            "title": "Relay Rtmp Url",
+            "type": "string"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "connecting",
+              "active"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "camera_id",
+          "name",
+          "created_at",
+          "relay_rtmp_url",
+          "bytes_received",
+          "status"
+        ],
+        "title": "MobileSessionResponse",
+        "type": "object"
+      },
       "MuteRequest": {
         "properties": {
           "mute": {
@@ -2151,6 +2582,598 @@
         "title": "NetworkScanConfigPatchRequest",
         "type": "object"
       },
+      "NodeDisplay": {
+        "description": "Display geometry derived from a node's ``display_outputs``.",
+        "properties": {
+          "height": {
+            "title": "Height",
+            "type": "integer"
+          },
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "width": {
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "index",
+          "width",
+          "height",
+          "name"
+        ],
+        "title": "NodeDisplay",
+        "type": "object"
+      },
+      "NodeListResponse": {
+        "properties": {
+          "active_node_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Node Id"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/NodeResponse"
+            },
+            "title": "Nodes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "nodes",
+          "active_node_id"
+        ],
+        "title": "NodeListResponse",
+        "type": "object"
+      },
+      "NodeResponse": {
+        "description": "``NodeInfo.to_dict()`` plus the list/detail route decorations.",
+        "properties": {
+          "api_port": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Port"
+          },
+          "audio_sink": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Audio Sink"
+          },
+          "audio_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Audio Type"
+          },
+          "audio_vban_port": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Audio Vban Port"
+          },
+          "camera_streams": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Camera Streams"
+          },
+          "capabilities": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Capabilities",
+            "type": "array"
+          },
+          "capture_device": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Capture Device"
+          },
+          "display_outputs": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Display Outputs",
+            "type": "array"
+          },
+          "displays": {
+            "items": {
+              "$ref": "#/components/schemas/NodeDisplay"
+            },
+            "title": "Displays",
+            "type": "array"
+          },
+          "frigate_host": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Frigate Host"
+          },
+          "frigate_port": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Frigate Port"
+          },
+          "fw_version": {
+            "title": "Fw Version",
+            "type": "string"
+          },
+          "hid_active": {
+            "title": "Hid Active",
+            "type": "boolean"
+          },
+          "host": {
+            "title": "Host",
+            "type": "string"
+          },
+          "hw": {
+            "title": "Hw",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "last_seen": {
+            "title": "Last Seen",
+            "type": "number"
+          },
+          "machine_class": {
+            "title": "Machine Class",
+            "type": "string"
+          },
+          "mesh_quic_fingerprint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mesh Quic Fingerprint"
+          },
+          "mesh_quic_port": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mesh Quic Port"
+          },
+          "mesh_transports": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Mesh Transports",
+            "type": "array"
+          },
+          "mic_vban_port": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mic Vban Port"
+          },
+          "owner_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Id"
+          },
+          "owner_user_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner User Id"
+          },
+          "parent_node_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Node Id"
+          },
+          "pci_devices": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pci Devices"
+          },
+          "port": {
+            "title": "Port",
+            "type": "integer"
+          },
+          "proto_major": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proto Major"
+          },
+          "proto_minor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proto Minor"
+          },
+          "proto_version": {
+            "title": "Proto Version",
+            "type": "integer"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "seat_config": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seat Config"
+          },
+          "seat_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seat Count"
+          },
+          "seat_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seat Id"
+          },
+          "share_permissions": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Share Permissions"
+          },
+          "shared_with": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shared With"
+          },
+          "stream_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stream Url"
+          },
+          "sunshine_port": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sunshine Port"
+          },
+          "vm_guest_ip": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vm Guest Ip"
+          },
+          "vnc_host": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vnc Host"
+          },
+          "vnc_port": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vnc Port"
+          }
+        },
+        "required": [
+          "id",
+          "host",
+          "port",
+          "role",
+          "hw",
+          "fw_version",
+          "proto_version",
+          "capabilities",
+          "machine_class",
+          "display_outputs",
+          "last_seen",
+          "mesh_transports",
+          "hid_active",
+          "displays"
+        ],
+        "title": "NodeResponse",
+        "type": "object"
+      },
+      "NotificationChannelListResponse": {
+        "description": "Legacy dashboard shape returned when ``format`` is not ``mobile``.",
+        "properties": {
+          "channels": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Channels",
+            "type": "array"
+          },
+          "recent": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Recent",
+            "type": "array"
+          }
+        },
+        "required": [
+          "channels",
+          "recent"
+        ],
+        "title": "NotificationChannelListResponse",
+        "type": "object"
+      },
+      "NotificationMobileListResponse": {
+        "properties": {
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "notifications": {
+            "items": {
+              "$ref": "#/components/schemas/NotificationRecord"
+            },
+            "title": "Notifications",
+            "type": "array"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "unread_count": {
+            "title": "Unread Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "notifications",
+          "unread_count",
+          "limit",
+          "offset"
+        ],
+        "title": "NotificationMobileListResponse",
+        "type": "object"
+      },
+      "NotificationRecord": {
+        "properties": {
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "camera_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Camera Id"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "event_type": {
+            "title": "Event Type",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "node_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Node Id"
+          },
+          "read": {
+            "title": "Read",
+            "type": "boolean"
+          },
+          "snapshot_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snapshot Url"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "body",
+          "created_at",
+          "snapshot_url",
+          "camera_id",
+          "node_id",
+          "event_type",
+          "read"
+        ],
+        "title": "NotificationRecord",
+        "type": "object"
+      },
       "OnCallUserRequest": {
         "properties": {
           "channels": {
@@ -2320,6 +3343,43 @@
         "title": "PresentationBinding",
         "type": "object"
       },
+      "PrivacyZoneResponse": {
+        "properties": {
+          "height": {
+            "title": "Height",
+            "type": "number"
+          },
+          "mode": {
+            "enum": [
+              "blur",
+              "blackout"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "width": {
+            "title": "Width",
+            "type": "number"
+          },
+          "x": {
+            "title": "X",
+            "type": "number"
+          },
+          "y": {
+            "title": "Y",
+            "type": "number"
+          }
+        },
+        "required": [
+          "x",
+          "y",
+          "width",
+          "height",
+          "mode"
+        ],
+        "title": "PrivacyZoneResponse",
+        "type": "object"
+      },
       "PushClipboardRequest": {
         "properties": {
           "source": {
@@ -2336,6 +3396,96 @@
           "text"
         ],
         "title": "PushClipboardRequest",
+        "type": "object"
+      },
+      "PushRegisterResponse": {
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "registration_id": {
+            "title": "Registration Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "registration_id"
+        ],
+        "title": "PushRegisterResponse",
+        "type": "object"
+      },
+      "PushRegistration": {
+        "properties": {
+          "device_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device Name"
+          },
+          "device_token": {
+            "title": "Device Token",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "last_used": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used"
+          },
+          "platform": {
+            "enum": [
+              "ios",
+              "android"
+            ],
+            "title": "Platform",
+            "type": "string"
+          },
+          "registered_at": {
+            "title": "Registered At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "device_token",
+          "platform",
+          "device_name",
+          "registered_at",
+          "last_used"
+        ],
+        "title": "PushRegistration",
+        "type": "object"
+      },
+      "PushRegistrationListResponse": {
+        "properties": {
+          "registrations": {
+            "items": {
+              "$ref": "#/components/schemas/PushRegistration"
+            },
+            "title": "Registrations",
+            "type": "array"
+          }
+        },
+        "required": [
+          "registrations"
+        ],
+        "title": "PushRegistrationListResponse",
         "type": "object"
       },
       "RcloneConfigureRemoteRequest": {
@@ -2701,6 +3851,165 @@
           }
         },
         "title": "ScanRootRequest",
+        "type": "object"
+      },
+      "ScenarioListResponse": {
+        "properties": {
+          "active_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Id"
+          },
+          "scenarios": {
+            "items": {
+              "$ref": "#/components/schemas/ScenarioResponse"
+            },
+            "title": "Scenarios",
+            "type": "array"
+          }
+        },
+        "required": [
+          "scenarios",
+          "active_id"
+        ],
+        "title": "ScenarioListResponse",
+        "type": "object"
+      },
+      "ScenarioResponse": {
+        "description": "``Scenario.to_dict()``; optional blocks are omitted when unused.",
+        "properties": {
+          "bluetooth": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bluetooth"
+          },
+          "capture_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Capture Source"
+          },
+          "capture_sources": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Capture Sources"
+          },
+          "color": {
+            "title": "Color",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "motion": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Motion"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "node_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Node Id"
+          },
+          "setup_profile": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Setup Profile"
+          },
+          "transition_in": {
+            "$ref": "#/components/schemas/ScenarioTransition"
+          },
+          "wallpaper": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wallpaper"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "node_id",
+          "color",
+          "transition_in"
+        ],
+        "title": "ScenarioResponse",
+        "type": "object"
+      },
+      "ScenarioTransition": {
+        "properties": {
+          "duration_ms": {
+            "title": "Duration Ms",
+            "type": "integer"
+          },
+          "style": {
+            "title": "Style",
+            "type": "string"
+          }
+        },
+        "required": [
+          "style",
+          "duration_ms"
+        ],
+        "title": "ScenarioTransition",
         "type": "object"
       },
       "SelectOutputRequest": {
@@ -3465,6 +4774,22 @@
           "endpoint"
         ],
         "title": "WGPeerRequest",
+        "type": "object"
+      },
+      "WhipSessionListResponse": {
+        "properties": {
+          "sessions": {
+            "items": {
+              "$ref": "#/components/schemas/MobileSessionResponse"
+            },
+            "title": "Sessions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "sessions"
+        ],
+        "title": "WhipSessionListResponse",
         "type": "object"
       },
       "WindowRef-Input": {
@@ -10106,9 +11431,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Create Token Api V1 Auth Token Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ControllerTokenResponse"
                 }
               }
             },
@@ -12087,9 +13410,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response List Cameras Api V1 Cameras Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/CameraListResponse"
                 }
               }
             },
@@ -12364,9 +13685,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Whip Sessions List Api V1 Cameras Whip Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/WhipSessionListResponse"
                 }
               }
             },
@@ -12485,9 +13804,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Whip Get Api V1 Cameras Whip  Session Id  Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/MobileSessionResponse"
                 }
               }
             },
@@ -12603,9 +13920,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Get Camera Api V1 Cameras  Camera Id  Get",
-                  "type": "object"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CameraResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/WhipSessionListResponse"
+                    }
+                  ],
+                  "title": "Response Get Camera Api V1 Cameras  Camera Id  Get"
                 }
               }
             },
@@ -20553,9 +21876,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Guest List Api V1 Guests Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/GuestListResponse"
                 }
               }
             },
@@ -20586,9 +21907,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Guest Create Invite Api V1 Guests Invite Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/GuestInviteResponse"
                 }
               }
             },
@@ -20668,9 +21987,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Guest Get Invite Api V1 Guests Invite  Invite Id  Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/GuestInvite"
                 }
               }
             },
@@ -27765,9 +29082,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response List Nodes Api V1 Nodes Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/NodeListResponse"
                 }
               }
             },
@@ -27948,9 +29263,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Get Node Api V1 Nodes  Node Id  Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/NodeResponse"
                 }
               }
             },
@@ -33861,9 +35174,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Notification List Api V1 Notifications Get",
-                  "type": "object"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NotificationMobileListResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NotificationChannelListResponse"
+                    }
+                  ],
+                  "title": "Response Notification List Api V1 Notifications Get"
                 }
               }
             },
@@ -36313,9 +37632,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Push Register Api V1 Push Register Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/PushRegisterResponse"
                 }
               }
             },
@@ -36344,9 +37661,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Push List Registrations Api V1 Push Registrations Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/PushRegistrationListResponse"
                 }
               }
             },
@@ -38929,9 +40244,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response List Scenarios Api V1 Scenarios Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ScenarioListResponse"
                 }
               }
             },
@@ -39048,9 +40361,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Get Scenario Api V1 Scenarios  Scenario Id  Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ScenarioResponse"
                 }
               }
             },
