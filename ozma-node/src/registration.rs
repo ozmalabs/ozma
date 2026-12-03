@@ -101,6 +101,7 @@ pub struct RegistrationExtras {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub audio_vban_port: Option<u16>,
     /// UDP port receiving controller microphone VBAN frames.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub mic_vban_port: Option<u16>,
     /// External VNC endpoint, or a typed not-configured state.
     pub vnc: VncRegistration,
@@ -912,6 +913,7 @@ mod tests {
         let mic =
             RegistrationExtras::resolve(None, None, None, None).with_mic_vban_port(Some(6982));
         assert_eq!(mic.mic_vban_port, Some(6982));
+        assert_eq!(serde_json::to_value(&mic).unwrap()["mic_vban_port"], 6982);
         assert!(
             !mic.unsupported_controller_fields
                 .contains(&"mic_vban_port".to_owned())
