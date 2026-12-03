@@ -1,0 +1,10 @@
+{
+  "format": "ozma-network-ir-routeros-fixtures-experimental-1",
+  "cases": [
+    {"id":"success","raw":{"bridge":[{"name":"bridge1","vlan-filtering":true,"future":"kept"}],"bridge_ports":[{"interface":"ether2","pvid":20,"hw_configured":true,"hw_operational":false,"vendor-extra":"kept"}],"bridge_vlans":[{"vlan_ids":"20","tagged":["bridge1","ether2"],"untagged":[]}]},"expected_status":"complete"},
+    {"id":"empty","raw":{"bridge":[],"bridge_ports":[],"bridge_vlans":[]},"expected_status":"complete"},
+    {"id":"partial","raw":{"bridge":[{"name":"bridge1"}],"bridge_ports":[],"_read_errors":{"bridge_vlans":"unavailable"}},"expected_status":"partial"},
+    {"id":"unavailable","raw":{"_read_errors":{"bridge":"unavailable","bridge_ports":"unavailable","bridge_vlans":"unavailable"}},"expected_status":"unavailable"},
+    {"id":"unknown-data","raw":{"bridge":[{"name":"bridge1","vendor-unknown":{"x":1}}],"bridge_ports":[{"interface":"ether2","pvid":20,"hw_configured":true,"hw_operational":true,"future-field":"opaque"}],"bridge_vlans":[{"vlan_ids":"20","future-vlan-field":7}]},"expected_status":"complete"}
+  ]
+}
