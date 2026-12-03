@@ -175,7 +175,7 @@ def test_credentials_endpoint_returns_an_ephemeral_set(tmp_path):
     assert verify_credential(SECRET, body["username"], body["credential"])
 
 
-def test_credentials_endpoint_uses_the_authenticated_caller_as_subject(
+def test_credentials_endpoint_uses_the_authenticated_node_as_subject(
     tmp_path, monkeypatch
 ):
     import api as controller_api
@@ -200,10 +200,15 @@ def test_credentials_endpoint_uses_the_authenticated_caller_as_subject(
     assert client.get("/api/v1/turn/credentials").status_code == 401
     response = client.get(
         "/api/v1/turn/credentials",
-        headers={"Authorization": "Bearer read-token"},
+        headers={"Authorization": "Bearer node-token"},
     )
     assert response.status_code == 200
-    assert response.json()["username"].endswith(":reader")
+    assert response.json()["username"].endswith(":node-a")
+    # A dashboard JWT is not a node identity and must not mint relay credentials.
+    assert client.get(
+        "/api/v1/turn/credentials",
+        headers={"Authorization": "Bearer read-token"},
+    ).status_code == 401
 
 
 def test_credentials_endpoint_is_typed_when_not_configured(tmp_path):
@@ -220,17 +225,15 @@ def test_credentials_endpoint_is_typed_when_not_configured(tmp_path):
     assert both.json()["detail"]["code"] == "turn_subject_invalid"
 
 
-def test_credentials_endpoint_requires_read_scope(tmp_path, monkeypatch):
+def test_credentials_endpoint_requires_a_node_token(tmp_path, monkeypatch):
     import api as controller_api
 
     monkeypatch.setattr(
         controller_api,
         "verify_jwt",
         lambda token, _key: (
-            {"sub": "reader", "scopes": ["read"]}
-            if token == "read-token"
-            else {"sub": "writer", "scopes": ["write"]}
-            if token == "write-token"
+            {"sub": "admin", "scopes": ["admin", "write", "read"]}
+            if token == "admin-token"
             else None
         ),
     )
@@ -244,12 +247,13 @@ def test_credentials_endpoint_requires_read_scope(tmp_path, monkeypatch):
     client = TestClient(app)
     assert client.get(
         "/api/v1/turn/credentials?node_id=node-a",
-        headers={"Authorization": "Bearer read-token"},
+        headers={"Authorization": "Bearer node-token"},
     ).status_code == 200
+    # Even an admin JWT is rejected: relay credentials are issued to nodes.
     assert client.get(
         "/api/v1/turn/credentials?node_id=node-a",
-        headers={"Authorization": "Bearer write-token"},
-    ).status_code == 403
+        headers={"Authorization": "Bearer admin-token"},
+    ).status_code == 401
 
 
 def _auth_app(tmp_path, mesh_ca):
@@ -258,9 +262,11 @@ def _auth_app(tmp_path, mesh_ca):
     from scenarios import ScenarioManager
     from state import AppState
 
+    state = AppState(node_token_store_path=tmp_path / "node_tokens.json")
+    state.set_node_token("node-a", "node-token", source="enrollment")
     return build_app(
-        AppState(),
-        ScenarioManager(tmp_path / "scenarios.json", AppState()),
+        state,
+        ScenarioManager(tmp_path / "scenarios.json", state),
         auth_config=AuthConfig(enabled=True),
         mesh_ca=mesh_ca,
         turn_issuer=_issuer(),

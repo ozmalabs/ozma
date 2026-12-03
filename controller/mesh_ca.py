@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import datetime as _dt
 import hashlib
+import json
 import os
 import threading
 from dataclasses import dataclass
@@ -34,9 +35,24 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
+from mesh_revocations import (
+    DEFAULT_FEED_TTL_SECONDS,
+    MAX_FEED_TTL_SECONDS,
+    MeshRevocationError,
+    RevocationEntry,
+    parse_timestamp,
+    build_feed,
+    canonical_revocation_body,
+)
+
 DEFAULT_CA_DIR = Path(__file__).resolve().parent / "mesh_ca"
 CA_CERT_FILE = "mesh-ca.cert.pem"
 CA_KEY_FILE = "mesh-ca.key.pem"
+# Previous CA certificate kept during a rotation overlap. The private key is
+# discarded when the CA rotates; the certificate alone is enough to trust
+# leaves issued before the rotation.
+PREVIOUS_CA_CERT_FILE = "mesh-ca.previous.cert.pem"
+ROTATION_STATE_FILE = "mesh-ca.rotation.json"
 DEFAULT_CA_VALIDITY_DAYS = 3650  # ten years
 DEFAULT_NODE_VALIDITY_DAYS = 90
 MAX_NODE_VALIDITY_DAYS = 365
@@ -67,14 +83,24 @@ class IssuedMeshCertificate:
     chain_pem: str
     expires_at: _dt.datetime
     ca_fingerprint: str
+    serial_number: int
+    certificate_fingerprint: str
+    ca_not_after: _dt.datetime
+    previous_ca_not_after: _dt.datetime | None = None
 
     def to_dict(self) -> dict[str, str]:
-        return {
+        body = {
             "mesh_ca_certificate": self.certificate_pem,
             "mesh_ca_chain": self.chain_pem,
             "mesh_ca_expires_at": _format_timestamp(self.expires_at),
             "mesh_ca_fingerprint": self.ca_fingerprint,
+            "mesh_ca_not_after": _format_timestamp(self.ca_not_after),
         }
+        if self.previous_ca_not_after is not None:
+            body["previous_ca_not_after"] = _format_timestamp(
+                self.previous_ca_not_after
+            )
+        return body
 
 
 @dataclass(frozen=True)
@@ -84,13 +110,25 @@ class MeshCaStatus:
     ca_fingerprint: str
     certificate_pem: str
     expires_at: _dt.datetime
+    chain_pem: str = ""
+    previous_ca_fingerprint: str | None = None
+    previous_ca_not_after: _dt.datetime | None = None
 
     def to_dict(self) -> dict[str, str]:
-        return {
+        body = {
             "mesh_ca_fingerprint": self.ca_fingerprint,
             "mesh_ca_certificate": self.certificate_pem,
             "mesh_ca_expires_at": _format_timestamp(self.expires_at),
+            "mesh_ca_chain": self.chain_pem or self.certificate_pem,
+            "mesh_ca_not_after": _format_timestamp(self.expires_at),
         }
+        if self.previous_ca_fingerprint is not None:
+            body["mesh_ca_previous_fingerprint"] = self.previous_ca_fingerprint
+        if self.previous_ca_not_after is not None:
+            body["previous_ca_not_after"] = _format_timestamp(
+                self.previous_ca_not_after
+            )
+        return body
 
 
 class MeshCaIssuer:
@@ -112,6 +150,9 @@ class MeshCaIssuer:
         self._certificate: x509.Certificate | None = None
         self._key: ec.EllipticCurvePrivateKey | None = None
         self._fingerprint: str | None = None
+        self._previous_certificate: x509.Certificate | None = None
+        self._overlap_until: _dt.datetime | None = None
+        self._rotation_loaded = False
 
     # ── configuration ───────────────────────────────────────────────────────
 
@@ -165,6 +206,7 @@ class MeshCaIssuer:
                 self._load(certificate_path, key_path)
             else:
                 self._create(certificate_path, key_path)
+            self._load_rotation_state()
 
     # ── public properties ───────────────────────────────────────────────────
 
@@ -183,10 +225,178 @@ class MeshCaIssuer:
     def status(self) -> MeshCaStatus:
         self._ensure()
         assert self._certificate is not None
+        previous = self._previous_certificate if self._overlap_active() else None
         return MeshCaStatus(
             ca_fingerprint=self.fingerprint,
             certificate_pem=self.certificate_pem(),
             expires_at=self._certificate.not_valid_after_utc,
+            chain_pem=self.chain_pem(),
+            previous_ca_fingerprint=_fingerprint(previous) if previous else None,
+            previous_ca_not_after=self._overlap_until if previous else None,
+        )
+
+    def chain_pem(self) -> str:
+        """Current CA PEM, plus the previous CA during an active overlap."""
+        self._ensure()
+        parts = [self.certificate_pem()]
+        previous = self._previous_certificate
+        if previous is not None and self._overlap_active():
+            parts.append(_pem(previous))
+        return "".join(parts)
+
+    def previous_certificate_pem(self) -> str | None:
+        self._ensure()
+        if self._previous_certificate is None:
+            return None
+        return _pem(self._previous_certificate)
+
+    @property
+    def previous_fingerprint(self) -> str | None:
+        self._ensure()
+        if self._previous_certificate is None:
+            return None
+        return _fingerprint(self._previous_certificate)
+
+    @property
+    def overlap_until(self) -> _dt.datetime | None:
+        self._ensure()
+        return self._overlap_until if self._overlap_active() else None
+
+    def _overlap_active(self) -> bool:
+        return (
+            self._overlap_until is not None
+            and self._overlap_until > _dt.datetime.now(_dt.timezone.utc)
+        )
+
+    # ── rotation ────────────────────────────────────────────────────────────
+
+    def rotate(self, overlap_seconds: int = 7 * 24 * 60 * 60) -> MeshCaStatus:
+        """Replace the current CA, keeping the old certificate for ``overlap_seconds``.
+
+        New leaves are signed by the new key. Peers that fetched the previous
+        chain keep trusting old leaves until the overlap deadline; after that
+        only the new certificate is advertised. The previous private key is
+        discarded with the old key file, so a leaked old key cannot sign new
+        leaves after rotation.
+        """
+        self._ensure()
+        if not isinstance(overlap_seconds, int) or not 0 <= overlap_seconds <= 365 * 24 * 60 * 60:
+            raise MeshCaError(
+                "mesh_ca_overlap_invalid",
+                "mesh CA overlap must be between 0 and 365 days",
+            )
+        with self._lock:
+            assert self._certificate is not None and self._key is not None
+            previous = self._certificate
+            previous_not_after = previous.not_valid_after_utc
+            self._write_rotation_state(
+                previous,
+                _dt.datetime.now(_dt.timezone.utc) + _dt.timedelta(seconds=overlap_seconds),
+            )
+            certificate_path = self._directory / CA_CERT_FILE
+            key_path = self._directory / CA_KEY_FILE
+            self._previous_certificate = previous
+            self._overlap_until = (
+                _dt.datetime.now(_dt.timezone.utc) + _dt.timedelta(seconds=overlap_seconds)
+                if overlap_seconds > 0
+                else _dt.datetime.now(_dt.timezone.utc)
+            )
+            # _create refuses to overwrite implicitly; remove the old pair first
+            # after the previous certificate has been archived.
+            certificate_path.unlink(missing_ok=True)
+            key_path.unlink(missing_ok=True)
+            self._certificate = None
+            self._key = None
+            self._fingerprint = None
+            self._create(certificate_path, key_path)
+            self._write_rotation_state(self._previous_certificate, self._overlap_until)
+            assert self._certificate is not None
+            return MeshCaStatus(
+                ca_fingerprint=self.fingerprint,
+                certificate_pem=self.certificate_pem(),
+                expires_at=self._certificate.not_valid_after_utc,
+                chain_pem=self.chain_pem(),
+                previous_ca_fingerprint=_fingerprint(previous),
+                previous_ca_not_after=(
+                    self._overlap_until if self._overlap_active() else None
+                ),
+            )
+
+    def set_overlap(self, overlap_seconds: int) -> MeshCaStatus:
+        """Set (or clear with ``0``) the previous-CA overlap deadline."""
+        self._ensure()
+        if not isinstance(overlap_seconds, int) or not 0 <= overlap_seconds <= 365 * 24 * 60 * 60:
+            raise MeshCaError(
+                "mesh_ca_overlap_invalid",
+                "mesh CA overlap must be between 0 and 365 days",
+            )
+        with self._lock:
+            if self._previous_certificate is None:
+                raise MeshCaError(
+                    "mesh_ca_no_previous",
+                    "mesh CA has no previous certificate to keep during an overlap",
+                )
+            self._overlap_until = (
+                _dt.datetime.now(_dt.timezone.utc) + _dt.timedelta(seconds=overlap_seconds)
+                if overlap_seconds > 0
+                else _dt.datetime.now(_dt.timezone.utc)
+            )
+            self._write_rotation_state(self._previous_certificate, self._overlap_until)
+            assert self._certificate is not None
+            return MeshCaStatus(
+                ca_fingerprint=self.fingerprint,
+                certificate_pem=self.certificate_pem(),
+                expires_at=self._certificate.not_valid_after_utc,
+                chain_pem=self.chain_pem(),
+                previous_ca_fingerprint=_fingerprint(self._previous_certificate),
+                previous_ca_not_after=(
+                    self._overlap_until if self._overlap_active() else None
+                ),
+            )
+
+    def clear_overlap(self) -> MeshCaStatus:
+        return self.set_overlap(0)
+
+    # ── revocation feed ─────────────────────────────────────────────────────
+
+    def sign_revocation_feed(
+        self,
+        entries: list[RevocationEntry],
+        *,
+        ttl_seconds: int = DEFAULT_FEED_TTL_SECONDS,
+        now: _dt.datetime | None = None,
+    ) -> dict:
+        """Sign the canonical revocation body with the mesh CA key.
+
+        The signature is ECDSA P-256/SHA-256 over the compact canonical JSON
+        body carried in ``signed_payload``. Nodes verify it with the CA
+        certificate they already trust; the feed itself is transport-agnostic.
+        """
+        self._ensure()
+        assert self._key is not None
+        if not isinstance(ttl_seconds, int) or not 0 < ttl_seconds <= MAX_FEED_TTL_SECONDS:
+            raise MeshRevocationError(
+                "mesh_revocation_feed_ttl_invalid",
+                f"revocation feed TTL must be between 1 and {MAX_FEED_TTL_SECONDS} seconds",
+            )
+        issued_at = (now or _dt.datetime.now(_dt.timezone.utc)).astimezone(
+            _dt.timezone.utc
+        ).replace(microsecond=0)
+        expires_at = issued_at + _dt.timedelta(seconds=ttl_seconds)
+        feed_entries = [entry.to_feed_dict() for entry in entries]
+        payload = canonical_revocation_body(
+            issued_at=_format_timestamp(issued_at),
+            expires_at=_format_timestamp(expires_at),
+            key_id=self.fingerprint,
+            entries=feed_entries,
+        )
+        signature = self._key.sign(payload, ec.ECDSA(hashes.SHA256()))
+        return build_feed(
+            issued_at=issued_at,
+            expires_at=expires_at,
+            key_id=self.fingerprint,
+            entries=entries,
+            signature=signature,
         )
 
     # ── issuance ────────────────────────────────────────────────────────────
@@ -270,9 +480,15 @@ class MeshCaIssuer:
         return IssuedMeshCertificate(
             node_id=node_id,
             certificate_pem=_pem(certificate),
-            chain_pem=self.certificate_pem(),
+            chain_pem=self.chain_pem(),
             expires_at=not_after,
             ca_fingerprint=self.fingerprint,
+            serial_number=certificate.serial_number,
+            certificate_fingerprint=_fingerprint(certificate),
+            ca_not_after=self._certificate.not_valid_after_utc,
+            previous_ca_not_after=(
+                self._overlap_until if self._overlap_active() else None
+            ),
         )
 
     # ── internals ───────────────────────────────────────────────────────────
@@ -280,6 +496,63 @@ class MeshCaIssuer:
     def _ensure(self) -> None:
         if self._certificate is None:
             self.initialise()
+
+    def _load_rotation_state(self) -> None:
+        if self._rotation_loaded:
+            return
+        self._rotation_loaded = True
+        state_path = self._directory / ROTATION_STATE_FILE
+        previous_path = self._directory / PREVIOUS_CA_CERT_FILE
+        if not state_path.is_file() or not previous_path.is_file():
+            return
+        try:
+            state = json.loads(state_path.read_text())
+            previous = x509.load_pem_x509_certificate(previous_path.read_bytes())
+        except (OSError, ValueError, TypeError) as error:
+            raise MeshCaError(
+                "mesh_ca_invalid", "mesh CA rotation state is not valid"
+            ) from error
+        if not isinstance(state, dict):
+            raise MeshCaError("mesh_ca_invalid", "mesh CA rotation state is not an object")
+        overlap_until = state.get("overlap_until")
+        try:
+            parsed_overlap = parse_timestamp(str(overlap_until)) if overlap_until else None
+        except MeshRevocationError as error:
+            raise MeshCaError("mesh_ca_invalid", str(error)) from error
+        self._previous_certificate = previous
+        self._overlap_until = parsed_overlap
+
+    def _write_rotation_state(
+        self,
+        previous: x509.Certificate | None,
+        overlap_until: _dt.datetime | None,
+    ) -> None:
+        previous_path = self._directory / PREVIOUS_CA_CERT_FILE
+        state_path = self._directory / ROTATION_STATE_FILE
+        try:
+            self._directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+            if previous is not None:
+                _write_private(previous_path, _pem(previous).encode("ascii"))
+                state = {
+                    "previous_fingerprint": _fingerprint(previous),
+                    "previous_not_after": _format_timestamp(
+                        previous.not_valid_after_utc
+                    ),
+                    "overlap_until": (
+                        _format_timestamp(overlap_until) if overlap_until else None
+                    ),
+                }
+            else:
+                previous_path.unlink(missing_ok=True)
+                state = {"previous_fingerprint": None, "overlap_until": None}
+            _write_private(
+                state_path,
+                json.dumps(state, sort_keys=True).encode("utf-8"),
+            )
+        except OSError as error:
+            raise MeshCaError(
+                "mesh_ca_io", f"write mesh CA rotation state: {error}"
+            ) from error
 
     def _load(self, certificate_path: Path, key_path: Path) -> None:
         try:

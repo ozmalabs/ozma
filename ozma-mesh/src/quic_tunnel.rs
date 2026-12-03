@@ -76,6 +76,7 @@ use rustls::{DigitallySignedStruct, DistinguishedName, RootCertStore, SignatureS
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tracing::{debug, warn};
+use x509_parser::prelude::FromDer;
 
 use crate::error::{MeshError, Result};
 use crate::mesh_ca::{MeshCa, DEFAULT_NODE_CERT_VALIDITY};
@@ -145,6 +146,9 @@ struct IdentityMetadata {
     /// write leaving a certificate and key from different enrollments.
     #[serde(default)]
     certificate_fingerprint: Option<String>,
+    /// Unix epoch after which the previous (overlap) CA is no longer trusted.
+    #[serde(default)]
+    previous_ca_not_after: Option<i64>,
 }
 
 impl Clone for MeshTlsIdentity {
@@ -544,10 +548,11 @@ impl MeshTlsIdentity {
         certificate_pem: &str,
         chain_pem: &str,
         expires_at: Option<i64>,
-    ) -> Result<(Self, Vec<u8>)> {
+        previous_ca_not_after: Option<i64>,
+    ) -> Result<(Self, Vec<Vec<u8>>)> {
         let node_id = validate_node_id(node_id)?;
         let certificate = decode_pem_certificate(certificate_pem)?;
-        let ca_certificate = decode_pem_certificate(chain_pem)?;
+        let ca_certificates = decode_pem_certificates(chain_pem)?;
         let key_path = directory.join(MESH_QUIC_NEXT_KEY_FILE);
         let key = std::fs::read(&key_path).map_err(|error| {
             MeshError::TransportUnavailable(format!(
@@ -555,28 +560,56 @@ impl MeshTlsIdentity {
                 key_path.display()
             ))
         })?;
-        let expires_at =
-            validate_issued_certificate(&certificate, &ca_certificate, &key, node_id, expires_at)?;
+        let mut selected = None;
+        let mut expiry = None;
+        for ca_certificate in &ca_certificates {
+            match validate_issued_certificate(
+                &certificate,
+                ca_certificate,
+                &key,
+                node_id,
+                expires_at,
+            ) {
+                Ok(value) => {
+                    selected = Some(ca_certificate.clone());
+                    expiry = Some(value);
+                    break;
+                }
+                Err(error) => {
+                    debug!(%error, "mesh CA chain candidate did not sign the leaf");
+                }
+            }
+        }
+        let Some(signing_ca) = selected else {
+            return Err(MeshError::TransportInvalid(
+                "issued mesh certificate does not chain to any advertised mesh CA".to_owned(),
+            ));
+        };
+        let expires_at = expiry.unwrap_or_else(unix_now);
 
         let mut identity = Self::from_pkcs8(certificate, key)?;
         identity.node_id = Some(node_id.to_owned());
         identity.directory = Some(directory.to_path_buf());
-        identity.ca_fingerprint = Some(fingerprint_bytes(&CertificateDer::from(
-            ca_certificate.clone(),
-        )));
+        identity.ca_fingerprint =
+            Some(fingerprint_bytes(&CertificateDer::from(signing_ca.clone())));
         identity.expires_at = Some(expires_at);
-        persist_issued_pem(&identity, &ca_certificate, directory)?;
+        persist_issued_pem(
+            &identity,
+            &ca_certificates,
+            previous_ca_not_after,
+            directory,
+        )?;
         let _ = std::fs::remove_file(directory.join(MESH_QUIC_CSR_FILE));
         let _ = std::fs::remove_file(directory.join(MESH_QUIC_NEXT_KEY_FILE));
-        Ok((identity, ca_certificate))
+        Ok((identity, ca_certificates))
     }
 
-    /// Load a persisted controller-issued identity and its CA certificate.
+    /// Load a persisted controller-issued identity and its CA chain.
     ///
     /// Returns `Ok(None)` when no certificate, key or issuer metadata exists;
     /// a partial or inconsistent set is a typed error rather than a silent
     /// regeneration.
-    pub fn load_issued(directory: &Path, node_id: &str) -> Result<Option<(Self, Vec<u8>)>> {
+    pub fn load_issued(directory: &Path, node_id: &str) -> Result<Option<(Self, Vec<Vec<u8>>)>> {
         let certificate_path = directory.join(MESH_QUIC_CERT_FILE);
         let key_path = directory.join(MESH_QUIC_KEY_FILE);
         let metadata_path = directory.join(MESH_QUIC_ISSUER_FILE);
@@ -616,9 +649,29 @@ impl MeshTlsIdentity {
         let ca_pem = String::from_utf8(std::fs::read(&ca_path)?).map_err(|_| {
             MeshError::TransportInvalid("mesh QUIC CA certificate is not UTF-8 PEM".to_owned())
         })?;
-        let ca_certificate = decode_pem_certificate(&ca_pem)?;
-        let ca_fingerprint = fingerprint_bytes(&CertificateDer::from(ca_certificate.clone()));
-        if metadata.ca_fingerprint != format_certificate_fingerprint(&ca_fingerprint) {
+        let ca_certificates = decode_pem_certificates(&ca_pem)?;
+        let mut ca_certificates = ca_certificates;
+        if metadata
+            .previous_ca_not_after
+            .is_some_and(|deadline| unix_now() >= deadline)
+        {
+            // The overlap is over: only the current CA remains trusted. A leaf
+            // signed by the previous CA then fails validation below, forcing a
+            // fresh enrollment instead of continuing to trust an old leaf.
+            ca_certificates.truncate(1);
+        }
+        let ca_fingerprints = ca_certificates
+            .iter()
+            .map(|der| {
+                format_certificate_fingerprint(&fingerprint_bytes(&CertificateDer::from(
+                    der.clone(),
+                )))
+            })
+            .collect::<Vec<_>>();
+        if !ca_fingerprints
+            .iter()
+            .any(|fingerprint| fingerprint.eq_ignore_ascii_case(&metadata.ca_fingerprint))
+        {
             return Err(MeshError::TransportInvalid(format!(
                 "mesh QUIC identity in {} does not match its CA chain",
                 directory.display()
@@ -635,19 +688,33 @@ impl MeshTlsIdentity {
             }
         }
         let key = std::fs::read(&key_path)?;
-        let expires_at = validate_issued_certificate(
-            &certificate,
-            &ca_certificate,
-            &key,
-            node_id,
-            metadata.expires_at,
-        )?;
+        let mut signing_ca = None;
+        let mut expires_at = None;
+        for ca_certificate in &ca_certificates {
+            if let Ok(value) = validate_issued_certificate(
+                &certificate,
+                ca_certificate,
+                &key,
+                node_id,
+                metadata.expires_at,
+            ) {
+                signing_ca = Some(ca_certificate.clone());
+                expires_at = Some(value);
+                break;
+            }
+        }
+        let Some(signing_ca) = signing_ca else {
+            return Err(MeshError::TransportInvalid(format!(
+                "mesh QUIC identity in {} does not chain to its persisted CA chain",
+                directory.display()
+            )));
+        };
         let mut identity = Self::from_pkcs8(certificate, key)?;
         identity.node_id = Some(node_id.to_owned());
         identity.directory = Some(directory.to_path_buf());
-        identity.ca_fingerprint = Some(ca_fingerprint);
-        identity.expires_at = Some(expires_at);
-        Ok(Some((identity, ca_certificate)))
+        identity.ca_fingerprint = Some(fingerprint_bytes(&CertificateDer::from(signing_ca)));
+        identity.expires_at = expires_at;
+        Ok(Some((identity, ca_certificates)))
     }
 
     fn fingerprint_hex(&self) -> String {
@@ -682,6 +749,7 @@ fn persist_issued_identity(
         ca_fingerprint: ca.fingerprint(),
         expires_at: identity.expires_at,
         certificate_fingerprint: Some(identity.fingerprint()),
+        previous_ca_not_after: None,
     };
     let metadata = serde_json::to_vec(&metadata)?;
     write_private_file(
@@ -705,20 +773,33 @@ fn persist_issued_identity(
 /// presenting a mismatched key/certificate.
 fn persist_issued_pem(
     identity: &MeshTlsIdentity,
-    ca_certificate_der: &[u8],
+    ca_certificates_der: &[Vec<u8>],
+    previous_ca_not_after: Option<i64>,
     directory: &Path,
 ) -> Result<()> {
-    let ca_pem = encode_pem_certificate(ca_certificate_der, "CERTIFICATE")?;
+    let signing_ca = ca_certificates_der
+        .first()
+        .ok_or_else(|| MeshError::TransportInvalid("mesh CA chain must not be empty".to_owned()))?;
+    let mut ca_pem = String::new();
+    for der in ca_certificates_der {
+        ca_pem.push_str(&encode_pem_certificate(der, "CERTIFICATE")?);
+    }
     let metadata = IdentityMetadata {
         node_id: identity
             .node_id
             .clone()
             .ok_or_else(|| MeshError::TransportInvalid("identity has no node id".to_owned()))?,
-        ca_fingerprint: format_certificate_fingerprint(&fingerprint_bytes(&CertificateDer::from(
-            ca_certificate_der.to_vec(),
-        ))),
+        ca_fingerprint: identity
+            .ca_fingerprint
+            .map(|fingerprint| format_certificate_fingerprint(&fingerprint))
+            .unwrap_or_else(|| {
+                format_certificate_fingerprint(&fingerprint_bytes(&CertificateDer::from(
+                    signing_ca.clone(),
+                )))
+            }),
         expires_at: identity.expires_at,
         certificate_fingerprint: Some(identity.fingerprint()),
+        previous_ca_not_after,
     };
     let metadata = serde_json::to_vec(&metadata)?;
     write_private_file(
@@ -743,34 +824,48 @@ fn unix_now() -> i64 {
 
 /// Decode exactly one PEM certificate block into DER.
 fn decode_pem_certificate(pem: &str) -> Result<Vec<u8>> {
-    use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
-
-    let begin = "-----BEGIN CERTIFICATE-----";
-    let end = "-----END CERTIFICATE-----";
-    let start = pem.find(begin).ok_or_else(|| {
-        MeshError::TransportInvalid("mesh CA certificate PEM has no BEGIN marker".to_owned())
-    })?;
-    let body_start = start + begin.len();
-    let relative_end = pem[body_start..].find(end).ok_or_else(|| {
-        MeshError::TransportInvalid("mesh CA certificate PEM has no END marker".to_owned())
-    })?;
-    let body = &pem[body_start..body_start + relative_end];
-    if pem[body_start + relative_end + end.len()..].contains(begin) {
+    let mut certificates = decode_pem_certificates(pem)?;
+    if certificates.len() != 1 {
         return Err(MeshError::TransportInvalid(
             "mesh CA certificate PEM contains more than one certificate".to_owned(),
         ));
     }
-    let der = B64
-        .decode(body.split_whitespace().collect::<String>())
-        .map_err(|error| {
-            MeshError::TransportInvalid(format!("decode mesh certificate PEM: {error}"))
+    Ok(certificates.remove(0))
+}
+
+/// Decode every PEM certificate block, preserving order (current CA first).
+fn decode_pem_certificates(pem: &str) -> Result<Vec<Vec<u8>>> {
+    use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
+
+    let begin = "-----BEGIN CERTIFICATE-----";
+    let end = "-----END CERTIFICATE-----";
+    let mut certificates = Vec::new();
+    let mut remaining = pem;
+    while let Some(start) = remaining.find(begin) {
+        let body_start = start + begin.len();
+        let relative_end = remaining[body_start..].find(end).ok_or_else(|| {
+            MeshError::TransportInvalid("mesh CA certificate PEM has no END marker".to_owned())
         })?;
-    if der.is_empty() {
+        let body = &remaining[body_start..body_start + relative_end];
+        let der = B64
+            .decode(body.split_whitespace().collect::<String>())
+            .map_err(|error| {
+                MeshError::TransportInvalid(format!("decode mesh certificate PEM: {error}"))
+            })?;
+        if der.is_empty() {
+            return Err(MeshError::TransportInvalid(
+                "mesh certificate PEM is empty".to_owned(),
+            ));
+        }
+        certificates.push(der);
+        remaining = &remaining[body_start + relative_end + end.len()..];
+    }
+    if certificates.is_empty() {
         return Err(MeshError::TransportInvalid(
-            "mesh certificate PEM is empty".to_owned(),
+            "mesh CA certificate PEM has no BEGIN marker".to_owned(),
         ));
     }
-    Ok(der)
+    Ok(certificates)
 }
 
 fn encode_pem_certificate(der: &[u8], label: &str) -> Result<String> {
@@ -908,18 +1003,24 @@ impl TrustedMeshPeer {
 /// key is intentionally absent and never serialized.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MeshQuicTrustConfig {
-    /// DER mesh CA certificate.
+    /// DER mesh CA certificate (the current/primary trust anchor).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ca_certificate: Option<Vec<u8>>,
+    /// Additional DER CA certificates trusted during a rotation overlap.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub additional_ca_certificates: Vec<Vec<u8>>,
     /// Path to a DER mesh CA certificate (used when `ca_certificate` is empty).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ca_path: Option<PathBuf>,
-    /// Expected SHA-256 of the CA certificate.
+    /// Expected SHA-256 of the primary CA certificate.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trusted_ca_fingerprint: Option<String>,
     /// Revoked leaf certificate fingerprints (lowercase hex).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub revoked_fingerprints: Vec<String>,
+    /// Revoked leaf certificate serials (lowercase hex, no `0x`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub revoked_serials: Vec<String>,
     /// Accept pinned self-signed peers (migration only).
     #[serde(default)]
     pub allow_self_signed: bool,
@@ -962,16 +1063,20 @@ impl fmt::Display for MeshQuicTrustMode {
 /// Resolved CA trust anchors for one listener/connector.
 #[derive(Clone)]
 struct CaTrust {
-    certificate: CertificateDer<'static>,
-    fingerprint: [u8; 32],
-    revoked: Arc<HashSet<[u8; 32]>>,
+    certificates: Vec<CertificateDer<'static>>,
+    fingerprints: Vec<[u8; 32]>,
     allow_self_signed: bool,
 }
 
+impl CaTrust {
+    fn primary_fingerprint(&self) -> [u8; 32] {
+        self.fingerprints.first().copied().unwrap_or([0u8; 32])
+    }
+}
+
 fn resolve_ca_trust(
-    certificate_der: Vec<u8>,
+    certificate_der: Vec<Vec<u8>>,
     trusted_ca_fingerprint: Option<&str>,
-    revoked: HashSet<[u8; 32]>,
     allow_self_signed: bool,
 ) -> Result<CaTrust> {
     if certificate_der.is_empty() {
@@ -979,22 +1084,35 @@ fn resolve_ca_trust(
             "mesh CA certificate must not be empty".to_owned(),
         ));
     }
-    let certificate = CertificateDer::from(certificate_der);
-    let fingerprint = fingerprint_bytes(&certificate);
+    let mut certificates = Vec::with_capacity(certificate_der.len());
+    let mut fingerprints = Vec::with_capacity(certificate_der.len());
+    for der in certificate_der {
+        if der.is_empty() {
+            return Err(MeshError::TransportInvalid(
+                "mesh CA certificate must not be empty".to_owned(),
+            ));
+        }
+        let certificate = CertificateDer::from(der);
+        let fingerprint = fingerprint_bytes(&certificate);
+        if fingerprints.contains(&fingerprint) {
+            continue;
+        }
+        fingerprints.push(fingerprint);
+        certificates.push(certificate);
+    }
     if let Some(expected) = trusted_ca_fingerprint {
         let expected = parse_certificate_fingerprint(expected)?;
-        if expected != fingerprint {
+        if fingerprints.first().copied() != Some(expected) {
             return Err(MeshError::TransportInvalid(format!(
                 "mesh CA certificate fingerprint {} does not match trusted_ca_fingerprint {}",
-                format_certificate_fingerprint(&fingerprint),
+                format_certificate_fingerprint(&fingerprints[0]),
                 format_certificate_fingerprint(&expected)
             )));
         }
     }
     Ok(CaTrust {
-        certificate,
-        fingerprint,
-        revoked: Arc::new(revoked),
+        certificates,
+        fingerprints,
         allow_self_signed,
     })
 }
@@ -1005,9 +1123,9 @@ impl fmt::Debug for CaTrust {
             .debug_struct("CaTrust")
             .field(
                 "ca_fingerprint",
-                &format_certificate_fingerprint(&self.fingerprint),
+                &format_certificate_fingerprint(&self.primary_fingerprint()),
             )
-            .field("revoked", &self.revoked.len())
+            .field("trusted_cas", &self.certificates.len())
             .field("allow_self_signed", &self.allow_self_signed)
             .finish()
     }
@@ -1133,6 +1251,72 @@ impl QuicTunnelConfig {
     }
 }
 
+/// Parsed revoked-leaf set shared by every handshake until the next feed.
+#[derive(Clone, Debug, Default)]
+struct RevokedSet {
+    fingerprints: HashSet<[u8; 32]>,
+    serials: HashSet<String>,
+}
+
+type SharedRevoked = Arc<std::sync::RwLock<RevokedSet>>;
+
+impl RevokedSet {
+    fn from_lists(fingerprints: &[String], serials: &[String]) -> Result<Self> {
+        let fingerprints = fingerprints
+            .iter()
+            .map(|value| parse_certificate_fingerprint(value))
+            .collect::<Result<HashSet<_>>>()?;
+        let mut parsed_serials = HashSet::with_capacity(serials.len());
+        for serial in serials {
+            let normalised = serial.trim().trim_start_matches("0x").to_ascii_lowercase();
+            if normalised.is_empty() || !normalised.chars().all(|ch| ch.is_ascii_hexdigit()) {
+                return Err(MeshError::TransportInvalid(format!(
+                    "invalid revoked certificate serial {serial:?}"
+                )));
+            }
+            parsed_serials.insert(normalised.trim_start_matches('0').to_owned());
+        }
+        Ok(Self {
+            fingerprints,
+            serials: parsed_serials,
+        })
+    }
+
+    fn contains_certificate(&self, certificate_der: &[u8]) -> bool {
+        let fingerprint = fingerprint_bytes(&CertificateDer::from(certificate_der.to_vec()));
+        if self.fingerprints.contains(&fingerprint) {
+            return true;
+        }
+        let Ok((_, certificate)) =
+            x509_parser::certificate::X509Certificate::from_der(certificate_der)
+        else {
+            return false;
+        };
+        let serial = x509_serial_hex(certificate.raw_serial());
+        self.serials.contains(&serial)
+    }
+}
+
+fn x509_serial_hex(bytes: &[u8]) -> String {
+    let hex = bytes
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
+    let trimmed = hex.trim_start_matches('0');
+    if trimmed.is_empty() {
+        "0".to_owned()
+    } else {
+        trimmed.to_owned()
+    }
+}
+
+fn shared_revocations(fingerprints: &[String], serials: &[String]) -> Result<SharedRevoked> {
+    Ok(Arc::new(std::sync::RwLock::new(RevokedSet::from_lists(
+        fingerprints,
+        serials,
+    )?)))
+}
+
 /// Everything the node needs to run the QUIC mesh listener and connector.
 #[derive(Clone, Debug)]
 pub struct MeshQuicConfig {
@@ -1148,6 +1332,8 @@ pub struct MeshQuicConfig {
     /// DER mesh CA certificate. When absent (and `ca_path` is also empty) the
     /// peer leaf fingerprint remains the trust root.
     pub ca_certificate: Option<Vec<u8>>,
+    /// Additional DER CA certificates trusted during a rotation overlap.
+    pub additional_ca_certificates: Vec<Vec<u8>>,
     /// Path to a DER mesh CA certificate, used when `ca_certificate` is empty.
     pub ca_path: Option<PathBuf>,
     /// Optional expected SHA-256 of the CA certificate. A mismatch is a typed
@@ -1156,6 +1342,8 @@ pub struct MeshQuicConfig {
     /// Lowercase hex SHA-256 fingerprints of revoked peer leaf certificates.
     /// Checked during every handshake in both trust modes.
     pub revoked_fingerprints: Vec<String>,
+    /// Lowercase hex serials of revoked peer leaf certificates.
+    pub revoked_serials: Vec<String>,
     /// Accept pinned self-signed peers even when a CA is configured. Off by
     /// default; this is a migration/compatibility escape hatch only.
     pub allow_self_signed: bool,
@@ -1179,9 +1367,11 @@ impl MeshQuicConfig {
             tunnel,
             relay,
             ca_certificate: None,
+            additional_ca_certificates: Vec::new(),
             ca_path: None,
             trusted_ca_fingerprint: None,
             revoked_fingerprints: Vec::new(),
+            revoked_serials: Vec::new(),
             allow_self_signed: false,
             signing_ca: None,
         }
@@ -1197,9 +1387,11 @@ impl MeshQuicConfig {
     pub fn trust_config(&self) -> MeshQuicTrustConfig {
         MeshQuicTrustConfig {
             ca_certificate: self.ca_certificate.clone(),
+            additional_ca_certificates: self.additional_ca_certificates.clone(),
             ca_path: self.ca_path.clone(),
             trusted_ca_fingerprint: self.trusted_ca_fingerprint.clone(),
             revoked_fingerprints: self.revoked_fingerprints.clone(),
+            revoked_serials: self.revoked_serials.clone(),
             allow_self_signed: self.allow_self_signed,
         }
     }
@@ -1207,9 +1399,11 @@ impl MeshQuicConfig {
     /// Apply a controller/Connect-issued CA/trust policy bundle.
     pub fn with_trust_config(mut self, trust: MeshQuicTrustConfig) -> Self {
         self.ca_certificate = trust.ca_certificate;
+        self.additional_ca_certificates = trust.additional_ca_certificates;
         self.ca_path = trust.ca_path;
         self.trusted_ca_fingerprint = trust.trusted_ca_fingerprint;
         self.revoked_fingerprints = trust.revoked_fingerprints;
+        self.revoked_serials = trust.revoked_serials;
         self.allow_self_signed = trust.allow_self_signed;
         self
     }
@@ -1219,20 +1413,16 @@ impl MeshQuicConfig {
         self.revoked_set()?;
         Ok(match self.resolved_ca()? {
             Some(ca) => MeshQuicTrustMode::MeshCa {
-                ca_fingerprint: format_certificate_fingerprint(&ca.fingerprint),
+                ca_fingerprint: format_certificate_fingerprint(&ca.primary_fingerprint()),
                 allow_self_signed: ca.allow_self_signed,
             },
             None => MeshQuicTrustMode::SelfSignedPin,
         })
     }
 
-    /// Parse the revoked leaf fingerprint list.
-    fn revoked_set(&self) -> Result<Arc<HashSet<[u8; 32]>>> {
-        self.revoked_fingerprints
-            .iter()
-            .map(|value| parse_certificate_fingerprint(value))
-            .collect::<Result<HashSet<_>>>()
-            .map(Arc::new)
+    /// Parse the revoked leaf fingerprint/serial lists.
+    fn revoked_set(&self) -> Result<SharedRevoked> {
+        shared_revocations(&self.revoked_fingerprints, &self.revoked_serials)
     }
 
     /// Resolve the configured CA, if any.
@@ -1242,7 +1432,8 @@ impl MeshQuicConfig {
     /// guessed. `trusted_ca_fingerprint` is validated against the resolved
     /// certificate.
     fn resolved_ca(&self) -> Result<Option<CaTrust>> {
-        let certificate = match (&self.ca_certificate, &self.signing_ca, &self.ca_path) {
+        let mut certificates = Vec::new();
+        let primary = match (&self.ca_certificate, &self.signing_ca, &self.ca_path) {
             (Some(der), _, _) => Some(der.clone()),
             (None, Some(ca), _) => Some(ca.certificate_der().to_vec()),
             (None, None, Some(path)) => Some(std::fs::read(path).map_err(|error| {
@@ -1253,7 +1444,16 @@ impl MeshQuicConfig {
             })?),
             (None, None, None) => None,
         };
-        let Some(certificate) = certificate else {
+        if let Some(primary) = primary {
+            if primary.is_empty() {
+                return Err(MeshError::TransportInvalid(
+                    "mesh CA certificate must not be empty".to_owned(),
+                ));
+            }
+            certificates.push(primary);
+        }
+        certificates.extend(self.additional_ca_certificates.iter().cloned());
+        if certificates.is_empty() {
             if self.trusted_ca_fingerprint.is_some() {
                 return Err(MeshError::TransportInvalid(
                     "trusted_ca_fingerprint requires ca_certificate, ca_path, or a signing CA"
@@ -1261,31 +1461,13 @@ impl MeshQuicConfig {
                 ));
             }
             return Ok(None);
-        };
-        if certificate.is_empty() {
-            return Err(MeshError::TransportInvalid(
-                "mesh CA certificate must not be empty".to_owned(),
-            ));
         }
-        let certificate = CertificateDer::from(certificate);
-        let fingerprint = fingerprint_bytes(&certificate);
-        if let Some(expected) = &self.trusted_ca_fingerprint {
-            let expected = parse_certificate_fingerprint(expected)?;
-            if expected != fingerprint {
-                return Err(MeshError::TransportInvalid(format!(
-                    "mesh CA certificate fingerprint {} does not match trusted_ca_fingerprint {}",
-                    format_certificate_fingerprint(&fingerprint),
-                    format_certificate_fingerprint(&expected)
-                )));
-            }
-        }
-        let revoked = self.revoked_set()?;
-        Ok(Some(CaTrust {
-            certificate,
-            fingerprint,
-            revoked,
-            allow_self_signed: self.allow_self_signed,
-        }))
+        resolve_ca_trust(
+            certificates,
+            self.trusted_ca_fingerprint.as_deref(),
+            self.allow_self_signed,
+        )
+        .map(Some)
     }
 
     /// Provision from the node state directory and the process environment.
@@ -1342,21 +1524,25 @@ impl MeshQuicConfig {
     ///
     /// Returns `Ok(None)` when no controller-issued identity is persisted.
     pub fn provision_with_issued(node_id: &str, state_directory: &Path) -> Result<Option<Self>> {
-        let Some((identity, ca_certificate)) =
+        let Some((identity, ca_certificates)) =
             MeshTlsIdentity::load_issued(state_directory, node_id)?
         else {
             return Ok(None);
         };
-        let ca = CertificateDer::from(ca_certificate.clone());
+        let primary = ca_certificates.first().cloned().ok_or_else(|| {
+            MeshError::TransportInvalid("persisted mesh CA chain is empty".to_owned())
+        })?;
         let mut config = Self::new(
             identity,
             mesh_quic_bind_addr_from_env()?,
             QuicTunnelConfig::default(),
             MeshRelayConfig::from_env()?,
         );
-        config.ca_certificate = Some(ca_certificate);
-        config.trusted_ca_fingerprint =
-            Some(format_certificate_fingerprint(&fingerprint_bytes(&ca)));
+        config.trusted_ca_fingerprint = Some(format_certificate_fingerprint(&fingerprint_bytes(
+            &CertificateDer::from(primary.clone()),
+        )));
+        config.ca_certificate = Some(primary);
+        config.additional_ca_certificates = ca_certificates.into_iter().skip(1).collect();
         Ok(Some(config))
     }
 
@@ -1369,11 +1555,29 @@ impl MeshQuicConfig {
         tunnel: QuicTunnelConfig,
         relay: Option<MeshRelayConfig>,
     ) -> Result<Self> {
-        let ca = CertificateDer::from(ca_certificate_der.clone());
+        Self::from_issued_chain(identity, vec![ca_certificate_der], bind_addr, tunnel, relay)
+    }
+
+    /// Build a configuration from a controller-issued identity and a CA chain.
+    ///
+    /// The first certificate is the current trust anchor (and the expected
+    /// fingerprint); later certificates are trusted during a rotation overlap.
+    pub fn from_issued_chain(
+        identity: MeshTlsIdentity,
+        ca_certificates_der: Vec<Vec<u8>>,
+        bind_addr: SocketAddr,
+        tunnel: QuicTunnelConfig,
+        relay: Option<MeshRelayConfig>,
+    ) -> Result<Self> {
+        let primary = ca_certificates_der.first().cloned().ok_or_else(|| {
+            MeshError::TransportInvalid("mesh CA chain must not be empty".to_owned())
+        })?;
+        let ca = CertificateDer::from(primary.clone());
         let mut config = Self::new(identity, bind_addr, tunnel, relay);
-        config.ca_certificate = Some(ca_certificate_der);
         config.trusted_ca_fingerprint =
             Some(format_certificate_fingerprint(&fingerprint_bytes(&ca)));
+        config.ca_certificate = Some(primary);
+        config.additional_ca_certificates = ca_certificates_der.into_iter().skip(1).collect();
         Ok(config)
     }
 }
@@ -1433,7 +1637,7 @@ pub struct QuicTunnelListener {
     identity: Arc<Mutex<MeshTlsIdentity>>,
     trust: Arc<Mutex<MeshTrustSet>>,
     ca: Arc<Mutex<Option<Arc<CaTrust>>>>,
-    revoked: Arc<HashSet<[u8; 32]>>,
+    revoked: SharedRevoked,
     closed: AtomicBool,
     relay: Option<Arc<TurnRelaySocket>>,
 }
@@ -1464,7 +1668,7 @@ impl QuicTunnelListener {
             identity,
             trusted_peers,
             None,
-            Arc::new(HashSet::new()),
+            Arc::new(std::sync::RwLock::new(RevokedSet::default())),
             config,
         )
     }
@@ -1491,7 +1695,7 @@ impl QuicTunnelListener {
         identity: MeshTlsIdentity,
         trusted_peers: Vec<TrustedMeshPeer>,
         ca: Option<Arc<CaTrust>>,
-        revoked: Arc<HashSet<[u8; 32]>>,
+        revoked: SharedRevoked,
         config: QuicTunnelConfig,
     ) -> Result<Self> {
         let listener = Self::bind_dynamic_with_trust(bind_addr, identity, ca, revoked, config)?;
@@ -1515,7 +1719,13 @@ impl QuicTunnelListener {
         identity: MeshTlsIdentity,
         config: QuicTunnelConfig,
     ) -> Result<Self> {
-        Self::bind_dynamic_with_trust(bind_addr, identity, None, Arc::new(HashSet::new()), config)
+        Self::bind_dynamic_with_trust(
+            bind_addr,
+            identity,
+            None,
+            Arc::new(std::sync::RwLock::new(RevokedSet::default())),
+            config,
+        )
     }
 
     /// Bind a dynamic listener from a full mesh QUIC configuration (CA and/or
@@ -1538,7 +1748,7 @@ impl QuicTunnelListener {
         bind_addr: SocketAddr,
         identity: MeshTlsIdentity,
         ca: Option<Arc<CaTrust>>,
-        revoked: Arc<HashSet<[u8; 32]>>,
+        revoked: SharedRevoked,
         config: QuicTunnelConfig,
     ) -> Result<Self> {
         config.validate()?;
@@ -1580,7 +1790,7 @@ impl QuicTunnelListener {
         Self::bind_relayed_dynamic_with_trust(
             identity,
             None,
-            Arc::new(HashSet::new()),
+            Arc::new(std::sync::RwLock::new(RevokedSet::default())),
             config,
             relay,
         )
@@ -1606,7 +1816,7 @@ impl QuicTunnelListener {
     async fn bind_relayed_dynamic_with_trust(
         identity: MeshTlsIdentity,
         ca: Option<Arc<CaTrust>>,
-        revoked: Arc<HashSet<[u8; 32]>>,
+        revoked: SharedRevoked,
         config: QuicTunnelConfig,
         relay: &MeshRelayConfig,
     ) -> Result<Self> {
@@ -1721,15 +1931,45 @@ impl QuicTunnelListener {
         ca_certificate_der: Vec<u8>,
         trusted_ca_fingerprint: Option<&str>,
     ) -> Result<()> {
-        let ca = Arc::new(resolve_ca_trust(
-            ca_certificate_der,
+        self.reload_identity_with_ca_chain(
+            identity,
+            vec![ca_certificate_der],
             trusted_ca_fingerprint,
-            self.revoked.as_ref().clone(),
+        )
+    }
+
+    /// Replace the certificate and a full CA chain for new handshakes.
+    ///
+    /// During a controller CA rotation overlap the chain carries the current
+    /// CA first and the previous CA second. Existing links keep their session;
+    /// the next inbound handshake accepts leaves from either CA.
+    pub fn reload_identity_with_ca_chain(
+        &self,
+        identity: MeshTlsIdentity,
+        ca_certificates_der: Vec<Vec<u8>>,
+        trusted_ca_fingerprint: Option<&str>,
+    ) -> Result<()> {
+        let ca = Arc::new(resolve_ca_trust(
+            ca_certificates_der,
+            trusted_ca_fingerprint,
             self.ca_snapshot()
                 .map(|ca| ca.allow_self_signed)
                 .unwrap_or(false),
         )?);
         self.reload_identity_with_trust(identity, Some(ca))
+    }
+
+    /// Replace the revoked leaf set for every subsequent handshake.
+    ///
+    /// Existing TLS sessions are not torn down; the peer re-handshakes under
+    /// the new policy. A parse error leaves the previous set in place.
+    pub fn set_revocations(&self, fingerprints: &[String], serials: &[String]) -> Result<()> {
+        let parsed = RevokedSet::from_lists(fingerprints, serials)?;
+        *self
+            .revoked
+            .write()
+            .unwrap_or_else(|error| error.into_inner()) = parsed;
+        Ok(())
     }
 
     fn reload_identity_with_trust(
@@ -1765,7 +2005,7 @@ impl QuicTunnelListener {
     pub fn trust_mode(&self) -> MeshQuicTrustMode {
         match self.ca_snapshot() {
             Some(ca) => MeshQuicTrustMode::MeshCa {
-                ca_fingerprint: format_certificate_fingerprint(&ca.fingerprint),
+                ca_fingerprint: format_certificate_fingerprint(&ca.primary_fingerprint()),
                 allow_self_signed: ca.allow_self_signed,
             },
             None => MeshQuicTrustMode::SelfSignedPin,
@@ -1828,19 +2068,17 @@ impl QuicTunnelListener {
             )
         })?;
         let fingerprint = fingerprint_bytes(certificate);
-        if self.revoked.contains(&fingerprint) {
+        if self
+            .revoked
+            .read()
+            .unwrap_or_else(|error| error.into_inner())
+            .contains_certificate(certificate.as_ref())
+        {
             return Err(MeshError::TunnelCertificateRevoked(
                 "QUIC mesh peer certificate is revoked".to_owned(),
             ));
         }
         let ca = self.ca_snapshot();
-        if let Some(ca) = &ca {
-            if ca.revoked.contains(&fingerprint) {
-                return Err(MeshError::TunnelCertificateRevoked(
-                    "QUIC mesh peer certificate is revoked".to_owned(),
-                ));
-            }
-        }
         let trust = self.trust.lock().unwrap_or_else(|error| error.into_inner());
         let peer = match &ca {
             Some(ca) => trust
@@ -1883,7 +2121,7 @@ pub struct QuicTunnelConnector {
     identity: Arc<Mutex<MeshTlsIdentity>>,
     config: QuicTunnelConfig,
     ca: Arc<Mutex<Option<Arc<CaTrust>>>>,
-    revoked: Arc<HashSet<[u8; 32]>>,
+    revoked: SharedRevoked,
 }
 
 impl fmt::Debug for QuicTunnelConnector {
@@ -1905,7 +2143,7 @@ impl QuicTunnelConnector {
             identity: Arc::new(Mutex::new(identity)),
             config,
             ca: Arc::new(Mutex::new(None)),
-            revoked: Arc::new(HashSet::new()),
+            revoked: Arc::new(std::sync::RwLock::new(RevokedSet::default())),
         })
     }
 
@@ -1944,16 +2182,39 @@ impl QuicTunnelConnector {
         ca_certificate_der: Vec<u8>,
         trusted_ca_fingerprint: Option<&str>,
     ) -> Result<()> {
-        let ca = resolve_ca_trust(
-            ca_certificate_der,
+        self.reload_identity_with_ca_chain(
+            identity,
+            vec![ca_certificate_der],
             trusted_ca_fingerprint,
-            self.revoked.as_ref().clone(),
+        )
+    }
+
+    /// Replace the certificate and a full CA chain for the next dial.
+    pub fn reload_identity_with_ca_chain(
+        &self,
+        identity: MeshTlsIdentity,
+        ca_certificates_der: Vec<Vec<u8>>,
+        trusted_ca_fingerprint: Option<&str>,
+    ) -> Result<()> {
+        let ca = resolve_ca_trust(
+            ca_certificates_der,
+            trusted_ca_fingerprint,
             self.ca_snapshot()
                 .map(|ca| ca.allow_self_signed)
                 .unwrap_or(false),
         )?;
         self.set_identity(identity);
         *self.ca.lock().unwrap_or_else(|error| error.into_inner()) = Some(Arc::new(ca));
+        Ok(())
+    }
+
+    /// Replace the revoked leaf set for every subsequent dial.
+    pub fn set_revocations(&self, fingerprints: &[String], serials: &[String]) -> Result<()> {
+        let parsed = RevokedSet::from_lists(fingerprints, serials)?;
+        *self
+            .revoked
+            .write()
+            .unwrap_or_else(|error| error.into_inner()) = parsed;
         Ok(())
     }
 
@@ -1968,7 +2229,7 @@ impl QuicTunnelConnector {
     pub fn trust_mode(&self) -> MeshQuicTrustMode {
         match self.ca_snapshot() {
             Some(ca) => MeshQuicTrustMode::MeshCa {
-                ca_fingerprint: format_certificate_fingerprint(&ca.fingerprint),
+                ca_fingerprint: format_certificate_fingerprint(&ca.primary_fingerprint()),
                 allow_self_signed: ca.allow_self_signed,
             },
             None => MeshQuicTrustMode::SelfSignedPin,
@@ -2499,7 +2760,7 @@ fn build_server_config(
     identity: &MeshTlsIdentity,
     trust: Arc<Mutex<MeshTrustSet>>,
     ca: Option<&CaTrust>,
-    revoked: Arc<HashSet<[u8; 32]>>,
+    revoked: SharedRevoked,
     config: &QuicTunnelConfig,
     relayed: bool,
 ) -> Result<ServerConfig> {
@@ -2507,9 +2768,11 @@ fn build_server_config(
     let verifier: Arc<dyn ClientCertVerifier> = match ca {
         Some(ca) => {
             let mut roots = RootCertStore::empty();
-            roots.add(ca.certificate.clone()).map_err(|error| {
-                MeshError::TransportInvalid(format!("install mesh CA trust anchor: {error}"))
-            })?;
+            for certificate in &ca.certificates {
+                roots.add(certificate.clone()).map_err(|error| {
+                    MeshError::TransportInvalid(format!("install mesh CA trust anchor: {error}"))
+                })?;
+            }
             let inner =
                 WebPkiClientVerifier::builder_with_provider(Arc::new(roots), Arc::clone(&provider))
                     .build()
@@ -2552,7 +2815,7 @@ fn build_client_config(
     server_fingerprint: Option<[u8; 32]>,
     expected_node_id: &str,
     ca: Option<&CaTrust>,
-    revoked: Arc<HashSet<[u8; 32]>>,
+    revoked: SharedRevoked,
     alpn: &str,
     config: &QuicTunnelConfig,
     relayed: bool,
@@ -2561,9 +2824,11 @@ fn build_client_config(
     let verifier: Arc<dyn ServerCertVerifier> = match ca {
         Some(ca) => {
             let mut roots = RootCertStore::empty();
-            roots.add(ca.certificate.clone()).map_err(|error| {
-                MeshError::TransportInvalid(format!("install mesh CA trust anchor: {error}"))
-            })?;
+            for certificate in &ca.certificates {
+                roots.add(certificate.clone()).map_err(|error| {
+                    MeshError::TransportInvalid(format!("install mesh CA trust anchor: {error}"))
+                })?;
+            }
             let inner =
                 WebPkiServerVerifier::builder_with_provider(Arc::new(roots), Arc::clone(&provider))
                     .build()
@@ -2614,6 +2879,13 @@ fn build_client_config(
     Ok(client)
 }
 
+fn revoked_contains(revoked: &SharedRevoked, certificate: &CertificateDer<'_>) -> bool {
+    revoked
+        .read()
+        .unwrap_or_else(|error| error.into_inner())
+        .contains_certificate(certificate.as_ref())
+}
+
 fn is_unknown_issuer(error: &rustls::Error) -> bool {
     matches!(
         error,
@@ -2654,7 +2926,7 @@ fn transport_config(config: &QuicTunnelConfig, relayed: bool) -> Result<Transpor
 #[derive(Debug)]
 struct PinnedServerVerifier {
     expected: [u8; 32],
-    revoked: Arc<HashSet<[u8; 32]>>,
+    revoked: SharedRevoked,
     provider: Arc<rustls::crypto::CryptoProvider>,
 }
 
@@ -2668,7 +2940,7 @@ impl ServerCertVerifier for PinnedServerVerifier {
         _now: UnixTime,
     ) -> std::result::Result<ServerCertVerified, rustls::Error> {
         let fingerprint = fingerprint_bytes(end_entity);
-        if self.revoked.contains(&fingerprint) {
+        if revoked_contains(&self.revoked, end_entity) {
             warn!("QUIC mesh server certificate is revoked");
             return Err(rustls::Error::InvalidCertificate(
                 rustls::CertificateError::Revoked,
@@ -2730,7 +3002,7 @@ struct CaServerVerifier {
     expected_name: ServerName<'static>,
     expected_pin: Option<[u8; 32]>,
     allow_self_signed: bool,
-    revoked: Arc<HashSet<[u8; 32]>>,
+    revoked: SharedRevoked,
 }
 
 impl ServerCertVerifier for CaServerVerifier {
@@ -2743,7 +3015,7 @@ impl ServerCertVerifier for CaServerVerifier {
         now: UnixTime,
     ) -> std::result::Result<ServerCertVerified, rustls::Error> {
         let fingerprint = fingerprint_bytes(end_entity);
-        if self.revoked.contains(&fingerprint) {
+        if revoked_contains(&self.revoked, end_entity) {
             warn!("QUIC mesh server certificate is revoked");
             return Err(rustls::Error::InvalidCertificate(
                 rustls::CertificateError::Revoked,
@@ -2799,7 +3071,7 @@ impl ServerCertVerifier for CaServerVerifier {
 #[derive(Debug)]
 struct PinnedClientVerifier {
     trusted: Arc<Mutex<MeshTrustSet>>,
-    revoked: Arc<HashSet<[u8; 32]>>,
+    revoked: SharedRevoked,
     provider: Arc<rustls::crypto::CryptoProvider>,
 }
 
@@ -2825,7 +3097,7 @@ impl ClientCertVerifier for PinnedClientVerifier {
         _now: UnixTime,
     ) -> std::result::Result<ClientCertVerified, rustls::Error> {
         let fingerprint = fingerprint_bytes(end_entity);
-        if self.revoked.contains(&fingerprint) {
+        if revoked_contains(&self.revoked, end_entity) {
             warn!("QUIC mesh client certificate is revoked");
             return Err(rustls::Error::InvalidCertificate(
                 rustls::CertificateError::Revoked,
@@ -2890,7 +3162,7 @@ impl ClientCertVerifier for PinnedClientVerifier {
 struct CaClientVerifier {
     inner: Arc<dyn ClientCertVerifier>,
     trust: Arc<Mutex<MeshTrustSet>>,
-    revoked: Arc<HashSet<[u8; 32]>>,
+    revoked: SharedRevoked,
     allow_self_signed: bool,
 }
 
@@ -2914,7 +3186,7 @@ impl ClientCertVerifier for CaClientVerifier {
         now: UnixTime,
     ) -> std::result::Result<ClientCertVerified, rustls::Error> {
         let fingerprint = fingerprint_bytes(end_entity);
-        if self.revoked.contains(&fingerprint) {
+        if revoked_contains(&self.revoked, end_entity) {
             warn!("QUIC mesh client certificate is revoked");
             return Err(rustls::Error::InvalidCertificate(
                 rustls::CertificateError::Revoked,
@@ -2980,5 +3252,70 @@ impl ClientCertVerifier for CaClientVerifier {
 
     fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
         self.inner.supported_verify_schemes()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rotation_overlap_trusts_both_cas_and_reports_the_current_one() {
+        let previous = MeshCa::generate().expect("previous CA");
+        let current = MeshCa::generate().expect("current CA");
+        let identity = MeshTlsIdentity::issue_from_ca(&current, "node-a").expect("leaf");
+        let config = MeshQuicConfig::from_issued_chain(
+            identity,
+            vec![
+                current.certificate_der().to_vec(),
+                previous.certificate_der().to_vec(),
+            ],
+            "127.0.0.1:0".parse().expect("bind"),
+            QuicTunnelConfig::default(),
+            None,
+        )
+        .expect("config");
+        let trust = config.resolved_ca().expect("ca").expect("some");
+        assert_eq!(trust.certificates.len(), 2);
+        assert_eq!(
+            format_certificate_fingerprint(&trust.primary_fingerprint()),
+            current.fingerprint()
+        );
+        assert!(matches!(
+            config.trust_mode().expect("mode"),
+            MeshQuicTrustMode::MeshCa { .. }
+        ));
+    }
+
+    #[test]
+    fn revoked_serial_rejects_a_leaf_without_a_fingerprint_entry() {
+        let ca = MeshCa::generate().expect("CA");
+        let (leaf, _key) = ca.issue("node-a").expect("leaf");
+        let (_, parsed) =
+            x509_parser::certificate::X509Certificate::from_der(&leaf).expect("parse leaf");
+        let serial = x509_serial_hex(parsed.raw_serial());
+        let revoked = RevokedSet::from_lists(&[], std::slice::from_ref(&serial)).expect("set");
+        assert!(revoked.contains_certificate(&leaf));
+        let other = RevokedSet::from_lists(&[], &["1".to_owned()]).expect("set");
+        if serial != "1" {
+            assert!(!other.contains_certificate(&leaf));
+        }
+    }
+
+    #[test]
+    fn multi_ca_chain_rejects_an_unrelated_ca() {
+        let ca = MeshCa::generate().expect("CA");
+        let unrelated = MeshCa::generate().expect("other");
+        let config = MeshQuicConfig::from_issued_chain(
+            MeshTlsIdentity::issue_from_ca(&ca, "node-a").expect("leaf"),
+            vec![ca.certificate_der().to_vec()],
+            "127.0.0.1:0".parse().expect("bind"),
+            QuicTunnelConfig::default(),
+            None,
+        )
+        .expect("config");
+        let mut other = config.clone();
+        other.trusted_ca_fingerprint = Some(unrelated.fingerprint());
+        assert!(other.resolved_ca().is_err());
     }
 }

@@ -9,7 +9,7 @@ license     = "AGPL-3.0-only"
 default = ["quic"]
 # IP-over-QUIC tunnel dataplane (quinn + rustls). The WireGuard path and the
 # transport selection model are always compiled.
-quic = ["dep:quinn", "dep:rustls", "dep:rcgen", "dep:time", "dep:x509-parser", "dep:ozma-turn", "ozma-turn/relay-socket"]
+quic = ["dep:quinn", "dep:rustls", "dep:rcgen", "dep:time", "dep:x509-parser", "dep:ring", "dep:ozma-turn", "ozma-turn/relay-socket"]
 # Linux TUN bridge for a MeshLink (uses the existing bounded packet pump).
 tun = ["quic"]
 
@@ -26,9 +26,12 @@ rustls       = { version = "0.23", optional = true, default-features = false, fe
 # node certificate issuance and rotation.
 rcgen        = { version = "0.13", optional = true, default-features = false, features = ["crypto", "ring", "pem", "x509-parser"] }
 # Certificate validity windows for CA-issued node identities.
-time         = { version = "0.3", optional = true, default-features = false, features = ["std"] }
+time         = { version = "0.3", optional = true, default-features = false, features = ["std", "parsing"] }
 # Controller-issued leaf/CA validation (chain, SAN, validity) before persisting.
 x509-parser  = { version = "0.16", optional = true, default-features = false }
+# ECDSA P-256 verification of the controller signing key (same ring provider
+# rustls uses). No signing happens on the node.
+ring         = { version = "0.17", optional = true }
 
 # mDNS advertising / browsing (_ozma._udp.local)
 libmdns      = "0.7"

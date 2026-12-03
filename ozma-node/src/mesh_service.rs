@@ -644,18 +644,28 @@ pub trait MeshBackend: Send + Sync {
     }
 
     /// Reload a controller-issued QUIC leaf and optionally a rotated CA trust
-    /// anchor. Backends without QUIC return a typed error.
+    /// chain (current first, previous during an overlap). Backends without
+    /// QUIC return a typed error.
     async fn reload_quic_identity(
         &self,
         identity: ozma_mesh::MeshTlsIdentity,
-        ca_certificate_der: Option<Vec<u8>>,
+        ca_certificates_der: Option<Vec<Vec<u8>>>,
         trusted_ca_fingerprint: Option<String>,
     ) -> Result<(), MeshServiceError> {
-        let _ = (identity, ca_certificate_der, trusted_ca_fingerprint);
+        let _ = (identity, ca_certificates_der, trusted_ca_fingerprint);
         Err(MeshServiceError::new(
             "mesh.quic-unsupported",
             "this mesh backend does not have a QUIC listener",
         ))
+    }
+
+    /// Apply a verified revocation feed. Backends without QUIC are a no-op.
+    async fn reload_quic_revocations(
+        &self,
+        _revoked_fingerprints: Vec<String>,
+        _revoked_serials: Vec<String>,
+    ) -> Result<(), MeshServiceError> {
+        Ok(())
     }
 
     /// Secret-free rotation status, when the backend supports it.
@@ -1184,7 +1194,7 @@ impl MeshBackend for BoringtunMeshBackend {
     async fn reload_quic_identity(
         &self,
         identity: ozma_mesh::MeshTlsIdentity,
-        ca_certificate_der: Option<Vec<u8>>,
+        ca_certificates_der: Option<Vec<Vec<u8>>>,
         trusted_ca_fingerprint: Option<String>,
     ) -> Result<(), MeshServiceError> {
         let manager = self.manager.lock().await;
@@ -1195,9 +1205,26 @@ impl MeshBackend for BoringtunMeshBackend {
             ));
         };
         manager
-            .reload_identity(identity, ca_certificate_der, trusted_ca_fingerprint)
+            .reload_identity_chain(identity, ca_certificates_der, trusted_ca_fingerprint)
             .map(|_| ())
             .map_err(|error| MeshServiceError::new("mesh.quic-identity-reload", error.to_string()))
+    }
+
+    async fn reload_quic_revocations(
+        &self,
+        revoked_fingerprints: Vec<String>,
+        revoked_serials: Vec<String>,
+    ) -> Result<(), MeshServiceError> {
+        let manager = self.manager.lock().await;
+        let Some(manager) = manager.as_ref() else {
+            return Err(MeshServiceError::new(
+                "mesh.not-running",
+                "the mesh manager is not running",
+            ));
+        };
+        manager
+            .reload_revocations(&revoked_fingerprints, &revoked_serials)
+            .map_err(|error| MeshServiceError::new("mesh.quic-revocations", error.to_string()))
     }
 
     fn rotation_status(&self) -> Option<RotationStatus> {
@@ -2457,11 +2484,22 @@ impl MeshService {
     pub async fn reload_quic_identity(
         &self,
         identity: ozma_mesh::MeshTlsIdentity,
-        ca_certificate_der: Option<Vec<u8>>,
+        ca_certificates_der: Option<Vec<Vec<u8>>>,
         trusted_ca_fingerprint: Option<String>,
     ) -> Result<(), MeshServiceError> {
         self.backend
-            .reload_quic_identity(identity, ca_certificate_der, trusted_ca_fingerprint)
+            .reload_quic_identity(identity, ca_certificates_der, trusted_ca_fingerprint)
+            .await
+    }
+
+    /// Apply a verified controller revocation feed to every QUIC handshake.
+    pub async fn reload_quic_revocations(
+        &self,
+        revoked_fingerprints: Vec<String>,
+        revoked_serials: Vec<String>,
+    ) -> Result<(), MeshServiceError> {
+        self.backend
+            .reload_quic_revocations(revoked_fingerprints, revoked_serials)
             .await
     }
 

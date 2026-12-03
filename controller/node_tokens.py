@@ -39,6 +39,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import hmac
 import tempfile
 import threading
 import time
@@ -168,6 +169,24 @@ class NodeTokenStore:
 
     def has(self, node_id: str) -> bool:
         return bool(self.get(node_id))
+
+    def find_by_token(self, token: str) -> str:
+        """Return the node id whose stored token matches, or ``""``.
+
+        Uses a constant-time comparison per entry. The store is small (one
+        entry per node); callers use this to authenticate inbound node bearer
+        requests without an out-of-band node id.
+        """
+        candidate = str(token or "").strip()
+        if not candidate:
+            return ""
+        with self._lock:
+            for node_id, entry in self._nodes.items():
+                if node_id in self._revoked:
+                    continue
+                if hmac.compare_digest(str(entry.get("token", "")), candidate):
+                    return node_id
+        return ""
 
     def is_revoked(self, node_id: str) -> bool:
         with self._lock:

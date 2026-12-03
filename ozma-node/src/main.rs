@@ -15,7 +15,7 @@ use std::io::Read;
 use std::net::Ipv4Addr;
 use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 type DeviceIrStartupControl = Option<(String, BTreeMap<String, ozma_device_ir::Value>)>;
 
@@ -5446,10 +5446,20 @@ async fn run() -> std::process::ExitCode {
     // failed response keeps the persisted identity or self-signed pinning; the
     // CSR is retained for the direct-registration fallback below.
     let mesh_quic_wanted = args.mesh && !args.mesh_kernel && args.mesh_transport.trim() != "wg";
+    let mesh_state_directory = mesh_state_dir();
+    let mut mesh_token =
+        mesh_enrollment::load_token(&mesh_state_directory, args.api_token.as_deref());
     let prepared_ca = if mesh_quic_wanted {
         match config.register_url.as_deref() {
             Some(url) => {
-                match mesh_enrollment::prepare(url, args.name.as_str(), &mesh_state_dir()).await {
+                match mesh_enrollment::prepare(
+                    url,
+                    args.name.as_str(),
+                    &mesh_state_directory,
+                    mesh_token.as_deref(),
+                )
+                .await
+                {
                     Ok(prepared) => Some(prepared),
                     Err(error) => {
                         warn!(
@@ -5468,7 +5478,14 @@ async fn run() -> std::process::ExitCode {
 
     let controller_turn = if args.mesh {
         match config.register_url.as_deref() {
-            Some(url) => registration::fetch_turn_credentials(url, args.name.as_str()).await,
+            Some(url) => {
+                registration::fetch_turn_credentials(
+                    url,
+                    args.name.as_str(),
+                    mesh_token.as_deref(),
+                )
+                .await
+            }
             None => None,
         }
     } else {
@@ -5813,6 +5830,7 @@ async fn run() -> std::process::ExitCode {
             &txt,
             registration_csr,
             registration_csr.map(|_| args.name.as_str()),
+            mesh_token.as_deref(),
         )
         .await
         {
@@ -5823,6 +5841,20 @@ async fn run() -> std::process::ExitCode {
                     info!("Direct registration succeeded → {url}");
                 }
                 registration_turn = receipt.turn_credentials;
+                if let Some(token) = receipt.node_enrollment_token.as_deref() {
+                    match mesh_enrollment::store_token(&mesh_state_directory, token) {
+                        Ok(()) => info!(
+                            "Persisted the one-time mesh enrollment token returned by registration"
+                        ),
+                        Err(error) => warn!(
+                            %error,
+                            "Could not persist the mesh enrollment token; mesh requests stay unauthenticated"
+                        ),
+                    }
+                }
+                if let Some(token) = receipt.node_enrollment_token {
+                    mesh_token = Some(token);
+                }
                 if let Some(mesh_ca) = receipt.mesh_ca {
                     apply_registration_mesh_ca(
                         args.name.as_str(),
@@ -5846,7 +5878,8 @@ async fn run() -> std::process::ExitCode {
             if let Some(service) = mesh_service.clone() {
                 let renewal_url = url.clone();
                 let renewal_node = args.name.clone();
-                let renewal_state = mesh_state_dir();
+                let renewal_state = mesh_state_directory.clone();
+                let renewal_token = mesh_token.clone();
                 let renewal_shutdown = shutdown.clone();
                 background.push((
                     "mesh-ca-renewal",
@@ -5862,13 +5895,14 @@ async fn run() -> std::process::ExitCode {
                                         &renewal_url,
                                         &renewal_node,
                                         &renewal_state,
+                                        renewal_token.as_deref(),
                                     )
                                     .await
                                     {
                                         Ok(Some(rotated)) => {
                                             match service.reload_quic_identity(
                                                 rotated.identity,
-                                                Some(rotated.ca_certificate_der),
+                                                Some(rotated.ca_certificates_der),
                                                 Some(rotated.ca_fingerprint),
                                             )
                                             .await
@@ -5889,6 +5923,125 @@ async fn run() -> std::process::ExitCode {
                                             "Mesh CA renewal failed; keeping the current QUIC identity"
                                         ),
                                     }
+                                }
+                            }
+                        }
+                    }),
+                ));
+            }
+        }
+
+        // Signed revocation feed. Startup applied one snapshot before the
+        // listener bound; this loop refreshes it periodically with bounded
+        // exponential backoff. A stale or unverifiable feed is never applied.
+        if mesh_quic_wanted {
+            if let Some(service) = mesh_service.clone() {
+                let feed_url = url.clone();
+                let feed_state = mesh_state_directory.clone();
+                let feed_node = args.name.clone();
+                let mut feed_token = mesh_token.clone();
+                let feed_shutdown = shutdown.clone();
+                background.push((
+                    "mesh-revocation-feed",
+                    tokio::spawn(async move {
+                        let mut backoff = Duration::from_secs(30);
+                        loop {
+                            tokio::select! {
+                                _ = feed_shutdown.cancelled() => break,
+                                _ = tokio::time::sleep(backoff) => {}
+                            }
+                            // Registration may have persisted a token after the
+                            // listener started; pick it up without a restart.
+                            if let Some(token) = mesh_enrollment::load_token(
+                                &feed_state,
+                                feed_token.as_deref(),
+                            ) {
+                                feed_token = Some(token);
+                            }
+                            let ca = ozma_mesh::MeshTlsIdentity::load_issued(
+                                &feed_state,
+                                &feed_node,
+                            )
+                            .ok()
+                            .flatten()
+                            .and_then(|(_, chain)| chain.first().cloned());
+                            let Some(ca) = ca else {
+                                backoff = Duration::from_secs(15 * 60);
+                                continue;
+                            };
+                            match mesh_enrollment::fetch_revocation_feed(
+                                &feed_url,
+                                feed_token.as_deref(),
+                                &ca,
+                            )
+                            .await
+                            {
+                                Ok(Some(feed)) => {
+                                    let now = SystemTime::now()
+                                        .duration_since(UNIX_EPOCH)
+                                        .map(|duration| duration.as_secs() as i64)
+                                        .unwrap_or(0);
+                                    if !feed.is_fresh(now) {
+                                        warn!(
+                                            issued_at = feed.issued_at,
+                                            expires_at = feed.expires_at,
+                                            "Mesh revocation feed is stale; keeping the current revocations"
+                                        );
+                                        backoff = Duration::from_secs(15 * 60);
+                                        continue;
+                                    }
+                                    let fingerprints = feed
+                                        .revoked
+                                        .iter()
+                                        .map(|entry| entry.fingerprint.clone())
+                                        .collect::<Vec<_>>();
+                                    let serials = feed
+                                        .revoked
+                                        .iter()
+                                        .map(|entry| entry.serial.clone())
+                                        .collect::<Vec<_>>();
+                                    match service
+                                        .reload_quic_revocations(fingerprints, serials)
+                                        .await
+                                    {
+                                        Ok(()) => {
+                                            info!(
+                                                revoked = feed.revoked.len(),
+                                                expires_at = feed.expires_at,
+                                                "Applied the signed mesh revocation feed"
+                                            );
+                                            backoff = Duration::from_secs(15 * 60);
+                                        }
+                                        Err(error) => {
+                                            warn!(
+                                                code = %error.code,
+                                                reason = %error.reason,
+                                                "Verified revocation feed could not be applied; keeping the current set"
+                                            );
+                                            backoff = (backoff * 2).min(Duration::from_secs(30 * 60));
+                                        }
+                                    }
+                                }
+                                Ok(None) => {
+                                    backoff = Duration::from_secs(15 * 60);
+                                }
+                                Err(error) => {
+                                    if matches!(
+                                        error,
+                                        mesh_enrollment::MeshEnrollmentError::TokenRejected { .. }
+                                    ) {
+                                        warn!(
+                                            code = "mesh_enrollment_token_rejected",
+                                            %error,
+                                            "Revocation feed was rejected; keeping the current set and falling back to registration"
+                                        );
+                                    } else {
+                                        warn!(
+                                            %error,
+                                            "Revocation feed refresh failed; keeping the current set"
+                                        );
+                                    }
+                                    backoff = (backoff * 2).min(Duration::from_secs(30 * 60));
                                 }
                             }
                         }
@@ -8686,6 +8839,17 @@ async fn apply_registration_mesh_ca(
         &mesh_ca.mesh_ca_certificate,
         &mesh_ca.mesh_ca_chain,
         None,
+        mesh_ca
+            .previous_ca_not_after
+            .as_deref()
+            .and_then(|value| {
+                time::OffsetDateTime::parse(
+                    value,
+                    &time::format_description::well_known::Rfc3339,
+                )
+                .ok()
+                .map(|timestamp| timestamp.unix_timestamp())
+            }),
     ) {
         Ok(rotated) => {
             let Some(service) = service else {
@@ -8695,7 +8859,7 @@ async fn apply_registration_mesh_ca(
             match service
                 .reload_quic_identity(
                     rotated.identity,
-                    Some(rotated.ca_certificate_der),
+                    Some(rotated.ca_certificates_der),
                     Some(rotated.ca_fingerprint),
                 )
                 .await

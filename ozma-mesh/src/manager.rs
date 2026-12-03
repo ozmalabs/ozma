@@ -1261,6 +1261,21 @@ impl MeshManager {
         ca_certificate_der: Option<Vec<u8>>,
         trusted_ca_fingerprint: Option<String>,
     ) -> Result<String> {
+        self.reload_identity_chain(
+            identity,
+            ca_certificate_der.map(|der| vec![der]),
+            trusted_ca_fingerprint,
+        )
+    }
+
+    /// Reload an identity with a full CA chain (current first, previous during
+    /// a rotation overlap). Passing `None` keeps the current trust anchors.
+    pub fn reload_identity_chain(
+        &self,
+        identity: MeshTlsIdentity,
+        ca_certificates_der: Option<Vec<Vec<u8>>>,
+        trusted_ca_fingerprint: Option<String>,
+    ) -> Result<String> {
         #[cfg(feature = "quic")]
         {
             let runtime = self.quic.as_ref().ok_or_else(|| {
@@ -1273,8 +1288,8 @@ impl MeshManager {
                 .lock()
                 .unwrap_or_else(|error| error.into_inner());
             for listener in runtime.listeners() {
-                match &ca_certificate_der {
-                    Some(ca) => listener.reload_identity_with_ca(
+                match &ca_certificates_der {
+                    Some(ca) => listener.reload_identity_with_ca_chain(
                         identity.clone(),
                         ca.clone(),
                         trusted_ca_fingerprint.as_deref(),
@@ -1282,8 +1297,8 @@ impl MeshManager {
                     None => listener.reload_identity(identity.clone())?,
                 }
             }
-            match &ca_certificate_der {
-                Some(ca) => runtime.connector.reload_identity_with_ca(
+            match &ca_certificates_der {
+                Some(ca) => runtime.connector.reload_identity_with_ca_chain(
                     identity.clone(),
                     ca.clone(),
                     trusted_ca_fingerprint.as_deref(),
@@ -1321,14 +1336,47 @@ impl MeshManager {
                 event = "mesh.identity.reloaded",
                 node_id = %node.id,
                 fingerprint = %fingerprint,
-                ca_rotated = ca_certificate_der.is_some(),
+                ca_rotated = ca_certificates_der.is_some(),
                 "MeshManager: mesh QUIC identity reloaded"
             );
             Ok(fingerprint)
         }
         #[cfg(not(feature = "quic"))]
         {
-            let _ = (identity, ca_certificate_der, trusted_ca_fingerprint);
+            let _ = (identity, ca_certificates_der, trusted_ca_fingerprint);
+            Err(MeshError::TransportUnavailable(
+                "this build has no QUIC mesh transport".to_owned(),
+            ))
+        }
+    }
+
+    /// Replace the revoked leaf set on every QUIC listener and connector.
+    ///
+    /// Existing links keep their TLS session. The next handshake checks the
+    /// new fingerprint/serial set. An invalid entry leaves the previous set.
+    pub fn reload_revocations(
+        &self,
+        revoked_fingerprints: &[String],
+        revoked_serials: &[String],
+    ) -> Result<()> {
+        #[cfg(feature = "quic")]
+        {
+            let runtime = self.quic.as_ref().ok_or_else(|| {
+                MeshError::TransportUnavailable(
+                    "this manager has no QUIC mesh listener configured".to_owned(),
+                )
+            })?;
+            for listener in runtime.listeners() {
+                listener.set_revocations(revoked_fingerprints, revoked_serials)?;
+            }
+            runtime
+                .connector
+                .set_revocations(revoked_fingerprints, revoked_serials)?;
+            Ok(())
+        }
+        #[cfg(not(feature = "quic"))]
+        {
+            let _ = (revoked_fingerprints, revoked_serials);
             Err(MeshError::TransportUnavailable(
                 "this build has no QUIC mesh transport".to_owned(),
             ))

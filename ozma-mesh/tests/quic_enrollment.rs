@@ -77,9 +77,10 @@ fn issue(identity_dir: &std::path::Path, node_id: &str, ca: &MeshCa) -> MeshTlsI
         &leaf_pem,
         &ca.certificate_pem(),
         None,
+        None,
     )
     .unwrap();
-    assert_eq!(ca_der, ca.certificate_der());
+    assert_eq!(ca_der, vec![ca.certificate_der().to_vec()]);
     identity
 }
 
@@ -111,7 +112,7 @@ fn controller_issued_pem_is_validated_and_persisted_privately() {
         .expect("persisted issued identity");
     assert_eq!(loaded.fingerprint(), identity.fingerprint());
     assert_eq!(loaded.issued_by_ca(), Some(ca.fingerprint()));
-    assert_eq!(ca_der, ca.certificate_der());
+    assert_eq!(ca_der, vec![ca.certificate_der().to_vec()]);
     assert_eq!(
         std::fs::read_to_string(identity_dir.join(MESH_QUIC_CA_CERT_FILE))
             .unwrap()
@@ -143,6 +144,7 @@ fn controller_issued_pem_is_validated_and_persisted_privately() {
         "node-a",
         &replacement_csr,
         "not a certificate",
+        None,
         None,
     )
     .is_err());

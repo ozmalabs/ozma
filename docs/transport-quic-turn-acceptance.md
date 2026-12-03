@@ -82,6 +82,9 @@ and a namespace NAT topology; the kernel row skipped because the host had no
 | Controller TURN credentials | HMAC-SHA1 format, TTL/expiry, typed missing secret/not configured, read scope, registration response shape, secret absent from responses/logs | `tests/unit/controller/test_turn_credentials.py` | Pure/API |
 | Node TURN credential injection | Registration/prefetch parsing, expired credential rejection, precedence over environment relay for mesh and session config | `ozma-node/src/registration.rs` unit tests | Pure |
 | Controller mesh CA | CA creation/reload, `0700`/`0600` permissions, 10-year CA, CSR signing, SAN/CN mismatch, statement expiry | `tests/unit/controller/test_mesh_ca.py` | Pure/API |
+| Mesh CA revocation feed | Revoke/unrevoke by node/fingerprint/serial, signed canonical feed verify, tamper/expiry rejection, stale feed keeps the prior set | `tests/unit/controller/test_mesh_revocations.py`, `ozma-mesh/src/revocations.rs` unit tests | Pure/API |
+| CA rotation overlap | Current+previous chain advertised, old leaf accepted during overlap, rejected after the deadline; rotation endpoint warnings | `tests/unit/controller/test_mesh_revocations.py`, `ozma-mesh/src/quic_tunnel.rs` unit tests | Pure/API |
+| Mesh enrollment auth | Node token required for enroll/revocations/TURN when auth is enabled, one-time registration token, typed fallback | `tests/unit/controller/test_mesh_revocations.py`, `tests/unit/controller/test_turn_credentials.py`, `ozma-node/src/mesh_enrollment.rs` unit tests | Pure/API |
 | Registration mesh CA fields | `mesh_ca_csr` request, `mesh_ca_certificate`/`mesh_ca_chain`/`mesh_ca_expires_at` response, bad CSR does not fail registration, disabled CA omits fields | `tests/unit/controller/test_mesh_ca.py`, `ozma-node/src/registration.rs` unit tests | API/Pure |
 | Controller-issued identity persistence | PEM leaf/chain parse, chain+SAN+key validation, private files, malformed response leaves the old identity | `ozma-mesh/tests/quic_enrollment.rs` | In-process |
 | CA vs self-signed trust mode | `provision_with_issued`/`from_issued` selects `MeshCa`; self-signed config stays `SelfSignedPin` | `ozma-mesh/tests/quic_enrollment.rs` | In-process |
@@ -216,6 +219,10 @@ or hardware.
   transport metrics exist; dashboard wiring is controller work.
 - Mesh link over QUIC without WireGuard: automated in-process; the live TURN
   row proves a relayed mesh link with real coturn.
+- Mesh CA revocation and CA-rotation overlap: signed feed verification,
+  tamper/expiry rejection, stale-feed retention, revoke/unrevoke and the
+  current+previous trust window are automated; a live soak across the overlap
+  deadline remains an operator gate.
 - QUIC through TURN and WG→QUIC failover without an indefinite route drop:
   automated in-process with fake TURN, and through real coturn for the session
   and mesh relay rows; `mesh-failover` covers the WG drain/switch.

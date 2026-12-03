@@ -197,6 +197,8 @@ pub struct MeshCaCredentialSet {
     pub mesh_ca_expires_at: String,
     #[serde(default)]
     pub mesh_ca_fingerprint: Option<String>,
+    #[serde(default)]
+    pub previous_ca_not_after: Option<String>,
 }
 
 impl fmt::Debug for MeshCaCredentialSet {
@@ -678,6 +680,10 @@ struct RegistrationResponse {
     mesh_ca_expires_at: Option<String>,
     #[serde(default)]
     mesh_ca_fingerprint: Option<String>,
+    #[serde(default)]
+    previous_ca_not_after: Option<String>,
+    #[serde(default)]
+    node_enrollment_token: Option<String>,
 }
 
 /// Everything a successful registration can return.
@@ -685,6 +691,8 @@ struct RegistrationResponse {
 pub struct RegistrationReceipt {
     pub turn_credentials: Option<TurnCredentialSet>,
     pub mesh_ca: Option<MeshCaCredentialSet>,
+    /// One-time node bearer token minted when controller auth is enabled.
+    pub node_enrollment_token: Option<String>,
 }
 
 /// POST `/api/v1/nodes/register` to the controller.
@@ -700,13 +708,20 @@ pub async fn register(
     txt: &HashMap<String, String>,
 ) -> Result<Option<TurnCredentialSet>, Box<dyn std::error::Error + Send + Sync>> {
     Ok(
-        register_full(base_url, node_id, host, hid_udp_port, txt, None, None)
+        register_full(base_url, node_id, host, hid_udp_port, txt, None, None, None)
             .await?
             .turn_credentials,
     )
 }
 
 /// Register and return every controller-issued artifact (TURN and mesh CA).
+///
+/// `api_token` is sent in the body so the controller can persist/refresh the
+/// per-node token. Registration itself stays auth-exempt; the controller may
+/// return a one-time `node_enrollment_token` for subsequent mesh requests.
+// The registration contract is a flat set of optional fields; a struct would
+// only move the same arguments to the call site.
+#[allow(clippy::too_many_arguments)]
 pub async fn register_full(
     base_url: &str,
     node_id: &str,
@@ -715,17 +730,17 @@ pub async fn register_full(
     txt: &HashMap<String, String>,
     mesh_ca_csr: Option<&str>,
     mesh_node_id: Option<&str>,
+    api_token: Option<&str>,
 ) -> Result<RegistrationReceipt, Box<dyn std::error::Error + Send + Sync>> {
     let url = format!("{}/api/v1/nodes/register", base_url.trim_end_matches('/'));
 
-    let payload = registration_payload_with_csr(
-        node_id,
-        host,
-        hid_udp_port,
-        txt,
-        mesh_ca_csr,
-        mesh_node_id,
-    );
+    let mut payload =
+        registration_payload_with_csr(node_id, host, hid_udp_port, txt, mesh_ca_csr, mesh_node_id);
+    if let Some(token) = api_token.map(str::trim).filter(|token| !token.is_empty()) {
+        if let Some(object) = payload.as_object_mut() {
+            object.insert("api_token".to_owned(), json!(token));
+        }
+    }
 
     let client = Client::builder().timeout(Duration::from_secs(5)).build()?;
 
@@ -745,6 +760,7 @@ pub async fn register_full(
                     mesh_ca_chain,
                     mesh_ca_expires_at,
                     mesh_ca_fingerprint: response.mesh_ca_fingerprint,
+                    previous_ca_not_after: response.previous_ca_not_after,
                 })
             }
             _ => None,
@@ -753,6 +769,7 @@ pub async fn register_full(
         Ok(RegistrationReceipt {
             turn_credentials,
             mesh_ca,
+            node_enrollment_token: response.node_enrollment_token,
         })
     } else {
         let status = resp.status();
@@ -767,13 +784,21 @@ pub async fn register_full(
 /// listener binds before direct registration. A node with auth-enabled
 /// controllers falls back to the environment relay when this request is
 /// rejected; registration still receives credentials for sessions.
-pub async fn fetch_turn_credentials(base_url: &str, node_id: &str) -> Option<TurnCredentialSet> {
+pub async fn fetch_turn_credentials(
+    base_url: &str,
+    node_id: &str,
+    token: Option<&str>,
+) -> Option<TurnCredentialSet> {
     let url = format!("{}/api/v1/turn/credentials", base_url.trim_end_matches('/'));
     let client = Client::builder()
         .timeout(Duration::from_secs(3))
         .build()
         .ok()?;
-    let response = match client.get(&url).query(&[("node_id", node_id)]).send().await {
+    let mut request = client.get(&url).query(&[("node_id", node_id)]);
+    if let Some(token) = token.map(str::trim).filter(|token| !token.is_empty()) {
+        request = request.bearer_auth(token);
+    }
+    let response = match request.send().await {
         Ok(response) => response,
         Err(error) => {
             debug!(node_id, error = %error, "TURN credential pre-fetch failed");
@@ -781,11 +806,25 @@ pub async fn fetch_turn_credentials(base_url: &str, node_id: &str) -> Option<Tur
         }
     };
     if !response.status().is_success() {
-        debug!(
-            node_id,
-            status = %response.status(),
-            "Controller did not issue TURN credentials"
-        );
+        if matches!(
+            response.status(),
+            reqwest::StatusCode::UNAUTHORIZED | reqwest::StatusCode::FORBIDDEN
+        ) {
+            warn!(
+                node_id,
+                code = "mesh_enrollment_token_rejected",
+                status = %response.status(),
+                "TURN credential pre-fetch was rejected; falling back to OZMA_MESH_RELAY. \
+                 Provision the node token via registration or the controller \
+                 enrollment-token endpoint"
+            );
+        } else {
+            debug!(
+                node_id,
+                status = %response.status(),
+                "Controller did not issue TURN credentials"
+            );
+        }
         return None;
     }
     match response.json::<TurnCredentialSet>().await {
@@ -1354,10 +1393,34 @@ mod tests {
             mesh_ca_chain: parsed.mesh_ca_chain.unwrap(),
             mesh_ca_expires_at: parsed.mesh_ca_expires_at.unwrap(),
             mesh_ca_fingerprint: parsed.mesh_ca_fingerprint,
+            previous_ca_not_after: parsed.previous_ca_not_after,
         };
         assert!(issued.has_certificate_pem());
         assert_eq!(issued.mesh_ca_expires_at, "2027-03-03T00:00:00Z");
         assert!(!format!("{issued:?}").contains("PRIVATE KEY"));
+    }
+
+    #[test]
+    fn registration_parses_the_one_time_enrollment_token() {
+        let parsed: RegistrationResponse = serde_json::from_value(json!({
+            "ok": true,
+            "node": {"id": "node-a"},
+            "node_enrollment_token": "one-time-token",
+            "node_enrollment_token_required": true,
+        }))
+        .unwrap();
+        assert_eq!(
+            parsed.node_enrollment_token.as_deref(),
+            Some("one-time-token")
+        );
+        let receipt = RegistrationReceipt {
+            node_enrollment_token: parsed.node_enrollment_token,
+            ..RegistrationReceipt::default()
+        };
+        assert_eq!(
+            receipt.node_enrollment_token.as_deref(),
+            Some("one-time-token")
+        );
     }
 
     #[test]

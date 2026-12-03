@@ -59,6 +59,8 @@ pub mod pump;
 pub mod quic_tunnel;
 #[cfg(feature = "quic")]
 pub mod relay;
+#[cfg(feature = "quic")]
+pub mod revocations;
 pub mod rotation;
 pub mod transport;
 #[cfg(all(target_os = "linux", feature = "tun"))]
@@ -128,4 +130,9 @@ pub use quic_tunnel::{
 pub use relay::{
     MeshQuicDirector, MeshQuicPath, MeshRelayConfig, TurnRelaySocket, DEFAULT_RELAY_LIFETIME,
     MESH_RELAY_ENV, MESH_RELAY_PASSWORD_ENV, MESH_RELAY_USERNAME_ENV, TURN_RELAY_QUIC_MTU,
+};
+#[cfg(feature = "quic")]
+pub use revocations::{
+    format_serial, leaf_is_revoked, RevocationFeed, RevokedLeaf, REVOCATION_FEED_VERSION,
+    REVOCATION_SIGNATURE_ALGORITHM,
 };
