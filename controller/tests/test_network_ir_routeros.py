@@ -215,7 +215,9 @@ async def test_rest_timeout_and_all_errors_are_unavailable(monkeypatch):
         raise httpx.ConnectTimeout("fixture timeout", request=request)
 
     raw = await RouterOSProvider(_rest_client(monkeypatch, handler)).read_raw()
-    assert set(raw["_read_errors"]) == {"bridge", "bridge_ports", "bridge_vlans"}
+    assert set(raw["_read_errors"]) == {"bridge", "bridge_ports", "bridge_vlans",
+                                        "firewall_filter", "firewall_nat",
+                                        "firewall_mangle"}
     snapshot = RouterOSProvider().import_snapshot(raw, scope="router:chr-fixture")
     assert snapshot["evidence"]["status"] == "unavailable"
     result = RouterOSProvider().evaluate(snapshot, operation="inventory", now=NOW)
@@ -232,3 +234,27 @@ async def test_rest_empty_body_is_not_reported_as_complete(monkeypatch):
     raw = await RouterOSProvider(_rest_client(monkeypatch, handler)).read_raw()
     snapshot = RouterOSProvider().import_snapshot(raw, scope="router:chr-fixture")
     assert snapshot["evidence"]["status"] != "complete"
+
+@pytest.mark.asyncio
+async def test_firewall_reads_are_opaque_and_failures_make_snapshot_partial(monkeypatch):
+    import httpx
+
+    rule = {"chain": "forward", "action": "drop"}
+
+    def handler(request):
+        if request.url.path.endswith("/firewall/filter"):
+            return httpx.Response(200, json=[rule])
+        if request.url.path.endswith("/firewall/mangle"):
+            return httpx.Response(500, json={"error": 500})
+        return httpx.Response(200, json=[])
+
+    provider = RouterOSProvider(_rest_client(monkeypatch, handler))
+    raw = await provider.read_raw()
+    assert raw["firewall_filter"] == [rule]
+    assert raw["_read_errors"] == {"firewall_mangle": "unavailable"}
+    snapshot = provider.import_snapshot(raw, scope="router:chr-fixture")
+    assert snapshot["evidence"]["status"] == "partial"
+    assert snapshot["extensions"][0]["value"]["additional"]["firewall_filter"] == [rule]
+    assert snapshot["policy"] == {"default": "unknown", "rules": []}
+    result = provider.evaluate(snapshot, operation="allow-traffic", now=snapshot["evidence"]["observed_at"])
+    assert result.status is OperationStatus.INDETERMINATE

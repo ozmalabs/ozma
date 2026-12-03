@@ -10,9 +10,14 @@ from datetime import datetime, timezone
 from typing import Any
 
 from controller.net_integrations.mikrotik import (
-    REST_BRIDGE, REST_BRIDGE_PORT, REST_BRIDGE_VLAN, MikroTikClient,
+    REST_BASE, REST_BRIDGE, REST_BRIDGE_PORT, REST_BRIDGE_VLAN, MikroTikClient,
 )
 from .model import OperationResult, analyze
+
+# Firewall lists are read as opaque evidence; no policy is lowered from them.
+_FIREWALL_READS = (("firewall_filter", f"{REST_BASE}/ip/firewall/filter"),
+                   ("firewall_nat", f"{REST_BASE}/ip/firewall/nat"),
+                   ("firewall_mangle", f"{REST_BASE}/ip/firewall/mangle"))
 
 
 class RouterOSProvider:
@@ -22,13 +27,14 @@ class RouterOSProvider:
         self.client = client
 
     async def read_raw(self) -> dict[str, Any]:
-        """Read bridge resources only; preserve failures instead of empty data."""
+        """Read bridge and firewall lists; preserve failures instead of empty data."""
         if self.client is None:
             raise RuntimeError("RouterOS client is required for device reads")
         results: dict[str, Any] = {}
         errors: dict[str, str] = {}
         for key, path in (("bridge", REST_BRIDGE), ("bridge_ports", REST_BRIDGE_PORT),
-                          ("bridge_vlans", REST_BRIDGE_VLAN)):
+                          ("bridge_vlans", REST_BRIDGE_VLAN),
+                          *_FIREWALL_READS):
             try:
                 value = await self.client._call("GET", path)
             except Exception as exc:
