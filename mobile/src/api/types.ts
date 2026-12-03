@@ -1,6 +1,10 @@
 /**
  * TypeScript types for the Ozma controller API.
  * All types map directly to JSON responses from the controller's FastAPI endpoints.
+ *
+ * `generated.ts` holds the controller's OpenAPI projection (`npm run gen:api`).
+ * These DTOs stay hand-written because the mobile-facing routes are still
+ * untyped `dict` endpoints; see README.md for coverage and the migration gate.
  */
 
 // ── Auth ─────────────────────────────────────────────────────────────────────
