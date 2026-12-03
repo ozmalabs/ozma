@@ -84,12 +84,11 @@ fn create_multi_source_mix_bus_processor(
     }
     let first = &source_formats[0].1;
     for (source_id, format) in source_formats {
-        if format.sample_rate_hz != first.sample_rate_hz
-            || format.channels != first.channels
+        if format.channels != first.channels
             || format.channel_mask != first.channel_mask
         {
             return Err(format!(
-                "source {source_id} capture format does not share the group's sample rate, channel count, and speaker-position mask"
+                "source {source_id} capture format does not share the group's channel count and speaker-position mask"
             ));
         }
         if format.channels > 2
