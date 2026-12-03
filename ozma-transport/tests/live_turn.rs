@@ -49,8 +49,8 @@ fn live_relay() -> TurnRelayConfig {
         .with_request_retries(3)
         .with_lifetime(Duration::from_secs(120));
     if let Ok(path) = std::env::var("OZMA_TURN_TLS_CA_DER") {
-        let ca = std::fs::read(&path)
-            .unwrap_or_else(|error| panic!("read TURN TLS CA {path}: {error}"));
+        let ca =
+            std::fs::read(&path).unwrap_or_else(|error| panic!("read TURN TLS CA {path}: {error}"));
         relay.turn = relay.turn.with_tls_root_ca_der(ca);
     }
     relay
@@ -316,11 +316,8 @@ async fn live_cross_server_turn_permission_admits_peer_relay_ip() {
     let username = std::env::var("OZMA_TURN_USERNAME").expect("OZMA_TURN_USERNAME");
     let password = std::env::var("OZMA_TURN_PASSWORD").expect("OZMA_TURN_PASSWORD");
     let cross_server = TurnServer::parse(&cross_url).expect("parse OZMA_CROSS_TURN_SERVERS");
-    let cross = TurnRelayConfig::new(
-        cross_server,
-        TurnCredentials::new(username, password),
-    )
-    .expect("cross-server relay config");
+    let cross = TurnRelayConfig::new(cross_server, TurnCredentials::new(username, password))
+        .expect("cross-server relay config");
     let mut listener_relay = live_relay();
     listener_relay.permission_ips = vec![permission_ip];
 
@@ -350,10 +347,7 @@ async fn live_cross_server_turn_permission_admits_peer_relay_ip() {
         let request = wait_for(&mut transport, ChannelId::CONTROL).await;
         assert_eq!(request, Bytes::from_static(b"cross-server-ping"));
         transport
-            .send(
-                ChannelId::CONTROL,
-                Bytes::from_static(b"cross-server-pong"),
-            )
+            .send(ChannelId::CONTROL, Bytes::from_static(b"cross-server-pong"))
             .await
             .unwrap();
         tokio::time::sleep(Duration::from_millis(100)).await;
@@ -435,10 +429,14 @@ async fn live_expired_allocation_refresh_is_a_typed_failure() {
         .with_request_retries(2)
         .with_lifetime(Duration::from_secs(60))
         .without_auto_refresh();
-    let allocation =
-        TurnClient::allocate_with_config(&relay.server, &relay.credentials, relay.transport(), config)
-            .await
-            .expect("allocate under the server lifetime cap");
+    let allocation = TurnClient::allocate_with_config(
+        &relay.server,
+        &relay.credentials,
+        relay.transport(),
+        config,
+    )
+    .await
+    .expect("allocate under the server lifetime cap");
     tokio::time::sleep(Duration::from_secs(11)).await;
     let error = allocation
         .refresh()

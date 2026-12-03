@@ -33,8 +33,8 @@ fn live_relay() -> MeshRelayConfig {
         .with_request_retries(3)
         .with_lifetime(Duration::from_secs(120));
     if let Ok(path) = std::env::var("OZMA_TURN_TLS_CA_DER") {
-        let ca = std::fs::read(&path)
-            .unwrap_or_else(|error| panic!("read TURN TLS CA {path}: {error}"));
+        let ca =
+            std::fs::read(&path).unwrap_or_else(|error| panic!("read TURN TLS CA {path}: {error}"));
         relay.turn = relay.turn.with_tls_root_ca_der(ca);
     }
     relay

@@ -1261,20 +1261,16 @@ mod tests {
     fn vban_port_is_advertised_only_for_a_running_listener() {
         let missing =
             RegistrationExtras::resolve(None, None, None, None).with_audio_vban_port(None);
-        assert!(
-            missing
+        assert!(missing
             .unsupported_controller_fields
-                .contains(&"audio_vban_port".to_owned())
-        );
+            .contains(&"audio_vban_port".to_owned()));
 
         let configured =
             RegistrationExtras::resolve(None, None, None, None).with_audio_vban_port(Some(6980));
         assert_eq!(configured.audio_vban_port, Some(6980));
-        assert!(
-            !configured
+        assert!(!configured
             .unsupported_controller_fields
-                .contains(&"audio_vban_port".to_owned())
-        );
+            .contains(&"audio_vban_port".to_owned()));
         let mut txt = desktop_txt();
         configured.apply_to_txt(&mut txt);
         assert_eq!(txt["audio_vban_port"], "6980");

@@ -222,9 +222,7 @@ impl TurnAllocation {
     /// that accepts relayed peers from another TURN server authorizes that
     /// server's relay IP, not one guessed port.
     pub async fn create_permission_ip(&self, ip: IpAddr) -> Result<()> {
-        self.inner
-            .create_permission(SocketAddr::new(ip, 0))
-            .await
+        self.inner.create_permission(SocketAddr::new(ip, 0)).await
     }
 
     /// Bind a channel number to a peer, returning the channel.
@@ -999,9 +997,7 @@ fn spawn_stream_reader(
 /// STUN messages carry their body length in the header (total 20 + length);
 /// ChannelData carries the payload length at bytes 2..4 and is padded to a
 /// four-byte boundary. The first two bits distinguish the two formats.
-async fn read_stream_message(
-    reader: &mut ReadHalf<BoxedStream>,
-) -> std::io::Result<Vec<u8>> {
+async fn read_stream_message(reader: &mut ReadHalf<BoxedStream>) -> std::io::Result<Vec<u8>> {
     let mut header = [0u8; 4];
     reader.read_exact(&mut header).await?;
     let length = usize::from(u16::from_be_bytes([header[2], header[3]]));

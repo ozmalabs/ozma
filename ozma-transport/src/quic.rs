@@ -712,10 +712,7 @@ impl QuicServer {
         // arrive from that server's relay IP, which the controller signals in
         // `permission_ips`; TURN permissions are per-IP.
         for ip in &relay.permission_ips {
-            socket
-                .authorize_ip(*ip)
-                .await
-                .map_err(relay_api_error)?;
+            socket.authorize_ip(*ip).await.map_err(relay_api_error)?;
         }
         let local = socket.relay_addr();
         let listener = bind_over_socket(

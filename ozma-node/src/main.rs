@@ -6110,12 +6110,8 @@ async fn run() -> std::process::ExitCode {
     let controller_turn = if args.mesh {
         match config.register_url.as_deref() {
             Some(url) => {
-                registration::fetch_turn_credentials(
-                    url,
-                    args.name.as_str(),
-                    mesh_token.as_deref(),
-                )
-                .await
+                registration::fetch_turn_credentials(url, args.name.as_str(), mesh_token.as_deref())
+                    .await
             }
             None => None,
         }
@@ -6125,7 +6121,9 @@ async fn run() -> std::process::ExitCode {
     let mesh_service = build_mesh_service(
         &args,
         controller_turn.as_ref(),
-        prepared_ca.as_ref().and_then(|prepared| prepared.config.clone()),
+        prepared_ca
+            .as_ref()
+            .and_then(|prepared| prepared.config.clone()),
     );
     let compat_router = compat_router.merge(mesh_service::router(mesh_service.clone()));
     if let Some(service) = mesh_service.clone() {
@@ -9339,17 +9337,11 @@ async fn apply_registration_mesh_ca(
         &mesh_ca.mesh_ca_certificate,
         &mesh_ca.mesh_ca_chain,
         None,
-        mesh_ca
-            .previous_ca_not_after
-            .as_deref()
-            .and_then(|value| {
-                time::OffsetDateTime::parse(
-                    value,
-                    &time::format_description::well_known::Rfc3339,
-                )
+        mesh_ca.previous_ca_not_after.as_deref().and_then(|value| {
+            time::OffsetDateTime::parse(value, &time::format_description::well_known::Rfc3339)
                 .ok()
                 .map(|timestamp| timestamp.unix_timestamp())
-            }),
+        }),
     ) {
         Ok(rotated) => {
             let Some(service) = service else {

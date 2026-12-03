@@ -369,9 +369,7 @@ async fn serve_tcp(
 }
 
 /// STUN and ChannelData each carry their own length; no extra prefix.
-async fn read_message(
-    reader: &mut tokio::net::tcp::OwnedReadHalf,
-) -> std::io::Result<Vec<u8>> {
+async fn read_message(reader: &mut tokio::net::tcp::OwnedReadHalf) -> std::io::Result<Vec<u8>> {
     let mut header = [0u8; 4];
     reader.read_exact(&mut header).await?;
     let length = usize::from(u16::from_be_bytes([header[2], header[3]]));

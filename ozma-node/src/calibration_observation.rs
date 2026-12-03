@@ -41,7 +41,9 @@ pub enum RefinementError {
 
 /// Combine independent scalar observations of one target. This does not infer
 /// independence, uncertainty, coordinate frames, or source reliability.
-pub fn refine_scalar(observations: &[CalibrationObservation]) -> Result<Refinement, RefinementError> {
+pub fn refine_scalar(
+    observations: &[CalibrationObservation],
+) -> Result<Refinement, RefinementError> {
     let first = observations.first().ok_or(RefinementError::Empty)?;
     let target = &first.target;
     let mut weighted_sum = 0.0;
@@ -63,15 +65,29 @@ pub fn refine_scalar(observations: &[CalibrationObservation]) -> Result<Refineme
     if !estimate.is_finite() || !standard_uncertainty.is_finite() {
         return Err(RefinementError::InvalidObservation(observations.len() - 1));
     }
-    Ok(Refinement { estimate, standard_uncertainty, observation_count: observations.len() })
+    Ok(Refinement {
+        estimate,
+        standard_uncertainty,
+        observation_count: observations.len(),
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn obs(source: ObservationSource, target: &str, value: f64, sigma: f64) -> CalibrationObservation {
-        CalibrationObservation { source, target: target.into(), value, standard_uncertainty: sigma }
+    fn obs(
+        source: ObservationSource,
+        target: &str,
+        value: f64,
+        sigma: f64,
+    ) -> CalibrationObservation {
+        CalibrationObservation {
+            source,
+            target: target.into(),
+            value,
+            standard_uncertainty: sigma,
+        }
     }
 
     #[test]
@@ -80,7 +96,8 @@ mod tests {
             obs(ObservationSource::Camera, "led-1.x", 10.0, 2.0),
             obs(ObservationSource::Device, "led-1.x", 14.0, 1.0),
             obs(ObservationSource::Human, "led-1.x", 12.0, 2.0),
-        ]).unwrap();
+        ])
+        .unwrap();
         assert!((result.estimate - 13.0).abs() < 1e-12);
         assert!((result.standard_uncertainty - (2.0_f64 / 3.0).sqrt()).abs() < 1e-12);
         assert_eq!(result.observation_count, 3);
@@ -89,12 +106,24 @@ mod tests {
     #[test]
     fn rejects_empty_invalid_and_mixed_target_inputs() {
         assert_eq!(refine_scalar(&[]), Err(RefinementError::Empty));
-        assert_eq!(refine_scalar(&[obs(ObservationSource::Camera, "x", 1.0, 0.0)]), Err(RefinementError::InvalidObservation(0)));
-        assert_eq!(refine_scalar(&[obs(ObservationSource::Camera, "x", 1.0, 1.0), obs(ObservationSource::Device, "y", 2.0, 1.0)]), Err(RefinementError::TargetMismatch));
+        assert_eq!(
+            refine_scalar(&[obs(ObservationSource::Camera, "x", 1.0, 0.0)]),
+            Err(RefinementError::InvalidObservation(0))
+        );
+        assert_eq!(
+            refine_scalar(&[
+                obs(ObservationSource::Camera, "x", 1.0, 1.0),
+                obs(ObservationSource::Device, "y", 2.0, 1.0)
+            ]),
+            Err(RefinementError::TargetMismatch)
+        );
     }
 
     #[test]
     fn rejects_non_finite_values() {
-        assert_eq!(refine_scalar(&[obs(ObservationSource::Human, "x", f64::NAN, 1.0)]), Err(RefinementError::InvalidObservation(0)));
+        assert_eq!(
+            refine_scalar(&[obs(ObservationSource::Human, "x", f64::NAN, 1.0)]),
+            Err(RefinementError::InvalidObservation(0))
+        );
     }
 }
