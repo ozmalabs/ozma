@@ -126,6 +126,7 @@ interface WindowsStream {
 interface WindowsMediaSession {
   id: string
   application_id?: string | null
+  matched_stream_ids?: string[]
   title?: string | null
   artist?: string | null
   album?: string | null
@@ -3145,16 +3146,26 @@ function WindowsCoreAudioPanel({
             {mediaSessions.map((session) => {
               const title = session.title || session.application_id || 'Media session'
               const capabilities = session.capabilities ?? {}
+              const identityMatchedStreams = session.application_id
+                ? streams.filter((stream) => session.matched_stream_ids?.includes(stream.id))
+                : []
               const associatedPlumbs = session.application_id
                 ? (intentDocument?.plumbs ?? []).filter((plumb) =>
                     plumb.kind === 'application' && (
                       plumb.matching.application_id === session.application_id
                       || plumb.matching.media_application_id === session.application_id
+                      || identityMatchedStreams.some((stream) => {
+                        const executableIdentity = plumb.matching.executable_path
+                          ? `exe:${plumb.matching.executable_path.toLowerCase()}`
+                          : null
+                        return stream.application_id === plumb.matching.application_id
+                          || stream.application_id.toLowerCase() === executableIdentity
+                      })
                     ),
                   )
                 : []
               const associatedStreams = session.application_id
-                ? streams.filter((stream) => stream.application_id === session.application_id
+                ? streams.filter((stream) => identityMatchedStreams.includes(stream)
                   || associatedPlumbs.some((plumb) => {
                     const executableIdentity = plumb.matching.executable_path
                       ? `exe:${plumb.matching.executable_path.toLowerCase()}`
@@ -3179,7 +3190,7 @@ function WindowsCoreAudioPanel({
                       </p>
                       <p className="text-xs text-oz-muted mt-1" title={session.application_id ?? 'Windows did not provide an application identity'}>
                         {associatedStreams.length > 0
-                          ? `Audio app: ${associatedStreams.map((stream) => `${stream.name} (${stream.direction})`).join(', ')}`
+                          ? `Audio app${identityMatchedStreams.length > 0 ? ' (exact Windows identity)' : ''}: ${associatedStreams.map((stream) => `${stream.name} (${stream.direction})`).join(', ')}`
                           : associatedPlumbs.length > 0
                             ? `Saved app route: ${associatedPlumbs.map((plumb) => plumb.name || plumb.id).join(', ')} · no live audio stream`
                             : session.application_id

@@ -15,7 +15,9 @@ use std::collections::VecDeque;
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use windows::core::{implement, Interface, GUID, HRESULT, PCWSTR, PWSTR};
-use windows::Win32::Foundation::{CloseHandle, BOOL, RPC_E_CHANGED_MODE, S_OK};
+use windows::Win32::Foundation::{
+    CloseHandle, BOOL, ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS, RPC_E_CHANGED_MODE, S_OK,
+};
 use windows::Win32::Media::Audio::Endpoints::{IAudioEndpointVolume, IAudioMeterInformation};
 use windows::Win32::Media::Audio::{
     eCapture, eCommunications, eConsole, eMultimedia, eRender, AudioSessionStateActive,
@@ -25,6 +27,7 @@ use windows::Win32::Media::Audio::{
     MMDeviceEnumerator, DEVICE_STATE, DEVICE_STATEMASK_ALL, DEVICE_STATE_ACTIVE,
     ENDPOINT_HARDWARE_SUPPORT_METER, WAVEFORMATEX,
 };
+use windows::Win32::Storage::Packaging::Appx::GetApplicationUserModelId;
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_ALL,
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, STGM_READ,
@@ -595,10 +598,10 @@ fn stream_from_session(
         .map(str::to_owned)
         .unwrap_or_else(|| format!("process-{process_id}-session-index-{session_index}"));
     let is_system_sounds = unsafe { session.IsSystemSoundsSession() } == S_OK;
-    let executable_path = if is_system_sounds {
-        None
+    let (executable_path, application_user_model_id) = if is_system_sounds {
+        (None, None)
     } else {
-        process_image_path(process_id)
+        process_identity(process_id)
     };
     let identity_unavailable = !is_system_sounds && executable_path.is_none();
     let application_id = if is_system_sounds {
@@ -633,6 +636,7 @@ fn stream_from_session(
     AudioStream {
         id: format!("windows.wasapi.stream:{stable_identity}"),
         application_id,
+        application_user_model_id,
         process_id: (process_id != 0).then_some(process_id),
         name,
         direction,
@@ -659,12 +663,15 @@ fn stream_from_session(
     }
 }
 
-fn process_image_path(process_id: u32) -> Option<String> {
+fn process_identity(process_id: u32) -> (Option<String>, Option<String>) {
     if process_id == 0 {
-        return None;
+        return (None, None);
     }
-    let process =
-        unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, process_id) }.ok()?;
+    let Ok(process) =
+        (unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, process_id) })
+    else {
+        return (None, None);
+    };
     let mut buffer = vec![0u16; 32768];
     let mut length = buffer.len() as u32;
     let result = unsafe {
@@ -675,11 +682,36 @@ fn process_image_path(process_id: u32) -> Option<String> {
             &mut length,
         )
     };
+    let application_user_model_id = application_user_model_id_for_process(process);
     unsafe {
         CloseHandle(process).ok();
     }
-    result.ok()?;
-    Some(String::from_utf16_lossy(&buffer[..length as usize]))
+    let executable_path = result
+        .ok()
+        .map(|()| String::from_utf16_lossy(&buffer[..length as usize]));
+    (executable_path, application_user_model_id)
+}
+
+fn application_user_model_id_for_process(
+    process: windows::Win32::Foundation::HANDLE,
+) -> Option<String> {
+    let mut length = 0;
+    let size_result = unsafe { GetApplicationUserModelId(process, &mut length, PWSTR::null()) };
+    if size_result != ERROR_INSUFFICIENT_BUFFER || length == 0 || length > 2048 {
+        return None;
+    }
+    let mut buffer = vec![0u16; length as usize];
+    let result =
+        unsafe { GetApplicationUserModelId(process, &mut length, PWSTR(buffer.as_mut_ptr())) };
+    if result != ERROR_SUCCESS || length == 0 || length as usize > buffer.len() {
+        return None;
+    }
+    let content_length =
+        (length as usize).saturating_sub(usize::from(buffer[length as usize - 1] == 0));
+    let value = String::from_utf16(&buffer[..content_length]).ok()?;
+    // A package family/application pair is the identity exposed by GSMTC.
+    // Reject other strings instead of treating any process metadata as an AUMID.
+    value.contains('!').then_some(value)
 }
 
 /// Read an endpoint's native speaker configuration through DeviceTopology.

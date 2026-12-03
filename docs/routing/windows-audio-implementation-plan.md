@@ -350,15 +350,19 @@ Windows runtime behavior has not yet been qualified.
   continue to show metadata and controls without an image. Compilation and
   bounded-response checks do not qualify GSMTC thumbnail behavior on a live
   Windows host; that runtime gate remains open.
-- The Audio page correlates media and audio identities automatically only
-  when Windows supplies the same application ID. For package/AUMID identities
-  that differ from executable-path identities, the user can associate a media
-  identity with an application Plumb. Ozma stores that association separately
-  from the process matcher, uses the Plumb to display matching live streams,
-  and labels saved-only matches when no stream is active. This does not infer
-  process identity from display names or claim that Ozma controls the player's
-  audio route. Automatic package-to-executable identity resolution and live
-  Windows GSMTC validation remain open.
+- Windows audio-stream inventory now includes the exact AUMID returned by
+  Microsoft's [`GetApplicationUserModelId`](https://learn.microsoft.com/windows/win32/api/appmodel/nf-appmodel-getapplicationusermodelid)
+  for a queryable packaged process. The Windows graph compares it with GSMTC's
+  [`SourceAppUserModelId`](https://learn.microsoft.com/en-us/uwp/api/windows.media.control.globalsystemmediatransportcontrolssession.sourceappusermodelid)
+  and attaches exact current stream IDs to each media session. The Audio page
+  uses those transient matches to correlate a packaged media session with its
+  live audio stream and, when the executable path resolves, the saved app Plumb. The durable
+  application route selector remains the executable path;
+  inaccessible or unpackaged processes have no AUMID and remain unmatched
+  unless the user sets a separate media identity association. Matching is by
+  exact ID only, never display name or PID. This UI correlation does not route
+  audio or prove the player is controlled. Live packaged-app and GSMTC
+  validation on Windows remains open.
 - Full Windows CI run [47006071764](https://github.com/ozmalabs/ozma/actions/runs/47006071764)
   passed on `e1f6c0e` (multi-rate synchronization and QPC phase continuity).
   The collector smoke check and Windows agent job passed, including Windows
