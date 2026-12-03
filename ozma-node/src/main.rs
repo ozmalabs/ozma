@@ -6756,9 +6756,8 @@ fn validate_device_ir_iio_maps(
         .spec
         .buses
         .iter()
-        .filter_map(|binding| {
-            matches!(binding.bus, ozma_device_ir::Bus::Adc { .. }).then(|| binding.id.clone())
-        })
+        .filter(|binding| matches!(binding.bus, ozma_device_ir::Bus::Adc { .. }))
+        .map(|binding| binding.id.clone())
         .collect();
     let provided: BTreeSet<_> = maps.keys().cloned().collect();
     if expected != provided {
