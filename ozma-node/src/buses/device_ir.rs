@@ -76,6 +76,10 @@ impl BusStateIo {
         self
     }
 
+    pub fn set_i2c_addresses(&mut self, addresses: BTreeMap<String, u16>) {
+        self.i2c_addresses = addresses;
+    }
+
     /// Override logical ADC bindings with an explicit operator-selected IIO
     /// device and channel. BusState still enforces its exact IIO allowlist.
     pub fn with_adc_channels(mut self, channels: BTreeMap<String, (String, String)>) -> Self {
@@ -803,6 +807,10 @@ impl DeviceRunner {
     pub fn with_i2c_addresses(mut self, addresses: BTreeMap<String, u16>) -> Self {
         self.io = self.io.with_i2c_addresses(addresses);
         self
+    }
+
+    pub fn set_i2c_addresses(&mut self, addresses: BTreeMap<String, u16>) {
+        self.io.set_i2c_addresses(addresses);
     }
 
     pub fn with_adc_channels(mut self, channels: BTreeMap<String, (String, String)>) -> Self {

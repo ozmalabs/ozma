@@ -977,8 +977,8 @@ pub struct Args {
     #[arg(long, env = "OZMA_CURRENT_SHUNT_OHMS", default_value = "0.1")]
     pub current_shunt_ohms: f64,
 
-    /// Opt in to an expansion sensor on an explicit I²C bus.
-    /// No I²C device is opened or scanned unless this is supplied.
+    /// Deprecated I²C bus selector for embedded Device IR sensors.
+    /// No I²C device is opened or scanned unless a sensor artifact is selected.
     #[arg(long, env = "OZMA_EXPANSION_SENSOR_I2C_BUS")]
     pub expansion_sensor_i2c_bus: Option<u16>,
 
@@ -990,16 +990,20 @@ pub struct Args {
     )]
     pub device_ir_onewire_rom_id: Option<String>,
 
-    /// Expansion sensor implementation (`sht31`, `si7021`, `ina226`, `bme280`, `scd40`, `lis3dh`, `adxl345`, `stusb4500`, or external `device-ir`).
-    #[arg(long, env = "OZMA_EXPANSION_SENSOR_TYPE", default_value = "sht31")]
-    pub expansion_sensor_type: String,
+    /// Deprecated embedded sensor alias. Prefer --device-ir-device-id; the default remains SHT31 when an I²C sensor bus is configured.
+    #[arg(long, env = "OZMA_EXPANSION_SENSOR_TYPE")]
+    pub expansion_sensor_type: Option<String>,
 
-    /// Validated Ozma device IR artifact JSON to run with `--expansion-sensor-type device-ir`.
+    /// Select an embedded Device IR catalog entry by exact device_id.
+    #[arg(long, env = "OZMA_DEVICE_IR_DEVICE_ID")]
+    pub device_ir_device_id: Option<String>,
+
+    /// Validated Ozma device IR artifact JSON to run through the generic sensor provider.
     #[arg(long, env = "OZMA_DEVICE_IR_ARTIFACT", value_name = "PATH")]
     pub device_ir_artifact: Option<PathBuf>,
 
-    /// Optional control to run once after initialization and before the first
-    /// sample of an external I²C Device IR sensor.
+    /// Optional artifact-declared control to run after initialization and before
+    /// the first sample of a selected I²C Device IR sensor.
     #[arg(long, env = "OZMA_DEVICE_IR_STARTUP_CONTROL")]
     pub device_ir_startup_control: Option<String>,
 
@@ -1008,8 +1012,8 @@ pub struct Args {
     #[arg(long, env = "OZMA_DEVICE_IR_STARTUP_PARAMS", value_name = "JSON")]
     pub device_ir_startup_params: Option<String>,
 
-    /// Bind an external artifact's logical I²C IDs to physical buses (ID:BUS).
-    /// Required for control-only artifacts; sensor mode may use its expansion bus.
+    /// Bind logical I²C IDs to physical buses (ID:BUS[:ADDRESS]).
+    /// ADDRESS is an optional exact target override, still checked against --i2c-allow.
     #[arg(long = "device-ir-i2c-map", env = "OZMA_DEVICE_IR_I2C_MAP", value_delimiter = ',')]
     pub device_ir_i2c_map: Vec<String>,
 
@@ -1022,50 +1026,45 @@ pub struct Args {
     #[arg(long = "device-ir-uart-map", env = "OZMA_DEVICE_IR_UART_MAP")]
     pub device_ir_uart_map: Option<String>,
 
-    /// SHT31 7-bit address override (must be 0x44 or 0x45).
+    /// Deprecated SHT31 alias: 7-bit address override (must be 0x44 or 0x45).
     #[arg(
         long,
         env = "OZMA_EXPANSION_SENSOR_I2C_ADDRESS",
-        default_value = "68",
         value_parser = clap::value_parser!(u16)
     )]
-    pub expansion_sensor_i2c_address: u16,
+    pub expansion_sensor_i2c_address: Option<u16>,
 
     /// BME280 7-bit I²C address override (must be 0x76 or 0x77).
     #[arg(
         long,
         env = "OZMA_BME280_I2C_ADDRESS",
-        default_value = "118",
         value_parser = clap::value_parser!(u16)
     )]
-    pub bme280_i2c_address: u16,
+    pub bme280_i2c_address: Option<u16>,
 
     /// STUSB4500 7-bit I²C address selected by ADDR0/ADDR1 pins (0x28..=0x2b).
     #[arg(
         long,
         env = "OZMA_STUSB4500_I2C_ADDRESS",
-        default_value = "40",
         value_parser = clap::value_parser!(u16)
     )]
-    pub stusb4500_i2c_address: u16,
+    pub stusb4500_i2c_address: Option<u16>,
 
-    /// INA226 7-bit I²C address (0x40–0x4f, selected by A0/A1 pins).
+    /// Deprecated INA226 alias: 7-bit I²C address (0x40–0x4f).
     #[arg(
         long,
         env = "OZMA_INA226_I2C_ADDRESS",
-        default_value = "65",
         value_parser = clap::value_parser!(u16)
     )]
-    pub ina226_i2c_address: u16,
+    pub ina226_i2c_address: Option<u16>,
 
-    /// INA226 shunt resistance in ohms; the IR control converts it to calibration.
+    /// Deprecated INA226 alias: shunt resistance translated to declared IR control parameters.
     #[arg(
         long,
         env = "OZMA_INA226_SHUNT_OHMS",
-        default_value = "0.002",
         value_parser = clap::value_parser!(f64)
     )]
-    pub ina226_shunt_ohms: f64,
+    pub ina226_shunt_ohms: Option<f64>,
 
     /// Opt in to WS2812B-Mini-V6 RGB output on an explicit SPI bus/device.
     #[arg(long, env = "OZMA_RGB_LED_COUNT")]
@@ -2321,28 +2320,58 @@ async fn run() -> std::process::ExitCode {
         error!(error = %error, "invalid Device IR power configuration");
         return std::process::ExitCode::FAILURE;
     }
-    let wants_external_device_ir = args.expansion_sensor_type.eq_ignore_ascii_case("device-ir");
-    if wants_external_device_ir && external_device_ir.is_none() {
-        error!("--device-ir-artifact is required when --expansion-sensor-type device-ir is selected");
+    let selected_device_ir = match resolve_sensor_device_ir(
+        args.expansion_sensor_type.as_deref(),
+        args.device_ir_device_id.as_deref(),
+        external_device_ir.as_ref(),
+        &embedded_devices,
+        args.expansion_sensor_i2c_bus.is_some(),
+        args.expansion_sensor_i2c_bus.is_some()
+            || !args.device_ir_i2c_map.is_empty()
+            || args.device_ir_uart_map.is_some()
+            || args.device_ir_iio_map.is_some()
+            || args.device_ir_onewire_rom_id.is_some(),
+    ) {
+        Ok(selected) => selected,
+        Err(error) => {
+            error!(error = %error, "invalid Device IR sensor selection");
+            return std::process::ExitCode::FAILURE;
+        }
+    };
+    let wants_device_ir_sensor = selected_device_ir.is_some();
+    let wants_external_device_ir = selected_device_ir.as_ref().is_some_and(|selected| {
+        external_device_ir
+            .as_ref()
+            .is_some_and(|external| external.device_id == selected.artifact.device_id)
+    });
+    if !args.device_ir_i2c_map.is_empty()
+        && !wants_device_ir_sensor
+        && external_device_ir.is_none()
+    {
+        error!("--device-ir-i2c-map requires --device-ir-device-id or --device-ir-artifact");
         return std::process::ExitCode::FAILURE;
     }
-    if wants_external_device_ir
+    if wants_device_ir_sensor
         && args.expansion_sensor_i2c_bus.is_none()
         && args.device_ir_onewire_rom_id.is_none()
         && args.device_ir_iio_map.is_none()
         && args.device_ir_uart_map.is_none()
+        && args.device_ir_i2c_map.is_empty()
     {
         error!(
-            "device IR sensors require --expansion-sensor-i2c-bus, --device-ir-onewire-rom-id, --device-ir-iio-map, or --device-ir-uart-map"
+            "device IR sensors require an I²C bus/map, --device-ir-onewire-rom-id, --device-ir-iio-map, or --device-ir-uart-map"
         );
         return std::process::ExitCode::FAILURE;
     }
     if args.device_ir_onewire_rom_id.is_some()
-        && (!wants_external_device_ir
+        && (!wants_device_ir_sensor
             || args.expansion_sensor_i2c_bus.is_some()
+            || !args.device_ir_i2c_map.is_empty()
+            || args.device_ir_iio_map.is_some()
+            || args.device_ir_uart_map.is_some()
             || args.onewire.is_none())
     {
-        error!("--device-ir-onewire-rom-id requires --expansion-sensor-type device-ir, --device-ir-artifact, --onewire, and no --expansion-sensor-i2c-bus");
+        error!("--device-ir-onewire-rom-id requires a selected Device IR artifact, --onewire, and no --expansion-sensor-i2c-bus");
         return std::process::ExitCode::FAILURE;
     }
 
@@ -2353,19 +2382,20 @@ async fn run() -> std::process::ExitCode {
         std::process::exit(2);
     }
     if args.device_ir_iio_map.is_some()
-        && (!wants_external_device_ir
+        && (!wants_device_ir_sensor
             || args.expansion_sensor_i2c_bus.is_some()
+            || !args.device_ir_i2c_map.is_empty()
             || args.device_ir_onewire_rom_id.is_some()
             || args.device_ir_uart_map.is_some())
     {
-        error!("--device-ir-iio-map requires --expansion-sensor-type device-ir and cannot be combined with I²C or 1-Wire bindings");
+        error!("--device-ir-iio-map requires a selected Device IR artifact and cannot be combined with I²C, UART, or 1-Wire bindings");
         std::process::exit(2);
     }
     if let Err(error) = validate_device_ir_uart_options(
-        wants_external_device_ir,
+        wants_device_ir_sensor,
         args.device_ir_uart_map.as_deref(),
         args.serial_device.is_some(),
-        args.expansion_sensor_i2c_bus.is_some(),
+        args.expansion_sensor_i2c_bus.is_some() || !args.device_ir_i2c_map.is_empty(),
         args.device_ir_onewire_rom_id.is_some(),
         args.device_ir_iio_map.is_some(),
     ) {
@@ -2791,12 +2821,12 @@ async fn run() -> std::process::ExitCode {
              source; never use it outside development/validation."
         );
     }
-    let external_device_ir_startup = match validate_device_ir_startup_options(
-        wants_external_device_ir,
-        args.expansion_sensor_i2c_bus.is_some(),
+    let mut sensor_device_ir_startup = match validate_device_ir_startup_options(
+        wants_device_ir_sensor,
+        args.expansion_sensor_i2c_bus.is_some() || !args.device_ir_i2c_map.is_empty(),
         args.device_ir_onewire_rom_id.is_some(),
         args.device_ir_iio_map.is_some(),
-        external_device_ir.as_ref(),
+        selected_device_ir.as_ref().map(|selected| &selected.artifact),
         args.device_ir_startup_control.as_deref(),
         args.device_ir_startup_params.as_deref(),
     ) {
@@ -2806,6 +2836,17 @@ async fn run() -> std::process::ExitCode {
             return std::process::ExitCode::FAILURE;
         }
     };
+    if sensor_device_ir_startup.is_none() {
+        if let Some(selected) = selected_device_ir.as_ref() {
+            sensor_device_ir_startup = match legacy_sensor_startup(selected, args.ina226_shunt_ohms) {
+                Ok(startup) => startup,
+                Err(error) => {
+                    error!(error = %error, "invalid legacy Device IR startup parameter");
+                    return std::process::ExitCode::FAILURE;
+                }
+            };
+        }
+    }
 
     // Say exactly which desktop capture transport was selected. Portal consent
     // may appear later, and an X11 display is configuration, not a probe.
@@ -4583,9 +4624,8 @@ async fn run() -> std::process::ExitCode {
     set_capability(&mut args, &mut config, "buses", buses_configured);
     let expansion_sensor = if let Some(binding_id) = args.device_ir_uart_map.as_deref() {
         let result = parse_device_ir_uart_map(binding_id).and_then(|binding_id| {
-            let artifact = external_device_ir.as_ref().ok_or_else(|| {
-                "--device-ir-artifact is required for UART device-ir".to_owned()
-            })?;
+            let artifact = selected_device_ir.as_ref().map(|selected| &selected.artifact)
+                .ok_or_else(|| "select an embedded catalog id or --device-ir-artifact for UART Device IR".to_owned())?;
             let service = serial_service.clone().ok_or_else(|| {
                 "--device-ir-uart-map requires an explicitly configured --serial-device"
                     .to_owned()
@@ -4617,9 +4657,8 @@ async fn run() -> std::process::ExitCode {
         #[cfg(target_os = "linux")]
         {
             let result = parse_device_ir_iio_map(mapping).and_then(|(id, device, channel)| {
-                let artifact = external_device_ir.as_ref().ok_or_else(|| {
-                    "--device-ir-artifact is required for IIO device-ir".to_owned()
-                })?;
+                let artifact = selected_device_ir.as_ref().map(|selected| &selected.artifact)
+                    .ok_or_else(|| "select an embedded catalog id or --device-ir-artifact for IIO Device IR".to_owned())?;
                 ozma_node::device_ir_sensor::DeviceIrSensor::on_iio_channel(
                     artifact,
                     bus_state.clone(),
@@ -4654,9 +4693,10 @@ async fn run() -> std::process::ExitCode {
     } else if let Some(rom_id) = args.device_ir_onewire_rom_id.as_deref() {
         #[cfg(target_os = "linux")]
         {
-            let sensor = external_device_ir
+            let sensor = selected_device_ir
                 .as_ref()
-                .ok_or_else(|| "--device-ir-artifact is required for 1-Wire device-ir".to_owned())
+                .map(|selected| &selected.artifact)
+                .ok_or_else(|| "select an embedded catalog id or --device-ir-artifact for 1-Wire Device IR".to_owned())
                 .and_then(|artifact| {
                     ozma_node::device_ir_sensor::DeviceIrSensor::on_onewire(
                         artifact,
@@ -4687,189 +4727,57 @@ async fn run() -> std::process::ExitCode {
             error!("1-Wire Device IR sensors are supported only on Linux");
             std::process::exit(2);
         }
-    } else if let Some(bus) = args.expansion_sensor_i2c_bus {
+    } else if let Some(selected) = selected_device_ir.as_ref() {
         #[cfg(target_os = "linux")]
         {
-            let sensor: Result<Arc<dyn expansion_sensors::ExpansionSensor>, String> =
-                match args.expansion_sensor_type.to_ascii_lowercase().as_str() {
-                    "sht31" => embedded_devices
-                        .iter()
-                        .find(|artifact| artifact.device_id == "sht31")
-                        .ok_or_else(|| "embedded SHT31 device IR artifact is missing".to_owned())
-                        .and_then(|artifact| {
-                            let address = expansion_sensors::validate_address(
-                                args.expansion_sensor_i2c_address,
-                            )?;
-                            ozma_node::device_ir_sensor::DeviceIrSensor::on_i2c_bus_with_address(
-                                artifact,
-                                bus_state.clone(),
-                                bus,
-                                u16::from(address),
-                            )
-                            .map(|sensor| Arc::new(sensor) as Arc<dyn expansion_sensors::ExpansionSensor>)
-                        }),
-                    "si7021" => embedded_devices
-                        .iter()
-                        .find(|artifact| artifact.device_id == "si7021")
-                        .ok_or_else(|| "embedded Si7021 device IR artifact is missing".to_owned())
-                        .and_then(|artifact| {
-                            ozma_node::device_ir_sensor::DeviceIrSensor::on_i2c_bus(
-                                artifact,
-                                bus_state.clone(),
-                                bus,
-                            )
-                            .map(|sensor| Arc::new(sensor) as Arc<dyn expansion_sensors::ExpansionSensor>)
-                        }),
-                    "bme280" => embedded_devices
-                        .iter()
-                        .find(|artifact| artifact.device_id == "bme280")
-                        .ok_or_else(|| "embedded BME280 device IR artifact is missing".to_owned())
-                        .and_then(|artifact| {
-                            let address = expansion_sensors::validate_configured_address(
-                                args.bme280_i2c_address,
-                                &[0x76, 0x77],
-                                "BME280",
-                            )?;
-                            ozma_node::device_ir_sensor::DeviceIrSensor::on_i2c_bus_with_address(
-                                artifact,
-                                bus_state.clone(),
-                                bus,
-                                u16::from(address),
-                            )
-                            .map(|sensor| Arc::new(sensor) as Arc<dyn expansion_sensors::ExpansionSensor>)
-                        }),
-                    "ina226" => embedded_devices
-                        .iter()
-                        .find(|artifact| artifact.device_id == "ina226")
-                        .ok_or_else(|| "embedded INA226 device IR artifact is missing".to_owned())
-                        .and_then(|artifact| {
-                            let address = expansion_sensors::validate_configured_address(
-                                args.ina226_i2c_address,
-                                &expansion_sensors::INA226_I2C_ADDRESSES,
-                                "INA226",
-                            )?;
-                            let shunt_microohms = expansion_sensors::scale_decimal_parameter(
-                                args.ina226_shunt_ohms,
-                                1_000_000.0,
-                                100,
-                                5_120_000,
-                                "INA226 shunt resistance in ohms",
-                            )?;
-                            let params = std::collections::BTreeMap::from([(
-                                "shunt_microohms".to_owned(),
-                                ozma_device_ir::Value::Integer(shunt_microohms),
-                            )]);
-                            ozma_node::device_ir_sensor::DeviceIrSensor::on_i2c_bus_with_address_and_startup_control(
-                                artifact,
-                                bus_state.clone(),
-                                bus,
-                                u16::from(address),
-                                "configure".to_owned(),
-                                params,
-                            )
-                            .map(|sensor| Arc::new(sensor) as Arc<dyn expansion_sensors::ExpansionSensor>)
-                        }),
-                    "scd40" => embedded_devices
-                        .iter()
-                        .find(|artifact| artifact.device_id == "scd40")
-                        .ok_or_else(|| "embedded SCD40 device IR artifact is missing".to_owned())
-                        .and_then(|artifact| {
-                            ozma_node::device_ir_sensor::DeviceIrSensor::on_i2c_bus_with_startup_control(
-                                artifact,
-                                bus_state.clone(),
-                                bus,
-                                "start_periodic_measurement".to_owned(),
-                                std::collections::BTreeMap::new(),
-                            )
-                            .map(|sensor| Arc::new(sensor) as Arc<dyn expansion_sensors::ExpansionSensor>)
-                        }),
-                    "lis3dh" => embedded_devices
-                        .iter()
-                        .find(|artifact| artifact.device_id == "lis3dh")
-                        .ok_or_else(|| "embedded LIS3DH device IR artifact is missing".to_owned())
-                        .and_then(|artifact| {
-                            ozma_node::device_ir_sensor::DeviceIrSensor::on_i2c_bus(
-                                artifact,
-                                bus_state.clone(),
-                                bus,
-                            )
-                            .map(|sensor| Arc::new(sensor) as Arc<dyn expansion_sensors::ExpansionSensor>)
-                        }),
-                    "adxl345" => embedded_devices
-                        .iter()
-                        .find(|artifact| artifact.device_id == "adxl345")
-                        .ok_or_else(|| "embedded ADXL345 device IR artifact is missing".to_owned())
-                        .and_then(|artifact| {
-                            ozma_node::device_ir_sensor::DeviceIrSensor::on_i2c_bus(
-                                artifact,
-                                bus_state.clone(),
-                                bus,
-                            )
-                            .map(|sensor| Arc::new(sensor) as Arc<dyn expansion_sensors::ExpansionSensor>)
-                        }),
-                    "stusb4500" => embedded_devices
-                        .iter()
-                        .find(|artifact| artifact.device_id == "stusb4500")
-                        .ok_or_else(|| "embedded STUSB4500 device IR artifact is missing".to_owned())
-                        .and_then(|artifact| {
-                            let address = expansion_sensors::validate_configured_address(
-                                args.stusb4500_i2c_address,
-                                &expansion_sensors::STUSB4500_I2C_ADDRESSES,
-                                "STUSB4500",
-                            )?;
-                            ozma_node::device_ir_sensor::DeviceIrSensor::on_i2c_bus_with_address(
-                                artifact,
-                                bus_state.clone(),
-                                bus,
-                                u16::from(address),
-                            )
-                            .map(|sensor| Arc::new(sensor) as Arc<dyn expansion_sensors::ExpansionSensor>)
-                        }),
-                    "device-ir" => external_device_ir
-                        .as_ref()
-                        .ok_or_else(|| "--device-ir-artifact is required for device-ir".to_owned())
-                        .and_then(|artifact| {
-                            let sensor = match external_device_ir_startup.as_ref() {
-                                Some((control, params)) => ozma_node::device_ir_sensor::DeviceIrSensor::on_i2c_bus_with_startup_control(
-                                    artifact,
-                                    bus_state.clone(),
-                                    bus,
-                                    control.clone(),
-                                    params.clone(),
-                                ),
-                                None => ozma_node::device_ir_sensor::DeviceIrSensor::on_i2c_bus(
-                                    artifact,
-                                    bus_state.clone(),
-                                    bus,
-                                ),
-                            };
-                            sensor.map(|sensor| Arc::new(sensor) as Arc<dyn expansion_sensors::ExpansionSensor>)
-                        }),
-                    other => Err(format!(
-                        "unsupported expansion sensor type {other:?}; use sht31, si7021, ina226, bme280, scd40, lis3dh, adxl345, stusb4500, or device-ir"
-                    )),
+            let sensor = resolve_sensor_i2c_binding(
+                selected,
+                args.expansion_sensor_i2c_bus,
+                &args.device_ir_i2c_map,
+                SensorModelOverrides::from(&args),
+            ).and_then(|(bus, address)| {
+                let artifact = &selected.artifact;
+                let provider = match (address, sensor_device_ir_startup.as_ref()) {
+                    (Some(address), Some((control, params))) =>
+                        ozma_node::device_ir_sensor::DeviceIrSensor::on_i2c_bus_with_address_and_startup_control(
+                            artifact, bus_state.clone(), bus, address, control.clone(), params.clone(),
+                        ),
+                    (None, Some((control, params))) =>
+                        ozma_node::device_ir_sensor::DeviceIrSensor::on_i2c_bus_with_startup_control(
+                            artifact, bus_state.clone(), bus, control.clone(), params.clone(),
+                        ),
+                    (Some(address), None) =>
+                        ozma_node::device_ir_sensor::DeviceIrSensor::on_i2c_bus_with_address(
+                            artifact, bus_state.clone(), bus, address,
+                        ),
+                    (None, None) =>
+                        ozma_node::device_ir_sensor::DeviceIrSensor::on_i2c_bus(
+                            artifact, bus_state.clone(), bus,
+                        ),
                 };
+                provider.map(|sensor| Arc::new(sensor) as Arc<dyn expansion_sensors::ExpansionSensor>)
+            });
             match sensor {
                 Ok(sensor) => {
                     info!(
-                        bus,
+                        device_id = selected.artifact.device_id,
                         sensor = sensor.sensor_id(),
                         sensor_type = sensor.sensor_type(),
-                        "expansion sensor configured"
+                        "Device IR sensor configured"
                     );
                     set_capability(&mut args, &mut config, "sensors", true);
                     Some(sensor)
                 }
                 Err(error) => {
-                    error!(error = %error, "expansion sensor configuration rejected");
+                    error!(error = %error, "Device IR sensor configuration rejected");
                     std::process::exit(2);
                 }
             }
         }
         #[cfg(not(target_os = "linux"))]
         {
-            let _ = bus;
-            error!("I²C expansion sensors are supported only on Linux");
+            let _ = selected;
+            error!("I²C Device IR sensors are supported only on Linux");
             std::process::exit(2);
         }
     } else {
@@ -4877,22 +4785,26 @@ async fn run() -> std::process::ExitCode {
     };
     let device_ir_control = (!wants_external_device_ir).then_some(()).and(external_device_ir.as_ref()).filter(|artifact| !artifact.spec.program.controls.is_empty()).and_then(|artifact| {
         let fallback_bus = args.expansion_sensor_i2c_bus;
-        let i2c_maps = match parse_device_ir_i2c_maps(&args.device_ir_i2c_map) {
+        let parsed_maps = match parse_device_ir_i2c_bindings(&args.device_ir_i2c_map) {
             Ok(maps) if !maps.is_empty() => maps,
             Ok(_) if wants_external_device_ir => artifact.spec.buses.iter().filter_map(|binding| {
                 matches!(binding.bus, ozma_device_ir::Bus::I2c { .. })
-                    .then(|| fallback_bus.map(|bus| (binding.id.clone(), bus)))
+                    .then(|| fallback_bus.map(|bus| (binding.id.clone(), (bus, None))))
                     .flatten()
             }).collect::<BTreeMap<_, _>>(),
             Ok(_) => BTreeMap::new(),
             Err(error) => { error!(error = %error, "invalid device IR I²C mapping"); return None; }
         };
+        let i2c_maps = parsed_maps.iter().map(|(id, (bus, _))| (id.clone(), *bus)).collect();
+        let i2c_addresses = parsed_maps.iter().filter_map(|(id, (_, address))| {
+            address.map(|address| (id.clone(), address))
+        }).collect();
         match ozma_node::device_ir_runtime::DeviceIrRuntime::new(
             artifact,
             bus_state.clone(),
             i2c_maps,
             BTreeMap::new(),
-        ) {
+        ).map(|runtime| runtime.with_i2c_addresses(i2c_addresses)) {
             Ok(runtime) => match runtime.initialize() {
                 Ok(_) => Some(ozma_node::device_ir_control::DeviceIrControlService::new(artifact, runtime)),
                 Err(error) => {
@@ -5917,8 +5829,500 @@ async fn run() -> std::process::ExitCode {
     std::process::ExitCode::SUCCESS
 }
 
+#[derive(Clone, Debug)]
+struct ResolvedSensorDeviceIr {
+    artifact: ozma_device_ir::CompiledArtifact,
+    legacy_alias: Option<String>,
+}
+
+fn legacy_sensor_device_id(alias: &str) -> Option<&'static str> {
+    match alias.trim().to_ascii_lowercase().as_str() {
+        "sht31" | "si7021" | "ina226" | "bme280" | "scd40" | "lis3dh" | "adxl345" | "stusb4500" => {
+            Some(match alias.trim().to_ascii_lowercase().as_str() {
+                "sht31" => "sht31",
+                "si7021" => "si7021",
+                "ina226" => "ina226",
+                "bme280" => "bme280",
+                "scd40" => "scd40",
+                "lis3dh" => "lis3dh",
+                "adxl345" => "adxl345",
+                _ => "stusb4500",
+            })
+        }
+        _ => None,
+    }
+}
+
+fn resolve_sensor_device_ir(
+    legacy_type: Option<&str>,
+    catalog_device_id: Option<&str>,
+    external_artifact: Option<&ozma_device_ir::CompiledArtifact>,
+    embedded: &[ozma_device_ir::CompiledArtifact],
+    i2c_bus_configured: bool,
+    sensor_binding_configured: bool,
+) -> Result<Option<ResolvedSensorDeviceIr>, String> {
+    let legacy_type = legacy_type.map(str::trim).filter(|value| !value.is_empty());
+    let catalog_device_id = catalog_device_id
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    if legacy_type.is_some_and(|value| {
+        !value.eq_ignore_ascii_case("device-ir") && legacy_sensor_device_id(value).is_none()
+    }) {
+        return Err(format!(
+            "unsupported expansion sensor alias {:?}",
+            legacy_type.unwrap()
+        ));
+    }
+    if let (Some(id), Some(path_artifact)) = (catalog_device_id, external_artifact) {
+        return Err(format!(
+            "--device-ir-device-id `{id}` conflicts with external artifact `{}`",
+            path_artifact.device_id
+        ));
+    }
+    if let Some(alias) = legacy_type.filter(|value| !value.eq_ignore_ascii_case("device-ir")) {
+        if catalog_device_id.is_some() || external_artifact.is_some() {
+            return Err(format!("deprecated --expansion-sensor-type {alias} conflicts with another Device IR selector"));
+        }
+        let device_id = legacy_sensor_device_id(alias).expect("validated alias");
+        let artifact = embedded
+            .iter()
+            .find(|artifact| artifact.device_id == device_id)
+            .ok_or_else(|| format!("embedded {device_id} device IR artifact is missing"))?;
+        return Ok(Some(ResolvedSensorDeviceIr {
+            artifact: artifact.clone(),
+            legacy_alias: Some(device_id.to_owned()),
+        }));
+    }
+    if let Some(id) = catalog_device_id {
+        if legacy_type.is_some_and(|value| value.eq_ignore_ascii_case("device-ir")) {
+            return Err(
+                "--device-ir-device-id cannot be combined with the deprecated `device-ir` alias"
+                    .into(),
+            );
+        }
+        let artifact = embedded
+            .iter()
+            .find(|artifact| artifact.device_id == id)
+            .ok_or_else(|| format!("embedded Device IR catalog has no device_id `{id}`"))?;
+        return Ok(Some(ResolvedSensorDeviceIr {
+            artifact: artifact.clone(),
+            legacy_alias: None,
+        }));
+    }
+    if let Some(artifact) = external_artifact {
+        if legacy_type.is_some_and(|value| !value.eq_ignore_ascii_case("device-ir")) {
+            return Err("--device-ir-artifact conflicts with a model-specific --expansion-sensor-type alias".into());
+        }
+        if legacy_type.is_some_and(|value| value.eq_ignore_ascii_case("device-ir"))
+            || (sensor_binding_configured && !artifact.spec.outputs.is_empty())
+        {
+            return Ok(Some(ResolvedSensorDeviceIr {
+                artifact: artifact.clone(),
+                legacy_alias: None,
+            }));
+        }
+        return Ok(None);
+    }
+    if legacy_type.is_some_and(|value| value.eq_ignore_ascii_case("device-ir")) {
+        return Err("--expansion-sensor-type device-ir requires --device-ir-artifact PATH".into());
+    }
+    if legacy_type.is_none() && i2c_bus_configured {
+        let artifact = embedded
+            .iter()
+            .find(|artifact| artifact.device_id == "sht31")
+            .ok_or_else(|| "embedded SHT31 device IR artifact is missing".to_owned())?;
+        return Ok(Some(ResolvedSensorDeviceIr {
+            artifact: artifact.clone(),
+            legacy_alias: Some("sht31".to_owned()),
+        }));
+    }
+    Ok(None)
+}
+
+#[derive(Clone, Copy, Default)]
+struct SensorModelOverrides {
+    sht31_address: Option<u16>,
+    bme280_address: Option<u16>,
+    ina226_address: Option<u16>,
+    stusb4500_address: Option<u16>,
+    ina226_shunt_ohms: Option<f64>,
+}
+
+impl From<&Args> for SensorModelOverrides {
+    fn from(args: &Args) -> Self {
+        Self {
+            sht31_address: args.expansion_sensor_i2c_address,
+            bme280_address: args.bme280_i2c_address,
+            ina226_address: args.ina226_i2c_address,
+            stusb4500_address: args.stusb4500_i2c_address,
+            ina226_shunt_ohms: args.ina226_shunt_ohms,
+        }
+    }
+}
+
+fn resolve_sensor_i2c_binding(
+    selected: &ResolvedSensorDeviceIr,
+    fallback_bus: Option<u16>,
+    map_entries: &[String],
+    model_options: SensorModelOverrides,
+) -> Result<(u16, Option<u16>), String> {
+    let model_option_count = usize::from(model_options.sht31_address.is_some())
+        + usize::from(model_options.bme280_address.is_some())
+        + usize::from(model_options.ina226_address.is_some())
+        + usize::from(model_options.stusb4500_address.is_some())
+        + usize::from(model_options.ina226_shunt_ohms.is_some());
+    let expected_model_option = match selected.artifact.device_id.as_str() {
+        "sht31" => 1,
+        "bme280" => 2,
+        "ina226" => 3,
+        "stusb4500" => 4,
+        _ => 0,
+    };
+    if model_option_count > 0 && expected_model_option == 0 {
+        return Err(
+            "model-specific expansion sensor flags do not apply to this Device IR artifact".into(),
+        );
+    }
+    if model_option_count > 0 {
+        let valid = match expected_model_option {
+            1 => model_options.sht31_address.is_some() && model_option_count == 1,
+            2 => model_options.bme280_address.is_some() && model_option_count == 1,
+            3 => {
+                (model_options.ina226_address.is_some()
+                    || model_options.ina226_shunt_ohms.is_some())
+                    && usize::from(model_options.ina226_address.is_some())
+                        + usize::from(model_options.ina226_shunt_ohms.is_some())
+                        == model_option_count
+            }
+            4 => model_options.stusb4500_address.is_some() && model_option_count == 1,
+            _ => false,
+        };
+        if !valid {
+            return Err("conflicting model-specific expansion sensor flags".into());
+        }
+    }
+    let i2c: Vec<_> = selected
+        .artifact
+        .spec
+        .buses
+        .iter()
+        .filter(|binding| matches!(binding.bus, ozma_device_ir::Bus::I2c { .. }))
+        .collect();
+    if i2c.len() != 1 {
+        return Err("sensor mode requires exactly one I²C bus binding; use UART, IIO, or 1-Wire binding flags for those buses".into());
+    }
+    let id = &i2c[0].id;
+    let maps = parse_device_ir_i2c_bindings(map_entries)?;
+    if !maps.is_empty() && fallback_bus.is_some() {
+        return Err("use either --expansion-sensor-i2c-bus or --device-ir-i2c-map for the sensor I²C bus, not both".into());
+    }
+    let (bus, mapped_address) = if maps.is_empty() {
+        (fallback_bus.ok_or_else(|| format!("I²C binding `{id}` requires --expansion-sensor-i2c-bus or --device-ir-i2c-map {id}:BUS"))?, None)
+    } else {
+        if maps.len() != 1 || !maps.contains_key(id) {
+            return Err(format!(
+                "sensor I²C map must contain only the artifact's exact logical binding `{id}`"
+            ));
+        }
+        maps[id]
+    };
+    let alias_address = match selected.artifact.device_id.as_str() {
+        "sht31" if selected.legacy_alias.is_some() || model_options.sht31_address.is_some() => {
+            Some(u16::from(expansion_sensors::validate_address(
+                model_options.sht31_address.unwrap_or(68),
+            )?))
+        }
+        "bme280" if selected.legacy_alias.is_some() || model_options.bme280_address.is_some() => {
+            Some(u16::from(expansion_sensors::validate_configured_address(
+                model_options.bme280_address.unwrap_or(118),
+                &[0x76, 0x77],
+                "BME280",
+            )?))
+        }
+        "ina226" if selected.legacy_alias.is_some() || model_options.ina226_address.is_some() => {
+            Some(u16::from(expansion_sensors::validate_configured_address(
+                model_options.ina226_address.unwrap_or(65),
+                &expansion_sensors::INA226_I2C_ADDRESSES,
+                "INA226",
+            )?))
+        }
+        "stusb4500"
+            if selected.legacy_alias.is_some() || model_options.stusb4500_address.is_some() =>
+        {
+            Some(u16::from(expansion_sensors::validate_configured_address(
+                model_options.stusb4500_address.unwrap_or(40),
+                &expansion_sensors::STUSB4500_I2C_ADDRESSES,
+                "STUSB4500",
+            )?))
+        }
+        _ => None,
+    };
+    if mapped_address.is_some()
+        && (model_options.sht31_address.is_some()
+            || model_options.bme280_address.is_some()
+            || model_options.ina226_address.is_some()
+            || model_options.stusb4500_address.is_some())
+    {
+        return Err(
+            "use either --device-ir-i2c-map ADDRESS or a model-specific address flag, not both"
+                .into(),
+        );
+    }
+    Ok((bus, mapped_address.or(alias_address)))
+}
+
+fn legacy_sensor_startup(
+    selected: &ResolvedSensorDeviceIr,
+    ina226_shunt_ohms: Option<f64>,
+) -> Result<Option<(String, BTreeMap<String, ozma_device_ir::Value>)>, String> {
+    match selected.legacy_alias.as_deref() {
+        Some("ina226") => {
+            let shunt_microohms = expansion_sensors::scale_decimal_parameter(
+                ina226_shunt_ohms.unwrap_or(0.002),
+                1_000_000.0,
+                100,
+                5_120_000,
+                "INA226 shunt resistance in ohms",
+            )?;
+            Ok(Some((
+                "configure".to_owned(),
+                BTreeMap::from([(
+                    "shunt_microohms".to_owned(),
+                    ozma_device_ir::Value::Integer(shunt_microohms),
+                )]),
+            )))
+        }
+        Some("scd40") => Ok(Some((
+            "start_periodic_measurement".to_owned(),
+            BTreeMap::new(),
+        ))),
+        _ if selected.artifact.device_id == "ina226" && ina226_shunt_ohms.is_some() => {
+            let shunt_microohms = expansion_sensors::scale_decimal_parameter(
+                ina226_shunt_ohms.unwrap_or(0.002),
+                1_000_000.0,
+                100,
+                5_120_000,
+                "INA226 shunt resistance in ohms",
+            )?;
+            Ok(Some((
+                "configure".to_owned(),
+                BTreeMap::from([(
+                    "shunt_microohms".to_owned(),
+                    ozma_device_ir::Value::Integer(shunt_microohms),
+                )]),
+            )))
+        }
+        _ => Ok(None),
+    }
+}
+
+#[cfg(test)]
+mod device_ir_artifact_selection_tests {
+    use super::*;
+
+    fn artifact(spec_json: &str) -> ozma_device_ir::CompiledArtifact {
+        let spec: ozma_device_ir::DeviceSpec = serde_json::from_str(spec_json).unwrap();
+        ozma_device_ir::decode_artifact(&ozma_device_ir::compile(&spec).unwrap()).unwrap()
+    }
+
+    fn embedded() -> Vec<ozma_device_ir::CompiledArtifact> {
+        vec![
+            artifact(include_str!("../../examples/device/sht31.device.json")),
+            artifact(include_str!("../../examples/device/ina226.device.json")),
+            artifact(include_str!("../../examples/device/scd40.device.json")),
+        ]
+    }
+
+    #[test]
+    fn exact_catalog_id_and_legacy_alias_resolve_to_same_artifact() {
+        let catalog = embedded();
+        let by_id = resolve_sensor_device_ir(None, Some("ina226"), None, &catalog, false, false)
+            .unwrap()
+            .unwrap();
+        let by_alias = resolve_sensor_device_ir(Some("INA226"), None, None, &catalog, false, false)
+            .unwrap()
+            .unwrap();
+        assert_eq!(by_id.artifact.device_id, by_alias.artifact.device_id);
+        assert_eq!(by_alias.legacy_alias.as_deref(), Some("ina226"));
+        assert_eq!(by_id.legacy_alias, None);
+
+        let default = resolve_sensor_device_ir(None, None, None, &catalog, true, true)
+            .unwrap()
+            .unwrap();
+        assert_eq!(default.artifact.device_id, "sht31");
+        assert_eq!(default.legacy_alias.as_deref(), Some("sht31"));
+    }
+
+    #[test]
+    fn external_artifact_legacy_alias_is_retained_and_ambiguous_selectors_reject() {
+        let catalog = embedded();
+        let external = artifact(include_str!("../../examples/device/ina226.device.json"));
+        assert_eq!(
+            resolve_sensor_device_ir(
+                Some("device-ir"),
+                None,
+                Some(&external),
+                &catalog,
+                false,
+                false
+            )
+            .unwrap()
+            .unwrap()
+            .artifact
+            .device_id,
+            "ina226"
+        );
+        assert!(
+            resolve_sensor_device_ir(None, None, Some(&external), &catalog, false, true)
+                .unwrap()
+                .is_some()
+        );
+        assert!(resolve_sensor_device_ir(
+            None,
+            Some("ina226"),
+            Some(&external),
+            &catalog,
+            false,
+            false
+        )
+        .unwrap_err()
+        .contains("conflicts"));
+        assert!(resolve_sensor_device_ir(
+            Some("ina226"),
+            None,
+            Some(&external),
+            &catalog,
+            false,
+            false
+        )
+        .unwrap_err()
+        .contains("conflicts"));
+        assert!(
+            resolve_sensor_device_ir(Some("not-a-sensor"), None, None, &catalog, false, false)
+                .unwrap_err()
+                .contains("unsupported")
+        );
+        assert!(
+            resolve_sensor_device_ir(Some("device-ir"), None, None, &catalog, false, false)
+                .unwrap_err()
+                .contains("requires --device-ir-artifact")
+        );
+        let mut control_only = external.clone();
+        control_only.spec.outputs.clear();
+        assert!(
+            resolve_sensor_device_ir(None, None, Some(&control_only), &catalog, false, true)
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn artifact_first_cli_selector_and_deprecated_alias_parse() {
+        std::thread::Builder::new()
+            .stack_size(8 * 1024 * 1024)
+            .spawn(|| {
+                let parsed = Args::try_parse_from([
+                    "ozma-node",
+                    "--device-ir-device-id",
+                    "ina226",
+                    "--device-ir-i2c-map",
+                    "i2c:1:0x41",
+                ])
+                .unwrap();
+                assert_eq!(parsed.device_ir_device_id.as_deref(), Some("ina226"));
+                assert_eq!(parsed.device_ir_i2c_map, ["i2c:1:0x41"]);
+                assert_eq!(parsed.expansion_sensor_type, None);
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+    }
+
+    #[test]
+    fn i2c_map_supports_optional_exact_address_and_rejects_ambiguous_maps() {
+        let parsed =
+            parse_device_ir_i2c_bindings(&["i2c:2:0x4a".to_owned(), "aux:1".to_owned()]).unwrap();
+        assert_eq!(parsed["i2c"], (2, Some(0x4a)));
+        assert_eq!(parsed["aux"], (1, None));
+        assert!(parse_device_ir_i2c_bindings(&["i2c:1:0x4a:extra".to_owned()]).is_err());
+        assert!(parse_device_ir_i2c_bindings(&["i2c:1:0xzz".to_owned()]).is_err());
+        assert!(parse_device_ir_i2c_bindings(&["i2c:1", "i2c:2"].map(str::to_owned)).is_err());
+
+        let catalog = embedded();
+        let selected = resolve_sensor_device_ir(None, Some("ina226"), None, &catalog, false, false)
+            .unwrap()
+            .unwrap();
+        let config = vec!["i2c:2:0x4a".to_owned()];
+        assert_eq!(
+            resolve_sensor_i2c_binding(&selected, None, &config, SensorModelOverrides::default())
+                .unwrap(),
+            (2, Some(0x4a))
+        );
+        assert!(resolve_sensor_i2c_binding(
+            &selected,
+            Some(1),
+            &config,
+            SensorModelOverrides::default()
+        )
+        .is_err());
+        let model_flag = SensorModelOverrides {
+            ina226_address: Some(74),
+            ..Default::default()
+        };
+        assert_eq!(
+            resolve_sensor_i2c_binding(&selected, Some(1), &[], model_flag).unwrap(),
+            (1, Some(74))
+        );
+    }
+
+    #[test]
+    fn legacy_startup_defaults_are_declared_controls_and_generic_selection_is_explicit() {
+        let catalog = embedded();
+        let ina = resolve_sensor_device_ir(Some("ina226"), None, None, &catalog, false, false)
+            .unwrap()
+            .unwrap();
+        let (control, params) = legacy_sensor_startup(&ina, None).unwrap().unwrap();
+        assert_eq!(control, "configure");
+        assert_eq!(
+            params["shunt_microohms"],
+            ozma_device_ir::Value::Integer(2000)
+        );
+        let generic_ina =
+            resolve_sensor_device_ir(None, Some("ina226"), None, &catalog, false, false)
+                .unwrap()
+                .unwrap();
+        let (control, params) = legacy_sensor_startup(&generic_ina, Some(0.003))
+            .unwrap()
+            .unwrap();
+        assert_eq!(control, "configure");
+        assert_eq!(
+            params["shunt_microohms"],
+            ozma_device_ir::Value::Integer(3000)
+        );
+
+        let scd = resolve_sensor_device_ir(Some("scd40"), None, None, &catalog, false, false)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            legacy_sensor_startup(&scd, None).unwrap().unwrap().0,
+            "start_periodic_measurement"
+        );
+        let generic_scd =
+            resolve_sensor_device_ir(None, Some("scd40"), None, &catalog, false, false)
+                .unwrap()
+                .unwrap();
+        assert!(legacy_sensor_startup(&generic_scd, None).unwrap().is_none());
+        let params = ozma_node::device_ir_sensor::DeviceIrSensor::parse_startup_control_params(
+            &generic_scd.artifact,
+            "start_periodic_measurement",
+            "{}",
+        )
+        .unwrap();
+        assert!(params.is_empty());
+    }
+}
 fn validate_device_ir_startup_options(
-    external_device_ir_selected: bool,
+    device_ir_sensor_selected: bool,
     i2c_binding_selected: bool,
     onewire_binding_selected: bool,
     iio_binding_selected: bool,
@@ -5929,18 +6333,18 @@ fn validate_device_ir_startup_options(
     if control.is_none() && params_json.is_none() {
         return Ok(None);
     }
-    if !external_device_ir_selected {
-        return Err("--device-ir-startup-control/--device-ir-startup-params require --expansion-sensor-type device-ir".into());
+    if !device_ir_sensor_selected {
+        return Err("--device-ir-startup-control/--device-ir-startup-params require a selected Device IR sensor artifact".into());
     }
     if !i2c_binding_selected || onewire_binding_selected || iio_binding_selected {
-        return Err("Device IR startup controls are supported only for an external I²C sensor binding".into());
+        return Err("Device IR startup controls require an I²C sensor binding".into());
     }
     let control = control
         .map(str::trim)
         .filter(|control| !control.is_empty())
         .ok_or_else(|| "--device-ir-startup-params requires --device-ir-startup-control".to_owned())?;
     let artifact = artifact
-        .ok_or_else(|| "--device-ir-startup-control requires --device-ir-artifact".to_owned())?;
+        .ok_or_else(|| "--device-ir-startup-control requires a selected Device IR artifact".to_owned())?;
     let params = ozma_node::device_ir_sensor::DeviceIrSensor::parse_startup_control_params(
         artifact,
         control,
@@ -5990,7 +6394,7 @@ mod device_ir_startup_option_tests {
             None
         )
         .unwrap_err()
-        .contains("only for an external I²C sensor"));
+        .contains("require an I²C sensor binding"));
         assert!(validate_device_ir_startup_options(
             true,
             true,
@@ -6005,12 +6409,20 @@ mod device_ir_startup_option_tests {
     }
 }
 
-fn parse_device_ir_i2c_maps(entries: &[String]) -> Result<BTreeMap<String, u16>, String> {
+fn parse_device_ir_i2c_bindings(
+    entries: &[String],
+) -> Result<BTreeMap<String, (u16, Option<u16>)>, String> {
     let mut maps = BTreeMap::new();
     for entry in entries {
-        let (id, bus) = entry
-            .split_once(':')
-            .ok_or_else(|| format!("invalid --device-ir-i2c-map {entry:?}; expected ID:BUS"))?;
+        let mut fields = entry.split(':');
+        let id = fields.next().unwrap_or_default();
+        let bus = fields.next().ok_or_else(|| {
+            format!("invalid --device-ir-i2c-map {entry:?}; expected ID:BUS[:ADDRESS]")
+        })?;
+        let address = fields.next();
+        if fields.next().is_some() {
+            return Err(format!("invalid --device-ir-i2c-map {entry:?}; expected ID:BUS[:ADDRESS]"));
+        }
         let id = id.trim();
         if id.is_empty() {
             return Err("device IR I²C logical ID must not be empty".into());
@@ -6019,7 +6431,15 @@ fn parse_device_ir_i2c_maps(entries: &[String]) -> Result<BTreeMap<String, u16>,
             .trim()
             .parse::<u16>()
             .map_err(|_| format!("invalid I²C bus in --device-ir-i2c-map {entry:?}"))?;
-        if maps.insert(id.to_owned(), bus).is_some() {
+        let address = address.map(str::trim).map(|raw| {
+            let parsed = if let Some(hex) = raw.strip_prefix("0x").or_else(|| raw.strip_prefix("0X")) {
+                u16::from_str_radix(hex, 16)
+            } else {
+                raw.parse::<u16>()
+            };
+            parsed.map_err(|_| format!("invalid I²C address in --device-ir-i2c-map {entry:?}"))
+        }).transpose()?;
+        if maps.insert(id.to_owned(), (bus, address)).is_some() {
             return Err(format!("duplicate device IR I²C mapping for `{id}`"));
         }
     }

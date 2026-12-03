@@ -214,12 +214,16 @@ native code or lowered bytecode. `ozma-device-compile` now provides a standalone
 spec-to-artifact path (`cargo run -p ozma-device-ir --bin
 ozma-device-compile -- <spec.json|-> [-o <artifact.json|->]`), with deterministic
 output and CLI tests. The node accepts a bounded external artifact through
-`--device-ir-artifact PATH` / `OZMA_DEVICE_IR_ARTIFACT` when selected with
-`--expansion-sensor-type device-ir`. It revalidates ABI/digest and runs the
-artifact through the same sensor lifecycle and output publication as the
-embedded Si7021. I²C artifacts require an explicit bus and exact address
-allowlist. An external I²C sensor may also name one artifact-declared startup
-control with `--device-ir-startup-control NAME` and supply its typed inputs as
+`--device-ir-artifact PATH` / `OZMA_DEVICE_IR_ARTIFACT`, and embedded artifacts
+through exact `--device-ir-device-id ID`. Both selectors resolve to the same
+generic sensor lifecycle and output publication; no new-path model-name
+dispatch is used. The deprecated `--expansion-sensor-type` aliases translate
+to those catalog artifacts, retaining the default SHT31 selection when an I²C
+bus/map is supplied and preserving legacy model address/shunt options. Generic
+I²C bindings use `--device-ir-i2c-map ID:BUS[:ADDRESS]` or the legacy
+`--expansion-sensor-i2c-bus`; optional address overrides must still pass the
+exact I²C allowlist. Generic UART, IIO and 1-Wire bindings are available to
+selected embedded or external artifacts through their explicit map flags. A selected I²C sensor may name one artifact-declared startup control with `--device-ir-startup-control NAME` and supply its typed inputs as
 a JSON object with `--device-ir-startup-params JSON` (integer, boolean, or
 byte-array values). The node validates the control name, parameter names,
 types, required values, and declared bounds before building the sensor; the
@@ -238,12 +242,14 @@ and checked by the same IR runtime; `ozma-device-run` also accepts
 I²C maps; use the standalone runner for SPI/UART mappings and other configured
 bus operations. See [`docs/device-ir-control.md`](device-ir-control.md).
 The datasheet-accepted BME280 definition is also compiled into the embedded
-catalog and can be selected with `--expansion-sensor-type bme280`; its
-`--bme280-i2c-address` override accepts only `0x76` or `0x77` and still
+catalog and can be selected by exact ID with `--device-ir-device-id bme280`; the deprecated
+`--bme280-i2c-address` alias flag accepts only `0x76` or `0x77` and still
 requires the matching exact node I²C allowlist entry. INA226 is likewise
 compiled into the catalog and selected through the generic provider, with
-typed startup calibration from `--ina226-shunt-ohms` and a validated
-`--ina226-i2c-address` in the device's `0x40`–`0x4f` range.
+typed startup calibration from `--device-ir-startup-control configure` and
+`--device-ir-startup-params JSON`; the deprecated alias options remain
+accepted and translate to those declared control parameters and a validated
+address in the device's `0x40`–`0x4f` range.
 
 **Artifact signing delivered:** external artifacts now carry an optional
 Ed25519 signature envelope outside `spec` (signer key id, signature, optional
@@ -500,7 +506,7 @@ adds newly enabled Type-C status reads through the existing `DeviceIrSensor`
 and I²C allowlist path. It reads only the read-only `PORT_STATUS_1` (`0x0E`),
 `CC_STATUS` (`0x11`), and `TYPEC_STATUS` (`0x15`) registers, decodes their
 documented fields, and declares a 2000 ms minimum sampling interval. The
-operator selects `--expansion-sensor-type stusb4500`, the I²C bus, and an
+operator selects `--device-ir-device-id stusb4500`, an I²C bus, and an
 address in `0x28..=0x2B`, with an exact `--i2c-allow BUS:ADDRESS` entry. It
 does not write PDOs, reset the controller, or control VBUS. Transcript and
 provider coverage validates the register reads, decoded outputs, address
@@ -539,6 +545,13 @@ as the `/buses/gpio` surface; transcript tests cover the operation, the power
 provider tests cover controls and state conversion, and no live GPIO hardware
 validation is claimed. The standalone runner and generic node control routes
 remain available for other bus kinds.
+
+**Artifact-first sensor resolution:** Embedded catalog IDs and external artifact
+paths now share one resolver and one generic I²C/UART/IIO/1-Wire sensor branch.
+The old model-name aliases remain deprecated compatibility inputs; INA226
+shunt calibration and SCD40 measurement startup become declared control name
+and typed parameter values before sensor construction. See
+[`device-ir-artifact-selection-acceptance.md`](device-ir-artifact-selection-acceptance.md).
 
 **Remaining limits:** CAN-FD IR declares nominal/data bitrates and each
 operation's frame format, but does not configure the host interface; the

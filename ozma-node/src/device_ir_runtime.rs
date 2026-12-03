@@ -115,6 +115,18 @@ impl DeviceIrRuntime {
         self
     }
 
+    /// Apply operator-selected logical I²C target overrides. BusState still
+    /// checks each final target against its exact allowlist at transfer time.
+    pub fn with_i2c_addresses(self, addresses: BTreeMap<String, u16>) -> Self {
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        state.runner.set_i2c_addresses(addresses);
+        drop(state);
+        self
+    }
+
     /// Run the initialization phase once and return its emitted values.
     pub fn initialize(&self) -> Result<DeviceIrValues, DeviceIrRuntimeError> {
         self.execute(|runner| runner.initialize())
