@@ -110,6 +110,9 @@ pub struct WasapiRenderNegotiation {
     pub input: ProcessLoopbackFormat,
     pub endpoint_mix: WasapiMixFormat,
     pub render_buffer_frames: u32,
+    /// The input and engine formats are known PCM and have the same speaker
+    /// layout, so WASAPI shared-mode AUTOCONVERTPCM may bridge rate/encoding.
+    pub shared_mode_autoconvert_compatible: bool,
 }
 
 /// Consumer that writes bounded PCM chunks to one selected render endpoint.
@@ -475,6 +478,13 @@ fn render_loop(
         block_align: mix.nBlockAlign,
         channel_mask,
     };
+    let endpoint_format_bytes = size_of::<WAVEFORMATEX>()
+        .checked_add(mix.cbSize as usize)
+        .filter(|size| *size <= MAX_FORMAT_BYTES);
+    let endpoint_audio_format = endpoint_format_bytes.and_then(|size| {
+        let endpoint_bytes = unsafe { std::slice::from_raw_parts(mix_ptr.cast::<u8>(), size) };
+        ozma_audio::AudioEndpointMixFormat::from_wave_format_bytes(endpoint_bytes)
+    });
     unsafe { CoTaskMemFree(Some(mix_ptr.cast())) };
 
     let mut mapped_block_align = None;
@@ -510,6 +520,15 @@ fn render_loop(
     if input_bytes.len() < size_of::<WAVEFORMATEX>() || input_bytes.len() > MAX_FORMAT_BYTES {
         return Err("capture WAVEFORMATEX description is invalid or exceeds its bound".to_owned());
     }
+    // Validate the actual client format passed to Initialize. When a channel
+    // map is active this is the explicitly mapped endpoint layout, not the
+    // original capture layout.
+    let shared_mode_autoconvert_compatible = endpoint_audio_format
+        .as_ref()
+        .zip(ozma_audio::AudioEndpointMixFormat::from_wave_format_bytes(
+            input_bytes,
+        ))
+        .is_some_and(|(endpoint, input)| endpoint.supports_shared_mode_autoconvert_from(&input));
     let word_count = input_bytes.len().div_ceil(size_of::<u128>());
     let mut aligned_format = vec![0_u128; word_count];
     unsafe {
@@ -547,6 +566,7 @@ fn render_loop(
         input: input_format.clone(),
         endpoint_mix,
         render_buffer_frames: buffer_frames,
+        shared_mode_autoconvert_compatible,
     };
     startup
         .send(Ok(negotiation))

@@ -156,14 +156,22 @@ Windows runtime behavior has not yet been qualified.
   through one verified process-capture/mute group. Each endpoint has a bounded
   queue and reusable buffers, an independent renderer, gain/mute/channel-map
   controls, and a route-scoped status record. Sibling routes must resolve from
-  one fresh complete graph to unique active WASAPI endpoints; every negotiated
-  endpoint format must exactly match the bus output (sample rate, channels,
-  encoding, bit depth, block alignment, and wide-layout speaker mask). Starting
-  a second relay for an already-active saved bus fails before capture or mute
-  acquisition. Stopping one output detaches only its renderer; the shared
-  coordinator, captures, and mute leases remain until the last output stops.
-  Coordinator or renderer failures stop the remaining outputs and trigger
-  reverse-order lease restoration. These remain explicit experimental relays:
+  one fresh complete graph to unique active WASAPI endpoints. Capture sources
+  and the saved bus still require the same sample rate and channel count, and
+  the bus encoding must match the captured PCM used by the renderer. At the
+  final render boundary, shared-mode `AUTOCONVERTPCM` and
+  `SRC_DEFAULT_QUALITY` allow endpoint sample-rate and known PCM-encoding
+  differences. Ozma accepts this only when the endpoint and bus have matching
+  channel counts and known matching speaker layouts (mono/stereo defaults may
+  be inferred); it leaves channel conversion to the saved bus/channel-map
+  controls. If Core Audio rejects the shared-mode format, relay startup fails.
+  Starting a second relay for an already-active saved bus fails before capture
+  or mute acquisition. Stopping one output detaches only its renderer; the
+  shared coordinator, captures, and mute leases remain until the last output
+  stops. Coordinator or renderer failures stop the remaining outputs and
+  trigger reverse-order lease restoration. This is software negotiation
+  evidence only; endpoint conversion quality and speaker output require
+  Windows hardware qualification. These remain explicit experimental relays:
   they do not automatically apply routes, and duplicate prevention is not
   guaranteed.
 - The custom Sysvad-derived driver gate now has a planning-only cost envelope
