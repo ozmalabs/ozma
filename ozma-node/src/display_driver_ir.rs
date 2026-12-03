@@ -5,7 +5,6 @@
 //! Stream Deck buttons -> LCD tiles), and a generic packet/JSON template VM.
 
 use std::collections::BTreeMap;
-use std::f64::consts::PI;
 use std::sync::{Arc, Mutex};
 
 use axum::extract::{Path as AxumPath, State};
@@ -741,15 +740,29 @@ pub fn simulate_world_diffusion_field(
             continue;
         };
         let r_max = em.diffusion_radius_mm.max(1.0);
-        let wx = obj.pose_mm[0] + em.position_mm[0];
-        let wy = obj.pose_mm[1] + em.position_mm[1];
-        let wz = obj.pose_mm[2] + em.position_mm[2];
+        let local = rotate_xyz(em.position_mm, obj.rotation_deg);
+        let wx = obj.pose_mm[0] + local[0];
+        let wy = obj.pose_mm[1] + local[1];
+        let wz = obj.pose_mm[2] + local[2];
         let dx = sample_mm[0] - wx;
         let dy = sample_mm[1] - wy;
         let dz = sample_mm[2] - wz;
         let dist_sq = dx * dx + dy * dy + dz * dz;
         let sigma_sq = r_max * r_max * 0.5;
-        let weight = (-dist_sq / sigma_sq).exp();
+        let distance = dist_sq.sqrt();
+        let normal = rotate_xyz(em.normal_vec, obj.rotation_deg);
+        let normal_len = (normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]).sqrt();
+        let beam = if distance <= 1.0e-9 {
+            1.0
+        } else if !normal_len.is_finite() || normal_len <= 1.0e-9 {
+            0.0
+        } else {
+            let dot = (normal[0] * dx + normal[1] * dy + normal[2] * dz) / (normal_len * distance);
+            let angle = em.beam_half_angle_deg.clamp(0.0, 180.0).to_radians();
+            let edge_cos = angle.cos();
+            if dot < edge_cos { 0.0 } else if edge_cos >= 1.0 - 1.0e-12 { 1.0 } else { ((dot - edge_cos) / (1.0 - edge_cos)).clamp(0.0, 1.0) }
+        };
+        let weight = (-dist_sq / sigma_sq).exp() * beam;
         accum[0] += rgb[0] as f64 * weight;
         accum[1] += rgb[1] as f64 * weight;
         accum[2] += rgb[2] as f64 * weight;
@@ -760,6 +773,23 @@ pub fn simulate_world_diffusion_field(
         accum[2].clamp(0.0, 255.0),
     ]
 }
+
+fn rotate_xyz(v: [f64; 3], rotation_deg: [f64; 3]) -> [f64; 3] {
+    let (sx, cx) = rotation_deg[0].to_radians().sin_cos();
+    let (sy, cy) = rotation_deg[1].to_radians().sin_cos();
+    let (sz, cz) = rotation_deg[2].to_radians().sin_cos();
+    let x = [v[0], v[1] * cx - v[2] * sx, v[1] * sx + v[2] * cx];
+    let y = [x[0] * cy + x[2] * sy, x[1], -x[0] * sy + x[2] * cy];
+    [y[0] * cz - y[1] * sz, y[0] * sz + y[1] * cz, y[2]]
+}
+
+type Rotation3 = [[f64; 3]; 3];
+fn rotation_matrix(r: [f64; 3]) -> Rotation3 {
+    let (sx,cx)=r[0].to_radians().sin_cos(); let (sy,cy)=r[1].to_radians().sin_cos(); let (sz,cz)=r[2].to_radians().sin_cos();
+    [[cz*cy, cz*sy*sx-sz*cx, cz*sy*cx+sz*sx], [sz*cy, sz*sy*sx+cz*cx, sz*sy*cx-cz*sx], [-sy, cy*sx, cy*cx]]
+}
+fn multiply_rotation(a: Rotation3,b: Rotation3)->Rotation3 { let mut o=[[0.0;3];3]; for i in 0..3 { for j in 0..3 { for k in 0..3 { o[i][j]+=a[i][k]*b[k][j]; } } } o }
+fn apply_rotation(r: Rotation3,v:[f64;3])->[f64;3] { [r[0][0]*v[0]+r[0][1]*v[1]+r[0][2]*v[2],r[1][0]*v[0]+r[1][1]*v[1]+r[1][2]*v[2],r[2][0]*v[0]+r[2][1]*v[1]+r[2][2]*v[2]] }
 
 /// Example composable 3D World Model object for a multi-zone mouse (connectable
 /// to any mouse device via `WorldDeviceEdge`s).
@@ -907,16 +937,11 @@ pub fn resolve_frame_origin_mm(
         cur = &edge.parent_frame_id;
     }
     let mut pos = [0.0_f64; 3];
+    let mut orientation = rotation_matrix([0.0; 3]);
     for edge in chain.into_iter().rev() {
-        let yaw = edge.rotation_deg[2] * PI / 180.0;
-        let (sin_z, cos_z) = yaw.sin_cos();
-        let rx = pos[0] * cos_z - pos[1] * sin_z;
-        let ry = pos[0] * sin_z + pos[1] * cos_z;
-        pos = [
-            edge.translation_mm[0] + rx,
-            edge.translation_mm[1] + ry,
-            edge.translation_mm[2] + pos[2],
-        ];
+        let translated = apply_rotation(orientation, edge.translation_mm);
+        pos = [pos[0] + translated[0], pos[1] + translated[1], pos[2] + translated[2]];
+        orientation = multiply_rotation(orientation, rotation_matrix(edge.rotation_deg));
     }
     pos
 }
@@ -986,6 +1011,29 @@ mod tests {
     use axum::body::Body;
     use axum::http::Request;
     use tower::ServiceExt;
+
+    #[test]
+    fn rotations_apply_to_emitters_and_nested_frame_translations() {
+        let rotated = rotate_xyz([1.0, 0.0, 0.0], [0.0, 0.0, 90.0]);
+        assert!(rotated[0].abs() < 1e-9 && (rotated[1] - 1.0).abs() < 1e-9);
+        let edges = vec![
+            WorldFrameEdge { id: "a".into(), parent_frame_id: "world".into(), parent_type: "world".into(), child_frame_id: "parent".into(), child_kind: WorldFrameKind::Object, relationship: WorldRelationship::On, slot: None, translation_mm: [10.0,0.0,0.0], rotation_deg: [0.0,0.0,90.0] },
+            WorldFrameEdge { id: "b".into(), parent_frame_id: "parent".into(), parent_type: "object".into(), child_frame_id: "child".into(), child_kind: WorldFrameKind::Object, relationship: WorldRelationship::On, slot: None, translation_mm: [5.0,0.0,0.0], rotation_deg: [0.0,0.0,0.0] },
+        ];
+        let p = resolve_frame_origin_mm(&edges, "child");
+        assert!(p[0].abs() < 1e-9 && (p[1] - 5.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn optical_beam_rejects_behind_emitter_and_handles_zero_distance() {
+        let mut object = build_generic_mouse_world_object();
+        object.emitters.truncate(1);
+        object.emitters[0].normal_vec = [0.0, 0.0, 1.0];
+        let edges = [WorldDeviceEdge { id: "e".into(), world_object_id: object.world_object_id.clone(), emitter_id: "wheel-led".into(), device_id: "d".into(), led_index: 0 }];
+        let frames = BTreeMap::from([("d".into(), vec![[255,0,0]])]);
+        assert_eq!(simulate_world_diffusion_field(&object,&edges,&frames,[32.0,26.0,-100.0]), [0.0;3]);
+        assert!(simulate_world_diffusion_field(&object,&edges,&frames,object.emitters[0].position_mm)[0] > 0.0);
+    }
 
     #[test]
     fn helix_embedding_and_generic_packet_vm() {
