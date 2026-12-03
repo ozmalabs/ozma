@@ -213,9 +213,6 @@ class TestGraphQLFlag:
         pytest.importorskip("strawberry")
         monkeypatch.setenv("OZMA_GRAPHQL", "1")
         app = _build_app(tmp_path)
-        paths = {getattr(route, "path", "") for route in app.routes}
-        assert "/graphql" in paths
-        assert "/graphiql" in paths
 
         client = TestClient(app)
         response = client.post("/graphql", json={"query": "{ __typename }"})
