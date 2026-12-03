@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import tempfile
 import threading
 from dataclasses import dataclass
 from typing import Any
@@ -58,11 +60,43 @@ class FakeTarget:
 class FakeExecutor:
     """Fake-only executor; all operations require explicit opt-in + approval."""
 
-    def __init__(self, *, enabled: bool = False):
+    def __init__(self, *, enabled: bool = False, journal_path: str | None = None):
         self.enabled = enabled
+        self.journal_path = journal_path
         self._locks: dict[str, threading.Lock] = {}
         self._completed: set[str] = set()
-        self._journal: dict[str, str] = {}
+        self._journal = self._load_journal()
+
+    def _load_journal(self) -> dict[str, str]:
+        if self.journal_path is None:
+            return {}
+        try:
+            with open(self.journal_path, encoding="utf-8") as journal_file:
+                journal = json.load(journal_file)
+        except FileNotFoundError:
+            return {}
+        if not isinstance(journal, dict) or not all(
+            isinstance(key, str) and isinstance(value, str)
+            for key, value in journal.items()
+        ):
+            raise N4Error("fake journal must contain string plan IDs and statuses")
+        self._completed = {key for key, value in journal.items() if value == "completed"}
+        return journal
+
+    def _save_journal(self) -> None:
+        if self.journal_path is None:
+            return
+        directory = os.path.dirname(os.path.abspath(self.journal_path))
+        fd, temporary_path = tempfile.mkstemp(prefix=".n4-journal-", dir=directory, text=True)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as journal_file:
+                json.dump(self._journal, journal_file, sort_keys=True)
+                journal_file.flush()
+                os.fsync(journal_file.fileno())
+            os.replace(temporary_path, self.journal_path)
+        finally:
+            if os.path.exists(temporary_path):
+                os.unlink(temporary_path)
 
     def plan(self, target: FakeTarget, desired: Any, *, changes: tuple[Any, ...] = ()) -> Plan:
         revision, before = target.observe()
@@ -85,19 +119,23 @@ class FakeExecutor:
             if target.revision != plan.expected_revision or target.state != plan.before:
                 raise StalePlan("target changed since plan inspection")
             self._journal[plan.plan_id] = "in-progress"
+            self._save_journal()
             if target.fail_after is not None:
                 if target.fail_after:
                     target.state = plan.desired
                     target.revision += 1
                 self._journal[plan.plan_id] = "partial"
+                self._save_journal()
                 raise N4Error("injected partial failure; reconcile before retry")
             target.state = plan.desired
             target.revision += 1
             if target.lose_ack:
                 self._journal[plan.plan_id] = "unknown"
+                self._save_journal()
                 raise N4Error("injected lost acknowledgement; reconcile before retry")
             self._journal[plan.plan_id] = "completed"
             self._completed.add(plan.plan_id)
+            self._save_journal()
             return "completed"
 
     def reconcile(self, target: FakeTarget, plan: Plan) -> str:
@@ -105,11 +143,14 @@ class FakeExecutor:
         if state == plan.desired and revision > plan.expected_revision:
             self._journal[plan.plan_id] = "completed"
             self._completed.add(plan.plan_id)
+            self._save_journal()
             return "completed"
         if state == plan.before and revision == plan.expected_revision:
             self._journal[plan.plan_id] = "not-applied"
+            self._save_journal()
             return "not-applied"
         self._journal[plan.plan_id] = "partial"
+        self._save_journal()
         return "partial"
 
     def restart(self) -> None:

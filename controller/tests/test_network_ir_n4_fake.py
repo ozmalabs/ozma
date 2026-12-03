@@ -38,6 +38,43 @@ def test_idempotent_after_completion_and_restart():
     assert executor.apply(target, plan, approved_plan_id=plan.plan_id) == "already-completed"
 
 
+def test_file_journal_reloads_completed_plan(tmp_path):
+    journal_path = tmp_path / "fake-journal.json"
+    target, executor = setup()
+    executor.journal_path = str(journal_path)
+    plan = executor.plan(target, {"route": "new"})
+    assert executor.apply(target, plan, approved_plan_id=plan.plan_id) == "completed"
+
+    restarted = FakeExecutor(enabled=True, journal_path=str(journal_path))
+    assert restarted.status(plan) == "completed"
+    assert restarted.apply(target, plan, approved_plan_id=plan.plan_id) == "already-completed"
+
+
+@pytest.mark.parametrize(("failure", "expected"), [("partial", "partial"), ("unknown", "unknown")])
+def test_file_journal_reloads_ambiguous_statuses(tmp_path, failure, expected):
+    journal_path = tmp_path / "fake-journal.json"
+    target = FakeTarget("fake:router", {"route": "old"})
+    executor = FakeExecutor(enabled=True, journal_path=str(journal_path))
+    plan = executor.plan(target, {"route": "new"})
+    if failure == "partial":
+        target.fail_after = 0
+    else:
+        target.lose_ack = True
+    with pytest.raises(N4Error):
+        executor.apply(target, plan, approved_plan_id=plan.plan_id)
+
+    restarted = FakeExecutor(enabled=True, journal_path=str(journal_path))
+    assert restarted.status(plan) == expected
+    assert restarted.reconcile(target, plan) in {"not-applied", "completed"}
+
+
+def test_file_journal_is_opt_in(tmp_path):
+    journal_path = tmp_path / "fake-journal.json"
+    executor = FakeExecutor()
+    assert executor.journal_path is None
+    assert not journal_path.exists()
+
+
 def test_partial_failure_requires_reconcile_then_new_plan():
     target, executor = setup()
     plan = executor.plan(target, {"route": "new"})
