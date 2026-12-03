@@ -29,7 +29,7 @@ def test_import_fixture_evidence_and_raw_preservation(case_id):
         assert snapshot["interfaces"][0]["routeros"]["future-field"] == "opaque"
 
 
-def test_vlan_rows_remain_topology_and_unobserved_policy_is_not_allowed():
+def test_vlan_rows_remain_topology_and_unobserved_policy_is_indeterminate():
     snapshot = RouterOSProvider().import_snapshot(cases()["success"]["raw"], scope="router:fixture")
     assert snapshot["provider_observations"]["vlan_entries"] == cases()["success"]["raw"]["bridge_vlans"]
     assert snapshot["policy"] == {"default": "unknown", "rules": []}
@@ -37,8 +37,8 @@ def test_vlan_rows_remain_topology_and_unobserved_policy_is_not_allowed():
     inventory = provider.evaluate(snapshot, operation="inventory", now=NOW)
     policy = provider.evaluate(snapshot, operation="allow-traffic", now=NOW)
     assert inventory.status is OperationStatus.EXACT
-    assert policy.status is OperationStatus.UNSUPPORTED
-    assert "policy evidence" in policy.residuals[0].reason
+    assert policy.status is OperationStatus.INDETERMINATE
+    assert "policy evidence was not observed" in policy.residuals[0].reason
 
 
 def test_explicit_policy_input_lowers_offline_without_vlan_inference():

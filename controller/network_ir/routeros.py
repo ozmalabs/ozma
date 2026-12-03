@@ -101,9 +101,9 @@ class RouterOSProvider:
         if operation != "inventory" and not has_policy:
             from .model import OperationStatus, Residual
             residual = Residual(operation,
-                                "Required RouterOS policy evidence was not imported.",
-                                "Import and qualify the relevant policy source before evaluating this operation.")
-            return OperationResult(operation, OperationStatus.UNSUPPORTED,
+                                "RouterOS policy evidence was not observed.",
+                                "Observe and qualify the relevant policy source before evaluating this operation.")
+            return OperationResult(operation, OperationStatus.INDETERMINATE,
                                    (residual,))
         if operation != "inventory":
             from .model import OperationStatus, Residual
