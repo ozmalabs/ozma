@@ -110,12 +110,20 @@ async fn two_endpoints_exchange_ipv4_packets_both_ways() {
         mtu: 1200,
         ..QuicTunnelConfig::default()
     };
-    let (_identity_a, _identity_b, _node_a, _node_b, client, server) = connect_pair(config).await;
+    let (identity_a, identity_b, _node_a, _node_b, client, server) = connect_pair(config).await;
 
     assert_eq!(client.transport(), MeshTransport::Quic);
     assert_eq!(server.transport(), MeshTransport::Quic);
     assert_eq!(client.peer().id, "node-b");
     assert_eq!(server.peer().id, "node-a");
+    assert_eq!(
+        client.peer_certificate_fingerprint(),
+        identity_b.fingerprint_bytes()
+    );
+    assert_eq!(
+        server.peer_certificate_fingerprint(),
+        identity_a.fingerprint_bytes()
+    );
     assert_eq!(client.mtu(), 1200);
     assert_eq!(server.mtu(), 1200);
     assert!(client.is_established());
