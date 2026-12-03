@@ -31,6 +31,10 @@ use ozma_transport::{
 };
 use tokio::time::timeout;
 
+#[cfg(target_os = "linux")]
+#[path = "support/offline_peer.rs"]
+mod offline_peer;
+
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\nreconnect-fixture";
 
 fn replay_producer() -> JsonlSceneProducer {
