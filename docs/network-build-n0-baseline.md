@@ -108,3 +108,38 @@ fixture-only; this guest check would validate observation inputs, not provider
 collection support or policy lowering. No VM observation has yet been collected.
 
 N0 is not complete against its named-target exit demand until operator supplies the above facts. No live provider or end-to-end behavior is claimed.
+
+## Later phase status (2026-12-03)
+
+- **N1 — PASS:** experimental shared model, validators, and golden fixtures are
+  implemented. Focused network IR tests pass.
+- **N2-L / N2-M — PARTIAL:** Linux and RouterOS importers are fixture-backed;
+  RouterOS also consumed the sanitized read-only RB5009 inventory transcription.
+  Linux has no live collector. Neither adapter claims policy writes or end-to-end
+  forwarding qualification.
+- **N3 — PARTIAL:** read-only `/api/v1/network/inventory` and
+  `/api/v1/network/inventory/{scope}/explain` routes load fixture snapshots via
+  `OZMA_NETWORK_IR_FIXTURES`, enforce read scope when auth is enabled, expose
+  allowlisted fields, retain last-good snapshots on refresh failure, and report
+  critical/stale/missing evidence indeterminate. Display and management flow
+  outcomes remain indeterminate because current observations do not describe
+  end-to-end topology/enforcement evidence. Independent review found no
+  confirmed issue in reviewed auth/freshness/redaction paths; fixture mode and
+  broader import edge cases were not fully reviewed.
+- **N4 — PARTIAL:** fake-only plan/approve/apply and scenario tests are present.
+  The fake journal can persist to a test-selected file using atomic replace;
+  no live provider writer exists.
+- **N5 — BLOCKED:** physical RB5009 is read-only. User authorized test-VM writes
+  and approved libvirt default NAT, but the disposable Debian VM is in stale
+  libvirt `in shutdown` state with no QEMU process. No VM qualification has
+  occurred. N5 may qualify one bounded Linux operation on a usable VM only;
+  that would not qualify RouterOS writes on the physical router.
+- **N6 — PARTIAL:** fixture assertions ensure RouterOS unknown variants remain
+  opaque and inventory evidence does not imply write support. No new live
+  capability or exact revision claim is made.
+
+Combined verification on `integration/network-build-reviewed`: 41 network
+IR/N3/N4 tests passed; the compatibility baseline passed 699 tests;
+`git diff --check` passed. This branch remains isolated from moving upstream
+because current-origin merge conflicts in unrelated Rust code were encountered.
+It has not been merged to or pushed to `main`.
