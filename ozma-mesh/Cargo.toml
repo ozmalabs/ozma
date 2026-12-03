@@ -89,6 +89,11 @@ path = "tests/quic_relay.rs"
 required-features = ["quic"]
 
 [[test]]
+name = "live_turn"
+path = "tests/live_turn.rs"
+required-features = ["quic"]
+
+[[test]]
 name = "quic_ca"
 path = "tests/quic_ca.rs"
 required-features = ["quic"]

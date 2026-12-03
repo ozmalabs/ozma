@@ -72,6 +72,14 @@ name = "quic_relay"
 required-features = ["quic", "turn"]
 
 [[test]]
+name = "live_turn"
+required-features = ["quic", "turn"]
+
+[[test]]
+name = "live_nat"
+required-features = ["quic", "turn"]
+
+[[test]]
 name = "quic_kernel"
 required-features = ["kernel-quic"]
 
