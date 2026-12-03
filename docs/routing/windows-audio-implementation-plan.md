@@ -360,9 +360,20 @@ Windows runtime behavior has not yet been qualified.
   `ozma-agent` tests, and Windows release ZIP build/upload. The collector
   returned no physical endpoints on the headless runner, so this is compile,
   test, packaging, and collector-smoke evidence only. The run predates the
-  later truncated-inventory and media-association changes; Windows CI for those
-  changes (`47007094352` and `47007958646`) remains queued. No run here qualifies
-  physical audio, hot-plug recovery, GSMTC behavior, or driver lifecycle.
+  later truncated-inventory and media-association changes. Full Windows CI runs
+  [47007094352](https://github.com/ozmalabs/ozma/actions/runs/47007094352) at
+  `5f09b5e` and
+  [47007958646](https://github.com/ozmalabs/ozma/actions/runs/47007958646) at
+  `f394f73` also passed their collector smoke jobs, Windows agent/node checks,
+  test-target compilation, focused route/mute/loopback tests, `ozma-audio` and
+  `ozma-agent` tests, and Windows release ZIP build/upload. Both collector
+  reports show zero render and capture endpoints, unavailable default roles,
+  and `core_audio=partial` on the headless Windows runner. These are successful
+  empty-inventory smoke results; they do not qualify physical endpoint behavior,
+  hot-plug recovery, or GSMTC behavior. The runs predate the later mute-before-
+  capture change. Its Windows CI run
+  [47014372256](https://github.com/ozmalabs/ozma/actions/runs/47014372256) is
+  queued. No run here qualifies physical audio or driver lifecycle.
 - Windows app-stream DTOs now include an optional transient process ID for
   diagnostics and future process-loopback targeting. It is not stored as a
   durable identity; PIDs can be reused after exit. Stable application matching
