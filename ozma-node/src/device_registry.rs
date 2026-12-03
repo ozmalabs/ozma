@@ -546,14 +546,15 @@ mod tests {
     #[test]
     fn rejects_revoked_signer_and_revoked_signature() {
         let path = temp_path("revoked");
-        std::fs::write(&path, signed_bytes()).unwrap();
+        let bytes = signed_bytes();
+        std::fs::write(&path, &bytes).unwrap();
 
         let mut revoked_key = trusted_policy();
         revoked_key.add_revoked_key(KEY_ID).unwrap();
         let error = load_artifact_file_with_policy(&path, &revoked_key).unwrap_err();
         assert!(error.contains("has been revoked"), "{error}");
 
-        let artifact = decode_artifact(&signed_bytes()).unwrap();
+        let artifact = decode_artifact(&bytes).unwrap();
         let signature = artifact.signature.as_ref().unwrap().signature_hex.clone();
         let mut revoked_signature = trusted_policy();
         revoked_signature.add_revoked_signature(&signature).unwrap();
