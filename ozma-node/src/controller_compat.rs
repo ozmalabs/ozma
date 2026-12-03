@@ -17053,14 +17053,56 @@ mod tests {
         let aumid = "Vendor.Player_123!Player";
         let mut document = mix_bus_relay_document();
         document.plumbs[0].matching.application_id = Some(aumid.into());
+        document.plumbs.push(ozma_audio::AudioIntentPlumb {
+            id: "app-two".into(),
+            name: "App two".into(),
+            kind: ozma_audio::AudioIntentPlumbKind::Application,
+            direction: AudioDirection::Source,
+            matching: ozma_audio::AudioMatchPreference {
+                application_id: Some("exe:C:\\Apps\\second.exe".into()),
+                ..Default::default()
+            },
+        });
+        document.mix_buses[0]
+            .inputs
+            .push(ozma_audio::AudioIntentMixBusInput {
+                id: "input-two".into(),
+                source_id: "app-two".into(),
+                gain_millidb: 0,
+                pan_milli: 0,
+                muted: false,
+                solo: false,
+                phase_invert: false,
+                channel_routing: None,
+            });
         let mut graph = complete_mix_bus_relay_graph();
         graph.streams[0].application_user_model_id = Some(aumid.into());
+        graph.streams.push(AudioStream {
+            id: "stream-two".into(),
+            application_id: "exe:C:\\Apps\\second.exe".into(),
+            application_user_model_id: None,
+            process_id: Some(43),
+            name: "App two".into(),
+            direction: AudioDirection::Source,
+            endpoint_id: None,
+            capabilities: AudioCapabilities::default(),
+            runtime: AudioRuntime {
+                status: AudioRuntimeStatus::Active,
+                backend: Some("windows.wasapi".into()),
+                backend_object_id: Some("stream-two".into()),
+                detail: None,
+            },
+        });
 
         let resolved =
             resolve_saved_multi_source_mix_bus_relay_target(&document, &document.routes[0], &graph)
                 .unwrap();
         assert_eq!(resolved.sources[0].application_id, aumid);
         assert_eq!(resolved.sources[0].process_id, 42);
+        assert_eq!(
+            resolved.sources[1].application_id,
+            "exe:C:\\Apps\\second.exe"
+        );
 
         for selector in ["Vendor.Player_123!Play", "vendor.player_123!Player"] {
             let mut mismatched = document.clone();
