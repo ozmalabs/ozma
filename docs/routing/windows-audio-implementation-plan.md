@@ -481,8 +481,13 @@ Windows runtime behavior has not yet been qualified.
   basename. Saved application Plumbs remain visible in the bounded matrix when
   no matching stream is currently observed and are labeled dormant. Their
   preflight remains `application_missing` until the graph reports a matching
-  application identity. When the selected target is present and active but is
-  not the observed Windows default, the Windows panel offers a user-triggered
+  application identity. On Windows WASAPI, the read-only preflight can now
+  derive that same `exe:<lowercase full path>` selector from an absolute
+  `executable_path` when no explicit `application_id` is stored. It still
+  requires an exact identity match in the stream inventory and does not
+  select a PID or apply the saved route. When the selected target is present
+  and active but is not the observed Windows default, the Windows panel offers
+  a user-triggered
   `ms-settings:sound` link. It opens Windows Sound Settings for the user to
   select the target manually; Ozma does not change the default through this
   action. When polling or a native MMDevice callback reports a default change,
