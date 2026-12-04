@@ -298,6 +298,16 @@ All three startup measurements met the 2 s p95 budget. Reverse keydown
 missed the 150 ms p95 budget by 21.1 ms. Physical display scanout remains
 unmeasured.
 
+After the session frame-rate limiter was changed to tolerate bounded capture
+jitter, a fresh serial `/applications` batch again passed all 30 functional
+trials with no observed presentation gap. Reverse keydown median improved
+from 136.9 to 121.2 ms, but its p95 was 167.1 ms. Reverse keyup was 150.7 ms
+p95. Both still missed the 150 ms p95 budget. Browser input remained within
+budget (128.9/134.4 ms p95), and startup p95 remained below 2 s for all
+three endpoints (370.2/1,538.9/493.6 ms). The slowest browser startup in the
+batch was 4,442.4 ms; a separate smoke run took 11,360 ms and exceeded the
+5 s startup timeout budget.
+
 On the Linux loopback host (Xvfb 640×480×24, Openbox 3.6.1, Playwright
 1.58.0 / Chromium 145.0.7632.6), one headed publisher sent authenticated
 observations to `/api/v1/app-host/instances` and scene updates through a
