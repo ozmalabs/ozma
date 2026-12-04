@@ -593,11 +593,10 @@ def live_control(args, client, viewer):
     assert target_counts(3, 3)
     (shared / "reverse_stale_rejected").touch()
     reverse_ms = {}
-    for down, phase, counts in [(True, "reverse_down", (4, 3)), (False, "reverse_up", (4, 4))]:
-        start = shared / f"{phase}.start"
-        until(lambda: start.exists() or None, f"{phase} send")
-        until(lambda: marker(native(), down), f"{phase} composited marker")
-        reverse_ms[phase] = round(time.time_ns() / 1e6 - float(start.read_text()), 1)
+    for phase, counts in [("reverse_down", (4, 3)), ("reverse_up", (4, 4))]:
+        result = shared / f"{phase}.ms"
+        until(lambda: result.exists() or None, f"{phase} composited marker")
+        reverse_ms[phase] = round(float(result.read_text()), 1)
         end = until(lambda: target_counts(*counts), f"{phase} in publisher")
         (shared / phase).touch()
     print(
@@ -614,7 +613,8 @@ def live_control(args, client, viewer):
                 "native_return_start_to_observed_composite_ms": round(native_start_ms, 1),
                 "reverse_observed_overlap_gap_ms": 0,
                 "return_session": returning["session"],
-                "reverse_input_to_observed_composite_ms": reverse_ms,
+                "reverse_input_to_composite_ms": reverse_ms,
+                "initial_native_start_to_composite_ms": round(float((shared / "native-startup.ms").read_text()), 1),
             },
             indent=2,
         )

@@ -183,8 +183,10 @@ async fn live_window_target_observes_handoff() {
             epoch_ms()
         };
         approve_and_start(original.id.clone()).await;
+        let original_started = std::time::Instant::now();
         let (mut old, _) = connect_presentation(address, &cert, &backend, &original, true).await;
         let mut native_scene = NativeScene::new();
+        native_scene.startup = Some(original_started);
         native_scene
             .receiver
             .receive_resource(&old.recv_resource().await.unwrap())
@@ -243,9 +245,18 @@ async fn live_window_target_observes_handoff() {
         assert!(backend.input_sink().held().is_empty());
         std::fs::write(scratch.join("reverse_transferred"), b"").unwrap();
         wait_for_observer(&mut native, &mut scene, &scratch, "reverse_stale_rejected").await;
-        for (down, phase) in [(true, "reverse_down"), (false, "reverse_up")] {
-            std::fs::write(scratch.join(format!("{phase}.start")), epoch_ms().to_string()).unwrap();
-            probe_input(&mut native, key(down), true).await;
+        for (down, phase, nonce) in [(true, "reverse_down", 43), (false, "reverse_up", 44)] {
+            scene.input_sample = Some(InputSample {
+                down, nonce, sent: std::time::Instant::now(), presented_ms: None, acknowledged: false,
+            });
+            send(&native, ControlMessage::InputLatency { event: key(down), client_sent_micros: 0, nonce }).await;
+            while !scene.input_sample.as_ref().is_some_and(|sample| sample.acknowledged && sample.presented_ms.is_some()) {
+                scene.step(&mut native, &scratch).await;
+            }
+            let elapsed = scene.input_sample.take().unwrap().presented_ms.unwrap();
+            let result = scratch.join(format!("{phase}.ms"));
+            tokio::fs::write(result.with_extension("next"), elapsed.to_string()).await.unwrap();
+            tokio::fs::rename(result.with_extension("next"), result).await.unwrap();
             wait_for_observer(&mut native, &mut scene, &scratch, phase).await;
         }
         assert!(backend.input_sink().held().is_empty());
@@ -265,6 +276,16 @@ struct NativeScene {
     receiver: SceneReceiver,
     decoder: H264Decoder,
     assembler: VideoAssembler,
+    input_sample: Option<InputSample>,
+    startup: Option<std::time::Instant>,
+}
+
+struct InputSample {
+    down: bool,
+    nonce: u64,
+    sent: std::time::Instant,
+    presented_ms: Option<f64>,
+    acknowledged: bool,
 }
 
 impl NativeScene {
@@ -282,6 +303,8 @@ impl NativeScene {
             ),
             decoder: H264Decoder::new().unwrap(),
             assembler: VideoAssembler::default(),
+            input_sample: None,
+            startup: None,
         }
     }
 
@@ -290,13 +313,24 @@ impl NativeScene {
             TransportEvent::Payload {
                 channel: ChannelId::CONTROL,
                 payload,
-            } => {
-                if let ControlMessage::SceneCommit { commit } =
-                    serde_json::from_slice(&payload).unwrap()
-                {
+            } => match serde_json::from_slice(&payload).unwrap() {
+                ControlMessage::SceneCommit { commit } => {
                     self.receiver.receive_commit(commit);
                 }
-            }
+                ControlMessage::InputLatencyAck { nonce, .. } => {
+                    if let Some(sample) = self
+                        .input_sample
+                        .as_mut()
+                        .filter(|sample| sample.nonce == nonce)
+                    {
+                        sample.acknowledged = true;
+                    }
+                }
+                ControlMessage::Error { error } if self.input_sample.is_some() => {
+                    panic!("native return input rejected: {error:?}")
+                }
+                _ => {}
+            },
             TransportEvent::Datagram {
                 channel: ChannelId::VIDEO,
                 payload,
@@ -308,11 +342,17 @@ impl NativeScene {
                 if let Ok(Some(picture)) = self.decoder.decode(&frame.data, meta).await {
                     // The verifier requests occasional snapshots. Keep decoding
                     // continuously without writing every frame to its filesystem.
-                    if !output.join("native.snapshot").exists()
-                        || output.join("native.rgba").exists()
-                    {
+                    let sampling = self
+                        .input_sample
+                        .as_mut()
+                        .filter(|sample| sample.presented_ms.is_none());
+                    let snapshot_requested = sampling.is_none()
+                        && output.join("native.snapshot").exists()
+                        && !output.join("native.rgba").exists();
+                    if sampling.is_none() && !snapshot_requested && self.startup.is_none() {
                         return;
                     }
+                    assert_eq!((picture.width, picture.height), (640, 480));
                     let mut rgba = picture.to_rgba();
                     ozma_client::scene_render::composite_over_video(
                         &self.receiver,
@@ -321,6 +361,38 @@ impl NativeScene {
                         &mut rgba,
                     )
                     .unwrap();
+                    let pixel = |x, y| {
+                        let offset = (y * picture.width as usize + x) * 4;
+                        &rgba[offset..offset + 3]
+                    };
+                    let scene_ready = pixel(75, 152) == [21, 94, 117];
+                    if let Some(sample) = sampling {
+                        let [r, g, _] = pixel(40, 460) else {
+                            unreachable!()
+                        };
+                        let changed = if sample.down {
+                            *g > 160 && *r < 75
+                        } else {
+                            *r > 100 && *g < 75
+                        };
+                        if changed && scene_ready {
+                            sample.presented_ms =
+                                Some(sample.sent.elapsed().as_secs_f64() * 1000.0);
+                        }
+                        return;
+                    }
+                    if scene_ready {
+                        if let Some(started) = self.startup.take() {
+                            std::fs::write(
+                                output.join("native-startup.ms"),
+                                (started.elapsed().as_secs_f64() * 1000.0).to_string(),
+                            )
+                            .unwrap();
+                        }
+                    }
+                    if !snapshot_requested {
+                        return;
+                    }
                     tokio::fs::write(output.join("native.next.rgba"), rgba)
                         .await
                         .unwrap();
