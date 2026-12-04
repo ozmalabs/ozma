@@ -13,6 +13,7 @@ PAYLOAD_FIELDS = {
     "contract_version",
     "release_id",
     "operation",
+    "flash_method_id",
     "artifact_type",
     "target_id",
     "compatible_hardware",

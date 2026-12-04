@@ -8,7 +8,10 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use ozma_component::update_contract::{ArtifactType, SignedUpdate, UpdateError, MAX_UPDATE_BYTES};
+use ozma_component::update_contract::{
+    check_identity_assurance, ArtifactType, IdentityAssurance, SignedUpdate, UpdateError,
+    MAX_UPDATE_BYTES,
+};
 
 pub const PROGRAM_CHUNK_BYTES: usize = 4096;
 pub const MAX_BUILD_INPUT_BYTES: usize = 32 * 1024 * 1024;
@@ -88,6 +91,8 @@ pub struct ManifestCompiler {
 pub struct ObservedTarget {
     pub target_id: String,
     pub hardware: String,
+    /// How the adapter established `target_id` and `hardware`.
+    pub assurance: IdentityAssurance,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -109,6 +114,8 @@ pub enum ProgramError {
     WrongTarget,
     #[error("adapter does not support this signed artifact type")]
     UnsupportedArtifact,
+    #[error("signed release flash method does not match selected adapter")]
+    WrongMethod,
     #[error("transfer cancelled")]
     Cancelled,
     #[error("bootloader operation failed: {0}")]
@@ -481,6 +488,7 @@ pub trait TargetProgrammerAdapter: Send + Sync {
     fn target_family(&self) -> &'static str;
     fn supports_artifact(&self, artifact: ArtifactType) -> bool;
     fn supports_hardware(&self, hardware: &str) -> bool;
+    fn flash_method_id(&self) -> &'static str;
     fn identify(&self) -> Result<ObservedTarget, String>;
     fn begin_flash(&self, image_size: usize) -> Result<(), String>;
     fn write_chunk(&self, offset: usize, data: &[u8]) -> Result<(), String>;
@@ -497,6 +505,9 @@ impl<T: EspSerialBootloader> TargetProgrammerAdapter for T {
     }
     fn supports_hardware(&self, hardware: &str) -> bool {
         hardware == "esp32"
+    }
+    fn flash_method_id(&self) -> &'static str {
+        "serial_bootloader"
     }
     fn identify(&self) -> Result<ObservedTarget, String> {
         EspSerialBootloader::identify(self)
@@ -521,6 +532,9 @@ impl TargetProgrammerAdapter for Box<dyn TargetProgrammerAdapter> {
     }
     fn supports_hardware(&self, hardware: &str) -> bool {
         (**self).supports_hardware(hardware)
+    }
+    fn flash_method_id(&self) -> &'static str {
+        (**self).flash_method_id()
     }
     fn identify(&self) -> Result<ObservedTarget, String> {
         (**self).identify()
@@ -728,6 +742,9 @@ impl TargetProgrammerAdapter for &dyn TargetProgrammerAdapter {
     fn supports_hardware(&self, hardware: &str) -> bool {
         (**self).supports_hardware(hardware)
     }
+    fn flash_method_id(&self) -> &'static str {
+        (**self).flash_method_id()
+    }
     fn identify(&self) -> Result<ObservedTarget, String> {
         (**self).identify()
     }
@@ -772,6 +789,10 @@ impl<B: TargetProgrammerAdapter> TargetProgrammer<B> {
             revoked,
             image,
         )?;
+        check_identity_assurance(&release.payload.operation, target.assurance)?;
+        if release.payload.flash_method_id.as_deref() != Some(self.backend.flash_method_id()) {
+            return Err(ProgramError::WrongMethod);
+        }
         if !self.backend.supports_hardware(&target.hardware) {
             return Err(ProgramError::WrongTarget);
         }
@@ -835,6 +856,7 @@ mod tests {
             Self {
                 target_id: "esp-01".into(),
                 hardware: "esp32".into(),
+                assurance: IdentityAssurance::HardwareMeasured,
             }
         }
     }
@@ -879,6 +901,7 @@ mod tests {
             contract_version: 1,
             release_id: "release-1".into(),
             operation: "initial_flash".into(),
+            flash_method_id: Some("serial_bootloader".into()),
             artifact_type: ArtifactType::FirmwareImage,
             target_id: "esp-01".into(),
             compatible_hardware: vec!["esp32".into()],
@@ -904,6 +927,7 @@ mod tests {
             target: ObservedTarget {
                 target_id: target_id.into(),
                 hardware: "esp32".into(),
+                assurance: IdentityAssurance::HardwareMeasured,
             },
             identify_calls: std::sync::atomic::AtomicUsize::new(0),
             writes: Mutex::new(Vec::new()),
@@ -933,10 +957,14 @@ mod tests {
         fn supports_hardware(&self, hardware: &str) -> bool {
             hardware == "example-mcu-v2"
         }
+        fn flash_method_id(&self) -> &'static str {
+            "serial_bootloader"
+        }
         fn identify(&self) -> Result<ObservedTarget, String> {
             Ok(ObservedTarget {
                 target_id: "board-9".into(),
                 hardware: "example-mcu-v2".into(),
+                assurance: IdentityAssurance::HardwareMeasured,
             })
         }
         fn begin_flash(&self, _: usize) -> Result<(), String> {
@@ -1108,10 +1136,14 @@ mod tests {
         fn supports_hardware(&self, hardware: &str) -> bool {
             hardware == "esp32"
         }
+        fn flash_method_id(&self) -> &'static str {
+            "serial_bootloader"
+        }
         fn identify(&self) -> Result<ObservedTarget, String> {
             Ok(ObservedTarget {
                 target_id: "esp-01".into(),
                 hardware: "esp32".into(),
+                assurance: IdentityAssurance::HardwareMeasured,
             })
         }
         fn begin_flash(&self, _: usize) -> Result<(), String> {
@@ -1551,6 +1583,62 @@ mod tests {
             |_| {},
         );
         assert_eq!(result, Err(ProgramError::Update(UpdateError::WrongTarget)));
+        assert!(p.backend.writes.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn software_reported_identity_is_refused_before_any_write() {
+        let (mut p, release, keys, image) = setup("esp-01", true);
+        p.backend.target.assurance = IdentityAssurance::SoftwareReported;
+        let result = p.flash(
+            &release,
+            &keys,
+            1,
+            &grants(),
+            &BTreeSet::new(),
+            &image,
+            &AtomicBool::new(false),
+            |_| {},
+        );
+        assert_eq!(result, Err(ProgramError::Update(UpdateError::WeakIdentity)));
+        assert!(p.backend.writes.lock().unwrap().is_empty());
+
+        p.backend.target.assurance = IdentityAssurance::OperatorAttested;
+        assert!(p
+            .flash(
+                &release,
+                &keys,
+                1,
+                &grants(),
+                &BTreeSet::new(),
+                &image,
+                &AtomicBool::new(false),
+                |_| {},
+            )
+            .is_ok());
+    }
+
+    #[test]
+    fn signed_method_must_match_adapter_before_any_write() {
+        let (p, release, keys, image) = setup("esp-01", true);
+        let mut payload = release.payload;
+        payload.flash_method_id = Some("chip_off".into());
+        // Re-sign so the method mismatch is about adapter dispatch, not signature integrity.
+        let key = IdentityKeyPair::from_seed(&[7; 32]);
+        let release = SignedUpdate::sign(payload, "publisher".into(), &key);
+        assert_eq!(
+            p.flash(
+                &release,
+                &keys,
+                1,
+                &grants(),
+                &BTreeSet::new(),
+                &image,
+                &AtomicBool::new(false),
+                |_| {}
+            ),
+            Err(ProgramError::WrongMethod)
+        );
         assert!(p.backend.writes.lock().unwrap().is_empty());
     }
 

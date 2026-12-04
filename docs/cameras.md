@@ -1,6 +1,10 @@
 # Camera Recommendations
 
-**TL;DR: Use wired PoE cameras. Never wireless.**
+**TL;DR: Security cameras SHOULD be wired PoE. Wireless cameras are
+low-assurance devices for non-security uses.**
+
+The key words "SHOULD" and "MAY" are used as described in
+[RFC 2119](https://datatracker.ietf.org/doc/html/rfc2119).
 
 This document explains why, and gives specific hardware recommendations for
 building an open, local, privacy-respecting camera system that is easier to
@@ -8,7 +12,7 @@ operate than Ubiquiti UniFi Protect and costs a fraction of the price.
 
 ---
 
-## Why not wireless cameras
+## Why security cameras should not be wireless
 
 Wireless cameras are not a security product. They are a convenience product that
 looks like a security product. The failure modes are well-documented:
@@ -62,6 +66,22 @@ The next camera to join the SSID looks identical to the original.
 
 A wired camera requires physical access to the cable run. The MAC address is
 visible in switch ARP tables and can be monitored for unexpected changes.
+
+### Low-assurance wireless cameras
+
+Wireless cameras MAY be used where coverage gaps and traffic analysis do not
+matter: interactive live views, pet or hobby cameras, and hardware research.
+Ozma treats them as low-assurance devices:
+
+- Do not rely on them for security recording or alarms.
+- Keep them on an isolated IoT VLAN with no Internet route, and disable any
+  vendor cloud.
+- Their identity is usually `software_reported` (see the
+  [update contract](device-update-contract-v1.md)), so Ozma refuses boot
+  firmware writes to them unless a stronger identity is measured or an
+  operator attests the unit.
+
+The [QianNiao FH8616 camera](devices/qianniao-qn-l23pa0904.md) is an example.
 
 ---
 
@@ -431,7 +451,7 @@ and the desk experience gaps do not.
 
 | Product category | Why |
 |-----------------|-----|
-| Any wireless camera | Jammable, side-channel leakage, unreliable |
+| Wireless cameras for security use | Jammable, side-channel leakage, unreliable; see low-assurance uses above |
 | Ring, Nest, Eufy | No RTSP, cloud-mandatory, data sharing with governments (documented) |
 | UniFi Protect cameras | RTSP gated, locked to UniFi Protect ecosystem |
 | Cameras without local RTSP | You do not control your footage |

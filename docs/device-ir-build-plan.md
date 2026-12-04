@@ -374,6 +374,26 @@ vectors. Commit `afc8c36`.
 
 ### 5. Existing-driver migration and format ingestion — representative migrations and partial importers delivered
 
+#### Firmware provenance and reimplementation planning
+
+Device IR may optionally record known firmware builds, flash methods, and
+build-to-build transitions. This ledger is non-executable: it describes
+currently known access requirements, identity assurance, recovery, publisher,
+signing provenance, and update routes without making any method mandatory.
+A device remains a valid Device IR target when no flashing method is known;
+multiple OTA routes and version-specific transitions are represented
+independently. Firmware releases signed by Ozma bind the selected method ID,
+and the manifest digest binds the core, target HAL, and Device IR module
+digests transitively.
+
+The purpose is deterministic reimplementation: observe existing behavior,
+author enough behavior in Device IR (or reviewed native HAL modules for
+constructs not expressible in IR), then build a replacement that does not
+depend on OEM software at runtime. OEM firmware can be evidence or a temporary
+upgrade path, never an implicit runtime requirement. Captures remain explicitly
+partial until reviewed; MMIO/SoC register semantics are a future Device IR bus
+or HAL capability, not guessed from raw traces.
+
 SHT31 and the opt-in INA219 current sensor now use shared IR execution, while BME280 is available as a compiled
 external artifact. PCA9685 demonstrates parameterized LED control; IIO ADC and
 classic-CAN examples cover additional peripherals. Importers for DDSL,

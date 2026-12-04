@@ -20,12 +20,51 @@ pub enum ArtifactType {
     DeviceIrBundle,
 }
 
+/// How strongly an adapter established the identity of the physical target.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IdentityAssurance {
+    /// Read by the adapter from hardware the target software cannot rewrite,
+    /// such as a boot ROM reporting eFuse values.
+    HardwareMeasured,
+    /// An operator with physical access confirmed this exact unit for the job.
+    OperatorAttested,
+    /// Reported by software running on the target, for example a MAC address
+    /// or `/proc/cpuinfo` read through a vendor shell. Root on the target can
+    /// forge every such value.
+    SoftwareReported,
+}
+
+/// Refuse operations whose required identity strength the target lacks.
+///
+/// Boot firmware writes can make a target unrecoverable, so they require an
+/// identity the target's own software cannot forge. Device IR activation runs
+/// inside a host that keeps its own boot path, so a software-reported identity
+/// is acceptable for it.
+pub fn check_identity_assurance(
+    operation: &str,
+    assurance: IdentityAssurance,
+) -> Result<(), UpdateError> {
+    match operation {
+        "initial_flash" | "firmware_ota" => match assurance {
+            IdentityAssurance::HardwareMeasured | IdentityAssurance::OperatorAttested => Ok(()),
+            IdentityAssurance::SoftwareReported => Err(UpdateError::WeakIdentity),
+        },
+        "device_ir_activate" => Ok(()),
+        _ => Err(UpdateError::WrongType),
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct UpdatePayload {
     pub contract_version: u32,
     pub release_id: String,
     pub operation: String,
+    /// The declared Device IR flash method used by this firmware release.
+    /// Required for firmware releases and absent for Device IR activation;
+    /// firmware adapters must match it before performing I/O.
+    pub flash_method_id: Option<String>,
     pub artifact_type: ArtifactType,
     pub target_id: String,
     pub compatible_hardware: Vec<String>,
@@ -70,6 +109,8 @@ pub enum UpdateError {
     Permission,
     #[error("artifact size or digest mismatch")]
     Artifact,
+    #[error("target identity is too weak for this operation")]
+    WeakIdentity,
 }
 
 impl SignedUpdate {
@@ -110,6 +151,17 @@ impl SignedUpdate {
         {
             return Err(UpdateError::Invalid("fields or bounds"));
         }
+        if matches!(p.operation.as_str(), "initial_flash" | "firmware_ota")
+            && p.flash_method_id.as_ref().is_some_and(|id| {
+                id.is_empty()
+                    || id.len() > 128
+                    || !id
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+            })
+        {
+            return Err(UpdateError::Invalid("flash_method_id"));
+        }
         if p.expires_at <= now || revoked_releases.contains(&p.release_id) {
             return Err(UpdateError::Expired);
         }
@@ -125,8 +177,10 @@ impl SignedUpdate {
         }
         match (p.operation.as_str(), p.artifact_type) {
             ("initial_flash" | "firmware_ota", ArtifactType::FirmwareImage)
-                if p.runtime_abi.is_none() => {}
-            ("device_ir_activate", ArtifactType::DeviceIrBundle) if p.runtime_abi == abi => {}
+                if p.runtime_abi.is_none()
+                    && p.flash_method_id.as_ref().is_some_and(|id| !id.is_empty()) => {}
+            ("device_ir_activate", ArtifactType::DeviceIrBundle)
+                if p.runtime_abi == abi && p.flash_method_id.is_none() => {}
             _ => return Err(UpdateError::WrongType),
         }
         // The signed publisher cannot choose a weaker operator grant by
@@ -193,6 +247,7 @@ mod tests {
             contract_version: 1,
             release_id: "r1".into(),
             operation: "firmware_ota".into(),
+            flash_method_id: Some("ota-main".into()),
             artifact_type: ArtifactType::FirmwareImage,
             target_id: "node1".into(),
             compatible_hardware: vec!["esp32".into()],
@@ -212,6 +267,7 @@ mod tests {
             contract_version: 1,
             release_id: "release-vector-1".into(),
             operation: "device_ir_activate".into(),
+            flash_method_id: None,
             artifact_type: ArtifactType::DeviceIrBundle,
             target_id: "node-雪".into(),
             compatible_hardware: vec!["family/model/rev-a".into(), "family/model/rev-b".into()],
@@ -386,6 +442,33 @@ mod tests {
                 &bytes,
             )
             .is_ok());
+    }
+
+    #[test]
+    fn boot_firmware_requires_measured_or_attested_identity() {
+        use IdentityAssurance::*;
+        for operation in ["initial_flash", "firmware_ota"] {
+            assert_eq!(
+                check_identity_assurance(operation, HardwareMeasured),
+                Ok(())
+            );
+            assert_eq!(
+                check_identity_assurance(operation, OperatorAttested),
+                Ok(())
+            );
+            assert_eq!(
+                check_identity_assurance(operation, SoftwareReported),
+                Err(UpdateError::WeakIdentity)
+            );
+        }
+        assert_eq!(
+            check_identity_assurance("device_ir_activate", SoftwareReported),
+            Ok(())
+        );
+        assert_eq!(
+            check_identity_assurance("unknown", HardwareMeasured),
+            Err(UpdateError::WrongType)
+        );
     }
 
     #[test]
