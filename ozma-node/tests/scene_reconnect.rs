@@ -209,7 +209,14 @@ async fn scene_reconnect_gets_fresh_resource_and_same_placement() {
         wait_for_video(&mut first).await;
         drop(first);
 
-        let mut second = attach(address, certificate, &session, &offer.token).await;
+        // Session offers contain a single-use token. Reconnection resumes the
+        // session, but must obtain fresh authorization instead of replaying
+        // the token consumed by the first connection.
+        let reconnect_offer = backend
+            .session_offer(&backend.manager().get(&session.id).unwrap())
+            .unwrap();
+        assert_ne!(reconnect_offer.token, offer.token);
+        let mut second = attach(address, certificate, &session, &reconnect_offer.token).await;
         let second_scene = receive_scene(&mut second).await;
         assert_eq!(second_scene.presented(), first_scene.presented());
         wait_for_video(&mut second).await;
