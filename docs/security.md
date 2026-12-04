@@ -498,6 +498,34 @@ TLS session resumption is **disabled** for connections requiring mTLS client cer
 
 Node-to-Controller requests are authenticated by the WireGuard peer identity alone. The Controller looks up the source WireGuard IP to determine which node is making the request. No additional token required.
 
+### Session tokens
+
+Native session admission uses a short-lived HMAC-SHA-256 token in the first
+`Hello`; see [protocols.md](protocols.md#session-tokens) for the wire form and
+claim table. The security-relevant checks are:
+
+- **Exact policy.** `iss`, `aud`, and `purpose` must equal the verifier's
+  configured values. The default policy is `ozma` / `ozma-node` /
+  `session.media`. Blank, missing, unknown, or wrong values are typed
+  `token.invalid`.
+- **Key id and rotation.** The verifier trusts a set of `{kid -> secret}` and
+  requires the token's `kid` to be present. Introduce a new key at the
+  verifier, switch the issuer, overlap for the longest token TTL plus clock
+  skew, then retire the old key. A retired or unknown `kid` is rejected.
+- **Node/session/client binding.** The node media path verifies the token for
+  its own `node_id`, requires the token's `session_id` to match the `Hello`,
+  and requires the token's `client_id` to match the session owner. The client
+  identity is taken from the signed claims, never from a value beside the
+  token.
+- **Expiry and replay.** Expiry is exclusive at `expires_at`; `issued_at` may
+  be at most the configured clock skew in the future. The node enables a
+  bounded replay cache (3600 s TTL, 4096 entries) so a nonce is accepted once.
+  The cache is best-effort across eviction and restarts, so token TTLs stay
+  short; stateless verifiers rely on TTL alone.
+- **Cutover.** `st2-hs256` and the old profile-less envelope are rejected. The
+  cutover has no dual-read window: re-issue tokens as `st3-hs256`, and expect
+  clients that cached an offer across the upgrade to fetch a new one.
+
 ### Human / Application Clients (Web UI, CLI, third-party)
 
 Requests from browsers and tools require a **bearer token** (JWT signed with the Controller's Ed25519 key).

@@ -1,21 +1,40 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Scoped, signed session tokens.
 //!
-//! A token is `st2-hs256.<base64url claims>.<base64url MAC>`. The MAC covers
+//! A token is `st3-hs256.<base64url claims>.<base64url MAC>`. The MAC covers
 //! the domain separator and the exact profile and claims segments, including
 //! the dot between them. The profile identifies both the format and MAC suite.
 //! The payload is a JSON [`TokenClaims`]. Tokens are short-lived, bound to one
-//! session and client, and carry the permissions granted for that session.
+//! issuer, audience, purpose, key id, session, client, and (optionally) node,
+//! and carry the permissions granted for that session.
 //!
 //! Verification is constant-time with respect to the MAC (`hmac` uses
-//! `subtle` internally). Malformed, tampered, or mis-bound tokens return
-//! `token.invalid`; an otherwise valid token past its expiry returns
-//! `token.expired`.
+//! `subtle` internally). Malformed, tampered, mis-bound, or wrong-policy
+//! tokens return `token.invalid`; an otherwise valid token past its expiry
+//! returns `token.expired`.
+//!
+//! # Profile cutover
+//!
+//! `st2-hs256` and the older profile-less envelope are rejected explicitly.
+//! There is no dual-read window: a client or controller that still holds an
+//! `st2` token must request a fresh `st3` token. This is the one-release
+//! rollback boundary — the previous release can still verify tokens it issued,
+//! but this release never accepts them.
+//!
+//! # Key rotation
+//!
+//! [`TokenIssuer`] signs with one active key id. [`TokenVerifier`] accepts a
+//! set of `{kid -> secret}` entries so a new key can be introduced before the
+//! issuer switches to it, then the old key is removed after the longest token
+//! TTL. A key id that is not in the verifier set (including a retired one) is
+//! rejected as `token.invalid`.
 //!
 //! Neither [`TokenIssuer`] nor [`TokenVerifier`] exposes its secret through
 //! `Debug`, and no method logs a token.
 
+use std::collections::{BTreeMap, HashMap};
 use std::fmt;
+use std::sync::{Arc, Mutex};
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine as _;
@@ -32,12 +51,73 @@ type HmacSha256 = Hmac<Sha256>;
 
 /// Domain separator so these MACs cannot be confused with another protocol.
 const MAC_DOMAIN: &[u8] = b"ozma-session-token\0";
-const TOKEN_PROFILE: &str = "st2-hs256";
+/// Current token profile. The profile string is authenticated as part of the
+/// signed prefix, so it cannot be downgraded without breaking the MAC.
+const TOKEN_PROFILE: &str = "st3-hs256";
+/// Recognized profiles that are no longer accepted. They are kept explicit so
+/// the verifier reports a cutover error rather than a generic parse failure.
+const RETIRED_TOKEN_PROFILES: &[&str] = &["st2-hs256"];
+/// Default issuer claim written by [`TokenIssuer`].
+pub const DEFAULT_TOKEN_ISSUER: &str = "ozma";
+/// Default audience claim. Nodes expect session media tokens addressed to them.
+pub const DEFAULT_TOKEN_AUDIENCE: &str = "ozma-node";
+/// Default purpose claim for session media tokens.
+pub const DEFAULT_TOKEN_PURPOSE: &str = "session.media";
+/// Default key id for a single-key deployment.
+pub const DEFAULT_TOKEN_KID: &str = "k1";
+/// Default replay-cache retention. Set this to at least the longest session
+/// token TTL if strict single-use is required.
+pub const DEFAULT_REPLAY_CACHE_TTL_SECONDS: u64 = 3_600;
+/// Default maximum number of nonces retained by the replay cache.
+pub const DEFAULT_REPLAY_CACHE_MAX_ENTRIES: usize = 4_096;
 /// Maximum encoded token size accepted from an untrusted caller.
 ///
 /// Session claims are intentionally small; bounding the complete token keeps
 /// verification from spending unbounded CPU and memory on malformed input.
 pub const MAX_TOKEN_BYTES: usize = 64 * 1024;
+
+const MAX_POLICY_FIELD_BYTES: usize = 128;
+const MAX_NONCE_BYTES: usize = 128;
+
+/// The exact issuer/audience/purpose policy a token must carry.
+///
+/// Issuers stamp these values into every token and verifiers require an exact
+/// match. They are not secrets, but a mismatch means the token was minted for
+/// a different deployment or token class.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TokenPolicy {
+    /// Issuer (`iss`) claim.
+    pub issuer: String,
+    /// Audience (`aud`) claim.
+    pub audience: String,
+    /// Purpose claim. Session media tokens use [`DEFAULT_TOKEN_PURPOSE`].
+    pub purpose: String,
+}
+
+impl TokenPolicy {
+    /// Build a policy from explicit values.
+    pub fn new(
+        issuer: impl Into<String>,
+        audience: impl Into<String>,
+        purpose: impl Into<String>,
+    ) -> Self {
+        Self {
+            issuer: issuer.into(),
+            audience: audience.into(),
+            purpose: purpose.into(),
+        }
+    }
+}
+
+impl Default for TokenPolicy {
+    fn default() -> Self {
+        Self {
+            issuer: DEFAULT_TOKEN_ISSUER.to_owned(),
+            audience: DEFAULT_TOKEN_AUDIENCE.to_owned(),
+            purpose: DEFAULT_TOKEN_PURPOSE.to_owned(),
+        }
+    }
+}
 
 /// The signed payload of a session token.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -46,7 +126,15 @@ pub struct TokenClaims {
     pub session_id: SessionId,
     /// The paired client that presented the token.
     pub client_id: ClientId,
-    /// Optional node binding. A token issued for one node should not verify on
+    /// Token issuer. The issuer overwrites this with its configured policy.
+    pub iss: String,
+    /// Intended audience. The issuer overwrites this with its configured policy.
+    pub aud: String,
+    /// Identifier of the HMAC key that signed the token.
+    pub kid: String,
+    /// Token purpose. The issuer overwrites this with its configured policy.
+    pub purpose: String,
+    /// Optional node binding. A token issued for one node must not verify on
     /// another.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub node_id: Option<NodeId>,
@@ -58,13 +146,16 @@ pub struct TokenClaims {
     /// Expiry time, seconds since the Unix epoch. Tokens expire at
     /// `now >= expires_at`.
     pub expires_at: u64,
-    /// Single-use random value. Lets the verifier/controller detect replay
-    /// where state is kept; every issued token gets a fresh nonce.
+    /// Single-use random value. Lets a verifier with replay state detect reuse;
+    /// every issued token gets a fresh nonce.
     pub nonce: String,
 }
 
 impl TokenClaims {
     /// Build claims with a fresh random nonce.
+    ///
+    /// The issuer/audience/key-id/purpose fields start empty and are stamped by
+    /// [`TokenIssuer::issue`] or [`TokenIssuer::issue_new`].
     pub fn new(
         session_id: impl Into<SessionId>,
         client_id: impl Into<ClientId>,
@@ -75,6 +166,10 @@ impl TokenClaims {
         Self {
             session_id: session_id.into(),
             client_id: client_id.into(),
+            iss: String::new(),
+            aud: String::new(),
+            kid: String::new(),
+            purpose: String::new(),
             node_id: None,
             permissions,
             issued_at,
@@ -94,36 +189,137 @@ impl TokenClaims {
         self.nonce = nonce.into();
         self
     }
+
+    /// Require this token to be bound to the given session and client.
+    ///
+    /// Node binding is checked by [`TokenVerifier::verify_for_node`]. This
+    /// method is the call-site check that the token presented in a `Hello`
+    /// belongs to the session and client the node is about to serve.
+    pub fn ensure_session_binding(
+        &self,
+        session_id: &SessionId,
+        client_id: &ClientId,
+    ) -> Result<()> {
+        if &self.session_id != session_id {
+            return Err(invalid(format!(
+                "Session token is bound to session {}, not {session_id}",
+                self.session_id
+            )));
+        }
+        if &self.client_id != client_id {
+            return Err(invalid(format!(
+                "Session token is bound to client {}, not {client_id}",
+                self.client_id
+            )));
+        }
+        Ok(())
+    }
 }
 
 /// Issues tokens with a shared secret.
 #[derive(Clone)]
 pub struct TokenIssuer {
+    key_id: String,
+    policy: TokenPolicy,
     secret: Vec<u8>,
 }
 
 impl fmt::Debug for TokenIssuer {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("TokenIssuer")
+            .field("key_id", &self.key_id)
+            .field("policy", &self.policy)
             .field("secret", &"[redacted]")
             .finish()
     }
 }
 
 impl TokenIssuer {
-    /// Create an issuer. The secret is copied and never exposed.
+    /// Create an issuer using the default policy and key id.
     ///
     /// Production callers should use at least 32 random bytes per node or
     /// controller; tests may use a short literal.
     pub fn new(secret: impl AsRef<[u8]>) -> Self {
         Self {
+            key_id: DEFAULT_TOKEN_KID.to_owned(),
+            policy: TokenPolicy::default(),
             secret: secret.as_ref().to_vec(),
         }
     }
 
+    /// Replace the issuer/audience/purpose this issuer stamps into tokens.
+    pub fn with_policy(mut self, policy: TokenPolicy) -> Self {
+        self.policy = policy;
+        self
+    }
+
+    /// Select the key id this issuer signs with.
+    ///
+    /// During rotation, point this at the new key while the verifier still
+    /// accepts both key ids.
+    pub fn with_key_id(mut self, key_id: impl Into<String>) -> Self {
+        self.key_id = key_id.into();
+        self
+    }
+
+    /// The key id this issuer signs with.
+    pub fn key_id(&self) -> &str {
+        &self.key_id
+    }
+
+    /// The issuer/audience/purpose this issuer stamps into tokens.
+    pub fn policy(&self) -> &TokenPolicy {
+        &self.policy
+    }
+
     /// Sign an exact set of claims. This is deterministic apart from the nonce
     /// the caller supplies.
+    ///
+    /// The issuer/audience/key-id/purpose fields are overwritten with this
+    /// issuer's policy before signing; they are never taken from the caller.
     pub fn issue(&self, claims: &TokenClaims) -> Result<String> {
+        let claims = self.apply_policy(claims);
+        self.sign_claims(&claims)
+    }
+
+    /// Build claims for a fresh session token with a generated nonce, sign
+    /// them, and return both the token and the stamped claims.
+    ///
+    /// `node_id` binds the token to one node; pass `None` only for deployments
+    /// that verify with [`TokenVerifier::verify`] instead of
+    /// [`TokenVerifier::verify_for_node`].
+    pub fn issue_new(
+        &self,
+        session_id: impl Into<SessionId>,
+        client_id: impl Into<ClientId>,
+        node_id: Option<NodeId>,
+        permissions: PermissionSet,
+        ttl_seconds: u64,
+        now: u64,
+    ) -> Result<(String, TokenClaims)> {
+        let mut claims = TokenClaims::new(
+            session_id,
+            client_id,
+            permissions,
+            now,
+            now.saturating_add(ttl_seconds),
+        );
+        claims.node_id = node_id;
+        let claims = self.apply_policy(&claims);
+        let token = self.sign_claims(&claims)?;
+        Ok((token, claims))
+    }
+
+    fn apply_policy(&self, claims: &TokenClaims) -> TokenClaims {
+        let mut claims = claims.clone();
+        claims.iss = self.policy.issuer.clone();
+        claims.aud = self.policy.audience.clone();
+        claims.kid = self.key_id.clone();
+        claims.purpose = self.policy.purpose.clone();
+        claims
+    }
+
+    fn sign_claims(&self, claims: &TokenClaims) -> Result<String> {
         if let Some(problem) = claims_problem(claims) {
             return Err(ApiError::invalid(format!(
                 "cannot issue session token: {problem}"
@@ -142,27 +338,6 @@ impl TokenIssuer {
         ))
     }
 
-    /// Build claims for a fresh session token with a generated nonce, sign
-    /// them, and return both the token and its claims.
-    pub fn issue_new(
-        &self,
-        session_id: impl Into<SessionId>,
-        client_id: impl Into<ClientId>,
-        permissions: PermissionSet,
-        ttl_seconds: u64,
-        now: u64,
-    ) -> Result<(String, TokenClaims)> {
-        let claims = TokenClaims::new(
-            session_id,
-            client_id,
-            permissions,
-            now,
-            now.saturating_add(ttl_seconds),
-        );
-        let token = self.issue(&claims)?;
-        Ok((token, claims))
-    }
-
     fn sign(&self, payload: &[u8]) -> Result<Vec<u8>> {
         let mut mac = HmacSha256::new_from_slice(&self.secret).map_err(|_| {
             ApiError::internal("the configured token secret cannot be used for HMAC-SHA256")
@@ -173,29 +348,68 @@ impl TokenIssuer {
     }
 }
 
-/// Verifies tokens with the same secret used by the issuer.
+/// Verifies tokens with one or more trusted keys and an exact policy.
 #[derive(Clone)]
 pub struct TokenVerifier {
-    secret: Vec<u8>,
+    keys: BTreeMap<String, Vec<u8>>,
+    policy: TokenPolicy,
     clock_skew_seconds: u64,
+    /// Optional bounded nonce cache. Disabled by default because a stateless
+    /// verifier cannot detect replay; deployments that can keep state should
+    /// enable it and keep token TTLs short.
+    replay: Option<Arc<Mutex<NonceReplayCache>>>,
 }
 
 impl fmt::Debug for TokenVerifier {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("TokenVerifier")
-            .field("secret", &"[redacted]")
+            .field("keys", &self.keys.keys().collect::<Vec<_>>())
+            .field("policy", &self.policy)
             .field("clock_skew_seconds", &self.clock_skew_seconds)
+            .field("replay_cache", &self.replay.is_some())
             .finish()
     }
 }
 
 impl TokenVerifier {
-    /// Create a verifier. `clock_skew_seconds` defaults to 60.
+    /// Create a verifier with one key under [`DEFAULT_TOKEN_KID`] and the
+    /// default policy. `clock_skew_seconds` defaults to 60.
     pub fn new(secret: impl AsRef<[u8]>) -> Self {
+        Self::from_keys([(DEFAULT_TOKEN_KID, secret)])
+    }
+
+    /// Create a verifier from an explicit `{kid -> secret}` set.
+    ///
+    /// Include the outgoing key during a rotation overlap and drop it once all
+    /// tokens it signed have expired.
+    pub fn from_keys<I, K, S>(keys: I) -> Self
+    where
+        I: IntoIterator<Item = (K, S)>,
+        K: Into<String>,
+        S: AsRef<[u8]>,
+    {
+        let keys = keys
+            .into_iter()
+            .map(|(kid, secret)| (kid.into(), secret.as_ref().to_vec()))
+            .collect();
         Self {
-            secret: secret.as_ref().to_vec(),
+            keys,
+            policy: TokenPolicy::default(),
             clock_skew_seconds: 60,
+            replay: None,
         }
+    }
+
+    /// Require an exact issuer/audience/purpose match.
+    pub fn with_policy(mut self, policy: TokenPolicy) -> Self {
+        self.policy = policy;
+        self
+    }
+
+    /// Add another trusted key id, for rotation overlaps.
+    pub fn with_key(mut self, key_id: impl Into<String>, secret: impl AsRef<[u8]>) -> Self {
+        self.keys.insert(key_id.into(), secret.as_ref().to_vec());
+        self
     }
 
     /// Tolerate a small amount of clock difference for `issued_at`.
@@ -204,8 +418,36 @@ impl TokenVerifier {
         self
     }
 
-    /// Verify the signature, claims shape, and expiry.
+    /// Enable a bounded nonce replay cache.
+    ///
+    /// Entries are retained until the token expires or `ttl_seconds` passes,
+    /// whichever is sooner. When `max_entries` is reached the entry closest to
+    /// expiry is evicted, so the cache is best-effort under extreme load; it is
+    /// not a substitute for short token TTLs or durable single-use state.
+    pub fn with_replay_cache(mut self, ttl_seconds: u64, max_entries: usize) -> Self {
+        self.replay = Some(Arc::new(Mutex::new(NonceReplayCache::new(
+            ttl_seconds,
+            max_entries,
+        ))));
+        self
+    }
+
+    /// Verify the profile, key id, signature, claims shape, policy, and expiry.
     pub fn verify(&self, token: &str, now: u64) -> Result<TokenClaims> {
+        self.verify_with_node(token, now, None)
+    }
+
+    /// Verify and require that the token is bound to `node_id`.
+    pub fn verify_for_node(&self, token: &str, now: u64, node_id: &NodeId) -> Result<TokenClaims> {
+        self.verify_with_node(token, now, Some(node_id))
+    }
+
+    fn verify_with_node(
+        &self,
+        token: &str,
+        now: u64,
+        expected_node: Option<&NodeId>,
+    ) -> Result<TokenClaims> {
         if token.len() > MAX_TOKEN_BYTES {
             return Err(invalid("Session token exceeds the size limit"));
         }
@@ -215,24 +457,17 @@ impl TokenVerifier {
         let (profile, payload) = signed
             .split_once('.')
             .ok_or_else(|| invalid("Session token is missing its crypto profile"))?;
+        if RETIRED_TOKEN_PROFILES.contains(&profile) {
+            return Err(invalid(format!(
+                "Session token profile {profile} is retired; re-issue it as {TOKEN_PROFILE}"
+            )));
+        }
         if profile != TOKEN_PROFILE {
             return Err(invalid("Unsupported session token crypto profile"));
         }
         if payload.is_empty() || payload.contains('.') || signature_b64.is_empty() {
             return Err(invalid("Session token has an invalid encoding"));
         }
-
-        let signature = URL_SAFE_NO_PAD
-            .decode(signature_b64)
-            .map_err(|_| invalid("Session token signature is not valid base64url"))?;
-
-        let mut mac = HmacSha256::new_from_slice(&self.secret)
-            .map_err(|_| ApiError::internal("the configured token secret cannot be used"))?;
-        mac.update(MAC_DOMAIN);
-        mac.update(signed.as_bytes());
-        // `verify_slice` is constant-time; no byte-by-byte comparison here.
-        mac.verify_slice(&signature)
-            .map_err(|_| invalid("Session token signature does not match"))?;
 
         let claims_bytes = URL_SAFE_NO_PAD
             .decode(payload)
@@ -242,6 +477,34 @@ impl TokenVerifier {
 
         if let Some(problem) = claims_problem(&claims) {
             return Err(invalid(problem));
+        }
+
+        let secret = self.keys.get(&claims.kid).ok_or_else(|| {
+            invalid(format!(
+                "Session token key id {} is not accepted",
+                claims.kid
+            ))
+        })?;
+        let signature = URL_SAFE_NO_PAD
+            .decode(signature_b64)
+            .map_err(|_| invalid("Session token signature is not valid base64url"))?;
+
+        let mut mac = HmacSha256::new_from_slice(secret)
+            .map_err(|_| ApiError::internal("the configured token secret cannot be used"))?;
+        mac.update(MAC_DOMAIN);
+        mac.update(signed.as_bytes());
+        // `verify_slice` is constant-time; no byte-by-byte comparison here.
+        mac.verify_slice(&signature)
+            .map_err(|_| invalid("Session token signature does not match"))?;
+
+        if claims.iss != self.policy.issuer {
+            return Err(invalid("Session token issuer is not accepted"));
+        }
+        if claims.aud != self.policy.audience {
+            return Err(invalid("Session token audience is not accepted"));
+        }
+        if claims.purpose != self.policy.purpose {
+            return Err(invalid("Session token purpose is not accepted"));
         }
 
         if claims.issued_at > now.saturating_add(self.clock_skew_seconds) {
@@ -259,21 +522,30 @@ impl TokenVerifier {
             );
         }
 
-        Ok(claims)
-    }
-
-    /// Verify and require that the token is bound to `node_id`.
-    pub fn verify_for_node(&self, token: &str, now: u64, node_id: &NodeId) -> Result<TokenClaims> {
-        let claims = self.verify(token, now)?;
-        match &claims.node_id {
-            Some(bound) if bound == node_id => Ok(claims),
-            Some(bound) => Err(invalid(format!(
-                "Session token is bound to node {bound}, not {node_id}"
-            ))),
-            None => Err(invalid(
-                "Session token is not bound to a node but node binding is required",
-            )),
+        if let Some(expected) = expected_node {
+            match &claims.node_id {
+                Some(bound) if bound == expected => {}
+                Some(bound) => {
+                    return Err(invalid(format!(
+                        "Session token is bound to node {bound}, not {expected}"
+                    )))
+                }
+                None => {
+                    return Err(invalid(
+                        "Session token is not bound to a node but node binding is required",
+                    ))
+                }
+            }
         }
+
+        if let Some(cache) = &self.replay {
+            let mut cache = cache.lock().expect("token replay cache lock");
+            if !cache.check_and_record(&claims.nonce, claims.expires_at, now) {
+                return Err(invalid("Session token has already been used"));
+            }
+        }
+
+        Ok(claims)
     }
 }
 
@@ -284,8 +556,20 @@ fn claims_problem(claims: &TokenClaims) -> Option<&'static str> {
     if claims.client_id.is_empty() {
         return Some("token claims have an empty client_id");
     }
-    if claims.nonce.is_empty() {
-        return Some("token claims have an empty nonce");
+    if !bounded_nonempty(&claims.iss, MAX_POLICY_FIELD_BYTES) {
+        return Some("token claims have an invalid issuer");
+    }
+    if !bounded_nonempty(&claims.aud, MAX_POLICY_FIELD_BYTES) {
+        return Some("token claims have an invalid audience");
+    }
+    if !bounded_nonempty(&claims.kid, MAX_POLICY_FIELD_BYTES) {
+        return Some("token claims have an invalid key id");
+    }
+    if !bounded_nonempty(&claims.purpose, MAX_POLICY_FIELD_BYTES) {
+        return Some("token claims have an invalid purpose");
+    }
+    if !bounded_nonempty(&claims.nonce, MAX_NONCE_BYTES) {
+        return Some("token claims have an invalid nonce");
     }
     if claims.expires_at <= claims.issued_at {
         return Some("token claims expire at or before their issue time");
@@ -293,8 +577,51 @@ fn claims_problem(claims: &TokenClaims) -> Option<&'static str> {
     None
 }
 
+fn bounded_nonempty(value: &str, max: usize) -> bool {
+    !value.is_empty() && value.len() <= max
+}
+
 fn invalid(message: impl Into<String>) -> ApiError {
     ApiError::new(codes::TOKEN_INVALID, message)
+}
+
+/// Bounded, TTL-scoped nonce memory used by [`TokenVerifier`].
+#[derive(Debug)]
+struct NonceReplayCache {
+    ttl_seconds: u64,
+    max_entries: usize,
+    seen: HashMap<String, u64>,
+}
+
+impl NonceReplayCache {
+    fn new(ttl_seconds: u64, max_entries: usize) -> Self {
+        Self {
+            ttl_seconds: ttl_seconds.max(1),
+            max_entries: max_entries.max(1),
+            seen: HashMap::new(),
+        }
+    }
+
+    /// Record `nonce` and return `false` when it was already present.
+    fn check_and_record(&mut self, nonce: &str, expires_at: u64, now: u64) -> bool {
+        self.seen.retain(|_, forget_at| *forget_at > now);
+        if self.seen.contains_key(nonce) {
+            return false;
+        }
+        if self.seen.len() >= self.max_entries {
+            if let Some(oldest) = self
+                .seen
+                .iter()
+                .min_by_key(|(_, forget_at)| **forget_at)
+                .map(|(nonce, _)| nonce.clone())
+            {
+                self.seen.remove(&oldest);
+            }
+        }
+        let forget_at = expires_at.min(now.saturating_add(self.ttl_seconds));
+        self.seen.insert(nonce.to_owned(), forget_at);
+        true
+    }
 }
 
 /// A random 128-bit nonce, encoded as URL-safe base64 without padding.
@@ -310,6 +637,7 @@ mod tests {
     use ozma_protocol::Permission;
 
     const SECRET: &[u8] = b"test-secret-for-ozma-session-tokens";
+    const OTHER_SECRET: &[u8] = b"rotated-secret-for-ozma-session-tokens";
 
     fn permissions() -> PermissionSet {
         [Permission::View, Permission::Control]
@@ -323,23 +651,44 @@ mod tests {
             .with_node_id("node-a")
     }
 
+    fn issuer() -> TokenIssuer {
+        TokenIssuer::new(SECRET)
+    }
+
+    fn verifier() -> TokenVerifier {
+        TokenVerifier::new(SECRET)
+    }
+
+    /// Sign arbitrary claims, including claims the issuer API would reject.
+    fn sign_raw(profile: &str, claims: &TokenClaims) -> String {
+        let payload = URL_SAFE_NO_PAD.encode(serde_json::to_vec(claims).unwrap());
+        let signed = format!("{profile}.{payload}");
+        let mut mac = HmacSha256::new_from_slice(SECRET).unwrap();
+        mac.update(MAC_DOMAIN);
+        mac.update(signed.as_bytes());
+        format!(
+            "{signed}.{}",
+            URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes())
+        )
+    }
+
     #[test]
-    fn issues_and_verifies_claims() {
-        let issuer = TokenIssuer::new(SECRET);
-        let verifier = TokenVerifier::new(SECRET);
-        let expected = claims();
+    fn issues_and_verifies_claims_with_the_new_profile() {
+        let token = issuer().issue(&claims()).unwrap();
+        assert!(token.starts_with("st3-hs256."));
+        let decoded = verifier().verify(&token, 1_100).unwrap();
 
-        let token = issuer.issue(&expected).unwrap();
-        let decoded = verifier.verify(&token, 1_100).unwrap();
-
-        assert_eq!(decoded, expected);
+        assert_eq!(decoded, issuer().apply_policy(&claims()));
+        assert_eq!(decoded.iss, DEFAULT_TOKEN_ISSUER);
+        assert_eq!(decoded.aud, DEFAULT_TOKEN_AUDIENCE);
+        assert_eq!(decoded.kid, DEFAULT_TOKEN_KID);
+        assert_eq!(decoded.purpose, DEFAULT_TOKEN_PURPOSE);
     }
 
     #[test]
     fn tokens_are_url_safe_and_deterministic_for_fixed_claims() {
-        let issuer = TokenIssuer::new(SECRET);
-        let first = issuer.issue(&claims()).unwrap();
-        let second = issuer.issue(&claims()).unwrap();
+        let first = issuer().issue(&claims()).unwrap();
+        let second = issuer().issue(&claims()).unwrap();
 
         assert_eq!(first, second);
         assert!(!first.contains('='));
@@ -349,17 +698,16 @@ mod tests {
 
     #[test]
     fn a_different_nonce_produces_a_different_token() {
-        let issuer = TokenIssuer::new(SECRET);
-        let first = issuer.issue(&claims()).unwrap();
-        let second = issuer.issue(&claims().with_nonce("another-nonce")).unwrap();
+        let first = issuer().issue(&claims()).unwrap();
+        let second = issuer()
+            .issue(&claims().with_nonce("another-nonce"))
+            .unwrap();
         assert_ne!(first, second);
     }
 
     #[test]
     fn rejects_a_tampered_payload() {
-        let issuer = TokenIssuer::new(SECRET);
-        let verifier = TokenVerifier::new(SECRET);
-        let token = issuer.issue(&claims()).unwrap();
+        let token = issuer().issue(&claims()).unwrap();
         let (signed, signature) = token.rsplit_once('.').unwrap();
         let (_, payload) = signed.split_once('.').unwrap();
 
@@ -370,41 +718,47 @@ mod tests {
         let forged_payload = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&value).unwrap());
         let forged = format!("{TOKEN_PROFILE}.{forged_payload}.{signature}");
 
-        let error = verifier.verify(&forged, 1_100).unwrap_err();
+        let error = verifier().verify(&forged, 1_100).unwrap_err();
         assert_eq!(error.code, codes::TOKEN_INVALID);
     }
 
     #[test]
     fn rejects_a_tampered_signature() {
-        let issuer = TokenIssuer::new(SECRET);
-        let verifier = TokenVerifier::new(SECRET);
-        let token = issuer.issue(&claims()).unwrap();
+        let token = issuer().issue(&claims()).unwrap();
         let (signed, signature) = token.rsplit_once('.').unwrap();
         let mut bytes = URL_SAFE_NO_PAD.decode(signature).unwrap();
         bytes[0] ^= 0x01;
         let forged = format!("{signed}.{}", URL_SAFE_NO_PAD.encode(bytes));
 
-        let error = verifier.verify(&forged, 1_100).unwrap_err();
+        let error = verifier().verify(&forged, 1_100).unwrap_err();
         assert_eq!(error.code, codes::TOKEN_INVALID);
     }
 
     #[test]
     fn rejects_a_different_secret() {
-        let issuer = TokenIssuer::new(SECRET);
-        let verifier = TokenVerifier::new(b"a-completely-different-secret");
-        let token = issuer.issue(&claims()).unwrap();
-
-        let error = verifier.verify(&token, 1_100).unwrap_err();
+        let token = issuer().issue(&claims()).unwrap();
+        let error = TokenVerifier::new(b"a-completely-different-secret")
+            .verify(&token, 1_100)
+            .unwrap_err();
         assert_eq!(error.code, codes::TOKEN_INVALID);
     }
 
     #[test]
-    fn rejects_unknown_profile_and_valid_legacy_token() {
-        let token = TokenIssuer::new(SECRET).issue(&claims()).unwrap();
-        let verifier = TokenVerifier::new(SECRET);
-        let unsupported = token.replacen(TOKEN_PROFILE, "st3-hs256", 1);
+    fn rejects_retired_st2_tokens_explicitly() {
+        let token = issuer().issue(&claims()).unwrap();
+        let st2 = token.replacen(TOKEN_PROFILE, "st2-hs256", 1);
+        let error = verifier().verify(&st2, 1_100).unwrap_err();
+        assert_eq!(error.code, codes::TOKEN_INVALID);
+        assert!(error.message.contains("retired"));
+        assert!(error.message.contains("st3-hs256"));
+    }
+
+    #[test]
+    fn rejects_unknown_profile_and_legacy_envelope() {
+        let token = issuer().issue(&claims()).unwrap();
+        let unsupported = token.replacen(TOKEN_PROFILE, "st4-hs256", 1);
         assert_eq!(
-            verifier.verify(&unsupported, 1_100).unwrap_err().code,
+            verifier().verify(&unsupported, 1_100).unwrap_err().code,
             codes::TOKEN_INVALID
         );
 
@@ -417,112 +771,257 @@ mod tests {
             URL_SAFE_NO_PAD.encode(legacy_mac.finalize().into_bytes())
         );
         assert_eq!(
-            verifier.verify(&legacy, 1_100).unwrap_err().code,
+            verifier().verify(&legacy, 1_100).unwrap_err().code,
             codes::TOKEN_INVALID
         );
     }
 
     #[test]
+    fn rejects_wrong_issuer_audience_and_purpose() {
+        let default_policy = TokenPolicy::default();
+        let cases = [
+            TokenPolicy::new("other", &default_policy.audience, &default_policy.purpose),
+            TokenPolicy::new(
+                &default_policy.issuer,
+                "other-node",
+                &default_policy.purpose,
+            ),
+            TokenPolicy::new(
+                &default_policy.issuer,
+                &default_policy.audience,
+                "other.purpose",
+            ),
+        ];
+        for policy in cases {
+            let token = issuer().with_policy(policy).issue(&claims()).unwrap();
+            let error = verifier().verify(&token, 1_100).unwrap_err();
+            assert_eq!(error.code, codes::TOKEN_INVALID);
+        }
+    }
+
+    #[test]
+    fn rejects_blank_and_missing_policy_claims() {
+        let mut blank = claims();
+        blank.iss.clear();
+        let token = sign_raw(TOKEN_PROFILE, &blank);
+        assert_eq!(
+            verifier().verify(&token, 1_100).unwrap_err().code,
+            codes::TOKEN_INVALID
+        );
+
+        let mut value = serde_json::to_value(issuer().apply_policy(&claims())).unwrap();
+        value.as_object_mut().unwrap().remove("aud");
+        let payload = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&value).unwrap());
+        let signed = format!("{TOKEN_PROFILE}.{payload}");
+        let mut mac = HmacSha256::new_from_slice(SECRET).unwrap();
+        mac.update(MAC_DOMAIN);
+        mac.update(signed.as_bytes());
+        let token = format!(
+            "{signed}.{}",
+            URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes())
+        );
+        assert_eq!(
+            verifier().verify(&token, 1_100).unwrap_err().code,
+            codes::TOKEN_INVALID
+        );
+    }
+
+    #[test]
+    fn rejects_unknown_and_retired_key_ids() {
+        let unknown = issuer().with_key_id("k9").issue(&claims()).unwrap();
+        let error = verifier().verify(&unknown, 1_100).unwrap_err();
+        assert_eq!(error.code, codes::TOKEN_INVALID);
+        assert!(error.message.contains("key id"));
+    }
+
+    #[test]
+    fn rotation_accepts_overlap_then_rejects_retired_key() {
+        let old = issuer().issue(&claims()).unwrap();
+        let new_issuer = TokenIssuer::new(OTHER_SECRET).with_key_id("k2");
+        let new = new_issuer.issue(&claims()).unwrap();
+
+        // Overlap: both keys trusted, so both tokens verify.
+        let overlap = TokenVerifier::new(SECRET).with_key("k2", OTHER_SECRET);
+        assert_eq!(overlap.verify(&old, 1_100).unwrap().kid, "k1");
+        assert_eq!(overlap.verify(&new, 1_100).unwrap().kid, "k2");
+
+        // After retirement, only k2 is trusted.
+        let rotated = TokenVerifier::from_keys([("k2", OTHER_SECRET)]);
+        assert!(rotated.verify(&old, 1_100).is_err());
+        assert!(rotated.verify(&new, 1_100).is_ok());
+    }
+
+    #[test]
+    fn replay_cache_rejects_reuse() {
+        let verifier = verifier().with_replay_cache(60, 8);
+        let token = issuer().issue(&claims()).unwrap();
+
+        assert!(verifier.verify(&token, 1_100).is_ok());
+        let error = verifier.verify(&token, 1_101).unwrap_err();
+        assert_eq!(error.code, codes::TOKEN_INVALID);
+        assert!(error.message.contains("already been used"));
+    }
+
+    #[test]
+    fn replay_cache_forgets_nonces_after_its_ttl() {
+        let verifier = verifier().with_replay_cache(60, 8);
+        let token = issuer().issue(&claims()).unwrap();
+
+        assert!(verifier.verify(&token, 1_100).is_ok());
+        assert!(verifier.verify(&token, 1_161).is_ok());
+    }
+
+    #[test]
+    fn replay_cache_stays_bounded() {
+        let mut cache = NonceReplayCache::new(60, 2);
+        assert!(cache.check_and_record("one", 10_000, 1_000));
+        assert!(cache.check_and_record("two", 10_000, 1_000));
+        assert!(cache.check_and_record("three", 10_000, 1_000));
+
+        assert_eq!(cache.seen.len(), 2);
+    }
+
+    #[test]
     fn rejects_malformed_tokens() {
-        let verifier = TokenVerifier::new(SECRET);
         for token in ["", "one-segment", "two..segments", ".", "a.b.c"] {
-            let error = verifier.verify(token, 1_100).unwrap_err();
+            let error = verifier().verify(token, 1_100).unwrap_err();
             assert_eq!(error.code, codes::TOKEN_INVALID, "token: {token:?}");
         }
     }
 
     #[test]
     fn rejects_oversized_tokens_before_decoding() {
-        let verifier = TokenVerifier::new(SECRET);
         let oversized = "x".repeat(MAX_TOKEN_BYTES + 1);
-        let error = verifier.verify(&oversized, 1_100).unwrap_err();
+        let error = verifier().verify(&oversized, 1_100).unwrap_err();
         assert_eq!(error.code, codes::TOKEN_INVALID);
     }
 
     #[test]
-    fn expired_tokens_are_reported_separately() {
-        let issuer = TokenIssuer::new(SECRET);
-        let verifier = TokenVerifier::new(SECRET);
-        let token = issuer.issue(&claims()).unwrap();
+    fn rejects_oversized_claims_fields() {
+        let mut oversized = claims();
+        oversized.purpose = "p".repeat(MAX_POLICY_FIELD_BYTES + 1);
+        let token = sign_raw(TOKEN_PROFILE, &oversized);
+        assert_eq!(
+            verifier().verify(&token, 1_100).unwrap_err().code,
+            codes::TOKEN_INVALID
+        );
+    }
 
-        let error = verifier.verify(&token, 1_600).unwrap_err();
+    #[test]
+    fn expired_tokens_are_reported_separately() {
+        let token = issuer().issue(&claims()).unwrap();
+        let error = verifier().verify(&token, 1_600).unwrap_err();
         assert_eq!(error.code, codes::TOKEN_EXPIRED);
         assert!(error.retryable);
     }
 
     #[test]
     fn expiry_is_exclusive_at_the_boundary() {
-        let issuer = TokenIssuer::new(SECRET);
-        let verifier = TokenVerifier::new(SECRET);
-        let token = issuer.issue(&claims()).unwrap();
-
-        assert!(verifier.verify(&token, 1_599).is_ok());
-        assert!(verifier.verify(&token, 1_600).is_err());
+        let token = issuer().issue(&claims()).unwrap();
+        assert!(verifier().verify(&token, 1_599).is_ok());
+        assert!(verifier().verify(&token, 1_600).is_err());
     }
 
     #[test]
     fn node_binding_is_enforced() {
-        let issuer = TokenIssuer::new(SECRET);
-        let verifier = TokenVerifier::new(SECRET);
-        let token = issuer.issue(&claims()).unwrap();
+        let token = issuer().issue(&claims()).unwrap();
 
         assert_eq!(
-            verifier
+            verifier()
                 .verify_for_node(&token, 1_100, &NodeId::new("node-a"))
                 .unwrap()
                 .client_id,
             ClientId::new("client-1")
         );
 
-        let error = verifier
+        let error = verifier()
             .verify_for_node(&token, 1_100, &NodeId::new("node-b"))
             .unwrap_err();
         assert_eq!(error.code, codes::TOKEN_INVALID);
     }
 
     #[test]
-    fn issue_new_sets_expiry_and_a_fresh_nonce() {
-        let issuer = TokenIssuer::new(SECRET);
-        let (first, first_claims) = issuer
-            .issue_new("session-1", "client-1", permissions(), 300, 1_000)
+    fn session_and_client_bindings_are_enforced() {
+        let token = issuer().issue(&claims()).unwrap();
+        let decoded = verifier().verify(&token, 1_100).unwrap();
+
+        assert!(decoded
+            .ensure_session_binding(&SessionId::new("session-1"), &ClientId::new("client-1"))
+            .is_ok());
+
+        let wrong_session = decoded
+            .ensure_session_binding(&SessionId::new("session-2"), &ClientId::new("client-1"))
+            .unwrap_err();
+        assert_eq!(wrong_session.code, codes::TOKEN_INVALID);
+
+        let wrong_client = decoded
+            .ensure_session_binding(&SessionId::new("session-1"), &ClientId::new("client-2"))
+            .unwrap_err();
+        assert_eq!(wrong_client.code, codes::TOKEN_INVALID);
+    }
+
+    #[test]
+    fn issue_new_sets_expiry_a_fresh_nonce_and_node_binding() {
+        let (first, first_claims) = issuer()
+            .issue_new(
+                "session-1",
+                "client-1",
+                Some(NodeId::new("node-a")),
+                permissions(),
+                300,
+                1_000,
+            )
             .unwrap();
-        let (second, second_claims) = issuer
-            .issue_new("session-1", "client-1", permissions(), 300, 1_000)
+        let (second, second_claims) = issuer()
+            .issue_new(
+                "session-1",
+                "client-1",
+                Some(NodeId::new("node-a")),
+                permissions(),
+                300,
+                1_000,
+            )
             .unwrap();
 
         assert_eq!(first_claims.expires_at, 1_300);
         assert_eq!(first_claims.issued_at, 1_000);
+        assert_eq!(first_claims.node_id, Some(NodeId::new("node-a")));
         assert_ne!(first_claims.nonce, second_claims.nonce);
         assert_ne!(first, second);
     }
 
     #[test]
     fn refuses_to_issue_empty_claims() {
-        let issuer = TokenIssuer::new(SECRET);
         let mut empty = claims();
         empty.session_id = SessionId::new("");
         assert_eq!(
-            issuer.issue(&empty).unwrap_err().code,
+            issuer().issue(&empty).unwrap_err().code,
             codes::INVALID_REQUEST
         );
 
         let mut expired = claims();
         expired.expires_at = expired.issued_at;
         assert_eq!(
-            issuer.issue(&expired).unwrap_err().code,
+            issuer().issue(&expired).unwrap_err().code,
+            codes::INVALID_REQUEST
+        );
+
+        let blank_kid = issuer().with_key_id("");
+        assert_eq!(
+            blank_kid.issue(&claims()).unwrap_err().code,
             codes::INVALID_REQUEST
         );
     }
 
     #[test]
     fn debug_does_not_contain_the_secret() {
-        let issuer = TokenIssuer::new(SECRET);
-        let verifier = TokenVerifier::new(SECRET);
+        let issuer = issuer();
+        let verifier = verifier().with_replay_cache(60, 8);
         let issuer_debug = format!("{issuer:?}");
         let verifier_debug = format!("{verifier:?}");
         assert!(!issuer_debug.contains("test-secret"));
         assert!(!verifier_debug.contains("test-secret"));
         assert!(issuer_debug.contains("redacted"));
-        assert!(verifier_debug.contains("redacted"));
+        assert!(verifier_debug.contains("replay_cache: true"));
     }
 }

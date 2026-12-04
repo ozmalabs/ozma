@@ -494,23 +494,6 @@ async fn handle_connection_on(
             return Ok(());
         }
     };
-    if claims.session_id != hello_session_id {
-        let _ = send_control(
-            &transport,
-            WireFormat::Json,
-            &ControlMessage::Error {
-                error: ozma_protocol::ApiError::new(
-                    ozma_protocol::error::codes::FORBIDDEN,
-                    "The token is for a different session",
-                ),
-            },
-        )
-        .await;
-        let _ = transport
-            .close_with_reason(CloseReason::ProtocolError)
-            .await;
-        return Ok(());
-    }
 
     let session = match backend.manager().get(&claims.session_id) {
         Ok(session) => session,
@@ -527,6 +510,21 @@ async fn handle_connection_on(
             return Ok(());
         }
     };
+
+    // The token must name the session in this Hello and the client that owns
+    // that session. Node binding was already checked by `verify_token`.
+    if let Err(error) = claims.ensure_session_binding(&hello_session_id, &session.spec.client_id) {
+        let _ = send_control(
+            &transport,
+            WireFormat::Json,
+            &ControlMessage::Error { error },
+        )
+        .await;
+        let _ = transport
+            .close_with_reason(CloseReason::ProtocolError)
+            .await;
+        return Ok(());
+    }
     let setup = backend.manager().setup_admission(&session.id);
     let expected_listener = setup.as_ref().map(|setup| {
         if setup.uses_browser() {

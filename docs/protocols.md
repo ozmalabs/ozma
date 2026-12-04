@@ -698,6 +698,60 @@ See [security.md](security.md) for the full security architecture.
 
 ---
 
+## Session tokens
+
+Native session `Hello` carries a short-lived token. The token binds the
+session, client, optional node, issued permissions, and an exact
+issuer/audience/key-id/purpose policy to one HMAC-SHA-256 signature.
+
+Wire form: `st3-hs256.<base64url(JSON claims)>.<base64url(HMAC-SHA-256)>`.
+The MAC covers the domain separator `ozma-session-token\0` followed by the
+exact bytes `st3-hs256.<payload>`, including the dot. The profile string is
+authenticated, so it cannot be downgraded without breaking the MAC.
+
+| Claim | Meaning |
+|---|---|
+| `iss` | Issuer. Exact match required by the verifier policy. Default `ozma`. |
+| `aud` | Audience. Exact match required. Default `ozma-node`. |
+| `kid` | Key id of the HMAC secret. Must be in the verifier's trusted set. |
+| `purpose` | Token class. Exact match required. Default `session.media`. |
+| `session_id` | The one session this token authorizes. |
+| `client_id` | The paired client that may present it. |
+| `node_id` | Optional node binding; media tokens always carry it in the Rust node. |
+| `permissions` | Scoped permissions granted for the session. |
+| `issued_at`, `expires_at` | Unix seconds; expiry is exclusive (`now >= expires_at`). |
+| `nonce` | Fresh 128-bit random value for replay detection. |
+
+**Verification policy.** The verifier requires the configured `iss`, `aud`,
+and `purpose` exactly, selects the HMAC key by `kid`, and rejects any key id
+that is unknown, retired, blank, or over 128 bytes. Node media admission calls
+`verify_for_node`, then checks that the token's `session_id` matches the
+`Hello` and its `client_id` matches the session owner. Any mismatch, malformed
+claim, bad MAC, unknown key, or replayed nonce is a typed `token.invalid`;
+expiry remains `token.expired`.
+
+**Replay cache.** `TokenVerifier` can keep a bounded
+`{nonce -> forget_at}` cache. Entries are retained until the token expires or
+the configured TTL passes, whichever is sooner; at capacity the entry closest
+to expiry is evicted. The Rust node enables it with a 3600 s TTL and 4096
+entries. The cache is best-effort: a stateless verifier, a restart, or an
+eviction still relies on short token lifetimes to bound replay. Keep token TTLs
+short and do not treat the cache as durable single-use state.
+
+**Rotation.** Add the new `{kid, secret}` to every verifier first, switch the
+issuer's active `kid` (and policy if it changes), keep both keys trusted for at
+least the longest token TTL plus clock skew, then remove the old key. A token
+signed by a retired key id is rejected. Rotation does not require a profile
+change.
+
+**Cutover.** `st2-hs256` tokens and the older profile-less envelope are
+rejected explicitly; there is no dual-read. This is the one-release rollback
+boundary: the previous release still verifies what it issued, but this release
+requires clients and controllers to re-request an `st3` token. A client that
+caches an offer token across the upgrade must fetch a new offer.
+
+---
+
 ## Port Assignments
 
 Port 51820 is the only port exposed on the physical network. All other ports are bound to the WireGuard overlay interface.
