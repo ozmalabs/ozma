@@ -204,6 +204,20 @@ These are the 29 successful runs; the timeout is counted separately. The
 median remains near 100 ms, but rare stalls still put both p95 values above
 150 ms. This batch does not establish an improvement from removing the wait.
 
+#### Root filesystem comparison
+
+With the older observer that wrote every decoded frame, an interleaved
+root-ext4/tmpfs comparison produced 9 clean root runs and 11 clean tmpfs
+runs out of 12 recorded exits per arm. Successful root runs had
+146.6/164.4 ms keydown/keyup p95; successful tmpfs runs had 161.6/167.0 ms.
+The root failures occurred while waiting for initial or changed pictures;
+the tmpfs failure waited for source release in the publisher. The runner
+reported a shell error after the recorded runs and repeated the final root
+trial, so treat these as diagnostic observations. Moving the working
+directory alone did not establish a latency improvement or isolate the
+effect of host-wide I/O pressure. The observer now writes RGBA snapshots
+only when the verifier requests one.
+
 On the Linux loopback host (Xvfb 640×480×24, Openbox 3.6.1, Playwright
 1.58.0 / Chromium 145.0.7632.6), one headed publisher sent authenticated
 observations to `/api/v1/app-host/instances` and scene updates through a
