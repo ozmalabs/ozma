@@ -484,9 +484,10 @@ def live_control(args, client, viewer):
     }""",
         offers,
     )
+    first_browser = until(lambda: marker(canvas(), False), "initial browser canvas")
+    browser_start_ms = time.time_ns() / 1e6 - offers["browser_started_ms"]
     original = until(lambda: marker(native(), False), "native composited workload")
     assert original.getpixel((75, 152))[:3] == (21, 94, 117)
-    first_browser = until(lambda: marker(canvas(), False), "initial browser canvas")
     # Observe a fresh native frame after the first usable replacement canvas.
     until(
         lambda: (
@@ -558,6 +559,42 @@ def live_control(args, client, viewer):
     end = until(lambda: target_counts(2, 2), "replacement keyup in publisher")
     assert registry("native-scene")[0] == registry("browser-video")[0]
     (shared / "browser_verified").touch()
+    returning = until(lambda: read_offers(shared / "reverse.json"), "native return offer")
+    return_picture = until(lambda: marker(native(), False), "initial native return picture")
+    native_start_ms = time.time_ns() / 1e6 - returning["native_started_ms"]
+    assert return_picture.getpixel((75, 152))[:3] == (21, 94, 117)
+    binding = {
+        "window": window,
+        "binding_id": "native-return",
+        "display_id": "native-return",
+        "receiver": {"scope": "c4-loopback", "resource_id": "native-return"},
+    }
+    assert check(client.put(frame + "/bindings", json=binding)) == binding
+    assert registry("native-return")[0] == registry("browser-video")[0]
+    viewer.evaluate("client.send_key(4, true, 0)")
+    until(lambda: marker(canvas(), True), "browser owner target keydown")
+    until(lambda: marker(native(), True), "native replacement target keydown")
+    until(lambda: target_counts(3, 2), "browser owner keydown in publisher")
+    (shared / "reverse_ready").touch()
+    until(lambda: (shared / "reverse_transferred").exists() or None, "reverse focus transfer")
+    until(lambda: marker(native(), False), "native replacement release")
+    until(lambda: marker(canvas(), False), "browser source release")
+    until(lambda: target_counts(3, 3), "browser owner release in publisher")
+    viewer.evaluate("errors.length = 0; client.send_key(4, true, 0)")
+    until(
+        lambda: viewer.evaluate("errors.find(error => error.includes('does not own target input'))"),
+        "superseded browser input rejection",
+    )
+    assert target_counts(3, 3)
+    (shared / "reverse_stale_rejected").touch()
+    reverse_ms = {}
+    for down, phase, counts in [(True, "reverse_down", (4, 3)), (False, "reverse_up", (4, 4))]:
+        start = shared / f"{phase}.start"
+        until(lambda: start.exists() or None, f"{phase} send")
+        until(lambda: marker(native(), down), f"{phase} composited marker")
+        reverse_ms[phase] = round(time.time_ns() / 1e6 - float(start.read_text()), 1)
+        end = until(lambda: target_counts(*counts), f"{phase} in publisher")
+        (shared / phase).touch()
     print(
         json.dumps(
             {
@@ -568,6 +605,11 @@ def live_control(args, client, viewer):
                 "rendered_overlap_gap_ms": 0,
                 "keydown_request_to_observed_canvas_ms": down_ms,
                 "keyup_request_to_observed_canvas_ms": up_ms,
+                "browser_start_to_observed_canvas_ms": round(browser_start_ms, 1),
+                "native_return_start_to_observed_composite_ms": round(native_start_ms, 1),
+                "reverse_observed_overlap_gap_ms": 0,
+                "return_session": returning["session"],
+                "reverse_input_to_observed_composite_ms": reverse_ms,
             },
             indent=2,
         )

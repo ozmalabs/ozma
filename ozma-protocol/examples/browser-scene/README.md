@@ -188,5 +188,9 @@ dedicated Xvfb. Chromium publishes observed key transitions and renders a
 marker that the real capture and browser canvas must reproduce. The verifier
 checks viewability before cutover, denies browser input before cutover,
 checks source release and stale rejection, then observes replacement keydown
-and keyup on the target and on the browser canvas. Setup's control limits
-and production input providers are unchanged.
+and keyup on the target and on the browser canvas. It then hands control back
+to a fresh native scene session and checks the equivalent release and rejection
+on the return path. The JSON records accepted start to first observed usable
+picture for the browser and the native return, plus input to the observed
+native snapshot. Snapshot and canvas observation include fixture overhead;
+they do not measure physical display scanout.

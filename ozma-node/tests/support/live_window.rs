@@ -98,6 +98,13 @@ impl InputSink for XvfbKeySink {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "run through run_window_fixture.sh with C4_LIVE_CONTROL_TEST set"]
 async fn live_window_target_observes_handoff() {
+    let epoch_ms = || {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs_f64()
+            * 1000.0
+    };
     let scratch = PathBuf::from(std::env::var_os("C4_LIVE_CONTROL_DIR").unwrap());
     let token = std::env::var("OZMA_API_TOKEN").unwrap();
     let display = std::env::var("DISPLAY").unwrap();
@@ -161,10 +168,10 @@ async fn live_window_target_observes_handoff() {
         // Local consent through the actual node HTTP route, including its
         // loopback/same-origin check. No additional handoff endpoint is served.
         let http = reqwest::Client::new();
-        for session in [&original, &replacement] {
+        let approve_and_start = async |session_id: ozma_protocol::SessionId| {
             http.post(format!(
                 "http://127.0.0.1:7382/api/v1/local/consent/{}/approve",
-                session.id
+                session_id
             ))
             .header("Origin", "http://127.0.0.1:7382")
             .send()
@@ -172,14 +179,17 @@ async fn live_window_target_observes_handoff() {
             .unwrap()
             .error_for_status()
             .unwrap();
-            backend.start_session(&session.id).unwrap();
-        }
+            backend.start_session(&session_id).unwrap();
+            epoch_ms()
+        };
+        approve_and_start(original.id.clone()).await;
         let (mut old, _) = connect_presentation(address, &cert, &backend, &original, true).await;
         let mut native_scene = NativeScene::new();
         native_scene
             .receiver
             .receive_resource(&old.recv_resource().await.unwrap())
             .unwrap();
+        let browser_started = approve_and_start(replacement.id.clone()).await;
         let mut offer = backend.session_offer(&replacement).unwrap();
         // Legacy native sessions are accepted on the same listener, but only
         // Setup offers advertise HTTP/3. Supply the real descriptor in this
@@ -190,6 +200,7 @@ async fn live_window_target_observes_handoff() {
         transport.certificate_fingerprint = Some(browser_fingerprint);
         std::fs::write(scratch.join("offers.json"), serde_json::to_vec(&serde_json::json!({
             "source_session": original.id, "replacement": offer, "browser_certificate": browser_cert,
+            "browser_started_ms": browser_started,
         })).unwrap()).unwrap();
         wait_for_observer(&mut old, &mut native_scene, &scratch, "overlap").await;
 
@@ -213,6 +224,29 @@ async fn live_window_target_observes_handoff() {
         wait_for_observer(&mut old, &mut native_scene, &scratch, "browser_verified").await;
         assert!(backend.input_sink().held().is_empty());
         old.close().await.unwrap();
+
+        let returning = create("c4-native-return");
+        let native_started = approve_and_start(returning.id.clone()).await;
+        let (mut native, _) = connect_presentation(address, &cert, &backend, &returning, true).await;
+        let mut scene = NativeScene::new();
+        scene.receiver.receive_resource(&native.recv_resource().await.unwrap()).unwrap();
+        probe_input(&mut native, key(true), false).await;
+        std::fs::write(scratch.join("reverse.json"), serde_json::to_vec(&serde_json::json!({
+            "session": returning.id, "native_started_ms": native_started,
+        })).unwrap()).unwrap();
+        wait_for_observer(&mut native, &mut scene, &scratch, "reverse_ready").await;
+        assert!(backend.input_sink().held().has_key(4));
+        backend.transfer_native_focus(&replacement.id, &returning.id, Scene).unwrap();
+        assert!(backend.input_sink().held().is_empty());
+        std::fs::write(scratch.join("reverse_transferred"), b"").unwrap();
+        wait_for_observer(&mut native, &mut scene, &scratch, "reverse_stale_rejected").await;
+        for (down, phase) in [(true, "reverse_down"), (false, "reverse_up")] {
+            std::fs::write(scratch.join(format!("{phase}.start")), epoch_ms().to_string()).unwrap();
+            probe_input(&mut native, key(down), true).await;
+            wait_for_observer(&mut native, &mut scene, &scratch, phase).await;
+        }
+        assert!(backend.input_sink().held().is_empty());
+        native.close().await.unwrap();
     })
     .await
     .expect("live app handoff timed out");
