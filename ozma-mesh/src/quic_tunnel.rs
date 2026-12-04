@@ -2966,14 +2966,58 @@ impl QuicMeshLink {
                 limit,
             });
         }
-        let version = packet[0] >> 4;
-        if version != 4 && version != 6 {
+        validate_inner_ip_packet(packet)?;
+        Ok(packet.to_vec())
+    }
+}
+
+/// Validate the IP envelope before a packet is sent into or accepted from the
+/// QUIC tunnel. DATAGRAM framing preserves one complete IP packet and cannot
+/// repair a truncated packet or an inconsistent length field.
+fn validate_inner_ip_packet(packet: &[u8]) -> Result<()> {
+    let version = packet.first().map(|byte| byte >> 4).unwrap_or(0);
+    match version {
+        4 => {
+            if packet.len() < 20 {
+                return Err(MeshError::TunnelError(
+                    "QUIC mesh IPv4 packet is shorter than its base header".to_owned(),
+                ));
+            }
+            let header_len = usize::from(packet[0] & 0x0f) * 4;
+            if !(20..=60).contains(&header_len) || header_len > packet.len() {
+                return Err(MeshError::TunnelError(
+                    "QUIC mesh IPv4 header length is invalid".to_owned(),
+                ));
+            }
+            let declared_len = usize::from(u16::from_be_bytes([packet[2], packet[3]]));
+            if declared_len < header_len || declared_len != packet.len() {
+                return Err(MeshError::TunnelError(
+                    "QUIC mesh IPv4 total length does not match the datagram".to_owned(),
+                ));
+            }
+        }
+        6 => {
+            if packet.len() < 40 {
+                return Err(MeshError::TunnelError(
+                    "QUIC mesh IPv6 packet is shorter than its base header".to_owned(),
+                ));
+            }
+            let payload_len = usize::from(u16::from_be_bytes([packet[4], packet[5]]));
+            // Jumbo payload options exceed the tunnel's 1280-byte maximum and
+            // are not part of this datagram profile.
+            if (payload_len == 0 && packet.len() != 40) || 40 + payload_len != packet.len() {
+                return Err(MeshError::TunnelError(
+                    "QUIC mesh IPv6 payload length does not match the datagram".to_owned(),
+                ));
+            }
+        }
+        _ => {
             return Err(MeshError::TunnelError(format!(
                 "QUIC mesh datagram carries IP version {version}, expected 4 or 6"
             )));
         }
-        Ok(packet.to_vec())
     }
+    Ok(())
 }
 
 #[async_trait]
@@ -3023,12 +3067,7 @@ impl MeshLink for QuicMeshLink {
                 limit: self.mtu(),
             });
         }
-        let ip_version = packet.first().map(|byte| byte >> 4).unwrap_or(0);
-        if ip_version != 4 && ip_version != 6 {
-            return Err(MeshError::TunnelError(format!(
-                "cannot send IP version {ip_version} over the QUIC mesh tunnel"
-            )));
-        }
+        validate_inner_ip_packet(packet)?;
 
         let max_datagram = self.connection.max_datagram_size().ok_or_else(|| {
             MeshError::TransportUnavailable(
@@ -3946,6 +3985,39 @@ mod tests {
 
         endpoint.close(0u32.into(), b"test complete");
         listener.close();
+    }
+
+    #[test]
+    fn tunnel_datagram_rejects_incomplete_or_inconsistent_ip_lengths() {
+        let mut ipv4 = vec![0u8; 20];
+        ipv4[0] = 0x45;
+        ipv4[2..4].copy_from_slice(&20u16.to_be_bytes());
+        assert!(validate_inner_ip_packet(&ipv4).is_ok());
+        let valid_frame = QuicMeshLink::encode(&ipv4);
+        assert_eq!(QuicMeshLink::decode(&valid_frame, 1280).unwrap(), ipv4);
+
+        let mut truncated_ipv4 = ipv4.clone();
+        truncated_ipv4[2..4].copy_from_slice(&21u16.to_be_bytes());
+        assert!(validate_inner_ip_packet(&truncated_ipv4).is_err());
+        let malformed_frame = QuicMeshLink::encode(&truncated_ipv4);
+        assert!(QuicMeshLink::decode(&malformed_frame, 1280).is_err());
+
+        let mut invalid_ihl = ipv4.clone();
+        invalid_ihl[0] = 0x44;
+        assert!(validate_inner_ip_packet(&invalid_ihl).is_err());
+
+        let mut ipv6 = vec![0u8; 48];
+        ipv6[0] = 0x60;
+        ipv6[4..6].copy_from_slice(&8u16.to_be_bytes());
+        assert!(validate_inner_ip_packet(&ipv6).is_ok());
+
+        let mut truncated_ipv6 = ipv6.clone();
+        truncated_ipv6[4..6].copy_from_slice(&9u16.to_be_bytes());
+        assert!(validate_inner_ip_packet(&truncated_ipv6).is_err());
+
+        let mut unsupported_jumbo = ipv6;
+        unsupported_jumbo[4..6].copy_from_slice(&0u16.to_be_bytes());
+        assert!(validate_inner_ip_packet(&unsupported_jumbo).is_err());
     }
 
     #[test]

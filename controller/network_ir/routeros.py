@@ -9,9 +9,15 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
-from controller.net_integrations.mikrotik import (
-    REST_BASE, REST_BRIDGE, REST_BRIDGE_PORT, REST_BRIDGE_VLAN, MikroTikClient,
-)
+try:
+    from controller.net_integrations.mikrotik import (
+        REST_BASE, REST_BRIDGE, REST_BRIDGE_PORT, REST_BRIDGE_VLAN, MikroTikClient,
+    )
+except ModuleNotFoundError:
+    # The controller runs with its own directory on sys.path (flat module names).
+    from net_integrations.mikrotik import (
+        REST_BASE, REST_BRIDGE, REST_BRIDGE_PORT, REST_BRIDGE_VLAN, MikroTikClient,
+    )
 from .model import OperationResult, analyze
 
 # Firewall lists are read as opaque evidence; no policy is lowered from them.
