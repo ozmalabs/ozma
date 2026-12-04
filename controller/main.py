@@ -825,7 +825,30 @@ async def run(config: Config) -> None:
 
     # Sharing (cross-user resource grants + peer controllers)
     shares_path = Path(__file__).parent / "shares.json"
-    sharing_mgr = SharingManager(shares_path)
+
+    def _share_resource_owner(resource_type: str, resource_id: str) -> str | None:
+        """Return the owning user ID, or None when the resource is unknown.
+
+        ``""`` means the resource is unowned (legacy) and may be shared.
+        Apps have no local owner metadata, so they are admin-only.
+        """
+        if resource_type == "node":
+            node = state.nodes.get(resource_id)
+            return node.owner_id if node is not None else None
+        if resource_type == "service":
+            service = svc_proxy.get_service(resource_id)
+            return service.owner_user_id if service is not None else None
+        return None
+
+    sharing_mgr = SharingManager(
+        shares_path,
+        controller_id=(
+            mesh_ca.controller_keypair.fingerprint()
+            if mesh_ca and mesh_ca.controller_keypair
+            else ""
+        ),
+        ownership_resolver=_share_resource_owner,
+    )
     await sharing_mgr.start()
 
     # External publishing

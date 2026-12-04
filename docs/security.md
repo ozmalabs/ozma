@@ -636,15 +636,35 @@ Only safe headers are forwarded. `X-Forwarded-For/Proto/Host` are set from trust
 ### Access Control
 
 - **Grant creation**: only the authenticated user can be the grantor (enforced server-side; body `grantor_user_id` is ignored)
+- **Ownership**: the grantor must own or control the `resource_id` (`node` → `NodeInfo.owner_id`, `service` → `ServiceDefinition.owner_user_id`). Unknown resources fail closed; apps have no local owner metadata and require `admin` scope. Unowned legacy resources may be shared.
 - **Grant viewing**: restricted to the grantor, grantee, or admin
 - **Grant revocation**: restricted to the grantor or admin
 - **Expiry**: grants can have an expiry timestamp; expired grants are inactive
 
-### Cross-Controller Trust
+### Cross-Controller Grant Tokens
 
-Controllers link via the existing mesh CA trust model (mutual Ed25519 certificate signing). Cross-user proxy requests carry the grant ID for verification on both sides.
+Controller-to-controller proxy requests are authenticated with a
+short-lived HMAC-SHA-256 capability token, not a bare grant ID header.
 
-For Connect relay sharing, grant tokens are JWTs signed by Connect, binding grantor, grantee, and service ID. Both controllers validate the token before proxying.
+- Wire format: `ozg1.<base64url(payload)>.<base64url(mac)>`
+- Version/profile: `ver: 1`, `profile: "ozma-share-grant-v1"`
+- Bound claims: `grant_id`, grantor/grantee user IDs, `resource_type`, `resource_id`, `aud` (peer controller ID), `iat`, `exp`, `scope`, `jti`, `iss`
+- Default lifetime: 5 minutes (`TOKEN_DEFAULT_TTL`), hard ceiling 1 hour; cannot outlive the grant
+- Verification: constant-time MAC comparison (`hmac.compare_digest`), plus expiry, audience, resource, grant-active, and claim-to-stored-grant binding checks
+- Audience mismatch, tampering, a foreign controller key, expiry, or revocation all reject the token
+
+The HMAC key is generated on first use as `shares.key` next to
+`shares.json`, written atomically with `0600`. Deployments that share
+grants across controllers must provision the same key on both sides (for
+example through the WireGuard mesh bootstrap); without it, verification
+fails closed. Tokens are accepted through `X-Ozma-Grant-Token` or
+`Authorization: Bearer`. `/api/v1/shares/verify` validates a token;
+`/api/v1/services/proxy/{resource_id}` requires a valid token for mesh
+peer traffic. The legacy `X-Ozma-Grant-Id` header is gone.
+
+For Connect relay sharing, Connect also issues its own JWT for the relay;
+both the local grant token and the Connect token are validated before
+proxying.
 
 ---
 
@@ -667,6 +687,8 @@ Sensitive files are written with restrictive permissions:
 | `connect_cache.json` | Connect JWT token | `0600` |
 | `certs/` | TLS private keys | `0600` |
 | `mesh_registry.json` | Mesh CA private key (encrypted) | `0600` |
+| `shares.json` | Share grants and peer controllers | `0600` (dir `0700`, atomic) |
+| `shares.key` | Share grant token HMAC key | `0600` |
 
 ---
 

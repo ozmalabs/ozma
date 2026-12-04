@@ -15,15 +15,85 @@ Persistence: ``shares.json`` next to main.py.
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
+import hashlib
+import hmac
 import json
 import logging
+import os
+import secrets
+import tempfile
 import time
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
+from urllib.parse import quote
 
 log = logging.getLogger("ozma.sharing")
+
+# ── Grant token format ───────────────────────────────────────────────────
+#
+# Peer controllers authenticate cross-controller proxy requests with a
+# short-lived, HMAC-SHA-256 signed capability token.  The token is bound to a
+# specific grant and audience so a header (or a leaked token) cannot be
+# replayed against another peer or resource.
+#
+# Wire format: ``ozg1.<base64url(payload)>.<base64url(mac)>``
+
+TOKEN_PREFIX = "ozg1"
+TOKEN_VERSION = 1
+TOKEN_PROFILE = "ozma-share-grant-v1"
+TOKEN_DEFAULT_TTL = 300          # 5 minutes
+TOKEN_MAX_TTL = 3600             # hard ceiling, even for long-lived grants
+TOKEN_CLOCK_SKEW = 60            # tolerate small clock drift
+SHARING_KEY_BYTES = 32
+SHARES_FILE_MODE = 0o600
+SHARES_DIR_MODE = 0o700
+
+
+class GrantOwnershipError(PermissionError):
+    """The grantor does not own/control the resource, or it cannot be verified."""
+
+
+def _b64url_encode(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+
+def _b64url_decode(text: str) -> bytes:
+    padded = text + "=" * (-len(text) % 4)
+    try:
+        return base64.urlsafe_b64decode(padded.encode("ascii"))
+    except (binascii.Error, ValueError, UnicodeEncodeError) as exc:
+        raise ValueError("invalid base64url") from exc
+
+
+def _write_private_file(path: Path, data: bytes, mode: int = SHARES_FILE_MODE) -> None:
+    """Atomically write ``data`` to ``path`` with restrictive permissions."""
+    path.parent.mkdir(parents=True, exist_ok=True, mode=SHARES_DIR_MODE)
+    try:
+        if path.parent.stat().st_mode & 0o077:
+            os.chmod(path.parent, SHARES_DIR_MODE)
+    except OSError:
+        pass
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent)
+    )
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.chmod(tmp_name, mode)
+        os.replace(tmp_name, path)
+        os.chmod(path, mode)
+    except BaseException:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
 
 
 # ── Data models ──────────────────────────────────────────────────────────
@@ -127,18 +197,50 @@ class PeerController:
 class SharingManager:
     """Manages share grants and peer controller connections."""
 
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, *,
+                 controller_id: str = "",
+                 signing_key: bytes | None = None,
+                 ownership_resolver: Callable[[str, str], str | None] | None = None,
+                 token_ttl: int = TOKEN_DEFAULT_TTL) -> None:
         self._path = path
         self._grants: dict[str, ShareGrant] = {}
         self._peers: dict[str, PeerController] = {}
         self._health_task: asyncio.Task | None = None
+        self.controller_id = controller_id
+        self._ownership_resolver = ownership_resolver
+        self._token_ttl = max(1, min(int(token_ttl), TOKEN_MAX_TTL))
+        self._key_path = path.with_suffix(".key")
+        self._token_key = self._load_or_create_key(signing_key)
         self._load()
 
     # ── Persistence ──────────────────────────────────────────────────
 
+    def _load_or_create_key(self, signing_key: bytes | None) -> bytes:
+        if signing_key is not None:
+            if not isinstance(signing_key, bytes) or len(signing_key) < SHARING_KEY_BYTES:
+                raise ValueError("sharing signing key must be at least 32 bytes")
+            return signing_key
+        if self._key_path.exists():
+            try:
+                key = self._key_path.read_bytes()
+                os.chmod(self._key_path, SHARES_FILE_MODE)
+            except OSError as exc:
+                raise RuntimeError(f"cannot read sharing key: {exc}") from exc
+            if len(key) < SHARING_KEY_BYTES:
+                raise RuntimeError("sharing key is too short")
+            return key
+        key = secrets.token_bytes(SHARING_KEY_BYTES)
+        _write_private_file(self._key_path, key)
+        log.info("Generated sharing token key %s", self._key_path.name)
+        return key
+
     def _load(self) -> None:
         if not self._path.exists():
             return
+        try:
+            os.chmod(self._path, SHARES_FILE_MODE)
+        except OSError:
+            pass
         try:
             data = json.loads(self._path.read_text())
             for gd in data.get("grants", []):
@@ -157,9 +259,8 @@ class SharingManager:
             "grants": [g.to_dict() for g in self._grants.values()],
             "peers": [p.to_dict() for p in self._peers.values()],
         }
-        tmp = self._path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data, indent=2))
-        tmp.replace(self._path)
+        payload = json.dumps(data, indent=2).encode("utf-8")
+        _write_private_file(self._path, payload)
 
     # ── Lifecycle ────────────────────────────────────────────────────
 
@@ -178,7 +279,14 @@ class SharingManager:
                      resource_type: str, resource_id: str,
                      permissions: list[str] | None = None,
                      alias: str = "",
-                     expires_at: float = 0.0) -> ShareGrant:
+                     expires_at: float = 0.0,
+                     *,
+                     is_admin: bool = False) -> ShareGrant:
+        # Security: the grantor must own/control the resource unless an admin
+        # is deliberately overriding. Unknown resources fail closed.
+        self._require_resource_ownership(
+            grantor_user_id, resource_type, resource_id, is_admin=is_admin
+        )
         grant = ShareGrant(
             id=str(uuid.uuid4()),
             grantor_user_id=grantor_user_id,
@@ -196,6 +304,163 @@ class SharingManager:
                  grant.id, grantor_user_id, grantee_user_id,
                  resource_type, resource_id)
         return grant
+
+    def _require_resource_ownership(self, grantor_user_id: str,
+                                    resource_type: str, resource_id: str,
+                                    *, is_admin: bool = False) -> None:
+        if is_admin:
+            return
+        if not self._ownership_resolver:
+            raise GrantOwnershipError(
+                "resource ownership cannot be verified by this controller"
+            )
+        try:
+            owner_user_id = self._ownership_resolver(resource_type, resource_id)
+        except Exception as exc:
+            raise GrantOwnershipError(
+                f"failed to resolve owner for {resource_type}/{resource_id}"
+            ) from exc
+        if owner_user_id is None:
+            raise GrantOwnershipError(
+                f"{resource_type} '{resource_id}' does not exist or cannot be shared"
+            )
+        if owner_user_id and not hmac.compare_digest(
+            str(owner_user_id), str(grantor_user_id)
+        ):
+            raise GrantOwnershipError(
+                f"grantor does not own {resource_type} '{resource_id}'"
+            )
+
+    # ── Grant tokens ─────────────────────────────────────────────────
+
+    def issue_grant_token(self, grant: ShareGrant | str, audience: str,
+                          *, ttl: int | None = None) -> str:
+        """Mint a short-lived HMAC-SHA-256 capability token for a grant.
+
+        The token is bound to the grant's immutable identifiers, the peer
+        controller identified by ``audience``, and the grant's permission
+        scope. It is refused for revoked/expired grants.
+        """
+        if isinstance(grant, str):
+            resolved = self._grants.get(grant)
+            if resolved is None:
+                raise ValueError("grant not found")
+            grant = resolved
+        if not grant.active:
+            raise ValueError("grant is not active")
+        if not audience:
+            raise ValueError("token audience is required")
+        now = int(time.time())
+        lifetime = self._token_ttl if ttl is None else max(1, min(int(ttl), TOKEN_MAX_TTL))
+        expires_at = now + lifetime
+        if grant.expires_at > 0:
+            expires_at = min(expires_at, int(grant.expires_at))
+        if expires_at <= now:
+            raise ValueError("grant expires before the token could be used")
+        claims: dict[str, Any] = {
+            "ver": TOKEN_VERSION,
+            "profile": TOKEN_PROFILE,
+            "jti": secrets.token_urlsafe(16),
+            "iss": self.controller_id,
+            "aud": audience,
+            "grant_id": grant.id,
+            "grantor": grant.grantor_user_id,
+            "grantee": grant.grantee_user_id,
+            "resource_type": grant.resource_type,
+            "resource_id": grant.resource_id,
+            "scope": list(grant.permissions),
+            "iat": now,
+            "exp": expires_at,
+        }
+        payload = _b64url_encode(json.dumps(
+            claims, separators=(",", ":"), sort_keys=True
+        ).encode("utf-8"))
+        signing_input = f"{TOKEN_PREFIX}.{payload}".encode("ascii")
+        mac = hmac.new(self._token_key, signing_input, hashlib.sha256).digest()
+        return f"{TOKEN_PREFIX}.{payload}.{_b64url_encode(mac)}"
+
+    def verify_grant_token(self, token: str, expected_audience: str,
+                           *, expected_resource_id: str | None = None,
+                           expected_issuer: str | None = None) -> dict[str, Any] | None:
+        """Verify a grant token and return its claims, or ``None``.
+
+        Rejects malformed tokens, bad signatures, expired/not-yet-valid
+        tokens, wrong audiences, revoked/expired grants, and grants whose
+        stored fields no longer match the signed claims.
+        """
+        if not isinstance(token, str) or not expected_audience:
+            return None
+        parts = token.split(".")
+        if len(parts) != 3 or parts[0] != TOKEN_PREFIX:
+            return None
+        try:
+            payload_raw = _b64url_decode(parts[1])
+            signature = _b64url_decode(parts[2])
+        except ValueError:
+            return None
+        signing_input = f"{TOKEN_PREFIX}.{parts[1]}".encode("ascii")
+        expected_mac = hmac.new(self._token_key, signing_input, hashlib.sha256).digest()
+        if not hmac.compare_digest(signature, expected_mac):
+            return None
+        try:
+            claims = json.loads(payload_raw)
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            return None
+        if not isinstance(claims, dict):
+            return None
+        if claims.get("ver") != TOKEN_VERSION or claims.get("profile") != TOKEN_PROFILE:
+            return None
+        now = time.time()
+        try:
+            issued_at = int(claims["iat"])
+            expires_at = int(claims["exp"])
+        except (KeyError, TypeError, ValueError):
+            return None
+        if issued_at > now + TOKEN_CLOCK_SKEW:
+            return None
+        if expires_at <= now:
+            return None
+        if expires_at - issued_at > TOKEN_MAX_TTL + TOKEN_CLOCK_SKEW:
+            return None
+        audience = claims.get("aud")
+        if not isinstance(audience, str) or not hmac.compare_digest(
+            audience, expected_audience
+        ):
+            return None
+        if expected_issuer is not None:
+            issuer = claims.get("iss")
+            if not isinstance(issuer, str) or not hmac.compare_digest(
+                issuer, expected_issuer
+            ):
+                return None
+        grant_id = claims.get("grant_id")
+        if not isinstance(grant_id, str) or not grant_id:
+            return None
+        grant = self._grants.get(grant_id)
+        if grant is None or not grant.active:
+            return None
+        scope = claims.get("scope")
+        if not isinstance(scope, list) or not all(isinstance(s, str) for s in scope):
+            return None
+        bindings = (
+            ("grantor", grant.grantor_user_id),
+            ("grantee", grant.grantee_user_id),
+            ("resource_type", grant.resource_type),
+            ("resource_id", grant.resource_id),
+        )
+        for claim_key, stored_value in bindings:
+            claim_value = claims.get(claim_key)
+            if not isinstance(claim_value, str) or not hmac.compare_digest(
+                claim_value, str(stored_value)
+            ):
+                return None
+        if sorted(scope) != sorted(grant.permissions):
+            return None
+        if expected_resource_id is not None and not hmac.compare_digest(
+            grant.resource_id, expected_resource_id
+        ):
+            return None
+        return claims
 
     def revoke_grant(self, grant_id: str) -> bool:
         grant = self._grants.get(grant_id)
@@ -312,9 +577,18 @@ class SharingManager:
             from fastapi.responses import Response
             return Response(status_code=502, content="Peer controller unreachable")
 
+        # Fail closed: never fall back to the unauthenticated grant-id header.
+        try:
+            grant_token = self.issue_grant_token(grant, audience=peer.id)
+        except Exception as e:
+            log.warning("Cannot issue grant token for %s: %s", grant.id, e)
+            from fastapi.responses import Response
+            return Response(status_code=502,
+                            content="Grant token unavailable; peer proxy denied")
+
         import httpx
         target_url = (f"http://{peer.host}:{peer.port}"
-                      f"/api/v1/services/{grant.resource_id}/proxy")
+                      f"/api/v1/services/proxy/{quote(grant.resource_id, safe='')}")
         try:
             async with httpx.AsyncClient(timeout=30.0) as client:
                 body = await request.body()
@@ -322,7 +596,7 @@ class SharingManager:
                     method=request.method,
                     url=target_url,
                     content=body,
-                    headers={"X-Ozma-Grant-Id": grant.id},
+                    headers={"X-Ozma-Grant-Token": grant_token},
                 )
                 from fastapi.responses import Response
                 return Response(

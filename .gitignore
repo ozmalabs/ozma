@@ -20,6 +20,7 @@ controller/stream_routes.json
 controller/schedule.json
 controller/services.json
 controller/shares.json
+controller/shares.key
 controller/users.json
 controller/wg_keys.json
 controller/wg_state.json
