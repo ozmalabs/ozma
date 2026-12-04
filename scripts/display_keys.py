@@ -4,7 +4,7 @@
 
 Commands
 --------
-``generate``       Create an Ed25519 key pair (private key mode 0600).
+``generate``       Create an ML-DSA-65 key pair (private key mode 0600).
 ``fingerprint``    Print a key fingerprint.
 ``sign-index``     Sign a Connect asset index.
 ``verify-index``   Verify a signed index against a trust store.
@@ -35,9 +35,12 @@ if str(_CONTROLLER) not in sys.path:
 from asset_trust import (
     ED25519,
     ENV_VAR,
+    HMAC_SHA256,
+    ML_DSA_65,
     TrustedKey,
     TrustError,
     TrustStore,
+    asset_signing_payload,
     canonical_index_payload,
     canonical_manifest_payload,
 )
@@ -53,6 +56,11 @@ except ImportError:  # pragma: no cover
     serialization = None  # type: ignore[assignment]
     Ed25519PrivateKey = None  # type: ignore[assignment]
     HAVE_ED25519 = False
+
+try:
+    from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PrivateKey
+except ImportError:  # pragma: no cover - older controller installations
+    MLDSA65PrivateKey = None  # type: ignore[assignment]
 
 
 class CliError(Exception):
@@ -195,9 +203,16 @@ def _load_private_key(path: str | Path):
         raise
     except (ValueError, TypeError, OSError):
         raise CliError("private key could not be loaded") from None
-    if not isinstance(key, Ed25519PrivateKey):
-        raise CliError("private key is not an Ed25519 key")
+    _key_algorithm(key)
     return key
+
+
+def _key_algorithm(private_key) -> str:
+    if MLDSA65PrivateKey is not None and isinstance(private_key, MLDSA65PrivateKey):
+        return ML_DSA_65
+    if isinstance(private_key, Ed25519PrivateKey):
+        return ED25519
+    raise CliError("private key must be Ed25519 or ML-DSA-65")
 
 
 def _sign(private_key, payload: bytes) -> str:
@@ -210,7 +225,7 @@ def _public_document(private_key, key_id: str) -> dict[str, Any]:
         format=serialization.PublicFormat.Raw,
     )
     return {
-        "algorithm": ED25519,
+        "algorithm": _key_algorithm(private_key),
         "comment": f"display signing key {key_id}",
         "key_id": key_id,
         "public_key": base64.b64encode(public_raw).decode("ascii"),
@@ -345,11 +360,16 @@ def _cmd_generate(args: argparse.Namespace) -> int:
     if existing and not args.force:
         raise CliError(f"refusing to overwrite existing file: {existing[0]}")
 
-    private_key = Ed25519PrivateKey.generate()
+    if args.algorithm == ML_DSA_65:
+        if MLDSA65PrivateKey is None:
+            raise CliError("ML-DSA-65 requires cryptography with ML-DSA support")
+        private_key = MLDSA65PrivateKey.generate()
+    else:
+        private_key = Ed25519PrivateKey.generate()
     document = _public_document(private_key, key_id)
     fingerprint = TrustedKey(
         key_id=key_id,
-        algorithm=ED25519,
+        algorithm=document["algorithm"],
         public_key=document["public_key"],
     ).fingerprint()
     private_pem = private_key.private_bytes(
@@ -394,10 +414,14 @@ def _cmd_sign_index(args: argparse.Namespace) -> int:
         raise CliError("--key-id must not be empty")
     private_key = _load_private_key(args.private)
     index = _read_json_object(args.input, label="index")
-    signature = _sign(private_key, canonical_index_payload(index))
+    algorithm = _key_algorithm(private_key)
+    payload = asset_signing_payload(
+        canonical_index_payload(index), kind="index", algorithm=algorithm, key_id=key_id,
+    )
+    signature = _sign(private_key, payload)
     signed = dict(index)
     signed["signature"] = {
-        "algorithm": ED25519,
+        "algorithm": algorithm,
         "key_id": key_id,
         "value": signature,
     }
@@ -426,10 +450,14 @@ def _cmd_sign_manifest(args: argparse.Namespace) -> int:
         raise CliError("--key-id must not be empty")
     private_key = _load_private_key(args.private)
     manifest = _read_json_object(args.input, label="manifest")
-    signature = _sign(private_key, canonical_manifest_payload(manifest))
+    algorithm = _key_algorithm(private_key)
+    payload = asset_signing_payload(
+        canonical_manifest_payload(manifest), kind="manifest", algorithm=algorithm, key_id=key_id,
+    )
+    signature = _sign(private_key, payload)
     signed = dict(manifest)
     signed["signature"] = {
-        "algorithm": ED25519,
+        "algorithm": algorithm,
         "key_id": key_id,
         "value": signature,
     }
@@ -483,9 +511,10 @@ def build_parser() -> argparse.ArgumentParser:
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     generate = subparsers.add_parser(
-        "generate", help="generate an Ed25519 signing key pair"
+        "generate", help="generate a display signing key pair"
     )
     generate.add_argument("--key-id", required=True)
+    generate.add_argument("--algorithm", choices=(ML_DSA_65, ED25519), default=ML_DSA_65)
     generate.add_argument("--private-out", required=True, metavar="PATH")
     generate.add_argument("--public-out", required=True, metavar="PATH")
     generate.add_argument(
@@ -503,7 +532,7 @@ def build_parser() -> argparse.ArgumentParser:
     source.add_argument("--key-id")
     fingerprint.add_argument(
         "--algorithm",
-        choices=("ed25519", "hmac-sha256"),
+        choices=(ED25519, HMAC_SHA256, ML_DSA_65),
         default="ed25519",
         help="algorithm for a raw (non-JSON) public key file",
     )
