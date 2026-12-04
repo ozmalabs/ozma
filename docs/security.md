@@ -689,6 +689,8 @@ Sensitive files are written with restrictive permissions:
 | `mesh_registry.json` | Mesh CA private key (encrypted) | `0600` |
 | `shares.json` | Share grants and peer controllers | `0600` (dir `0700`, atomic) |
 | `shares.key` | Share grant token HMAC key | `0600` |
+| `recording_data/policies.json` | Camera recording policies; backend credentials sealed | `0600` (atomic) |
+| `recording_data/recording_credentials.key` | AES-256-GCM key for backend credentials | `0600` |
 | `key_data/key.json` | Master-key blob (password/export/none) | `0600` |
 | `key_data/blob_auth.key` | Controller blob-authentication key | `0600` |
 | `key_data/unlock_state.json` | Failed-attempt / lockout state | `0600` |
@@ -744,6 +746,51 @@ Blob and state writes are atomic: write to a same-directory `.tmp` opened
 `O_NOFOLLOW` with mode 0600, `fsync`, `os.replace`, then `fsync` the directory.
 Incomplete blobs (missing salt/nonce/ciphertext or method-specific fields) are
 rejected before the write.
+
+---
+
+## Camera Recording Encryption
+
+Camera recording is policy-driven (`controller/camera_recording.py`). Policies
+with `encrypted: true` use an s3, nas or connect backend and fail closed: if
+the footage key cannot be derived from the controller key store, the job or
+upload aborts with a typed `CameraRecordingCryptoError`. A plaintext segment is
+never uploaded and never given a normal `.mp4` object name under an encrypted
+policy. Encrypted output is named `<segment>.mp4.enc`.
+
+**Segment format.** Each segment is sealed with ChaCha20-Poly1305 using
+`key_store.derive_subkey("footage")`:
+
+```
+profile || header_len (u32 BE) || header (canonical JSON)
+        || nonce (12 bytes) || ciphertext + tag
+```
+
+The profile is `ozma:camera-segment:v2:chacha20poly1305:aad`. The authenticated
+header binds a versioned domain plus the policy id, segment id, recording
+timestamp and a non-secret key id (SHA-256 of the footage key, truncated).
+That header is the AEAD associated data. Decryption with a different policy,
+segment name, timestamp or key id is rejected, so a valid ciphertext cannot be
+moved between segments even when the same footage key is reused. The helper
+`_decrypt_segment(data, key, expected_identity)` requires the expected
+identity and returns a typed `SegmentIntegrityError` on failure.
+
+**Backend credentials.** S3 access key ids, secret access keys, session tokens
+and other backend passwords/tokens are sealed individually with AES-256-GCM
+under a dedicated `recording_data/recording_credentials.key` (mode `0600`,
+refusing symlinks or group/world-readable modes). The key file is created
+atomically on first use. `policies.json` therefore contains only
+`ozma-camera-cred:v1:` envelopes; API responses continue to redact secrets.
+
+Legacy `policies.json` files containing plaintext credentials are migrated
+once on load, with a warning naming the affected policies. If the dedicated
+key cannot be provisioned or validated, loading fails with
+`CredentialMigrationRequiredError` instead of continuing with plaintext.
+Operators upgrading from a plaintext build should back up `policies.json`,
+start the controller with write access to the recording data directory, and
+verify the file no longer contains the original secret before deleting the
+backup. Re-provision credentials if the old key file was lost; sealed records
+cannot be recovered.
 
 ---
 
