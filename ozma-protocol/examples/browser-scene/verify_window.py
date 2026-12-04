@@ -594,9 +594,15 @@ def main():
         sync_playwright() as playwright,
         tempfile.TemporaryDirectory(dir=args.output) as scratch,
     ):
-        browser = playwright.chromium.launch(headless=True)
+        chromium = os.environ.get("C4_CHROMIUM")
+        browser = playwright.chromium.launch(
+            headless=True,
+            executable_path=chromium,
+        )
         page = browser.new_page(viewport={"width": 640, "height": 480})
         origin = "http://127.0.0.1:8080"
+        if chromium:
+            page.context.grant_permissions(["local-network-access"], origin=origin)
         page.route(
             f"{origin}/viewer",
             lambda route: route.fulfill(

@@ -113,6 +113,14 @@ selected by `-k 'runtime or native_session or setup or rebind or legacy'` in
 
 ## Live window evidence
 
+Follow-up on `96005dc77`: Chromium 159 opened the pinned hybrid WebTransport
+viewer after the isolated fixture granted its origin local-network access.
+The target received both key transitions from the replacement; the old
+session's input was rejected and both receivers had usable pictures at
+cutover. One browser keydown took 498.4 ms to reach the canvas and keyup took
+476.6 ms. Both samples exceeded the 150 ms input-to-presentation target;
+this run does not qualify any 30-trial distribution.
+
 On the Linux loopback host (Xvfb 640×480×24, Openbox 3.6.1, Playwright
 1.58.0 / Chromium 145.0.7632.6), one headed publisher sent authenticated
 observations to `/api/v1/app-host/instances` and scene updates through a

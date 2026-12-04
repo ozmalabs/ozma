@@ -90,7 +90,9 @@ the controller's public key before selecting the matching private key in
 to the same key ID. A local Connect HTTP test passed Ozma's signature-required
 index sync and conditional GET. Key rotation changes the HTTP cache validator
 even if the index entries are unchanged. Connect's index route does not serve
-pack archives; signed pack distribution is a separate verification gate.
+pack archives. The controller's archive-download regression accepts an
+ML-DSA-signed ZIP served through the repository transport and rejects a modified
+manifest. Deployment against the actual archive host remains unverified.
 
 ### Transport verification
 

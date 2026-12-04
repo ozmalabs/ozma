@@ -168,6 +168,10 @@ DISPLAY=:198 C4_LIVE_CONTROL_TEST=/absolute/path/to/scene_reconnect-test \
   "$(mktemp -d)"
 ```
 
+Set `C4_CHROMIUM` to the absolute path of a Chromium build that offers
+`X25519MLKEM768` in QUIC if the default Playwright browser does not. The
+fixture grants local-network access only to its loopback viewer origin.
+
 This mode runs the native backend in-process, uses the actual target-local
 consent route, and invokes the existing Rust focus operation directly. It
 starts two consented legacy native sessions, uses the real WebTransport
