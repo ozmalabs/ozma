@@ -242,6 +242,20 @@ Keydown met the 150 ms p95 target for this loopback configuration; keyup
 missed by 14.1 ms. The run did not measure startup, reverse handoff, or
 physical display latency.
 
+Keeping one XTEST helper open per trial removed per-key Python startup while
+retaining the same X11 injection and target assertions. The next serial batch
+on `/applications` passed all 30 trials with zero observed presentation gap.
+Pre-run host full I/O pressure (`avg10`) ranged from 37.11% to 72.17%.
+
+| Browser send to changed canvas | p50 | p95 | Max |
+| --- | ---: | ---: | ---: |
+| Keydown | 105.8 ms | 147.9 ms | 175.4 ms |
+| Keyup | 95.75 ms | 131.9 ms | 499.8 ms |
+
+Both directions of the key transition met the 150 ms p95 input-to-canvas
+budget for native-to-browser loopback handoff. Startup, reverse handoff,
+and physical display latency remain unmeasured.
+
 On the Linux loopback host (Xvfb 640×480×24, Openbox 3.6.1, Playwright
 1.58.0 / Chromium 145.0.7632.6), one headed publisher sent authenticated
 observations to `/api/v1/app-host/instances` and scene updates through a
