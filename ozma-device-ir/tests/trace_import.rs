@@ -189,6 +189,9 @@ fn rejects_malformed_and_unbounded_traces() {
         event(
             r#"{"kind":"marker","t_us":5,"label":"a"},{"kind":"marker","t_us":4,"label":"b"}"#,
         ),
+        event(
+            r#"{"kind":"marker","t_us":0,"label":"a"},{"kind":"marker","t_us":86400000001,"label":"b"}"#,
+        ),
         event(r#"{"kind":"spi","t_us":0}"#),
         event(""),
         r#"{"format":"other","format_version":1,"capture":{"target":"t","method":"m"},"events":[]}"#
@@ -205,6 +208,86 @@ fn rejects_malformed_and_unbounded_traces() {
         );
     }
     assert!(PartialTraceImport::parse(&vec![b' '; MAX_TRACE_BYTES + 1], "big").is_err());
+}
+
+#[test]
+fn oversized_candidate_lowering_stops_but_preserves_raw_events() {
+    let mut events = Vec::new();
+    for t_us in 0..130u64 {
+        events.push(serde_json::json!({
+            "kind": "i2c", "t_us": t_us, "adapter": 0, "address": 32,
+            "read": [t_us as u8]
+        }));
+    }
+    let input = serde_json::json!({
+        "format": "ozma-behaviour-trace",
+        "format_version": 1,
+        "capture": {"target": "large-test", "method": "synthetic"},
+        "events": events
+    });
+    let bytes = serde_json::to_vec(&input).unwrap();
+    let report = PartialTraceImport::parse(&bytes, "generated-overflow.json").unwrap();
+    assert!(!report.completeness.executable);
+    assert!(report
+        .semantic_loss
+        .iter()
+        .any(|loss| loss.contains("read variables")));
+    let steps: usize = report
+        .device
+        .phases
+        .iter()
+        .map(|phase| phase.steps.len())
+        .sum();
+    assert!(steps <= 4_096);
+    assert!(report.device.observations.len() >= 130);
+}
+
+#[test]
+fn step_limit_stops_candidate_lowering_and_keeps_remaining_markers() {
+    let mut events = Vec::new();
+    for t_us in 0..4_110u64 {
+        events.push(serde_json::json!({
+            "kind": "gpio", "t_us": t_us, "chip": "gpiochip0",
+            "line": 1, "op": "set", "value": t_us % 2 == 0
+        }));
+    }
+    events.push(serde_json::json!({"kind":"marker","t_us":4_111,"label":"after_limit"}));
+    let input = serde_json::json!({
+        "format": "ozma-behaviour-trace", "format_version": 1,
+        "capture": {"target":"large-steps", "method":"synthetic"}, "events":events
+    });
+    let report =
+        PartialTraceImport::parse(&serde_json::to_vec(&input).unwrap(), "step-cap.json").unwrap();
+    assert!(!report.completeness.executable);
+    assert!(report
+        .semantic_loss
+        .iter()
+        .any(|loss| loss.contains("4096 steps")));
+    assert_eq!(report.device.phases.len(), 1);
+    assert!(report.device.observations.len() > 4_000);
+}
+
+#[test]
+fn lowering_cap_does_not_hide_invalid_later_event() {
+    let mut events = Vec::new();
+    for t_us in 0..4_100u64 {
+        events.push(serde_json::json!({
+            "kind": "gpio", "t_us": t_us, "chip": "gpiochip0",
+            "line": 1, "op": "set", "value": true
+        }));
+    }
+    events.push(serde_json::json!({
+        "kind": "gpio", "t_us": 4_101, "chip": "../invalid",
+        "line": 1, "op": "set", "value": true
+    }));
+    let input = serde_json::json!({
+        "format": "ozma-behaviour-trace", "format_version": 1,
+        "capture": {"target":"invalid-tail", "method":"synthetic"}, "events":events
+    });
+    assert!(
+        PartialTraceImport::parse(&serde_json::to_vec(&input).unwrap(), "invalid-tail.json")
+            .is_err()
+    );
 }
 
 #[test]

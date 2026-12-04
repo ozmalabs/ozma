@@ -51,13 +51,21 @@ Use it for interactive and non-security video, on an isolated network.
 
 - Local services start only when a FAT32 microSD card holds
   `.appcfg/QN-L23PA0904/app.cfg`. Without the card, the camera boots and joins
-  Wi-Fi but RTSP, ONVIF, and SSH stay off.
+  Wi-Fi but RTSP, ONVIF, and the research SSH service are unavailable on the
+  tested card-free boot. RTSP and ONVIF startup from SD configuration is
+  documented by the [upstream research project](https://github.com/Andymas82/QianNiao-FH8616-Camera-Research/blob/main/docs/rtsp.md).
 - The vendor cloud is enabled by default. Ozma setup must write
   `cloud_enable=no`, `cloud_qn=no`, and `cloud_zn=no` in that file.
 - RTSP and ONVIF use factory credentials published by the research project.
   Ozma setup must replace them and must not ship them in code or defaults.
 - Pan/tilt works through ONVIF `ContinuousMove` and `Stop`. Presets are
   inconsistent across tests.
+- SSH key login and persistence across restart were demonstrated on both
+  owner units after installing an owner-built Dropbear service. The exact
+  package/build procedure is not yet reproducible from the public notes; do
+  not treat this as a factory interface or guaranteed update channel. See
+  [upstream research status](https://github.com/Andymas82/QianNiao-FH8616-Camera-Research#research-status)
+  and [SSH notes](https://github.com/Andymas82/QianNiao-FH8616-Camera-Research/blob/main/docs/ssh.md).
 
 ## Behaviour to capture
 
@@ -113,7 +121,7 @@ firmware:
       access:
         - kind: physical
           actions: [open_case, clip]
-      identity: operator_attested
+      identity: null
       recovery: Unknown; establish verified backup, voltage, pinout, and restore procedure before any write.
       references:
         - locator: https://github.com/Andymas82/QianNiao-FH8616-Camera-Research
@@ -123,7 +131,7 @@ firmware:
       version: 20250721.1640
       publisher: vendor
       security_notes: ["Observed running vendor Linux 4.9.129; image digest and signature status unknown."]
-      writable_by: [spi_clip]
+      writable_by: []
       update_methods: []
   transitions: []
 ```

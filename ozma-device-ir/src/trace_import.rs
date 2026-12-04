@@ -13,7 +13,10 @@
 //! were handled. The report therefore always has `executable: false` and has
 //! no conversion to [`crate::DeviceSpec`].
 
-use crate::model::{Bus, BusBinding, Step, MAX_I2C_TRANSFER_BYTES, MAX_TOTAL_DELAY_MS};
+use crate::model::{
+    Bus, BusBinding, Step, MAX_I2C_TRANSFER_BYTES, MAX_PROGRAM_STEPS, MAX_TOTAL_DELAY_MS,
+    MAX_VARIABLES,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use thiserror::Error;
@@ -24,6 +27,9 @@ pub const TRACE_FORMAT_VERSION: u32 = 1;
 pub const TRACE_IMPORT_VERSION: u32 = 1;
 pub const MAX_TRACE_BYTES: usize = 8 * 1024 * 1024;
 const MAX_EVENTS: usize = 200_000;
+const MAX_TRACE_DURATION_US: u64 = 24 * 60 * 60 * 1_000_000;
+const MAX_IMPORTED_STEPS: usize = MAX_PROGRAM_STEPS as usize;
+const MAX_IMPORTED_READS: usize = MAX_VARIABLES as usize;
 const MAX_LABEL_BYTES: usize = 64;
 const MAX_TEXT_BYTES: usize = 512;
 const MAX_NAME_BYTES: usize = 64;
@@ -251,6 +257,194 @@ pub enum TraceImportError {
 
 const MAX_MMIO_VALUES: usize = 16;
 
+fn step_into(step: &Step) -> Option<&str> {
+    match step {
+        Step::Read { into, .. }
+        | Step::WriteRead { into, .. }
+        | Step::SpiTransfer { into, .. }
+        | Step::CanReceive { into, .. }
+        | Step::UartRead { into, .. }
+        | Step::UartReadFrame { into, .. }
+        | Step::GpioRead { into, .. }
+        | Step::AdcRead { into, .. }
+        | Step::OneWireReadTemperature { into, .. }
+        | Step::TypecRead { into, .. } => Some(into),
+        _ => None,
+    }
+}
+
+fn raw_observation(event: &TraceEvent) -> TraceObservation {
+    match event {
+        TraceEvent::I2c {
+            t_us,
+            adapter,
+            address,
+            write,
+            read,
+            ..
+        } => TraceObservation {
+            t_us: *t_us,
+            kind: "i2c".into(),
+            resource: format!("adapter{adapter}:{address:#04x}"),
+            operation: "raw_after_lowering_limit".into(),
+            value: format!("write={},read={}", hex_bytes(write), hex_bytes(read)),
+        },
+        TraceEvent::Gpio {
+            t_us,
+            chip,
+            line,
+            op,
+            value,
+        } => TraceObservation {
+            t_us: *t_us,
+            kind: "gpio".into(),
+            resource: format!("{chip}:{line}"),
+            operation: format!("{op:?}").to_ascii_lowercase(),
+            value: value.to_string(),
+        },
+        TraceEvent::Pwm {
+            t_us,
+            device,
+            channel,
+            period_ns,
+            duty_ns,
+        } => TraceObservation {
+            t_us: *t_us,
+            kind: "pwm".into(),
+            resource: format!("{device}:{channel}"),
+            operation: "set_raw_after_lowering_limit".into(),
+            value: format!("period_ns={period_ns},duty_ns={duty_ns}"),
+        },
+        TraceEvent::Spi {
+            t_us,
+            controller,
+            chip_select,
+            mode,
+            clock_hz,
+            tx,
+            rx,
+        } => TraceObservation {
+            t_us: *t_us,
+            kind: "spi".into(),
+            resource: format!("{controller}:{chip_select}"),
+            operation: format!("raw_after_lowering_limit,mode={mode},clock_hz={clock_hz}"),
+            value: format!("tx={},rx={}", hex_bytes(tx), hex_bytes(rx)),
+        },
+        TraceEvent::Adc {
+            t_us,
+            device,
+            channel,
+            value,
+        } => TraceObservation {
+            t_us: *t_us,
+            kind: "adc".into(),
+            resource: format!("{device}:{channel}"),
+            operation: "raw_after_lowering_limit".into(),
+            value: value.to_string(),
+        },
+        TraceEvent::Mmio {
+            t_us,
+            address,
+            width_bits,
+            op,
+            value,
+        } => TraceObservation {
+            t_us: *t_us,
+            kind: "mmio".into(),
+            resource: format!("{address:#x}/{width_bits}"),
+            operation: format!("{op:?}").to_ascii_lowercase(),
+            value: format!("{value:#x}"),
+        },
+        TraceEvent::Marker { t_us, label } => TraceObservation {
+            t_us: *t_us,
+            kind: "marker".into(),
+            resource: String::new(),
+            operation: "phase".into(),
+            value: label.clone(),
+        },
+    }
+}
+
+fn validate_event(event: &TraceEvent, index: usize) -> Result<(), TraceImportError> {
+    match event {
+        TraceEvent::Adc {
+            device, channel, ..
+        } => {
+            check_name(device, index, "device")?;
+            check_name(channel, index, "channel")?;
+        }
+        TraceEvent::I2c {
+            address,
+            write,
+            read,
+            clock_hz,
+            ..
+        } => {
+            if *address > 0x7f || write.is_empty() && read.is_empty() {
+                return Err(invalid(index, "invalid I²C address or empty transfer"));
+            }
+            if clock_hz.is_some_and(|hz| hz == 0 || hz > 1_000_000) {
+                return Err(invalid(index, "I²C clock_hz must be within 1..=1000000"));
+            }
+        }
+        TraceEvent::Gpio { chip, .. } => check_name(chip, index, "chip")?,
+        TraceEvent::Pwm {
+            device,
+            channel,
+            period_ns,
+            duty_ns,
+            ..
+        } => {
+            check_name(device, index, "device")?;
+            check_name(channel, index, "channel")?;
+            if *period_ns == 0 || duty_ns > period_ns {
+                return Err(invalid(
+                    index,
+                    "PWM period must be positive and duty must not exceed it",
+                ));
+            }
+        }
+        TraceEvent::Spi {
+            controller,
+            chip_select,
+            mode,
+            clock_hz,
+            tx,
+            rx,
+            ..
+        } => {
+            check_name(controller, index, "controller")?;
+            check_name(chip_select, index, "chip_select")?;
+            if *mode > 3
+                || *clock_hz == 0
+                || *clock_hz > 50_000_000
+                || tx.is_empty() && rx.is_empty()
+                || tx.len() > MAX_I2C_TRANSFER_BYTES as usize
+                || rx.len() > MAX_I2C_TRANSFER_BYTES as usize
+            {
+                return Err(invalid(index, "invalid SPI mode, clock, or transfer size"));
+            }
+        }
+        TraceEvent::Mmio { width_bits, .. } if !matches!(width_bits, 8 | 16 | 32 | 64) => {
+            return Err(invalid(index, "MMIO width must be 8, 16, 32, or 64 bits"));
+        }
+        TraceEvent::Marker { label, .. }
+            if label.is_empty()
+                || label.len() > MAX_LABEL_BYTES
+                || !label
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') =>
+        {
+            return Err(invalid(
+                index,
+                "marker label must be 1-64 ASCII letters, digits, `_` or `-`",
+            ));
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
 impl PartialTraceImport {
     /// Parse a bounded behaviour trace into a reviewable, non-runnable report.
     /// No `DeviceSpec` is produced by this API.
@@ -276,6 +470,13 @@ impl PartialTraceImport {
                 "trace exceeds {MAX_EVENTS} events"
             )));
         }
+        let start_t = trace.events[0].t_us();
+        let end_t = trace.events.last().expect("nonempty trace").t_us();
+        if end_t.saturating_sub(start_t) > MAX_TRACE_DURATION_US {
+            return Err(TraceImportError::Header(format!(
+                "trace duration exceeds {MAX_TRACE_DURATION_US} microseconds"
+            )));
+        }
 
         let mut semantic_loss = vec![
             "A trace records one run. It does not show which writes were required, which values depend on calibration, state, or the environment, or how the vendor code handled errors and retries.".to_owned(),
@@ -297,6 +498,12 @@ impl PartialTraceImport {
         let mut read_index = 0u32;
         let mut oversize_i2c = false;
         let mut capped_delay = false;
+        let mut step_cap_reached = false;
+        let mut variable_cap_reached = false;
+        let mut lowering_stopped = false;
+        let mut imported_steps = 0usize;
+        let mut imported_variables = 0usize;
+        let mut phase_count = 1usize;
 
         for (index, event) in trace.events.iter().enumerate() {
             let t = event.t_us();
@@ -305,7 +512,43 @@ impl PartialTraceImport {
             }
             let gap = t - last_t;
             last_t = t;
+            if lowering_stopped {
+                validate_event(event, index)?;
+                observations.push(raw_observation(event));
+                continue;
+            }
+            if let TraceEvent::Marker { label, .. } = event {
+                if label.is_empty()
+                    || label.len() > MAX_LABEL_BYTES
+                    || !label
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+                {
+                    return Err(invalid(
+                        index,
+                        "marker label must be 1-64 ASCII letters, digits, `_` or `-`",
+                    ));
+                }
+                if phase_count >= MAX_IMPORTED_STEPS {
+                    observations.push(raw_observation(event));
+                    lowering_stopped = true;
+                    step_cap_reached = true;
+                    continue;
+                }
+                phases.push(TracePhase {
+                    label: label.clone(),
+                    start_t_us: t,
+                    steps: Vec::new(),
+                    observed_reads: BTreeMap::new(),
+                    mmio_events: 0,
+                });
+                phase_count += 1;
+                continue;
+            }
             let phase = phases.last_mut().expect("at least one phase");
+            let phase_steps_before_event = phase.steps.len();
+            let steps_before_event = imported_steps;
+            let variables_before_event = imported_variables;
             let maps_to_step =
                 !matches!(event, TraceEvent::Marker { .. } | TraceEvent::Mmio { .. });
             if maps_to_step && gap >= MIN_DELAY_US && !phase.steps.is_empty() {
@@ -640,25 +883,42 @@ impl PartialTraceImport {
                         }
                     }
                 }
-                TraceEvent::Marker { label, .. } => {
-                    if label.is_empty()
-                        || label.len() > MAX_LABEL_BYTES
-                        || !label
-                            .bytes()
-                            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-                    {
-                        return Err(invalid(
-                            index,
-                            "marker label must be 1-64 ASCII letters, digits, `_` or `-`",
-                        ));
-                    }
-                    phases.push(TracePhase {
-                        label: label.clone(),
-                        start_t_us: t,
-                        steps: Vec::new(),
-                        observed_reads: BTreeMap::new(),
-                        mmio_events: 0,
+                TraceEvent::Marker { .. } => {
+                    unreachable!("markers are handled before borrowing the active phase")
+                }
+            }
+            if !lowering_stopped && phase.steps.len() > phase_steps_before_event {
+                let added_steps = phase.steps.len() - phase_steps_before_event;
+                let added_variables = phase.steps[phase_steps_before_event..]
+                    .iter()
+                    .filter(|step| step_into(step).is_some())
+                    .count();
+                imported_steps += added_steps;
+                imported_variables += added_variables;
+                if imported_steps > MAX_IMPORTED_STEPS {
+                    phase.steps.truncate(phase_steps_before_event);
+                    phase.observed_reads.retain(|name, _| {
+                        phase
+                            .steps
+                            .iter()
+                            .any(|step| step_into(step) == Some(name.as_str()))
                     });
+                    imported_steps = steps_before_event;
+                    imported_variables = variables_before_event;
+                    step_cap_reached = true;
+                    lowering_stopped = true;
+                } else if imported_variables > MAX_IMPORTED_READS {
+                    phase.steps.truncate(phase_steps_before_event);
+                    phase.observed_reads.retain(|name, _| {
+                        phase
+                            .steps
+                            .iter()
+                            .any(|step| step_into(step) == Some(name.as_str()))
+                    });
+                    imported_steps = steps_before_event;
+                    imported_variables = variables_before_event;
+                    variable_cap_reached = true;
+                    lowering_stopped = true;
                 }
             }
         }
@@ -671,6 +931,15 @@ impl PartialTraceImport {
         }
         if capped_delay {
             semantic_loss.push(format!("Some gaps exceeded {MAX_TOTAL_DELAY_MS} ms and were capped; long idle periods are probably not required delays."));
+        }
+        if step_cap_reached || variable_cap_reached {
+            semantic_loss.push("Candidate lowering stopped at a resource ceiling; every remaining input event is preserved only as raw observation data.".into());
+        }
+        if step_cap_reached {
+            semantic_loss.push(format!("Candidate lowering stopped at the Device IR ceiling of {MAX_IMPORTED_STEPS} steps."));
+        }
+        if variable_cap_reached {
+            semantic_loss.push(format!("Candidate lowering stopped at the Device IR ceiling of {MAX_IMPORTED_READS} read variables."));
         }
 
         let capture = trace.capture;
@@ -694,12 +963,12 @@ impl PartialTraceImport {
             completeness: Completeness {
                 executable: false,
                 imported: vec![
-                    "distinct I²C addresses, GPIO lines, and PWM channels touched by the vendor program".into(),
-                    "observed I²C writes and reads, GPIO sets and reads, and PWM settings in order, split at markers".into(),
+                    "distinct I²C addresses, GPIO lines, PWM channels, ADC channels, and SPI chip selects touched by the vendor program".into(),
+                    "observed I²C, GPIO, PWM, ADC, and SPI operations lowered to candidate steps in order, split at markers".into(),
                     "measured gaps between events as candidate delays".into(),
                     "bytes returned by the device during the captured run".into(),
-                "per-event raw trace evidence".into(),
-                "memory-mapped register access summary".into(),
+                    "per-event raw trace evidence, including MMIO events".into(),
+                    "memory-mapped register access summary".into(),
                 ],
                 required_for_execution: vec![
                     "review of which observed steps are required, and which values are calibration, state, or environment dependent".into(),
