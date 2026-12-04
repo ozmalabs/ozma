@@ -3906,6 +3906,88 @@ mod tests {
     use super::*;
 
     #[test]
+    fn hybrid_tls_profile_contains_no_classical_key_exchange_fallback() {
+        let groups = provider()
+            .kx_groups
+            .iter()
+            .map(|group| group.name())
+            .collect::<Vec<_>>();
+
+        assert_eq!(groups, [rustls::NamedGroup::X25519MLKEM768]);
+    }
+
+    #[tokio::test]
+    async fn mesh_listener_rejects_a_classical_only_tls_peer() {
+        let client_identity = MeshTlsIdentity::generate("classical-client").unwrap();
+        let server_identity = MeshTlsIdentity::generate("hybrid-server").unwrap();
+        let client_node = MeshNode::generate("classical-client", "10.200.1.2", 0).0;
+        let config = QuicTunnelConfig {
+            handshake_timeout: Duration::from_secs(2),
+            ..QuicTunnelConfig::default()
+        };
+        let listener = Arc::new(
+            QuicTunnelListener::bind(
+                "127.0.0.1:0".parse().unwrap(),
+                server_identity.clone(),
+                vec![TrustedMeshPeer::new(client_node, client_identity.fingerprint()).unwrap()],
+                config.clone(),
+            )
+            .unwrap(),
+        );
+        let accept_task = {
+            let listener = Arc::clone(&listener);
+            tokio::spawn(async move { listener.accept().await })
+        };
+
+        let mut classical_provider = rustls::crypto::ring::default_provider();
+        classical_provider.kx_groups = vec![rustls::crypto::ring::kx_group::X25519];
+        let classical_provider = Arc::new(classical_provider);
+        let verifier: Arc<dyn ServerCertVerifier> = Arc::new(PinnedServerVerifier {
+            expected: server_identity.fingerprint_bytes(),
+            revoked: Arc::new(std::sync::RwLock::new(RevokedSet::default())),
+            provider: Arc::clone(&classical_provider),
+        });
+        let mut tls = rustls::ClientConfig::builder_with_provider(classical_provider)
+            .with_protocol_versions(&[&rustls::version::TLS13])
+            .unwrap()
+            .dangerous()
+            .with_custom_certificate_verifier(verifier)
+            .with_client_auth_cert(
+                vec![client_identity.certificate.clone()],
+                client_identity.key(),
+            )
+            .unwrap();
+        tls.alpn_protocols = vec![config.alpn.as_bytes().to_vec()];
+        let quic_tls = QuicClientConfig::try_from(tls).unwrap();
+        let mut endpoint = Endpoint::client("127.0.0.1:0".parse().unwrap()).unwrap();
+        endpoint.set_default_client_config(quinn::ClientConfig::new(Arc::new(quic_tls)));
+        let connecting = endpoint
+            .connect(listener.local_addr().unwrap(), &config.server_name)
+            .unwrap();
+
+        let client_result = tokio::time::timeout(Duration::from_secs(3), connecting)
+            .await
+            .expect("classical-only client handshake must finish or fail promptly");
+        let client_error = client_result
+            .expect_err("mesh QUIC must reject a client that only offers classical X25519");
+        assert!(
+            format!("{client_error:?}").contains("NoKxGroupsInCommon"),
+            "classical-only peer must fail specifically because no hybrid key exchange is common: {client_error:?}"
+        );
+        let server_result = tokio::time::timeout(Duration::from_secs(3), accept_task)
+            .await
+            .expect("mesh listener must observe the failed handshake")
+            .expect("mesh listener task must not panic");
+        assert!(
+            server_result.is_err(),
+            "mesh listener must not admit a classical-only peer"
+        );
+
+        endpoint.close(0u32.into(), b"test complete");
+        listener.close();
+    }
+
+    #[test]
     fn tunnel_datagram_rejects_incomplete_or_inconsistent_ip_lengths() {
         let mut ipv4 = vec![0u8; 20];
         ipv4[0] = 0x45;
