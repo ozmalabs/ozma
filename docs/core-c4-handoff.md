@@ -130,6 +130,21 @@ Both distributions missed the 150 ms p95 input-to-presentation target.
 The batch did not measure accepted start to first usable frame, browser-to-native
 handoff, or physical display latency.
 
+After reducing X11 capture buffering and pacing drift, a follow-up batch
+produced 30 browser result records and observed overlap in every run. The
+launcher exited successfully in 29 of 30 runs; the remaining run produced a
+result and its Rust handoff test passed, but the launcher returned nonzero.
+The table uses only the 29 clean exits. Including the remaining record does
+not change either p95.
+
+| Browser send to changed canvas | p50 | p95 | Max |
+| --- | ---: | ---: | ---: |
+| Keydown | 163.8 ms | 227.0 ms | 301.2 ms |
+| Keyup | 155.7 ms | 199.7 ms | 222.5 ms |
+
+The revised capture path reduced input-to-canvas latency, but the 150 ms p95
+target and the requirement for 30 clean trials remain open.
+
 On the Linux loopback host (Xvfb 640×480×24, Openbox 3.6.1, Playwright
 1.58.0 / Chromium 145.0.7632.6), one headed publisher sent authenticated
 observations to `/api/v1/app-host/instances` and scene updates through a
