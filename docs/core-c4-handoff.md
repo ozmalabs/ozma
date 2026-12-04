@@ -256,6 +256,29 @@ Both directions of the key transition met the 150 ms p95 input-to-canvas
 budget for native-to-browser loopback handoff. Startup, reverse handoff,
 and physical display latency remain unmeasured.
 
+#### Bidirectional handoff and startup
+
+A follow-up serial batch on `/applications` passed all 30 functional trials.
+It observed usable pictures on both receivers at both cutovers and no
+presentation gap. The fresh native return session showed the expected
+composited overlay before cutover. Held input was released and the browser
+could no longer inject input after the return.
+
+| Loopback measurement | p50 | p95 | Max |
+| --- | ---: | ---: | ---: |
+| Browser start to first usable canvas | 1,364.9 ms | 1,412.4 ms | 1,703.9 ms |
+| Native return start to first usable composite | 424.0 ms | 476.2 ms | 481.6 ms |
+| Browser keydown to canvas | 100.2 ms | 127.3 ms | 138.7 ms |
+| Browser keyup to canvas | 88.8 ms | 121.8 ms | 121.9 ms |
+| Native return keydown to observed snapshot | 258.8 ms | 1,501.4 ms | 1,552.2 ms |
+| Native return keyup to observed snapshot | 209.2 ms | 1,553.0 ms | 1,645.5 ms |
+
+Both measured startup paths met the 2 s p95 budget. Browser input met the
+150 ms p95 budget; reverse input did not. The reverse measurement includes
+snapshot request, file I/O, and verifier polling; it does not isolate native
+presentation latency. Initial native startup and physical display scanout
+remain unmeasured.
+
 On the Linux loopback host (Xvfb 640×480×24, Openbox 3.6.1, Playwright
 1.58.0 / Chromium 145.0.7632.6), one headed publisher sent authenticated
 observations to `/api/v1/app-host/instances` and scene updates through a
