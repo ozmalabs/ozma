@@ -1,8 +1,9 @@
 //! Opt-in C4 fixture. Uses the native backend in-process so no network API
 //! can invoke focus transfer. A dedicated Xvfb receives test-only XTEST input.
 
+use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
-use std::process::Command;
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::Mutex;
 
 use super::*;
@@ -11,26 +12,60 @@ use ozma_input::{HeldInput, InputSink, SubmitReport};
 use ozma_node::transport::WebTransportRuntime;
 use ozma_protocol::ApiError;
 
-#[derive(Default)]
-struct XvfbKeySink(Mutex<bool>);
+struct XvfbKeySink(Mutex<XvfbInput>);
+
+struct XvfbInput {
+    child: Child,
+    commands: ChildStdin,
+    replies: BufReader<ChildStdout>,
+    held: bool,
+}
+
+impl Drop for XvfbInput {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
 
 impl XvfbKeySink {
-    fn set(&self, down: bool) -> Result<SubmitReport, ApiError> {
-        let mut held = self.0.lock().unwrap();
-        if down == *held {
-            return Ok(SubmitReport::noop());
-        }
+    fn new() -> Self {
         let script = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../ozma-protocol/examples/browser-scene/fixture_input.py");
-        let status = Command::new("python3")
+        let mut child = Command::new("python3")
             .arg(script)
-            .arg(if down { "down" } else { "up" })
-            .status()
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .expect("start XTEST helper");
+        let mut input = XvfbInput {
+            commands: child.stdin.take().unwrap(),
+            replies: BufReader::new(child.stdout.take().unwrap()),
+            child,
+            held: false,
+        };
+        let mut reply = String::new();
+        input.replies.read_line(&mut reply).unwrap();
+        assert_eq!(reply.trim_end(), "ready", "XTEST helper startup");
+        Self(Mutex::new(input))
+    }
+
+    fn set(&self, down: bool) -> Result<SubmitReport, ApiError> {
+        let mut input = self.0.lock().unwrap();
+        if down == input.held {
+            return Ok(SubmitReport::noop());
+        }
+        writeln!(input.commands, "{}", if down { "down" } else { "up" })
             .map_err(|e| ApiError::internal(e.to_string()))?;
-        if !status.success() {
+        let mut reply = String::new();
+        input
+            .replies
+            .read_line(&mut reply)
+            .map_err(|e| ApiError::internal(e.to_string()))?;
+        if reply.trim_end() != "ok" {
             return Err(ApiError::internal("test XTEST sink failed"));
         }
-        *held = down;
+        input.held = down;
         Ok(SubmitReport {
             reports_written: 1,
             state_changed: true,
@@ -53,7 +88,7 @@ impl InputSink for XvfbKeySink {
 
     fn held(&self) -> HeldInput {
         let mut snapshot = HeldInput::default();
-        if *self.0.lock().unwrap() {
+        if self.0.lock().unwrap().held {
             snapshot.keys.insert(4);
         }
         snapshot
@@ -80,7 +115,7 @@ async fn live_window_target_observes_handoff() {
             ),
         )
         .with_scene_producer(hub.clone())
-        .with_input_sink(Arc::new(XvfbKeySink::default())),
+        .with_input_sink(Arc::new(XvfbKeySink::new())),
     );
     let quic = QuicRuntime::bind_on(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))).unwrap();
     let web = WebTransportRuntime::bind(0).unwrap();

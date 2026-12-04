@@ -6,8 +6,6 @@ import ctypes
 import os
 import sys
 
-if len(sys.argv) != 2 or sys.argv[1] not in {"down", "up"}:
-    raise SystemExit("expected down or up")
 if not os.environ.get("DISPLAY", "").startswith(":"):
     raise SystemExit("the fixture requires a dedicated local Xvfb display")
 x11 = ctypes.CDLL("libX11.so.6")
@@ -34,12 +32,20 @@ if not display:
     raise SystemExit("could not open Xvfb")
 try:
     key = x11.XKeysymToKeycode(display, ord("a"))
-    focused = ctypes.c_ulong()
-    revert = ctypes.c_int()
-    x11.XGetInputFocus(display, ctypes.byref(focused), ctypes.byref(revert))
-    print(f"XTEST {sys.argv[1]} key {key}; X focus={focused.value:#x}", file=sys.stderr)
-    if not key or not xtst.XTestFakeKeyEvent(display, key, sys.argv[1] == "down", 0):
-        raise SystemExit("XTEST did not accept KeyA")
-    x11.XSync(display, 0)
+    if not key:
+        raise SystemExit("could not resolve KeyA")
+    print("ready", flush=True)
+    for line in sys.stdin:
+        action = line.strip()
+        if action not in {"down", "up"}:
+            raise SystemExit("expected down or up")
+        focused = ctypes.c_ulong()
+        revert = ctypes.c_int()
+        x11.XGetInputFocus(display, ctypes.byref(focused), ctypes.byref(revert))
+        print(f"XTEST {action} key {key}; X focus={focused.value:#x}", file=sys.stderr)
+        if not xtst.XTestFakeKeyEvent(display, key, action == "down", 0):
+            raise SystemExit("XTEST did not accept KeyA")
+        x11.XSync(display, 0)
+        print("ok", flush=True)
 finally:
     x11.XCloseDisplay(display)
