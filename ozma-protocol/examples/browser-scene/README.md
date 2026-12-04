@@ -172,6 +172,14 @@ Set `C4_CHROMIUM` to the absolute path of a Chromium build that offers
 `X25519MLKEM768` in QUIC if the default Playwright browser does not. The
 fixture grants local-network access only to its loopback viewer origin.
 
+For latency measurements, record the filesystem backing the output directory
+and `TMPDIR`. The native observer synchronously writes and renames a 1.2 MB
+RGBA snapshot per decoded frame; a busy disk can delay the fixture on the
+same runtime that serves the session. To measure with memory-backed fixture
+I/O on Linux, create an output directory with `mktemp -d /dev/shm/ozma-c4.XXXXXXXX`
+and set `TMPDIR` to a subdirectory of that output before launching. Label
+disk-backed and tmpfs-backed results separately.
+
 This mode runs the native backend in-process, uses the actual target-local
 consent route, and invokes the existing Rust focus operation directly. It
 starts two consented legacy native sessions, uses the real WebTransport
