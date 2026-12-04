@@ -3,9 +3,8 @@ name: Docker Image
 on:
   push:
     branches: [main]
-    tags: ['v*']
   pull_request:
-    branches: [main]
+    branches: [main, 'release/**']
 
 env:
   REGISTRY: ghcr.io
@@ -40,9 +39,6 @@ jobs:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           tags: |
             type=ref,event=branch
-            type=raw,value=latest,enable={{is_default_branch}}
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
             type=sha
 
       - name: Build and push

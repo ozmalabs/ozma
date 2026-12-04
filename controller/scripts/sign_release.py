@@ -80,6 +80,11 @@ def _decrypt_key(encrypted_key_path: Path) -> bytes:
 
 
 def _ed25519_private_bytes(material: bytes) -> bytes:
+    # Raw libsodium keys are arbitrary binary data. Check their exact length
+    # before stripping whitespace, which could otherwise truncate valid keys.
+    if len(material) == 64:
+        return material
+
     stripped = material.strip()
     try:
         decoded = base64.b64decode(stripped, validate=True)
