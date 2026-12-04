@@ -14,6 +14,7 @@ controller/macros.json
 controller/cameras.json
 controller/connect_cache.json
 controller/mesh_registry.json
+controller/state/
 controller/obs_scenes.json
 controller/provisioning.json
 controller/stream_routes.json

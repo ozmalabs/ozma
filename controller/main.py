@@ -83,7 +83,7 @@ from obs_studio import OBSStudioManager
 from stream_router import StreamRouter
 from guacamole import GuacamoleManager
 from provisioning import ProvisioningManager
-from auth import AuthConfig, setup_auth_password
+from auth import AuthConfig, load_jwt_keypair, setup_auth_password
 from users import UserManager
 from vaultwarden import VaultwardenManager, VaultwardenConfig
 from email_security import EmailSecurityMonitor
@@ -306,8 +306,12 @@ async def run(config: Config) -> None:
 
     kdeconnect.on_event = _kdeconnect_event
     # Security: mesh CA + session manager
-    mesh_ca = MeshCA()
+    mesh_ca = MeshCA(
+        allow_plaintext_migration=config.allow_plaintext_key_migration,
+    )
     mesh_ca.initialise()
+    # JWT/OIDC signing uses its own key, never the mesh CA or mesh identity.
+    jwt_keypair = load_jwt_keypair()
     sess_mgr = SessionManager(mesh_ca)
     log.info("Mesh CA: %s (%d paired nodes)",
              mesh_ca.status()["ca_fingerprint"], mesh_ca.status()["paired_nodes"])
@@ -827,7 +831,7 @@ async def run(config: Config) -> None:
         idp_instance = IdentityProvider(
             config=idp_cfg,
             user_manager=user_mgr,
-            signing_key=mesh_ca.controller_keypair if mesh_ca else None,
+            signing_key=jwt_keypair,
         )
         log.info("Identity Provider enabled (social providers: %d)",
                  len(idp_cfg.social_providers))
@@ -917,7 +921,7 @@ async def run(config: Config) -> None:
     wg_mgr = WGPeeringManager(controller_id=_ctrl_id_for_wg, api_port=config.api_port)
 
     # Build the FastAPI app — all managers must be created before this point
-    app = build_app(state, scenarios, streams, audio, controls, rgb_out, motion, bt, kdeconnect, wifi_audio, captures, paste_typer, kbd_mgr, macro_mgr, sched, notifier, recorder, net_health, ocr_triggers, auto_engine, metrics_collector, screen_mgr, codec_mgr=codec_mgr, camera_mgr=camera_mgr, obs_studio=obs_studio, stream_router=stream_router, guac_mgr=guac_mgr, provision_mgr=provision_mgr, connect=connect, mesh_ca=mesh_ca, sess_mgr=sess_mgr, room_correction=room_corr, testbench=testbench, agent_engine=agent_engine, test_runner=test_runner, auth_config=auth_cfg, user_manager=user_mgr, service_proxy=svc_proxy, idp=idp_instance, sharing=sharing_mgr, ext_publish=ext_pub, node_reconciler=reconciler, update_mgr=update_mgr, transcription_mgr=transcription_mgr, discovery=discovery, doorbell_mgr=doorbell_mgr, alert_mgr=alert_mgr, vaultwarden=vault_mgr, email_security=email_sec, cloud_backup=cloud_backup, iot=iot_mgr, wg=wg_mgr, itsm=itsm_mgr, license_mgr=license_mgr, mdm=mdm_mgr, job_queue=job_queue, net_scan=net_scan_mgr, key_store=key_store, dlp=dlp_mgr, saas_mgr=saas_mgr, threat_intel=threat_intel, compliance=compliance_engine, cam_rec=cam_rec_mgr, wifi_ap=wifi_ap_mgr, router=router_mgr, backup_tracker=backup_tracker, mobile_cam=mob_cam, sunshine=sunshine_mgr, msp_mgr=msp_mgr, msp_portal=msp_portal_mgr, auto_configure=auto_configure_mgr, cam_connect=cam_connect_mgr, grid=grid_svc, parental=parental_mgr, backup_nudge=backup_nudge, dns_filter=dns_filter_mgr, local_proxy=local_proxy_mgr, file_sharing=file_sharing_mgr, zfs=zfs_mgr, failover=failover_mgr, ups_monitor=ups_monitor, ddns=ddns_mgr, speedtest=speedtest_mgr, dns_verifier=dns_verifier, node_api_token=config.node_api_token, webrtc_ice_servers=_webrtc_ice_servers, supervisor_status_url=config.supervisor_status_url, supervisor_status_token=config.supervisor_status_token, turn_issuer=turn_issuer, mesh_ca_issuer=mesh_ca_issuer)
+    app = build_app(state, scenarios, streams, audio, controls, rgb_out, motion, bt, kdeconnect, wifi_audio, captures, paste_typer, kbd_mgr, macro_mgr, sched, notifier, recorder, net_health, ocr_triggers, auto_engine, metrics_collector, screen_mgr, codec_mgr=codec_mgr, camera_mgr=camera_mgr, obs_studio=obs_studio, stream_router=stream_router, guac_mgr=guac_mgr, provision_mgr=provision_mgr, connect=connect, mesh_ca=mesh_ca, sess_mgr=sess_mgr, room_correction=room_corr, testbench=testbench, agent_engine=agent_engine, test_runner=test_runner, auth_config=auth_cfg, user_manager=user_mgr, service_proxy=svc_proxy, idp=idp_instance, sharing=sharing_mgr, ext_publish=ext_pub, node_reconciler=reconciler, update_mgr=update_mgr, transcription_mgr=transcription_mgr, discovery=discovery, doorbell_mgr=doorbell_mgr, alert_mgr=alert_mgr, vaultwarden=vault_mgr, email_security=email_sec, cloud_backup=cloud_backup, iot=iot_mgr, wg=wg_mgr, itsm=itsm_mgr, license_mgr=license_mgr, mdm=mdm_mgr, job_queue=job_queue, net_scan=net_scan_mgr, key_store=key_store, dlp=dlp_mgr, saas_mgr=saas_mgr, threat_intel=threat_intel, compliance=compliance_engine, cam_rec=cam_rec_mgr, wifi_ap=wifi_ap_mgr, router=router_mgr, backup_tracker=backup_tracker, mobile_cam=mob_cam, sunshine=sunshine_mgr, msp_mgr=msp_mgr, msp_portal=msp_portal_mgr, auto_configure=auto_configure_mgr, cam_connect=cam_connect_mgr, grid=grid_svc, parental=parental_mgr, backup_nudge=backup_nudge, dns_filter=dns_filter_mgr, local_proxy=local_proxy_mgr, file_sharing=file_sharing_mgr, zfs=zfs_mgr, failover=failover_mgr, ups_monitor=ups_monitor, ddns=ddns_mgr, speedtest=speedtest_mgr, dns_verifier=dns_verifier, node_api_token=config.node_api_token, webrtc_ice_servers=_webrtc_ice_servers, supervisor_status_url=config.supervisor_status_url, supervisor_status_token=config.supervisor_status_token, turn_issuer=turn_issuer, mesh_ca_issuer=mesh_ca_issuer, jwt_keypair=jwt_keypair)
 
     uv_config = uvicorn.Config(
         app,

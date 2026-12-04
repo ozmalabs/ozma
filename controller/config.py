@@ -132,6 +132,11 @@ class Config:
     auth_enabled: bool = False
     auth_password_hash: str = ""   # Argon2id hash; set via OZMA_AUTH_PASSWORD env
 
+    # One-time explicit migration of legacy plaintext mesh private keys to
+    # AES-256-GCM at-rest encryption.  Off by default; operators confirm the
+    # upgrade by setting OZMA_CONTROLLER_ALLOW_PLAINTEXT_KEY_MIGRATION=1.
+    allow_plaintext_key_migration: bool = False
+
     # Identity Provider — built-in OIDC/social login.  Requires auth_enabled.
     idp_enabled: bool = False
 
@@ -208,6 +213,10 @@ class Config:
             controls_config=os.environ.get("OZMA_CONTROLS_CONFIG", ""),
             auth_enabled=os.environ.get("OZMA_AUTH", "0").lower() in ("1", "true", "yes"),
             auth_password_hash=os.environ.get("OZMA_AUTH_PASSWORD_HASH", ""),
+            allow_plaintext_key_migration=(
+                os.environ.get("OZMA_CONTROLLER_ALLOW_PLAINTEXT_KEY_MIGRATION", "")
+                .lower() in ("1", "true", "yes")
+            ),
             idp_enabled=os.environ.get("OZMA_IDP", "0").lower() in ("1", "true", "yes"),
             front_panel_enabled=os.environ.get("OZMA_FRONT_PANEL", "0").lower() in ("1", "true", "yes"),
             update_manager_enabled=os.environ.get("OZMA_UPDATE_MANAGER", "0").lower() in ("1", "true", "yes"),

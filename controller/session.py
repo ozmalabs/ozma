@@ -147,6 +147,9 @@ class SessionManager:
 
         Called by the controller to initiate a session.
         Returns serialised message bytes, or None if not ready.
+
+        Signing uses the mesh controller identity key with the explicit
+        ``b"controller"`` domain suffix; JWT/OIDC signing uses a separate key.
         """
         ctrl_kp = self._ca.controller_keypair
         ctrl_cert = self._ca.controller_cert

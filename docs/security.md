@@ -528,7 +528,7 @@ claim table. The security-relevant checks are:
 
 ### Human / Application Clients (Web UI, CLI, third-party)
 
-Requests from browsers and tools require a **bearer token** (JWT signed with the Controller's Ed25519 key).
+Requests from browsers and tools require a **bearer token** (JWT signed with the controller's dedicated Ed25519 JWT key, not the mesh identity or mesh CA key).
 
 - `POST /api/v1/auth/token` with `{ "password": "..." }` returns a signed JWT.
 - Default expiry: 24 hours. Configurable.
@@ -620,7 +620,21 @@ The IdP coexists with the existing device auth model:
 
 ### JWT Token Model
 
-JWTs are signed with the controller's Ed25519 identity key. Multi-user tokens include the user UUID as the `sub` claim. Legacy tokens use `sub: "admin"` for backward compatibility.
+JWTs and OIDC `id_token`s are signed with a dedicated Ed25519 key,
+`controller/state/controller-jwt.key` (override with `OZMA_JWT_KEY_FILE`).
+It is separate from the mesh CA certificate key and the mesh controller
+identity key used by session establishment. Multi-user tokens include the user
+UUID as the `sub` claim. Legacy tokens use `sub: "admin"` for backward
+compatibility.
+
+The key is generated on first use, wrapped with AES-256-GCM under the
+controller master key (see [Controller Key Management](#controller-key-management-and-at-rest-protection)),
+and never logged. Deployments upgrading from the shared-key scheme generate a
+new JWT key on first start; tokens signed with the old mesh identity key stop
+verifying and clients must authenticate again. This is logged at startup. A
+raw 32-byte Ed25519 seed or 64-byte libsodium secret key may also be
+provisioned through `OZMA_JWT_KEY_FILE`; the file must be regular, mode
+`0600`, and not a symlink.
 
 ---
 
@@ -714,7 +728,9 @@ Sensitive files are written with restrictive permissions:
 | `users.json` | Argon2id password hashes | `0600` |
 | `connect_cache.json` | Connect JWT token | `0600` |
 | `certs/` | TLS private keys | `0600` |
-| `mesh_registry.json` | Mesh CA private key (encrypted) | `0600` |
+| `mesh_registry.json` | Mesh CA and controller identity private keys (AES-256-GCM) | `0600` (dir `0700`, atomic) |
+| `state/controller-master.key` | Controller master key wrapping private keys | `0600` (dir `0700`) |
+| `state/controller-jwt.key` | Dedicated JWT/OIDC Ed25519 signing key (AES-256-GCM) | `0600` (atomic) |
 | `shares.json` | Share grants and peer controllers | `0600` (dir `0700`, atomic) |
 | `shares.key` | Share grant token HMAC key | `0600` |
 | `recording_data/policies.json` | Camera recording policies; backend credentials sealed | `0600` (atomic) |
@@ -724,6 +740,72 @@ Sensitive files are written with restrictive permissions:
 | `key_data/unlock_state.json` | Failed-attempt / lockout state | `0600` |
 
 ---
+
+## Controller Key Management and At-Rest Protection
+
+The controller uses purpose-separated Ed25519 keys. A key is never shared
+between two purposes:
+
+| Purpose | Storage | Used for |
+|---|---|---|
+| `mesh-ca` | `mesh_registry.json` (`mesh_ca.private_key_enc`) | Signs node pairing certificates |
+| `mesh-controller-id` | `mesh_registry.json` (`controller.private_key_enc`) | Controller identity and legacy session handshake signing |
+| `jwt-signing` | `state/controller-jwt.key` | JWT and OIDC `id_token` signing |
+
+`controller/key_at_rest.py` wraps each private key independently with
+AES-256-GCM:
+
+```
+{"version": 1, "alg": "AES-256-GCM", "kdf": "raw" | "scrypt",
+ "purpose": "<purpose>", "salt": "<base64>", "nonce": "<base64>",
+ "ct": "<base64>"}
+```
+
+The purpose, KDF and salt are authenticated as associated data. Moving a
+ciphertext to another purpose, tampering with it, or opening it with the wrong
+master key raises a typed `KeyDecryptError`; the controller never regenerates
+a key to recover.
+
+**Master key sources.** Exactly one source is used:
+
+1. `OZMA_CONTROLLER_KEY_PASSPHRASE_FILE` — an operator passphrase file
+   (at least 16 bytes after trimming). Each envelope stores a 16-byte scrypt
+   salt and derives a per-envelope AES key.
+2. `OZMA_CONTROLLER_MASTER_KEY_FILE` — raw key material of at least 32 bytes.
+   Exactly 32 bytes are used directly; longer material is HKDF-SHA-256
+   condensed to 32 bytes.
+3. Default: `state/controller-master.key`, generated from `os.urandom(32)` on
+   first use and written atomically `0600` in a `0700` directory.
+
+Setting both environment variables is a `MasterKeyConfigError`; there is no
+silent precedence. A missing operator-configured file is a
+`MasterKeyUnavailableError` and is never created. When an existing registry or
+JWT envelope is loaded, a missing master key is also an error: the controller
+does not generate a replacement that would make existing ciphertext
+undecryptable.
+
+**File handling.** Private files must be regular files (symlinks are rejected
+by `lstat` and `O_NOFOLLOW`) and mode `0600` or stricter; group/other bits are
+an `UnsafeKeyFileError`. Writes use a same-directory temp file opened
+`O_NOFOLLOW` with mode 0600, `fsync`, `os.replace`, then a directory `fsync`.
+`mesh_registry.json` is written atomically with mode `0600`, and its directory
+is tightened to `0700`.
+
+**Legacy migration.** Registries written before this format contain plaintext
+`mesh_ca.private_key` / `controller.private_key` (or the old Argon2id
+SecretBox CA field). Startup fails closed with
+`PlaintextKeyMigrationRequired` until the operator backs up the registry and
+sets `OZMA_CONTROLLER_ALLOW_PLAINTEXT_KEY_MIGRATION=1` for one start. For the
+old passphrase-encrypted CA field, call `MeshCA.initialise(passphrase)` once.
+The migration re-wraps both identities under the master key, removes the
+legacy fields, and is idempotent; later starts need no flag. Applications that
+embed `MeshCA` directly pass `MeshCA(..., allow_plaintext_migration=True)`.
+
+**Rotation.** These keys are long-lived. Rotation tooling (dual-publish /
+overlap / retire) is not implemented yet; replacing the master key requires
+re-wrapping every envelope, and replacing the JWT key invalidates all issued
+tokens. Plan rotation as an explicit operator workflow rather than deleting a
+key file, which only produces typed load failures.
 
 ## Controller Master Key Store
 
