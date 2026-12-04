@@ -4,10 +4,11 @@
 //! implement staging, activation, health confirmation, and rollback/recovery.
 //! No target is considered rollback-capable unless its adapter says so.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use ozma_component::update_contract::{SignedUpdate, UpdateError};
+use ozma_component::SigningTrustStore;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OtaState {
@@ -80,7 +81,7 @@ impl<B: FirmwareOtaBackend> FirmwareOta<B> {
     pub fn run(
         &self,
         release: &SignedUpdate,
-        keys: &HashMap<String, [u8; 32]>,
+        keys: &SigningTrustStore,
         now: u64,
         grants: &BTreeSet<String>,
         revoked: &BTreeSet<String>,
@@ -189,12 +190,7 @@ mod tests {
         }
     }
 
-    fn signed() -> (
-        SignedUpdate,
-        HashMap<String, [u8; 32]>,
-        BTreeSet<String>,
-        Vec<u8>,
-    ) {
+    fn signed() -> (SignedUpdate, SigningTrustStore, BTreeSet<String>, Vec<u8>) {
         let key = IdentityKeyPair::from_seed(&[27; 32]);
         let bytes = b"firmware image".to_vec();
         let payload = UpdatePayload {
@@ -211,10 +207,13 @@ mod tests {
             runtime_abi: None,
             capabilities: BTreeSet::new(),
             resource_bindings: BTreeSet::new(),
+            signature_algorithm: None,
         };
+        let mut trust = SigningTrustStore::new();
+        trust.insert_ed25519("publisher", key.public_key()).unwrap();
         (
             SignedUpdate::sign(payload, "publisher".into(), &key),
-            HashMap::from([("publisher".into(), key.public_key())]),
+            trust,
             BTreeSet::from(["firmware.ota".into()]),
             bytes,
         )

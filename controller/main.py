@@ -899,7 +899,17 @@ async def run(config: Config) -> None:
         else:
             log.error("OTA signing public key not found (%s) — OTA updates "
                       "disabled (fail-closed)", ota_pub_path)
-        update_mgr = UpdateManager(firmware_ca_pubkey=ota_pubkey)
+        update_mgr = UpdateManager(
+            firmware_ca_pubkey=ota_pubkey,
+            signing_algorithm=(
+                "ml-dsa-65-v1" if ota_pubkey and len(ota_pubkey) == 1952 else "ed25519"
+            ),
+            key_id=os.environ.get("OZMA_OTA_SIGNING_KEY_ID", "ota-signing"),
+            allow_legacy_raw_ed25519=(
+                os.environ.get("OZMA_OTA_ALLOW_LEGACY_SIGNATURES", "").strip().lower()
+                in {"1", "true", "yes", "on"}
+            ),
+        )
         if update_mgr.enabled:
             asyncio.create_task(update_mgr.check_loop(), name="update-checker")
         else:

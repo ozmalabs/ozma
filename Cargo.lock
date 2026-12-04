@@ -5092,6 +5092,7 @@ dependencies = [
 name = "ozma-component"
 version = "0.1.0"
 dependencies = [
+ "aws-lc-rs",
  "libloading 0.8.9",
  "ozma-crypto",
  "semver",
@@ -5252,6 +5253,8 @@ dependencies = [
 name = "ozma-firmware-core"
 version = "0.1.0"
 dependencies = [
+ "ozma-component",
+ "ozma-crypto",
  "ozma-device-ir",
  "serde",
  "serde_json",
@@ -5719,6 +5722,7 @@ dependencies = [
  "rand 0.8.5",
  "rustls",
  "sha1",
+ "sha2 0.10.9",
  "thiserror 1.0.69",
  "tokio",
  "tokio-rustls",

@@ -123,9 +123,15 @@ pub struct Args {
     #[arg(long, env = "OZMA_COMPONENT_TARGET")]
     pub component_target: Option<String>,
 
-    /// Trusted release key entries in `key-id=64-hex-character-public-key` form.
+    /// Trusted release key entries in `key-id=64-hex-character-public-key`,
+    /// `key-id=ed25519:HEX`, or `key-id=ml-dsa-65-v1:HEX` form.
     #[arg(long, env = "OZMA_COMPONENT_RELEASE_KEYS", value_delimiter = ',')]
     pub component_release_keys: Vec<String>,
+
+    /// Accept legacy schema 1 Ed25519 component release and catalog
+    /// signatures during the migration window. New releases always use v2.
+    #[arg(long, env = "OZMA_COMPONENT_ALLOW_LEGACY_V1")]
+    pub component_allow_legacy_v1: bool,
 
     /// Node name (default: system hostname).
     #[arg(long, default_value_t = default_hostname())]
@@ -1278,11 +1284,7 @@ pub struct Args {
     pub mesh_enrollment_token: Option<String>,
 
     /// File containing a one-time mesh CA enrollment token (must be mode 0600).
-    #[arg(
-        long,
-        env = "OZMA_MESH_ENROLLMENT_TOKEN_FILE",
-        value_name = "PATH"
-    )]
+    #[arg(long, env = "OZMA_MESH_ENROLLMENT_TOKEN_FILE", value_name = "PATH")]
     pub mesh_enrollment_token_file: Option<std::path::PathBuf>,
 
     /// Opt in to the userspace WireGuard mesh service (`/api/v1/connect/*`).
@@ -3141,7 +3143,10 @@ async fn run() -> std::process::ExitCode {
     let node_id = NodeConfig::node_id_from_name(&args.name);
     let _component_runtime = if args.component_execute_first_party {
         let target = args.component_target.as_deref();
-        let keys = parse_component_release_keys(&args.component_release_keys);
+        let keys = parse_component_release_keys(
+            &args.component_release_keys,
+            args.component_allow_legacy_v1,
+        );
         match (target, keys) {
             (Some(target), Ok(keys)) => {
                 let root = args
@@ -6186,9 +6191,7 @@ async fn run() -> std::process::ExitCode {
         None
     };
     if mesh_enrollment_token.is_some() {
-        info!(
-            "Mesh one-time enrollment token configured; it authorises one certificate issuance"
-        );
+        info!("Mesh one-time enrollment token configured; it authorises one certificate issuance");
     } else if mesh_quic_wanted {
         warn!(
             code = "mesh_enrollment_token_missing",
@@ -6591,9 +6594,7 @@ async fn run() -> std::process::ExitCode {
                 registration_turn = receipt.turn_credentials;
                 if let Some(token) = receipt.node_enrollment_token.as_deref() {
                     match mesh_enrollment::store_token(&mesh_state_directory, token) {
-                        Ok(()) => info!(
-                            "Persisted the node bearer token returned by registration"
-                        ),
+                        Ok(()) => info!("Persisted the node bearer token returned by registration"),
                         Err(error) => warn!(
                             %error,
                             "Could not persist the node bearer token; feed/TURN requests stay unauthenticated"
@@ -6883,7 +6884,10 @@ async fn run() -> std::process::ExitCode {
                 .component_target
                 .clone()
                 .ok_or("missing --component-target")?;
-            let trusted_keys = parse_component_release_keys(&args.component_release_keys)?;
+            let trusted_keys = parse_component_release_keys(
+                &args.component_release_keys,
+                args.component_allow_legacy_v1,
+            )?;
             let root = args
                 .component_store_dir
                 .clone()
@@ -9326,12 +9330,17 @@ fn build_dataplane_config(
 /// Accepts JSON (`{"id":"...","wg_pubkey":"...","mesh_ip":"..."}`) or the
 /// compact `ID=BASE64_KEY` form. Key material is validated before it can
 /// authorize anything.
-fn parse_component_release_keys(specs: &[String]) -> Result<HashMap<String, [u8; 32]>, String> {
-    let mut keys = HashMap::new();
+fn parse_component_release_keys(
+    specs: &[String],
+    allow_legacy_v1: bool,
+) -> Result<ozma_component::SigningTrustStore, String> {
+    use ozma_component::SignatureAlgorithm;
+
+    let mut trust = ozma_component::SigningTrustStore::with_legacy_v1(allow_legacy_v1);
     for spec in specs {
         let (key_id, encoded) = spec
             .split_once('=')
-            .ok_or_else(|| "release key must use key-id=hex-public-key".to_owned())?;
+            .ok_or_else(|| "release key must use key-id=[algorithm:]hex-public-key".to_owned())?;
         if key_id.is_empty()
             || !key_id
                 .bytes()
@@ -9339,27 +9348,36 @@ fn parse_component_release_keys(specs: &[String]) -> Result<HashMap<String, [u8;
         {
             return Err(format!("invalid release key id '{key_id}'"));
         }
-        if encoded.len() != 64 {
-            return Err(format!("release key '{key_id}' must be 32 bytes of hex"));
+        let (algorithm, encoded) = match encoded.split_once(':') {
+            Some(("ed25519", encoded)) => (SignatureAlgorithm::Ed25519, encoded),
+            Some(("ml-dsa-65-v1", encoded)) => (SignatureAlgorithm::MlDsa65V1, encoded),
+            Some((other, _)) => return Err(format!("unsupported signature algorithm '{other}'")),
+            None => (SignatureAlgorithm::Ed25519, encoded),
+        };
+        let expected_len = algorithm.public_key_len() * 2;
+        if encoded.len() != expected_len {
+            return Err(format!(
+                "release key '{key_id}' must be {expected_len} hex characters for {algorithm}"
+            ));
         }
-        let mut key = [0u8; 32];
-        for (index, pair) in encoded.as_bytes().chunks_exact(2).enumerate() {
+        let mut key = Vec::with_capacity(expected_len / 2);
+        for pair in encoded.as_bytes().as_chunks::<2>().0 {
             let high = (pair[0] as char)
                 .to_digit(16)
                 .ok_or_else(|| format!("invalid hex in release key '{key_id}'"))?;
             let low = (pair[1] as char)
                 .to_digit(16)
                 .ok_or_else(|| format!("invalid hex in release key '{key_id}'"))?;
-            key[index] = ((high << 4) | low) as u8;
+            key.push(((high << 4) | low) as u8);
         }
-        if keys.insert(key_id.to_owned(), key).is_some() {
-            return Err(format!("duplicate release key id '{key_id}'"));
-        }
+        trust
+            .insert(key_id.to_owned(), algorithm, key)
+            .map_err(|error| error.to_string())?;
     }
-    if keys.is_empty() {
+    if trust.is_empty() {
         return Err("at least one --component-release-keys entry is required".to_owned());
     }
-    Ok(keys)
+    Ok(trust)
 }
 
 fn parse_mesh_trust(spec: &str) -> Result<ozma_mesh::TrustedPeer, String> {

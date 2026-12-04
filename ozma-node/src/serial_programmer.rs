@@ -9,6 +9,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use ozma_component::update_contract::{ArtifactType, SignedUpdate, UpdateError, MAX_UPDATE_BYTES};
+use ozma_component::SigningTrustStore;
 
 pub const PROGRAM_CHUNK_BYTES: usize = 4096;
 pub const MAX_BUILD_INPUT_BYTES: usize = 32 * 1024 * 1024;
@@ -685,7 +686,7 @@ impl BuildProgramPipeline<'_> {
         &self,
         request: &BuildRequest,
         release: &SignedUpdate,
-        keys: &HashMap<String, [u8; 32]>,
+        keys: &SigningTrustStore,
         now: u64,
         grants: &BTreeSet<String>,
         revoked: &BTreeSet<String>,
@@ -751,7 +752,7 @@ impl<B: TargetProgrammerAdapter> TargetProgrammer<B> {
     pub fn flash(
         &self,
         release: &SignedUpdate,
-        keys: &HashMap<String, [u8; 32]>,
+        keys: &SigningTrustStore,
         now: u64,
         grants: &BTreeSet<String>,
         revoked: &BTreeSet<String>,
@@ -870,7 +871,7 @@ mod tests {
     ) -> (
         SerialProgrammer<MockBootloader>,
         SignedUpdate,
-        HashMap<String, [u8; 32]>,
+        SigningTrustStore,
         Vec<u8>,
     ) {
         let image = vec![0x5a; PROGRAM_CHUNK_BYTES + 9];
@@ -889,6 +890,7 @@ mod tests {
             runtime_abi: None,
             capabilities: BTreeSet::new(),
             resource_bindings: BTreeSet::new(),
+            signature_algorithm: None,
         };
         // Recompute SHA-256 using the same digest as the update contract.
         use sha2::{Digest, Sha256};
@@ -900,6 +902,8 @@ mod tests {
             ..payload
         };
         let signed = SignedUpdate::sign(payload, "publisher".into(), &key);
+        let mut trust = SigningTrustStore::new();
+        trust.insert_ed25519("publisher", key.public_key()).unwrap();
         let backend = MockBootloader {
             target: ObservedTarget {
                 target_id: target_id.into(),
@@ -913,7 +917,7 @@ mod tests {
         (
             SerialProgrammer::new(backend, TargetLease::default()),
             signed,
-            HashMap::from([("publisher".into(), key.public_key())]),
+            trust,
             image,
         )
     }

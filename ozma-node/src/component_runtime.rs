@@ -6,11 +6,12 @@
 //! while the node is running wait for a restart; this path never hot-unloads or
 //! replaces a mapped native library.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 
 use ozma_component::{
     ComponentManifest, ComponentOrigin, ComponentRegistry, DynamicLibraryDriver,
-    SignedComponentRelease, VerifiedComponentRelease, CORE_ABI_VERSION, CORE_VERSION,
+    SignedComponentRelease, SigningTrustStore, VerifiedComponentRelease, CORE_ABI_VERSION,
+    CORE_VERSION,
 };
 use semver::Version;
 
@@ -34,7 +35,7 @@ impl FirstPartyComponentRuntime {
     pub fn activate(
         store: &ComponentStore,
         target_triple: &str,
-        trusted_keys: &HashMap<String, [u8; 32]>,
+        trusted_keys: &SigningTrustStore,
         allowed_capabilities: &HashSet<String>,
     ) -> Result<Self, ComponentActivationError> {
         let initial_state = store.state()?;
@@ -193,7 +194,7 @@ fn verify_candidate(
     id: &str,
     component: &StoredComponent,
     target_triple: &str,
-    trusted_keys: &HashMap<String, [u8; 32]>,
+    trusted_keys: &SigningTrustStore,
     allowed_capabilities: &HashSet<String>,
 ) -> Result<VerifiedCandidate, String> {
     if component.state == "revoked" {

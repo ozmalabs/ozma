@@ -3,13 +3,14 @@
 //! The update envelope is distinct from native component distribution. The
 //! runtime still applies its bus allowlists for every operation after this
 //! admission check.
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 
 use crate::buses::BusState;
 use crate::device_ir_runtime::{DeviceIrRuntime, DeviceIrRuntimeError};
 use crate::device_registry::{verify_artifact_trust_at, DeviceTrustPolicy};
 use crate::serial::SerialService;
 use ozma_component::update_contract::{ArtifactType, SignedUpdate, UpdateError};
+use ozma_component::SigningTrustStore;
 use ozma_device_ir::{decode_artifact, ArtifactError, CompiledArtifact, DEVICE_RUNTIME_ABI};
 use std::collections::BTreeMap;
 
@@ -40,7 +41,7 @@ pub struct VerifiedDeviceIrBundle {
 #[allow(clippy::too_many_arguments)]
 pub fn load_verified_device_ir(
     release: &SignedUpdate,
-    keys: &HashMap<String, [u8; 32]>,
+    keys: &SigningTrustStore,
     now: u64,
     target_id: &str,
     hardware: &str,
@@ -95,7 +96,7 @@ pub enum LoadDeviceIrError {
 #[allow(clippy::too_many_arguments)]
 pub fn verify_device_ir_bundle(
     release: &SignedUpdate,
-    keys: &HashMap<String, [u8; 32]>,
+    keys: &SigningTrustStore,
     now: u64,
     target_id: &str,
     hardware: &str,
@@ -175,7 +176,7 @@ mod tests {
         .unwrap()
     }
 
-    fn fixture_with_bytes(bytes: Vec<u8>) -> (SignedUpdate, HashMap<String, [u8; 32]>) {
+    fn fixture_with_bytes(bytes: Vec<u8>) -> (SignedUpdate, SigningTrustStore) {
         let digest = format!("{:x}", sha2::Sha256::digest(&bytes));
         let key = IdentityKeyPair::from_seed(&[71; 32]);
         let payload = UpdatePayload {
@@ -192,25 +193,20 @@ mod tests {
             runtime_abi: Some(DEVICE_RUNTIME_ABI),
             capabilities: BTreeSet::new(),
             resource_bindings: BTreeSet::from(["bus-a".into()]),
+            signature_algorithm: None,
         };
-        (
-            SignedUpdate::sign(payload, "publisher".into(), &key),
-            HashMap::from([("publisher".into(), key.public_key())]),
-        )
+        let mut trust = SigningTrustStore::new();
+        trust.insert_ed25519("publisher", key.public_key()).unwrap();
+        (SignedUpdate::sign(payload, "publisher".into(), &key), trust)
     }
 
-    fn fixture() -> (SignedUpdate, HashMap<String, [u8; 32]>, Vec<u8>) {
+    fn fixture() -> (SignedUpdate, SigningTrustStore, Vec<u8>) {
         let bytes = compile(&spec()).unwrap();
         let (release, keys) = fixture_with_bytes(bytes.clone());
         (release, keys, bytes)
     }
 
-    fn signed_fixture() -> (
-        SignedUpdate,
-        HashMap<String, [u8; 32]>,
-        Vec<u8>,
-        DeviceTrustPolicy,
-    ) {
+    fn signed_fixture() -> (SignedUpdate, SigningTrustStore, Vec<u8>, DeviceTrustPolicy) {
         let mut artifact = decode_artifact(&compile(&spec()).unwrap()).unwrap();
         sign_artifact(
             &mut artifact,
@@ -238,7 +234,7 @@ mod tests {
 
     fn check(
         release: &SignedUpdate,
-        keys: &HashMap<String, [u8; 32]>,
+        keys: &SigningTrustStore,
         bytes: &[u8],
         trust: &DeviceTrustPolicy,
     ) -> Result<VerifiedDeviceIrBundle, DeviceIrUpdateError> {
@@ -331,7 +327,7 @@ mod tests {
         let trust = unsigned_policy();
         let check = |release: &SignedUpdate,
                      now,
-                     keys: &HashMap<String, [u8; 32]>,
+                     keys: &SigningTrustStore,
                      grants: &BTreeSet<String>,
                      bytes: &[u8]| {
             verify_device_ir_bundle(
@@ -370,7 +366,7 @@ mod tests {
             Err(DeviceIrUpdateError::Envelope(UpdateError::Expired))
         ));
         assert!(matches!(
-            check(&release, 1, &HashMap::new(), &grants, &bytes),
+            check(&release, 1, &SigningTrustStore::new(), &grants, &bytes),
             Err(DeviceIrUpdateError::Envelope(UpdateError::UntrustedKey))
         ));
         assert!(matches!(

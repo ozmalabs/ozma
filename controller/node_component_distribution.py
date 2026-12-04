@@ -33,8 +33,15 @@ _MAX_RELEASES_PER_NODE = 512
 _STORE_VERSION = 1
 _MAX_STATUS_BYTES = 512 * 1024
 _MAX_STATUS_COMPONENTS = 512
-_RELEASE_DOMAIN = b"ozma-component-release-v1\0"
-_CATALOG_DOMAIN = b"ozma-component-catalog-v1\0"
+_CATALOG_DOMAIN_V2 = b"ozma-component-catalog-v2"
+_SCHEMA_VERSION = 2
+_LEGACY_SCHEMA_VERSION = 1
+_SIGNATURE_HEX_LENGTHS = {"ed25519": 128, "ml-dsa-65-v1": 6618}
+
+try:  # controller package import
+    from asset_trust import domain_separated_v2_message as _v2_message
+except ImportError:  # pragma: no cover - direct module import
+    from .asset_trust import domain_separated_v2_message as _v2_message
 
 
 def _default_root() -> Path:
@@ -61,9 +68,11 @@ def _atomic_json(path: Path, payload: Any) -> None:
             pass
 
 
-def _signed_bytes(domain: bytes, payload: dict[str, Any]) -> bytes:
-    # The Rust contract signs compact UTF-8 JSON in declaration/insertion order.
-    return domain + json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+def _signed_bytes_v2(
+    domain: bytes, algorithm: str, key_id: str, payload: dict[str, Any]
+) -> bytes:
+    encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    return _v2_message(domain, algorithm, key_id, encoded)
 
 
 class AssignmentRequest(BaseModel):
@@ -169,8 +178,20 @@ class NodeComponentReleaseStore:
             component_id = manifest["id"]
             if not _ID.fullmatch(component_id):
                 raise ValueError("invalid manifest component id")
-            if isinstance(payload.get("schema_version"), bool) or payload.get("schema_version") != 1:
+            schema_version = payload.get("schema_version")
+            if isinstance(schema_version, bool) or schema_version not in (
+                _LEGACY_SCHEMA_VERSION,
+                _SCHEMA_VERSION,
+            ):
                 raise ValueError("unsupported signed release schema_version")
+            signature_algorithm = payload.get("signature_algorithm")
+            if schema_version == _LEGACY_SCHEMA_VERSION:
+                if signature_algorithm is not None:
+                    raise ValueError("legacy v1 release cannot declare an algorithm")
+                signature_algorithm = "ed25519"
+            else:
+                if signature_algorithm not in _SIGNATURE_HEX_LENGTHS:
+                    raise ValueError("v2 release requires a supported signature_algorithm")
             if isinstance(payload.get("artifact_size"), bool) or payload.get("artifact_size") != len(package):
                 raise ValueError("artifact_size does not match uploaded artifact")
             digest = hashlib.sha256(package).hexdigest()
@@ -186,8 +207,13 @@ class NodeComponentReleaseStore:
             signature_hex = signed_release.get("signature_hex", "")
             if not isinstance(signature_hex, str):
                 raise ValueError("signature_hex must be a string")
-            if len(signature_hex) != 128 or signature_hex.lower() != signature_hex:
-                raise ValueError("signature_hex must contain a 64-byte Ed25519 signature")
+            if (
+                len(signature_hex) != _SIGNATURE_HEX_LENGTHS[signature_algorithm]
+                or signature_hex.lower() != signature_hex
+            ):
+                raise ValueError(
+                    f"signature_hex must contain a {signature_algorithm} signature"
+                )
             bytes.fromhex(signature_hex)
             if isinstance(payload.get("created_at"), bool) or not isinstance(payload.get("created_at"), int):
                 raise ValueError("created_at must be a Unix timestamp")
@@ -255,6 +281,8 @@ class NodeComponentReleaseStore:
                 "artifact_sha256": artifact_sha256,
                 "created_at": payload["created_at"],
             }
+            if schema_version == _SCHEMA_VERSION:
+                normalized_payload["signature_algorithm"] = signature_algorithm
             signed_release = {
                 "payload": normalized_payload,
                 "key_id": signed_release["key_id"],
@@ -424,6 +452,7 @@ def build_router(
     admin_scope: str,
     catalog_signing_key: Any | None,
     catalog_key_id: str = "controller",
+    catalog_algorithm: str = "ed25519",
 ) -> APIRouter:
     """Build admin publishing and separately credentialed node pull routes."""
     router = APIRouter(prefix="/api/v1/node-components", tags=["node-components"])
@@ -539,18 +568,25 @@ def build_router(
             raise HTTPException(503, "Component catalog signing key is not configured")
         if not _KEY_ID.fullmatch(catalog_key_id):
             raise HTTPException(503, "Component catalog signing key id is invalid")
+        if catalog_algorithm not in _SIGNATURE_HEX_LENGTHS:
+            raise HTTPException(503, "Component catalog signature algorithm is invalid")
         releases, revoked_ids, generation = store.node_catalog(node_id)
         now = int(time.time())
         payload = {
-            "schema_version": 1,
+            "schema_version": _SCHEMA_VERSION,
             "generation": generation,
             "generated_at": now,
             "expires_at": now + 300,
             "releases": releases,
             "revoked_release_ids": revoked_ids,
+            "signature_algorithm": catalog_algorithm,
         }
-        signature = catalog_signing_key.sign(_signed_bytes(_CATALOG_DOMAIN, payload)).hex()
-        return {"payload": payload, "key_id": catalog_key_id, "signature_hex": signature}
+        signature = catalog_signing_key.sign(
+            _signed_bytes_v2(_CATALOG_DOMAIN_V2, catalog_algorithm, catalog_key_id, payload)
+        )
+        if isinstance(signature, str):
+            signature = bytes.fromhex(signature)
+        return {"payload": payload, "key_id": catalog_key_id, "signature_hex": signature.hex()}
 
     @router.post("/nodes/{node_id}/status")
     async def node_update_status(node_id: str, request: Request) -> dict[str, Any]:

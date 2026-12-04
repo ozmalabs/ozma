@@ -583,10 +583,7 @@ mod tests {
         frame
     }
 
-    fn signed(
-        image: &[u8],
-        target: &str,
-    ) -> (SignedUpdate, std::collections::HashMap<String, [u8; 32]>) {
+    fn signed(image: &[u8], target: &str) -> (SignedUpdate, ozma_component::SigningTrustStore) {
         use sha2::{Digest, Sha256};
         let key = IdentityKeyPair::from_seed(&[77; 32]);
         let payload = UpdatePayload {
@@ -603,11 +600,11 @@ mod tests {
             runtime_abi: None,
             capabilities: Default::default(),
             resource_bindings: Default::default(),
+            signature_algorithm: None,
         };
-        (
-            SignedUpdate::sign(payload, "publisher".into(), &key),
-            std::collections::HashMap::from([("publisher".into(), key.public_key())]),
-        )
+        let mut trust = ozma_component::SigningTrustStore::new();
+        trust.insert_ed25519("publisher", key.public_key()).unwrap();
+        (SignedUpdate::sign(payload, "publisher".into(), &key), trust)
     }
 
     fn observed_id() -> String {

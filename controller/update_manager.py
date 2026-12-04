@@ -31,6 +31,25 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
+try:
+    from ota_envelope import (
+        ALGORITHMS as OTA_ALGORITHMS,
+        ED25519 as OTA_ED25519,
+        HAVE_ML_DSA,
+        ML_DSA_65 as OTA_ML_DSA_65,
+        OtaEnvelopeError,
+        verify_envelope as verify_ota_envelope,
+    )
+except ImportError:  # pragma: no cover - package import
+    from .ota_envelope import (
+        ALGORITHMS as OTA_ALGORITHMS,
+        ED25519 as OTA_ED25519,
+        HAVE_ML_DSA,
+        ML_DSA_65 as OTA_ML_DSA_65,
+        OtaEnvelopeError,
+        verify_envelope as verify_ota_envelope,
+    )
+
 log = logging.getLogger("ozma.update")
 
 BOOT_CONFIG_PATH = Path("/data/config/ozma-boot.json")
@@ -64,6 +83,10 @@ class UpdateError(StrEnum):
     SIGNATURE_MALFORMED = "signature_malformed"
     SIGNATURE_LENGTH = "signature_length"
     SIGNATURE_INVALID = "signature_invalid"
+    SIGNATURE_LEGACY_REJECTED = "signature_legacy_rejected"
+    ENVELOPE_MISMATCH = "envelope_mismatch"
+    EXPIRED = "expired"
+    ROLLBACK = "rollback"
     WRITE_FAILED = "write_failed"
     CRYPTO_UNAVAILABLE = "crypto_unavailable"
     INTERNAL = "internal_error"
@@ -210,9 +233,21 @@ class UpdateManager:
     lifetime; it never falls back to SHA-256-only updates.
     """
 
-    def __init__(self, firmware_ca_pubkey: bytes | None = None) -> None:
+    def __init__(
+        self,
+        firmware_ca_pubkey: bytes | None = None,
+        *,
+        signing_algorithm: str = OTA_ED25519,
+        key_id: str = "ota-signing",
+        allow_legacy_raw_ed25519: bool = False,
+        clock: Any | None = None,
+    ) -> None:
         self._config = load_boot_config()
         self._ca_pubkey: bytes | None = None
+        self._signing_algorithm = str(signing_algorithm or "").strip().lower()
+        self._key_id = str(key_id or "").strip()
+        self._allow_legacy_raw_ed25519 = bool(allow_legacy_raw_ed25519)
+        self._clock = clock
         self._disabled_reason: UpdateDisabledReason | None = None
         self._disabled_detail = ""
         self._last_error: UpdateError | None = None
@@ -234,11 +269,30 @@ class UpdateManager:
         return self._disabled_reason
 
     def _configure_signing_key(self, firmware_ca_pubkey: bytes | None) -> None:
-        if not _HAS_CRYPTO:
+        if self._signing_algorithm not in OTA_ALGORITHMS:
+            self._disable(
+                UpdateDisabledReason.SIGNING_KEY_MALFORMED,
+                f"unsupported OTA signature algorithm: {self._signing_algorithm!r}",
+            )
+            return
+        if self._signing_algorithm == OTA_ML_DSA_65:
+            if not HAVE_ML_DSA:
+                self._disable(
+                    UpdateDisabledReason.CRYPTO_UNAVAILABLE,
+                    "ML-DSA-65 verification backend is unavailable",
+                )
+                return
+        elif not _HAS_CRYPTO:
             self._disable(
                 UpdateDisabledReason.CRYPTO_UNAVAILABLE,
                 "controller transport/PyNaCl is unavailable; Ed25519 verification "
                 "cannot run",
+            )
+            return
+        if not self._key_id:
+            self._disable(
+                UpdateDisabledReason.SIGNING_KEY_MALFORMED,
+                "OTA signing key id was not supplied",
             )
             return
         if firmware_ca_pubkey is None or firmware_ca_pubkey == b"":
@@ -255,17 +309,20 @@ class UpdateManager:
             )
             return
         key = bytes(firmware_ca_pubkey)
-        if len(key) != ED25519_PUBLIC_KEY_LEN:
+        expected = 32 if self._signing_algorithm == OTA_ED25519 else 1952
+        if len(key) != expected:
             self._disable(
                 UpdateDisabledReason.SIGNING_KEY_MALFORMED,
-                f"OTA signing public key must be {ED25519_PUBLIC_KEY_LEN} bytes, "
+                f"OTA {self._signing_algorithm} public key must be {expected} bytes, "
                 f"got {len(key)}",
             )
             return
         self._ca_pubkey = key
         log.info(
-            "OTA update signing key loaded (fingerprint %s); updates require "
-            "Ed25519 signatures",
+            "OTA update signing key loaded (%s / key %s, fingerprint %s); v2 "
+            "envelopes are required",
+            self._signing_algorithm,
+            self._key_id,
             self._key_fingerprint(),
         )
 
@@ -285,6 +342,47 @@ class UpdateManager:
         if self._ca_pubkey is None:
             return None
         return hashlib.sha256(self._ca_pubkey).hexdigest()[:16]
+
+    def _now(self) -> int:
+        if callable(self._clock):
+            return int(self._clock())
+        return int(time.time())
+
+    @staticmethod
+    def _version_tuple(version: str) -> tuple[int, ...] | None:
+        parts = str(version or "").strip().lstrip("v").split(".")
+        try:
+            return tuple(int(part.split("-")[0]) for part in parts)
+        except (TypeError, ValueError):
+            return None
+
+    def _reject_rollback(self, new_version: str) -> UpdateApplyResult | None:
+        current = self._config.active.version
+        if not current or not new_version:
+            return None
+        current_parts = self._version_tuple(current)
+        new_parts = self._version_tuple(new_version)
+        if current_parts is not None and new_parts is not None:
+            if new_parts <= current_parts:
+                return self._fail_apply(
+                    UpdateError.ROLLBACK,
+                    f"update version {new_version} is not newer than active {current}",
+                )
+        return None
+
+    @staticmethod
+    def _map_envelope_error(error: OtaEnvelopeError) -> UpdateError:
+        if error.code == "missing":
+            return UpdateError.SIGNATURE_MISSING
+        if error.code == "malformed":
+            return UpdateError.SIGNATURE_MALFORMED
+        if error.code == "length":
+            return UpdateError.SIGNATURE_LENGTH
+        if error.code == "expired":
+            return UpdateError.EXPIRED
+        if error.code == "signature":
+            return UpdateError.SIGNATURE_INVALID
+        return UpdateError.ENVELOPE_MISMATCH
 
     def _disabled_detail_text(self) -> str:
         reason = self._disabled_reason.value if self._disabled_reason else "disabled"
@@ -398,21 +496,71 @@ class UpdateManager:
             )
 
         url = update_info.get("url", "")
-        expected_hash = update_info.get("sha256", "")
-        signature_b64 = update_info.get("signature", "")
-        new_version = update_info.get("version", "")
+        expected_hash = str(update_info.get("sha256", "") or "").strip().lower()
+        signature_value = update_info.get("signature", "")
+        new_version = str(update_info.get("version", "") or "")
+        expected_release_id = update_info.get("release_id")
+        channel = str(update_info.get("channel") or self._config.update_channel)
 
-        if not url or not expected_hash:
+        if not url:
             return self._fail_apply(
-                UpdateError.INVALID_REQUEST, "update is missing URL or SHA-256"
+                UpdateError.INVALID_REQUEST, "update is missing URL"
             )
 
-        # Validate the signature envelope before downloading anything.
-        signature, sig_error, sig_detail = self._decode_signature(signature_b64)
-        if sig_error is not None or signature is None:
+        legacy_signature: bytes | None = None
+        envelope_payload: dict[str, Any] | None = None
+        if isinstance(signature_value, dict):
+            try:
+                envelope_payload, _ = verify_ota_envelope(
+                    signature_value,
+                    public_key=self._ca_pubkey or b"",
+                    algorithm=self._signing_algorithm,
+                    key_id=self._key_id,
+                    now=self._now(),
+                    expected_sha256=expected_hash or None,
+                    expected_version=new_version or None,
+                    expected_release_id=(
+                        str(expected_release_id) if expected_release_id else None
+                    ),
+                    expected_channel=channel,
+                )
+            except OtaEnvelopeError as error:
+                return self._fail_apply(
+                    self._map_envelope_error(error), error.detail
+                )
+            new_version = str(envelope_payload["version"])
+            expected_hash = str(envelope_payload["sha256"])
+            expected_release_id = str(envelope_payload["release_id"])
+        elif isinstance(signature_value, str) and signature_value.strip():
+            if not self._allow_legacy_raw_ed25519:
+                return self._fail_apply(
+                    UpdateError.SIGNATURE_LEGACY_REJECTED,
+                    "legacy raw Ed25519 OTA signatures are disabled by trust policy",
+                )
+            if self._signing_algorithm != OTA_ED25519:
+                return self._fail_apply(
+                    UpdateError.SIGNATURE_LEGACY_REJECTED,
+                    "legacy raw signatures are only valid for Ed25519 OTA keys",
+                )
+            signature, sig_error, sig_detail = self._decode_signature(signature_value)
+            if sig_error is not None or signature is None:
+                return self._fail_apply(
+                    sig_error or UpdateError.SIGNATURE_MISSING, sig_detail
+                )
+            legacy_signature = signature
+        else:
             return self._fail_apply(
-                sig_error or UpdateError.SIGNATURE_MISSING, sig_detail
+                UpdateError.SIGNATURE_MISSING,
+                "update is missing an ozma-ota-v2 signature envelope",
             )
+
+        if not expected_hash:
+            return self._fail_apply(
+                UpdateError.INVALID_REQUEST, "update is missing a SHA-256 digest"
+            )
+        rollback = self._reject_rollback(new_version)
+        if rollback is not None:
+            return rollback
 
         self._applying = True
         tmp_path = UPDATE_TMP_PATH
@@ -448,33 +596,41 @@ class UpdateManager:
                 )
             log.info("SHA256 verified")
 
-            # Verify Ed25519 unconditionally. A matching hash never bypasses
-            # this step, even if the signature or key is missing.
-            #
-            # TODO(ota-signature-v2): the existing contract signs the exact
-            # artifact bytes with no version or domain separation. A future
-            # versioned payload must be introduced in sign_release.py, the CI
-            # sign-ota job, and this verifier together, with a documented
-            # migration; do not change only one side.
-            if not _HAS_CRYPTO or self._ca_pubkey is None:
-                return self._fail_apply(
-                    UpdateError.CRYPTO_UNAVAILABLE,
-                    "Ed25519 verifier or signing key became unavailable",
+            # A v2 envelope was verified before download; its signed digest
+            # and release metadata were already checked. Legacy signatures are
+            # only accepted under the explicit trust-policy flag and cover the
+            # raw artifact bytes.
+            if legacy_signature is not None:
+                if not _HAS_CRYPTO or self._ca_pubkey is None:
+                    return self._fail_apply(
+                        UpdateError.CRYPTO_UNAVAILABLE,
+                        "Ed25519 verifier or signing key became unavailable",
+                    )
+                try:
+                    verified = IdentityKeyPair.verify(
+                        artifact, legacy_signature, self._ca_pubkey
+                    )
+                except Exception as e:
+                    return self._fail_apply(
+                        UpdateError.INTERNAL, f"Ed25519 verification error: {e}"
+                    )
+                if not verified:
+                    return self._fail_apply(
+                        UpdateError.SIGNATURE_INVALID,
+                        "legacy Ed25519 signature does not match the artifact",
+                    )
+                log.info(
+                    "Legacy raw Ed25519 signature verified under explicit policy (key %s)",
+                    self._key_fingerprint(),
                 )
-            try:
-                verified = IdentityKeyPair.verify(
-                    artifact, signature, self._ca_pubkey
+            else:
+                log.info(
+                    "ozma-ota-v2 %s envelope verified (key id %s, release %s, key %s)",
+                    self._signing_algorithm,
+                    self._key_id,
+                    expected_release_id,
+                    self._key_fingerprint(),
                 )
-            except Exception as e:
-                return self._fail_apply(
-                    UpdateError.INTERNAL, f"Ed25519 verification error: {e}"
-                )
-            if not verified:
-                return self._fail_apply(
-                    UpdateError.SIGNATURE_INVALID,
-                    "Ed25519 signature does not match the artifact",
-                )
-            log.info("Ed25519 signature verified (key %s)", self._key_fingerprint())
 
             # Write to inactive partition only after both checks pass.
             device = self._config.inactive_device
@@ -621,6 +777,7 @@ class UpdateManager:
                 for img in mount.glob("ozma-update-*.img"):
                     # Found an update image
                     sig_file = img.with_suffix(".sig")
+                    envelope_file = img.with_suffix(".sig.json")
                     hash_file = img.with_suffix(".sha256")
 
                     update_hash = ""
@@ -629,22 +786,36 @@ class UpdateManager:
                     else:
                         update_hash = hashlib.sha256(img.read_bytes()).hexdigest()
 
-                    signature = ""
-                    if sig_file.exists():
+                    signature: Any = ""
+                    if envelope_file.exists():
+                        try:
+                            signature = json.loads(envelope_file.read_text())
+                        except (OSError, ValueError) as exc:
+                            log.error("Invalid OTA envelope %s: %s", envelope_file, exc)
+                            continue
+                    elif sig_file.exists():
                         import base64
                         signature = base64.b64encode(sig_file.read_bytes()).decode()
 
                     # Extract version from filename: ozma-update-1.3.0.img
                     version = img.stem.replace("ozma-update-", "")
 
-                    return {
+                    update: dict[str, Any] = {
                         "available": True,
                         "version": version,
+                        "release_id": version,
+                        "channel": self._config.update_channel,
                         "url": f"file://{img}",
                         "sha256": update_hash,
                         "signature": signature,
                         "source": "usb",
                     }
+                    if isinstance(signature, dict):
+                        payload = signature.get("payload", {})
+                        if isinstance(payload, dict):
+                            update["version"] = payload.get("version", version)
+                            update["release_id"] = payload.get("release_id", version)
+                    return update
         return None
 
     # ── Syslinux config ─────────────────────────────────────────────────────
@@ -681,6 +852,9 @@ class UpdateManager:
             ),
             "disabled_detail": self._disabled_detail,
             "signing_key_fingerprint": self._key_fingerprint(),
+            "signing_algorithm": self._signing_algorithm,
+            "signing_key_id": self._key_id,
+            "allow_legacy_raw_ed25519": self._allow_legacy_raw_ed25519,
             "last_error": self._last_error.value if self._last_error else None,
             "active_slot": self._config.active_slot,
             "current_version": self._config.active.version,

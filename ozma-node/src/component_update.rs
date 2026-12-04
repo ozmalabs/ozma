@@ -11,8 +11,8 @@ use std::{
 
 use futures_util::StreamExt;
 use ozma_component::{
-    ComponentManifest, SignedComponentCatalog, VerifiedComponentRelease, CORE_ABI_VERSION,
-    CORE_VERSION, MAX_ARTIFACT_BYTES,
+    ComponentManifest, SignedComponentCatalog, SigningTrustStore, VerifiedComponentRelease,
+    CORE_ABI_VERSION, CORE_VERSION, MAX_ARTIFACT_BYTES,
 };
 use reqwest::{redirect::Policy, Client, Url};
 use serde::Serialize;
@@ -54,7 +54,7 @@ pub struct ComponentUpdateClient {
     node_id: String,
     token: String,
     target_triple: String,
-    trusted_keys: HashMap<String, [u8; 32]>,
+    trust: SigningTrustStore,
     store: ComponentStore,
 }
 
@@ -88,7 +88,7 @@ impl ComponentUpdateClient {
         node_id: impl Into<String>,
         token: impl Into<String>,
         target_triple: impl Into<String>,
-        trusted_keys: HashMap<String, [u8; 32]>,
+        trust: SigningTrustStore,
         store: ComponentStore,
     ) -> Result<Self, ComponentUpdateError> {
         let mut base_url = Url::parse(base_url.trim_end_matches('/'))
@@ -122,7 +122,7 @@ impl ComponentUpdateClient {
                 "node id, update token, and target triple are required".to_owned(),
             ));
         }
-        if trusted_keys.is_empty() {
+        if trust.is_empty() {
             return Err(ComponentUpdateError::InvalidUrl(
                 "at least one trusted release key is required".to_owned(),
             ));
@@ -137,7 +137,7 @@ impl ComponentUpdateClient {
             node_id,
             token,
             target_triple,
-            trusted_keys,
+            trust,
             store,
         })
     }
@@ -176,7 +176,7 @@ impl ComponentUpdateClient {
         let catalog: SignedComponentCatalog = serde_json::from_slice(&catalog_bytes)
             .map_err(|error| ComponentUpdateError::Catalog(error.to_string()))?;
         let verified = catalog
-            .verify(&self.trusted_keys, unix_now())
+            .verify(&self.trust, unix_now())
             .map_err(|error| ComponentUpdateError::Catalog(error.to_string()))?;
         self.store
             .record_catalog_generation(verified.generation, &verified.revoked_release_ids)?;

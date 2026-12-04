@@ -20,7 +20,10 @@ Enable startup distribution with `--device-ir-state-dir PATH` and provide:
 
 - `--device-ir-hardware ID`, provisioned by the operator;
 - one or more `--device-ir-assignment-key KEY_ID=64_HEX` authority keys;
-- `OZMA_DEVICE_IR_PUBLISHER_KEYS=KEY_ID=64_HEX` v1 Ed25519 publisher keys;
+- `OZMA_DEVICE_IR_PUBLISHER_KEYS=KEY_ID=[ALGORITHM:]HEX` v2 publisher keys.
+  Algorithm is omitted for legacy Ed25519 configuration, or set to `ed25519`
+  / `ml-dsa-65-v1`. Publisher envelopes are contract v2; set
+  `OZMA_DEVICE_IR_ALLOW_LEGACY_V1=1` only for the bounded v1 overlap window;
 - `--device-ir-operator-grant device_ir.assign` and
   `--device-ir-operator-grant device_ir.activate`, plus the publisher permission;
 - `--device-ir-allow-binding ID` for every accepted logical binding;

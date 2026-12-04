@@ -4,16 +4,23 @@
 //! library. A successfully verified component executes with the node process's
 //! privileges. Callers must still apply local publisher and capability policy.
 
-use std::collections::HashMap;
-
 use ozma_crypto::IdentityKeyPair;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::{manifest::validate_component_id, sha256_hex, ComponentManifest};
+use crate::{
+    manifest::validate_component_id,
+    sha256_hex,
+    signing::{
+        canonical_json, decode_signature_hex, encode_hex, sign_ml_dsa_65, v2_signing_message,
+        SignatureAlgorithm, SigningError, SigningTrustStore, TrustLookupError,
+        ED25519_SIGNATURE_BYTES,
+    },
+    ComponentManifest,
+};
 
 /// Current signed component distribution schema.
-pub const DISTRIBUTION_SCHEMA_VERSION: u32 = 1;
+pub const DISTRIBUTION_SCHEMA_VERSION: u32 = 2;
 /// Largest accepted artifact, preventing unbounded memory/disk use.
 pub const MAX_ARTIFACT_BYTES: u64 = 128 * 1024 * 1024;
 /// Largest accepted catalog page.
@@ -21,13 +28,14 @@ pub const MAX_CATALOG_RELEASES: usize = 512;
 /// Largest accepted platform target identifier.
 pub const MAX_TARGET_TRIPLE_BYTES: usize = 128;
 const MAX_RELEASE_ID_BYTES: usize = 128;
-const MAX_SIGNATURE_HEX_BYTES: usize = 128;
 const MAX_KEY_ID_BYTES: usize = 128;
 const MAX_MANIFEST_ITEMS: usize = 128;
 const MAX_MANIFEST_STRING_BYTES: usize = 256;
 const MAX_CATALOG_TTL_SECS: u64 = 30 * 24 * 60 * 60;
 const RELEASE_DOMAIN: &[u8] = b"ozma-component-release-v1\0";
 const CATALOG_DOMAIN: &[u8] = b"ozma-component-catalog-v1\0";
+const RELEASE_DOMAIN_V2: &[u8] = b"ozma-component-release-v2";
+const CATALOG_DOMAIN_V2: &[u8] = b"ozma-component-catalog-v2";
 
 /// Immutable metadata authenticated by the publisher for one package.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -44,6 +52,10 @@ pub struct ComponentReleasePayload {
     pub artifact_sha256: String,
     /// Unix timestamp when this release record was created.
     pub created_at: u64,
+    /// Signature profile bound by the v2 signature. Always `None` for legacy
+    /// schema 1; re-labelling a legacy release is rejected during verification.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signature_algorithm: Option<SignatureAlgorithm>,
 }
 
 /// A release record with its publisher key ID and Ed25519 signature.
@@ -68,6 +80,9 @@ pub struct CatalogPayload {
     pub releases: Vec<SignedComponentRelease>,
     /// Signed tombstones also invalidate matching packages already cached by nodes.
     pub revoked_release_ids: Vec<String>,
+    /// Catalog signature profile. `None` only for legacy schema 1 catalogs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signature_algorithm: Option<SignatureAlgorithm>,
 }
 
 /// Catalog signature authenticates release availability and revocation state.
@@ -132,7 +147,17 @@ pub enum DistributionError {
     InvalidCatalogTime,
     #[error("unknown signing key '{0}'")]
     UnknownKey(String),
-    #[error("signature encoding is invalid")]
+    #[error("signing key '{key_id}' uses {actual}, expected {expected}")]
+    AlgorithmMismatch {
+        key_id: String,
+        expected: SignatureAlgorithm,
+        actual: SignatureAlgorithm,
+    },
+    #[error("signed envelope does not declare a signature algorithm")]
+    MissingAlgorithm,
+    #[error("legacy v1 signatures are not enabled in this trust policy")]
+    LegacySignatureRejected,
+    #[error("invalid signature encoding")]
     InvalidSignatureEncoding,
     #[error("signature verification failed")]
     SignatureVerificationFailed,
@@ -147,8 +172,62 @@ pub enum DistributionError {
 }
 
 impl SignedComponentRelease {
-    /// Construct a release signed over the canonical serialized payload.
-    pub fn sign(payload: ComponentReleasePayload, key_id: String, key: &IdentityKeyPair) -> Self {
+    /// Construct a schema 2 release signed over the canonical serialized payload.
+    pub fn sign(
+        mut payload: ComponentReleasePayload,
+        key_id: String,
+        key: &IdentityKeyPair,
+    ) -> Self {
+        payload.schema_version = DISTRIBUTION_SCHEMA_VERSION;
+        payload.signature_algorithm = Some(SignatureAlgorithm::Ed25519);
+        let payload_bytes =
+            canonical_json(&payload).expect("ComponentReleasePayload serialization is infallible");
+        let message = v2_signing_message(
+            RELEASE_DOMAIN_V2,
+            SignatureAlgorithm::Ed25519,
+            &key_id,
+            &payload_bytes,
+        );
+        Self {
+            payload,
+            key_id,
+            signature_hex: encode_hex(&key.sign(&message)),
+        }
+    }
+
+    /// Construct a schema 2 release signed with an ML-DSA-65 key-generation seed.
+    pub fn sign_ml_dsa65(
+        mut payload: ComponentReleasePayload,
+        key_id: String,
+        seed: &[u8; 32],
+    ) -> Result<Self, DistributionError> {
+        payload.schema_version = DISTRIBUTION_SCHEMA_VERSION;
+        payload.signature_algorithm = Some(SignatureAlgorithm::MlDsa65V1);
+        let payload_bytes =
+            canonical_json(&payload).expect("ComponentReleasePayload serialization is infallible");
+        let message = v2_signing_message(
+            RELEASE_DOMAIN_V2,
+            SignatureAlgorithm::MlDsa65V1,
+            &key_id,
+            &payload_bytes,
+        );
+        let signature = sign_ml_dsa_65(seed, &message)
+            .map_err(|error: SigningError| DistributionError::Serialization(error.to_string()))?;
+        Ok(Self {
+            payload,
+            key_id,
+            signature_hex: encode_hex(&signature),
+        })
+    }
+
+    /// Construct a legacy schema 1 release for the bounded dual-verify window.
+    pub fn sign_legacy_v1(
+        mut payload: ComponentReleasePayload,
+        key_id: String,
+        key: &IdentityKeyPair,
+    ) -> Self {
+        payload.schema_version = 1;
+        payload.signature_algorithm = None;
         let message = signing_message(RELEASE_DOMAIN, &payload)
             .expect("ComponentReleasePayload serialization is infallible");
         Self {
@@ -161,24 +240,77 @@ impl SignedComponentRelease {
     /// Verify the signature and structural limits before trusting the digest.
     pub fn verify(
         &self,
-        trusted_keys: &HashMap<String, [u8; 32]>,
+        trust: &SigningTrustStore,
     ) -> Result<VerifiedComponentRelease, DistributionError> {
-        self.verify_signature(trusted_keys)
+        self.verify_signature(trust)
     }
 
     fn verify_signature(
         &self,
-        trusted_keys: &HashMap<String, [u8; 32]>,
+        trust: &SigningTrustStore,
     ) -> Result<VerifiedComponentRelease, DistributionError> {
         validate_release(&self.payload)?;
         validate_key_id(&self.key_id)?;
-        let key = trusted_keys
-            .get(&self.key_id)
-            .ok_or_else(|| DistributionError::UnknownKey(self.key_id.clone()))?;
-        let signature = decode_signature(&self.signature_hex)?;
-        let message = signing_message(RELEASE_DOMAIN, &self.payload)?;
-        if !IdentityKeyPair::verify(&message, &signature, key) {
-            return Err(DistributionError::SignatureVerificationFailed);
+        match self.payload.schema_version {
+            1 => {
+                if self.payload.signature_algorithm.is_some() {
+                    return Err(DistributionError::InvalidField(
+                        "legacy release cannot declare an algorithm",
+                    ));
+                }
+                if !trust.allow_legacy_v1() {
+                    return Err(DistributionError::LegacySignatureRejected);
+                }
+                let key = trust
+                    .get(&self.key_id)
+                    .ok_or_else(|| DistributionError::UnknownKey(self.key_id.clone()))?;
+                if key.algorithm() != SignatureAlgorithm::Ed25519 {
+                    return Err(DistributionError::AlgorithmMismatch {
+                        key_id: self.key_id.clone(),
+                        expected: SignatureAlgorithm::Ed25519,
+                        actual: key.algorithm(),
+                    });
+                }
+                let signature = decode_signature_hex(&self.signature_hex, ED25519_SIGNATURE_BYTES)
+                    .ok_or(DistributionError::InvalidSignatureEncoding)?;
+                let payload_bytes = canonical_json(&self.payload)
+                    .map_err(|error| DistributionError::Serialization(error.to_string()))?;
+                let mut message = RELEASE_DOMAIN.to_vec();
+                message.extend_from_slice(&payload_bytes);
+                if !crate::signing::verify_signature(
+                    SignatureAlgorithm::Ed25519,
+                    key.public_key(),
+                    &message,
+                    &signature,
+                ) {
+                    return Err(DistributionError::SignatureVerificationFailed);
+                }
+            }
+            2 => {
+                let algorithm = self
+                    .payload
+                    .signature_algorithm
+                    .ok_or(DistributionError::MissingAlgorithm)?;
+                let key = trust
+                    .require(&self.key_id, algorithm)
+                    .map_err(map_trust_error)?;
+                let signature =
+                    decode_signature_hex(&self.signature_hex, algorithm.signature_len())
+                        .ok_or(DistributionError::InvalidSignatureEncoding)?;
+                let payload_bytes = canonical_json(&self.payload)
+                    .map_err(|error| DistributionError::Serialization(error.to_string()))?;
+                let message =
+                    v2_signing_message(RELEASE_DOMAIN_V2, algorithm, &self.key_id, &payload_bytes);
+                if !crate::signing::verify_signature(
+                    algorithm,
+                    key.public_key(),
+                    &message,
+                    &signature,
+                ) {
+                    return Err(DistributionError::SignatureVerificationFailed);
+                }
+            }
+            version => return Err(DistributionError::UnsupportedSchema(version)),
         }
         Ok(VerifiedComponentRelease {
             payload: self.payload.clone(),
@@ -188,10 +320,62 @@ impl SignedComponentRelease {
 }
 
 impl SignedComponentCatalog {
-    /// Sign a catalog payload. Callers should first validate payload bounds.
-    pub fn sign(payload: CatalogPayload, key_id: String, key: &IdentityKeyPair) -> Self {
-        let message = signing_message(CATALOG_DOMAIN, &payload)
-            .expect("CatalogPayload serialization is infallible");
+    /// Sign a schema 2 catalog payload. Callers should first validate payload bounds.
+    pub fn sign(mut payload: CatalogPayload, key_id: String, key: &IdentityKeyPair) -> Self {
+        payload.schema_version = DISTRIBUTION_SCHEMA_VERSION;
+        payload.signature_algorithm = Some(SignatureAlgorithm::Ed25519);
+        let payload_bytes =
+            canonical_json(&payload).expect("CatalogPayload serialization is infallible");
+        let message = v2_signing_message(
+            CATALOG_DOMAIN_V2,
+            SignatureAlgorithm::Ed25519,
+            &key_id,
+            &payload_bytes,
+        );
+        Self {
+            payload,
+            key_id,
+            signature_hex: encode_hex(&key.sign(&message)),
+        }
+    }
+
+    /// Sign a schema 2 catalog with an ML-DSA-65 key-generation seed.
+    pub fn sign_ml_dsa65(
+        mut payload: CatalogPayload,
+        key_id: String,
+        seed: &[u8; 32],
+    ) -> Result<Self, DistributionError> {
+        payload.schema_version = DISTRIBUTION_SCHEMA_VERSION;
+        payload.signature_algorithm = Some(SignatureAlgorithm::MlDsa65V1);
+        let payload_bytes =
+            canonical_json(&payload).expect("CatalogPayload serialization is infallible");
+        let message = v2_signing_message(
+            CATALOG_DOMAIN_V2,
+            SignatureAlgorithm::MlDsa65V1,
+            &key_id,
+            &payload_bytes,
+        );
+        let signature = sign_ml_dsa_65(seed, &message)
+            .map_err(|error: SigningError| DistributionError::Serialization(error.to_string()))?;
+        Ok(Self {
+            payload,
+            key_id,
+            signature_hex: encode_hex(&signature),
+        })
+    }
+
+    /// Construct a legacy schema 1 catalog for the bounded dual-verify window.
+    pub fn sign_legacy_v1(
+        mut payload: CatalogPayload,
+        key_id: String,
+        key: &IdentityKeyPair,
+    ) -> Self {
+        payload.schema_version = 1;
+        payload.signature_algorithm = None;
+        let payload_bytes =
+            canonical_json(&payload).expect("CatalogPayload serialization is infallible");
+        let mut message = CATALOG_DOMAIN.to_vec();
+        message.extend_from_slice(&payload_bytes);
         Self {
             payload,
             key_id,
@@ -202,12 +386,20 @@ impl SignedComponentCatalog {
     /// Verify catalog signature, expiry, size limits, and every included release.
     pub fn verify(
         &self,
-        trusted_keys: &HashMap<String, [u8; 32]>,
+        trust: &SigningTrustStore,
         now_unix: u64,
     ) -> Result<VerifiedComponentCatalog, DistributionError> {
         let payload = &self.payload;
-        if payload.schema_version != DISTRIBUTION_SCHEMA_VERSION {
+        if !matches!(payload.schema_version, 1 | 2) {
             return Err(DistributionError::UnsupportedSchema(payload.schema_version));
+        }
+        if payload.schema_version == 1 && payload.signature_algorithm.is_some() {
+            return Err(DistributionError::InvalidField(
+                "legacy catalog cannot declare an algorithm",
+            ));
+        }
+        if payload.schema_version == 2 && payload.signature_algorithm.is_none() {
+            return Err(DistributionError::MissingAlgorithm);
         }
         if payload.releases.len() > MAX_CATALOG_RELEASES {
             return Err(DistributionError::CatalogTooLarge(payload.releases.len()));
@@ -228,13 +420,49 @@ impl SignedComponentCatalog {
             return Err(DistributionError::InvalidCatalogTime);
         }
         validate_key_id(&self.key_id)?;
-        let key = trusted_keys
-            .get(&self.key_id)
-            .ok_or_else(|| DistributionError::UnknownKey(self.key_id.clone()))?;
-        let signature = decode_signature(&self.signature_hex)?;
-        let message = signing_message(CATALOG_DOMAIN, payload)?;
-        if !IdentityKeyPair::verify(&message, &signature, key) {
-            return Err(DistributionError::SignatureVerificationFailed);
+        let payload_bytes = canonical_json(payload)
+            .map_err(|error| DistributionError::Serialization(error.to_string()))?;
+        if payload.schema_version == 1 {
+            if !trust.allow_legacy_v1() {
+                return Err(DistributionError::LegacySignatureRejected);
+            }
+            let key = trust
+                .get(&self.key_id)
+                .ok_or_else(|| DistributionError::UnknownKey(self.key_id.clone()))?;
+            if key.algorithm() != SignatureAlgorithm::Ed25519 {
+                return Err(DistributionError::AlgorithmMismatch {
+                    key_id: self.key_id.clone(),
+                    expected: SignatureAlgorithm::Ed25519,
+                    actual: key.algorithm(),
+                });
+            }
+            let signature = decode_signature_hex(&self.signature_hex, ED25519_SIGNATURE_BYTES)
+                .ok_or(DistributionError::InvalidSignatureEncoding)?;
+            let mut message = CATALOG_DOMAIN.to_vec();
+            message.extend_from_slice(&payload_bytes);
+            if !crate::signing::verify_signature(
+                SignatureAlgorithm::Ed25519,
+                key.public_key(),
+                &message,
+                &signature,
+            ) {
+                return Err(DistributionError::SignatureVerificationFailed);
+            }
+        } else {
+            let algorithm = payload
+                .signature_algorithm
+                .ok_or(DistributionError::MissingAlgorithm)?;
+            let key = trust
+                .require(&self.key_id, algorithm)
+                .map_err(map_trust_error)?;
+            let signature = decode_signature_hex(&self.signature_hex, algorithm.signature_len())
+                .ok_or(DistributionError::InvalidSignatureEncoding)?;
+            let message =
+                v2_signing_message(CATALOG_DOMAIN_V2, algorithm, &self.key_id, &payload_bytes);
+            if !crate::signing::verify_signature(algorithm, key.public_key(), &message, &signature)
+            {
+                return Err(DistributionError::SignatureVerificationFailed);
+            }
         }
 
         let revoked: std::collections::HashSet<&str> = payload
@@ -244,7 +472,7 @@ impl SignedComponentCatalog {
             .collect();
         let mut verified = Vec::with_capacity(payload.releases.len());
         for release in &payload.releases {
-            let release = release.verify_signature(trusted_keys)?;
+            let release = release.verify_signature(trust)?;
             if !revoked.contains(release.payload.release_id.as_str()) {
                 verified.push(release);
             }
@@ -258,8 +486,16 @@ impl SignedComponentCatalog {
 }
 
 fn validate_release(payload: &ComponentReleasePayload) -> Result<(), DistributionError> {
-    if payload.schema_version != DISTRIBUTION_SCHEMA_VERSION {
+    if !matches!(payload.schema_version, 1 | 2) {
         return Err(DistributionError::UnsupportedSchema(payload.schema_version));
+    }
+    if payload.schema_version == 1 && payload.signature_algorithm.is_some() {
+        return Err(DistributionError::InvalidField(
+            "legacy release cannot declare an algorithm",
+        ));
+    }
+    if payload.schema_version == 2 && payload.signature_algorithm.is_none() {
+        return Err(DistributionError::MissingAlgorithm);
     }
     if !validate_component_id(&payload.manifest.id) {
         return Err(DistributionError::InvalidField("component id"));
@@ -357,40 +593,26 @@ fn signing_message<T: Serialize>(domain: &[u8], payload: &T) -> Result<Vec<u8>, 
     Ok(message)
 }
 
-fn decode_signature(encoded: &str) -> Result<[u8; 64], DistributionError> {
-    if encoded.len() != MAX_SIGNATURE_HEX_BYTES {
-        return Err(DistributionError::InvalidSignatureEncoding);
-    }
-    let mut result = [0u8; 64];
-    for (index, pair) in encoded.as_bytes().chunks_exact(2).enumerate() {
-        let high = from_hex(pair[0]).ok_or(DistributionError::InvalidSignatureEncoding)?;
-        let low = from_hex(pair[1]).ok_or(DistributionError::InvalidSignatureEncoding)?;
-        result[index] = (high << 4) | low;
-    }
-    Ok(result)
-}
-
-fn encode_hex(bytes: &[u8]) -> String {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    let mut encoded = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        encoded.push(HEX[(byte >> 4) as usize] as char);
-        encoded.push(HEX[(byte & 0x0f) as usize] as char);
-    }
-    encoded
-}
-
-fn from_hex(byte: u8) -> Option<u8> {
-    match byte {
-        b'0'..=b'9' => Some(byte - b'0'),
-        b'a'..=b'f' => Some(byte - b'a' + 10),
-        _ => None,
+fn map_trust_error(error: TrustLookupError) -> DistributionError {
+    match error {
+        TrustLookupError::UnknownKey(key_id) => DistributionError::UnknownKey(key_id),
+        TrustLookupError::AlgorithmMismatch {
+            key_id,
+            expected,
+            actual,
+        } => DistributionError::AlgorithmMismatch {
+            key_id,
+            expected,
+            actual,
+        },
+        TrustLookupError::BadSignature(_) => DistributionError::SignatureVerificationFailed,
     }
 }
 
 #[cfg(test)]
 mod contract_vectors {
     use super::*;
+    use crate::signing::{ml_dsa_65_public_key, ML_DSA_65_PUBLIC_KEY_BYTES};
     use crate::{ComponentManifest, ComponentOrigin};
 
     fn test_key() -> IdentityKeyPair {
@@ -416,14 +638,23 @@ mod contract_vectors {
             artifact_size: bytes.len() as u64,
             artifact_sha256: sha256_hex(bytes),
             created_at: 1_700_000_000,
+            signature_algorithm: None,
         }
     }
 
+    fn trust(key: &IdentityKeyPair) -> SigningTrustStore {
+        let mut store = SigningTrustStore::new();
+        store
+            .insert_ed25519("publisher-1", key.public_key())
+            .unwrap();
+        store
+    }
+
     #[test]
-    fn signed_release_vector_checks_signature_key_digest_and_size() {
+    fn ed25519_release_checks_signature_key_digest_and_size() {
         let key = test_key();
         let signed = SignedComponentRelease::sign(payload(b"firmware"), "publisher-1".into(), &key);
-        let trusted = HashMap::from([("publisher-1".into(), key.public_key())]);
+        let trusted = trust(&key);
         let verified = signed.verify(&trusted).unwrap();
         verified.verify_artifact(b"firmware").unwrap();
         assert!(matches!(
@@ -435,7 +666,7 @@ mod contract_vectors {
             Err(DistributionError::ArtifactSizeMismatch { .. })
         ));
         assert!(matches!(
-            signed.verify(&HashMap::new()),
+            signed.verify(&SigningTrustStore::new()),
             Err(DistributionError::UnknownKey(_))
         ));
 
@@ -445,27 +676,192 @@ mod contract_vectors {
             tampered.verify(&trusted),
             Err(DistributionError::SignatureVerificationFailed)
         );
-        let mut revoked = HashMap::new();
-        revoked.insert(
-            "publisher-1".into(),
-            IdentityKeyPair::from_seed(&[8; 32]).public_key(),
-        );
+        let mut revoked = SigningTrustStore::new();
+        revoked
+            .insert_ed25519(
+                "publisher-1",
+                IdentityKeyPair::from_seed(&[8; 32]).public_key(),
+            )
+            .unwrap();
         assert_eq!(
             signed.verify(&revoked),
             Err(DistributionError::SignatureVerificationFailed)
         );
+        assert_eq!(signed.payload.schema_version, 2);
+        assert_eq!(
+            signed.payload.signature_algorithm,
+            Some(SignatureAlgorithm::Ed25519)
+        );
     }
 
     #[test]
-    fn release_vector_rejects_oversize_and_wrong_target_shape() {
+    fn ml_dsa_release_and_catalog_dual_verify() {
+        let seed = [9; 32];
+        let signed = SignedComponentRelease::sign_ml_dsa65(
+            payload(b"firmware"),
+            "publisher-ml".into(),
+            &seed,
+        )
+        .unwrap();
+        let mut trusted = SigningTrustStore::new();
+        trusted
+            .insert(
+                "publisher-ml",
+                SignatureAlgorithm::MlDsa65V1,
+                ml_dsa_65_public_key(&seed).unwrap(),
+            )
+            .unwrap();
+        signed.verify(&trusted).unwrap();
+
+        let catalog = SignedComponentCatalog::sign_ml_dsa65(
+            CatalogPayload {
+                schema_version: DISTRIBUTION_SCHEMA_VERSION,
+                generation: 5,
+                generated_at: 1_700_000_000,
+                expires_at: 1_700_000_100,
+                releases: vec![signed],
+                revoked_release_ids: Vec::new(),
+                signature_algorithm: None,
+            },
+            "publisher-ml".into(),
+            &seed,
+        )
+        .unwrap();
+        let verified = catalog.verify(&trusted, 1_700_000_050).unwrap();
+        assert_eq!(verified.generation, 5);
+        assert_eq!(verified.releases.len(), 1);
+    }
+
+    #[test]
+    fn legacy_v1_requires_explicit_opt_in_and_rejects_relabelling() {
+        let key = test_key();
+        let legacy = SignedComponentRelease::sign_legacy_v1(
+            payload(b"firmware"),
+            "publisher-1".into(),
+            &key,
+        );
+        let closed = trust(&key);
+        assert_eq!(
+            legacy.verify(&closed),
+            Err(DistributionError::LegacySignatureRejected)
+        );
+
+        let mut overlap = SigningTrustStore::with_legacy_v1(true);
+        overlap
+            .insert_ed25519("publisher-1", key.public_key())
+            .unwrap();
+        legacy.verify(&overlap).unwrap();
+
+        let catalog = SignedComponentCatalog::sign_legacy_v1(
+            CatalogPayload {
+                schema_version: 1,
+                generation: 1,
+                generated_at: 1_700_000_000,
+                expires_at: 1_700_000_100,
+                releases: vec![legacy.clone()],
+                revoked_release_ids: Vec::new(),
+                signature_algorithm: None,
+            },
+            "publisher-1".into(),
+            &key,
+        );
+        assert_eq!(
+            catalog.verify(&closed, 1_700_000_050),
+            Err(DistributionError::LegacySignatureRejected)
+        );
+        assert_eq!(
+            catalog
+                .verify(&overlap, 1_700_000_050)
+                .unwrap()
+                .releases
+                .len(),
+            1
+        );
+
+        // Re-labelling a legacy signature as v2 does not verify.
+        let mut relabelled = legacy.clone();
+        relabelled.payload.schema_version = 2;
+        relabelled.payload.signature_algorithm = Some(SignatureAlgorithm::Ed25519);
+        assert_eq!(
+            relabelled.verify(&overlap),
+            Err(DistributionError::SignatureVerificationFailed)
+        );
+
+        // A v1 payload that declares an algorithm is rejected before crypto.
+        let mut labelled = legacy.clone();
+        labelled.payload.signature_algorithm = Some(SignatureAlgorithm::Ed25519);
+        assert_eq!(
+            labelled.verify(&overlap),
+            Err(DistributionError::InvalidField(
+                "legacy release cannot declare an algorithm"
+            ))
+        );
+    }
+
+    #[test]
+    fn algorithm_confusion_and_wrong_key_id_are_rejected() {
+        let key = test_key();
+        let signed = SignedComponentRelease::sign(payload(b"firmware"), "publisher-1".into(), &key);
+
+        let mut ml_trust = SigningTrustStore::new();
+        ml_trust
+            .insert(
+                "publisher-1",
+                SignatureAlgorithm::MlDsa65V1,
+                vec![0; ML_DSA_65_PUBLIC_KEY_BYTES],
+            )
+            .unwrap();
+        assert!(matches!(
+            signed.verify(&ml_trust),
+            Err(DistributionError::AlgorithmMismatch {
+                expected: SignatureAlgorithm::Ed25519,
+                ..
+            })
+        ));
+
+        let mut wrong_id = signed.clone();
+        wrong_id.key_id = "publisher-2".into();
+        assert!(matches!(
+            wrong_id.verify(&trust(&key)),
+            Err(DistributionError::UnknownKey(id)) if id == "publisher-2"
+        ));
+
+        let mut relabelled = signed.clone();
+        relabelled.payload.signature_algorithm = Some(SignatureAlgorithm::MlDsa65V1);
+        assert!(matches!(
+            relabelled.verify(&trust(&key)),
+            Err(DistributionError::AlgorithmMismatch { .. })
+        ));
+    }
+
+    #[test]
+    fn release_rejects_oversize_and_catalog_requires_v2_algorithm() {
         let key = test_key();
         let mut too_large = payload(b"x");
         too_large.artifact_size = MAX_ARTIFACT_BYTES + 1;
         let signed = SignedComponentRelease::sign(too_large, "publisher-1".into(), &key);
-        let trusted = HashMap::from([("publisher-1".into(), key.public_key())]);
         assert_eq!(
-            signed.verify(&trusted),
+            signed.verify(&trust(&key)),
             Err(DistributionError::ArtifactTooLarge(MAX_ARTIFACT_BYTES + 1))
+        );
+
+        let mut catalog = SignedComponentCatalog::sign(
+            CatalogPayload {
+                schema_version: DISTRIBUTION_SCHEMA_VERSION,
+                generation: 1,
+                generated_at: 1_700_000_000,
+                expires_at: 1_700_000_100,
+                releases: Vec::new(),
+                revoked_release_ids: Vec::new(),
+                signature_algorithm: None,
+            },
+            "publisher-1".into(),
+            &key,
+        );
+        catalog.payload.signature_algorithm = None;
+        assert_eq!(
+            catalog.verify(&trust(&key), 1_700_000_050),
+            Err(DistributionError::MissingAlgorithm)
         );
     }
 }

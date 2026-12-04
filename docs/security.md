@@ -907,38 +907,63 @@ cannot be recovered.
 ## OTA Firmware Signing
 
 All OTA paths are fail-closed. An artifact is never written to an inactive
-partition unless both its SHA-256 digest and its Ed25519 signature verify
+partition unless both its SHA-256 digest and its signed release envelope verify
 against a pinned public key. A missing key, missing signature, or malformed
 signature is a rejection, not a warning.
 
 ### Controller A/B Updates
 
 The controller appliance updates its A/B root partitions through
-`controller/update_manager.py`. Release artifacts are signed by
-`controller/scripts/sign_release.py` (or the CI `sign-ota` job) over the exact
-artifact bytes, and the manifest carries `sha256` plus a base64-encoded
-64-byte Ed25519 `signature` over those same bytes.
+`controller/update_manager.py`. New releases use the versioned
+`ozma-ota-v2` envelope produced by `controller/scripts/sign_release.py` or
+the CI `sign-ota` job:
 
-At startup the controller loads `controller/ota_signing.pub` as 32 raw bytes.
-If the file is absent, is not a 32-byte Ed25519 key, or the Ed25519 backend
-cannot be imported, the update manager is disabled. In that state
-`check_for_update()` and `apply_update()` return typed `disabled` failures and
-do not contact the update server, download an artifact, or run `dd`. The
-manager reports `enabled`, `disabled_reason`, `disabled_detail`,
-`signing_key_fingerprint`, and `last_error` through `status()`
-(`GET /api/v1/update/status`).
+```json
+{
+  "payload": {
+    "format": "ozma-ota-v2",
+    "envelope_version": 2,
+    "algorithm": "ed25519",
+    "key_id": "ota-signing",
+    "channel": "stable",
+    "release_id": "ozma-controller-v1.2.0.whl",
+    "version": "1.2.0",
+    "sha256": "<64 lowercase hex>",
+    "issued_at": 1760000000,
+    "expires_at": 1760086400
+  },
+  "signature": "<base64>"
+}
+```
 
-Every update must carry a non-empty signature. The manager strictly decodes
-the base64, rejects anything that is not exactly 64 bytes, and verifies the
-signature unconditionally before writing. SHA-256 remains mandatory, but a
-matching digest alone is never sufficient to apply an update.
+The signature covers `b"ozma-ota-v2\0" || suite_byte ||
+canonical_json(payload)`. The canonical JSON is sorted so the signer and
+verifier cannot drift on field order. The envelope binds the algorithm, key
+id, channel, release id, version, artifact SHA-256 and validity window. Both
+Ed25519 (`suite 1`) and FIPS 204 ML-DSA-65 (`suite 2`) profiles are supported;
+the manager's configured profile and key id must match the envelope exactly.
 
-**Migration TODO:** the current contract signs raw artifact bytes without a
-format version or domain-separation tag. Moving to a versioned payload (for
-example `ozma-ota-v2` with an explicit domain prefix and length binding) must
-update `controller/scripts/sign_release.py`, the CI `sign-ota` job,
-`UpdateManager`, and this document together, with a documented dual-read
-migration window. Do not change one signer or verifier in isolation.
+At startup the controller loads `controller/ota_signing.pub` as a raw public
+key and infers the profile from its length (32 bytes Ed25519, 1,952 bytes
+ML-DSA-65). Missing or malformed keys, or an unavailable crypto backend,
+disable the manager. `OZMA_OTA_SIGNING_KEY_ID` overrides the default
+`ota-signing` key id. `check_for_update()` and `apply_update()` return typed
+`disabled` failures and never contact the update server, download an artifact,
+or run `dd` while disabled.
+
+Before any download, `UpdateManager` verifies the envelope signature,
+profile, key id, channel, release id/version, SHA-256 and issued/expiry window.
+It rejects expired envelopes, envelopes issued more than five minutes in the
+future, and version regression against the active slot (`rollback`). After the
+download, SHA-256 is checked again against the signed digest.
+
+**Dual-verify migration.** Raw `.sig` files over artifact bytes are legacy and
+have no algorithm, domain, release or expiry binding. They are rejected unless
+the deployment explicitly sets `OZMA_OTA_ALLOW_LEGACY_SIGNATURES=1`, and they
+are only valid for an Ed25519 OTA key. New manifests must use `.sig.json` v2
+envelopes. The verifier never retries a failed v2 envelope as legacy, and
+never re-labels a legacy signature as v2.
+
 
 ### Device IR Artifacts
 
@@ -953,29 +978,49 @@ unsigned. See `docs/device-ir-artifact-signing.md`.
 
 ### Firmware Manifest
 
-Node firmware images are signed with Ed25519. Nodes verify the signature before writing to the inactive partition. An image that fails verification is rejected.
+Node firmware manifests keep their `firmware-manifest-v1` shape. A detached
+`FirmwareManifestSignature` lives beside the canonical manifest and is
+verified by `ozma-firmware-core` before payload digests are trusted:
 
 ```json
 {
-  "version": "0.3.1",
-  "platform": "milkv-duo-s",
-  "url": "/api/v1/firmware/milkv-duo-s/0.3.1.img.gz",
-  "sha256": "e3b0c44...",
-  "size_bytes": 41943040,
-  "signature": "<base64-encoded Ed25519 signature>",
-  "signed_payload": "milkv-duo-s:0.3.1:<sha256>"
+  "signature_version": 1,
+  "signature_algorithm": "ml-dsa-65-v1",
+  "key_id": "firmware-2026",
+  "signature_hex": "<lowercase hex>"
 }
 ```
 
-The signature covers `<platform_id>:<version>:<sha256_of_image>`, binding content, version, and target platform together.
+The authenticated bytes are
+`b"ozma.firmware.manifest-signature.v1" || 0x00 || suite_byte ||
+u32be(key_id length) || key_id || canonical_manifest_json`. The manifest is
+parsed as `FirmwareManifestV1` and re-serialized compactly first, so
+whitespace/key-order changes do not alter the signature. Ed25519 and
+ML-DSA-65 are supported through the shared `ozma-component` profile and
+trust-store types. Verification accepts only an injected
+`SigningTrustStore`; no trust root is read from the manifest itself.
+
+The loader integration point is `FirmwareCore::from_manifest_json`: a loader
+must call `verify_firmware_manifest_signature(manifest_json, signature,
+trust)` before passing the same bytes and `FirmwarePayloads` to the core.
+This branch does not change the manifest format or wire it into a platform
+partition writer; the verification API and tests are the enforceable
+contract for the loader to call.
+
+The detached signature binds the canonical manifest content, the signature
+suite and the trusted key id. A loader must verify it before accepting any
+payload digest from that manifest.
 
 ### Node Verification Steps
 
-1. Download firmware image.
-2. Verify SHA-256 matches `sha256` field.
-3. Reconstruct `signed_payload` and verify `signature` using the embedded verification public key.
-4. If either check fails: discard image, log error, do not write to flash.
-5. If both pass: write to inactive partition, set boot flag, reboot.
+1. Download the firmware manifest and payloads.
+2. Verify the detached `FirmwareManifestSignature` with the injected trust
+   store, and reject unknown/revoked/expired keys or a profile mismatch.
+3. Recompute each payload digest and compare it with the canonical signed
+   manifest.
+4. If any check fails: discard the image, log the typed error, and do not
+   write flash.
+5. If all pass: write to the inactive partition, set the boot flag, reboot.
 
 ### Rollback
 
