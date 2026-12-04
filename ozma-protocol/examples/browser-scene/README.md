@@ -173,10 +173,10 @@ Set `C4_CHROMIUM` to the absolute path of a Chromium build that offers
 fixture grants local-network access only to its loopback viewer origin.
 
 For latency measurements, record the filesystem backing the output directory
-and `TMPDIR`. The native observer synchronously writes and renames a 1.2 MB
-RGBA snapshot per decoded frame; a busy disk can delay the fixture on the
-same runtime that serves the session. To measure with memory-backed fixture
-I/O on Linux, create an output directory with `mktemp -d /dev/shm/ozma-c4.XXXXXXXX`
+and `TMPDIR`. The native observer keeps decoding but writes a 1.2 MB RGBA
+snapshot only when the verifier requests one. To measure with memory-backed
+fixture I/O on Linux, create an output directory with
+`mktemp -d /dev/shm/ozma-c4.XXXXXXXX`
 and set `TMPDIR` to a subdirectory of that output before launching. Label
 disk-backed and tmpfs-backed results separately.
 

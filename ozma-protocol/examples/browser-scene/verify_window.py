@@ -448,8 +448,14 @@ def live_control(args, client, viewer):
 
     def native():
         path = shared / "native.rgba"
+        request = shared / "native.snapshot"
         if path.exists():
-            return Image.frombytes("RGBA", SIZE, path.read_bytes())
+            image = Image.frombytes("RGBA", SIZE, path.read_bytes())
+            request.unlink()
+            path.unlink()
+            return image
+        if not request.exists():
+            request.touch()
         return None
 
     def canvas():

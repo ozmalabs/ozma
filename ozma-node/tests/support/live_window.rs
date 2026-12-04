@@ -234,6 +234,13 @@ impl NativeScene {
                 };
                 let meta = DecodeMeta::new(0, frame.sequence, frame.keyframe);
                 if let Ok(Some(picture)) = self.decoder.decode(&frame.data, meta).await {
+                    // The verifier requests occasional snapshots. Keep decoding
+                    // continuously without writing every frame to its filesystem.
+                    if !output.join("native.snapshot").exists()
+                        || output.join("native.rgba").exists()
+                    {
+                        return;
+                    }
                     let mut rgba = picture.to_rgba();
                     ozma_client::scene_render::composite_over_video(
                         &self.receiver,
@@ -242,8 +249,11 @@ impl NativeScene {
                         &mut rgba,
                     )
                     .unwrap();
-                    std::fs::write(output.join("native.next.rgba"), rgba).unwrap();
-                    std::fs::rename(output.join("native.next.rgba"), output.join("native.rgba"))
+                    tokio::fs::write(output.join("native.next.rgba"), rgba)
+                        .await
+                        .unwrap();
+                    tokio::fs::rename(output.join("native.next.rgba"), output.join("native.rgba"))
+                        .await
                         .unwrap();
                 }
             }
