@@ -267,7 +267,8 @@ impl X11CaptureConfig {
 /// Build the exact ffmpeg argument vector for one X11 capture.
 ///
 /// ```text
-/// ffmpeg -hide_banner -loglevel error -f x11grab -i <display>+x,y
+/// ffmpeg -hide_banner -loglevel error -fflags nobuffer -f x11grab
+///        -framerate fps -i <display>+x,y
 ///        -pix_fmt rgb24 -f rawvideo -s WxH -r fps -
 /// ```
 ///
@@ -283,8 +284,12 @@ pub fn x11grab_argv(config: &X11CaptureConfig) -> Vec<String> {
         "-hide_banner".to_owned(),
         "-loglevel".to_owned(),
         "error".to_owned(),
+        "-fflags".to_owned(),
+        "nobuffer".to_owned(),
         "-f".to_owned(),
         "x11grab".to_owned(),
+        "-framerate".to_owned(),
+        config.fps.to_string(),
         "-i".to_owned(),
         config.input(),
         "-pix_fmt".to_owned(),
@@ -527,7 +532,7 @@ pub struct X11CaptureSource {
     eof: bool,
     last_sequence: Option<u64>,
     last_pts: Option<u64>,
-    next_emit: Option<Instant>,
+    next_emit: Option<tokio::time::Instant>,
     last_error: Option<String>,
 }
 
@@ -701,15 +706,24 @@ impl CaptureSource for X11CaptureSource {
             }
         };
 
-        // Pace delivery even if the child produced the frame early. A real
-        // x11grab child is already paced by `-r`, so this usually adds no wait.
+        // Keep the cadence anchored to the scheduled deadline. Starting a
+        // full interval after each timer wake would accumulate scheduling
+        // error and let the FFmpeg pipe build up stale frames.
+        let frame_interval = self.frame_interval();
         if let Some(next_emit) = self.next_emit {
-            let now = Instant::now();
+            let now = tokio::time::Instant::now();
             if now < next_emit {
-                tokio::time::sleep(next_emit - now).await;
+                tokio::time::sleep_until(next_emit).await;
             }
+            let next_deadline = next_emit + frame_interval;
+            self.next_emit = Some(if next_deadline > now {
+                next_deadline
+            } else {
+                now + frame_interval
+            });
+        } else {
+            self.next_emit = Some(tokio::time::Instant::now() + frame_interval);
         }
-        self.next_emit = Some(Instant::now() + self.frame_interval());
 
         let pts = monotonic_pts(elapsed_micros(self.origin), self.last_pts);
         let sequence = next_sequence(self.last_sequence);
@@ -923,8 +937,12 @@ mod tests {
                 "-hide_banner",
                 "-loglevel",
                 "error",
+                "-fflags",
+                "nobuffer",
                 "-f",
                 "x11grab",
+                "-framerate",
+                "15",
                 "-i",
                 ":0.0+10,20",
                 "-pix_fmt",
@@ -1136,17 +1154,18 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn instant_frames_are_paced_at_the_configured_fps() {
         let config = small_config().with_fps(10);
-        let data = frame_bytes(1).repeat(2);
+        let data = frame_bytes(1).repeat(3);
         let (mut source, _, _) = test_source(config, FakeMode::Data(data));
 
         let start = tokio::time::Instant::now();
         source.next_frame().await.unwrap();
+        tokio::time::advance(Duration::from_millis(120)).await;
         source.next_frame().await.unwrap();
-        assert!(
-            start.elapsed() >= Duration::from_millis(90),
-            "second frame should wait for the 100 ms frame interval, elapsed {:?}",
-            start.elapsed()
-        );
+        assert_eq!(start.elapsed(), Duration::from_millis(120));
+        source.next_frame().await.unwrap();
+        // The next frame keeps the original 100 ms cadence rather than
+        // adding the 20 ms delay from the previous frame.
+        assert!((Duration::from_millis(200)..Duration::from_millis(220)).contains(&start.elapsed()));
     }
 
     #[tokio::test]
