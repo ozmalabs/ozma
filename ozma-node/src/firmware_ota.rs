@@ -7,7 +7,9 @@
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use ozma_component::update_contract::{SignedUpdate, UpdateError};
+use ozma_component::update_contract::{
+    check_identity_assurance, IdentityAssurance, SignedUpdate, UpdateError,
+};
 use ozma_component::SigningTrustStore;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -33,6 +35,8 @@ pub enum OtaError {
     Cancelled,
     #[error("OTA backend failed: {0}")]
     Backend(String),
+    #[error("signed release flash method does not match selected OTA backend")]
+    WrongMethod,
     #[error("health check failed and rollback is unavailable or failed")]
     RecoveryRequired,
 }
@@ -41,6 +45,8 @@ pub enum OtaError {
 pub struct OtaTarget {
     pub target_id: String,
     pub hardware: String,
+    /// How the backend established `target_id` and `hardware`.
+    pub assurance: IdentityAssurance,
 }
 
 /// Exclusive lease must be shared by every updater that can affect a target.
@@ -54,6 +60,7 @@ impl OtaLease {
 }
 
 pub trait FirmwareOtaBackend: Send + Sync {
+    fn flash_method_id(&self) -> &'static str;
     fn identify(&self) -> Result<OtaTarget, String>;
     fn stage(
         &self,
@@ -102,6 +109,10 @@ impl<B: FirmwareOtaBackend> FirmwareOta<B> {
             revoked,
             image,
         )?;
+        check_identity_assurance(&release.payload.operation, target.assurance)?;
+        if release.payload.flash_method_id.as_deref() != Some(self.backend.flash_method_id()) {
+            return Err(OtaError::WrongMethod);
+        }
         progress(OtaState::Verified);
         if cancelled.load(std::sync::atomic::Ordering::Acquire) {
             return Err(OtaError::Cancelled);
@@ -162,6 +173,9 @@ mod tests {
         writes: Arc<Mutex<usize>>,
     }
     impl FirmwareOtaBackend for Fake {
+        fn flash_method_id(&self) -> &'static str {
+            "serial_bootloader"
+        }
         fn identify(&self) -> Result<OtaTarget, String> {
             Ok(self.target.clone())
         }
@@ -197,6 +211,7 @@ mod tests {
             contract_version: 1,
             release_id: "pilot-1".into(),
             operation: "firmware_ota".into(),
+            flash_method_id: Some("serial_bootloader".into()),
             artifact_type: ArtifactType::FirmwareImage,
             target_id: "node-1".into(),
             compatible_hardware: vec!["esp32-test".into()],
@@ -231,6 +246,7 @@ mod tests {
                     target: OtaTarget {
                         target_id: target_id.into(),
                         hardware: "esp32-test".into(),
+                        assurance: IdentityAssurance::HardwareMeasured,
                     },
                     healthy,
                     rollback,
@@ -259,6 +275,51 @@ mod tests {
             ),
             Err(OtaError::Update(UpdateError::WrongTarget))
         ));
+        assert_eq!(*writes.lock().unwrap(), 0);
+    }
+
+    #[test]
+    fn software_reported_identity_is_refused_before_staging() {
+        let (release, keys, grants, image) = signed();
+        let (mut ota, writes) = runner(true, true, "node-1");
+        ota.backend.target.assurance = IdentityAssurance::SoftwareReported;
+        assert_eq!(
+            ota.run(
+                &release,
+                &keys,
+                1,
+                &grants,
+                &BTreeSet::new(),
+                &image,
+                &AtomicBool::new(false),
+                |_| {}
+            ),
+            Err(OtaError::Update(UpdateError::WeakIdentity))
+        );
+        assert_eq!(*writes.lock().unwrap(), 0);
+    }
+
+    #[test]
+    fn signed_method_must_match_ota_backend_before_staging() {
+        let (release, keys, grants, image) = signed();
+        let (ota, writes) = runner(true, true, "node-1");
+        let key = IdentityKeyPair::from_seed(&[27; 32]);
+        let mut payload = release.payload;
+        payload.flash_method_id = Some("vendor_ota".into());
+        let release = SignedUpdate::sign(payload, "publisher".into(), &key);
+        assert_eq!(
+            ota.run(
+                &release,
+                &keys,
+                1,
+                &grants,
+                &BTreeSet::new(),
+                &image,
+                &AtomicBool::new(false),
+                |_| {}
+            ),
+            Err(OtaError::WrongMethod)
+        );
         assert_eq!(*writes.lock().unwrap(), 0);
     }
 

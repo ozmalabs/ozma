@@ -1,8 +1,9 @@
 # Device update contracts, version 1
 
-Status: design contract for Phase 5A. This defines three distinct operations; a
-firmware image can never be activated as Device IR and a Device IR artifact can
-never be sent to a bootloader.
+Status: design contract for Phase 5A. This defines three distinct operations;
+a firmware image can never be activated as Device IR and a Device IR artifact
+can never be sent to a bootloader. Flashing methods are described by Device IR
+firmware provenance and are not themselves update operations.
 
 ## Operation and authorization model
 
@@ -32,11 +33,28 @@ bootloader chip ID or Device IR host binding); caller input is not identity.
 `compatible_hardware` is a signed nonempty set of exact family/model/revision
 selectors. Adapters reject a mismatch before transfer.
 
+Every observed identity also records how it was established:
+
+| `identity_assurance` | Meaning | Example |
+|---|---|---|
+| `hardware_measured` | Read by the adapter from hardware the target's software cannot rewrite | ESP32 eFuse MAC read through the ROM bootloader |
+| `operator_attested` | An operator with physical access confirmed this exact unit for the job | Serial label checked against the job before flashing |
+| `software_reported` | Reported by software running on the target | MAC address or `/proc/cpuinfo` read through a vendor shell |
+
+Root on a target can forge every `software_reported` value. `initial_flash` and
+`firmware_ota` can leave a target unrecoverable, so they require
+`hardware_measured` or `operator_attested` identity and are refused with
+`WeakIdentity` otherwise, before any transfer. `device_ir_activate` and
+`device_ir_activate` runs inside a host that keeps its own boot path and accepts
+any assurance level.
+
 Firmware artifacts use `artifact_type: firmware_image`, a target boot format,
 version, byte size, lowercase SHA-256, publisher key ID, and signature. Device
 IR artifacts use `artifact_type: device_ir_bundle`, schema version, runtime ABI,
 capability set, resource bindings, byte size, lowercase SHA-256, publisher key
-ID, and signature. Both bind target selectors, artifact type, release ID, and
+ID, and signature. Removable-media artifacts use
+`artifact_type: removable_media_bundle`, byte size, lowercase SHA-256,
+publisher key ID, and signature. All bind target selectors, artifact type, release ID, and
 digest in signed metadata. Firmware compatibility additionally records whether
 boot rollback exists and the required recovery procedure. Device IR activation
 must check schema, ABI, size, digest, capability grants, and effective hardware
@@ -66,6 +84,12 @@ rollback is absent or fails, enter `recovery_required` and use a documented
 independent recovery path. Device IR stages atomically, activates only at a safe
 runtime boundary, health-checks, then commits while retaining the previous
 working revision. On failure it restores the previous revision across restart.
+
+Firmware update releases also sign the `flash_method_id` from the device's
+firmware ledger. The selected adapter MUST match that ID before any target I/O.
+The method describes delivery; it does not constrain the device model to a
+single route. A release's method ID, identity assurance and signed artifact are
+checked together. Device IR may have no known flashing method and remains valid.
 
 ## Version 1 fixture vectors
 

@@ -47,6 +47,7 @@ fn sample_spec() -> DeviceSpec {
             controls: Default::default(),
         },
         planning: PlanningReference::default(),
+        firmware: Default::default(),
         evidence: vec![],
         outputs: vec![Output {
             id: "humidity".into(),
@@ -482,4 +483,80 @@ fn planning_data_requires_citations_and_valid_physical_ranges() {
     assert!(errors
         .iter()
         .any(|d| d.path == "planning.physical.terminal_pitch_mm"));
+}
+
+#[test]
+fn firmware_ledger_is_optional_and_validates_references_and_ozma_signature() {
+    let mut spec = sample_spec();
+    assert!(validate(&spec, ValidationLimits::default()).is_ok());
+    assert!(firmware_warnings(&spec).is_empty());
+    spec.firmware = FirmwareReference {
+        flash_methods: vec![FlashMethod {
+            id: "vendor_ota".into(),
+            kind: FlashMethodKindValue::Known(FlashMethodKind::VendorOta),
+            description: "Signed vendor update route".into(),
+            access: vec![FlashAccess::LocalNetwork { ports: vec![443] }],
+            identity: Some(FlashIdentity::SoftwareReported),
+            recovery: None,
+            references: vec![],
+        }],
+        builds: vec![
+            FirmwareBuild {
+                id: "stock_1".into(),
+                version: "1.0".into(),
+                publisher: FirmwarePublisher::Vendor,
+                publisher_name: Some("Example Vendor".into()),
+                digests: vec![],
+                security_notes: vec![],
+                advisories: vec![],
+                writable_by: vec![],
+                update_methods: vec!["vendor_ota".into()],
+                signing: None,
+            },
+            FirmwareBuild {
+                id: "ozma_1".into(),
+                version: "1.0.0".into(),
+                publisher: FirmwarePublisher::Ozma,
+                publisher_name: Some("Ozma".into()),
+                digests: vec![],
+                security_notes: vec![],
+                advisories: vec![],
+                writable_by: vec!["vendor_ota".into()],
+                update_methods: vec!["vendor_ota".into()],
+                signing: Some(OzmaFirmwareSigning {
+                    key_id: "release-key".into(),
+                    release_id: "ozma-1".into(),
+                    manifest_sha256: "a".repeat(64),
+                }),
+            },
+        ],
+        transitions: vec![FirmwareTransition {
+            from: "stock_1".into(),
+            to: "ozma_1".into(),
+            method: "vendor_ota".into(),
+            status: TransitionStatus::Supported,
+            notes: vec!["Vendor signature chain verified".into()],
+            references: vec![],
+        }],
+    };
+    assert!(validate(&spec, ValidationLimits::default()).is_ok());
+    spec.firmware.transitions[0].method = "missing".into();
+    assert!(validate(&spec, ValidationLimits::default())
+        .unwrap_err()
+        .iter()
+        .any(|d| d.path == "firmware.transitions[0].method"));
+    spec.firmware.transitions[0].method = "vendor_ota".into();
+    spec.firmware.builds[1].signing = None;
+    assert!(validate(&spec, ValidationLimits::default())
+        .unwrap_err()
+        .iter()
+        .any(|d| d.path == "firmware.builds[1].signing"));
+    spec.firmware.builds[1].signing = Some(OzmaFirmwareSigning {
+        key_id: "release-key".into(),
+        release_id: "ozma-1".into(),
+        manifest_sha256: "a".repeat(64),
+    });
+    spec.firmware.builds[1].update_methods.clear();
+    assert!(validate(&spec, ValidationLimits::default()).is_ok());
+    assert_eq!(firmware_warnings(&spec).len(), 1);
 }

@@ -183,6 +183,7 @@ mod tests {
             contract_version: 1,
             release_id: "ir-release".into(),
             operation: "device_ir_activate".into(),
+            flash_method_id: None,
             artifact_type: ArtifactType::DeviceIrBundle,
             target_id: "node-1".into(),
             compatible_hardware: vec!["linux-host".into()],

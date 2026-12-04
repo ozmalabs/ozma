@@ -12,6 +12,7 @@ pub mod devicetree_import;
 mod execute;
 mod model;
 pub mod svd_import;
+pub mod trace_import;
 mod validate;
 
 pub use artifact::{
@@ -28,4 +29,4 @@ pub use execute::{
     ExecutionError, ExecutionResult, Value,
 };
 pub use model::*;
-pub use validate::{validate, Diagnostic, ValidationLimits};
+pub use validate::{firmware_warnings, validate, Diagnostic, ValidationLimits};

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
 //! Compile a JSON device IR specification to a deterministic Ozma artifact.
 
-use ozma_device_ir::{compile, DeviceSpec, MAX_ARTIFACT_BYTES};
+use ozma_device_ir::{compile, firmware_warnings, DeviceSpec, MAX_ARTIFACT_BYTES};
 use std::io::{self, Read, Write};
 use std::process::ExitCode;
 
@@ -67,6 +67,9 @@ fn run() -> Result<(), String> {
     };
     let spec: DeviceSpec = serde_json::from_slice(&source)
         .map_err(|e| format!("input is not a valid DeviceSpec JSON document: {e}"))?;
+    for warning in firmware_warnings(&spec) {
+        eprintln!("warning: {}: {}", warning.path, warning.message);
+    }
     let artifact = compile(&spec).map_err(|e| e.to_string())?;
 
     match output.as_deref() {
