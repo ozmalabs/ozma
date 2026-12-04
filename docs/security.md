@@ -85,6 +85,30 @@ Mobile clients occupy a distinct `/16` (`10.202.0.0/16`) that is explicitly **ex
 
 ---
 
+## HID Transport Encryption (Fail-Closed)
+
+Input reaches a node over the legacy UDP HID path only inside an authenticated
+`SessionState` established by `controller/session.py` (X25519 + Ed25519 identity
+binding → HKDF-SHA-256 → XChaCha20-Poly1305). The hybrid QUIC/WebTransport path
+is the target transport; the legacy UDP envelope is only for
+controller-compatible nodes and has the same mandatory session gate.
+
+- If there is no `SessionManager`, no active node, or no session for that node,
+  `controller/hid.py` drops the event. It never falls back to `type || payload`
+  plaintext.
+- Session setup uses the authenticated HTTP `/session/init` handshake.
+  Keystrokes are never used to bootstrap a session.
+- Dropped events are counted (`HIDForwarder.status()` exposes
+  `encrypted_session_required`, `dropped_unauthenticated`, `last_drop_reason`)
+  and logged at most once every 10 seconds. Logs contain node IDs and counts,
+  never keystroke data.
+- `controller/transport.py` requires PyNaCl for key generation, Ed25519
+  signing/verification and XChaCha20-Poly1305 encrypt/decrypt. Missing PyNaCl
+  raises `CryptoConfigError` at `SessionManager` startup, so the controller does
+  not start degraded.
+- `OZMA_ALLOW_INSECURE_TRANSPORT` and the HMAC-only unencrypted mode have been
+  removed. There is no plaintext or authenticated-but-unencrypted fallback.
+
 ## Device Assurance Levels
 
 Every Ozma endpoint — hardware node, desktop agent, mobile app — is assigned a **device assurance level** at enrollment based on the hardware security capabilities it can demonstrate. This level is stored in the controller's device registry, surfaced in the admin UI, and can be used as a policy gate.
@@ -220,6 +244,37 @@ These policies are configurable per controller via `PUT /api/v1/security/assuran
 
 ---
 
+### Mesh QUIC certificate trust
+
+Mesh QUIC uses TLS 1.3 with mandatory mutual certificates. Two trust modes are
+explicit: controller-issued `mesh-ca:<fingerprint>` or `self-signed-pin`.
+There is no unauthenticated listener/client mode.
+
+- **Issuance requires a one-time token.** The controller signs a CSR only with
+  an operator-provisioned token bound to one node id and the CSR SPKI SHA-256.
+  Tokens are single use, expire, and are stored digest-only (`0600`). The
+  persistent node bearer token (from registration or `--api-token`) authorises
+  revocation-feed and TURN reads but never certificate issuance. Nodes pass the
+  token via `--mesh-enrollment-token`/`OZMA_MESH_ENROLLMENT_TOKEN` or a `0600`
+  `--mesh-enrollment-token-file`; without one they do not create a CSR or request
+  a certificate. Re-enrollment/rotation needs a fresh token bound to the new CSR
+  key; a consumed token cannot be reused.
+- **Session resumption is disabled.** Mesh client configs use
+  `Resumption::disabled()` and servers set `send_tls13_tickets = 0`; QUIC early
+  data is also disabled. Every connection performs a full handshake and checks
+  the peer leaf certificate against the current revocation set, so a cached
+  ticket cannot outlive a revocation.
+- **Revocations are active.** A signed feed is verified against every trusted
+  CA in the rotation chain, merged additively (fingerprints globally, serials
+  scoped to the signing CA), and checked for replay/future/stale windows. The
+  last applied `issued_at` per CA key id is persisted `0600`; an older valid feed
+  cannot erase a revocation. Applying a feed closes any active link whose peer
+  certificate is revoked.
+- **Rotation overlap is time-bounded.** The `previous_ca_not_after` deadline is
+  enforced inside the TLS verifier on every handshake, not only when the
+  identity loads. After the overlap a listener stops trusting old-CA leaves
+  without a restart.
+
 ## Mobile Client Authentication
 
 The Ozma app (Android + iOS) authenticates to controller services without a system-wide VPN. This is required because a system-wide VPN disrupts Android Auto and CarPlay.
@@ -242,6 +297,15 @@ Mobile client certificates are signed by a dedicated **Mobile Client CA** — a 
 - A compromised Mesh CA cannot forge mobile client credentials
 - A compromised Mobile Client CA cannot forge node identities
 - Revocation lists and cert stores for each trust domain remain independent
+
+The Mobile Client CA certificate/key pair and the mobile device/revocation
+ledger are persisted in the controller state directory (`OZMA_MOBILE_STATE_DIR`,
+default `<controller>/mobile_state`) as `mobile-ca.cert.pem`,
+`mobile-ca.key.pem`, and `mobile-enrollment-state.json`. The directory is
+`0700`; every file is `0600`. On restart the pair and ledger are loaded, not
+regenerated. A partial, malformed, mismatched, or foreign-CA state file raises a
+typed `mobile_ca_*`/`mobile_state_*` error and stops the feature rather than
+silently resetting the CA (which would invalidate every enrolled device).
 
 ### Hardware-Backed Key Storage
 
@@ -270,13 +334,18 @@ Enrollment provisions both credentials in a single step:
 
 2. User scans QR in the Ozma app. The app:
    - Generates a WireGuard keypair (X25519) and an mTLS keypair (P-256) in hardware-backed storage
-   - Requests **Android Key Attestation** (or **App Attest** on iOS) on the mTLS keypair — proof that the key was generated on a real device inside hardware-backed storage, verifiable without Google/Apple servers after initial registration
+   - Requests **Android Key Attestation** (or **App Attest** on iOS) on the mTLS keypair — proof that the key was generated on a real device inside hardware-backed storage
    - Sends `POST /api/v1/mobile/enroll` with both public keys, the enrollment token, and the attestation token
 
 3. Controller validates:
    - Enrollment token is valid, unused, and not expired (marks it consumed immediately)
-   - Play Integrity / App Attest verdict (recorded; enforcement is admin-configurable)
-   - Android Key Attestation chain (verifies the mTLS key is hardware-backed)
+   - Attestation token through a server-side verifier, when one is configured
+   - The CSR/public key is P-256 and (for a CSR) the PKCS#10 signature is valid
+
+   Client-supplied `key_attestation`, `play_integrity_verdict`, or `verified`
+   flags are **not** evidence and are ignored. Without a configured verifier the
+   enrollment is recorded as `unverified` with the reason
+   `attestation_verifier_not_configured`.
 
 4. Controller responds with:
    - WireGuard peer config (controller public key, allowed IPs, endpoint)
@@ -290,17 +359,58 @@ Enrollment provisions both credentials in a single step:
 - **Lifetime**: 30 days
 - **Renewal**: background task begins renewal at day 15. Uses `WorkManager` (Android) or `BGTaskScheduler` (iOS) with `RequiresNetworkConnectivity`. Exponential backoff on failure.
 - **Expiry warnings**: in-app notification at 7 days remaining; persistent notification at 3 days; access degraded at expiry
-- **Renewal authentication**: the renewal request (`POST /api/v1/mobile/renew`) is authenticated with the existing mTLS cert — no user interaction required
+- **Renewal authentication**: the renewal request (`POST /api/v1/mobile/renew`) is authenticated by the existing mTLS certificate **and** a proof-of-possession signature from that certificate's private key. The request carries a fresh PKCS#10 CSR and a `renew_proof`:
+
+  ```json
+  {
+    "csr_pem": "-----BEGIN CERTIFICATE REQUEST-----...",
+    "renew_proof": {
+      "signature": "base64 ECDSA P-256/SHA-256",
+      "timestamp": 1700000000,
+      "expires_at": 1700000300
+    }
+  }
+  ```
+
+  The signature covers the domain-separated, newline-delimited payload
+  `ozma-mobile-renew-proof-v1` plus the old certificate SHA-256 fingerprint,
+  the new CSR SPKI SHA-256, the certificate's user/device ids, the timestamp,
+  and the expiry. Proofs older than 5 minutes, expired proofs, proofs with a
+  lifetime over 10 minutes, and reused signatures are rejected. A CSR whose key
+  equals the current certificate key is rejected as a no-op. The old serial is
+  revoked only after the replacement certificate has been issued.
+
+  **One-time proof and key rotation (Android).** Each renewal generates a fresh
+  P-256 keypair and PKCS#10 CSR in AndroidKeyStore under the inactive alias.
+  The proof is signed once by the current certificate key; the controller
+  records the signature digest and rejects replays. The app keeps the old key
+  active and the local certificate unchanged until the response has been parsed,
+  the new leaf's public key has been matched to the CSR, and the new leaf + CA
+  have been committed together. Only then does it switch the active alias and
+  delete the old key. A typed `renew_proof_*` or `renew_key_unchanged` rejection
+  is surfaced to the user and leaves the old identity usable; the temporary new
+  key is discarded.
+
 
 ### Attestation
 
 | Mechanism | Platform | What it proves | When checked |
 |---|---|---|---|
-| Android Key Attestation | Android | mTLS private key is hardware-backed, generated on this device | At enrollment (key attestation chain verified server-side) |
-| App Attest | iOS | mTLS key was generated inside this device's Secure Enclave by your genuine app | At enrollment |
-| Play Integrity | Android | Device passes basic Android CDD integrity checks; app is genuine | At enrollment (verdict recorded) |
+| Android Key Attestation | Android | mTLS private key is hardware-backed, generated on this device | At enrollment (server-side verifier) |
+| App Attest | iOS | mTLS key was generated inside this device's Secure Enclave by your genuine app | At enrollment (server-side verifier) |
+| Play Integrity | Android | Device passes basic Android CDD integrity checks; app is genuine | At enrollment (server-side verifier; client verdict JSON ignored) |
 
-Attestation is recorded in the enrollment record and surfaced in the admin UI. Failed or missing attestation logs a security event but does not hard-reject enrollment by default. Admins can enable `require_device_integrity` policy to gate enrollment on passing attestation.
+Attestation is recorded in the enrollment record and surfaced in the admin UI. Failed or missing attestation logs a security event but does not hard-reject enrollment by default. Admins can enable `require_device_integrity` policy to gate enrollment on passing attestation; with the policy on, enrollment fails closed (`403 integrity_required`) until a verifier is configured and accepts the token.
+
+**Verifier integration (external step).** The controller exposes an
+`AttestationVerifier` protocol with a single
+`verify(token, platform, key_backing_tier, user_id, device_id) -> bool` method.
+The production implementation must call Google Play Integrity / the Android Key
+Attestation chain verifier / Apple App Attest and return `True` only after
+validating signatures, nonce binding, package/bundle id, and the requested
+device-integrity verdicts. Until that adapter is installed, tokens are recorded
+as `unverified` and `require_device_integrity` denies enrollment.
+
 
 ### Device Management
 
@@ -311,6 +421,17 @@ DELETE /api/v1/mobile/devices/{id}         — revoke (user: own devices; admin:
 POST   /api/v1/mobile/enroll              — enrollment (QR token required; unauthenticated)
 POST   /api/v1/mobile/renew               — cert renewal (mTLS-authenticated)
 ```
+
+**Client certificate source.** The controller accepts the mTLS client
+certificate only from the verified ASGI TLS extension
+(`scope["extensions"]["tls"]["client_cert"]`), a server-side `ssl_object` /
+`transport.get_extra_info("peercert")`, or middleware-set
+`request.state.mtls_cert_pem`. `X-Client-Cert` / `X-SSL-Client-Cert` headers are
+ignored by default. They are accepted only when the TCP peer address matches an
+explicit CIDR in `OZMA_TRUST_CLIENT_CERT_PROXY` (comma-separated, e.g.
+`10.0.0.0/8,127.0.0.1/32`); a header from any other peer is rejected with
+`401 untrusted_client_cert_source`. Do not enable this behind a proxy that does
+not strip client-supplied versions of those headers.
 
 **Revocation** is immediate on `DELETE`:
 1. WireGuard peer removed — new handshakes fail within seconds
@@ -380,6 +501,18 @@ Server and kiosk nodes **never** require consent — there's no one to ask. Work
 ### Audit Logging
 
 All control plane actions are recorded in a tamper-evident hashchained audit log (enabled by default). Events include: authentication attempts, remote desktop sessions, agent actions, scenario switches, power operations.
+
+**Chain format and verification.** Daily JSONL files use entry format v2: every persisted field — version, algorithm, timestamp, type, source, severity, data and `prev_hash` — is serialized as canonical JSON and hashed with the full 256-bit SHA-256 (or HMAC-SHA-256 in keyed mode). A per-file sidecar (`audit-YYYYMMDD.head.json`) records the head hash, byte size, entry count, keying mode and keyed boundary. Restarts reload the last hash and append to the same file; only a new daily file starts at the explicit `genesis` anchor. Verification walks the entire file from entry zero, checks every link, and compares the file's size, entry count and head with the sidecar. Prefix and tail truncation, field tampering, and re-chaining that changes the persisted head are rejected. Logger startup fails closed if the existing daily chain does not verify.
+
+**Permissions and durability.** The audit directory is mode `0700`; logs and head state are mode `0600`. Each record is written with one `O_APPEND` write followed by `fsync`, and state updates use write-temp/`fsync`/`os.replace`. One writer per audit directory is supported.
+
+**Keyed mode.** Set `OZMA_AUDIT_HMAC_KEY_FILE` to a regular file containing at least 32 raw key bytes with no group/other access (mode `0600` or stricter). Keyed entries use `alg=hmac-sha256`; the head sidecar is itself HMAC-authenticated and records the index where keying began. A missing or wrong key fails closed, and an entry cannot silently fall back to unkeyed SHA-256 after the keyed boundary. Enabling the key upgrades an existing unkeyed chain at a recorded boundary.
+
+Without that variable the chain remains unkeyed SHA-256 only. In that mode a writer with access to the log and its head state can re-chain it, so verification and `AuditLogger.status()` explicitly report `keyed: false` and an unkeyed warning rather than implying authenticity.
+
+**Legacy files.** Format v1 files (32-hex truncated SHA-256, `severity` and `prev_hash` omitted from the preimage) remain verifiable and are reported as `legacy: true`. Their historical restart points that reset to `genesis` are recognised. Only the fields v1 actually hashed are authenticated; v1 `severity` tampering and tail truncation of a v1 file without a sidecar cannot be detected.
+
+**Residual limitations.** HMAC mode protects in-place modification, algorithm downgrade, truncation relative to the keyed head state, and re-chaining without the key. It cannot detect a writer deleting or replacing the entire log plus head state and substituting a self-consistent legacy file: local files cannot anchor their own history. Ship logs and verification results to an append-only remote/SIEM target when that threat matters. Key rotation is not implemented; changing the key makes existing keyed head states unverifiable until explicitly migrated. Unkeyed chains do not authenticate a publisher and should not be used where file-writer tampering is in scope.
 
 ---
 
@@ -495,9 +628,54 @@ Sensitive files are written with restrictive permissions:
 
 ## OTA Firmware Signing
 
-Firmware images are signed with Ed25519. Nodes verify the signature before writing to the inactive partition. An image that fails verification is rejected.
+All OTA paths are fail-closed. An artifact is never written to an inactive
+partition unless both its SHA-256 digest and its Ed25519 signature verify
+against a pinned public key. A missing key, missing signature, or malformed
+signature is a rejection, not a warning.
+
+### Controller A/B Updates
+
+The controller appliance updates its A/B root partitions through
+`controller/update_manager.py`. Release artifacts are signed by
+`controller/scripts/sign_release.py` (or the CI `sign-ota` job) over the exact
+artifact bytes, and the manifest carries `sha256` plus a base64-encoded
+64-byte Ed25519 `signature` over those same bytes.
+
+At startup the controller loads `controller/ota_signing.pub` as 32 raw bytes.
+If the file is absent, is not a 32-byte Ed25519 key, or the Ed25519 backend
+cannot be imported, the update manager is disabled. In that state
+`check_for_update()` and `apply_update()` return typed `disabled` failures and
+do not contact the update server, download an artifact, or run `dd`. The
+manager reports `enabled`, `disabled_reason`, `disabled_detail`,
+`signing_key_fingerprint`, and `last_error` through `status()`
+(`GET /api/v1/update/status`).
+
+Every update must carry a non-empty signature. The manager strictly decodes
+the base64, rejects anything that is not exactly 64 bytes, and verifies the
+signature unconditionally before writing. SHA-256 remains mandatory, but a
+matching digest alone is never sufficient to apply an update.
+
+**Migration TODO:** the current contract signs raw artifact bytes without a
+format version or domain-separation tag. Moving to a versioned payload (for
+example `ozma-ota-v2` with an explicit domain prefix and length binding) must
+update `controller/scripts/sign_release.py`, the CI `sign-ota` job,
+`UpdateManager`, and this document together, with a documented dual-read
+migration window. Do not change one signer or verifier in isolation.
+
+### Device IR Artifacts
+
+Device IR artifact format 2 uses ML-DSA-65 envelopes over a domain-separated
+payload that binds the signature-profile suite byte, artifact version, runtime
+ABI, device id, spec digest, signer key id and optional signing time. The node
+verifies the artifact envelope in addition to the Ed25519 publisher update
+envelope; external and assigned artifacts fail closed by default. Unsigned
+artifacts are accepted only with the explicit development override, and version
+1 artifacts are rejected with a typed legacy Ed25519 error rather than loaded as
+unsigned. See `docs/device-ir-artifact-signing.md`.
 
 ### Firmware Manifest
+
+Node firmware images are signed with Ed25519. Nodes verify the signature before writing to the inactive partition. An image that fails verification is rejected.
 
 ```json
 {

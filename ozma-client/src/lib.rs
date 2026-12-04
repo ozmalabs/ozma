@@ -52,7 +52,7 @@ pub use capture::{
 };
 pub use cert::{
     certificate_der_from_base64, certificate_fingerprint, load_certificate, normalize_fingerprint,
-    parse_certificate, verify_certificate_fingerprint,
+    parse_certificate, verify_certificate_fingerprint, verify_descriptor_fingerprint,
 };
 pub use connect::{
     new_connect_registration_id, ConnectClient, ConnectClientBuilder, ConnectController,

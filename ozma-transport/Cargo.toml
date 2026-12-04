@@ -14,11 +14,12 @@ quic = ["dep:quinn", "dep:rustls", "dep:rcgen", "dep:socket2", "dep:ozma-crypto"
 # at runtime; enabling this feature adds no build-time GnuTLS or library link.
 kernel-quic = ["quic", "dep:libc", "dep:libloading"]
 # WebTransport (HTTP/3) listener and native proof client. Mirrors `quic` byte
-# for byte on the channel framing and is what a browser connects to.
-webtransport = ["dep:wtransport", "dep:ozma-crypto", "tokio/net", "tokio/io-util"]
-# Test/development only: lets `WebTransportClient` skip certificate validation
-# instead of pinning a SHA-256 hash. Never enable this for a shippable build.
-webtransport-insecure = ["webtransport", "wtransport/dangerous-configuration"]
+# for byte on the channel framing and is what a browser connects to. This is a
+# classical browser TLS profile: `wtransport`'s ring defaults (ECDSA P-256
+# identity, X25519 key exchange) plus SHA-256 certificate-hash pinning, not the
+# hybrid `X25519MLKEM768` profile used by native session QUIC.
+webtransport = ["dep:wtransport", "tokio/net", "tokio/io-util"]
+
 # Candidate gathering and native session relay: host interfaces, STUN
 # server-reflexive candidates and TURN relay candidates/socket through
 # `ozma-turn`.
@@ -52,10 +53,9 @@ rcgen = { version = "0.13", optional = true, default-features = false, features 
 # code, so the raw `socket(2)` call goes through socket2 rather than libc.
 socket2 = { workspace = true, optional = true }
 
-# WebTransport is opt-in. Default features bring `self-signed` (ECDSA P-256,
-# <=14 day identities) and the ring crypto provider, matching the rest of the
-# workspace. `dangerous-configuration` is only reachable through
-# `webtransport-insecure` above.
+# WebTransport is opt-in and always validates the peer: `wtransport` pins the
+# SHA-256 of the server certificate. Insecure certificate bypass is not a
+# crate feature, so a release build cannot enable it accidentally.
 wtransport = { version = "0.7", optional = true }
 
 [dev-dependencies]

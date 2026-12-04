@@ -608,14 +608,17 @@ pub fn registration_payload(
     hid_udp_port: u16,
     txt: &HashMap<String, String>,
 ) -> Value {
-    registration_payload_with_csr(node_id, host, hid_udp_port, txt, None, None)
+    registration_payload_with_csr(node_id, host, hid_udp_port, txt, None, None, None)
 }
 
-/// Registration body with an optional mesh CA CSR.
+/// Registration body with an optional mesh CA CSR and one-time enrollment
+/// token.
 ///
 /// The CSR is a public PKCS#10 request; it is placed directly in the JSON body
 /// (never in mDNS TXT) and the matching private key stays in the node state
-/// directory. The controller validates the CSR CN/SAN against `node_id`.
+/// directory. The one-time token authorises the controller to sign it; the
+/// persistent node bearer token does not. Both are removed from TXT by
+/// [`is_secret_field`](fn.is_secret_field.html).
 pub fn registration_payload_with_csr(
     node_id: &str,
     host: &str,
@@ -623,6 +626,7 @@ pub fn registration_payload_with_csr(
     txt: &HashMap<String, String>,
     mesh_ca_csr: Option<&str>,
     mesh_node_id: Option<&str>,
+    mesh_enrollment_token: Option<&str>,
 ) -> Value {
     let mut payload = json!({
         "id":   node_id,
@@ -658,6 +662,12 @@ pub fn registration_payload_with_csr(
             if let Some(mesh_node_id) = mesh_node_id.map(str::trim).filter(|id| !id.is_empty()) {
                 object.insert("mesh_node_id".to_owned(), json!(mesh_node_id));
             }
+            if let Some(token) = mesh_enrollment_token
+                .map(str::trim)
+                .filter(|token| !token.is_empty())
+            {
+                object.insert("mesh_enrollment_token".to_owned(), json!(token));
+            }
         }
     }
 
@@ -691,7 +701,8 @@ struct RegistrationResponse {
 pub struct RegistrationReceipt {
     pub turn_credentials: Option<TurnCredentialSet>,
     pub mesh_ca: Option<MeshCaCredentialSet>,
-    /// One-time node bearer token minted when controller auth is enabled.
+    /// Persistent node bearer token minted when controller auth is enabled.
+    /// Authenticates feed/TURN requests; never authorises issuance.
     pub node_enrollment_token: Option<String>,
 }
 
@@ -707,11 +718,19 @@ pub async fn register(
     hid_udp_port: u16,
     txt: &HashMap<String, String>,
 ) -> Result<Option<TurnCredentialSet>, Box<dyn std::error::Error + Send + Sync>> {
-    Ok(
-        register_full(base_url, node_id, host, hid_udp_port, txt, None, None, None)
-            .await?
-            .turn_credentials,
+    Ok(register_full(
+        base_url,
+        node_id,
+        host,
+        hid_udp_port,
+        txt,
+        None,
+        None,
+        None,
+        None,
     )
+    .await?
+    .turn_credentials)
 }
 
 /// Register and return every controller-issued artifact (TURN and mesh CA).
@@ -731,11 +750,19 @@ pub async fn register_full(
     mesh_ca_csr: Option<&str>,
     mesh_node_id: Option<&str>,
     api_token: Option<&str>,
+    mesh_enrollment_token: Option<&str>,
 ) -> Result<RegistrationReceipt, Box<dyn std::error::Error + Send + Sync>> {
     let url = format!("{}/api/v1/nodes/register", base_url.trim_end_matches('/'));
 
-    let mut payload =
-        registration_payload_with_csr(node_id, host, hid_udp_port, txt, mesh_ca_csr, mesh_node_id);
+    let mut payload = registration_payload_with_csr(
+        node_id,
+        host,
+        hid_udp_port,
+        txt,
+        mesh_ca_csr,
+        mesh_node_id,
+        mesh_enrollment_token,
+    );
     if let Some(token) = api_token.map(str::trim).filter(|token| !token.is_empty()) {
         if let Some(object) = payload.as_object_mut() {
             object.insert("api_token".to_owned(), json!(token));
@@ -1364,9 +1391,11 @@ mod tests {
             &txt,
             Some(csr),
             Some("node-a"),
+            Some("one-time-token"),
         );
         assert_eq!(payload["mesh_ca_csr"], csr);
         assert_eq!(payload["mesh_node_id"], "node-a");
+        assert_eq!(payload["mesh_enrollment_token"], "one-time-token");
         assert!(
             !registration_payload("node-a._ozma._udp.local.", "192.0.2.10", 7331, &txt,)
                 .as_object()

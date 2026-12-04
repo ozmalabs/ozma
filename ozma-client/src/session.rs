@@ -1364,9 +1364,9 @@ async fn connect_quic_descriptor(
     config: &NativeClientConfig,
     channels: ChannelMap,
 ) -> Result<QuicTransport, ApiError> {
-    cert::verify_certificate_fingerprint(
+    cert::verify_descriptor_fingerprint(
         certificate_der,
-        descriptor.certificate_fingerprint.as_deref().unwrap_or(""),
+        descriptor.certificate_fingerprint.as_deref(),
     )?;
     let endpoint = descriptor
         .endpoint
@@ -1396,9 +1396,9 @@ async fn connect_quic_candidate(
     config: &NativeClientConfig,
     channels: ChannelMap,
 ) -> Result<QuicTransport, ApiError> {
-    cert::verify_certificate_fingerprint(
+    cert::verify_descriptor_fingerprint(
         certificate_der,
-        descriptor.certificate_fingerprint.as_deref().unwrap_or(""),
+        descriptor.certificate_fingerprint.as_deref(),
     )?;
     let address = resolve_endpoint(&candidate.endpoint).await?;
     let quic = quic_config_for(descriptor, config);

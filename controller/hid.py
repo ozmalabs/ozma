@@ -5,6 +5,11 @@ HID input capture and UDP forwarding.
 Reads events from evdev keyboard and mouse devices, translates them into
 the tinynode wire format, and sends UDP packets to the active node.
 
+Security: HID forwarding is fail-closed. Every packet must be encrypted with
+an established SessionState (XChaCha20-Poly1305). If there is no authenticated
+session, the event is dropped, counted and rate-limit logged — never sent in
+plaintext. Session setup uses the authenticated HTTP handshake in session.py.
+
 Wire format (matches tinynode/node/listener.py):
   Keyboard: 0x01 + 8-byte HID boot report
     [modifier, 0x00, key1, key2, key3, key4, key5, key6]
@@ -17,8 +22,9 @@ import asyncio
 import logging
 import socket
 import struct
+import time
 from pathlib import Path
-from typing import TYPE_CHECKING, Iterator
+from typing import TYPE_CHECKING, Any, Iterator
 
 import evdev
 from evdev import InputDevice, categorize, ecodes
@@ -38,6 +44,10 @@ log = logging.getLogger("ozma.hid")
 # HID boot report constants
 MAX_KEYS = 6
 ABSOLUTE_MAX = 32767
+
+# Unauthenticated HID is dropped, never sent. Warn at most this often while
+# still counting every dropped event for status/observability.
+DROP_WARN_INTERVAL = 10.0
 
 
 VIRTUAL_DEVICE_PREFIX = "ozma-virtual-"
@@ -208,6 +218,14 @@ class HIDForwarder:
         self._tasks: list[asyncio.Task] = []
         self._captured: set[str] = set()  # paths currently being captured
 
+        # Fail-closed HID: events without an authenticated encrypted session
+        # are dropped and counted. This counter is exposed via status().
+        self._dropped_unauthenticated: int = 0
+        self._drops_since_warning: int = 0
+        self._last_drop_warning: float = 0.0
+        self._last_drop_reason: str | None = None
+        self._last_drop_node_id: str | None = None
+
         # Hotkey map: evdev keycode → (control_name, surface_id)
         # Populated by register_hotkey(); checked in _kbd_loop before forwarding
         self._hotkey_map: dict[int, tuple[str, str]] = {}
@@ -298,28 +316,69 @@ class HIDForwarder:
             return node.id
         return None
 
-    def _send_udp(self, packet_type: int, payload: bytes) -> None:
+    @property
+    def dropped_unauthenticated(self) -> int:
+        """Number of HID events dropped because no authenticated session existed."""
+        return self._dropped_unauthenticated
+
+    def status(self) -> dict[str, Any]:
+        """Expose the fail-closed HID policy and drop counters."""
+        return {
+            "encrypted_session_required": True,
+            "dropped_unauthenticated": self._dropped_unauthenticated,
+            "last_drop_reason": self._last_drop_reason,
+            "last_drop_node_id": self._last_drop_node_id,
+        }
+
+    def _record_unauthenticated_drop(self, node_id: str | None, reason: str) -> None:
+        """Count and rate-limit a dropped HID event. Never logs key data."""
+        self._dropped_unauthenticated += 1
+        self._drops_since_warning += 1
+        self._last_drop_reason = reason
+        self._last_drop_node_id = node_id
+
+        now = time.monotonic()
+        if now - self._last_drop_warning < DROP_WARN_INTERVAL:
+            return
+        log.warning(
+            "HID event dropped (%s) for active node %s: an authenticated "
+            "encrypted session is required; %d dropped in total, %d since the "
+            "last warning",
+            reason,
+            node_id or "<none>",
+            self._dropped_unauthenticated,
+            self._drops_since_warning,
+        )
+        self._last_drop_warning = now
+        self._drops_since_warning = 0
+
+    def _send_udp(self, packet_type: int, payload: bytes) -> bool:
+        """Send an AEAD-encrypted HID packet, or drop it if unauthenticated.
+
+        There is no plaintext fallback: a missing session manager, a missing
+        session for the active node, or no active node all fail closed. Session
+        setup itself uses the authenticated HTTP handshake in session.py.
+        """
         node = self._state.get_active_node()
         if node is None:
-            return
+            self._record_unauthenticated_drop(None, "no_active_node")
+            return False
 
-        # Encrypt if we have a session with this node
-        if self._session_mgr:
-            session = self._session_mgr.get_session(node.id)
-            if session:
-                packet = session.encrypt(packet_type, payload)
-                try:
-                    self._sock.sendto(packet, (node.host, node.port))
-                except OSError as e:
-                    log.debug("UDP send error: %s", e)
-                return
+        if self._session_mgr is None:
+            self._record_unauthenticated_drop(node.id, "no_session_manager")
+            return False
 
-        # Fallback: plaintext (for unpaired nodes or during session setup)
-        packet = bytes([packet_type]) + payload
+        session = self._session_mgr.get_session(node.id)
+        if session is None:
+            self._record_unauthenticated_drop(node.id, "no_session")
+            return False
+
+        packet = session.encrypt(packet_type, payload)
         try:
             self._sock.sendto(packet, (node.host, node.port))
         except OSError as e:
             log.debug("UDP send error: %s", e)
+        return True
 
     async def _kbd_loop(self, dev: InputDevice) -> None:
         try:

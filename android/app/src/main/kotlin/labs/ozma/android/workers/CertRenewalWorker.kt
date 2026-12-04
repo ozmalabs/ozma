@@ -4,7 +4,6 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import android.os.Build
-import android.util.Base64
 import androidx.core.app.NotificationCompat
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
@@ -16,9 +15,9 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import labs.ozma.android.R
 import labs.ozma.android.crypto.KeystoreIdentityManager
+import labs.ozma.android.crypto.MobileCertificateRenewal
 import labs.ozma.android.network.MobileApiException
 import labs.ozma.android.network.MobileEnrollmentClient
-import java.security.KeyStore
 import java.util.concurrent.TimeUnit
 
 enum class CertLifecycleState {
@@ -129,36 +128,35 @@ class CertRenewalWorker(
         val controllerUrl = inputData.getString(KEY_CONTROLLER_URL)
         val controllerPin = inputData.getString(KEY_CONTROLLER_PIN)
         if (!controllerUrl.isNullOrBlank()) {
-            val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-            val pubKeyDer = ks.getCertificate("ozma_mtls_p256")?.publicKey?.encoded
-            if (pubKeyDer != null) {
-                val client = MobileEnrollmentClient(
-                    baseUrl = controllerUrl,
-                    pinnedControllerSha256 = controllerPin,
-                    clientKeyProvider = { privateKey to cert },
-                )
-                val pubBase64 = Base64.encodeToString(pubKeyDer, Base64.NO_WRAP)
-                val result = client.renew(pubBase64)
-                if (result.isSuccess) {
-                    identity.storeSignedMtlsCertificatePem(result.getOrThrow().clientCertificatePem)
-                    return Result.success()
-                }
-                val err = result.exceptionOrNull()
-                if (err is MobileApiException && (err.statusCode == 401 || err.statusCode == 403)) {
-                    postExpiryNotification(decision)
-                    return Result.failure()
-                }
-                postExpiryNotification(decision)
-                return Result.retry()
+            val client = MobileEnrollmentClient(
+                baseUrl = controllerUrl,
+                pinnedControllerSha256 = controllerPin,
+                clientKeyProvider = { privateKey to cert },
+            )
+            val result = MobileCertificateRenewal.renew(identity, client)
+            if (result.isSuccess) {
+                return Result.success()
             }
+            val err = result.exceptionOrNull()
+            if (err is MobileApiException && err.isRenewalProofRejection) {
+                postExpiryNotification(decision, "Renewal rejected (${err.code}): ${err.detailMessage}")
+                return Result.failure()
+            }
+            if (err is MobileApiException && (err.statusCode == 401 || err.statusCode == 403)) {
+                postExpiryNotification(decision, "Renewal rejected: ${err.detailMessage}")
+                return Result.failure()
+            }
+            postExpiryNotification(decision)
+            return Result.retry()
         }
 
         postExpiryNotification(decision)
         return Result.success()
     }
 
-    private fun postExpiryNotification(decision: RenewalDecision) {
-        if (decision.state != CertLifecycleState.EXPIRY_WARNING_7D &&
+    private fun postExpiryNotification(decision: RenewalDecision, detail: String? = null) {
+        if (detail == null &&
+            decision.state != CertLifecycleState.EXPIRY_WARNING_7D &&
             decision.state != CertLifecycleState.EXPIRY_PERSISTENT_3D &&
             decision.state != CertLifecycleState.EXPIRED_DEGRADED
         ) {
@@ -178,7 +176,9 @@ class CertRenewalWorker(
 
         val persistent = decision.state == CertLifecycleState.EXPIRY_PERSISTENT_3D ||
             decision.state == CertLifecycleState.EXPIRED_DEGRADED
-        val text = if (decision.remainingDays <= 0L) {
+        val text = if (detail != null) {
+            detail
+        } else if (decision.remainingDays <= 0L) {
             "Ozma device certificate has expired. Re-enroll to restore mesh access."
         } else {
             "Ozma device certificate expires in ${decision.remainingDays} day(s)."

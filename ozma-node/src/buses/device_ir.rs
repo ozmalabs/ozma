@@ -1520,8 +1520,11 @@ mod tests {
             .unwrap();
         let package = root.path().join("adc.artifact.json");
         fs::write(&package, adc_conformance_artifact()).unwrap();
-        let artifact =
-            load_artifact_file_with_policy(&package, &DeviceTrustPolicy::default()).unwrap();
+        let development = DeviceTrustPolicy {
+            require_signature: false,
+            ..DeviceTrustPolicy::default()
+        };
+        let artifact = load_artifact_file_with_policy(&package, &development).unwrap();
         let mut runner = DeviceRunner::new(&artifact, state_with_config(config), BTreeMap::new())
             .unwrap()
             .with_adc_channels(BTreeMap::from([(
@@ -1590,8 +1593,11 @@ mod tests {
         let root = TempDir::new().unwrap();
         let package = root.path().join("adc.artifact.json");
         fs::write(&package, bytes).unwrap();
-        let error =
-            load_artifact_file_with_policy(&package, &DeviceTrustPolicy::default()).unwrap_err();
+        let development = DeviceTrustPolicy {
+            require_signature: false,
+            ..DeviceTrustPolicy::default()
+        };
+        let error = load_artifact_file_with_policy(&package, &development).unwrap_err();
         assert!(error.contains("device artifact runtime ABI"));
     }
 

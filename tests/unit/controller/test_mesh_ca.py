@@ -46,8 +46,20 @@ def _issuer(directory: Path, validity_days: int = 90) -> MeshCaIssuer:
     return issuer
 
 
-def _payload(csr: str = "", node_id: str = NODE_ID) -> dict:
-    return {"id": node_id, "host": "10.0.0.10", "port": 7331, "mesh_ca_csr": csr}
+def _payload(csr: str = "", node_id: str = NODE_ID, token: str = "") -> dict:
+    payload = {"id": node_id, "host": "10.0.0.10", "port": 7331, "mesh_ca_csr": csr}
+    if token:
+        payload["mesh_enrollment_token"] = token
+    return payload
+
+
+def _provision(client, node_id: str, csr: str) -> str:
+    response = client.post(
+        "/api/v1/mesh/ca/enrollment-token",
+        json={"node_id": node_id, "csr": csr},
+    )
+    assert response.status_code == 200, response.text
+    return response.json()["token"]
 
 
 def test_ca_is_created_once_with_private_permissions(tmp_path):
@@ -156,8 +168,11 @@ def test_registration_response_carries_issued_certificate(tmp_path):
     issuer = _issuer(tmp_path / "ca")
     client = _client(tmp_path, issuer)
     csr_pem, _ = _csr()
+    token = _provision(client, NODE_ID, csr_pem)
 
-    response = client.post("/api/v1/nodes/register", json=_payload(csr_pem))
+    response = client.post(
+        "/api/v1/nodes/register", json=_payload(csr_pem, token=token)
+    )
 
     assert response.status_code == 200
     body = response.json()
@@ -169,14 +184,34 @@ def test_registration_response_carries_issued_certificate(tmp_path):
     assert "mesh_ca_certificate" not in body["node"]
 
 
+def test_unauthenticated_registration_never_obtains_a_certificate(tmp_path):
+    issuer = _issuer(tmp_path / "ca")
+    client = _client(tmp_path, issuer)
+    csr_pem, _ = _csr()
+
+    for body in (
+        _payload(csr_pem),
+        _payload(csr_pem, token="not-an-enrollment-token"),
+    ):
+        response = client.post("/api/v1/nodes/register", json=body)
+        assert response.status_code == 200
+        assert "mesh_ca_certificate" not in response.json()
+        assert "mesh_ca_chain" not in response.json()
+
+
 def test_registration_uses_the_mesh_node_id_for_the_csr(tmp_path):
     issuer = _issuer(tmp_path / "ca")
     client = _client(tmp_path, issuer)
     csr_pem, _ = _csr("mesh-node-a")
+    token = _provision(client, "mesh-node-a", csr_pem)
 
     response = client.post(
         "/api/v1/nodes/register",
-        json=_payload(csr_pem, node_id="mesh-node-a._ozma._udp.local.")
+        json=_payload(
+            csr_pem,
+            node_id="mesh-node-a._ozma._udp.local.",
+            token=token,
+        )
         | {"mesh_node_id": "mesh-node-a"},
     )
 
@@ -192,8 +227,11 @@ def test_registration_with_bad_csr_still_succeeds_without_ca_fields(tmp_path):
     issuer = _issuer(tmp_path / "ca")
     client = _client(tmp_path, issuer)
     foreign, _ = _csr("node-b")
+    token = _provision(client, NODE_ID, _csr()[0])
 
-    response = client.post("/api/v1/nodes/register", json=_payload(foreign))
+    response = client.post(
+        "/api/v1/nodes/register", json=_payload(foreign, token=token)
+    )
 
     assert response.status_code == 200
     body = response.json()
@@ -213,26 +251,153 @@ def test_enrollment_endpoint_and_status(tmp_path):
     issuer = _issuer(tmp_path / "ca")
     client = _client(tmp_path, issuer)
     csr_pem, _ = _csr()
+    token = _provision(client, NODE_ID, csr_pem)
+    headers = {"Authorization": f"Bearer {token}"}
 
     status = client.get("/api/v1/mesh/ca")
     assert status.status_code == 200
     assert status.json()["mesh_ca_fingerprint"] == issuer.fingerprint
     assert "PRIVATE KEY" not in status.text
 
+    # A foreign CSR is rejected before the token is consumed.
+    foreign, _ = _csr("node-b")
+    rejected = client.post(
+        "/api/v1/mesh/ca/enroll",
+        json={"node_id": NODE_ID, "csr": foreign},
+        headers=headers,
+    )
+    assert rejected.status_code == 400
+    assert rejected.json()["detail"]["code"] == "mesh_ca_node_mismatch"
+
     response = client.post(
-        "/api/v1/mesh/ca/enroll", json={"node_id": NODE_ID, "csr": csr_pem}
+        "/api/v1/mesh/ca/enroll",
+        json={"node_id": NODE_ID, "csr": csr_pem},
+        headers=headers,
     )
     assert response.status_code == 200
     assert response.json()["mesh_ca_certificate"].startswith(
         "-----BEGIN CERTIFICATE-----"
     )
 
-    foreign, _ = _csr("node-b")
-    rejected = client.post(
-        "/api/v1/mesh/ca/enroll", json={"node_id": NODE_ID, "csr": foreign}
+    # The token is one-time: a replay is refused.
+    replay = client.post(
+        "/api/v1/mesh/ca/enroll",
+        json={"node_id": NODE_ID, "csr": csr_pem},
+        headers=headers,
     )
-    assert rejected.status_code == 400
-    assert rejected.json()["detail"]["code"] == "mesh_ca_node_mismatch"
+    assert replay.status_code == 401
+    assert replay.json()["detail"]["code"] == "mesh_enrollment_token_invalid"
 
     disabled = _client(tmp_path, None)
     assert disabled.get("/api/v1/mesh/ca").status_code == 404
+
+
+def test_enrollment_requires_a_one_time_token_even_without_controller_auth(tmp_path):
+    issuer = _issuer(tmp_path / "ca")
+    client = _client(tmp_path, issuer)
+    csr_pem, _ = _csr()
+
+    rejected = client.post(
+        "/api/v1/mesh/ca/enroll", json={"node_id": NODE_ID, "csr": csr_pem}
+    )
+    assert rejected.status_code == 401
+    assert rejected.json()["detail"]["code"] == "mesh_enrollment_token_required"
+
+
+def test_enrollment_token_is_bound_to_its_node_and_key(tmp_path):
+    issuer = _issuer(tmp_path / "ca")
+    client = _client(tmp_path, issuer)
+    csr_a, _ = _csr("node-a")
+    token_a = _provision(client, "node-a", csr_a)
+    headers_a = {"Authorization": f"Bearer {token_a}"}
+
+    # Cross-node body id is refused even though the CSR matches the token.
+    cross_node = client.post(
+        "/api/v1/mesh/ca/enroll",
+        json={"node_id": "node-b", "csr": csr_a},
+        headers=headers_a,
+    )
+    assert cross_node.status_code == 403
+    assert (
+        cross_node.json()["detail"]["code"]
+        == "mesh_enrollment_token_node_mismatch"
+    )
+
+    # A different key with the same node id is refused and does not consume
+    # the token (the key check precedes redemption).
+    csr_a2, _ = _csr("node-a")
+    wrong_key = client.post(
+        "/api/v1/mesh/ca/enroll",
+        json={"node_id": "node-a", "csr": csr_a2},
+        headers=headers_a,
+    )
+    assert wrong_key.status_code == 403
+    assert (
+        wrong_key.json()["detail"]["code"]
+        == "mesh_enrollment_token_key_mismatch"
+    )
+
+    accepted = client.post(
+        "/api/v1/mesh/ca/enroll",
+        json={"node_id": "node-a", "csr": csr_a},
+        headers=headers_a,
+    )
+    assert accepted.status_code == 200
+
+
+def test_expired_enrollment_token_is_rejected(tmp_path):
+    from mesh_enrollment import MeshEnrollmentTokenStore
+
+    issuer = _issuer(tmp_path / "ca")
+    csr_pem, _ = _csr()
+    from mesh_ca import csr_public_key_fingerprint
+
+    store = MeshEnrollmentTokenStore(issuer.directory)
+    token, _grant = store.issue(
+        NODE_ID,
+        csr_public_key_fingerprint(csr_pem),
+        ttl_seconds=60,
+        now=dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=1),
+    )
+    client = _client(tmp_path, issuer)
+    response = client.post(
+        "/api/v1/mesh/ca/enroll",
+        json={"node_id": NODE_ID, "csr": csr_pem},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert response.status_code == 401
+    assert response.json()["detail"]["code"] == "mesh_enrollment_token_expired"
+
+
+@pytest.mark.parametrize(
+    "node_id", ["", "*", "a/b", "a b", "Node-A", "-node", "node-", "a" * 64]
+)
+def test_unsafe_node_ids_are_rejected(tmp_path, node_id):
+    from mesh_ca import validate_node_id
+
+    with pytest.raises(MeshCaError) as error:
+        validate_node_id(node_id)
+    assert error.value.code == "mesh_ca_node_id_invalid"
+
+    issuer = _issuer(tmp_path / "ca")
+    client = _client(tmp_path, issuer)
+    csr_pem, _ = _csr()
+
+    provision = client.post(
+        "/api/v1/mesh/ca/enrollment-token",
+        json={"node_id": node_id, "csr": csr_pem},
+    )
+    assert provision.status_code == 400
+    assert provision.json()["detail"]["code"] == "mesh_ca_node_id_invalid"
+
+
+def test_registration_rejects_an_unsafe_mesh_node_id(tmp_path):
+    issuer = _issuer(tmp_path / "ca")
+    client = _client(tmp_path, issuer)
+    csr_pem, _ = _csr()
+
+    response = client.post(
+        "/api/v1/nodes/register",
+        json=_payload(csr_pem) | {"mesh_node_id": "../escape"},
+    )
+    assert response.status_code == 422

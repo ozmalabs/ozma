@@ -7,13 +7,15 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use thiserror::Error;
 
-pub const DEVICE_ARTIFACT_VERSION: u32 = 1;
+pub const DEVICE_ARTIFACT_VERSION: u32 = 2;
+/// Artifact version 1 used an incompatible Ed25519 signature envelope.
+const LEGACY_DEVICE_ARTIFACT_VERSION: u32 = 1;
 /// Bump when runtime execution semantics or the serialized spec contract
 /// changes incompatibly.
 pub const DEVICE_RUNTIME_ABI: u32 = 7;
 pub const MAX_ARTIFACT_BYTES: usize = 1_048_576;
 pub const MAX_SIGNER_KEY_ID_BYTES: usize = 128;
-pub const CATALOG_MANIFEST_VERSION: u32 = 1;
+pub const CATALOG_MANIFEST_VERSION: u32 = 2;
 pub const SIGNING_PUBLIC_KEY_BYTES: usize = 1952;
 pub const SIGNATURE_BYTES: usize = 3309;
 
@@ -58,8 +60,9 @@ pub struct CompiledArtifact {
     /// BLAKE3 of the canonical JSON serialization of `spec`.
     pub spec_digest: String,
     pub spec: DeviceSpec,
-    /// Optional ML-DSA-65 envelope. Unsigned artifacts remain decodable for
-    /// development; loaders decide whether a signature is mandatory.
+    /// Optional ML-DSA-65 envelope. Unsigned version 2 artifacts remain
+    /// decodable so development loaders can explicitly opt in; production
+    /// loaders must require a signature.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub signature: Option<ArtifactSignature>,
 }
@@ -78,10 +81,38 @@ pub struct ArtifactSignature {
     pub signed_at: Option<u64>,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
 pub enum SignatureProfile {
     #[serde(rename = "ml-dsa-65-v1")]
     MlDsa65V1,
+    /// Decoded envelope naming a profile this build does not implement. It is
+    /// never produced by signing and is rejected during validation/verification.
+    #[serde(rename = "unsupported")]
+    Unsupported,
+}
+
+impl<'de> Deserialize<'de> for SignatureProfile {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = String::deserialize(deserializer)?;
+        Ok(match value.as_str() {
+            "ml-dsa-65-v1" => Self::MlDsa65V1,
+            _ => Self::Unsupported,
+        })
+    }
+}
+
+impl SignatureProfile {
+    /// Suite byte bound into the signed payload. Only implemented profiles
+    /// return a value; signing and verification must reject `None`.
+    pub const fn suite_byte(self) -> Option<u8> {
+        match self {
+            Self::MlDsa65V1 => Some(1),
+            Self::Unsupported => None,
+        }
+    }
 }
 
 /// Signed list of embedded artifacts. The manifest is built next to the
@@ -123,6 +154,13 @@ pub enum ArtifactError {
     Json(#[from] serde_json::Error),
     #[error("unsupported device artifact format version {0}")]
     FormatVersion(u32),
+    #[error(
+        "legacy Ed25519 signature format unsupported: device artifact version 1 must be \
+         recompiled with the ML-DSA-65 version 2 format"
+    )]
+    LegacySignatureFormat,
+    #[error("unsupported device artifact signature profile")]
+    UnsupportedSignatureProfile,
     #[error("device artifact runtime ABI {found} is incompatible with {expected}")]
     RuntimeAbi { found: u32, expected: u32 },
     #[error("device artifact spec digest does not match its payload")]
@@ -213,6 +251,17 @@ pub fn decode_artifact(bytes: &[u8]) -> Result<CompiledArtifact, ArtifactError> 
     if bytes.len() > MAX_ARTIFACT_BYTES {
         return Err(ArtifactError::TooLarge);
     }
+    // Detect the pre-ML-DSA format before deserializing the whole envelope so
+    // legacy artifacts always get the typed compatibility error.
+    #[derive(Deserialize)]
+    struct VersionProbe {
+        artifact_version: u32,
+    }
+    if let Ok(probe) = serde_json::from_slice::<VersionProbe>(bytes) {
+        if probe.artifact_version == LEGACY_DEVICE_ARTIFACT_VERSION {
+            return Err(ArtifactError::LegacySignatureFormat);
+        }
+    }
     let artifact: CompiledArtifact = serde_json::from_slice(bytes)?;
     validate_artifact(&artifact)?;
     Ok(artifact)
@@ -229,9 +278,10 @@ pub fn sign_artifact(
     signed_at: Option<u64>,
 ) -> Result<(), ArtifactError> {
     validate_artifact(artifact)?;
-    let payload = artifact_signing_payload(artifact, signer_key_id, signed_at)?;
+    let profile = SignatureProfile::MlDsa65V1;
+    let payload = artifact_signing_payload(artifact, profile, signer_key_id, signed_at)?;
     artifact.signature = Some(ArtifactSignature {
-        profile: SignatureProfile::MlDsa65V1,
+        profile,
         signer_key_id: signer_key_id.to_owned(),
         signature_hex: sign_payload(seed, &payload)?,
         signed_at,
@@ -262,21 +312,27 @@ fn sign_payload(seed: &[u8; 32], payload: &[u8]) -> Result<String, ArtifactError
 
 /// Canonical, domain-separated bytes covered by the signature.
 ///
-/// Layout: `domain || 0x00 || artifact_version (u32 BE) ||
-/// runtime_abi (u32 BE) || len(device_id) (u32 BE) || device_id ||
-/// spec_digest (32 raw bytes) || len(key_id) (u32 BE) || key_id ||
-/// signed_at_present (u8) || signed_at (u64 BE when present)`.
+/// Layout: `domain || 0x00 || signature_suite (u8) ||
+/// artifact_version (u32 BE) || runtime_abi (u32 BE) ||
+/// len(device_id) (u32 BE) || device_id || spec_digest (32 raw bytes) ||
+/// len(key_id) (u32 BE) || key_id || signed_at_present (u8) ||
+/// signed_at (u64 BE when present)`.
 pub fn artifact_signing_payload(
     artifact: &CompiledArtifact,
+    profile: SignatureProfile,
     signer_key_id: &str,
     signed_at: Option<u64>,
 ) -> Result<Vec<u8>, ArtifactError> {
     if !is_valid_signer_key_id(signer_key_id) {
         return Err(ArtifactError::InvalidSignerKeyId);
     }
+    let suite = profile
+        .suite_byte()
+        .ok_or(ArtifactError::UnsupportedSignatureProfile)?;
     let digest = decode_hex::<32>(&artifact.spec_digest).ok_or(ArtifactError::DigestMismatch)?;
     let mut payload = Vec::with_capacity(
         ARTIFACT_SIGNATURE_DOMAIN.len()
+            + 1
             + 1
             + 4
             + 4
@@ -289,6 +345,7 @@ pub fn artifact_signing_payload(
     );
     payload.extend_from_slice(ARTIFACT_SIGNATURE_DOMAIN);
     payload.push(0);
+    payload.push(suite);
     payload.extend_from_slice(&artifact.artifact_version.to_be_bytes());
     payload.extend_from_slice(&artifact.runtime_abi.to_be_bytes());
     payload.extend_from_slice(&(artifact.device_id.len() as u32).to_be_bytes());
@@ -323,6 +380,12 @@ impl CompiledArtifact {
             .signature
             .as_ref()
             .ok_or(ArtifactError::MissingSignature)?;
+        match envelope.profile {
+            SignatureProfile::MlDsa65V1 => {}
+            SignatureProfile::Unsupported => {
+                return Err(ArtifactError::UnsupportedSignatureProfile)
+            }
+        }
         if revoked_keys.contains(&envelope.signer_key_id) {
             return Err(ArtifactError::RevokedSigner(envelope.signer_key_id.clone()));
         }
@@ -349,7 +412,12 @@ impl CompiledArtifact {
                 });
             }
         }
-        let payload = artifact_signing_payload(self, &envelope.signer_key_id, envelope.signed_at)?;
+        let payload = artifact_signing_payload(
+            self,
+            envelope.profile,
+            &envelope.signer_key_id,
+            envelope.signed_at,
+        )?;
         UnparsedPublicKey::new(&ML_DSA_65, &trusted.public_key)
             .verify(&payload, &signature)
             .map_err(|_| ArtifactError::BadSignature)
@@ -450,9 +518,10 @@ pub fn sign_catalog_manifest(
     signed_at: Option<u64>,
 ) -> Result<(), ArtifactError> {
     validate_catalog_manifest(manifest)?;
-    let payload = catalog_signing_payload(manifest, signer_key_id, signed_at)?;
+    let profile = SignatureProfile::MlDsa65V1;
+    let payload = catalog_signing_payload(manifest, profile, signer_key_id, signed_at)?;
     manifest.signature = Some(CatalogSignature {
-        profile: SignatureProfile::MlDsa65V1,
+        profile,
         signer_key_id: signer_key_id.to_owned(),
         signature_hex: sign_payload(seed, &payload)?,
         signed_at,
@@ -462,13 +531,14 @@ pub fn sign_catalog_manifest(
 
 /// Canonical, domain-separated bytes covered by a catalog signature.
 ///
-/// Layout: `domain || 0x00 || manifest_version (u32 BE) ||
-/// entry_count (u32 BE) || for each entry: len(device_id) (u32 BE) ||
-/// device_id || spec_digest (32 raw bytes) || len(key_id) (u32 BE) ||
-/// key_id || signed_at_present (u8) ||
-/// signed_at (u64 BE when present)`.
+/// Layout: `domain || 0x00 || signature_suite (u8) ||
+/// manifest_version (u32 BE) || entry_count (u32 BE) ||
+/// for each entry: len(device_id) (u32 BE) || device_id ||
+/// spec_digest (32 raw bytes) || len(key_id) (u32 BE) || key_id ||
+/// signed_at_present (u8) || signed_at (u64 BE when present)`.
 pub fn catalog_signing_payload(
     manifest: &CatalogManifest,
+    profile: SignatureProfile,
     signer_key_id: &str,
     signed_at: Option<u64>,
 ) -> Result<Vec<u8>, ArtifactError> {
@@ -476,9 +546,13 @@ pub fn catalog_signing_payload(
     if !is_valid_signer_key_id(signer_key_id) {
         return Err(ArtifactError::InvalidSignerKeyId);
     }
+    let suite = profile
+        .suite_byte()
+        .ok_or(ArtifactError::UnsupportedSignatureProfile)?;
     let mut payload = Vec::new();
     payload.extend_from_slice(CATALOG_SIGNATURE_DOMAIN);
     payload.push(0);
+    payload.push(suite);
     payload.extend_from_slice(&manifest.manifest_version.to_be_bytes());
     payload.extend_from_slice(&(manifest.artifacts.len() as u32).to_be_bytes());
     for entry in &manifest.artifacts {
@@ -525,6 +599,12 @@ impl CatalogManifest {
             .signature
             .as_ref()
             .ok_or(ArtifactError::MissingCatalogSignature)?;
+        match envelope.profile {
+            SignatureProfile::MlDsa65V1 => {}
+            SignatureProfile::Unsupported => {
+                return Err(ArtifactError::UnsupportedSignatureProfile)
+            }
+        }
         if revoked_keys.contains(&envelope.signer_key_id) {
             return Err(ArtifactError::RevokedSigner(envelope.signer_key_id.clone()));
         }
@@ -551,7 +631,12 @@ impl CatalogManifest {
                 });
             }
         }
-        let payload = catalog_signing_payload(self, &envelope.signer_key_id, envelope.signed_at)?;
+        let payload = catalog_signing_payload(
+            self,
+            envelope.profile,
+            &envelope.signer_key_id,
+            envelope.signed_at,
+        )?;
         UnparsedPublicKey::new(&ML_DSA_65, &trusted.public_key)
             .verify(&payload, &signature)
             .map_err(|_| ArtifactError::BadCatalogSignature)
@@ -632,6 +717,9 @@ fn validate_catalog_manifest(manifest: &CatalogManifest) -> Result<(), ArtifactE
         }
     }
     if let Some(envelope) = &manifest.signature {
+        if envelope.profile.suite_byte().is_none() {
+            return Err(ArtifactError::UnsupportedSignatureProfile);
+        }
         if !is_valid_signer_key_id(&envelope.signer_key_id) {
             return Err(ArtifactError::InvalidSignerKeyId);
         }
@@ -654,6 +742,9 @@ pub fn is_valid_signer_key_id(key_id: &str) -> bool {
 }
 
 fn validate_artifact(artifact: &CompiledArtifact) -> Result<(), ArtifactError> {
+    if artifact.artifact_version == LEGACY_DEVICE_ARTIFACT_VERSION {
+        return Err(ArtifactError::LegacySignatureFormat);
+    }
     if artifact.artifact_version != DEVICE_ARTIFACT_VERSION {
         return Err(ArtifactError::FormatVersion(artifact.artifact_version));
     }
@@ -679,6 +770,9 @@ fn validate_artifact(artifact: &CompiledArtifact) -> Result<(), ArtifactError> {
         return Err(ArtifactError::DigestMismatch);
     }
     if let Some(envelope) = &artifact.signature {
+        if envelope.profile.suite_byte().is_none() {
+            return Err(ArtifactError::UnsupportedSignatureProfile);
+        }
         if !is_valid_signer_key_id(&envelope.signer_key_id) {
             return Err(ArtifactError::InvalidSignerKeyId);
         }
@@ -789,15 +883,42 @@ mod tests {
 
     #[test]
     fn rejects_missing_and_unknown_signature_profiles() {
-        let (artifact, _) = signed();
-        let mut encoded = serde_json::to_value(artifact).unwrap();
+        let (artifact, trusted) = signed();
+        let mut encoded = serde_json::to_value(&artifact).unwrap();
         encoded["signature"]["profile"] = serde_json::json!("ed25519");
-        assert!(decode_artifact(&serde_json::to_vec(&encoded).unwrap()).is_err());
+        assert!(matches!(
+            decode_artifact(&serde_json::to_vec(&encoded).unwrap()),
+            Err(ArtifactError::UnsupportedSignatureProfile)
+        ));
+
+        let mut confused = artifact.clone();
+        confused.signature.as_mut().unwrap().profile = SignatureProfile::Unsupported;
+        assert!(matches!(
+            verify(&confused, &trusted),
+            Err(ArtifactError::UnsupportedSignatureProfile)
+        ));
+
         encoded["signature"]
             .as_object_mut()
             .unwrap()
             .remove("profile");
         assert!(decode_artifact(&serde_json::to_vec(&encoded).unwrap()).is_err());
+    }
+
+    #[test]
+    fn legacy_version_one_artifacts_are_rejected_with_a_typed_error() {
+        let mut encoded = serde_json::to_value(artifact()).unwrap();
+        encoded["artifact_version"] = serde_json::json!(1);
+        assert!(matches!(
+            decode_artifact(&serde_json::to_vec(&encoded).unwrap()),
+            Err(ArtifactError::LegacySignatureFormat)
+        ));
+        let mut legacy = artifact();
+        legacy.artifact_version = 1;
+        assert!(matches!(
+            sign_artifact(&mut legacy, KEY_ID, &SEED, Some(SIGNED_AT)),
+            Err(ArtifactError::LegacySignatureFormat)
+        ));
     }
 
     #[test]
@@ -918,19 +1039,59 @@ mod tests {
     }
 
     #[test]
-    fn signing_payload_binds_every_identity_field() {
+    fn signing_payload_binds_every_identity_field_and_profile() {
         let artifact = artifact();
-        let base = artifact_signing_payload(&artifact, KEY_ID, Some(SIGNED_AT)).unwrap();
+        let profile = SignatureProfile::MlDsa65V1;
+        let base = artifact_signing_payload(&artifact, profile, KEY_ID, Some(SIGNED_AT)).unwrap();
         assert!(base.starts_with(ARTIFACT_SIGNATURE_DOMAIN));
+        assert_eq!(
+            base[ARTIFACT_SIGNATURE_DOMAIN.len() + 1],
+            profile.suite_byte().unwrap()
+        );
         let other_key =
-            artifact_signing_payload(&artifact, "another-key", Some(SIGNED_AT)).unwrap();
-        let other_time = artifact_signing_payload(&artifact, KEY_ID, None).unwrap();
+            artifact_signing_payload(&artifact, profile, "another-key", Some(SIGNED_AT)).unwrap();
+        let other_time = artifact_signing_payload(&artifact, profile, KEY_ID, None).unwrap();
         let mut versioned = artifact.clone();
         versioned.artifact_version += 1;
-        let other_version = artifact_signing_payload(&versioned, KEY_ID, Some(SIGNED_AT)).unwrap();
+        let other_version =
+            artifact_signing_payload(&versioned, profile, KEY_ID, Some(SIGNED_AT)).unwrap();
         assert_ne!(base, other_key);
         assert_ne!(base, other_time);
         assert_ne!(base, other_version);
+        assert!(matches!(
+            artifact_signing_payload(
+                &artifact,
+                SignatureProfile::Unsupported,
+                KEY_ID,
+                Some(SIGNED_AT)
+            ),
+            Err(ArtifactError::UnsupportedSignatureProfile)
+        ));
+    }
+
+    #[test]
+    fn catalog_signing_payload_binds_the_profile() {
+        let manifest = catalog_manifest();
+        let base = catalog_signing_payload(
+            &manifest,
+            SignatureProfile::MlDsa65V1,
+            KEY_ID,
+            Some(SIGNED_AT),
+        )
+        .unwrap();
+        assert_eq!(
+            base[CATALOG_SIGNATURE_DOMAIN.len() + 1],
+            SignatureProfile::MlDsa65V1.suite_byte().unwrap()
+        );
+        assert!(matches!(
+            catalog_signing_payload(
+                &manifest,
+                SignatureProfile::Unsupported,
+                KEY_ID,
+                Some(SIGNED_AT)
+            ),
+            Err(ArtifactError::UnsupportedSignatureProfile)
+        ));
     }
 
     #[test]
@@ -1128,6 +1289,17 @@ mod tests {
         assert!(matches!(
             tampered.verify_signature(&trusted_keys, &BTreeSet::new(), &BTreeSet::new(), NOW),
             Err(ArtifactError::BadCatalogSignature)
+        ));
+
+        let mut confused = manifest.clone();
+        confused.signature.as_mut().unwrap().profile = SignatureProfile::Unsupported;
+        assert!(matches!(
+            confused.verify_signature(&trusted_keys, &BTreeSet::new(), &BTreeSet::new(), NOW),
+            Err(ArtifactError::UnsupportedSignatureProfile)
+        ));
+        assert!(matches!(
+            decode_catalog_manifest(&serde_json::to_vec(&confused).unwrap()),
+            Err(ArtifactError::UnsupportedSignatureProfile)
         ));
 
         let unsigned = CatalogManifest {

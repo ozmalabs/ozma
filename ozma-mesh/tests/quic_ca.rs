@@ -203,6 +203,74 @@ async fn rotation_overlap_accepts_the_previous_ca_until_it_is_removed() {
 }
 
 #[tokio::test]
+async fn previous_ca_is_rejected_after_the_overlap_without_restarting() {
+    let previous = MeshCa::generate().expect("previous CA");
+    let current = MeshCa::generate().expect("current CA");
+    let identity_a = MeshTlsIdentity::issue_from_ca(&previous, "node-a").expect("old leaf");
+    let identity_b = MeshTlsIdentity::issue_from_ca(&current, "node-b").expect("new leaf");
+    let node_a = node("node-a", "10.200.1.1");
+    let node_b = node("node-b", "10.200.2.1");
+    let deadline = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64
+        + 1;
+
+    let chain_config = |identity: MeshTlsIdentity| {
+        let mut config = config(identity);
+        config.ca_certificate = Some(current.certificate_der().to_vec());
+        config.additional_ca_certificates = vec![previous.certificate_der().to_vec()];
+        config.trusted_ca_fingerprint = Some(current.fingerprint());
+        config.previous_ca_not_after = Some(deadline);
+        config
+    };
+    let config_a = chain_config(identity_a.clone());
+    let config_b = chain_config(identity_b.clone());
+    let listener = Arc::new(
+        QuicTunnelListener::bind_with_config(
+            "127.0.0.1:0".parse().unwrap(),
+            &config_b,
+            vec![
+                TrustedMeshPeer::new(node_a.clone(), identity_a.fingerprint())
+                    .expect("trusted peer"),
+            ],
+        )
+        .expect("bind"),
+    );
+    let address = listener.local_addr().unwrap();
+    let accept = tokio::spawn({
+        let listener = Arc::clone(&listener);
+        async move { listener.accept().await }
+    });
+    let connector = QuicTunnelConnector::from_config(&config_a).expect("connector");
+    connector
+        .connect(node_b.clone(), &descriptor(address, &identity_b))
+        .await
+        .expect("old-CA leaf is accepted during the overlap");
+    accept.await.unwrap().expect("server accept");
+
+    tokio::time::sleep(Duration::from_millis(2200)).await;
+
+    // Same listener/config, no restart or reload: the previous CA is no longer
+    // trusted at handshake time.
+    let accept = tokio::spawn({
+        let listener = Arc::clone(&listener);
+        async move { listener.accept().await }
+    });
+    let client = connector
+        .connect(node_b, &descriptor(address, &identity_b))
+        .await;
+    let server = accept.await.unwrap();
+    assert!(
+        client.is_err() || server.is_err(),
+        "retired previous CA must be rejected at runtime"
+    );
+    if let Ok(client) = client {
+        client.close().await.ok();
+    }
+}
+
+#[tokio::test]
 async fn wrong_ca_and_wrong_san_are_rejected() {
     let ca = MeshCa::generate().unwrap();
     let ca_other = MeshCa::generate().unwrap();

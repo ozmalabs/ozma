@@ -16,6 +16,8 @@ pub const MAGIC_COOKIE: u32 = 0x2112_A442;
 pub const HEADER_LEN: usize = 20;
 /// Transaction id length.
 pub const TRANSACTION_ID_LEN: usize = 12;
+/// XOR constant applied to the FINGERPRINT CRC-32 (RFC 5389 section 15.5).
+const FINGERPRINT_XOR: u32 = 0x5354_554E;
 
 /// STUN/TURN attribute types used by this crate.
 pub mod attr {
@@ -365,20 +367,69 @@ impl Message {
     }
 
     /// Verify a MESSAGE-INTEGRITY attribute in a raw encoded message.
+    ///
+    /// The integrity attribute must be the last attribute, or be followed by
+    /// exactly one FINGERPRINT attribute. The header length must cover exactly
+    /// those bytes: trailing attributes or trailing bytes are rejected, so a
+    /// message cannot extend the declared length past the authenticated
+    /// prefix. A present FINGERPRINT is verified as well.
     pub fn verify_integrity(raw: &[u8], key: &[u8]) -> bool {
-        let Some((offset, value)) = find_attribute(raw, attr::MESSAGE_INTEGRITY) else {
+        let Some((end, attributes)) = parse_attributes(raw) else {
             return false;
         };
-        if offset < HEADER_LEN || value.len() != 20 {
+        if end != raw.len() {
             return false;
         }
-        let mut prefix = raw[..offset].to_vec();
-        let adjusted = match u16::try_from(offset - HEADER_LEN + 24) {
+
+        let mut integrity = None;
+        for (index, attribute) in attributes.iter().enumerate() {
+            if attribute.kind != attr::MESSAGE_INTEGRITY {
+                continue;
+            }
+            if integrity.replace(index).is_some() {
+                return false;
+            }
+        }
+        let Some(index) = integrity else {
+            return false;
+        };
+        let message_integrity = attributes[index];
+        if message_integrity.value_len() != 20 {
+            return false;
+        }
+
+        let fingerprint = match attributes.get(index + 1) {
+            None => None,
+            Some(attribute)
+                if attribute.kind == attr::FINGERPRINT && index + 2 == attributes.len() =>
+            {
+                Some(*attribute)
+            }
+            Some(_) => return false,
+        };
+        let expected_end = fingerprint.map_or(message_integrity.end, |attribute| attribute.end);
+        if end != expected_end {
+            return false;
+        }
+
+        let mut prefix = raw[..message_integrity.offset].to_vec();
+        let adjusted = match u16::try_from(message_integrity.offset - HEADER_LEN + 24) {
             Ok(value) => value,
             Err(_) => return false,
         };
         prefix[2..4].copy_from_slice(&adjusted.to_be_bytes());
-        crypto::verify_hmac_sha1(key, &prefix, value)
+        if !crypto::verify_hmac_sha1(
+            key,
+            &prefix,
+            &raw[message_integrity.value_start..message_integrity.value_end],
+        ) {
+            return false;
+        }
+
+        match fingerprint {
+            Some(fingerprint) => verify_fingerprint_attribute(raw, fingerprint),
+            None => true,
+        }
     }
 
     /// Decode a STUN message.
@@ -471,17 +522,42 @@ fn write_attribute(bytes: &mut Vec<u8>, attribute: &Attribute) {
     }
 }
 
-fn find_attribute(raw: &[u8], wanted: u16) -> Option<(usize, &[u8])> {
+#[derive(Clone, Copy)]
+struct RawAttribute {
+    kind: u16,
+    offset: usize,
+    value_start: usize,
+    value_end: usize,
+    /// Offset just past the attribute and its four-byte padding.
+    end: usize,
+}
+
+impl RawAttribute {
+    fn value_len(self) -> usize {
+        self.value_end - self.value_start
+    }
+}
+
+/// Parse every attribute within the header's declared length. The caller must
+/// require `end == raw.len()` to reject trailing bytes.
+fn parse_attributes(raw: &[u8]) -> Option<(usize, Vec<RawAttribute>)> {
     if raw.len() < HEADER_LEN {
         return None;
     }
     let length = usize::from(u16::from_be_bytes([raw[2], raw[3]]));
+    if length % 4 != 0 {
+        return None;
+    }
     let end = HEADER_LEN.checked_add(length)?;
     if end > raw.len() {
         return None;
     }
+    let mut attributes = Vec::new();
     let mut offset = HEADER_LEN;
-    while offset + 4 <= end {
+    while offset < end {
+        if offset + 4 > end {
+            return None;
+        }
         let kind = u16::from_be_bytes([raw[offset], raw[offset + 1]]);
         let attribute_len = usize::from(u16::from_be_bytes([raw[offset + 2], raw[offset + 3]]));
         let value_start = offset + 4;
@@ -489,12 +565,80 @@ fn find_attribute(raw: &[u8], wanted: u16) -> Option<(usize, &[u8])> {
         if value_end > end {
             return None;
         }
-        if kind == wanted {
-            return Some((offset, &raw[value_start..value_end]));
+        let padded_end = value_start.checked_add((attribute_len + 3) & !3)?;
+        if padded_end > end {
+            return None;
         }
-        offset = value_start.checked_add((attribute_len + 3) & !3)?;
+        attributes.push(RawAttribute {
+            kind,
+            offset,
+            value_start,
+            value_end,
+            end: padded_end,
+        });
+        offset = padded_end;
     }
-    None
+    Some((end, attributes))
+}
+
+/// Append a FINGERPRINT attribute (RFC 5389 section 15.5) to a fully encoded
+/// message, updating the header length. The input is returned unchanged when
+/// it cannot carry another eight bytes.
+#[cfg(any(test, feature = "test-server"))]
+pub(crate) fn append_fingerprint(mut raw: Vec<u8>) -> Vec<u8> {
+    if raw.len() < HEADER_LEN {
+        return raw;
+    }
+    let Some(length) = raw
+        .len()
+        .checked_sub(HEADER_LEN)
+        .and_then(|length| length.checked_add(8))
+        .and_then(|length| u16::try_from(length).ok())
+    else {
+        return raw;
+    };
+    raw[2..4].copy_from_slice(&length.to_be_bytes());
+    let fingerprint = crc32_ieee(&raw) ^ FINGERPRINT_XOR;
+    raw.extend_from_slice(&attr::FINGERPRINT.to_be_bytes());
+    raw.extend_from_slice(&4u16.to_be_bytes());
+    raw.extend_from_slice(&fingerprint.to_be_bytes());
+    raw
+}
+
+fn verify_fingerprint_attribute(raw: &[u8], fingerprint: RawAttribute) -> bool {
+    if fingerprint.value_len() != 4 {
+        return false;
+    }
+    let Some(adjusted) = fingerprint
+        .offset
+        .checked_sub(HEADER_LEN)
+        .and_then(|length| length.checked_add(8))
+        .and_then(|length| u16::try_from(length).ok())
+    else {
+        return false;
+    };
+    let mut prefix = raw[..fingerprint.offset].to_vec();
+    prefix[2..4].copy_from_slice(&adjusted.to_be_bytes());
+    let expected = crc32_ieee(&prefix) ^ FINGERPRINT_XOR;
+    let actual = u32::from_be_bytes(
+        raw[fingerprint.value_start..fingerprint.value_end]
+            .try_into()
+            .expect("fingerprint length checked above"),
+    );
+    actual == expected
+}
+
+/// Bitwise CRC-32 (IEEE 802.3, reflected, polynomial `0xEDB88320`).
+fn crc32_ieee(data: &[u8]) -> u32 {
+    let mut crc = 0xFFFF_FFFFu32;
+    for &byte in data {
+        crc ^= u32::from(byte);
+        for _ in 0..8 {
+            let mask = (crc & 1).wrapping_neg();
+            crc = (crc >> 1) ^ (0xEDB8_8320 & mask);
+        }
+    }
+    !crc
 }
 
 /// Encode a TURN ChannelData message, padded to a four-byte boundary.
@@ -720,5 +864,73 @@ mod tests {
         let mut tampered = raw.clone();
         tampered[HEADER_LEN + 4] ^= 1;
         assert!(!Message::verify_integrity(&tampered, key));
+    }
+
+    #[test]
+    fn crc32_matches_the_standard_check_value() {
+        assert_eq!(crc32_ieee(b"123456789"), 0xCBF4_3926);
+    }
+
+    #[test]
+    fn fingerprint_after_integrity_is_verified() {
+        let key = b"long-term-key";
+        let message = Message::success(&Message::request(Method::Allocate, tid()))
+            .with(Attribute::lifetime(600));
+        let raw = append_fingerprint(message.encode_with_integrity(key));
+        assert!(Message::verify_integrity(&raw, key));
+
+        let mut tampered = raw.clone();
+        let last = tampered.len() - 1;
+        tampered[last] ^= 1;
+        assert!(!Message::verify_integrity(&tampered, key));
+
+        let mut truncated = raw;
+        truncated.truncate(truncated.len() - 4);
+        assert!(!Message::verify_integrity(&truncated, key));
+    }
+
+    #[test]
+    fn success_without_message_integrity_is_rejected() {
+        let raw = Message::success(&Message::request(Method::Allocate, tid()))
+            .with(Attribute::lifetime(600))
+            .encode();
+        assert!(!Message::verify_integrity(&raw, b"long-term-key"));
+    }
+
+    #[test]
+    fn attributes_after_message_integrity_are_rejected() {
+        let key = b"long-term-key";
+        let message = Message::success(&Message::request(Method::Allocate, tid()))
+            .with(Attribute::lifetime(600));
+        let mut raw = message.encode_with_integrity(key);
+
+        // Append an attribute and extend the declared length the way a peer
+        // trying to smuggle unauthenticated attributes would.
+        raw.extend_from_slice(&attr::SOFTWARE.to_be_bytes());
+        raw.extend_from_slice(&4u16.to_be_bytes());
+        raw.extend_from_slice(b"evil");
+        let length = u16::try_from(raw.len() - HEADER_LEN).unwrap();
+        raw[2..4].copy_from_slice(&length.to_be_bytes());
+        assert!(!Message::verify_integrity(&raw, key));
+    }
+
+    #[test]
+    fn truncated_or_overlong_header_length_is_rejected() {
+        let key = b"long-term-key";
+        let message = Message::success(&Message::request(Method::Allocate, tid()))
+            .with(Attribute::lifetime(600));
+        let raw = message.encode_with_integrity(key);
+
+        // Declared length ends before the MESSAGE-INTEGRITY attribute.
+        let mut short = raw.clone();
+        let length = u16::try_from(short.len() - HEADER_LEN - 4).unwrap();
+        short[2..4].copy_from_slice(&length.to_be_bytes());
+        assert!(!Message::verify_integrity(&short, key));
+
+        // Declared length extends past the datagram.
+        let mut long = raw;
+        let length = u16::try_from(long.len() - HEADER_LEN + 4).unwrap();
+        long[2..4].copy_from_slice(&length.to_be_bytes());
+        assert!(!Message::verify_integrity(&long, key));
     }
 }

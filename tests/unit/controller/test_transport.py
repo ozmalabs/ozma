@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
 """Unit tests for transport.py — IdentityKeyPair, AEAD packet encrypt/decrypt."""
+import hashlib
+import hmac
 import os
 import sys
 from pathlib import Path
@@ -91,11 +93,7 @@ class TestAEADPackets:
         key2 = os.urandom(32)
         nonce_seed = os.urandom(16)
         ciphertext = encrypt_packet(key1, nonce_seed, 0, 1, b"secret data")
-        # Different key → should fail or return garbage (AEAD guarantees None)
-        result = decrypt_packet(key2, nonce_seed, ciphertext)
-        if result is not None:
-            _, decrypted = result
-            assert decrypted != b"secret data"
+        assert decrypt_packet(key2, nonce_seed, ciphertext) is None
 
     def test_counter_in_header(self):
         from transport import encrypt_packet, get_counter
@@ -161,32 +159,85 @@ class TestSessionState:
         assert session.decrypt(valid) is None
 
 
-class TestInsecureTransportFallback:
-    def test_hmac_fallback_fails_closed_without_opt_in(self, monkeypatch):
+class TestCryptoIsMandatory:
+    """There is no plaintext or HMAC-only fallback in the legacy UDP path."""
+
+    @staticmethod
+    def _legacy_hmac_packet(key, nonce_seed, counter=0, packet_type=1,
+                            payload=b"legacy-plaintext"):
         import transport
-        import os
+
+        counter_bytes = counter.to_bytes(8, "big")
+        aad = bytes([transport.WIRE_VERSION, packet_type]) + counter_bytes
+        mac = hmac.new(key, aad + payload, hashlib.sha256).digest()[:transport.MAC_LEN]
+        return bytes([transport.WIRE_VERSION, packet_type]) + counter_bytes + mac + payload
+
+    def test_missing_pynacl_encrypt_raises_config_error(self, monkeypatch):
+        import transport
 
         monkeypatch.setattr(transport, "_HAS_NACL", False)
-        monkeypatch.delenv("OZMA_ALLOW_INSECURE_TRANSPORT", raising=False)
         key = os.urandom(32)
         nonce_seed = os.urandom(16)
 
-        with pytest.raises(RuntimeError, match="OZMA_ALLOW_INSECURE_TRANSPORT"):
+        with pytest.raises(transport.CryptoConfigError, match="PyNaCl"):
             transport.encrypt_packet(key, nonce_seed, 0, 1, b"payload")
 
-        fake_packet = bytes([transport.WIRE_VERSION, 1]) + (0).to_bytes(8, "big") + b"x" * 16
-        with pytest.raises(RuntimeError, match="OZMA_ALLOW_INSECURE_TRANSPORT"):
-            transport.decrypt_packet(key, nonce_seed, fake_packet)
-
-    def test_hmac_fallback_roundtrip_with_explicit_opt_in(self, monkeypatch):
+    def test_missing_pynacl_decrypt_raises_config_error(self, monkeypatch):
         import transport
-        import os
+
+        monkeypatch.setattr(transport, "_HAS_NACL", False)
+        key = os.urandom(32)
+        nonce_seed = os.urandom(16)
+        packet = self._legacy_hmac_packet(key, nonce_seed)
+
+        with pytest.raises(transport.CryptoConfigError, match="PyNaCl"):
+            transport.decrypt_packet(key, nonce_seed, packet)
+
+    def test_missing_pynacl_key_generation_raises_config_error(self, monkeypatch):
+        import transport
+
+        monkeypatch.setattr(transport, "_HAS_NACL", False)
+
+        with pytest.raises(transport.CryptoConfigError, match="PyNaCl"):
+            transport.IdentityKeyPair.generate()
+        with pytest.raises(transport.CryptoConfigError, match="PyNaCl"):
+            transport.EphemeralKeyPair.generate()
+
+    def test_insecure_env_flag_no_longer_changes_behavior(self, monkeypatch):
+        import transport
 
         monkeypatch.setattr(transport, "_HAS_NACL", False)
         monkeypatch.setenv("OZMA_ALLOW_INSECURE_TRANSPORT", "1")
         key = os.urandom(32)
         nonce_seed = os.urandom(16)
 
-        packet = transport.encrypt_packet(key, nonce_seed, 7, 1, b"payload")
-        result = transport.decrypt_packet(key, nonce_seed, packet)
-        assert result == (1, b"payload")
+        with pytest.raises(transport.CryptoConfigError, match="PyNaCl"):
+            transport.encrypt_packet(key, nonce_seed, 0, 1, b"payload")
+        with pytest.raises(transport.CryptoConfigError, match="PyNaCl"):
+            transport.decrypt_packet(key, nonce_seed,
+                                     self._legacy_hmac_packet(key, nonce_seed))
+
+    def test_hmac_only_packet_is_rejected(self):
+        import transport
+
+        key = os.urandom(32)
+        nonce_seed = os.urandom(16)
+        packet = self._legacy_hmac_packet(key, nonce_seed)
+
+        # Length and header parse, but this is not valid AEAD ciphertext.
+        assert transport.decrypt_packet(key, nonce_seed, packet) is None
+
+    def test_require_crypto_raises_typed_error(self, monkeypatch):
+        import transport
+
+        monkeypatch.setattr(transport, "_HAS_NACL", False)
+        with pytest.raises(transport.CryptoConfigError):
+            transport.require_crypto()
+
+    def test_session_manager_refuses_to_start_without_pynacl(self, monkeypatch):
+        import transport
+        from session import SessionManager
+
+        monkeypatch.setattr(transport, "_HAS_NACL", False)
+        with pytest.raises(transport.CryptoConfigError, match="PyNaCl"):
+            SessionManager(mesh_ca=None)

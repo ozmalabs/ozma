@@ -21,6 +21,7 @@ material or CSR content is ever written here.
 
 from __future__ import annotations
 
+import base64
 import datetime as _dt
 import hashlib
 import hmac
@@ -184,20 +185,48 @@ class MeshRevocationStore:
             ) from None
         revoked = data.get("revoked") if isinstance(data, dict) else None
         issued = data.get("issued") if isinstance(data, dict) else None
+        if not isinstance(data, dict):
+            raise MeshRevocationError(
+                "mesh_revocation_invalid",
+                f"mesh revocation store {self._path.name} is not a JSON object",
+            )
+        if revoked is not None and not isinstance(revoked, list):
+            raise MeshRevocationError(
+                "mesh_revocation_invalid",
+                f"mesh revocation store {self._path.name} has a malformed revoked list",
+            )
+        if issued is not None and not isinstance(issued, dict):
+            raise MeshRevocationError(
+                "mesh_revocation_invalid",
+                f"mesh revocation store {self._path.name} has a malformed issued ledger",
+            )
         loaded: dict[str, RevocationEntry] = {}
-        for entry in revoked if isinstance(revoked, list) else []:
+        for entry in revoked or []:
+            # Fail closed: a malformed revocation entry must never be silently
+            # skipped, because skipping can un-revoke a compromised leaf.
             if not isinstance(entry, dict):
-                continue
+                raise MeshRevocationError(
+                    "mesh_revocation_invalid",
+                    f"mesh revocation store {self._path.name} has a non-object entry",
+                )
             try:
                 fingerprint = normalise_fingerprint(str(entry.get("fingerprint", "")))
                 serial = normalise_serial(entry.get("serial", 0))
-            except MeshRevocationError:
-                continue
-            reason = str(entry.get("reason", "") or "")[:MAX_REASON_BYTES]
-            try:
                 revoked_at = parse_timestamp(str(entry.get("revoked_at", "")))
-            except MeshRevocationError:
-                revoked_at = _dt.datetime.now(_dt.timezone.utc)
+            except MeshRevocationError as error:
+                raise MeshRevocationError(
+                    "mesh_revocation_invalid",
+                    f"mesh revocation store {self._path.name} has an invalid entry: {error}",
+                ) from error
+            reason_value = entry.get("reason", "")
+            if reason_value is None:
+                reason_value = ""
+            if not isinstance(reason_value, str):
+                raise MeshRevocationError(
+                    "mesh_revocation_invalid",
+                    f"mesh revocation store {self._path.name} has a non-string reason",
+                )
+            reason = reason_value[:MAX_REASON_BYTES]
             loaded[fingerprint] = RevocationEntry(
                 fingerprint=fingerprint,
                 serial=serial,
@@ -205,13 +234,19 @@ class MeshRevocationStore:
                 revoked_at=revoked_at,
             )
         loaded_issued: dict[str, list[IssuedLeaf]] = {}
-        for node_id, entries in (issued if isinstance(issued, dict) else {}).items():
+        for node_id, entries in (issued or {}).items():
             if not isinstance(node_id, str) or not isinstance(entries, list):
-                continue
+                raise MeshRevocationError(
+                    "mesh_revocation_invalid",
+                    f"mesh revocation store {self._path.name} has a malformed issuance entry",
+                )
             leaves: list[IssuedLeaf] = []
             for entry in entries:
                 if not isinstance(entry, dict):
-                    continue
+                    raise MeshRevocationError(
+                        "mesh_revocation_invalid",
+                        f"mesh revocation store {self._path.name} has a non-object issuance entry",
+                    )
                 try:
                     leaves.append(
                         IssuedLeaf(
@@ -224,8 +259,11 @@ class MeshRevocationStore:
                             expires_at=parse_timestamp(str(entry.get("expires_at", ""))),
                         )
                     )
-                except MeshRevocationError:
-                    continue
+                except MeshRevocationError as error:
+                    raise MeshRevocationError(
+                        "mesh_revocation_invalid",
+                        f"mesh revocation store {self._path.name} has an invalid issuance entry: {error}",
+                    ) from error
             if leaves:
                 leaves.sort(key=lambda leaf: leaf.issued_at)
                 loaded_issued[node_id] = leaves[-20:]
@@ -371,9 +409,16 @@ class MeshRevocationStore:
 
     def reload(self) -> None:
         with self._lock:
+            previous_revoked = self._revoked
+            previous_issued = self._issued
             self._revoked = {}
             self._issued = {}
-            self._load()
+            try:
+                self._load()
+            except BaseException:
+                self._revoked = previous_revoked
+                self._issued = previous_issued
+                raise
 
 
 def canonical_revocation_body(
@@ -416,6 +461,34 @@ def content_hash(payload: bytes) -> str:
     return hashlib.sha256(payload).hexdigest()
 
 
+def signature_entry(
+    *,
+    issued_at: str,
+    expires_at: str,
+    key_id: str,
+    entries: list[dict[str, str]],
+    signature: bytes,
+) -> dict[str, str]:
+    """Build one wire signature entry over its own canonical body.
+
+    Dual-signed feeds use one entry per CA key because the canonical body
+    includes ``key_id``; each entry therefore carries its own payload.
+    """
+    payload = canonical_revocation_body(
+        issued_at=issued_at,
+        expires_at=expires_at,
+        key_id=key_id,
+        entries=entries,
+    )
+    return {
+        "key_id": normalise_fingerprint(key_id),
+        "content_hash": content_hash(payload),
+        "signed_payload": base64.b64encode(payload).decode("ascii"),
+        "signature": base64.b64encode(signature).decode("ascii"),
+        "signature_algorithm": "ecdsa-p256-sha256",
+    }
+
+
 def build_feed(
     *,
     issued_at: _dt.datetime,
@@ -425,25 +498,25 @@ def build_feed(
     signature: bytes,
 ) -> dict[str, Any]:
     """Assemble the wire feed around an already signed payload."""
-    import base64
-
     issued_text = _format_timestamp(issued_at)
     expires_text = _format_timestamp(expires_at)
     feed_entries = [entry.to_feed_dict() for entry in entries]
-    payload = canonical_revocation_body(
+    entry = signature_entry(
         issued_at=issued_text,
         expires_at=expires_text,
         key_id=key_id,
         entries=feed_entries,
+        signature=signature,
     )
+    payload = base64.b64decode(entry["signed_payload"])
     return {
         "version": FEED_VERSION,
         "issued_at": issued_text,
         "expires_at": expires_text,
-        "key_id": normalise_fingerprint(key_id),
+        "key_id": entry["key_id"],
         "revoked": json.loads(payload)["revoked"],
-        "content_hash": content_hash(payload),
-        "signed_payload": base64.b64encode(payload).decode("ascii"),
-        "signature": base64.b64encode(signature).decode("ascii"),
-        "signature_algorithm": "ecdsa-p256-sha256",
+        "content_hash": entry["content_hash"],
+        "signed_payload": entry["signed_payload"],
+        "signature": entry["signature"],
+        "signature_algorithm": entry["signature_algorithm"],
     }

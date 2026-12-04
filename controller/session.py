@@ -27,7 +27,7 @@ from typing import Any
 
 from transport import (
     IdentityKeyPair, EphemeralKeyPair, SessionState,
-    derive_session_keys, WIRE_VERSION,
+    derive_session_keys, WIRE_VERSION, require_crypto,
 )
 from pairing import MeshCA, NodeCertificate
 
@@ -122,6 +122,9 @@ class SessionManager:
     """
 
     def __init__(self, mesh_ca: MeshCA) -> None:
+        # Fail at controller startup, not at first keystroke, when the crypto
+        # backend is missing. HID has no plaintext fallback.
+        require_crypto()
         self._ca = mesh_ca
         self._sessions: dict[str, SessionState] = {}
         self._pending: dict[str, EphemeralKeyPair] = {}  # node_id → our ephemeral

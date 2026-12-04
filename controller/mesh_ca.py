@@ -25,6 +25,7 @@ import datetime as _dt
 import hashlib
 import json
 import os
+import re
 import threading
 from dataclasses import dataclass
 from pathlib import Path
@@ -40,18 +41,25 @@ from mesh_revocations import (
     MAX_FEED_TTL_SECONDS,
     MeshRevocationError,
     RevocationEntry,
-    parse_timestamp,
     build_feed,
     canonical_revocation_body,
+    parse_timestamp,
+    signature_entry,
 )
 
 DEFAULT_CA_DIR = Path(__file__).resolve().parent / "mesh_ca"
 CA_CERT_FILE = "mesh-ca.cert.pem"
 CA_KEY_FILE = "mesh-ca.key.pem"
+# Staging pair used to install a new CA without ever leaving a mismatched or
+# missing key/cert pair after a crash. Recovery completes the install on the
+# next start.
+NEXT_CA_CERT_FILE = "mesh-ca.next.cert.pem"
+NEXT_CA_KEY_FILE = "mesh-ca.next.key.pem"
 # Previous CA certificate kept during a rotation overlap. The private key is
-# discarded when the CA rotates; the certificate alone is enough to trust
-# leaves issued before the rotation.
+# retained only while an overlap is active so revocation feeds can be signed by
+# both CAs; it is deleted when the overlap ends.
 PREVIOUS_CA_CERT_FILE = "mesh-ca.previous.cert.pem"
+PREVIOUS_CA_KEY_FILE = "mesh-ca.previous.key.pem"
 ROTATION_STATE_FILE = "mesh-ca.rotation.json"
 DEFAULT_CA_VALIDITY_DAYS = 3650  # ten years
 DEFAULT_NODE_VALIDITY_DAYS = 90
@@ -60,6 +68,8 @@ MAX_CSR_BYTES = 64 * 1024
 CLOCK_SKEW = _dt.timedelta(minutes=5)
 CA_COMMON_NAME = "Ozma Mesh CA"
 CA_ORGANISATION = "Ozma"
+MAX_NODE_ID_LENGTH = 63
+_NODE_ID_PATTERN = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
 
 
 class MeshCaError(ValueError):
@@ -101,6 +111,14 @@ class IssuedMeshCertificate:
                 self.previous_ca_not_after
             )
         return body
+
+
+@dataclass(frozen=True)
+class CsrIdentity:
+    """Validated CSR node id and public-key fingerprint (SPKI SHA-256)."""
+
+    node_id: str
+    public_key_fingerprint: str
 
 
 @dataclass(frozen=True)
@@ -151,6 +169,7 @@ class MeshCaIssuer:
         self._key: ec.EllipticCurvePrivateKey | None = None
         self._fingerprint: str | None = None
         self._previous_certificate: x509.Certificate | None = None
+        self._previous_key: ec.EllipticCurvePrivateKey | None = None
         self._overlap_until: _dt.datetime | None = None
         self._rotation_loaded = False
 
@@ -194,6 +213,9 @@ class MeshCaIssuer:
 
             certificate_path = directory / CA_CERT_FILE
             key_path = directory / CA_KEY_FILE
+            # A crash during a previous install/rotation leaves a staged pair.
+            # Completing it first keeps the CA usable and the pair consistent.
+            self._recover_staged_pair()
             certificate_present = certificate_path.is_file()
             key_present = key_path.is_file()
             if certificate_present != key_present:
@@ -205,7 +227,7 @@ class MeshCaIssuer:
             if certificate_present and key_present:
                 self._load(certificate_path, key_path)
             else:
-                self._create(certificate_path, key_path)
+                self._create()
             self._load_rotation_state()
 
     # ── public properties ───────────────────────────────────────────────────
@@ -273,11 +295,12 @@ class MeshCaIssuer:
     def rotate(self, overlap_seconds: int = 7 * 24 * 60 * 60) -> MeshCaStatus:
         """Replace the current CA, keeping the old certificate for ``overlap_seconds``.
 
-        New leaves are signed by the new key. Peers that fetched the previous
-        chain keep trusting old leaves until the overlap deadline; after that
-        only the new certificate is advertised. The previous private key is
-        discarded with the old key file, so a leaked old key cannot sign new
-        leaves after rotation.
+        New leaves are signed by the new key. The new pair is staged and flushed
+        before the previous state is archived and the staged pair is installed,
+        so a crash at any point either keeps the old CA usable or is completed
+        from staging on the next start. The previous private key is retained
+        only for the overlap window so revocation feeds can be dual-signed; it
+        is deleted when the overlap ends.
         """
         self._ensure()
         if not isinstance(overlap_seconds, int) or not 0 <= overlap_seconds <= 365 * 24 * 60 * 60:
@@ -288,29 +311,32 @@ class MeshCaIssuer:
         with self._lock:
             assert self._certificate is not None and self._key is not None
             previous = self._certificate
-            previous_not_after = previous.not_valid_after_utc
+            previous_key = self._key
+            new_certificate, new_key = _generate_ca_pair()
+            now = _dt.datetime.now(_dt.timezone.utc)
+            overlap_until = (
+                now + _dt.timedelta(seconds=overlap_seconds)
+                if overlap_seconds > 0
+                else now
+            )
+            # Stage the new pair first. The current CA stays untouched and
+            # usable until the staged pair and archived previous state are
+            # durable.
+            self._stage_pair(new_certificate, new_key)
             self._write_rotation_state(
                 previous,
-                _dt.datetime.now(_dt.timezone.utc) + _dt.timedelta(seconds=overlap_seconds),
+                overlap_until,
+                previous_key=previous_key if overlap_seconds > 0 else None,
             )
-            certificate_path = self._directory / CA_CERT_FILE
-            key_path = self._directory / CA_KEY_FILE
+            self._install_staged_pair()
+            self._certificate = new_certificate
+            self._key = new_key
+            self._fingerprint = _fingerprint(new_certificate)
             self._previous_certificate = previous
-            self._overlap_until = (
-                _dt.datetime.now(_dt.timezone.utc) + _dt.timedelta(seconds=overlap_seconds)
-                if overlap_seconds > 0
-                else _dt.datetime.now(_dt.timezone.utc)
-            )
-            # _create refuses to overwrite implicitly; remove the old pair first
-            # after the previous certificate has been archived.
-            certificate_path.unlink(missing_ok=True)
-            key_path.unlink(missing_ok=True)
-            self._certificate = None
-            self._key = None
-            self._fingerprint = None
-            self._create(certificate_path, key_path)
-            self._write_rotation_state(self._previous_certificate, self._overlap_until)
-            assert self._certificate is not None
+            self._previous_key = previous_key if overlap_seconds > 0 else None
+            self._overlap_until = overlap_until
+            if self._previous_key is None:
+                self._remove_previous_key()
             return MeshCaStatus(
                 ca_fingerprint=self.fingerprint,
                 certificate_pem=self.certificate_pem(),
@@ -341,6 +367,9 @@ class MeshCaIssuer:
                 if overlap_seconds > 0
                 else _dt.datetime.now(_dt.timezone.utc)
             )
+            if overlap_seconds == 0:
+                self._previous_key = None
+                self._remove_previous_key()
             self._write_rotation_state(self._previous_certificate, self._overlap_until)
             assert self._certificate is not None
             return MeshCaStatus(
@@ -384,20 +413,60 @@ class MeshCaIssuer:
         ).replace(microsecond=0)
         expires_at = issued_at + _dt.timedelta(seconds=ttl_seconds)
         feed_entries = [entry.to_feed_dict() for entry in entries]
-        payload = canonical_revocation_body(
-            issued_at=_format_timestamp(issued_at),
-            expires_at=_format_timestamp(expires_at),
-            key_id=self.fingerprint,
-            entries=feed_entries,
-        )
-        signature = self._key.sign(payload, ec.ECDSA(hashes.SHA256()))
-        return build_feed(
-            issued_at=issued_at,
-            expires_at=expires_at,
-            key_id=self.fingerprint,
-            entries=entries,
-            signature=signature,
-        )
+        with self._lock:
+            assert self._key is not None
+            payload = canonical_revocation_body(
+                issued_at=_format_timestamp(issued_at),
+                expires_at=_format_timestamp(expires_at),
+                key_id=self.fingerprint,
+                entries=feed_entries,
+            )
+            signature = self._key.sign(payload, ec.ECDSA(hashes.SHA256()))
+            signatures = [
+                signature_entry(
+                    issued_at=_format_timestamp(issued_at),
+                    expires_at=_format_timestamp(expires_at),
+                    key_id=self.fingerprint,
+                    entries=feed_entries,
+                    signature=signature,
+                )
+            ]
+            previous_key = self._previous_key
+            previous = self._previous_certificate
+            if (
+                previous_key is not None
+                and previous is not None
+                and self._overlap_active()
+            ):
+                previous_key_id = _fingerprint(previous)
+                previous_payload = canonical_revocation_body(
+                    issued_at=_format_timestamp(issued_at),
+                    expires_at=_format_timestamp(expires_at),
+                    key_id=previous_key_id,
+                    entries=feed_entries,
+                )
+                previous_signature = previous_key.sign(
+                    previous_payload, ec.ECDSA(hashes.SHA256())
+                )
+                signatures.append(
+                    signature_entry(
+                        issued_at=_format_timestamp(issued_at),
+                        expires_at=_format_timestamp(expires_at),
+                        key_id=previous_key_id,
+                        entries=feed_entries,
+                        signature=previous_signature,
+                    )
+                )
+            feed = build_feed(
+                issued_at=issued_at,
+                expires_at=expires_at,
+                key_id=self.fingerprint,
+                entries=entries,
+                signature=signature,
+            )
+        if len(signatures) > 1:
+            feed["signatures"] = signatures
+        return feed
 
     # ── issuance ────────────────────────────────────────────────────────────
 
@@ -521,11 +590,36 @@ class MeshCaIssuer:
             raise MeshCaError("mesh_ca_invalid", str(error)) from error
         self._previous_certificate = previous
         self._overlap_until = parsed_overlap
+        previous_key_path = self._directory / PREVIOUS_CA_KEY_FILE
+        if previous_key_path.is_file():
+            try:
+                previous_key = serialization.load_pem_private_key(
+                    previous_key_path.read_bytes(), password=None
+                )
+            except (OSError, ValueError, TypeError) as error:
+                raise MeshCaError(
+                    "mesh_ca_invalid", "mesh CA previous private key is not valid PEM"
+                ) from error
+            if (
+                not isinstance(previous_key, ec.EllipticCurvePrivateKey)
+                or previous_key.public_key().public_numbers()
+                != previous.public_key().public_numbers()
+            ):
+                raise MeshCaError(
+                    "mesh_ca_invalid",
+                    "mesh CA previous private key does not match the previous certificate",
+                )
+            if self._overlap_active():
+                self._previous_key = previous_key
+            else:
+                self._remove_previous_key()
 
     def _write_rotation_state(
         self,
         previous: x509.Certificate | None,
         overlap_until: _dt.datetime | None,
+        *,
+        previous_key: ec.EllipticCurvePrivateKey | None = None,
     ) -> None:
         previous_path = self._directory / PREVIOUS_CA_CERT_FILE
         state_path = self._directory / ROTATION_STATE_FILE
@@ -533,6 +627,11 @@ class MeshCaIssuer:
             self._directory.mkdir(parents=True, exist_ok=True, mode=0o700)
             if previous is not None:
                 _write_private(previous_path, _pem(previous).encode("ascii"))
+                if previous_key is not None:
+                    _write_private(
+                        self._directory / PREVIOUS_CA_KEY_FILE,
+                        _serialize_key(previous_key),
+                    )
                 state = {
                     "previous_fingerprint": _fingerprint(previous),
                     "previous_not_after": _format_timestamp(
@@ -541,118 +640,148 @@ class MeshCaIssuer:
                     "overlap_until": (
                         _format_timestamp(overlap_until) if overlap_until else None
                     ),
+                    "previous_key_present": (
+                        previous_key is not None
+                        or (self._directory / PREVIOUS_CA_KEY_FILE).is_file()
+                    ),
                 }
             else:
                 previous_path.unlink(missing_ok=True)
-                state = {"previous_fingerprint": None, "overlap_until": None}
+                _unlink_quietly(self._directory / PREVIOUS_CA_KEY_FILE)
+                state = {
+                    "previous_fingerprint": None,
+                    "overlap_until": None,
+                    "previous_key_present": False,
+                }
             _write_private(
                 state_path,
                 json.dumps(state, sort_keys=True).encode("utf-8"),
             )
+            _fsync_directory(self._directory)
         except OSError as error:
             raise MeshCaError(
                 "mesh_ca_io", f"write mesh CA rotation state: {error}"
             ) from error
 
+    def _remove_previous_key(self) -> None:
+        try:
+            _unlink_quietly(self._directory / PREVIOUS_CA_KEY_FILE)
+        except OSError:
+            pass
+
+    def _stage_pair(
+        self, certificate: x509.Certificate, key: ec.EllipticCurvePrivateKey
+    ) -> None:
+        """Write the new pair to staging files and flush them to disk."""
+        try:
+            self._directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+            _write_private(
+                self._directory / NEXT_CA_CERT_FILE,
+                _pem(certificate).encode("ascii"),
+            )
+            _write_private(
+                self._directory / NEXT_CA_KEY_FILE,
+                _serialize_key(key),
+            )
+            _fsync_directory(self._directory)
+        except OSError as error:
+            raise MeshCaError("mesh_ca_io", f"stage mesh CA pair: {error}") from error
+
+    def _install_staged_pair(self) -> None:
+        """Install the staged pair over the current one.
+
+        The staged pair is kept until both files have been replaced, so a crash
+        between the two writes is completed by :meth:`_recover_staged_pair` on
+        the next start.
+        """
+        staged_certificate = self._directory / NEXT_CA_CERT_FILE
+        staged_key = self._directory / NEXT_CA_KEY_FILE
+        try:
+            certificate_bytes = staged_certificate.read_bytes()
+            key_bytes = staged_key.read_bytes()
+            _write_private(self._directory / CA_CERT_FILE, certificate_bytes)
+            _write_private(self._directory / CA_KEY_FILE, key_bytes)
+            _unlink_quietly(staged_certificate)
+            _unlink_quietly(staged_key)
+            _fsync_directory(self._directory)
+        except OSError as error:
+            raise MeshCaError("mesh_ca_io", f"install mesh CA pair: {error}") from error
+
+    def _recover_staged_pair(self) -> None:
+        staged_certificate = self._directory / NEXT_CA_CERT_FILE
+        staged_key = self._directory / NEXT_CA_KEY_FILE
+        certificate_present = staged_certificate.is_file()
+        key_present = staged_key.is_file()
+        if not certificate_present and not key_present:
+            return
+        if certificate_present != key_present:
+            # A crash during staging can leave only one temporary file; the
+            # current pair was never touched, so discard the partial staging.
+            _unlink_quietly(staged_certificate)
+            _unlink_quietly(staged_key)
+            return
+        # Never install a staged pair that does not validate.
+        _read_pair(staged_certificate, staged_key)
+        self._install_staged_pair()
+
     def _load(self, certificate_path: Path, key_path: Path) -> None:
-        try:
-            os.chmod(certificate_path, 0o600)
-            os.chmod(key_path, 0o600)
-            certificate = x509.load_pem_x509_certificate(certificate_path.read_bytes())
-            key = serialization.load_pem_private_key(key_path.read_bytes(), password=None)
-        except OSError as error:
-            raise MeshCaError("mesh_ca_io", f"read mesh CA pair: {error}") from error
-        except (ValueError, TypeError) as error:
-            raise MeshCaError("mesh_ca_invalid", "mesh CA pair is not valid PEM") from error
-        if not isinstance(key, ec.EllipticCurvePrivateKey):
-            raise MeshCaError(
-                "mesh_ca_invalid", "mesh CA private key must be an EC P-256 key"
-            )
-        if not isinstance(certificate.public_key(), ec.EllipticCurvePublicKey) or (
-            certificate.public_key().public_numbers()
-            != key.public_key().public_numbers()
-        ):
-            raise MeshCaError(
-                "mesh_ca_invalid", "mesh CA private key does not match the certificate"
-            )
-        try:
-            basic = certificate.extensions.get_extension_for_class(x509.BasicConstraints)
-        except x509.ExtensionNotFound as error:
-            raise MeshCaError("mesh_ca_invalid", "mesh CA certificate has no CA constraint") from error
-        if not basic.value.ca:
-            raise MeshCaError("mesh_ca_invalid", "mesh CA certificate is not a CA")
+        certificate, key = _read_pair(certificate_path, key_path)
         self._certificate = certificate
         self._key = key
         self._fingerprint = _fingerprint(certificate)
 
-    def _create(self, certificate_path: Path, key_path: Path) -> None:
-        key = ec.generate_private_key(ec.SECP256R1())
-        now = _dt.datetime.now(_dt.timezone.utc)
-        subject = x509.Name(
-            [
-                x509.NameAttribute(NameOID.ORGANIZATION_NAME, CA_ORGANISATION),
-                x509.NameAttribute(NameOID.COMMON_NAME, CA_COMMON_NAME),
-            ]
-        )
-        certificate = (
-            x509.CertificateBuilder()
-            .subject_name(subject)
-            .issuer_name(subject)
-            .public_key(key.public_key())
-            .serial_number(x509.random_serial_number())
-            .not_valid_before(now - CLOCK_SKEW)
-            .not_valid_after(now + _dt.timedelta(days=DEFAULT_CA_VALIDITY_DAYS))
-            .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
-            .add_extension(
-                x509.KeyUsage(
-                    digital_signature=True,
-                    content_commitment=False,
-                    key_encipherment=False,
-                    data_encipherment=False,
-                    key_agreement=False,
-                    key_cert_sign=True,
-                    crl_sign=True,
-                    encipher_only=False,
-                    decipher_only=False,
-                ),
-                critical=True,
-            )
-            .add_extension(
-                x509.SubjectKeyIdentifier.from_public_key(key.public_key()),
-                critical=False,
-            )
-            .add_extension(
-                x509.AuthorityKeyIdentifier.from_issuer_public_key(key.public_key()),
-                critical=False,
-            )
-            .sign(key, hashes.SHA256())
-        )
-        key_pem = key.private_bytes(
-            serialization.Encoding.PEM,
-            serialization.PrivateFormat.PKCS8,
-            serialization.NoEncryption(),
-        )
-        try:
-            _write_private(key_path, key_pem)
-            _write_private(certificate_path, _pem(certificate).encode("ascii"))
-        except OSError as error:
-            raise MeshCaError("mesh_ca_io", f"write mesh CA pair: {error}") from error
+    def _create(self) -> None:
+        certificate, key = _generate_ca_pair()
+        self._stage_pair(certificate, key)
+        self._install_staged_pair()
         self._certificate = certificate
         self._key = key
         self._fingerprint = _fingerprint(certificate)
 
 
-def _validate_node_id(node_id: str) -> str:
-    node_id = (node_id or "").strip()
-    if not node_id or len(node_id.encode("utf-8")) > 255:
+def validate_node_id(node_id: str) -> str:
+    """Validate a mesh node id as a single lowercase DNS label.
+
+    Allowed: ``[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?``. Wildcards, slashes,
+    spaces, dots and uppercase are rejected so a node id can never escape the
+    CN/SAN or revocation-ledger namespace.
+    """
+    text = (node_id or "").strip()
+    if (
+        not text
+        or len(text) > MAX_NODE_ID_LENGTH
+        or not _NODE_ID_PATTERN.fullmatch(text)
+    ):
         raise MeshCaError(
-            "mesh_ca_node_id_invalid", "mesh node id must be 1-255 bytes"
+            "mesh_ca_node_id_invalid",
+            "mesh node id must be a lowercase DNS label: 1-63 chars, "
+            "letters digits and hyphens, no leading/trailing hyphen",
         )
-    if any(ord(char) < 32 or ord(char) == 127 for char in node_id):
-        raise MeshCaError(
-            "mesh_ca_node_id_invalid", "mesh node id must not contain control characters"
-        )
-    return node_id
+    return text
+
+
+# Backwards-compatible private alias for existing callers/tests.
+_validate_node_id = validate_node_id
+
+
+def inspect_csr(csr_pem: str, node_id: str) -> CsrIdentity:
+    """Validate a CSR signature, CN/SAN and return its key fingerprint.
+
+    This does not sign anything; enrollment uses it to check the token's key
+    binding before consuming the one-time token.
+    """
+    node_id = validate_node_id(node_id)
+    csr = _load_csr(csr_pem)
+    _verify_csr_node(csr, node_id)
+    return CsrIdentity(
+        node_id=node_id,
+        public_key_fingerprint=_public_key_fingerprint(csr.public_key()),
+    )
+
+
+def csr_public_key_fingerprint(csr_pem: str) -> str:
+    """Return the SPKI SHA-256 of a CSR without validating its CN/SAN."""
+    return _public_key_fingerprint(_load_csr(csr_pem).public_key())
 
 
 def _load_csr(csr_pem: str) -> x509.CertificateSigningRequest:
@@ -705,6 +834,121 @@ def _verify_csr_node(csr: x509.CertificateSigningRequest, node_id: str) -> None:
             "mesh_ca_node_mismatch",
             "mesh CA CSR must contain exactly one DNS SAN",
         )
+
+
+def _generate_ca_pair() -> tuple[x509.Certificate, ec.EllipticCurvePrivateKey]:
+    key = ec.generate_private_key(ec.SECP256R1())
+    now = _dt.datetime.now(_dt.timezone.utc)
+    subject = x509.Name(
+        [
+            x509.NameAttribute(NameOID.ORGANIZATION_NAME, CA_ORGANISATION),
+            x509.NameAttribute(NameOID.COMMON_NAME, CA_COMMON_NAME),
+        ]
+    )
+    certificate = (
+        x509.CertificateBuilder()
+        .subject_name(subject)
+        .issuer_name(subject)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - CLOCK_SKEW)
+        .not_valid_after(now + _dt.timedelta(days=DEFAULT_CA_VALIDITY_DAYS))
+        .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
+        .add_extension(
+            x509.KeyUsage(
+                digital_signature=True,
+                content_commitment=False,
+                key_encipherment=False,
+                data_encipherment=False,
+                key_agreement=False,
+                key_cert_sign=True,
+                crl_sign=True,
+                encipher_only=False,
+                decipher_only=False,
+            ),
+            critical=True,
+        )
+        .add_extension(
+            x509.SubjectKeyIdentifier.from_public_key(key.public_key()),
+            critical=False,
+        )
+        .add_extension(
+            x509.AuthorityKeyIdentifier.from_issuer_public_key(key.public_key()),
+            critical=False,
+        )
+        .sign(key, hashes.SHA256())
+    )
+    return certificate, key
+
+
+def _serialize_key(key: ec.EllipticCurvePrivateKey) -> bytes:
+    return key.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    )
+
+
+def _read_pair(
+    certificate_path: Path, key_path: Path
+) -> tuple[x509.Certificate, ec.EllipticCurvePrivateKey]:
+    try:
+        os.chmod(certificate_path, 0o600)
+        os.chmod(key_path, 0o600)
+        certificate = x509.load_pem_x509_certificate(certificate_path.read_bytes())
+        key = serialization.load_pem_private_key(key_path.read_bytes(), password=None)
+    except OSError as error:
+        raise MeshCaError("mesh_ca_io", f"read mesh CA pair: {error}") from error
+    except (ValueError, TypeError) as error:
+        raise MeshCaError("mesh_ca_invalid", "mesh CA pair is not valid PEM") from error
+    if not isinstance(key, ec.EllipticCurvePrivateKey):
+        raise MeshCaError(
+            "mesh_ca_invalid", "mesh CA private key must be an EC P-256 key"
+        )
+    if not isinstance(certificate.public_key(), ec.EllipticCurvePublicKey) or (
+        certificate.public_key().public_numbers() != key.public_key().public_numbers()
+    ):
+        raise MeshCaError(
+            "mesh_ca_invalid", "mesh CA private key does not match the certificate"
+        )
+    try:
+        basic = certificate.extensions.get_extension_for_class(x509.BasicConstraints)
+    except x509.ExtensionNotFound as error:
+        raise MeshCaError(
+            "mesh_ca_invalid", "mesh CA certificate has no CA constraint"
+        ) from error
+    if not basic.value.ca:
+        raise MeshCaError("mesh_ca_invalid", "mesh CA certificate is not a CA")
+    return certificate, key
+
+
+def _public_key_fingerprint(
+    public_key: ec.EllipticCurvePublicKey,
+) -> str:
+    der = public_key.public_bytes(
+        serialization.Encoding.DER,
+        serialization.PublicFormat.SubjectPublicKeyInfo,
+    )
+    return hashlib.sha256(der).hexdigest()
+
+
+def _unlink_quietly(path: Path) -> None:
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def _fsync_directory(directory: Path) -> None:
+    """Flush a directory entry after rename so a crash cannot lose the pair."""
+    flags = os.O_RDONLY
+    if hasattr(os, "O_DIRECTORY"):
+        flags |= os.O_DIRECTORY
+    descriptor = os.open(directory, flags)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
 
 
 def _fingerprint(certificate: x509.Certificate) -> str:

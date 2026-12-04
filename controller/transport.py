@@ -18,6 +18,9 @@ AEAD: XChaCha20-Poly1305 (libsodium crypto_aead_xchacha20poly1305_ietf)
 
 Overhead: 26 bytes per packet (1 ver + 1 type + 8 counter + 16 MAC).
 
+PyNaCl (libsodium) is mandatory. There is no plaintext or HMAC-only fallback;
+when it is missing, encrypt/decrypt and key generation raise CryptoConfigError.
+
 This module is designed for easy porting to Rust (sodiumoxide crate).
 All crypto operations are stateless functions operating on bytes.
 No classes with hidden state, no inheritance, no magic.
@@ -27,17 +30,41 @@ from __future__ import annotations
 
 import hashlib
 import hmac
-import os
 import struct
 from dataclasses import dataclass
 
-# Try to import libsodium via PyNaCl
+# Try to import libsodium via PyNaCl. There is no fallback cipher: callers
+# must fail closed when this is unavailable.
 _HAS_NACL = False
 try:
     import nacl.bindings
     _HAS_NACL = True
 except ImportError:
     pass
+
+
+class CryptoConfigError(RuntimeError):
+    """Required cryptography is unavailable or misconfigured.
+
+    Ozma has no plaintext or HMAC-only transport fallback. A missing PyNaCl
+    install is a configuration error and must stop the caller.
+    """
+
+
+_NACL_REQUIRED = (
+    "PyNaCl is required for Ozma encrypted transport (XChaCha20-Poly1305). "
+    "Install PyNaCl; plaintext and HMAC-only fallbacks are not supported."
+)
+
+
+def require_crypto() -> None:
+    """Raise CryptoConfigError when the required crypto backend is missing."""
+    if not _HAS_NACL:
+        raise CryptoConfigError(_NACL_REQUIRED)
+
+
+def _require_nacl() -> None:
+    require_crypto()
 
 WIRE_VERSION = 0x01
 NONCE_SEED_LEN = 16
@@ -59,11 +86,6 @@ REPLAY_WINDOW_HID = 64
 REPLAY_WINDOW_AUDIO = 512
 
 
-def _insecure_transport_allowed() -> bool:
-    """True only when OZMA_ALLOW_INSECURE_TRANSPORT=1 is set explicitly."""
-    return os.environ.get("OZMA_ALLOW_INSECURE_TRANSPORT", "") == "1"
-
-
 # ── Key types ───────────────────────────────────────────────────────────────
 
 @dataclass(frozen=True)
@@ -74,16 +96,14 @@ class IdentityKeyPair:
 
     @staticmethod
     def generate() -> "IdentityKeyPair":
-        if _HAS_NACL:
-            pk, sk = nacl.bindings.crypto_sign_keypair()
-            return IdentityKeyPair(public_key=pk, private_key=sk)
-        raise RuntimeError("PyNaCl required for key generation")
+        _require_nacl()
+        pk, sk = nacl.bindings.crypto_sign_keypair()
+        return IdentityKeyPair(public_key=pk, private_key=sk)
 
     @classmethod
     def from_private_bytes(cls, private_bytes: bytes) -> "IdentityKeyPair":
         """Reconstruct a keypair from stored private key bytes (64-byte libsodium format)."""
-        if not _HAS_NACL:
-            raise RuntimeError("PyNaCl required")
+        _require_nacl()
         if len(private_bytes) != 64:
             raise ValueError(f"Expected 64 private key bytes, got {len(private_bytes)}")
         # The last 32 bytes of libsodium's 64-byte sk are the public key
@@ -92,23 +112,21 @@ class IdentityKeyPair:
 
     def sign(self, message: bytes) -> bytes:
         """Sign a message. Returns 64-byte Ed25519 signature."""
-        if _HAS_NACL:
-            # crypto_sign returns signature(64) + message
-            signed = nacl.bindings.crypto_sign(message, self.private_key)
-            return signed[:64]
-        raise RuntimeError("PyNaCl required")
+        _require_nacl()
+        # crypto_sign returns signature(64) + message
+        signed = nacl.bindings.crypto_sign(message, self.private_key)
+        return signed[:64]
 
     @staticmethod
     def verify(message: bytes, signature: bytes, public_key: bytes) -> bool:
         """Verify an Ed25519 signature."""
-        if _HAS_NACL:
-            try:
-                signed = signature + message
-                nacl.bindings.crypto_sign_open(signed, public_key)
-                return True
-            except Exception:
-                return False
-        raise RuntimeError("PyNaCl required")
+        _require_nacl()
+        try:
+            signed = signature + message
+            nacl.bindings.crypto_sign_open(signed, public_key)
+            return True
+        except Exception:
+            return False
 
     def fingerprint(self) -> str:
         """Human-readable fingerprint: SHA256 of public key, displayed as hex groups."""
@@ -124,16 +142,14 @@ class EphemeralKeyPair:
 
     @staticmethod
     def generate() -> "EphemeralKeyPair":
-        if _HAS_NACL:
-            pk, sk = nacl.bindings.crypto_box_keypair()
-            return EphemeralKeyPair(public_key=pk, private_key=sk)
-        raise RuntimeError("PyNaCl required")
+        _require_nacl()
+        pk, sk = nacl.bindings.crypto_box_keypair()
+        return EphemeralKeyPair(public_key=pk, private_key=sk)
 
     def dh(self, peer_public: bytes) -> bytes:
         """Compute X25519 shared secret."""
-        if _HAS_NACL:
-            return nacl.bindings.crypto_scalarmult(self.private_key, peer_public)
-        raise RuntimeError("PyNaCl required")
+        _require_nacl()
+        return nacl.bindings.crypto_scalarmult(self.private_key, peer_public)
 
 
 # ── Key derivation ──────────────────────────────────────────────────────────
@@ -200,19 +216,10 @@ def encrypt_packet(
     nonce = nonce_seed + counter_bytes  # 16 + 8 = 24 bytes
     aad = bytes([WIRE_VERSION, packet_type]) + counter_bytes
 
-    if _HAS_NACL:
-        ciphertext = nacl.bindings.crypto_aead_xchacha20poly1305_ietf_encrypt(
-            payload, aad, nonce, key
-        )
-    elif _insecure_transport_allowed():
-        # Explicit opt-in only: HMAC authentication without encryption.
-        mac = hmac.new(key, aad + payload, hashlib.sha256).digest()[:MAC_LEN]
-        ciphertext = mac + payload
-    else:
-        raise RuntimeError(
-            "PyNaCl is required for encrypted transport; set "
-            "OZMA_ALLOW_INSECURE_TRANSPORT=1 to opt into unencrypted HMAC mode"
-        )
+    _require_nacl()
+    ciphertext = nacl.bindings.crypto_aead_xchacha20poly1305_ietf_encrypt(
+        payload, aad, nonce, key
+    )
 
     return bytes([WIRE_VERSION, packet_type]) + counter_bytes + ciphertext
 
@@ -227,6 +234,8 @@ def decrypt_packet(
 
     Does NOT check replay window — caller must do that.
     """
+    _require_nacl()
+
     if len(packet) < OVERHEAD:
         return None
 
@@ -241,29 +250,13 @@ def decrypt_packet(
     nonce = nonce_seed + counter_bytes
     aad = bytes([version, packet_type]) + counter_bytes
 
-    if _HAS_NACL:
-        try:
-            payload = nacl.bindings.crypto_aead_xchacha20poly1305_ietf_decrypt(
-                ciphertext, aad, nonce, key
-            )
-            return packet_type, payload
-        except Exception:
-            return None
-    elif _insecure_transport_allowed():
-        # Explicit opt-in only: verify HMAC without decryption.
-        if len(ciphertext) < MAC_LEN:
-            return None
-        mac = ciphertext[:MAC_LEN]
-        payload = ciphertext[MAC_LEN:]
-        expected = hmac.new(key, aad + payload, hashlib.sha256).digest()[:MAC_LEN]
-        if hmac.compare_digest(mac, expected):
-            return packet_type, payload
-        return None
-    else:
-        raise RuntimeError(
-            "PyNaCl is required for encrypted transport; set "
-            "OZMA_ALLOW_INSECURE_TRANSPORT=1 to opt into unencrypted HMAC mode"
+    try:
+        payload = nacl.bindings.crypto_aead_xchacha20poly1305_ietf_decrypt(
+            ciphertext, aad, nonce, key
         )
+        return packet_type, payload
+    except Exception:
+        return None
 
 
 def get_counter(packet: bytes) -> int | None:
