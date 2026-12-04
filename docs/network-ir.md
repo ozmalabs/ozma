@@ -11,7 +11,9 @@ hardware, firmware, API versions, limits and known deviations affect a plan.
 ## Purpose
 
 **Network IR is a portable description of network topology, traffic semantics,
-forwarding, and traffic policy.** It lets a planner ask what a network can
+forwarding, and traffic policy.** It is the networking subset of
+[Infrastructure IR](infrastructure-graph-ir-proposal.md#network-ir-as-a-subset).
+It lets a planner ask what a network can
 carry, what it currently allows, and what would need to change to meet a
 requirement. A management adapter translates the supported part of that
 description into a device's configuration model and reports what it cannot
@@ -30,6 +32,29 @@ session router selects a path for an application or media stream; Network IR
 describes the networks that path depends on. Ozma's own QUIC and WireGuard
 connectivity is one consumer. Network management must also work for networks
 that carry no Ozma traffic.
+
+Network-only deployments and broader deployments use the same intent revisions,
+resolutions, application records, observations and assessments. Network IR
+defines their networking payloads and how to evaluate them. A standalone
+adapter can use those same records without a separate orchestrator.
+
+The [Transport model](infrastructure-graph-ir-proposal.md#transport-across-infrastructure-domains)
+supplies attachments, links and typed mappings for carriage across layers.
+Network IR uses those edges and adds selectors, forwarding, enforcement and
+reachability. For example, Ethernet can carry a supported IP profile while a
+gateway can expose a bounded I²C operation. The gateway mapping does not make
+the I²C bus a routable network. Conversely, non-IP profiles can participate in
+Network IR wherever they define the required network semantics.
+
+Use the [concept catalog](infrastructure-concept-catalog.md) for functional
+names such as router, gateway and bridge. A logical role can be named and
+resolved before any provider is chosen; its inherited defaults do not establish
+forwarding capabilities or verified reachability.
+
+The [Physical IR Wi-Fi planning case](physical-ir.md#worked-example-import-a-building-plan-and-plan-wi-fi)
+joins building geometry, RF evidence and candidate AP placement to Network IR
+coverage, connectivity and policy requirements. Predicted radio coverage is
+not proof of measured performance or isolation.
 
 The [Device Specification](routing/device-database.md#2-entry-schema) can
 describe a switch or router model's ports, capabilities, and internal
@@ -72,6 +97,14 @@ permitted, denied, and indeterminate, and state whether the result is inferred
 or verified. A missing rule, unknown ordering, stale dependency, or invisible
 hop cannot be treated as proof of isolation.
 
+**Intent and bindings.** Express outcomes over scoped selectors: for example,
+the viewer segment cannot initiate management traffic. Keep the selector's
+meaning fixed while resolving its members, addresses, attachments and
+enforcement points per plan. Track membership as a plan and evidence dependency.
+If the intent pins an interface, VLAN, rule order or management provider, a new
+realization must honor it. Preserve fidelity and opaque configuration when
+importing a native policy.
+
 ## Protocol extensibility
 
 Use namespaced, versioned profiles instead of IP-specific fields in the core.
@@ -112,18 +145,27 @@ portable enforcement claims or overwrite them with a partial import.
    configuration. Prefer atomic operations or confirmed commits where
    supported. For multi-device changes, state the order and intermediate
    effects; there is no universal distributed transaction. Decline changes
-   whose required guarantees the target cannot provide.
+   whose required guarantees the target cannot provide. Coordinate network
+   operations with compute, endpoint and other dependent actions in the shared
+   action DAG. Keep the writer for each scope explicit. Gate traffic cutover on
+   required forwarding and isolation checks, and maintain the management path
+   or qualify independent recovery.
 4. **Verify and reconcile.** Read back what the device accepted; verify agreed
    connectivity and isolation in a controlled test where available. Report
-   drift, incomplete application, and recovery state. Keep evidence of the
-   input revision, adapter and target versions, plan, and result without
-   exposing credentials.
+   drift, incomplete application, and recovery state. Link acceptance,
+   persistence/readback and effect evidence separately to the shared attempt
+   and its application window. Reassess the same requirements with current,
+   scoped observations. Keep evidence of the input revision, adapter and target
+   versions, plan and result without exposing credentials.
 
 Feedback records what happened and the available evidence. A **residual**
 explains which requirement remains unmet or unverified, why, and what recourse
 is available. For example, a switch may acknowledge a change while an
 unobserved downstream hop keeps end-to-end isolation indeterminate. Preserve
-that distinction in the result rather than saying that isolation was verified.
+that network finding and report the infrastructure requirement as `unknown`.
+With qualifying evidence, `denied` can support satisfaction for isolation or a
+violation for a required reachable flow. Configuration readback, a single failed
+probe, or stale facts do not prove isolation across a broader selector.
 
 The analogy with [Device IR](device-ir-build-plan.md) is useful: both separate
 portable descriptions from target bindings and limits. Their execution
@@ -140,6 +182,16 @@ traffic. Include Ethernet/VLAN and IP facts, an explicit default disposition,
 an enforcement point, and an indeterminate case caused by a missing
 observation. The planner should expose these results to the Resource Graph
 without creating a rule merely because a session was requested.
+
+Share one read-only conformance fixture with Infrastructure IR. Use a standalone
+network subgraph in a workload deployment that rebinds from a native to a
+Kubernetes attachment. Keep the intent revision and requirement IDs fixed.
+Resolve new selector bindings and record the new evidence scope and owner;
+the old receipt cannot verify the new attachment. Replay the application window
+and current view. Missing enforcement evidence makes current isolation unknown
+even if private traffic works. An offline cutover plan with forbidden
+intermediate exposure or management-path loss without qualified recovery must
+be rejected.
 
 Use a Linux gateway/bridge fixture and a second management model (for example,
 a NETCONF/YANG fixture for a specific switch). Require both to import the subset

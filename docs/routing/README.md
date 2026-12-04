@@ -1,7 +1,14 @@
 # Ozma Routing Protocol Specification
 
 **Version**: 0.1 (unstable)
-**Status**: Draft
+**Status**: Runtime design and compatibility notes (draft)
+
+The portable contracts live in the pinned
+[Ozma SDK reference](../sdk-reference-standard-plan.md#published-reference).
+Use the SDK for common graph and intent semantics, signal routing, transport,
+and evidence. These chapters document runtime policies, encodings, and
+proposals still awaiting extraction. See the
+[migration ledger](../sdk-reference-migration-ledger.md) for dispositions.
 
 ---
 
