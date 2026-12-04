@@ -798,18 +798,31 @@ fn matches_pre_firmware_digest(spec: &DeviceSpec, digest: &str) -> Result<bool, 
 
     impl Serialize for PreFirmwareSpec<'_> {
         fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-            let spec = self.0;
+            // Exhaustive so any new field forces a compatibility decision.
+            let DeviceSpec {
+                ir_version,
+                id,
+                name,
+                provenance,
+                buses,
+                program,
+                planning,
+                firmware: _,
+                evidence,
+                outputs,
+                limits,
+            } = self.0;
             let mut state = serializer.serialize_struct("DeviceSpec", 10)?;
-            state.serialize_field("ir_version", &spec.ir_version)?;
-            state.serialize_field("id", &spec.id)?;
-            state.serialize_field("name", &spec.name)?;
-            state.serialize_field("provenance", &spec.provenance)?;
-            state.serialize_field("buses", &spec.buses)?;
-            state.serialize_field("program", &spec.program)?;
-            state.serialize_field("planning", &spec.planning)?;
-            state.serialize_field("evidence", &spec.evidence)?;
-            state.serialize_field("outputs", &spec.outputs)?;
-            state.serialize_field("limits", &spec.limits)?;
+            state.serialize_field("ir_version", ir_version)?;
+            state.serialize_field("id", id)?;
+            state.serialize_field("name", name)?;
+            state.serialize_field("provenance", provenance)?;
+            state.serialize_field("buses", buses)?;
+            state.serialize_field("program", program)?;
+            state.serialize_field("planning", planning)?;
+            state.serialize_field("evidence", evidence)?;
+            state.serialize_field("outputs", outputs)?;
+            state.serialize_field("limits", limits)?;
             state.end()
         }
     }
