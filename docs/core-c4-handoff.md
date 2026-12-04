@@ -142,8 +142,17 @@ not change either p95.
 | Keydown | 163.8 ms | 227.0 ms | 301.2 ms |
 | Keyup | 155.7 ms | 199.7 ms | 222.5 ms |
 
-The revised capture path reduced input-to-canvas latency, but the 150 ms p95
-target and the requirement for 30 clean trials remain open.
+With FFmpeg rawvideo frame threading disabled, a new batch passed all 30
+trials with clean launcher exits and zero observed presentation gap. A
+separate 1080p30 Xvfb capture produced 90 frames without drops or duplicates.
+
+| Browser send to changed canvas | p50 | p95 | Max |
+| --- | ---: | ---: | ---: |
+| Keydown | 106.25 ms | 160.4 ms | 196.5 ms |
+| Keyup | 105.35 ms | 165.3 ms | 259.5 ms |
+
+Both p95 values are still above the 150 ms target. Startup latency, reverse
+handoff, and physical display latency remain unmeasured.
 
 On the Linux loopback host (Xvfb 640×480×24, Openbox 3.6.1, Playwright
 1.58.0 / Chromium 145.0.7632.6), one headed publisher sent authenticated
