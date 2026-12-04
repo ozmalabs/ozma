@@ -1481,7 +1481,7 @@ pub(crate) fn adopt_received_fds(raw: Vec<RawFd>) -> Vec<OwnedFd> {
 #[cfg(test)]
 mod tests {
     use std::io::{Seek, SeekFrom, Write};
-    use std::os::fd::{AsRawFd, IntoRawFd};
+    use std::os::fd::{AsFd, AsRawFd, IntoRawFd};
 
     use super::*;
 
@@ -1575,22 +1575,36 @@ mod tests {
         fd
     }
 
-    /// Identify an open descriptor without retaining or closing it.
-    fn fd_identity(fd: RawFd) -> (u64, u64) {
-        use std::os::unix::fs::MetadataExt;
-        let metadata = std::fs::metadata(format!("/proc/self/fd/{fd}")).unwrap();
-        (metadata.dev(), metadata.ino())
+    struct FdCloseCheck {
+        raw: RawFd,
+        // Keep the inode alive independently of the original descriptor so
+        // neither simultaneous fd reuse nor inode reuse can fool the check.
+        reference: std::fs::File,
     }
 
-    /// True when `fd` no longer refers to the inode captured by
-    /// [`fd_identity`]. A number reused by another test has a different inode,
-    /// so this is safe under the parallel test runner and never closes
-    /// somebody else's descriptor.
-    fn fd_is_closed(fd: RawFd, identity: (u64, u64)) -> bool {
-        use std::os::unix::fs::MetadataExt;
-        match std::fs::metadata(format!("/proc/self/fd/{fd}")) {
-            Err(_) => true,
-            Ok(metadata) => (metadata.dev(), metadata.ino()) != identity,
+    impl FdCloseCheck {
+        fn new(fd: &impl AsFd) -> Self {
+            let fd = fd.as_fd();
+            Self {
+                raw: fd.as_raw_fd(),
+                reference: fd.try_clone_to_owned().unwrap().into(),
+            }
+        }
+
+        fn assert_closed(&self) {
+            use std::os::unix::fs::MetadataExt;
+
+            let original = self.reference.metadata().unwrap();
+            match std::fs::metadata(format!("/proc/self/fd/{}", self.raw)) {
+                Ok(current) => assert_ne!(
+                    (current.dev(), current.ino()),
+                    (original.dev(), original.ino()),
+                    "descriptor {} was not closed",
+                    self.raw,
+                ),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
+                Err(error) => panic!("checking descriptor {}: {error}", self.raw),
+            }
         }
     }
 
@@ -1853,10 +1867,8 @@ mod tests {
         main.set_len(16).unwrap();
         let metadata = tempfile::tempfile().unwrap();
         metadata.set_len(16).unwrap();
-        let main_raw = main.as_raw_fd();
-        let metadata_raw = metadata.as_raw_fd();
-        let main_identity = fd_identity(main_raw);
-        let metadata_identity = fd_identity(metadata_raw);
+        let main_close = FdCloseCheck::new(&main);
+        let metadata_close = FdCloseCheck::new(&metadata);
         let body = scanout2_body(
             &[0, 1],
             0,
@@ -1873,14 +1885,8 @@ mod tests {
         );
         let error = import_v2(&body, vec![main.into(), metadata.into()], 64, 64).unwrap_err();
         assert!(matches!(error, DmaBufError::Unsupported(_)));
-        assert!(
-            fd_is_closed(main_raw, main_identity),
-            "main descriptor {main_raw} was not closed"
-        );
-        assert!(
-            fd_is_closed(metadata_raw, metadata_identity),
-            "metadata descriptor {metadata_raw} was not closed"
-        );
+        main_close.assert_closed();
+        metadata_close.assert_closed();
     }
 
     #[test]
@@ -1910,8 +1916,7 @@ mod tests {
         // typed error and still drop the descriptor it was given.
         let file = tempfile::tempfile().unwrap();
         file.set_len(16).unwrap();
-        let raw = file.as_raw_fd();
-        let identity = fd_identity(raw);
+        let close = FdCloseCheck::new(&file);
         let body = scanout_body(
             0,
             2,
@@ -1923,10 +1928,7 @@ mod tests {
         );
         let error = import(&body, file.into(), 64, 64).unwrap_err();
         assert!(matches!(error, DmaBufError::Unsupported(_)));
-        assert!(
-            fd_is_closed(raw, identity),
-            "descriptor {raw} was not closed"
-        );
+        close.assert_closed();
     }
 
     #[test]
@@ -2473,15 +2475,11 @@ mod tests {
     fn a_failed_import_closes_the_descriptor() {
         // A pipe cannot be mmap'd, so `import` must fail and drop the fd.
         let (read, write) = nix::unistd::pipe().unwrap();
-        let raw = read.as_raw_fd();
-        let identity = fd_identity(raw);
+        let close = FdCloseCheck::new(&read);
         let body = scanout_body(0, 2, 2, 8, DRM_FORMAT_XBGR8888, 0, true);
         let error = import(&body, read, 64, 64).unwrap_err();
         assert!(matches!(error, DmaBufError::Unsupported(_)));
-        assert!(
-            fd_is_closed(raw, identity),
-            "descriptor {raw} was not closed"
-        );
+        close.assert_closed();
         drop(write);
     }
 
@@ -2512,17 +2510,13 @@ mod tests {
     fn a_successful_import_closes_the_descriptor_when_dropped() {
         let file = tempfile::tempfile().unwrap();
         file.set_len(16).unwrap();
-        let raw = file.as_raw_fd();
-        let identity = fd_identity(raw);
+        let close = FdCloseCheck::new(&file);
         let fd: OwnedFd = file.into();
         let body = scanout_body(0, 2, 2, 8, DRM_FORMAT_XBGR8888, 0, true);
         let mapped = import(&body, fd, 64, 64).unwrap();
         assert_eq!(mapped.snapshot_bgra().unwrap().len(), 16);
         drop(mapped);
-        assert!(
-            fd_is_closed(raw, identity),
-            "descriptor {raw} was not closed"
-        );
+        close.assert_closed();
     }
 
     #[test]
@@ -2553,13 +2547,13 @@ mod tests {
     #[test]
     fn adopted_fds_are_owned_and_closed() {
         let (read, _write) = nix::unistd::pipe().unwrap();
+        let close = FdCloseCheck::new(&read);
         let raw = read.into_raw_fd();
-        let identity = fd_identity(raw);
         let adopted = adopt_received_fds(vec![raw]);
         assert_eq!(adopted.len(), 1);
         assert_eq!(adopted[0].as_raw_fd(), raw);
         drop(adopted);
-        assert!(fd_is_closed(raw, identity));
+        close.assert_closed();
     }
 
     #[test]

@@ -84,6 +84,14 @@ and the existing canonical unsigned document. A bare ML-DSA signature is
 rejected. Existing Connect assets remain verifiable using their explicitly
 trusted legacy keys; to require ML-DSA, configure only the ML-DSA key.
 
+Connect supports the same signed index profile as of `cbb110ed6`. Provision
+the controller's public key before selecting the matching private key in
+`OZMA_CONNECT_ASSET_SIGNING_KEY` and set `OZMA_CONNECT_ASSET_SIGNING_KEY_ID`
+to the same key ID. A local Connect HTTP test passed Ozma's signature-required
+index sync and conditional GET. Key rotation changes the HTTP cache validator
+even if the index entries are unchanged. Connect's index route does not serve
+pack archives; signed pack distribution is a separate verification gate.
+
 ### Transport verification
 
 The baseline `Cargo.lock` resolves `rustls` 0.23.38, `ring` 0.17.14,
