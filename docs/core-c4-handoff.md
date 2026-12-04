@@ -154,6 +154,27 @@ separate 1080p30 Xvfb capture produced 90 frames without drops or duplicates.
 Both p95 values are still above the 150 ms target. Startup latency, reverse
 handoff, and physical display latency remain unmeasured.
 
+#### Where the latency accumulates
+
+A separate diagnostic run matched the changed X11 pixel and captured frame
+to the same video sequence at send, WebCodecs decode and canvas draw. These
+traces ran under host load and include seconds-long stalls; they are diagnostic
+samples rather than a breakdown of the 30-run acceptance distribution.
+
+In trial 5, the target painted the marker 5.6/7.2 ms after its keydown/keyup
+handler. The corresponding browser-bound frames arrived at the capture source
+output another 303.6/367.9 ms later. Capture output to encoded send took
+41.5/51.5 ms. Encoded send to browser canvas draw took 1.5/1.5 ms, and the
+next canvas observation added 13.8/10.7 ms. The isolated input fixture's
+per-event Python/XTEST helper took 24.0/14.7 ms before submitting each key.
+
+The largest observed stalls are after the X11 pixel changes and before the
+browser-bound frame leaves capture. The trace does not yet distinguish delay
+inside FFmpeg or its pipe from capture-task scheduling and pacing. A separate
+capture-only probe delivered a changed frame about 2 ms after resuming a
+350 ms stdout-reader pause, so a slow pipe reader alone did not reproduce
+the multi-second stalls.
+
 On the Linux loopback host (Xvfb 640×480×24, Openbox 3.6.1, Playwright
 1.58.0 / Chromium 145.0.7632.6), one headed publisher sent authenticated
 observations to `/api/v1/app-host/instances` and scene updates through a
