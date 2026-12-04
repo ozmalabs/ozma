@@ -93,9 +93,11 @@ def _build_spec() -> dict:
     # document does not depend on the developer's shell environment.
     os.environ.pop("OZMA_GRAPHQL", None)
 
+    sys.path.insert(0, str(REPO_ROOT))
     sys.path.insert(0, str(CONTROLLER_DIR))
     # Import after sys.path is set: controller modules import each other by
-    # their flat module names (``from state import AppState``).
+    # flat names (``from state import AppState``) and also use package-qualified
+    # integration imports (``from controller.net_integrations...``).
     from api import build_app
     from scenarios import ScenarioManager
     from state import AppState

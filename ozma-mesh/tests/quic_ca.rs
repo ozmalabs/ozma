@@ -214,7 +214,10 @@ async fn previous_ca_is_rejected_after_the_overlap_without_restarting() {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_secs() as i64
-        + 1;
+        // Leave room for a hybrid TLS handshake on a loaded CI worker. The
+        // initial connection must be tested inside the overlap window; a
+        // one-second window can expire before the handshake is scheduled.
+        + 5;
 
     let chain_config = |identity: MeshTlsIdentity| {
         let mut config = config(identity);
@@ -249,7 +252,7 @@ async fn previous_ca_is_rejected_after_the_overlap_without_restarting() {
         .expect("old-CA leaf is accepted during the overlap");
     accept.await.unwrap().expect("server accept");
 
-    tokio::time::sleep(Duration::from_millis(2200)).await;
+    tokio::time::sleep(Duration::from_millis(5200)).await;
 
     // Same listener/config, no restart or reload: the previous CA is no longer
     // trusted at handshake time.
