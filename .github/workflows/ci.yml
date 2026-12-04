@@ -128,7 +128,7 @@ jobs:
           python-version: '3.13'
       - uses: astral-sh/setup-uv@v4
       - name: Install Python crypto dependencies
-        run: uv pip install --system pytest pytest-timeout cryptography pynacl
+        run: uv pip install --system pytest pytest-timeout cryptography pynacl fastapi
       - name: Rust vectors (AEAD, token, revocation, ML-DSA artifact)
         run: cargo test -p ozma-crypto -p ozma-auth -p ozma-mesh -p ozma-device-ir
       - name: Python consumes the same AEAD, token, revocation and mobile fixtures
