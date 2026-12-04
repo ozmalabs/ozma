@@ -188,6 +188,22 @@ Timestamp passthrough emitted none, with the changed frame arriving about
 output thread. This identifies one reproducible source of stale frames;
 it does not establish the cause of every organic stall.
 
+Removing the extra wait after a production X11 pipe read did not close the
+gate. A fresh batch used one pinned executable throughout: 29 of 30 runs
+passed, all with zero observed presentation gap. In the failed run, the XTEST
+helper submitted the key release but the viewer did not observe the changed
+canvas before its five-second timeout. The run did not trace the target pixel
+or capture pipe, so the specific cause of that timeout is unknown.
+
+| Browser send to changed canvas | p50 | p95 | Max |
+| --- | ---: | ---: | ---: |
+| Keydown | 116.8 ms | 467.5 ms | 2,013.5 ms |
+| Keyup | 101.4 ms | 184.1 ms | 571.1 ms |
+
+These are the 29 successful runs; the timeout is counted separately. The
+median remains near 100 ms, but rare stalls still put both p95 values above
+150 ms. This batch does not establish an improvement from removing the wait.
+
 On the Linux loopback host (Xvfb 640×480×24, Openbox 3.6.1, Playwright
 1.58.0 / Chromium 145.0.7632.6), one headed publisher sent authenticated
 observations to `/api/v1/app-host/instances` and scene updates through a
