@@ -218,6 +218,14 @@ directory alone did not establish a latency improvement or isolate the
 effect of host-wide I/O pressure. The observer now writes RGBA snapshots
 only when the verifier requests one.
 
+The on-demand observer was then tested in a separate 30-run tmpfs batch:
+24 clean exits and six failures, all in the first seven trials. Successful
+runs had zero observed gap and keydown/keyup p95 of 161.4/1,197.2 ms
+(medians 109.65/104.25 ms). Failures included missing browser or publisher
+key observations and a publisher exit. The older paired batch overlapped
+part of this run and host I/O pressure varied, so this was not an isolated
+qualification of the new observer. It did not meet the latency target.
+
 On the Linux loopback host (Xvfb 640×480×24, Openbox 3.6.1, Playwright
 1.58.0 / Chromium 145.0.7632.6), one headed publisher sent authenticated
 observations to `/api/v1/app-host/instances` and scene updates through a
