@@ -833,6 +833,13 @@ class KeyStore:
             and isinstance(mac, str)
             and _verify_blob_mac(blob, auth_key)
         )
+        # A blob that claims a MAC and fails it is tampered / from another
+        # controller, not "legacy unsigned"; never bless it with the flag.
+        if auth_key is not None and isinstance(mac, str) and not authenticated:
+            raise KeyRestoreError(
+                "Key blob from Connect failed authentication (tampered or "
+                "belongs to a different controller)"
+            )
         if not authenticated:
             if not allow_unauthenticated:
                 raise KeyRestoreError(
@@ -997,16 +1004,23 @@ class KeyStore:
 
         auth_key = self._get_auth_key(create=False)
         mac = blob.get("blob_mac")
-        verified = (
-            auth_key is not None
-            and isinstance(mac, str)
-            and _verify_blob_mac(blob, auth_key)
-        )
+        if auth_key is not None and isinstance(mac, str):
+            if not _verify_blob_mac(blob, auth_key):
+                self._blob_error = (
+                    "blob authentication failed (tampered or belongs to a "
+                    "different controller)"
+                )
+                log.error("Rejected key blob %s: %s",
+                          self._blob_path, self._blob_error)
+                return
+            verified = True
+        else:
+            verified = False
         if not verified:
             if not self._allow_legacy:
                 self._blob_error = (
                     "blob is not authenticated by this controller "
-                    "(legacy or tampered; operator migration required)"
+                    "(legacy; operator migration required)"
                 )
                 log.error("Rejected unauthenticated key blob %s: %s",
                           self._blob_path, self._blob_error)

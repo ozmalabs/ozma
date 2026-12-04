@@ -941,7 +941,7 @@ class TestBlobAuthentication(unittest.TestCase):
         status = ks2.get_status()
         self.assertTrue(status["has_blob"])
         self.assertFalse(status["blob_valid"])
-        self.assertIn("not authenticated", status["blob_error"])
+        self.assertIn("authentication failed", status["blob_error"])
         with self.assertRaises(KeyNotInitialisedError):
             ks2.derive_subkey("footage")
 
@@ -998,6 +998,18 @@ class TestBlobAuthentication(unittest.TestCase):
                       allow_legacy=True)
         self.assertFalse(ks.get_status()["blob_valid"])
         self.assertIn("argon2_m", ks.get_status()["blob_error"])
+
+    def test_invalid_mac_cannot_be_legacy_migrated(self):
+        ks = _store(self.tmp)
+        run(ks.init_export())
+        blob = json.loads((self.tmp / "key.json").read_text())
+        blob["hkdf_salt"] = _b64(os.urandom(32))
+        _write_blob(self.tmp / "key.json", blob)
+
+        migrated = KeyStore(data_dir=self.tmp, controller_id="test-ctrl",
+                            allow_legacy=True)
+        self.assertFalse(migrated.get_status()["blob_valid"])
+        self.assertIn("authentication failed", migrated.get_status()["blob_error"])
 
 
 # ── Blob save / permissions ───────────────────────────────────────────────────
@@ -1194,17 +1206,21 @@ class TestRestoreAuthentication(unittest.TestCase):
         ks2 = KeyStore(data_dir=self.fresh, controller_id="test-ctrl",
                        auth_key=b"\x02" * 32)
         with self.assertRaises(RuntimeError) as ctx:
-            run(ks2.restore_from_connect(self._connect(blob_bytes)))
-        self.assertIn("authenticated", str(ctx.exception))
+            run(ks2.restore_from_connect(self._connect(blob_bytes),
+                                         allow_unauthenticated=True))
+        self.assertIn("failed authentication", str(ctx.exception))
         self.assertFalse((self.fresh / "key.json").exists())
 
     def test_tampered_blob_rejected(self):
-        _, _, blob_bytes = self._export_blob()
+        ks, _, blob_bytes = self._export_blob()
         blob = json.loads(blob_bytes)
         blob["hkdf_salt"] = _b64(os.urandom(32))
+        ks2 = KeyStore(data_dir=self.fresh, controller_id="test-ctrl",
+                       auth_key=ks._get_auth_key(create=False))
         with self.assertRaises(RuntimeError):
-            run(_store(self.fresh).restore_from_connect(
-                self._connect(json.dumps(blob).encode())))
+            run(ks2.restore_from_connect(
+                self._connect(json.dumps(blob).encode()),
+                allow_unauthenticated=True))
 
     def test_unknown_version_method_rejected(self):
         _, _, blob_bytes = self._export_blob()
