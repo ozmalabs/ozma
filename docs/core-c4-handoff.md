@@ -279,6 +279,25 @@ snapshot request, file I/O, and verifier polling; it does not isolate native
 presentation latency. Initial native startup and physical display scanout
 remain unmeasured.
 
+In a subsequent serial batch, the native receiver measured from input send
+to the first matching composited frame on its own monotonic clock. It
+continued consuming video while waiting for the acknowledgement; snapshot
+writes and verifier polling were outside that timing interval. The same
+batch added initial native startup. All 30 trials passed the functional
+assertions and observed no presentation gap in either direction.
+
+| Loopback measurement | p50 | p95 | Max |
+| --- | ---: | ---: | ---: |
+| Initial native start to first usable composite | 356.3 ms | 370.7 ms | 377.7 ms |
+| Browser start to first usable canvas | 1,343.0 ms | 1,425.0 ms | 1,531.6 ms |
+| Native return start to first usable composite | 399.8 ms | 474.9 ms | 493.7 ms |
+| Browser keydown / keyup to canvas | 109.0 / 87.8 ms | 139.2 / 122.9 ms | 160.9 / 135.6 ms |
+| Native return keydown / keyup to composite | 136.9 / 133.5 ms | 171.1 / 149.8 ms | 177.5 / 154.0 ms |
+
+All three startup measurements met the 2 s p95 budget. Reverse keydown
+missed the 150 ms p95 budget by 21.1 ms. Physical display scanout remains
+unmeasured.
+
 On the Linux loopback host (Xvfb 640×480×24, Openbox 3.6.1, Playwright
 1.58.0 / Chromium 145.0.7632.6), one headed publisher sent authenticated
 observations to `/api/v1/app-host/instances` and scene updates through a
