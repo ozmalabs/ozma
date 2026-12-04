@@ -42,9 +42,9 @@ application-identity gaps.
   four-second QUIC idle timeout from the client; the production default is 30
   seconds. It does not establish an instantaneous release guarantee or a
   partition bound independent of transport timeout.
-- When the path returns, a new QUIC connection and Hello must pass the target's
-  normal checks again. Still-valid grants can reattach to their own live
-  sessions; the superseded session remains a viewer. A fresh decoded picture
+- When the path returns, the target's native `/resume` route issues fresh
+  single-use attachment tokens for the retained sessions. New QUIC connections
+  pass Hello again; the superseded session remains a viewer. A fresh decoded picture
 replaces the pre-cut presentation observation. The static pairing remains
   configured and new packet observations demonstrate reachability; there is
   no reconciliation of cached discovery, remote revocation, or coordinator
@@ -74,11 +74,18 @@ namespace-only cases ignored by design.
 
 ## Reproduce
 
+The follow-up on `96005dc77` passed both bidirectional packet loss and
+carrier down/up. Transient underlay route errors did not stop the WireGuard
+packet pump. Both isolated roles passed, and packet counts increased again
+after restoration in both directions. The target released held input 4.11 s
+after the carrier cut. Scoped peer admission is still open.
+
 From a checkout with the pinned SDK populated, a supported Rust toolchain and
 workspace dependencies cached:
 
 ```sh
 scripts/core-c6-offline.sh
+C6_LINK_CUT=carrier scripts/core-c6-offline.sh
 cargo +stable test --locked --offline -p ozma-node \
   --test scene_reconnect --test quic_session -- --nocapture
 ```
