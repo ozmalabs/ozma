@@ -1,6 +1,6 @@
 # Intents
 
-**Status**: Draft
+**Status**: Runtime profiles and legacy encoding notes (draft)
 
 ## Conformance
 
@@ -21,10 +21,9 @@ extension mechanisms.
 
 ### 3.1 Intent structure
 
-An intent request MUST preserve the desired outcome independently of any
-particular route, device, provider, codec, or transport selected to fulfil it.
-The intent remains stable while the graph may produce a different resolution
-as devices, links, features, services, measurements, or policy change.
+For portable interpretation, resolution and application, use the SDK
+[reference core](https://github.com/ozmalabs/ozma-sdk/blob/v0.1.0-dev.10/spec/prose/core/reference.md#intent-and-authority).
+The following request envelope is a historical proposal, not an SDK encoding.
 
 ```yaml
 IntentRequest:
@@ -41,49 +40,14 @@ IntentExpression:
   extension: ExtensionValue?    # namespaced, discoverable expression type
 ```
 
-`IntentExpression` has exactly one active form. A request MAY omit explicit
-requirements and preferences: the resolver may infer defaults from the intent,
-context, policy, and graph. If requirements are supplied, they constrain
-resolution; they do not prescribe the implementation route. For example,
-"put application X on screen Y" names an outcome. It does not require the user
-to select a codec, transport, capture node, or pipeline.
-
-Structured intents can be evaluated directly by a capable node or service.
-Free-text intents require an interpreter service that can convert the
-expression into a structured intent or a set of candidate outcomes. An
-interpreter is an ordinary graph participant with advertised features; it may
-be remote and need not share the user's local network. The graph routes the
-request to an eligible interpreter or arbitrator based on reachability,
-capability, policy, cost, and availability.
-
-Intent interpretation, resolution, and execution are distinct stages:
-
-1. **Interpretation** derives a structured request from the expression when
-   needed. It may ask for clarification or return multiple candidates.
-2. **Resolution** evaluates the request against graph state and returns a
-   proposal: outcomes, participating features and devices, unmet requirements,
-   alternatives, and an explanation. Resolution MAY be distributed across
-   interpreter, arbitrator, and domain services.
-3. **Execution** realizes an accepted resolution. It may assemble one or more
-   pipelines and invoke services or devices. The user intent remains the source
-   of truth; execution details are derived artefacts.
-
-Implementations MUST make the request and its resolution distinguishable in
-state and events. A graph change MAY invalidate a resolution and trigger a new
-one without changing the user's intent. Whether a revised resolution is
-automatically executed or requires renewed approval depends on policy and the
-intent's authorization requirements.
-
-The protocol substrate MUST provide stable, language-neutral framing and
-negotiation for exchanging intent requests, resolution proposals, decisions,
-and lifecycle events. Protobuf is the canonical schema and encoding for this
-core exchange. Intent kinds, feature identifiers, and extension payloads are
-open and namespaced; adding or removing an intent type MUST NOT require adding
-a closed enum value to the substrate. HTTP/JSON, browser, and compatibility
-bindings MAY expose equivalent representations. Media payloads continue to use
-transports suited to their timing and bandwidth requirements.
+The draft envelope selects one expression form. There is no published wire
+mapping from this envelope to the existing SDK action or session messages.
 
 ### 3.2 Structured intent profile
+
+Portable stream constraints and composition are defined in the SDK
+[signal-routing profile](https://github.com/ozmalabs/ozma-sdk/blob/v0.1.0-dev.10/spec/prose/profiles/routing.md#requirements-and-policy).
+The following examples preserve the controller draft's structure and defaults.
 
 ```yaml
 Intent:
