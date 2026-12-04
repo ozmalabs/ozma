@@ -75,6 +75,8 @@ class KeystoreIdentityManager(private val context: Context) {
         private const val PREFS_NAME = "ozma_identity_prefs"
         private const val PREF_MTLS_CERT_PEM = "mtls_cert_pem"
         private const val PREF_MTLS_CA_CERT_PEM = "mtls_ca_cert_pem"
+        private const val PREF_MTLS_CERT_SERIAL = "mtls_cert_serial"
+        private const val PREF_MTLS_CERT_EXPIRES_AT = "mtls_cert_expires_at"
         private const val PREF_MTLS_KEY_ALIAS = "mtls_key_alias"
         private const val PREF_WG_PUB = "wg_public_key"
         private const val PREF_WG_PRIV_ENC = "wg_priv_encrypted"
@@ -281,8 +283,24 @@ class KeystoreIdentityManager(private val context: Context) {
         return generator.generateKey()
     }
 
-    fun storeSignedMtlsCertificatePem(certPem: String, caCertPem: String? = null) {
-        val editor = prefs.edit().putString(PREF_MTLS_CERT_PEM, certPem)
+    fun storeSignedMtlsCertificatePem(
+        certPem: String,
+        caCertPem: String? = null,
+        certSerial: String? = null,
+        expiresAtEpochMs: Long? = null,
+    ) {
+        val certificate = parsePemCertificate(certPem)
+        val editor = prefs.edit()
+            .putString(PREF_MTLS_CERT_PEM, certPem)
+            .putString(
+                PREF_MTLS_CERT_SERIAL,
+                certSerial?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: certificate.serialNumber.toString(16),
+            )
+            .putLong(
+                PREF_MTLS_CERT_EXPIRES_AT,
+                expiresAtEpochMs ?: certificate.notAfter.time,
+            )
         if (!caCertPem.isNullOrBlank()) {
             editor.putString(PREF_MTLS_CA_CERT_PEM, caCertPem)
         }
@@ -347,6 +365,14 @@ class KeystoreIdentityManager(private val context: Context) {
         if (caCertificate.basicConstraints < 0) {
             throw IllegalStateException("renewal response CA certificate is not a CA")
         }
+        try {
+            certificate.verify(caCertificate.publicKey)
+        } catch (e: Exception) {
+            throw IllegalStateException(
+                "renewal response certificate is not signed by the returned CA",
+                e,
+            )
+        }
         val currentCertificate = loadMtlsCertificate()
             ?: throw IllegalStateException("current mTLS certificate is missing")
         if (activeMtlsKeyAlias() != pending.oldKeyAlias ||
@@ -363,6 +389,8 @@ class KeystoreIdentityManager(private val context: Context) {
         val committed = prefs.edit()
             .putString(PREF_MTLS_CERT_PEM, certPem)
             .putString(PREF_MTLS_CA_CERT_PEM, caCertPem)
+            .putString(PREF_MTLS_CERT_SERIAL, certificate.serialNumber.toString(16))
+            .putLong(PREF_MTLS_CERT_EXPIRES_AT, certificate.notAfter.time)
             .putString(PREF_MTLS_KEY_ALIAS, pending.newKeyAlias)
             .putString(PREF_BACKING_TIER, pending.newBackingTier.wireValue)
             .commit()
@@ -404,6 +432,18 @@ class KeystoreIdentityManager(private val context: Context) {
         val pem = prefs.getString(PREF_MTLS_CERT_PEM, null) ?: return null
         return parsePemCertificate(pem)
     }
+
+    /** Serial recorded from the controller enrollment/renewal response. */
+    fun getRecordedCertificateSerial(): String? =
+        prefs.getString(PREF_MTLS_CERT_SERIAL, null)?.takeIf { it.isNotBlank() }
+
+    /** Expiry recorded from the controller enrollment/renewal response. */
+    fun getRecordedCertificateExpiryEpochMs(): Long? =
+        if (prefs.contains(PREF_MTLS_CERT_EXPIRES_AT)) {
+            prefs.getLong(PREF_MTLS_CERT_EXPIRES_AT, 0L).takeIf { it > 0L }
+        } else {
+            null
+        }
 
     /** Leaf followed by the controller's Mobile Client CA, when persisted. */
     fun loadMtlsCertificateChain(): Array<X509Certificate>? {

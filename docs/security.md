@@ -354,6 +354,50 @@ Enrollment provisions both credentials in a single step:
 
 5. App activates the WireGuard tunnel and stores the mTLS cert. The enrollment QR is now invalid.
 
+#### Mobile enrollment wire contract
+
+The Android client sends `wg_public_key`, `mtls_public_key_pem` (or
+`csr_pem`), `device_name`, `platform`, `key_backing_tier`, and
+`attestation_token`. The controller returns:
+
+```json
+{
+  "device_id": "8d2f...",
+  "assigned_ip": "10.202.0.2",
+  "cert_serial": "4f3c2b1a09",
+  "expires_at": 1790000000.0,
+  "mtls_certificate_pem": "-----BEGIN CERTIFICATE-----\n...",
+  "ca_certificate_pem": "-----BEGIN CERTIFICATE-----\n...",
+  "wireguard": {
+    "assigned_ip": "10.202.0.2/32",
+    "controller_public_key": "<base64>",
+    "endpoint": "controller.ozma.local:51820",
+    "allowed_ips": ["10.202.0.0/16"]
+  }
+}
+```
+
+`expires_at` is Unix seconds (the controller emits a float); the Android
+client also accepts an RFC 3339 timestamp and converts it to epoch
+milliseconds. Older responses using `client_certificate_pem` and
+`expires_at_epoch_ms` are still parsed, but only when the corresponding new
+field is absent. If both current and legacy fields are present with different
+values, or if the certificate/expiry field names are missing, parsing fails
+with a typed `EnrollmentResponseException`.
+
+Before persisting anything, the client:
+
+- parses `mtls_certificate_pem` and checks its public key against the submitted
+  enrollment key or the renewal CSR key;
+- requires `ca_certificate_pem` to contain a CA certificate and verifies the
+  leaf's signature and issuer against it;
+- checks `cert_serial` against the certificate serial;
+- checks `expires_at` against the certificate `notAfter` (5-minute tolerance).
+
+Only then are the leaf, CA, serial, and expiry persisted together. Any
+mismatch surfaces as a typed error code and leaves the previous identity
+intact.
+
 ### Certificate Lifecycle
 
 - **Lifetime**: 30 days
