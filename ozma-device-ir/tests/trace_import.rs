@@ -171,13 +171,15 @@ fn report_round_trips_and_is_not_a_device_spec() {
     assert!(serde_json::from_str::<DeviceSpec>(&json).is_err());
 }
 
+fn trace_with_events(events: &str) -> String {
+    format!(
+        r#"{{"format":"ozma-behaviour-trace","format_version":1,"capture":{{"target":"t","method":"m"}},"events":[{events}]}}"#
+    )
+}
+
 #[test]
 fn rejects_malformed_and_unbounded_traces() {
-    let event = |e: &str| {
-        format!(
-            r#"{{"format":"ozma-behaviour-trace","format_version":1,"capture":{{"target":"t","method":"m"}},"events":[{e}]}}"#
-        )
-    };
+    let event = trace_with_events;
     let cases = [
         event(r#"{"kind":"i2c","t_us":0,"adapter":0,"address":200,"write":[1]}"#),
         event(r#"{"kind":"i2c","t_us":0,"adapter":0,"address":16}"#),
@@ -215,7 +217,8 @@ fn oversized_candidate_lowering_stops_but_preserves_raw_events() {
     let mut events = Vec::new();
     for t_us in 0..130u64 {
         events.push(serde_json::json!({
-            "kind": "i2c", "t_us": t_us, "adapter": 0, "address": 32,
+            "kind": "i2c", "t_us": t_us, "adapter": 0,
+            "address": if t_us == 128 { 33 } else { 32 },
             "read": [t_us as u8]
         }));
     }
@@ -238,8 +241,45 @@ fn oversized_candidate_lowering_stops_but_preserves_raw_events() {
         .iter()
         .map(|phase| phase.steps.len())
         .sum();
-    assert!(steps <= 4_096);
-    assert!(report.device.observations.len() >= 130);
+    assert_eq!(steps, 128);
+    assert_eq!(report.device.phases[0].observed_reads.len(), 128);
+    assert_eq!(report.device.bindings.len(), 1);
+    assert_eq!(report.device.bindings[0].event_count, 128);
+    assert_eq!(report.device.observations.len(), 130);
+    assert_eq!(report.device.observations[128].resource, "adapter0:0x21");
+    assert_eq!(
+        report.device.observations[128].operation,
+        "raw_after_lowering_limit"
+    );
+}
+
+#[test]
+fn candidate_delays_share_one_budget_across_phases() {
+    let input = trace_with_events(concat!(
+        r#"{"kind":"gpio","t_us":0,"chip":"gpiochip0","line":1,"op":"set","value":true},"#,
+        r#"{"kind":"gpio","t_us":31000000,"chip":"gpiochip0","line":1,"op":"set","value":false},"#,
+        r#"{"kind":"marker","t_us":31000001,"label":"second"},"#,
+        r#"{"kind":"gpio","t_us":31000002,"chip":"gpiochip0","line":1,"op":"set","value":true},"#,
+        r#"{"kind":"gpio","t_us":62000002,"chip":"gpiochip0","line":1,"op":"set","value":false},"#,
+        r#"{"kind":"gpio","t_us":63000002,"chip":"gpiochip0","line":1,"op":"set","value":true}"#,
+    ));
+    let report = PartialTraceImport::parse(input.as_bytes(), "delay-cap.json").unwrap();
+    let delays: Vec<_> = report
+        .device
+        .phases
+        .iter()
+        .flat_map(|phase| &phase.steps)
+        .filter_map(|step| match step {
+            Step::Delay { milliseconds } => Some(*milliseconds),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(delays, [31_000, 29_000]);
+    assert_eq!(report.device.observations.last().unwrap().t_us, 63_000_002);
+    assert!(report
+        .semantic_loss
+        .iter()
+        .any(|loss| loss.contains("total Device IR delay ceiling")));
 }
 
 #[test]
@@ -264,7 +304,13 @@ fn step_limit_stops_candidate_lowering_and_keeps_remaining_markers() {
         .iter()
         .any(|loss| loss.contains("4096 steps")));
     assert_eq!(report.device.phases.len(), 1);
-    assert!(report.device.observations.len() > 4_000);
+    assert_eq!(report.device.phases[0].steps.len(), 4_096);
+    assert_eq!(report.device.bindings[0].event_count, 4_096);
+    assert_eq!(report.device.observations.len(), 4_111);
+    assert_eq!(
+        report.device.observations.last().unwrap().value,
+        "after_limit"
+    );
 }
 
 #[test]

@@ -57,29 +57,35 @@ The typical path for a device such as the
 Timestamps are microseconds and must not decrease. I²C addresses are 7-bit.
 GPIO chip, PWM device, and channel names are 1–64 ASCII letters, digits, `_`,
 `-` or `.`. Marker labels are 1–64 ASCII letters, digits, `_` or `-`. Unknown
-fields and event kinds are rejected. Input is limited to 8 MiB and 200,000
-events. Raw values remain available in `device.observations`; an importer may
-also lower supported transactions to candidate Device IR steps.
+fields and event kinds are rejected. Input is limited to 8 MiB, 200,000 events,
+and 24 hours from the first event to the last. The importer lowers supported
+transactions to candidate Device IR steps while retaining transaction evidence.
 
 ## Report contents
 
-- `device.bindings`: one candidate binding per distinct I²C address, GPIO line,
-  and PWM channel, with an event count. I²C bindings keep the observed adapter
+- `device.bindings`: candidate bindings for I²C, GPIO, PWM, ADC, and SPI
+  resources, with an event count. I²C bindings keep the observed adapter
   number as evidence only. PWM `max_hz` is the highest observed frequency.
 - `device.phases`: the event sequence split at markers. The first phase is
   `start`. Each phase holds candidate steps in observed order, the bytes the
   device returned once for each read, and a count of register accesses. A read
   result is evidence only; it is not an assertion or expected value to copy
   into runtime logic.
-- Gaps of 1 ms or more before a mapped event become `delay` steps, rounded up
-  to whole milliseconds and capped at 60 s.
-- `device.observations`: lossless per-event transaction evidence with original
-  timestamp, resource, operation, and values (byte arrays are hex encoded).
-  This preserves ADC or future event types that currently have no Device IR
-  bus representation.
+- Gaps of 1 ms or more before a lowered operation in a phase that already has
+  steps become `delay` steps, rounded up to whole milliseconds. The report
+  caps the sum of candidate delays across all phases at 60 seconds, shortening
+  or omitting delays as needed and recording that loss.
+- `device.observations`: transaction evidence with original timestamps,
+  resource, operation, and values (byte arrays are hex encoded).
 - `device.unmapped_mmio`: register accesses summarised by address and width.
   Device IR has no memory-mapped bus, so these need a reviewed SoC driver or a
   new bus kind.
+
+Lowering stops before an event would exceed 4,096 candidate steps (including
+delays), 128 read variables, or 4,096 phases. The cutoff event and later events
+are still validated and retained as raw observations. Candidate bindings and
+their counts, phases, and MMIO summaries then cover only the lowered prefix.
+Check `semantic_loss` before using those summaries.
 
 Every report has `completeness.executable: false`. The bindings and steps use
 the Device IR model, so a reviewer can assemble them into a `DeviceSpec` and

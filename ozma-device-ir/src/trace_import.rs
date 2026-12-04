@@ -257,22 +257,6 @@ pub enum TraceImportError {
 
 const MAX_MMIO_VALUES: usize = 16;
 
-fn step_into(step: &Step) -> Option<&str> {
-    match step {
-        Step::Read { into, .. }
-        | Step::WriteRead { into, .. }
-        | Step::SpiTransfer { into, .. }
-        | Step::CanReceive { into, .. }
-        | Step::UartRead { into, .. }
-        | Step::UartReadFrame { into, .. }
-        | Step::GpioRead { into, .. }
-        | Step::AdcRead { into, .. }
-        | Step::OneWireReadTemperature { into, .. }
-        | Step::TypecRead { into, .. } => Some(into),
-        _ => None,
-    }
-}
-
 fn raw_observation(event: &TraceEvent) -> TraceObservation {
     match event {
         TraceEvent::I2c {
@@ -498,12 +482,9 @@ impl PartialTraceImport {
         let mut read_index = 0u32;
         let mut oversize_i2c = false;
         let mut capped_delay = false;
-        let mut step_cap_reached = false;
-        let mut variable_cap_reached = false;
-        let mut lowering_stopped = false;
+        let mut lowering_limit = None;
         let mut imported_steps = 0usize;
-        let mut imported_variables = 0usize;
-        let mut phase_count = 1usize;
+        let mut remaining_delay_ms = u64::from(MAX_TOTAL_DELAY_MS);
 
         for (index, event) in trace.events.iter().enumerate() {
             let t = event.t_us();
@@ -512,7 +493,7 @@ impl PartialTraceImport {
             }
             let gap = t - last_t;
             last_t = t;
-            if lowering_stopped {
+            if lowering_limit.is_some() {
                 validate_event(event, index)?;
                 observations.push(raw_observation(event));
                 continue;
@@ -529,10 +510,9 @@ impl PartialTraceImport {
                         "marker label must be 1-64 ASCII letters, digits, `_` or `-`",
                     ));
                 }
-                if phase_count >= MAX_IMPORTED_STEPS {
+                if phases.len() >= MAX_IMPORTED_STEPS {
                     observations.push(raw_observation(event));
-                    lowering_stopped = true;
-                    step_cap_reached = true;
+                    lowering_limit = Some(format!("{MAX_IMPORTED_STEPS} phases"));
                     continue;
                 }
                 phases.push(TracePhase {
@@ -542,23 +522,45 @@ impl PartialTraceImport {
                     observed_reads: BTreeMap::new(),
                     mmio_events: 0,
                 });
-                phase_count += 1;
                 continue;
             }
             let phase = phases.last_mut().expect("at least one phase");
-            let phase_steps_before_event = phase.steps.len();
-            let steps_before_event = imported_steps;
-            let variables_before_event = imported_variables;
-            let maps_to_step =
-                !matches!(event, TraceEvent::Marker { .. } | TraceEvent::Mmio { .. });
-            if maps_to_step && gap >= MIN_DELAY_US && !phase.steps.is_empty() {
-                let mut ms = gap.div_ceil(1_000);
-                if ms > u64::from(MAX_TOTAL_DELAY_MS) {
-                    ms = u64::from(MAX_TOTAL_DELAY_MS);
-                    capped_delay = true;
+            let (maps_to_step, adds_read) = match event {
+                TraceEvent::I2c { write, read, .. } => {
+                    let fits = write.len() <= MAX_I2C_TRANSFER_BYTES as usize
+                        && read.len() <= MAX_I2C_TRANSFER_BYTES as usize;
+                    (fits, fits && !read.is_empty())
                 }
+                TraceEvent::Adc { .. } => (true, true),
+                TraceEvent::Gpio { op, .. } => (true, matches!(op, GpioOp::Read)),
+                TraceEvent::Spi { rx, .. } => (true, !rx.is_empty()),
+                TraceEvent::Pwm { .. } => (true, false),
+                TraceEvent::Mmio { .. } | TraceEvent::Marker { .. } => (false, false),
+            };
+            let requested_delay = if maps_to_step && gap >= MIN_DELAY_US && !phase.steps.is_empty()
+            {
+                gap.div_ceil(1_000)
+            } else {
+                0
+            };
+            let delay_ms = requested_delay.min(remaining_delay_ms);
+            let added_steps = usize::from(maps_to_step) + usize::from(delay_ms > 0);
+            if imported_steps + added_steps > MAX_IMPORTED_STEPS {
+                lowering_limit = Some(format!("{MAX_IMPORTED_STEPS} steps"));
+            } else if adds_read && read_index as usize >= MAX_IMPORTED_READS {
+                lowering_limit = Some(format!("{MAX_IMPORTED_READS} read variables"));
+            }
+            if lowering_limit.is_some() {
+                validate_event(event, index)?;
+                observations.push(raw_observation(event));
+                continue;
+            }
+            imported_steps += added_steps;
+            capped_delay |= delay_ms < requested_delay;
+            remaining_delay_ms -= delay_ms;
+            if delay_ms > 0 {
                 phase.steps.push(Step::Delay {
-                    milliseconds: ms as u32,
+                    milliseconds: delay_ms as u32,
                 });
             }
             match event {
@@ -887,40 +889,6 @@ impl PartialTraceImport {
                     unreachable!("markers are handled before borrowing the active phase")
                 }
             }
-            if !lowering_stopped && phase.steps.len() > phase_steps_before_event {
-                let added_steps = phase.steps.len() - phase_steps_before_event;
-                let added_variables = phase.steps[phase_steps_before_event..]
-                    .iter()
-                    .filter(|step| step_into(step).is_some())
-                    .count();
-                imported_steps += added_steps;
-                imported_variables += added_variables;
-                if imported_steps > MAX_IMPORTED_STEPS {
-                    phase.steps.truncate(phase_steps_before_event);
-                    phase.observed_reads.retain(|name, _| {
-                        phase
-                            .steps
-                            .iter()
-                            .any(|step| step_into(step) == Some(name.as_str()))
-                    });
-                    imported_steps = steps_before_event;
-                    imported_variables = variables_before_event;
-                    step_cap_reached = true;
-                    lowering_stopped = true;
-                } else if imported_variables > MAX_IMPORTED_READS {
-                    phase.steps.truncate(phase_steps_before_event);
-                    phase.observed_reads.retain(|name, _| {
-                        phase
-                            .steps
-                            .iter()
-                            .any(|step| step_into(step) == Some(name.as_str()))
-                    });
-                    imported_steps = steps_before_event;
-                    imported_variables = variables_before_event;
-                    variable_cap_reached = true;
-                    lowering_stopped = true;
-                }
-            }
         }
 
         if !mmio.is_empty() {
@@ -930,16 +898,10 @@ impl PartialTraceImport {
             semantic_loss.push(format!("Some I²C transfers exceed the {MAX_I2C_TRANSFER_BYTES}-byte Device IR ceiling and must be split or handled by a reviewed driver."));
         }
         if capped_delay {
-            semantic_loss.push(format!("Some gaps exceeded {MAX_TOTAL_DELAY_MS} ms and were capped; long idle periods are probably not required delays."));
+            semantic_loss.push(format!("Candidate delays were shortened or omitted to stay within the total Device IR delay ceiling of {MAX_TOTAL_DELAY_MS} ms; original timestamps remain in the evidence."));
         }
-        if step_cap_reached || variable_cap_reached {
-            semantic_loss.push("Candidate lowering stopped at a resource ceiling; every remaining input event is preserved only as raw observation data.".into());
-        }
-        if step_cap_reached {
-            semantic_loss.push(format!("Candidate lowering stopped at the Device IR ceiling of {MAX_IMPORTED_STEPS} steps."));
-        }
-        if variable_cap_reached {
-            semantic_loss.push(format!("Candidate lowering stopped at the Device IR ceiling of {MAX_IMPORTED_READS} read variables."));
+        if let Some(limit) = lowering_limit {
+            semantic_loss.push(format!("Candidate lowering stopped at the ceiling of {limit}; the cutoff event and every later event are preserved only as raw observation data."));
         }
 
         let capture = trace.capture;
