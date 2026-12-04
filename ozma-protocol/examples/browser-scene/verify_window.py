@@ -560,9 +560,14 @@ def live_control(args, client, viewer):
     assert registry("native-scene")[0] == registry("browser-video")[0]
     (shared / "browser_verified").touch()
     returning = until(lambda: read_offers(shared / "reverse.json"), "native return offer")
-    return_picture = until(lambda: marker(native(), False), "initial native return picture")
+    def return_picture_ready():
+        picture = marker(native(), False)
+        if picture is not None and picture.getpixel((75, 152))[:3] == (21, 94, 117):
+            return picture
+        return None
+
+    until(return_picture_ready, "initial composited native return picture")
     native_start_ms = time.time_ns() / 1e6 - returning["native_started_ms"]
-    assert return_picture.getpixel((75, 152))[:3] == (21, 94, 117)
     binding = {
         "window": window,
         "binding_id": "native-return",

@@ -230,11 +230,14 @@ async fn live_window_target_observes_handoff() {
         let (mut native, _) = connect_presentation(address, &cert, &backend, &returning, true).await;
         let mut scene = NativeScene::new();
         scene.receiver.receive_resource(&native.recv_resource().await.unwrap()).unwrap();
-        probe_input(&mut native, key(true), false).await;
         std::fs::write(scratch.join("reverse.json"), serde_json::to_vec(&serde_json::json!({
             "session": returning.id, "native_started_ms": native_started,
         })).unwrap()).unwrap();
         wait_for_observer(&mut native, &mut scene, &scratch, "reverse_ready").await;
+        // The generic input probe consumes unrelated control records while
+        // waiting for its reply. Let the scene observer receive the initial
+        // commit before probing input on the replacement.
+        probe_input(&mut native, key(true), false).await;
         assert!(backend.input_sink().held().has_key(4));
         backend.transfer_native_focus(&replacement.id, &returning.id, Scene).unwrap();
         assert!(backend.input_sink().held().is_empty());
