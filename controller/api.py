@@ -171,7 +171,7 @@ from compliance_reports import ComplianceReportEngine, ComplianceConfig
 from job_queue import JobQueue, JobSpec, JobType, JobState, TargetScope
 from key_store import (
     KeyStore, BackupMethod, KeyLockedError, KeyNotInitialisedError,
-    UnlockRateLimitedError,
+    KeyRestoreError, UnlockRateLimitedError,
 )
 from msp_dashboard import MSPDashboardManager, MSPClient, BulkOperation, BillingLine
 from msp_portal import MSPPortalManager, PortalConfig
@@ -13219,16 +13219,26 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return {"ok": True, "method": ks.get_status()["method"]}
 
     @app.post("/api/v1/keys/restore")
-    async def keys_restore_from_connect(request: Request) -> dict[str, Any]:
+    async def keys_restore_from_connect(request: Request,
+                                        allow_unauthenticated: bool = False) -> dict[str, Any]:
         """
         Pull key blob from Ozma Connect.
 
         Used for disaster recovery when local key storage has been lost.
         After restore, call /keys/unlock with the original password/words.
+
+        A blob authenticated by this controller's local key is accepted
+        automatically.  On a fresh controller (no local auth key), or for a
+        legacy unauthenticated blob, set ``allow_unauthenticated=true`` only
+        after confirming the backup out of band.
         """
         _require_scope(request, SCOPE_ADMIN)
         try:
-            await _ks().restore_from_connect(connect)
+            await _ks().restore_from_connect(
+                connect, allow_unauthenticated=allow_unauthenticated
+            )
+        except KeyRestoreError as exc:
+            raise HTTPException(400, str(exc))
         except RuntimeError as exc:
             raise HTTPException(503, str(exc))
         return {"ok": True, "status": _ks().get_status()}

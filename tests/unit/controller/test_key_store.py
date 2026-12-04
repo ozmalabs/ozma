@@ -12,6 +12,7 @@ import asyncio
 import base64
 import json
 import os
+import stat
 import sys
 import tempfile
 import time
@@ -23,9 +24,10 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent / "controller"
 
 from key_store import (
     KeyStore, BackupMethod, KeyState, KeyLockedError, KeyNotInitialisedError,
-    UnlockRateLimitedError, SecureBytes, bip39_encode, bip39_decode,
-    _encrypt, _decrypt, _make_verify_blob, _verify_master_key, _hkdf,
-    _b64, _unb64, _HAS_BIP39,
+    KeyBlobError, UnlockRateLimitedError, SecureBytes, bip39_encode,
+    bip39_decode, _encrypt, _decrypt, _make_verify_blob, _verify_master_key,
+    _hkdf, _b64, _unb64, _validate_blob, _compute_blob_mac,
+    _verify_blob_mac, _HAS_BIP39, BLOB_VERSION, MAX_BLOB_BYTES,
 )
 from cryptography.exceptions import InvalidTag
 
@@ -54,6 +56,34 @@ def _fake_argon2(password, salt, t, m, p):
     """Fast deterministic KEK for tests — DO NOT use in production."""
     import hashlib
     return hashlib.sha256(password.encode() + salt).digest()
+
+
+def _valid_blob(method: str = "password", **overrides) -> dict:
+    """Structurally valid blob for policy/MAC tests (not a real key wrap)."""
+    blob = {
+        "version": BLOB_VERSION,
+        "method": method,
+        "controller_id": "test-ctrl",
+        "hkdf_salt": _b64(os.urandom(32)),
+    }
+    if method in ("password", "export"):
+        blob["verify_nonce"] = _b64(os.urandom(12))
+        blob["verify_ct"] = _b64(os.urandom(30))
+    if method == "password":
+        blob.update({
+            "argon2_t": 3,
+            "argon2_m": 65536,
+            "argon2_p": 4,
+            "argon2_salt": _b64(os.urandom(16)),
+            "key_nonce": _b64(os.urandom(12)),
+            "key_ct": _b64(os.urandom(48)),
+        })
+    blob.update(overrides)
+    return blob
+
+
+def _write_blob(path: Path, blob: dict) -> None:
+    path.write_text(json.dumps(blob))
 
 
 # ── SecureBytes ───────────────────────────────────────────────────────────────
@@ -757,6 +787,486 @@ class TestConnectBackup(unittest.TestCase):
         # Subkey must match original
         subkey2 = ks2.derive_subkey("footage")
         self.assertEqual(subkey1, subkey2)
+
+
+# ── Blob version / method / Argon2 policy ─────────────────────────────────────
+
+class TestBlobPolicy(unittest.TestCase):
+
+    def test_valid_password_export_none_blobs_accepted(self):
+        for method in ("password", "export", "none"):
+            with self.subTest(method=method):
+                _validate_blob(_valid_blob(method))
+
+    def test_weak_argon2_params_rejected(self):
+        for field, value in (("argon2_t", 1), ("argon2_m", 1024),
+                             ("argon2_m", 32768), ("argon2_p", 0)):
+            with self.subTest(field=field, value=value):
+                with self.assertRaises(KeyBlobError):
+                    _validate_blob(_valid_blob(**{field: value}))
+
+    def test_argon2_params_above_policy_rejected(self):
+        for field, value in (("argon2_t", 11), ("argon2_m", 2 * 1024 * 1024),
+                             ("argon2_p", 17)):
+            with self.subTest(field=field, value=value):
+                with self.assertRaises(KeyBlobError):
+                    _validate_blob(_valid_blob(**{field: value}))
+
+    def test_boundary_argon2_params_accepted(self):
+        for field, value in (("argon2_t", 2), ("argon2_t", 10),
+                             ("argon2_m", 65536), ("argon2_m", 1024 * 1024),
+                             ("argon2_p", 1), ("argon2_p", 16)):
+            with self.subTest(field=field, value=value):
+                _validate_blob(_valid_blob(**{field: value}))
+
+    def test_non_integer_argon2_params_rejected(self):
+        for field, value in (("argon2_t", True), ("argon2_m", "65536"),
+                             ("argon2_p", 4.0)):
+            with self.subTest(field=field, value=value):
+                with self.assertRaises(KeyBlobError):
+                    _validate_blob(_valid_blob(**{field: value}))
+
+    def test_unknown_version_rejected(self):
+        for version in (0, 2, "1", None, True):
+            with self.subTest(version=version):
+                with self.assertRaises(KeyBlobError):
+                    _validate_blob(_valid_blob(version=version))
+
+    def test_unknown_method_rejected(self):
+        for method in ("evil", "", "PASSWORD", None):
+            with self.subTest(method=method):
+                with self.assertRaises(KeyBlobError):
+                    _validate_blob(_valid_blob(method=method))
+
+    def test_missing_required_fields_rejected(self):
+        fields = ("hkdf_salt", "controller_id", "verify_nonce", "verify_ct",
+                  "argon2_t", "argon2_m", "argon2_p", "argon2_salt",
+                  "key_nonce", "key_ct")
+        for field in fields:
+            with self.subTest(field=field):
+                blob = _valid_blob()
+                del blob[field]
+                with self.assertRaises(KeyBlobError):
+                    _validate_blob(blob)
+
+    def test_incomplete_none_blob_rejected(self):
+        blob = _valid_blob("none")
+        del blob["hkdf_salt"]
+        with self.assertRaises(KeyBlobError):
+            _validate_blob(blob)
+
+    def test_wrong_field_lengths_rejected(self):
+        # Historical docs claimed a 48-byte verify_ct; only 30 is valid.
+        for field, value in (
+            ("hkdf_salt", _b64(os.urandom(16))),
+            ("verify_nonce", _b64(os.urandom(8))),
+            ("verify_ct", _b64(os.urandom(48))),
+            ("argon2_salt", _b64(os.urandom(8))),
+            ("key_nonce", _b64(os.urandom(16))),
+            ("key_ct", _b64(os.urandom(32))),
+        ):
+            with self.subTest(field=field):
+                with self.assertRaises(KeyBlobError):
+                    _validate_blob(_valid_blob(**{field: value}))
+
+    def test_oversized_fields_rejected(self):
+        for field in ("hkdf_salt", "key_ct", "argon2_salt", "verify_ct"):
+            with self.subTest(field=field):
+                with self.assertRaises(KeyBlobError):
+                    _validate_blob(_valid_blob(**{field: "A" * 5000}))
+
+    def test_oversized_controller_id_rejected(self):
+        with self.assertRaises(KeyBlobError):
+            _validate_blob(_valid_blob(controller_id="x" * 257))
+
+    def test_malformed_blob_mac_rejected(self):
+        with self.assertRaises(KeyBlobError):
+            _validate_blob(_valid_blob(blob_mac=123))
+        with self.assertRaises(KeyBlobError):
+            _validate_blob(_valid_blob(blob_mac="a" * 500))
+
+
+# ── Blob authentication ───────────────────────────────────────────────────────
+
+class TestBlobAuthentication(unittest.TestCase):
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def test_mac_covers_all_security_fields(self):
+        blob = _valid_blob()
+        key = os.urandom(32)
+        blob["blob_mac"] = _compute_blob_mac(blob, key)
+        self.assertTrue(_verify_blob_mac(blob, key))
+        mutations = {
+            "version": BLOB_VERSION + 1,
+            "method": "export",
+            "controller_id": "other-ctrl",
+            "hkdf_salt": _b64(os.urandom(32)),
+            "verify_nonce": _b64(os.urandom(12)),
+            "verify_ct": _b64(os.urandom(30)),
+            "argon2_t": 4,
+            "argon2_m": 131072,
+            "argon2_p": 2,
+            "argon2_salt": _b64(os.urandom(16)),
+            "key_nonce": _b64(os.urandom(12)),
+            "key_ct": _b64(os.urandom(48)),
+        }
+        for field, value in mutations.items():
+            with self.subTest(field=field):
+                tampered = dict(blob)
+                tampered[field] = value
+                self.assertFalse(_verify_blob_mac(tampered, key))
+
+    def test_wrong_mac_rejected(self):
+        blob = _valid_blob()
+        key = os.urandom(32)
+        blob["blob_mac"] = _compute_blob_mac(blob, key)
+        self.assertFalse(_verify_blob_mac(blob, os.urandom(32)))
+        blob["blob_mac"] = "0" * 64
+        self.assertFalse(_verify_blob_mac(blob, key))
+
+    def test_tampered_local_blob_rejected_on_load(self):
+        ks = _store(self.tmp)
+        run(ks.init_export())
+        blob = json.loads((self.tmp / "key.json").read_text())
+        blob["hkdf_salt"] = _b64(os.urandom(32))
+        _write_blob(self.tmp / "key.json", blob)
+
+        ks2 = _store(self.tmp)
+        status = ks2.get_status()
+        self.assertTrue(status["has_blob"])
+        self.assertFalse(status["blob_valid"])
+        self.assertIn("not authenticated", status["blob_error"])
+        with self.assertRaises(KeyNotInitialisedError):
+            ks2.derive_subkey("footage")
+
+    def test_weak_params_rejected_even_with_valid_mac(self):
+        ks = _store(self.tmp)
+        key = ks._get_auth_key(create=True)
+        blob = _valid_blob(argon2_m=1024)
+        blob["blob_mac"] = _compute_blob_mac(blob, key)
+        _write_blob(self.tmp / "key.json", blob)
+
+        ks2 = _store(self.tmp)
+        self.assertFalse(ks2.get_status()["blob_valid"])
+        self.assertIn("argon2_m", ks2.get_status()["blob_error"])
+
+    def test_unknown_version_and_method_rejected_on_load(self):
+        for field, value in (("version", 2), ("method", "evil")):
+            with self.subTest(field=field):
+                self._tmp.cleanup()
+                self._tmp = tempfile.TemporaryDirectory()
+                self.tmp = Path(self._tmp.name)
+                _write_blob(self.tmp / "key.json", _valid_blob(**{field: value}))
+                ks = _store(self.tmp)
+                self.assertFalse(ks.get_status()["blob_valid"])
+
+    def test_oversized_blob_file_rejected(self):
+        (self.tmp / "key.json").write_text("x" * (MAX_BLOB_BYTES + 1))
+        ks = _store(self.tmp)
+        self.assertFalse(ks.get_status()["blob_valid"])
+        self.assertIn("size limit", ks.get_status()["blob_error"])
+
+    def test_legacy_blob_requires_opt_in_and_migrates(self):
+        ks = _store(self.tmp)
+        words = run(ks.init_export())
+        blob = json.loads((self.tmp / "key.json").read_text())
+        blob.pop("blob_mac")
+        _write_blob(self.tmp / "key.json", blob)
+
+        rejected = _store(self.tmp)
+        self.assertFalse(rejected.get_status()["blob_valid"])
+        self.assertIn("operator migration", rejected.get_status()["blob_error"])
+
+        migrated = KeyStore(data_dir=self.tmp, controller_id="test-ctrl",
+                             allow_legacy=True)
+        self.assertTrue(migrated.get_status()["blob_valid"])
+        saved = json.loads((self.tmp / "key.json").read_text())
+        self.assertIn("blob_mac", saved)
+        self.assertTrue(_verify_blob_mac(saved, migrated._get_auth_key(create=False)))
+        self.assertTrue(run(migrated.unlock_export(words)))
+
+    def test_legacy_path_does_not_bypass_argon2_policy(self):
+        blob = _valid_blob(argon2_m=1024)
+        _write_blob(self.tmp / "key.json", blob)
+        ks = KeyStore(data_dir=self.tmp, controller_id="test-ctrl",
+                      allow_legacy=True)
+        self.assertFalse(ks.get_status()["blob_valid"])
+        self.assertIn("argon2_m", ks.get_status()["blob_error"])
+
+
+# ── Blob save / permissions ───────────────────────────────────────────────────
+
+class TestBlobSave(unittest.TestCase):
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def test_incomplete_blob_rejected_before_save(self):
+        ks = _store(self.tmp)
+        blob = _valid_blob()
+        del blob["key_ct"]
+        with self.assertRaises(KeyBlobError):
+            ks._atomic_save(blob)
+        self.assertFalse((self.tmp / "key.json").exists())
+
+    def test_unknown_method_blob_rejected_before_save(self):
+        ks = _store(self.tmp)
+        with self.assertRaises(KeyBlobError):
+            ks._atomic_save(_valid_blob(method="evil"))
+        self.assertFalse((self.tmp / "key.json").exists())
+
+    def test_blob_written_0600_with_mac(self):
+        ks = _store(self.tmp)
+        run(ks.init_export())
+        blob_path = self.tmp / "key.json"
+        self.assertEqual(stat.S_IMODE(blob_path.stat().st_mode), 0o600)
+        blob = json.loads(blob_path.read_text())
+        self.assertIn("blob_mac", blob)
+        key = ks._get_auth_key(create=False)
+        self.assertTrue(_verify_blob_mac(blob, key))
+        self.assertFalse((self.tmp / "key.tmp").exists())
+
+    def test_method_none_blob_allowed_locally(self):
+        ks = _store(self.tmp)
+        run(ks.init_none(confirm=True))
+        blob = json.loads((self.tmp / "key.json").read_text())
+        _validate_blob(blob)
+        self.assertIn("blob_mac", blob)
+
+
+# ── Lockout persistence ──────────────────────────────────────────────────────
+
+@patch("key_store._derive_kek_password", side_effect=_fake_argon2)
+@patch("key_store._HAS_ARGON2", True)
+@patch("key_store._calibrate_argon2", new_callable=AsyncMock, return_value=65536)
+class TestLockoutPersistence(unittest.TestCase):
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def _locked_out_store(self):
+        ks = _store(self.tmp)
+        run(ks.init_password("real-password"))
+        ks.lock()
+        for _ in range(ks.MAX_ATTEMPTS):
+            run(ks.unlock_password("wrong"))
+        return ks
+
+    def test_lockout_survives_restart(self, mock_cal, mock_argon2):
+        self._locked_out_store()
+        self.assertTrue((self.tmp / "unlock_state.json").exists())
+
+        ks2 = _store(self.tmp)
+        self.assertTrue(ks2.get_status()["rate_limited"])
+        self.assertEqual(ks2.get_status()["failed_attempts"], KeyStore.MAX_ATTEMPTS)
+        with self.assertRaises(UnlockRateLimitedError):
+            run(ks2.unlock_password("real-password"))
+
+    def test_failures_persist_before_lockout(self, mock_cal, mock_argon2):
+        ks = _store(self.tmp)
+        run(ks.init_password("real-password"))
+        ks.lock()
+        run(ks.unlock_password("wrong"))
+
+        ks2 = _store(self.tmp)
+        self.assertEqual(ks2.get_status()["failed_attempts"], 1)
+        self.assertFalse(ks2.get_status()["rate_limited"])
+
+    def test_success_resets_persisted_state(self, mock_cal, mock_argon2):
+        ks = _store(self.tmp)
+        run(ks.init_password("real-password"))
+        ks.lock()
+        run(ks.unlock_password("wrong"))
+        run(ks.unlock_password("wrong"))
+        self.assertTrue(run(ks.unlock_password("real-password")))
+
+        ks2 = _store(self.tmp)
+        self.assertEqual(ks2.get_status()["failed_attempts"], 0)
+        self.assertFalse(ks2.get_status()["rate_limited"])
+
+    def test_lockout_state_mode_0600(self, mock_cal, mock_argon2):
+        self._locked_out_store()
+        state_path = self.tmp / "unlock_state.json"
+        self.assertEqual(stat.S_IMODE(state_path.stat().st_mode), 0o600)
+
+    def test_tampered_lockout_is_bounded(self, mock_cal, mock_argon2):
+        state = {
+            "failed_attempts": 999999,
+            "lockout_until": time.time() + 10_000_000,
+        }
+        (self.tmp / "unlock_state.json").write_text(json.dumps(state))
+        ks = _store(self.tmp)
+        status = ks.get_status()
+        self.assertLessEqual(status["failed_attempts"], KeyStore.MAX_ATTEMPTS)
+        self.assertLessEqual(status["lockout_remaining_seconds"],
+                             KeyStore.LOCKOUT_SECONDS)
+        self.assertTrue(status["rate_limited"])
+
+    def test_stored_attempts_are_bounded(self, mock_cal, mock_argon2):
+        state = {"failed_attempts": 999999, "lockout_until": 0}
+        (self.tmp / "unlock_state.json").write_text(json.dumps(state))
+        ks = _store(self.tmp)
+        self.assertEqual(ks.get_status()["failed_attempts"],
+                         KeyStore.MAX_ATTEMPTS - 1)
+        self.assertFalse(ks.get_status()["rate_limited"])
+
+    def test_expired_lockout_clears_attempts(self, mock_cal, mock_argon2):
+        ks = _store(self.tmp)
+        ks._failed_attempts = KeyStore.MAX_ATTEMPTS
+        ks._lockout_until = time.monotonic() - 1
+        ks._persist_lockout_state()
+        ks._check_rate_limit()
+        self.assertEqual(ks.get_status()["failed_attempts"], 0)
+        self.assertFalse(ks.get_status()["rate_limited"])
+
+    def test_corrupt_state_ignored(self, mock_cal, mock_argon2):
+        (self.tmp / "unlock_state.json").write_text("{not json")
+        ks = _store(self.tmp)
+        self.assertEqual(ks.get_status()["failed_attempts"], 0)
+        self.assertFalse(ks.get_status()["rate_limited"])
+
+
+# ── Connect restore authentication ───────────────────────────────────────────
+
+class TestRestoreAuthentication(unittest.TestCase):
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+        self._tmp2 = tempfile.TemporaryDirectory()
+        self.fresh = Path(self._tmp2.name)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+        self._tmp2.cleanup()
+
+    def _export_blob(self):
+        ks = _store(self.tmp)
+        words = run(ks.init_export())
+        return ks, words, (self.tmp / "key.json").read_bytes()
+
+    def _connect(self, blob_bytes):
+        connect = AsyncMock()
+        connect.fetch_key_blob.return_value = blob_bytes
+        return connect
+
+    def test_fresh_controller_requires_confirmation(self):
+        _, words, blob_bytes = self._export_blob()
+        ks2 = _store(self.fresh)
+
+        with self.assertRaises(RuntimeError):
+            run(ks2.restore_from_connect(self._connect(blob_bytes)))
+        self.assertFalse((self.fresh / "key.json").exists())
+
+        run(ks2.restore_from_connect(self._connect(blob_bytes),
+                                     allow_unauthenticated=True))
+        self.assertTrue(run(ks2.unlock_export(words)))
+        self.assertEqual(stat.S_IMODE((self.fresh / "blob_auth.key").stat().st_mode),
+                         0o600)
+        saved = json.loads((self.fresh / "key.json").read_text())
+        self.assertTrue(_verify_blob_mac(saved, ks2._get_auth_key(create=False)))
+
+    def test_signed_blob_with_matching_auth_key_accepted(self):
+        ks, _, blob_bytes = self._export_blob()
+        (self.fresh / "blob_auth.key").write_bytes(
+            (self.tmp / "blob_auth.key").read_bytes())
+        ks2 = _store(self.fresh)
+        run(ks2.restore_from_connect(self._connect(blob_bytes)))
+        self.assertEqual(ks2._get_auth_key(create=False),
+                         ks._get_auth_key(create=False))
+
+    def test_wrong_signature_rejected(self):
+        _, _, blob_bytes = self._export_blob()
+        ks2 = KeyStore(data_dir=self.fresh, controller_id="test-ctrl",
+                       auth_key=b"\x02" * 32)
+        with self.assertRaises(RuntimeError) as ctx:
+            run(ks2.restore_from_connect(self._connect(blob_bytes)))
+        self.assertIn("authenticated", str(ctx.exception))
+        self.assertFalse((self.fresh / "key.json").exists())
+
+    def test_tampered_blob_rejected(self):
+        _, _, blob_bytes = self._export_blob()
+        blob = json.loads(blob_bytes)
+        blob["hkdf_salt"] = _b64(os.urandom(32))
+        with self.assertRaises(RuntimeError):
+            run(_store(self.fresh).restore_from_connect(
+                self._connect(json.dumps(blob).encode())))
+
+    def test_unknown_version_method_rejected(self):
+        _, _, blob_bytes = self._export_blob()
+        for field, value in (("version", 2), ("method", "evil")):
+            with self.subTest(field=field):
+                blob = json.loads(blob_bytes)
+                blob[field] = value
+                with self.assertRaises(RuntimeError):
+                    run(_store(self.fresh).restore_from_connect(
+                        self._connect(json.dumps(blob).encode()),
+                        allow_unauthenticated=True))
+
+    def test_incomplete_blob_rejected(self):
+        _, _, blob_bytes = self._export_blob()
+        blob = json.loads(blob_bytes)
+        del blob["verify_ct"]
+        with self.assertRaises(RuntimeError):
+            run(_store(self.fresh).restore_from_connect(
+                self._connect(json.dumps(blob).encode()),
+                allow_unauthenticated=True))
+
+    def test_oversized_connect_blob_rejected(self):
+        with self.assertRaises(RuntimeError):
+            run(_store(self.fresh).restore_from_connect(
+                self._connect(b"x" * (MAX_BLOB_BYTES + 1)),
+                allow_unauthenticated=True))
+
+    def test_method_none_restore_rejected(self):
+        ks = _store(self.tmp)
+        run(ks.init_none(confirm=True))
+        blob_bytes = (self.tmp / "key.json").read_bytes()
+        with self.assertRaises(RuntimeError) as ctx:
+            run(_store(self.fresh).restore_from_connect(
+                self._connect(blob_bytes), allow_unauthenticated=True))
+        self.assertIn("ephemeral", str(ctx.exception))
+        self.assertFalse((self.fresh / "key.json").exists())
+
+    def test_failed_restore_leaves_existing_blob_intact(self):
+        _, _, blob_bytes = self._export_blob()
+        before = (self.tmp / "key.json").read_bytes()
+        blob = json.loads(blob_bytes)
+        blob["controller_id"] = "other-controller"
+        with self.assertRaises(RuntimeError):
+            run(_store(self.tmp).restore_from_connect(
+                self._connect(json.dumps(blob).encode()),
+                allow_unauthenticated=True))
+        self.assertEqual((self.tmp / "key.json").read_bytes(), before)
+
+    def test_legacy_unsigned_restore_requires_confirmation(self):
+        _, words, blob_bytes = self._export_blob()
+        blob = json.loads(blob_bytes)
+        blob.pop("blob_mac")
+        unsigned = json.dumps(blob).encode()
+        with self.assertRaises(RuntimeError):
+            run(_store(self.fresh).restore_from_connect(
+                self._connect(unsigned)))
+        ks2 = _store(self.fresh)
+        run(ks2.restore_from_connect(self._connect(unsigned),
+                                     allow_unauthenticated=True))
+        saved = json.loads((self.fresh / "key.json").read_text())
+        self.assertIn("blob_mac", saved)
+        self.assertTrue(run(ks2.unlock_export(words)))
 
 
 if __name__ == "__main__":

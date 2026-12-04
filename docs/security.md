@@ -689,6 +689,61 @@ Sensitive files are written with restrictive permissions:
 | `mesh_registry.json` | Mesh CA private key (encrypted) | `0600` |
 | `shares.json` | Share grants and peer controllers | `0600` (dir `0700`, atomic) |
 | `shares.key` | Share grant token HMAC key | `0600` |
+| `key_data/key.json` | Master-key blob (password/export/none) | `0600` |
+| `key_data/blob_auth.key` | Controller blob-authentication key | `0600` |
+| `key_data/unlock_state.json` | Failed-attempt / lockout state | `0600` |
+
+---
+
+## Controller Master Key Store
+
+`controller/key_store.py` holds the 32-byte master key that HKDF derives
+mesh, footage, config and verification subkeys. The key is memory-only after
+unlock; at rest only a password-wrapped, export-backed or ephemeral blob is
+written.
+
+**Blob format policy.** The on-disk/Connect blob is pinned to `version: 1`.
+Unknown versions or methods are rejected. Before any KDF or AEAD work the
+store validates every required field and its length: `hkdf_salt` 32 bytes,
+verification and key nonces 12 bytes, `key_ct` 48 bytes, `verify_ct` 30 bytes,
+`argon2_salt` 16 bytes, controller id ≤ 256 characters and all base64 fields
+≤ 4096 characters. Blobs over 64 KiB are rejected unread. Argon2id parameters
+read from disk or Connect must stay inside controller policy: `t` 2–10,
+`m` 64 MiB–1 GiB, `p` 1–16, with `m ≥ 8p`. The calibration floor is 64 MiB.
+This prevents a hostile blob from weakening the password KDF or exhausting
+memory during unlock.
+
+**Blob authentication.** Every blob written by the controller carries
+`blob_mac`, an HMAC-SHA-256 over the canonical security fields (version,
+method, controller id, HKDF salt, Argon2 parameters/salt, nonces and
+ciphertexts) keyed by `blob_auth.key`. The auth key is random per controller
+and never leaves local storage. A tampered file or a blob substituted by
+Connect fails authentication and is rejected before unlock. MAC and
+controller-id comparisons use `hmac.compare_digest()`.
+
+Legacy unauthenticated blobs are rejected by default. Migration requires an
+explicit operator decision: `KeyStore(..., allow_legacy=True)` for a local
+file, or `POST /api/v1/keys/restore?allow_unauthenticated=true` for a Connect
+blob. The flag never relaxes the version/method/Argon2/field policy; it only
+permits an unauthenticated blob to be re-signed once with this controller's
+auth key. `blob_auth.key` is not included in the Connect backup, so recovery
+onto replacement hardware always needs that operator confirmation, or a
+restored copy of the auth key.
+
+**Brute-force lockout.** After 5 failed unlock attempts the store enters a
+300-second lockout. Attempt count and lockout deadline are persisted in
+`unlock_state.json` (mode 0600) and reloaded on restart, so a process restart
+does not reset the counter. Stored attempts are clamped to the 5-attempt
+maximum and a stored deadline is clamped to at most one lockout period, so a
+tampered state file cannot cause an indefinite denial of service. A
+successful unlock, or expiry of the lockout, clears the counter. Deleting the
+state file resets the limit; this is local-tamper defence, not a substitute
+for API rate limiting.
+
+Blob and state writes are atomic: write to a same-directory `.tmp` opened
+`O_NOFOLLOW` with mode 0600, `fsync`, `os.replace`, then `fsync` the directory.
+Incomplete blobs (missing salt/nonce/ciphertext or method-specific fields) are
+rejected before the write.
 
 ---
 
