@@ -175,6 +175,19 @@ capture-only probe delivered a changed frame about 2 ms after resuming a
 350 ms stdout-reader pause, so a slow pipe reader alone did not reproduce
 the multi-second stalls.
 
+A second trace instrumented the completion of the raw stdout read. Across
+six matched transitions, the changed X11 pixel preceded completion of the
+matching read by 12.2–1,101.5 ms (median 410.0 ms). After the read, capture
+pacing and task wakeup added 32.4–53.3 ms (median 33.1 ms). The worst delays
+were therefore upstream of that pacing step.
+
+Pausing FFmpeg for one second in a capture-only probe reproduced a stale
+frame burst: with output `-r`, it emitted 29 stale frames after resume.
+Timestamp passthrough emitted none, with the changed frame arriving about
+2 ms after resume. Both cases used the same 30 fps input and one rawvideo
+output thread. This identifies one reproducible source of stale frames;
+it does not establish the cause of every organic stall.
+
 On the Linux loopback host (Xvfb 640×480×24, Openbox 3.6.1, Playwright
 1.58.0 / Chromium 145.0.7632.6), one headed publisher sent authenticated
 observations to `/api/v1/app-host/instances` and scene updates through a

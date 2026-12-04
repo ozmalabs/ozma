@@ -269,13 +269,13 @@ impl X11CaptureConfig {
 /// ```text
 /// ffmpeg -hide_banner -loglevel error -fflags nobuffer -f x11grab
 ///        -framerate fps -i <display>+x,y
-///        -pix_fmt rgb24 -f rawvideo -s WxH -r fps -threads:v 1 -
+///        -pix_fmt rgb24 -f rawvideo -s WxH -fps_mode passthrough -threads:v 1 -
 /// ```
 ///
-/// The `+x,y` suffix is part of x11grab's input grammar. `-s WxH` and `-r fps`
-/// make ffmpeg scale/pace the output to exactly the geometry and rate this
-/// provider reads, and `-` writes the raw frames to stdout. This mirrors the
-/// requested desktop fallback shape; if a caller needs a true crop rather than
+/// The `+x,y` suffix is part of x11grab's input grammar. `-s WxH` scales to
+/// the geometry the provider reads, and `-` writes raw frames to stdout.
+/// The input sets the capture rate; passthrough avoids synthesizing duplicate
+/// frames when capture resumes after a stall. If a caller needs a crop rather than
 /// a scaled grab of the whole display, x11grab's input-side `-video_size` is the
 /// next refinement (not used here so the output always matches `frame_len`).
 pub fn x11grab_argv(config: &X11CaptureConfig) -> Vec<String> {
@@ -298,8 +298,8 @@ pub fn x11grab_argv(config: &X11CaptureConfig) -> Vec<String> {
         "rawvideo".to_owned(),
         "-s".to_owned(),
         format!("{}x{}", config.width, config.height),
-        "-r".to_owned(),
-        config.fps.to_string(),
+        "-fps_mode".to_owned(),
+        "passthrough".to_owned(),
         // Raw RGB needs no compression. Frame threading can queue a full
         // frame before writing it to the pipe.
         "-threads:v".to_owned(),
@@ -955,8 +955,8 @@ mod tests {
                 "rawvideo",
                 "-s",
                 "640x480",
-                "-r",
-                "15",
+                "-fps_mode",
+                "passthrough",
                 "-threads:v",
                 "1",
                 "-",
