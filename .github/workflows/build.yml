@@ -9,12 +9,82 @@ on:
         description: 'Also build the deprecated Python ozma-agent DMG/EXE (not part of the Rust release)'
         type: boolean
         default: false
+      proxmox_package:
+        description: 'Also build the experimental Proxmox plugin Debian package'
+        type: boolean
+        default: false
 
 env:
   CARGO_TERM_COLOR: always
   CROSS_VERSION: "0.2.5"
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ozma-package-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
+  release-ref:
+    name: Validate release ref and package version
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Validate annotated version tag on the release lineage
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_REF: ${{ github.ref }}
+          RELEASE_COMMIT: ${{ github.sha }}
+        run: |
+          python - <<'PY'
+          import os, re, subprocess, tomllib
+          from pathlib import Path
+
+          def git(*args):
+              return subprocess.check_output(["git", *args], text=True).strip()
+
+          ref = os.environ["RELEASE_REF"]
+          number = r"(?:0|[1-9][0-9]*)"
+          match = re.fullmatch(rf"refs/tags/v(({number}\.{number})\.{number})(?:-(dev|alpha|beta|rc)\.({number}))?", ref)
+          if not match or git("cat-file", "-t", ref) != "tag":
+              raise SystemExit("Use an annotated vX.Y.Z tag or a -dev.N, -alpha.N, -beta.N or -rc.N suffix.")
+          commit = git("rev-parse", f"{ref}^{{commit}}")
+          if commit != git("rev-parse", f"{os.environ['RELEASE_COMMIT']}^{{commit}}"):
+              raise SystemExit("Release tag does not resolve to this run's commit.")
+          tag_object = git("rev-parse", ref)
+          verification = subprocess.check_output(
+              ["gh", "api", f"repos/{os.environ['GITHUB_REPOSITORY']}/git/tags/{tag_object}",
+               "--jq", ".verification.verified"], text=True).strip()
+          if verification != "true":
+              raise SystemExit("GitHub must verify the release tag signature.")
+          release = subprocess.run(
+              ["gh", "api", "--include", f"repos/{os.environ['GITHUB_REPOSITORY']}/releases/tags/{ref.removeprefix('refs/tags/')}"],
+              text=True, capture_output=True)
+          status = re.match(r"HTTP/\S+ (\d{3})\b", release.stdout)
+          if not status or status[1] != "404":
+              raise SystemExit("The GitHub release must be absent before publishing.")
+          base, series, stage, sequence = match.groups()
+          branches = [f"refs/remotes/origin/release/{series}"]
+          if stage in {"dev", "alpha", "beta"}:
+              branches.append("refs/remotes/origin/main")
+          if not any(subprocess.run(["git", "merge-base", "--is-ancestor", commit, branch],
+                                    stderr=subprocess.DEVNULL).returncode == 0 for branch in branches):
+              raise SystemExit("Release commit is outside the permitted branch lineage.")
+          suffix = {None: "", "dev": ".dev", "alpha": "a", "beta": "b", "rc": "rc"}[stage]
+          expected = base + suffix + (sequence or "")
+          with Path("controller/pyproject.toml").open("rb") as config:
+              actual = tomllib.load(config)["project"]["version"]
+          if actual != expected:
+              raise SystemExit(f"Controller package version must be {expected}; got {actual}.")
+          PY
+
   # ── Controller wheel (blocking) ────────────────────────────────────────
   wheel-controller:
     name: Controller wheel
@@ -66,8 +136,18 @@ jobs:
   container:
     name: Controller image
     runs-on: ubuntu-latest
+    needs: [release-ref, rust-binaries, windows-desktop, webrtc-helper, sign-wheel]
+    if: >-
+      !cancelled() && needs.rust-binaries.result == 'success' &&
+      needs.windows-desktop.result == 'success' && needs.webrtc-helper.result == 'success' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (needs.release-ref.result == 'success' && needs.sign-wheel.result == 'success'))
     permissions:
       packages: write
+      id-token: write
+      attestations: write
+    outputs:
+      digest: ${{ steps.image.outputs.digest }}
     steps:
       - uses: actions/checkout@v4
       - name: Checkout public sdk submodule
@@ -75,18 +155,42 @@ jobs:
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
+        if: github.event_name == 'push'
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Refuse to replace a published controller image
+        if: github.event_name == 'push'
+        env:
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          token=$(curl -fsS --user "$GHCR_USER:$GHCR_TOKEN" \
+            'https://ghcr.io/token?service=ghcr.io&scope=repository:ozmalabs/ozma-controller:pull' | jq -er .token)
+          status=$(curl -sS -o /dev/null -w '%{http_code}' \
+            -H "Authorization: Bearer $token" \
+            -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json' \
+            "https://ghcr.io/v2/ozmalabs/ozma-controller/manifests/$GITHUB_REF_NAME")
+          if [ "$status" != 404 ]; then
+            echo "The GHCR version must be absent before publishing (registry returned $status)."
+            exit 1
+          fi
       - uses: docker/build-push-action@v5
+        id: image
         with:
           context: .
           platforms: linux/amd64,linux/arm64,linux/arm/v7
-          push: true
+          push: ${{ github.event_name == 'push' }}
           tags: |
-            ghcr.io/ozmalabs/ozma-controller:latest
             ghcr.io/ozmalabs/ozma-controller:${{ github.ref_name }}
+      - uses: actions/attest-build-provenance@v3
+        if: github.event_name == 'push'
+        with:
+          subject-name: ghcr.io/ozmalabs/ozma-controller
+          subject-digest: ${{ steps.image.outputs.digest }}
+          push-to-registry: true
 
   # ── Rust node binaries (blocking) ──────────────────────────────────────
   # Archive layout matches scripts/install-rust.sh: flat executables named
@@ -247,6 +351,26 @@ jobs:
             ozma-webrtc-helper.tar.gz.sha256
           if-no-files-found: error
 
+  # ── Experimental Proxmox plugin package (manual opt-in only) ────────────
+  proxmox-package:
+    name: Proxmox plugin Debian package [experimental, manual opt-in]
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.proxmox_package }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Debian packaging dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y dpkg-dev debhelper dh-python python3-all
+      - name: Build Proxmox plugin package
+        run: dpkg-buildpackage -us -uc -b
+        working-directory: proxmox-plugin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: experimental-proxmox-plugin-deb
+          path: '*.deb'
+          if-no-files-found: error
+
   # ── Deprecated Python agent installers (manual opt-in only) ─────────────
   macos-agent-legacy:
     name: macOS ozma-agent DMG [legacy, non-blocking]
@@ -300,48 +424,26 @@ jobs:
           path: agent/dist/ozma-agent.exe
           if-no-files-found: warn
 
-  # ── Debian packages ─────────────────────────────────────────────────────
-  deb:
-    name: Debian packages
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Checkout public sdk submodule
-        run: git submodule update --init --recursive sdk
-      - run: sudo apt-get install -y dpkg-dev debhelper dh-python
-      - name: Build proxmox plugin .deb
-        run: |
-          cd proxmox-plugin
-          dpkg-buildpackage -us -uc -b || true
-      - uses: actions/upload-artifact@v4
-        with:
-          name: deb-packages
-          path: "*.deb"
-        if: always()
-
-  # ── Publish to PyPI (controller blocking; legacy wheels if built) ───────
+  # ── Publish the signed-release controller wheel to PyPI ─────────────────
   publish-pypi:
-    needs: [wheel-controller, wheel-legacy]
+    needs: [release]
     runs-on: ubuntu-latest
-    # Publish the controller wheel as the gate. Legacy softnode/agent wheels are
-    # included when they built, but their failure (continue-on-error) does not
-    # block the upload.
-    if: ${{ always() && startsWith(github.ref, 'refs/tags/v') && needs.wheel-controller.result == 'success' }}
+    if: github.event_name == 'push' && !contains(github.ref_name, '-dev.')
     permissions:
       id-token: write
     steps:
       - uses: actions/download-artifact@v4
         with:
-          pattern: wheel-*
-          merge-multiple: true
+          name: wheel-controller
           path: dist/
       - uses: pypa/gh-action-pypi-publish@release/v1
 
-  # ── OTA image signing ───────────────────────────────────────────────────
-  sign-ota:
-    needs: [wheel-controller]
+  # The release ships a controller wheel, not an appliance OTA image.
+  sign-wheel:
+    needs: [release-ref, wheel-controller]
     runs-on: ubuntu-latest
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push'
+    environment: release-signing
     steps:
       - uses: actions/checkout@v4
       - name: Checkout public sdk submodule
@@ -356,66 +458,93 @@ jobs:
           pattern: wheel-controller
           merge-multiple: true
           path: /tmp/ota-artifacts/
-      - name: Sign OTA artifacts
+      - name: Sign and verify the controller wheel
         env:
           OTA_SIGNING_KEY: ${{ secrets.OTA_SIGNING_KEY }}
         run: |
           python - <<'EOF'
-          import base64, hashlib, json, os, sys
+          import base64, hashlib, json, os, sys, time
           from pathlib import Path
+          from nacl.signing import SigningKey
           sys.path.insert(0, "controller")
-          from ota_envelope import ED25519, build_envelope, build_payload
+          from ota_envelope import ED25519, build_envelope, build_payload, verify_envelope
 
-          priv_b64 = os.environ.get("OTA_SIGNING_KEY", "")
-          if not priv_b64:
-              print("WARNING: OTA_SIGNING_KEY not set — skipping signing")
-              sys.exit(0)
-          priv_bytes = base64.b64decode(priv_b64.strip())
-          version = os.environ.get("GITHUB_REF_NAME", "").lstrip("v") or "0.0.0"
-          key_id = os.environ.get("OTA_SIGNING_KEY_ID", "ota-signing")
-          channel = os.environ.get("OTA_CHANNEL", "stable")
+          encoded_key = os.environ.get("OTA_SIGNING_KEY", "")
+          if not encoded_key:
+              raise SystemExit("OTA_SIGNING_KEY is required to publish release artifacts")
+          private_key = base64.b64decode(encoded_key.strip(), validate=True)
+          if len(private_key) != 64:
+              raise SystemExit("OTA_SIGNING_KEY must contain the libsodium 64-byte private key")
+          public_key = bytes(SigningKey(private_key[:32]).verify_key)
+          trusted_key = bytes.fromhex(Path("controller/ota_signing.pub").read_text().strip())
+          if public_key != private_key[32:] or public_key != trusted_key:
+              raise SystemExit("OTA signing key does not match controller/ota_signing.pub")
 
-          for artifact in Path("/tmp/ota-artifacts").iterdir():
-              if artifact.suffix in (".whl", ".img", ".tar", ".gz"):
-                  payload = build_payload(
-                      artifact_sha256=hashlib.sha256(artifact.read_bytes()).hexdigest(),
-                      version=version,
-                      channel=channel,
-                      release_id=artifact.name,
-                      algorithm=ED25519,
-                      key_id=key_id,
-                  )
-                  envelope = build_envelope(payload, priv_bytes)
-                  sig_path = artifact.with_suffix(artifact.suffix + ".sig.json")
-                  sig_path.write_text(json.dumps(envelope, indent=2, sort_keys=True))
-                  print(f"Signed {artifact.name} → {sig_path.name}")
+          wheels = list(Path("/tmp/ota-artifacts").glob("*.whl"))
+          if len(wheels) != 1:
+              raise SystemExit("Expected exactly one controller wheel to sign")
+          wheel = wheels[0]
+          version = os.environ["GITHUB_REF_NAME"].removeprefix("v")
+          channel = version.split("-", 1)[1].split(".", 1)[0] if "-" in version else "stable"
+          key_id = "ota-signing"
+          digest = hashlib.sha256(wheel.read_bytes()).hexdigest()
+          payload = build_payload(artifact_sha256=digest, version=version, channel=channel,
+                                  release_id=wheel.name, algorithm=ED25519, key_id=key_id)
+          envelope = build_envelope(payload, private_key)
+          verify_envelope(envelope, public_key=trusted_key, algorithm=ED25519, key_id=key_id,
+                          now=int(time.time()), expected_sha256=digest, expected_version=version,
+                          expected_release_id=wheel.name, expected_channel=channel)
+          wheel.with_suffix(".whl.sig.json").write_text(json.dumps(envelope, indent=2, sort_keys=True))
           EOF
       - uses: actions/upload-artifact@v4
         with:
           name: ota-artifacts-signed
-          path: /tmp/ota-artifacts/
+          path: /tmp/ota-artifacts/*.whl.sig.json
+          if-no-files-found: error
 
   # ── GitHub Release (default Rust-first asset set) ───────────────────────
   release:
-    needs: [wheel-controller, container, rust-binaries, windows-desktop, webrtc-helper, deb, sign-ota]
+    needs: [wheel-controller, container, rust-binaries, windows-desktop, webrtc-helper, sign-wheel]
     runs-on: ubuntu-latest
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push'
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/download-artifact@v4
         with:
           path: artifacts/
-      - uses: softprops/action-gh-release@v2
+      - name: Record release file checksums
+        run: |
+          set -euo pipefail
+          cd artifacts
+          find wheel-controller ozma-rust-node-linux-* ozma-desktop-windows-x64 ozma-webrtc-helper \
+            ota-artifacts-signed -type f -print0 \
+            | sort -z | xargs -0 sha256sum | sed -E 's|  [^/]*/|  |' > SHA256SUMS
+      - uses: actions/attest-build-provenance@v3
         with:
+          subject-path: artifacts/SHA256SUMS
+      - name: Record the controller image reference
+        env:
+          IMAGE_DIGEST: ${{ needs.container.outputs.digest }}
+        run: |
+          test -n "$IMAGE_DIGEST"
+          printf 'Controller image: `ghcr.io/ozmalabs/ozma-controller@%s`\n' "$IMAGE_DIGEST" > release-notes.md
+      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        with:
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          make_latest: false
+          overwrite_files: false
+          body_path: release-notes.md
           files: |
+            artifacts/SHA256SUMS
             artifacts/ozma-rust-node-linux-*/*.tar.gz
             artifacts/ozma-rust-node-linux-*/*.sha256
             artifacts/ozma-desktop-windows-x64/*.zip
             artifacts/ozma-webrtc-helper/*.tar.gz
             artifacts/ozma-webrtc-helper/*.sha256
             artifacts/wheel-controller/*.whl
-            artifacts/deb-packages/*.deb
-            artifacts/ota-artifacts-signed/*.sig
-          fail_on_unmatched_files: false
+            artifacts/ota-artifacts-signed/*.whl.sig.json
+          fail_on_unmatched_files: true
           generate_release_notes: true
