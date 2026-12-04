@@ -11,7 +11,7 @@
 //!
 //! ffmpeg grabs the configured X11 display, optionally offset by `+x,y`, and
 //! writes packed RGB24 frames to stdout. The provider reads exactly
-//! `width * height * 3` bytes per frame, paces frames to the configured rate,
+//! `width * height * 3` bytes per frame at FFmpeg's configured input rate,
 //! and returns typed errors for a missing display, a spawn failure, a
 //! truncated frame, or a clean end of stream.
 //!
@@ -536,6 +536,7 @@ pub struct X11CaptureSource {
     eof: bool,
     last_sequence: Option<u64>,
     last_pts: Option<u64>,
+    pace_injected_source: bool,
     next_emit: Option<tokio::time::Instant>,
     last_error: Option<String>,
 }
@@ -558,7 +559,11 @@ impl X11CaptureSource {
     ///
     /// This validates configuration but does not spawn ffmpeg.
     pub fn new(config: X11CaptureConfig) -> Result<Self, ApiError> {
-        Self::with_spawner(config, Arc::new(ProcessX11Spawner::new()))
+        let mut source = Self::with_spawner(config, Arc::new(ProcessX11Spawner::new()))?;
+        // x11grab already paces the input. Holding completed pipe reads can
+        // add a frame of latency and put backpressure on the capture process.
+        source.pace_injected_source = false;
+        Ok(source)
     }
 
     /// Build a source with an injected process factory, for tests/embedding.
@@ -578,6 +583,7 @@ impl X11CaptureSource {
             eof: false,
             last_sequence: None,
             last_pts: None,
+            pace_injected_source: true,
             next_emit: None,
             last_error: None,
         })
@@ -710,13 +716,12 @@ impl CaptureSource for X11CaptureSource {
             }
         };
 
-        // Keep the cadence anchored to the scheduled deadline. Starting a
-        // full interval after each timer wake would accumulate scheduling
-        // error and let the FFmpeg pipe build up stale frames.
-        let frame_interval = self.frame_interval();
-        if let Some(next_emit) = self.next_emit {
+        if self.pace_injected_source {
+            // An injected process need not pace frames itself.
+            let frame_interval = self.frame_interval();
             let now = tokio::time::Instant::now();
-            if now < next_emit {
+            let next_emit = self.next_emit.unwrap_or(now);
+            if next_emit > now {
                 tokio::time::sleep_until(next_emit).await;
             }
             let next_deadline = next_emit + frame_interval;
@@ -725,8 +730,6 @@ impl CaptureSource for X11CaptureSource {
             } else {
                 now + frame_interval
             });
-        } else {
-            self.next_emit = Some(tokio::time::Instant::now() + frame_interval);
         }
 
         let pts = monotonic_pts(elapsed_micros(self.origin), self.last_pts);
@@ -1209,6 +1212,9 @@ mod tests {
         let frame = source.next_frame().await.unwrap();
         assert_eq!(frame.format(), FrameFormat::rgb24(640, 480));
         assert_eq!(frame.data().len(), 640 * 480 * 3);
+        let last = source.next_frame().await.unwrap();
+        assert!(last.pts_micros() > frame.pts_micros());
+        assert_eq!(last.sequence(), frame.sequence() + 1);
         source.stop().await.unwrap();
     }
 }
