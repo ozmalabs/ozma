@@ -349,6 +349,17 @@ Enrollment provisions both credentials in a single step:
   equals the current certificate key is rejected as a no-op. The old serial is
   revoked only after the replacement certificate has been issued.
 
+  **One-time proof and key rotation (Android).** Each renewal generates a fresh
+  P-256 keypair and PKCS#10 CSR in AndroidKeyStore under the inactive alias.
+  The proof is signed once by the current certificate key; the controller
+  records the signature digest and rejects replays. The app keeps the old key
+  active and the local certificate unchanged until the response has been parsed,
+  the new leaf's public key has been matched to the CSR, and the new leaf + CA
+  have been committed together. Only then does it switch the active alias and
+  delete the old key. A typed `renew_proof_*` or `renew_key_unchanged` rejection
+  is surfaced to the user and leaves the old identity usable; the temporary new
+  key is discarded.
+
 
 ### Attestation
 
