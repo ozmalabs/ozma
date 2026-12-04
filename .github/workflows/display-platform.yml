@@ -113,7 +113,7 @@ jobs:
       - name: Install test tools
         run: |
           uv pip install --system pytest ruff fastapi httpx sqlalchemy pyyaml jsonschema \
-            fonttools pillow cryptography blake3 asyncvnc protobuf
+            fonttools pillow 'cryptography>=50.0.2' pynacl blake3 asyncvnc protobuf
       - name: Display platform tests
         run: |
           python -m pytest \
