@@ -766,7 +766,9 @@ fn validate_artifact(artifact: &CompiledArtifact) -> Result<(), ArtifactError> {
         )
     })?;
     let canonical = serde_json::to_vec(&artifact.spec)?;
-    if blake3::hash(&canonical).to_hex().as_str() != artifact.spec_digest {
+    if blake3::hash(&canonical).to_hex().as_str() != artifact.spec_digest
+        && !matches_pre_firmware_digest(&artifact.spec, &artifact.spec_digest)?
+    {
         return Err(ArtifactError::DigestMismatch);
     }
     if let Some(envelope) = &artifact.signature {
@@ -779,6 +781,41 @@ fn validate_artifact(artifact: &CompiledArtifact) -> Result<(), ArtifactError> {
         decode_signature(&envelope.signature_hex)?;
     }
     Ok(())
+}
+
+fn matches_pre_firmware_digest(spec: &DeviceSpec, digest: &str) -> Result<bool, ArtifactError> {
+    use crate::model::FirmwareReference;
+    use serde::ser::SerializeStruct;
+
+    if spec.firmware != FirmwareReference::default() {
+        return Ok(false);
+    }
+
+    // Version 2 artifacts written before firmware provenance omit that field.
+    // Reproduce the original ordered serialization only for empty provenance;
+    // any actual provenance must be covered by the current digest.
+    struct PreFirmwareSpec<'a>(&'a DeviceSpec);
+
+    impl Serialize for PreFirmwareSpec<'_> {
+        fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+            let spec = self.0;
+            let mut state = serializer.serialize_struct("DeviceSpec", 10)?;
+            state.serialize_field("ir_version", &spec.ir_version)?;
+            state.serialize_field("id", &spec.id)?;
+            state.serialize_field("name", &spec.name)?;
+            state.serialize_field("provenance", &spec.provenance)?;
+            state.serialize_field("buses", &spec.buses)?;
+            state.serialize_field("program", &spec.program)?;
+            state.serialize_field("planning", &spec.planning)?;
+            state.serialize_field("evidence", &spec.evidence)?;
+            state.serialize_field("outputs", &spec.outputs)?;
+            state.serialize_field("limits", &spec.limits)?;
+            state.end()
+        }
+    }
+
+    let canonical = serde_json::to_vec(&PreFirmwareSpec(spec))?;
+    Ok(blake3::hash(&canonical).to_hex().as_str() == digest)
 }
 
 fn decode_signature(encoded: &str) -> Result<[u8; SIGNATURE_BYTES], ArtifactError> {
@@ -1049,6 +1086,23 @@ mod tests {
         assert_eq!(envelope.signer_key_id, FIXTURE_KEY_ID);
         assert_eq!(envelope.signed_at, Some(FIXTURE_SIGNED_AT));
         verify(&artifact, &trusted).expect("pinned fixture verifies");
+
+        let mut tampered = artifact.clone();
+        tampered.spec.firmware = serde_json::from_value(serde_json::json!({
+            "flash_methods": [{
+                "id": "vendor_ota",
+                "kind": "vendor_ota",
+                "description": "A valid firmware method absent from the signed fixture"
+            }]
+        }))
+        .unwrap();
+        assert!(matches!(
+            verify(&tampered, &trusted),
+            Err(ArtifactError::DigestMismatch)
+        ));
+
+        let current = decode_artifact(&compile(&tampered.spec).unwrap()).unwrap();
+        assert_eq!(current.spec.firmware, tampered.spec.firmware);
 
         let mut tampered = artifact.clone();
         tampered.signature.as_mut().unwrap().signed_at = Some(FIXTURE_SIGNED_AT + 1);
