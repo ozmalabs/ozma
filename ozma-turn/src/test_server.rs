@@ -20,8 +20,8 @@ use tokio::task::JoinHandle;
 
 use crate::crypto::long_term_key;
 use crate::message::{
-    attr, encode_channel_data, parse_channel_data, Attribute, Class, Message, Method,
-    TRANSACTION_ID_LEN,
+    attr, encode_channel_data, parse_channel_data, Attribute, Class, IntegrityProfile, Message,
+    Method, TRANSACTION_ID_LEN,
 };
 use crate::server::{TurnServer, TurnTransport};
 
@@ -59,6 +59,8 @@ pub struct TestServerConfig {
     pub malformed_response: bool,
     /// Damage the integrity attributes on the Allocate success response.
     pub success_integrity: SuccessIntegrity,
+    /// Integrity profile the server verifies and emits.
+    pub integrity_profile: IntegrityProfile,
     /// Initial nonce suffix.
     pub nonce_seed: u64,
 }
@@ -73,6 +75,7 @@ impl Default for TestServerConfig {
             rotate_nonce_after: None,
             malformed_response: false,
             success_integrity: SuccessIntegrity::Valid,
+            integrity_profile: IntegrityProfile::Sha1,
             nonce_seed: 1,
         }
     }
@@ -420,10 +423,18 @@ enum AuthResult {
     Missing,
     Bad,
     Stale,
+    UnsupportedProfile,
     Ok,
 }
 
 async fn authenticate(inner: &ServerInner, message: &Message, raw: &[u8]) -> AuthResult {
+    if inner.config.integrity_profile == IntegrityProfile::Sha1
+        && message
+            .attribute(attr::MESSAGE_INTEGRITY_SHA256)
+            .is_some()
+    {
+        return AuthResult::UnsupportedProfile;
+    }
     let Some(username) = message
         .attribute(attr::USERNAME)
         .and_then(Attribute::as_str)
@@ -443,7 +454,11 @@ async fn authenticate(inner: &ServerInner, message: &Message, raw: &[u8]) -> Aut
     }
     if username != inner.config.username
         || realm != inner.config.realm
-        || !Message::verify_integrity(raw, &inner.key())
+        || !Message::verify_integrity_profile(
+            raw,
+            &inner.key(),
+            inner.config.integrity_profile,
+        )
     {
         return AuthResult::Bad;
     }
@@ -564,6 +579,9 @@ async fn handle_packet(
                 AuthResult::Stale => {
                     send_challenge(inner, &message, 438, "Stale Nonce", out).await;
                 }
+                AuthResult::UnsupportedProfile => {
+                    send_error(&message, 420, "Unknown Attribute", out);
+                }
             }
         }
         Method::Refresh => {
@@ -571,6 +589,10 @@ async fn handle_packet(
                 AuthResult::Ok => {}
                 AuthResult::Stale => {
                     send_challenge(inner, &message, 438, "Stale Nonce", out).await;
+                    return;
+                }
+                AuthResult::UnsupportedProfile => {
+                    send_error(&message, 420, "Unknown Attribute", out);
                     return;
                 }
                 _ => {
@@ -595,7 +617,7 @@ async fn handle_packet(
                 inner.stats.releases.fetch_add(1, Ordering::Relaxed);
                 let mut response = Message::success(&message);
                 response.attributes.push(Attribute::lifetime(0));
-                let _ = out.send(response.encode_with_integrity(&inner.key()));
+                let _ = out.send(response.encode_with_integrity_profile(&inner.key(), inner.config.integrity_profile));
                 return;
             }
             let Some(existing) = allocation.as_ref() else {
@@ -613,12 +635,19 @@ async fn handle_packet(
             };
             let mut response = Message::success(&message);
             response.attributes.push(Attribute::lifetime(granted));
-            let _ = out.send(response.encode_with_integrity(&inner.key()));
+            let _ = out.send(response.encode_with_integrity_profile(&inner.key(), inner.config.integrity_profile));
         }
         Method::CreatePermission => {
-            if !matches!(authenticate(inner, &message, raw).await, AuthResult::Ok) {
-                send_challenge(inner, &message, 401, "Unauthorized", out).await;
-                return;
+            match authenticate(inner, &message, raw).await {
+                AuthResult::Ok => {}
+                AuthResult::UnsupportedProfile => {
+                    send_error(&message, 420, "Unknown Attribute", out);
+                    return;
+                }
+                _ => {
+                    send_challenge(inner, &message, 401, "Unauthorized", out).await;
+                    return;
+                }
             }
             if take_expired(allocation).await {
                 send_error(&message, 437, "Allocation Mismatch", out);
@@ -645,12 +674,19 @@ async fn handle_packet(
             }
             inner.stats.permissions.fetch_add(1, Ordering::Relaxed);
             let response = Message::success(&message);
-            let _ = out.send(response.encode_with_integrity(&inner.key()));
+            let _ = out.send(response.encode_with_integrity_profile(&inner.key(), inner.config.integrity_profile));
         }
         Method::ChannelBind => {
-            if !matches!(authenticate(inner, &message, raw).await, AuthResult::Ok) {
-                send_challenge(inner, &message, 401, "Unauthorized", out).await;
-                return;
+            match authenticate(inner, &message, raw).await {
+                AuthResult::Ok => {}
+                AuthResult::UnsupportedProfile => {
+                    send_error(&message, 420, "Unknown Attribute", out);
+                    return;
+                }
+                _ => {
+                    send_challenge(inner, &message, 401, "Unauthorized", out).await;
+                    return;
+                }
             }
             if take_expired(allocation).await {
                 send_error(&message, 437, "Allocation Mismatch", out);
@@ -681,7 +717,7 @@ async fn handle_packet(
             }
             inner.stats.channel_binds.fetch_add(1, Ordering::Relaxed);
             let response = Message::success(&message);
-            let _ = out.send(response.encode_with_integrity(&inner.key()));
+            let _ = out.send(response.encode_with_integrity_profile(&inner.key(), inner.config.integrity_profile));
         }
         _ => send_error(&message, 400, "Bad Request", out),
     }
@@ -847,10 +883,10 @@ fn send_error(request: &Message, code: u16, reason: &str, out: &mpsc::UnboundedS
 fn encode_success_response(inner: &ServerInner, response: &Message) -> Vec<u8> {
     let key = inner.key();
     match inner.config.success_integrity {
-        SuccessIntegrity::Valid => response.encode_with_integrity(&key),
+        SuccessIntegrity::Valid => response.encode_with_integrity_profile(&key, inner.config.integrity_profile),
         SuccessIntegrity::Missing => response.encode(),
         SuccessIntegrity::AppendedAttribute => {
-            let mut raw = response.encode_with_integrity(&key);
+            let mut raw = response.encode_with_integrity_profile(&key, inner.config.integrity_profile);
             raw.extend_from_slice(&attr::SOFTWARE.to_be_bytes());
             raw.extend_from_slice(&4u16.to_be_bytes());
             raw.extend_from_slice(b"evil");
@@ -860,14 +896,14 @@ fn encode_success_response(inner: &ServerInner, response: &Message) -> Vec<u8> {
             raw
         }
         SuccessIntegrity::TruncatedHeader => {
-            let mut raw = response.encode_with_integrity(&key);
+            let mut raw = response.encode_with_integrity_profile(&key, inner.config.integrity_profile);
             let length = u16::try_from(raw.len() - crate::message::HEADER_LEN - 4)
                 .expect("test response fits a STUN header");
             raw[2..4].copy_from_slice(&length.to_be_bytes());
             raw
         }
         SuccessIntegrity::BadFingerprint => {
-            let mut raw = crate::message::append_fingerprint(response.encode_with_integrity(&key));
+            let mut raw = crate::message::append_fingerprint(response.encode_with_integrity_profile(&key, inner.config.integrity_profile));
             let last = raw.len() - 1;
             raw[last] ^= 1;
             raw

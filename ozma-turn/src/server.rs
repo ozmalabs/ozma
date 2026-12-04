@@ -37,9 +37,9 @@ impl TurnTransport {
             "udp" => Ok(Self::Udp),
             "tcp" => Ok(Self::Tcp),
             "tls" | "turns" => Ok(Self::Tls),
-            other => Err(TurnError::Config(format!(
-                "unknown TURN transport '{other}'; expected udp, tcp or tls"
-            ))),
+            _ => Err(TurnError::Config(
+                "unknown TURN transport; expected udp, tcp or tls".to_string(),
+            )),
         }
     }
 
@@ -180,7 +180,7 @@ impl ParsedUrl {
         let value = value.trim();
         let (scheme, rest) = value.split_once(':').ok_or_else(|| {
             TurnError::Config(format!(
-                "'{value}' is not a {expected_scheme}: URL (missing scheme)"
+                "TURN URL is not a {expected_scheme}: URL (missing scheme)"
             ))
         })?;
         let scheme = scheme.to_ascii_lowercase();
@@ -190,13 +190,15 @@ impl ParsedUrl {
             scheme == "stun" || scheme == "stuns"
         };
         if !accepted {
+            // Do not echo the operator-supplied URL or its scheme: a pasted
+            // URL can contain credentials or other sensitive authority data.
             return Err(TurnError::Config(format!(
-                "'{value}' has scheme '{scheme}', expected {expected_scheme}:"
+                "TURN URL does not use the expected {expected_scheme}: scheme"
             )));
         }
         let rest = rest.strip_prefix("//").unwrap_or(rest);
         if rest.is_empty() {
-            return Err(TurnError::Config(format!("'{value}' has no host")));
+            return Err(TurnError::Config("TURN URL has no host".to_string()));
         }
         let (authority, query) = match rest.split_once('?') {
             Some((authority, query)) => (authority, Some(query)),
@@ -208,10 +210,10 @@ impl ParsedUrl {
             ));
         }
         if authority.is_empty() {
-            return Err(TurnError::Config(format!("'{value}' has no host")));
+            return Err(TurnError::Config("TURN URL has no host".to_string()));
         }
 
-        let (host, port) = split_authority(authority, value)?;
+        let (host, port) = split_authority(authority)?;
         let mut query_transport = None;
         if let Some(query) = query {
             for pair in query.split('&').filter(|pair| !pair.is_empty()) {
@@ -230,38 +232,38 @@ impl ParsedUrl {
     }
 }
 
-fn split_authority(authority: &str, original: &str) -> Result<(String, Option<u16>)> {
+fn split_authority(authority: &str) -> Result<(String, Option<u16>)> {
     let (host, port) = if let Some(after_bracket) = authority.strip_prefix('[') {
         let (host, tail) = after_bracket.split_once(']').ok_or_else(|| {
-            TurnError::Config(format!("'{original}' has an unterminated IPv6 address"))
+            TurnError::Config("TURN URL has an unterminated IPv6 address".to_string())
         })?;
         let port = match tail {
             "" => None,
-            rest => Some(parse_port(rest.trim_start_matches(':'), original)?),
+            rest => Some(parse_port(rest.trim_start_matches(':'))?),
         };
         (host.to_string(), port)
     } else if let Some((host, port)) = authority.rsplit_once(':') {
         // A bare IPv6 address without brackets has more than one colon and no
         // unambiguous port; require brackets in that case.
         if host.contains(':') {
-            return Err(TurnError::Config(format!(
-                "'{original}' must bracket an IPv6 address and port"
-            )));
+            return Err(TurnError::Config(
+                "TURN URL must bracket an IPv6 address and port".to_string(),
+            ));
         }
-        (host.to_string(), Some(parse_port(port, original)?))
+        (host.to_string(), Some(parse_port(port)?))
     } else {
         (authority.to_string(), None)
     };
     if host.is_empty() {
-        return Err(TurnError::Config(format!("'{original}' has no host")));
+        return Err(TurnError::Config("TURN URL has no host".to_string()));
     }
     Ok((host, port))
 }
 
-fn parse_port(value: &str, original: &str) -> Result<u16> {
+fn parse_port(value: &str) -> Result<u16> {
     value
         .parse::<u16>()
-        .map_err(|_| TurnError::Config(format!("'{original}' has an invalid port '{value}'")))
+        .map_err(|_| TurnError::Config("TURN URL has an invalid port".to_string()))
 }
 
 #[cfg(test)]
@@ -307,6 +309,26 @@ mod tests {
         assert!(TurnServer::parse("turn:user:pass@relay.example").is_err());
         assert!(TurnServer::parse("turn:relay.example?transport=sctp").is_err());
         assert!(StunServer::parse("turn:relay.example").is_err());
+    }
+
+    #[test]
+    fn parse_errors_redact_urls_and_credentials() {
+        let cases = [
+            "turn:alice:hunter2@relay.example:3478",
+            "https://alice:hunter2@relay.example",
+            "turn:relay.example:not-a-port",
+            "turn:relay.example?transport=alice-hunter2",
+            "alice:hunter2@relay.example",
+        ];
+        for value in cases {
+            let error = TurnServer::parse(value)
+                .expect_err("malformed URL must be rejected")
+                .to_string();
+            assert!(!error.contains(value), "raw URL leaked: {error}");
+            for needle in ["alice", "hunter2", "relay.example"] {
+                assert!(!error.contains(needle), "{needle:?} leaked: {error}");
+            }
+        }
     }
 
     #[test]

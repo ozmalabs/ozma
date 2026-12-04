@@ -182,15 +182,24 @@ async def run(config: Config) -> None:
     # The secret is never logged.
     try:
         turn_issuer = TurnCredentialIssuer.from_settings(
-            config.turn_servers, config.turn_secret, config.turn_ttl_seconds
+            config.turn_servers,
+            config.turn_secret,
+            config.turn_ttl_seconds,
+            previous_secret=config.turn_previous_secret,
+            secret_file=config.turn_secret_file,
+            previous_secret_file=config.turn_previous_secret_file,
+            realm=config.turn_realm,
+            profile=config.turn_credential_profile,
         )
     except TurnCredentialError as error:
         log.error("TURN credential issuance disabled: %s", error)
         turn_issuer = None
     if turn_issuer is not None:
         log.info(
-            "Native TURN credentials: %d configured server(s), ttl %ss",
+            "Native TURN credentials: %d configured server(s), realm %s, profile %s, ttl %ss",
             len(turn_issuer.servers),
+            turn_issuer.realm,
+            turn_issuer.profile,
             turn_issuer.ttl_seconds,
         )
     else:

@@ -98,18 +98,26 @@ subset used by sessions:
 - XOR-MAPPED-ADDRESS, XOR-PEER-ADDRESS, XOR-RELAYED-ADDRESS, LIFETIME,
   REQUESTED-TRANSPORT and ERROR-CODE.
 - Long-term credentials (`MD5(username:realm:password)`) with HMAC-SHA1
-  MESSAGE-INTEGRITY, 401/438 challenge retry with nonce refresh, and a
-  background allocation refresh task. Once a request is authenticated, a
-  success response must carry a valid MESSAGE-INTEGRITY: missing integrity, an
-  attribute after MESSAGE-INTEGRITY (other than a final FINGERPRINT), a header
-  length that does not end at the integrity attribute, or a bad FINGERPRINT is
-  a protocol error, never an accepted response. Responses before the challenge
+  MESSAGE-INTEGRITY by default (the coturn profile), plus an explicit RFC 8489
+  `MESSAGE-INTEGRITY-SHA256` profile selected with
+  `TurnConfig::with_integrity_profile(IntegrityProfile::Sha256)`. A server that
+  only implements SHA-1 produces a typed `UnsupportedIntegrityProfile` error;
+  there is no silent downgrade. Both profiles share the same 401/438 challenge
+  retry with nonce refresh and the background allocation refresh task.
+- Once a request is authenticated, a success response must carry a valid
+  MESSAGE-INTEGRITY: missing integrity, an attribute after MESSAGE-INTEGRITY
+  (other than a final FINGERPRINT), a header length that does not end at the
+  integrity attribute, or a bad FINGERPRINT is a protocol error, never an
+  accepted response. A present FINGERPRINT is also verified on STUN Binding
+  and unauthenticated TURN responses. Responses before the challenge
   (`401`/`438`) and requests are validated by the same strict codec.
 - UDP is complete; TCP and TLS use the RFC 5766 two-byte length framing and
   are available behind the `tcp`/`tls` crate features.
 - Typed errors distinguish timeouts, authentication failures, stale nonces,
-  4xx/5xx server responses, protocol errors and I/O failures. Credentials are
-  redacted from `Debug` and never logged.
+  unsupported integrity profiles, 4xx/5xx server responses, protocol errors and
+  I/O failures. Credentials are redacted from `Debug` and never logged. TURN
+  URL/transport parse errors redact the operator-supplied URL and any embedded
+  credentials.
 
 `ozma-transport` gathers candidates for a local QUIC port:
 
@@ -167,6 +175,15 @@ Configuration (node/environment):
 | `OZMA_TURN_USERNAME` / `OZMA_TURN_PASSWORD` | Development long-term credentials; must be set together |
 | `OZMA_TURN_ALLOCATE` | `auto` (default), `always` or `never` |
 
+Controller-issued TURN credentials (environment):
+
+| Variable | Meaning |
+|---|---|
+| `OZMA_TURN_SECRET` / `OZMA_TURN_SECRET_FILE` | Shared secret, at least 32 random bytes; set only one. Never logged or returned. |
+| `OZMA_TURN_PREVIOUS_SECRET` / `OZMA_TURN_PREVIOUS_SECRET_FILE` | Previous rotation secret; verifiers accept it, issuance always uses the current secret. |
+| `OZMA_TURN_REALM` | Realm bound into the username and required by verification (default `ozma`). |
+| `OZMA_TURN_CREDENTIAL_PROFILE` | `hmac-sha1` (default, coturn `use-auth-secret`) or the explicit `hmac-sha256` profile for relays that verify it. |
+
 `auto` and `always` bind one session relay listener at startup when TURN and
 credentials are configured; `never` suppresses relay candidates and the session
 relay listener. Configured STUN servers are queried for server-reflexive
@@ -178,7 +195,13 @@ explicit injection points are `CandidateConfig::turn_credentials` and
 
 TURN credentials are scoped to one session and one allocation. They are
 delivered only in the offer, redacted from debug output, and never written to
-logs or session events. See
+logs or session events. The controller issues usernames of the form
+`<expiry_epoch>:<subject>:<realm>` with `base64(HMAC(secret, username))`; the
+realm and subject are authenticated by the MAC and checked before the MAC,
+which is checked before the embedded expiry. Secrets must be at least 32 random
+bytes. Stock coturn `use-auth-secret` verifies HMAC-SHA1, so keep the default
+credential profile unless the relay deployment is known to verify the explicit
+SHA-256 profile. See
 [`sdk/spec/prose/transport.quic-turn.md`](../sdk/spec/prose/transport.quic-turn.md)
 for the full model and phases.
 

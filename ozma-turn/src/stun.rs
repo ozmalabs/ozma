@@ -63,6 +63,11 @@ impl StunClient {
                         let Ok(message) = Message::decode(raw) else {
                             continue;
                         };
+                        if message.attribute(attr::FINGERPRINT).is_some()
+                            && !Message::verify_fingerprint(raw)
+                        {
+                            continue;
+                        }
                         if message.transaction_id != transaction_id
                             || message.class != Class::Success
                             || message.method != Method::Binding

@@ -6,6 +6,7 @@
 //! attributes, XOR address attributes, error codes, lifetime, permissions and
 //! channel data. Unknown attributes are retained so callers can inspect them.
 
+use std::fmt;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
 use crate::crypto;
@@ -27,6 +28,8 @@ pub mod attr {
     pub const USERNAME: u16 = 0x0006;
     /// MESSAGE-INTEGRITY.
     pub const MESSAGE_INTEGRITY: u16 = 0x0008;
+    /// MESSAGE-INTEGRITY-SHA256 (RFC 8489 section 14.6).
+    pub const MESSAGE_INTEGRITY_SHA256: u16 = 0x001C;
     /// ERROR-CODE.
     pub const ERROR_CODE: u16 = 0x0009;
     /// CHANNEL-NUMBER.
@@ -55,6 +58,52 @@ pub mod attr {
     pub const SOFTWARE: u16 = 0x8022;
     /// FINGERPRINT.
     pub const FINGERPRINT: u16 = 0x8028;
+}
+
+/// Message-integrity profile carried by a STUN/TURN message.
+///
+/// SHA-1 is the default because deployed coturn builds verify it. SHA-256 is
+/// an explicit profile: a server that only implements SHA-1 must be reported
+/// as unsupported instead of silently falling back.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum IntegrityProfile {
+    /// MESSAGE-INTEGRITY with HMAC-SHA1 (RFC 5389/8489, coturn default).
+    #[default]
+    Sha1,
+    /// MESSAGE-INTEGRITY-SHA256 with HMAC-SHA256 (RFC 8489 section 14.6).
+    Sha256,
+}
+
+impl IntegrityProfile {
+    /// Attribute type used for this profile.
+    pub const fn attribute(self) -> u16 {
+        match self {
+            Self::Sha1 => attr::MESSAGE_INTEGRITY,
+            Self::Sha256 => attr::MESSAGE_INTEGRITY_SHA256,
+        }
+    }
+
+    /// Full (untruncated) attribute value length.
+    pub const fn value_len(self) -> usize {
+        match self {
+            Self::Sha1 => 20,
+            Self::Sha256 => 32,
+        }
+    }
+
+    /// Human-readable profile name for errors and logs.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Sha1 => "HMAC-SHA1",
+            Self::Sha256 => "HMAC-SHA256",
+        }
+    }
+}
+
+impl fmt::Display for IntegrityProfile {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.label())
+    }
 }
 
 /// STUN/TURN methods carried by the message type field.
@@ -345,35 +394,68 @@ impl Message {
 
     /// Encode with a trailing MESSAGE-INTEGRITY computed with `key`.
     ///
-    /// Any MESSAGE-INTEGRITY already in the attribute list is ignored.
+    /// Any MESSAGE-INTEGRITY or MESSAGE-INTEGRITY-SHA256 already in the
+    /// attribute list is ignored. This is the default HMAC-SHA1 profile.
     pub fn encode_with_integrity(&self, key: &[u8]) -> Vec<u8> {
+        self.encode_with_integrity_profile(key, IntegrityProfile::Sha1)
+    }
+
+    /// Encode with the selected message-integrity profile.
+    ///
+    /// `MESSAGE-INTEGRITY` carries HMAC-SHA1 and `MESSAGE-INTEGRITY-SHA256`
+    /// carries HMAC-SHA256. The length field used for the HMAC includes the
+    /// integrity attribute itself (RFC 8489 section 14.6).
+    pub fn encode_with_integrity_profile(
+        &self,
+        key: &[u8],
+        profile: IntegrityProfile,
+    ) -> Vec<u8> {
         let mut message = self.clone();
-        message
-            .attributes
-            .retain(|attribute| attribute.kind != attr::MESSAGE_INTEGRITY);
+        message.attributes.retain(|attribute| {
+            attribute.kind != attr::MESSAGE_INTEGRITY
+                && attribute.kind != attr::MESSAGE_INTEGRITY_SHA256
+        });
         let mut bytes = message.encode();
         let integrity_offset = bytes.len();
-        // The length field used for the HMAC includes the 24-byte MI attribute
+        let attribute_len = 4 + profile.value_len();
+        // The length field used for the HMAC includes the integrity attribute
         // even though those bytes are not part of the HMAC input.
-        let adjusted = u16::try_from(integrity_offset - HEADER_LEN + 24).unwrap_or(u16::MAX);
+        let adjusted =
+            u16::try_from(integrity_offset - HEADER_LEN + attribute_len).unwrap_or(u16::MAX);
         bytes[2..4].copy_from_slice(&adjusted.to_be_bytes());
-        let mac = crypto::hmac_sha1(key, &bytes[..integrity_offset]);
-        let mut attribute = Vec::with_capacity(4 + mac.len());
-        attribute.extend_from_slice(&attr::MESSAGE_INTEGRITY.to_be_bytes());
+        let mac = match profile {
+            IntegrityProfile::Sha1 => {
+                crypto::hmac_sha1(key, &bytes[..integrity_offset]).to_vec()
+            }
+            IntegrityProfile::Sha256 => {
+                crypto::hmac_sha256(key, &bytes[..integrity_offset]).to_vec()
+            }
+        };
+        let mut attribute = Vec::with_capacity(attribute_len);
+        attribute.extend_from_slice(&profile.attribute().to_be_bytes());
         attribute.extend_from_slice(&(mac.len() as u16).to_be_bytes());
         attribute.extend_from_slice(&mac);
         bytes.extend_from_slice(&attribute);
         bytes
     }
 
-    /// Verify a MESSAGE-INTEGRITY attribute in a raw encoded message.
+    /// Verify the default HMAC-SHA1 MESSAGE-INTEGRITY in a raw message.
+    pub fn verify_integrity(raw: &[u8], key: &[u8]) -> bool {
+        Self::verify_integrity_profile(raw, key, IntegrityProfile::Sha1)
+    }
+
+    /// Verify the selected MESSAGE-INTEGRITY profile in a raw encoded message.
     ///
     /// The integrity attribute must be the last attribute, or be followed by
     /// exactly one FINGERPRINT attribute. The header length must cover exactly
     /// those bytes: trailing attributes or trailing bytes are rejected, so a
     /// message cannot extend the declared length past the authenticated
     /// prefix. A present FINGERPRINT is verified as well.
-    pub fn verify_integrity(raw: &[u8], key: &[u8]) -> bool {
+    pub fn verify_integrity_profile(
+        raw: &[u8],
+        key: &[u8],
+        profile: IntegrityProfile,
+    ) -> bool {
         let Some((end, attributes)) = parse_attributes(raw) else {
             return false;
         };
@@ -381,9 +463,10 @@ impl Message {
             return false;
         }
 
+        let integrity_kind = profile.attribute();
         let mut integrity = None;
         for (index, attribute) in attributes.iter().enumerate() {
-            if attribute.kind != attr::MESSAGE_INTEGRITY {
+            if attribute.kind != integrity_kind {
                 continue;
             }
             if integrity.replace(index).is_some() {
@@ -394,7 +477,7 @@ impl Message {
             return false;
         };
         let message_integrity = attributes[index];
-        if message_integrity.value_len() != 20 {
+        if message_integrity.value_len() != profile.value_len() {
             return false;
         }
 
@@ -413,16 +496,19 @@ impl Message {
         }
 
         let mut prefix = raw[..message_integrity.offset].to_vec();
-        let adjusted = match u16::try_from(message_integrity.offset - HEADER_LEN + 24) {
+        let adjusted = match u16::try_from(
+            message_integrity.offset - HEADER_LEN + 4 + profile.value_len(),
+        ) {
             Ok(value) => value,
             Err(_) => return false,
         };
         prefix[2..4].copy_from_slice(&adjusted.to_be_bytes());
-        if !crypto::verify_hmac_sha1(
-            key,
-            &prefix,
-            &raw[message_integrity.value_start..message_integrity.value_end],
-        ) {
+        let expected = &raw[message_integrity.value_start..message_integrity.value_end];
+        let valid = match profile {
+            IntegrityProfile::Sha1 => crypto::verify_hmac_sha1(key, &prefix, expected),
+            IntegrityProfile::Sha256 => crypto::verify_hmac_sha256(key, &prefix, expected),
+        };
+        if !valid {
             return false;
         }
 
@@ -430,6 +516,26 @@ impl Message {
             Some(fingerprint) => verify_fingerprint_attribute(raw, fingerprint),
             None => true,
         }
+    }
+
+    /// Verify a FINGERPRINT attribute when one is present.
+    ///
+    /// FINGERPRINT, when used, must be the final attribute. Returns `false`
+    /// when the message has no FINGERPRINT or the value does not match.
+    pub fn verify_fingerprint(raw: &[u8]) -> bool {
+        let Some((end, attributes)) = parse_attributes(raw) else {
+            return false;
+        };
+        if end != raw.len() {
+            return false;
+        }
+        let Some(fingerprint) = attributes.last().copied() else {
+            return false;
+        };
+        if fingerprint.kind != attr::FINGERPRINT {
+            return false;
+        }
+        verify_fingerprint_attribute(raw, fingerprint)
     }
 
     /// Decode a STUN message.
@@ -869,6 +975,105 @@ mod tests {
     #[test]
     fn crc32_matches_the_standard_check_value() {
         assert_eq!(crc32_ieee(b"123456789"), 0xCBF4_3926);
+    }
+
+    fn hex_bytes(value: &str) -> Vec<u8> {
+        let compact: String = value.chars().filter(|char| !char.is_whitespace()).collect();
+        compact
+            .as_bytes()
+            .chunks(2)
+            .map(|pair| {
+                u8::from_str_radix(std::str::from_utf8(pair).expect("ascii test hex"), 16)
+                    .expect("valid test hex")
+            })
+            .collect()
+    }
+
+    #[test]
+    fn rfc8489_sha256_vector_from_appendix_b_erratum() {
+        // RFC 8489 Appendix B.1 as corrected by verified erratum 6268:
+        // message length fixed to 0x90, PASSWORD-ALGORITHM added and the
+        // MESSAGE-INTEGRITY-SHA256 value recomputed.
+        let raw = hex_bytes(
+            "0001 0090 2112 a442 78ad 3433 c6ad 72c0 29da 412e
+             001e 0020 4a3c f38f ef69 92bd a952 c678 0417 da0f
+             2481 9415 569e 60b2 05c4 6e41 407f 1704
+             0015 0029 6f62 4d61 744a 6f73 3241 4141 4366 2f2f
+             3439 396b 3935 3464 364f 4c33 346f 4c39 4653 5476
+             7936 3473 4100 0000
+             0014 000b 6578 616d 706c 652e 6f72 6700
+             001d 0004 0002 0000
+             001c 0020 b5c7 bf00 5b6c 52a2 1c51 c5e8 92f8 1924
+             1362 96cb 927c 4314 9309 278c c651 8e65",
+        );
+        assert_eq!(raw.len(), 164);
+        assert_eq!(Message::decode(&raw).unwrap().method, Method::Binding);
+
+        // PASSWORD-ALGORITHM SHA-256 key: SHA-256(username:realm:password).
+        use sha2::{Digest as _, Sha256};
+        let mut hasher = Sha256::new();
+        hasher.update("マトリックス:example.org:TheMatrIX".as_bytes());
+        let key: [u8; 32] = hasher.finalize().into();
+        assert!(Message::verify_integrity_profile(
+            &raw,
+            &key,
+            IntegrityProfile::Sha256
+        ));
+        assert!(!Message::verify_integrity_profile(
+            &raw,
+            &key,
+            IntegrityProfile::Sha1
+        ));
+        assert!(!Message::verify_integrity_profile(
+            &raw,
+            b"wrong-key",
+            IntegrityProfile::Sha256
+        ));
+    }
+
+    #[test]
+    fn sha256_integrity_roundtrips_and_profiles_do_not_mix() {
+        let key = b"long-term-key";
+        let message = Message::request(Method::Allocate, tid())
+            .with(Attribute::text(attr::USERNAME, "alice"))
+            .with(Attribute::lifetime(600));
+        let raw = message.encode_with_integrity_profile(key, IntegrityProfile::Sha256);
+        assert!(Message::verify_integrity_profile(
+            &raw,
+            key,
+            IntegrityProfile::Sha256
+        ));
+        assert!(!Message::verify_integrity(&raw, key));
+        assert!(!Message::verify_integrity_profile(
+            &raw,
+            key,
+            IntegrityProfile::Sha1
+        ));
+
+        let sha1 = message.encode_with_integrity(key);
+        assert!(Message::verify_integrity(&sha1, key));
+        assert!(!Message::verify_integrity_profile(
+            &sha1,
+            key,
+            IntegrityProfile::Sha256
+        ));
+    }
+
+    #[test]
+    fn standalone_fingerprint_verification() {
+        let message = Message::request(Method::Binding, tid());
+        let raw = append_fingerprint(message.encode());
+        assert!(Message::verify_fingerprint(&raw));
+
+        let mut tampered = raw.clone();
+        let last = tampered.len() - 1;
+        tampered[last] ^= 1;
+        assert!(!Message::verify_fingerprint(&tampered));
+
+        assert!(!Message::verify_fingerprint(&message.encode()));
+        let mut with_trailing = raw;
+        with_trailing.extend_from_slice(&[0, 0, 0, 0]);
+        assert!(!Message::verify_fingerprint(&with_trailing));
     }
 
     #[test]
