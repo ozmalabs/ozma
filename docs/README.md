@@ -5,6 +5,7 @@ Technical documentation for the Ozma software-defined KVM fabric.
 ## Contents
 
 - [Architecture](architecture.md) — fabric domains, Ozma Core and HAL, Device IR, and implementation gaps
+- [SDK reference and migration](sdk-reference-standard-plan.md#published-reference) — pinned portable contracts, draft profiles, and qualification evidence
 - [Core feature build and integration plan](core-build-integration-plan.md) — staged agent work for contracts, Setup, application identity, handoff, devices and offline peers
 - [Network IR proposal](network-ir.md) — portable topology, protocol profiles, flow policy, and network-device adapters
 - [NetworkDeviceSpec and provider landscape](network-device-spec.md) — standards, provider surfaces, versioned capabilities, deviations, and acceptance fixtures

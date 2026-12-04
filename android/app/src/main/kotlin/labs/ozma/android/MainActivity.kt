@@ -31,6 +31,8 @@ import labs.ozma.android.vpn.OzmaVpnManager
 import labs.ozma.android.vpn.WireGuardTunnelConfig
 import labs.ozma.android.workers.ApprovalPollWorker
 import labs.ozma.android.workers.RenewalSchedule
+import java.text.DateFormat
+import java.util.Date
 
 class MainActivity : FragmentActivity() {
 
@@ -230,7 +232,12 @@ class MainActivity : FragmentActivity() {
 
                 enrollResult.fold(
                     onSuccess = { resp ->
-                        identity.storeSignedMtlsCertificatePem(resp.clientCertificatePem)
+                        identity.storeSignedMtlsCertificatePem(
+                            certPem = resp.clientCertificatePem,
+                            caCertPem = resp.caCertificatePem,
+                            certSerial = resp.certSerial,
+                            expiresAtEpochMs = resp.expiresAtEpochMs,
+                        )
                         getSharedPreferences(CONTROLLER_PREFS_NAME, Context.MODE_PRIVATE)
                             .edit()
                             .putString(KEY_CONTROLLER_URL, baseUrl)
@@ -292,6 +299,10 @@ class MainActivity : FragmentActivity() {
                         }
                     },
                 )
+            } catch (err: Exception) {
+                withContext(Dispatchers.Main) {
+                    enrollmentStatus = "Enrollment failed: ${err.message}"
+                }
             } finally {
                 withContext(Dispatchers.Main) {
                     isEnrolling = false
@@ -411,10 +422,12 @@ class MainActivity : FragmentActivity() {
                 val result = MobileCertificateRenewal.renew(identity, client)
                 withContext(Dispatchers.Main) {
                     result.fold(
-                        onSuccess = {
+                        onSuccess = { response ->
                             certVersion++
                             initializeLiveClients(baseUrl, pin, identity)
-                            settingsStatus = "mTLS certificate renewed successfully."
+                            settingsStatus =
+                                "mTLS certificate renewed (serial ${response.certSerial}, " +
+                                    "expires ${DateFormat.getDateTimeInstance().format(Date(response.expiresAtEpochMs))})."
                         },
                         onFailure = { err ->
                             settingsStatus = if (err is MobileApiException && err.isRenewalProofRejection) {

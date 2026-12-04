@@ -128,6 +128,7 @@ fn spec() -> DeviceSpec {
             controls: Default::default(),
         },
         planning: PlanningReference::default(),
+        firmware: Default::default(),
         evidence: vec![],
         outputs: vec![Output {
             id: "humidity_raw".into(),

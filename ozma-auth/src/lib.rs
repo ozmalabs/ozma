@@ -3,8 +3,9 @@
 //!
 //! This crate provides:
 //!
-//! * [`TokenIssuer`]/[`TokenVerifier`] — HMAC-SHA256 signed, scoped session
-//!   tokens with an expiry and a nonce.
+//! * [`TokenIssuer`]/[`TokenVerifier`] — `st3-hs256` session tokens with an
+//!   exact issuer/audience/key-id/purpose policy, expiry, nonce, and optional
+//!   replay cache.
 //! * [`ConsentPolicy`] — decides whether a session needs local consent on this
 //!   machine class.
 //! * [`GrantStore`] — in-memory client grants with revocation and expiry.
@@ -53,7 +54,11 @@ pub use ssh::{
     AuthorizedKey, AuthorizedKeys, SshChallenge, SshChallengeStore, SshKeyAuthenticator,
     DEFAULT_MAX_PENDING_SSH_CHALLENGES, DEFAULT_SSH_CHALLENGE_TTL_SECONDS, SSH_CHALLENGE_NAMESPACE,
 };
-pub use token::{TokenClaims, TokenIssuer, TokenVerifier};
+pub use token::{
+    generate_nonce, TokenClaims, TokenIssuer, TokenPolicy, TokenVerifier,
+    DEFAULT_REPLAY_CACHE_MAX_ENTRIES, DEFAULT_REPLAY_CACHE_TTL_SECONDS, DEFAULT_TOKEN_AUDIENCE,
+    DEFAULT_TOKEN_ISSUER, DEFAULT_TOKEN_KID, DEFAULT_TOKEN_PURPOSE, MAX_TOKEN_BYTES,
+};
 
 /// How long a pending consent request stays approvable.
 pub const DEFAULT_CONSENT_TIMEOUT_SECONDS: u64 = 120;

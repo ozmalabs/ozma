@@ -17,6 +17,10 @@ pub struct DeviceSpec {
     /// deployment planning; these fields never authorize hardware access.
     #[serde(default)]
     pub planning: PlanningReference,
+    /// Known firmware and ways to reach other builds. Descriptive only; it
+    /// does not authorize flashing or execute an update method.
+    #[serde(default)]
+    pub firmware: FirmwareReference,
     #[serde(default)]
     pub evidence: Vec<Evidence>,
     #[serde(default)]
@@ -58,6 +62,182 @@ pub struct PlanningReference {
     pub electrical: Option<ElectricalReference>,
     pub thermal: Option<ThermalReference>,
     pub power: Option<PowerReference>,
+}
+
+/// Firmware provenance and update-path knowledge for this device.
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
+pub struct FirmwareReference {
+    pub flash_methods: Vec<FlashMethod>,
+    pub builds: Vec<FirmwareBuild>,
+    pub transitions: Vec<FirmwareTransition>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct FlashMethod {
+    pub id: String,
+    pub kind: FlashMethodKindValue,
+    pub description: String,
+    #[serde(default)]
+    pub access: Vec<FlashAccess>,
+    #[serde(default)]
+    pub identity: Option<FlashIdentity>,
+    /// Free-form, bounded operator guidance; citations describe evidence.
+    #[serde(default)]
+    pub recovery: Option<String>,
+    #[serde(default)]
+    pub references: Vec<SourceRef>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum FlashMethodKind {
+    UsbDfu,
+    SerialBootloader,
+    NetworkOta,
+    VendorOta,
+    RemovableMedia,
+    UartConsole,
+    InCircuitSpi,
+    InCircuitSwdJtag,
+    EmmcIsp,
+    ChipOff,
+    ChipReplace,
+    Other,
+}
+
+impl Serialize for FlashMethodKindValue {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Known(kind) => kind.serialize(serializer),
+            Self::Custom(kind) => serializer.serialize_str(kind),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for FlashMethodKindValue {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = String::deserialize(deserializer)?;
+        let known = match value.as_str() {
+            "usb_dfu" => Some(FlashMethodKind::UsbDfu),
+            "serial_bootloader" => Some(FlashMethodKind::SerialBootloader),
+            "network_ota" => Some(FlashMethodKind::NetworkOta),
+            "vendor_ota" => Some(FlashMethodKind::VendorOta),
+            "removable_media" => Some(FlashMethodKind::RemovableMedia),
+            "uart_console" => Some(FlashMethodKind::UartConsole),
+            "in_circuit_spi" => Some(FlashMethodKind::InCircuitSpi),
+            "in_circuit_swd_jtag" => Some(FlashMethodKind::InCircuitSwdJtag),
+            "emmc_isp" => Some(FlashMethodKind::EmmcIsp),
+            "chip_off" => Some(FlashMethodKind::ChipOff),
+            "chip_replace" => Some(FlashMethodKind::ChipReplace),
+            "other" => Some(FlashMethodKind::Other),
+            _ => None,
+        };
+        Ok(known.map_or_else(|| Self::Custom(value), Self::Known))
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FlashMethodKindValue {
+    Known(FlashMethodKind),
+    Custom(String),
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum FlashAccess {
+    Remote,
+    LocalNetwork { ports: Vec<u16> },
+    Physical { actions: Vec<PhysicalAction> },
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum PhysicalAction {
+    OpenCase,
+    Clip,
+    Solder,
+    Desolder,
+    RemoveChip,
+    ReplaceChip,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum FlashIdentity {
+    HardwareMeasured,
+    OperatorAttested,
+    SoftwareReported,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct FirmwareBuild {
+    pub id: String,
+    pub version: String,
+    pub publisher: FirmwarePublisher,
+    #[serde(default)]
+    pub publisher_name: Option<String>,
+    #[serde(default)]
+    pub digests: Vec<FirmwareDigest>,
+    #[serde(default)]
+    pub security_notes: Vec<String>,
+    #[serde(default)]
+    pub advisories: Vec<String>,
+    /// Methods that can install this build.
+    #[serde(default)]
+    pub writable_by: Vec<String>,
+    /// Methods exposed by this build to install a later build.
+    #[serde(default)]
+    pub update_methods: Vec<String>,
+    /// Required only for Ozma builds.
+    #[serde(default)]
+    pub signing: Option<OzmaFirmwareSigning>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum FirmwarePublisher {
+    Vendor,
+    Ozma,
+    Other,
+    Unknown,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct FirmwareDigest {
+    pub algorithm: String,
+    pub value: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct OzmaFirmwareSigning {
+    pub key_id: String,
+    pub release_id: String,
+    pub manifest_sha256: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct FirmwareTransition {
+    pub from: String,
+    pub to: String,
+    pub method: String,
+    pub status: TransitionStatus,
+    pub notes: Vec<String>,
+    #[serde(default)]
+    pub references: Vec<SourceRef>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum TransitionStatus {
+    Supported,
+    Blocked,
+    Unknown,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]

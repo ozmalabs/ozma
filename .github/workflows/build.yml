@@ -361,24 +361,33 @@ jobs:
           OTA_SIGNING_KEY: ${{ secrets.OTA_SIGNING_KEY }}
         run: |
           python - <<'EOF'
-          import base64, os, sys
+          import base64, hashlib, json, os, sys
           from pathlib import Path
           sys.path.insert(0, "controller")
-          from transport import IdentityKeyPair
+          from ota_envelope import ED25519, build_envelope, build_payload
 
           priv_b64 = os.environ.get("OTA_SIGNING_KEY", "")
           if not priv_b64:
               print("WARNING: OTA_SIGNING_KEY not set — skipping signing")
               sys.exit(0)
           priv_bytes = base64.b64decode(priv_b64.strip())
-          kp = IdentityKeyPair.from_private_bytes(priv_bytes)
+          version = os.environ.get("GITHUB_REF_NAME", "").lstrip("v") or "0.0.0"
+          key_id = os.environ.get("OTA_SIGNING_KEY_ID", "ota-signing")
+          channel = os.environ.get("OTA_CHANNEL", "stable")
 
           for artifact in Path("/tmp/ota-artifacts").iterdir():
               if artifact.suffix in (".whl", ".img", ".tar", ".gz"):
-                  data = artifact.read_bytes()
-                  sig = kp.sign(data)
-                  sig_path = artifact.with_suffix(artifact.suffix + ".sig")
-                  sig_path.write_bytes(sig)
+                  payload = build_payload(
+                      artifact_sha256=hashlib.sha256(artifact.read_bytes()).hexdigest(),
+                      version=version,
+                      channel=channel,
+                      release_id=artifact.name,
+                      algorithm=ED25519,
+                      key_id=key_id,
+                  )
+                  envelope = build_envelope(payload, priv_bytes)
+                  sig_path = artifact.with_suffix(artifact.suffix + ".sig.json")
+                  sig_path.write_text(json.dumps(envelope, indent=2, sort_keys=True))
                   print(f"Signed {artifact.name} → {sig_path.name}")
           EOF
       - uses: actions/upload-artifact@v4

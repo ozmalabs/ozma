@@ -85,6 +85,11 @@ class Config:
     # is never returned by the API or logged.
     turn_servers: str = ""
     turn_secret: str = ""
+    turn_secret_file: str = ""
+    turn_previous_secret: str = ""
+    turn_previous_secret_file: str = ""
+    turn_realm: str = "ozma"
+    turn_credential_profile: str = "hmac-sha1"
     turn_ttl_seconds: int = 3600
     # Controller X.509 mesh CA for QUIC tunnel identities. Disabled by default;
     # setting OZMA_MESH_CA_DIR enables it, or OZMA_MESH_CA_ENABLED=1 uses the
@@ -126,6 +131,11 @@ class Config:
     # When off, the API is open (same as before). When on, JWT required.
     auth_enabled: bool = False
     auth_password_hash: str = ""   # Argon2id hash; set via OZMA_AUTH_PASSWORD env
+
+    # One-time explicit migration of legacy plaintext mesh private keys to
+    # AES-256-GCM at-rest encryption.  Off by default; operators confirm the
+    # upgrade by setting OZMA_CONTROLLER_ALLOW_PLAINTEXT_KEY_MIGRATION=1.
+    allow_plaintext_key_migration: bool = False
 
     # Identity Provider — built-in OIDC/social login.  Requires auth_enabled.
     idp_enabled: bool = False
@@ -173,6 +183,15 @@ class Config:
             webrtc_ice_servers=os.environ.get("OZMA_WEBRTC_ICE_SERVERS", ""),
             turn_servers=os.environ.get("OZMA_TURN_SERVERS", ""),
             turn_secret=os.environ.get("OZMA_TURN_SECRET", ""),
+            turn_secret_file=os.environ.get("OZMA_TURN_SECRET_FILE", ""),
+            turn_previous_secret=os.environ.get("OZMA_TURN_PREVIOUS_SECRET", ""),
+            turn_previous_secret_file=os.environ.get(
+                "OZMA_TURN_PREVIOUS_SECRET_FILE", ""
+            ),
+            turn_realm=os.environ.get("OZMA_TURN_REALM", "ozma"),
+            turn_credential_profile=os.environ.get(
+                "OZMA_TURN_CREDENTIAL_PROFILE", "hmac-sha1"
+            ),
             turn_ttl_seconds=int(os.environ.get("OZMA_TURN_TTL_SECONDS", "3600")),
             mesh_ca_dir=os.environ.get("OZMA_MESH_CA_DIR", ""),
             mesh_ca_validity_days=int(os.environ.get("OZMA_MESH_CA_VALIDITY_DAYS", "90")),
@@ -194,6 +213,10 @@ class Config:
             controls_config=os.environ.get("OZMA_CONTROLS_CONFIG", ""),
             auth_enabled=os.environ.get("OZMA_AUTH", "0").lower() in ("1", "true", "yes"),
             auth_password_hash=os.environ.get("OZMA_AUTH_PASSWORD_HASH", ""),
+            allow_plaintext_key_migration=(
+                os.environ.get("OZMA_CONTROLLER_ALLOW_PLAINTEXT_KEY_MIGRATION", "")
+                .lower() in ("1", "true", "yes")
+            ),
             idp_enabled=os.environ.get("OZMA_IDP", "0").lower() in ("1", "true", "yes"),
             front_panel_enabled=os.environ.get("OZMA_FRONT_PANEL", "0").lower() in ("1", "true", "yes"),
             update_manager_enabled=os.environ.get("OZMA_UPDATE_MANAGER", "0").lower() in ("1", "true", "yes"),

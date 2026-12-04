@@ -98,18 +98,26 @@ subset used by sessions:
 - XOR-MAPPED-ADDRESS, XOR-PEER-ADDRESS, XOR-RELAYED-ADDRESS, LIFETIME,
   REQUESTED-TRANSPORT and ERROR-CODE.
 - Long-term credentials (`MD5(username:realm:password)`) with HMAC-SHA1
-  MESSAGE-INTEGRITY, 401/438 challenge retry with nonce refresh, and a
-  background allocation refresh task. Once a request is authenticated, a
-  success response must carry a valid MESSAGE-INTEGRITY: missing integrity, an
-  attribute after MESSAGE-INTEGRITY (other than a final FINGERPRINT), a header
-  length that does not end at the integrity attribute, or a bad FINGERPRINT is
-  a protocol error, never an accepted response. Responses before the challenge
+  MESSAGE-INTEGRITY by default (the coturn profile), plus an explicit RFC 8489
+  `MESSAGE-INTEGRITY-SHA256` profile selected with
+  `TurnConfig::with_integrity_profile(IntegrityProfile::Sha256)`. A server that
+  only implements SHA-1 produces a typed `UnsupportedIntegrityProfile` error;
+  there is no silent downgrade. Both profiles share the same 401/438 challenge
+  retry with nonce refresh and the background allocation refresh task.
+- Once a request is authenticated, a success response must carry a valid
+  MESSAGE-INTEGRITY: missing integrity, an attribute after MESSAGE-INTEGRITY
+  (other than a final FINGERPRINT), a header length that does not end at the
+  integrity attribute, or a bad FINGERPRINT is a protocol error, never an
+  accepted response. A present FINGERPRINT is also verified on STUN Binding
+  and unauthenticated TURN responses. Responses before the challenge
   (`401`/`438`) and requests are validated by the same strict codec.
 - UDP is complete; TCP and TLS use the RFC 5766 two-byte length framing and
   are available behind the `tcp`/`tls` crate features.
 - Typed errors distinguish timeouts, authentication failures, stale nonces,
-  4xx/5xx server responses, protocol errors and I/O failures. Credentials are
-  redacted from `Debug` and never logged.
+  unsupported integrity profiles, 4xx/5xx server responses, protocol errors and
+  I/O failures. Credentials are redacted from `Debug` and never logged. TURN
+  URL/transport parse errors redact the operator-supplied URL and any embedded
+  credentials.
 
 `ozma-transport` gathers candidates for a local QUIC port:
 
@@ -167,6 +175,15 @@ Configuration (node/environment):
 | `OZMA_TURN_USERNAME` / `OZMA_TURN_PASSWORD` | Development long-term credentials; must be set together |
 | `OZMA_TURN_ALLOCATE` | `auto` (default), `always` or `never` |
 
+Controller-issued TURN credentials (environment):
+
+| Variable | Meaning |
+|---|---|
+| `OZMA_TURN_SECRET` / `OZMA_TURN_SECRET_FILE` | Shared secret, at least 32 random bytes; set only one. Never logged or returned. |
+| `OZMA_TURN_PREVIOUS_SECRET` / `OZMA_TURN_PREVIOUS_SECRET_FILE` | Previous rotation secret; verifiers accept it, issuance always uses the current secret. |
+| `OZMA_TURN_REALM` | Realm bound into the username and required by verification (default `ozma`). |
+| `OZMA_TURN_CREDENTIAL_PROFILE` | `hmac-sha1` (default, coturn `use-auth-secret`) or the explicit `hmac-sha256` profile for relays that verify it. |
+
 `auto` and `always` bind one session relay listener at startup when TURN and
 credentials are configured; `never` suppresses relay candidates and the session
 relay listener. Configured STUN servers are queried for server-reflexive
@@ -178,7 +195,13 @@ explicit injection points are `CandidateConfig::turn_credentials` and
 
 TURN credentials are scoped to one session and one allocation. They are
 delivered only in the offer, redacted from debug output, and never written to
-logs or session events. See
+logs or session events. The controller issues usernames of the form
+`<expiry_epoch>:<subject>:<realm>` with `base64(HMAC(secret, username))`; the
+realm and subject are authenticated by the MAC and checked before the MAC,
+which is checked before the embedded expiry. Secrets must be at least 32 random
+bytes. Stock coturn `use-auth-secret` verifies HMAC-SHA1, so keep the default
+credential profile unless the relay deployment is known to verify the explicit
+SHA-256 profile. See
 [`sdk/spec/prose/transport.quic-turn.md`](../sdk/spec/prose/transport.quic-turn.md)
 for the full model and phases.
 
@@ -672,6 +695,63 @@ both it and an HTTP 200 from the controller `/health` route.
 All protocols operate **inside a WireGuard mesh** (overlay network `10.200.0.0/16`, tunnel port UDP 51820). WireGuard provides mutual device authentication (Curve25519 keypairs) and encryption (ChaCha20-Poly1305) for every byte on every path. Where WireGuard is unavailable or blocked, the same overlay can be carried by a QUIC mesh tunnel with TLS 1.3 and mutual certificate pinning; the overlay address, route, DNS and policy behaviour is identical. HID/control over the legacy UDP envelope additionally requires the controller's authenticated XChaCha20-Poly1305 session and is fail-closed; all other protocols rely on the overlay.
 
 See [security.md](security.md) for the full security architecture.
+
+---
+
+## Session tokens
+
+Native session `Hello` carries a short-lived token. The token binds the
+session, client, optional node, issued permissions, and an exact
+issuer/audience/key-id/purpose policy to one HMAC-SHA-256 signature.
+
+Wire form: `st3-hs256.<base64url(JSON claims)>.<base64url(HMAC-SHA-256)>`.
+The MAC covers the domain separator `ozma-session-token\0` followed by the
+exact bytes `st3-hs256.<payload>`, including the dot. The profile string is
+authenticated, so it cannot be downgraded without breaking the MAC.
+`tests/fixtures/crypto/session-token-st3-hs256-v1.json` pins a fixed
+secret/claims/nonce, the canonical claims JSON, the payload, the MAC and the
+complete token; `ozma-auth` and the Python fixture test must both reproduce it.
+
+| Claim | Meaning |
+|---|---|
+| `iss` | Issuer. Exact match required by the verifier policy. Default `ozma`. |
+| `aud` | Audience. Exact match required. Default `ozma-node`. |
+| `kid` | Key id of the HMAC secret. Must be in the verifier's trusted set. |
+| `purpose` | Token class. Exact match required. Default `session.media`. |
+| `session_id` | The one session this token authorizes. |
+| `client_id` | The paired client that may present it. |
+| `node_id` | Optional node binding; media tokens always carry it in the Rust node. |
+| `permissions` | Scoped permissions granted for the session. |
+| `issued_at`, `expires_at` | Unix seconds; expiry is exclusive (`now >= expires_at`). |
+| `nonce` | Fresh 128-bit random value for replay detection. |
+
+**Verification policy.** The verifier requires the configured `iss`, `aud`,
+and `purpose` exactly, selects the HMAC key by `kid`, and rejects any key id
+that is unknown, retired, blank, or over 128 bytes. Node media admission calls
+`verify_for_node`, then checks that the token's `session_id` matches the
+`Hello` and its `client_id` matches the session owner. Any mismatch, malformed
+claim, bad MAC, unknown key, or replayed nonce is a typed `token.invalid`;
+expiry remains `token.expired`.
+
+**Replay cache.** `TokenVerifier` can keep a bounded
+`{nonce -> forget_at}` cache. Entries are retained until the token expires or
+the configured TTL passes, whichever is sooner; at capacity the entry closest
+to expiry is evicted. The Rust node enables it with a 3600 s TTL and 4096
+entries. The cache is best-effort: a stateless verifier, a restart, or an
+eviction still relies on short token lifetimes to bound replay. Keep token TTLs
+short and do not treat the cache as durable single-use state.
+
+**Rotation.** Add the new `{kid, secret}` to every verifier first, switch the
+issuer's active `kid` (and policy if it changes), keep both keys trusted for at
+least the longest token TTL plus clock skew, then remove the old key. A token
+signed by a retired key id is rejected. Rotation does not require a profile
+change.
+
+**Cutover.** `st2-hs256` tokens and the older profile-less envelope are
+rejected explicitly; there is no dual-read. This is the one-release rollback
+boundary: the previous release still verifies what it issued, but this release
+requires clients and controllers to re-request an `st3` token. A client that
+caches an offer token across the upgrade must fetch a new offer.
 
 ---
 

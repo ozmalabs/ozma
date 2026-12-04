@@ -143,7 +143,7 @@ from provisioning import ProvisioningManager
 from users import UserManager
 from service_proxy import ServiceProxyManager
 from idp import IdentityProvider
-from sharing import SharingManager
+from sharing import GrantOwnershipError, SharingManager
 from external_publish import ExternalPublishManager
 from vaultwarden import VaultwardenManager
 from email_security import EmailSecurityMonitor
@@ -171,7 +171,7 @@ from compliance_reports import ComplianceReportEngine, ComplianceConfig
 from job_queue import JobQueue, JobSpec, JobType, JobState, TargetScope
 from key_store import (
     KeyStore, BackupMethod, KeyLockedError, KeyNotInitialisedError,
-    UnlockRateLimitedError,
+    KeyRestoreError, UnlockRateLimitedError,
 )
 from msp_dashboard import MSPDashboardManager, MSPClient, BulkOperation, BillingLine
 from msp_portal import MSPPortalManager, PortalConfig
@@ -521,7 +521,7 @@ RemoteControlRpcResponse = (
     | RemoteControlNodeStatusResponse
 )
 
-def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManager | None = None, audio: AudioRouter | None = None, controls: ControlManager | None = None, rgb_out: RGBOutputManager | None = None, motion: MotionManager | None = None, bt: BluetoothManager | None = None, kdeconnect: KDEConnectBridge | None = None, wifi_audio: WiFiAudioManager | None = None, captures: DisplayCaptureManager | None = None, paste_typer: PasteTyper | None = None, kbd_mgr: KeyboardManager | None = None, macro_mgr: MacroManager | None = None, sched: Scheduler | None = None, notifier: NotificationManager | None = None, recorder: SessionRecorder | None = None, net_health: NetworkHealthMonitor | None = None, ocr_triggers: OCRTriggerManager | None = None, auto_engine: AutomationEngine | None = None, metrics_collector: MetricsCollector | None = None, screen_mgr: ScreenManager | None = None, codec_mgr: CodecManager | None = None, camera_mgr: CameraManager | None = None, obs_studio: OBSStudioManager | None = None, stream_router: StreamRouter | None = None, guac_mgr: GuacamoleManager | None = None, provision_mgr: ProvisioningManager | None = None, connect: OzmaConnect | None = None, mesh_ca: MeshCA | None = None, sess_mgr: SessionManager | None = None, room_correction: Any = None, testbench: Any = None, agent_engine: Any = None, test_runner: Any = None, auth_config: AuthConfig | None = None, user_manager: UserManager | None = None, service_proxy: ServiceProxyManager | None = None, idp: IdentityProvider | None = None, sharing: SharingManager | None = None, ext_publish: ExternalPublishManager | None = None, node_reconciler=None, update_mgr=None, transcription_mgr=None, discovery=None, doorbell_mgr=None, alert_mgr=None, vaultwarden: VaultwardenManager | None = None, email_security: EmailSecurityMonitor | None = None, cloud_backup: CloudBackupManager | None = None, iot: IoTNetworkManager | None = None, wg: WGPeeringManager | None = None, itsm: ITSMManager | None = None, license_mgr: LicenseManager | None = None, mdm: MDMBridgeManager | None = None, job_queue: JobQueue | None = None, net_scan: NetworkScanManager | None = None, key_store: KeyStore | None = None, dlp: DLPManager | None = None, saas_mgr: SaaSManager | None = None, threat_intel: ThreatIntelligenceEngine | None = None, compliance: ComplianceReportEngine | None = None, cam_rec: Any | None = None, wifi_ap: Any | None = None, router: Any | None = None, backup_tracker: Any | None = None, mobile_cam: Any | None = None, sunshine: Any | None = None, msp_mgr: MSPDashboardManager | None = None, msp_portal: MSPPortalManager | None = None, auto_configure: Any | None = None, cam_connect: Any | None = None, grid: Any | None = None, parental: ParentalControlsManager | None = None, backup_nudge: BackupNudgeService | None = None, dns_filter: Any | None = None, local_proxy: Any | None = None, file_sharing: Any | None = None, zfs: Any | None = None, failover: Any | None = None, ups_monitor: Any | None = None, ddns: Any | None = None, speedtest: Any | None = None, dns_verifier: Any | None = None, node_api_token: str = "", webrtc_ice_servers: list[dict] | None = None, supervisor_status_url: str = "", supervisor_status_token: str = "", display_config: Any | None = None, workflow_host: Any | None = None, mobile_enrollment: Any | None = None, component_manager: Any | None = None, cloud_drive_manager: Any | None = None, mesh_sync_manager: Any | None = None, storage_index_manager: Any | None = None, app_registry: Any | None = None, turn_issuer: TurnCredentialIssuer | None = None, mesh_ca_issuer: MeshCaIssuer | None = None) -> FastAPI:
+def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManager | None = None, audio: AudioRouter | None = None, controls: ControlManager | None = None, rgb_out: RGBOutputManager | None = None, motion: MotionManager | None = None, bt: BluetoothManager | None = None, kdeconnect: KDEConnectBridge | None = None, wifi_audio: WiFiAudioManager | None = None, captures: DisplayCaptureManager | None = None, paste_typer: PasteTyper | None = None, kbd_mgr: KeyboardManager | None = None, macro_mgr: MacroManager | None = None, sched: Scheduler | None = None, notifier: NotificationManager | None = None, recorder: SessionRecorder | None = None, net_health: NetworkHealthMonitor | None = None, ocr_triggers: OCRTriggerManager | None = None, auto_engine: AutomationEngine | None = None, metrics_collector: MetricsCollector | None = None, screen_mgr: ScreenManager | None = None, codec_mgr: CodecManager | None = None, camera_mgr: CameraManager | None = None, obs_studio: OBSStudioManager | None = None, stream_router: StreamRouter | None = None, guac_mgr: GuacamoleManager | None = None, provision_mgr: ProvisioningManager | None = None, connect: OzmaConnect | None = None, mesh_ca: MeshCA | None = None, sess_mgr: SessionManager | None = None, room_correction: Any = None, testbench: Any = None, agent_engine: Any = None, test_runner: Any = None, auth_config: AuthConfig | None = None, user_manager: UserManager | None = None, service_proxy: ServiceProxyManager | None = None, idp: IdentityProvider | None = None, sharing: SharingManager | None = None, ext_publish: ExternalPublishManager | None = None, node_reconciler=None, update_mgr=None, transcription_mgr=None, discovery=None, doorbell_mgr=None, alert_mgr=None, vaultwarden: VaultwardenManager | None = None, email_security: EmailSecurityMonitor | None = None, cloud_backup: CloudBackupManager | None = None, iot: IoTNetworkManager | None = None, wg: WGPeeringManager | None = None, itsm: ITSMManager | None = None, license_mgr: LicenseManager | None = None, mdm: MDMBridgeManager | None = None, job_queue: JobQueue | None = None, net_scan: NetworkScanManager | None = None, key_store: KeyStore | None = None, dlp: DLPManager | None = None, saas_mgr: SaaSManager | None = None, threat_intel: ThreatIntelligenceEngine | None = None, compliance: ComplianceReportEngine | None = None, cam_rec: Any | None = None, wifi_ap: Any | None = None, router: Any | None = None, backup_tracker: Any | None = None, mobile_cam: Any | None = None, sunshine: Any | None = None, msp_mgr: MSPDashboardManager | None = None, msp_portal: MSPPortalManager | None = None, auto_configure: Any | None = None, cam_connect: Any | None = None, grid: Any | None = None, parental: ParentalControlsManager | None = None, backup_nudge: BackupNudgeService | None = None, dns_filter: Any | None = None, local_proxy: Any | None = None, file_sharing: Any | None = None, zfs: Any | None = None, failover: Any | None = None, ups_monitor: Any | None = None, ddns: Any | None = None, speedtest: Any | None = None, dns_verifier: Any | None = None, node_api_token: str = "", webrtc_ice_servers: list[dict] | None = None, supervisor_status_url: str = "", supervisor_status_token: str = "", display_config: Any | None = None, workflow_host: Any | None = None, mobile_enrollment: Any | None = None, component_manager: Any | None = None, cloud_drive_manager: Any | None = None, mesh_sync_manager: Any | None = None, storage_index_manager: Any | None = None, app_registry: Any | None = None, turn_issuer: TurnCredentialIssuer | None = None, mesh_ca_issuer: MeshCaIssuer | None = None, jwt_keypair: Any = None) -> FastAPI:
     app = FastAPI(title="Ozma Controller", version="0.1.0")
 
     if workflow_host is None:
@@ -545,7 +545,17 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
 
     _auth = auth_config or AuthConfig(enabled=False)
     app_host_router = None
-    _signing_key = mesh_ca.controller_keypair if mesh_ca else None
+    # JWTs use a dedicated signing key. The mesh identity key is only a
+    # compatibility fallback for callers that have not provisioned one.
+    if jwt_keypair is not None:
+        _signing_key = jwt_keypair
+    else:
+        _signing_key = mesh_ca.controller_keypair if mesh_ca else None
+        if _signing_key is not None and _auth.enabled:
+            log.warning(
+                "JWT signing falls back to the mesh controller identity key; "
+                "provision controller-jwt.key (OZMA_JWT_KEY_FILE) to separate purposes"
+            )
     _verify_key = _signing_key.public_key if _signing_key else None
 
     _graphql_enabled = bool(
@@ -711,6 +721,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         "/api/v1/enroll",
         "/api/v1/mobile/enroll",
         "/api/v1/mobile/renew",
+        "/api/v1/shares/verify",
         "/api/v1/nodes/register",
         "/api/v1/nodes/heartbeat",
         "/api/v1/mesh/ca",
@@ -877,8 +888,50 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
 
         client_ip = request.client.host if request.client else "127.0.0.1"
 
+        # Peer share proxy: grant tokens authenticate the peer controller.
+        # A missing token falls through to normal user auth, but the trust
+        # path below (WireGuard bypass) is disabled for this route so a
+        # header-only request can never be honoured.
+        shared_proxy = path.startswith("/api/v1/services/proxy/")
+        if shared_proxy:
+            grant_token = request.headers.get("x-ozma-grant-token", "").strip()
+            if grant_token:
+                if not sharing or not sharing.controller_id:
+                    return JSONResponse(
+                        status_code=503,
+                        content={"detail": {
+                            "code": "sharing_unavailable",
+                            "message": "Sharing verifier is not configured",
+                        }},
+                    )
+                resource_id = path[len("/api/v1/services/proxy/"):].split("/", 1)[0]
+                claims = sharing.verify_grant_token(
+                    grant_token,
+                    expected_audience=sharing.controller_id,
+                    expected_resource_id=resource_id,
+                )
+                if claims is None:
+                    return JSONResponse(
+                        status_code=401,
+                        content={"detail": {
+                            "code": "grant_token_invalid",
+                            "message": "Missing, invalid, expired, or wrong-audience grant token",
+                        }},
+                    )
+                ctx = AuthContext(
+                    authenticated=True, scopes=list(claims.get("scope", [])),
+                    source_ip=client_ip, auth_method="grant",
+                    user_id=claims.get("grantee", ""),
+                )
+                required = _required_scope(request.method, path)
+                if not has_scope(ctx, required):
+                    return _scope_denied(required)
+                request.state.auth = ctx
+                request.state.share_grant = claims
+                return await call_next(request)
+
         # WireGuard bypass: trusted mesh traffic
-        if is_wireguard_source(client_ip, _auth):
+        if not shared_proxy and is_wireguard_source(client_ip, _auth):
             ctx = AuthContext(
                 authenticated=True, scopes=ALL_SCOPES,
                 source_ip=client_ip, auth_method="wireguard",
@@ -1225,7 +1278,8 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             async with _httpx.AsyncClient(timeout=10.0) as _client:
                 body = await request.body()
                 headers = {k: v for k, v in request.headers.items()
-                           if k.lower() not in ("host", "content-length")}
+                           if k.lower() not in ("host", "content-length",
+                                                "x-ozma-grant-token")}
                 _resp = await _client.request(
                     request.method, target_url,
                     content=body, headers=headers,
@@ -1346,17 +1400,57 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         resource_id = body.get("resource_id", "")
         if not grantee or not resource_id:
             raise HTTPException(400, "grantee_user_id and resource_id required")
-        grant = sharing.create_grant(
-            grantor_user_id=grantor,
-            grantee_user_id=grantee,
-            resource_type=resource_type,
-            resource_id=resource_id,
-            permissions=body.get("permissions", ["read"]),
-            alias=body.get("alias", ""),
-            expires_at=body.get("expires_at", 0.0),
-        )
+        try:
+            grant = sharing.create_grant(
+                grantor_user_id=grantor,
+                grantee_user_id=grantee,
+                resource_type=resource_type,
+                resource_id=resource_id,
+                permissions=body.get("permissions", ["read"]),
+                alias=body.get("alias", ""),
+                expires_at=body.get("expires_at", 0.0),
+                is_admin=has_scope(ctx, SCOPE_ADMIN),
+            )
+        except GrantOwnershipError as exc:
+            raise HTTPException(403, str(exc)) from exc
         await state.events.put({"type": "share.created", "grant": grant.to_dict()})
         return grant.to_dict()
+
+    @app.post("/api/v1/shares/verify")
+    async def verify_share_token(request: Request) -> dict[str, Any]:
+        """Verify a peer-controller grant token (authenticated by the token)."""
+        if not sharing:
+            raise HTTPException(503, "Sharing not enabled")
+        token = request.headers.get("x-ozma-grant-token", "").strip()
+        if not token:
+            auth_header = request.headers.get("authorization", "")
+            if auth_header.startswith("Bearer "):
+                token = auth_header[7:].strip()
+        if not token:
+            raise HTTPException(401, "Grant token required")
+        if not sharing.controller_id:
+            raise HTTPException(503, "Sharing audience is not configured")
+        claims = sharing.verify_grant_token(
+            token, expected_audience=sharing.controller_id
+        )
+        if claims is None:
+            raise HTTPException(
+                401, "Missing, invalid, expired, or wrong-audience grant token"
+            )
+        return {
+            "ok": True,
+            "grant": {
+                "grant_id": claims["grant_id"],
+                "grantor_user_id": claims["grantor"],
+                "grantee_user_id": claims["grantee"],
+                "resource_type": claims["resource_type"],
+                "resource_id": claims["resource_id"],
+                "permissions": claims["scope"],
+                "audience": claims["aud"],
+                "issued_at": claims["iat"],
+                "expires_at": claims["exp"],
+            },
+        }
 
     @app.get("/api/v1/shares/{grant_id}")
     async def get_share(grant_id: str, request: Request) -> dict:
@@ -13186,16 +13280,26 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return {"ok": True, "method": ks.get_status()["method"]}
 
     @app.post("/api/v1/keys/restore")
-    async def keys_restore_from_connect(request: Request) -> dict[str, Any]:
+    async def keys_restore_from_connect(request: Request,
+                                        allow_unauthenticated: bool = False) -> dict[str, Any]:
         """
         Pull key blob from Ozma Connect.
 
         Used for disaster recovery when local key storage has been lost.
         After restore, call /keys/unlock with the original password/words.
+
+        A blob authenticated by this controller's local key is accepted
+        automatically.  On a fresh controller (no local auth key), or for a
+        legacy unauthenticated blob, set ``allow_unauthenticated=true`` only
+        after confirming the backup out of band.
         """
         _require_scope(request, SCOPE_ADMIN)
         try:
-            await _ks().restore_from_connect(connect)
+            await _ks().restore_from_connect(
+                connect, allow_unauthenticated=allow_unauthenticated
+            )
+        except KeyRestoreError as exc:
+            raise HTTPException(400, str(exc))
         except RuntimeError as exc:
             raise HTTPException(503, str(exc))
         return {"ok": True, "status": _ks().get_status()}

@@ -63,6 +63,7 @@ __all__ = [
     "canonical_index_payload",
     "canonical_json",
     "canonical_manifest_payload",
+    "domain_separated_v2_message",
     "key_fingerprint",
     "sha256_hex",
 ]
@@ -71,6 +72,10 @@ ED25519 = "ed25519"
 HMAC_SHA256 = "hmac-sha256"
 ML_DSA_65 = "ml-dsa-65-v1"
 ALGORITHMS = frozenset({ED25519, HMAC_SHA256, ML_DSA_65})
+
+# Suite bytes used by the shared domain-separated v2 release envelope. These
+# must stay in sync with `ozma-component::signing::SignatureAlgorithm`.
+PROFILE_SUITE_BYTES = {ED25519: 0x01, ML_DSA_65: 0x02}
 
 INDEX_SCHEMA = "org.ozma.asset-index/1"
 MANIFEST_SCHEMA = "org.ozma.asset-pack/1"
@@ -98,6 +103,34 @@ def canonical_json(value: Any) -> bytes:
         separators=(",", ":"),
         allow_nan=False,
     ).encode("utf-8")
+
+
+def domain_separated_v2_message(
+    domain: bytes, algorithm: str, key_id: str, payload: bytes
+) -> bytes:
+    """Shared v2 signature framing used by release and update envelopes.
+
+    Layout: ``domain || 0x00 || suite || u32be(len(key_id)) || key_id ||
+    payload``. The payload is the caller's canonical serialization; this
+    helper only binds the domain, algorithm profile and key id so a signature
+    cannot be replayed across profiles or trusted key ids.
+    """
+    algorithm = _normalise_algorithm(algorithm)
+    suite = PROFILE_SUITE_BYTES.get(algorithm)
+    if suite is None:
+        raise TrustError(f"algorithm {algorithm!r} has no v2 suite byte")
+    text = str(key_id or "").strip()
+    if not text or len(text.encode("utf-8")) > 128:
+        raise TrustError("v2 signature key_id is invalid")
+    encoded_id = text.encode("utf-8")
+    return (
+        bytes(domain)
+        + b"\0"
+        + bytes([suite])
+        + len(encoded_id).to_bytes(4, "big")
+        + encoded_id
+        + bytes(payload)
+    )
 
 
 def canonical_index_payload(index: Mapping[str, Any]) -> bytes:

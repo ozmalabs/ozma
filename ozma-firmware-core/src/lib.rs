@@ -12,6 +12,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 mod ozma_ir;
 pub use ozma_ir::{OzmaIrFeatureModule, OzmaIrModuleError, MAX_DEVICE_IR_SPEC_BYTES};
+mod signing;
+pub use signing::{
+    canonical_firmware_manifest, firmware_manifest_signing_message, sign_firmware_manifest,
+    verify_firmware_manifest_signature, FirmwareManifestSignature, ManifestSignatureError,
+    FIRMWARE_MANIFEST_SIGNATURE_DOMAIN,
+};
 
 pub const MAX_FEATURE_MODULES: usize = 64;
 pub const MAX_MODULE_ID_BYTES: usize = 128;

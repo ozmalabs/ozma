@@ -354,6 +354,50 @@ Enrollment provisions both credentials in a single step:
 
 5. App activates the WireGuard tunnel and stores the mTLS cert. The enrollment QR is now invalid.
 
+#### Mobile enrollment wire contract
+
+The Android client sends `wg_public_key`, `mtls_public_key_pem` (or
+`csr_pem`), `device_name`, `platform`, `key_backing_tier`, and
+`attestation_token`. The controller returns:
+
+```json
+{
+  "device_id": "8d2f...",
+  "assigned_ip": "10.202.0.2",
+  "cert_serial": "4f3c2b1a09",
+  "expires_at": 1790000000.0,
+  "mtls_certificate_pem": "-----BEGIN CERTIFICATE-----\n...",
+  "ca_certificate_pem": "-----BEGIN CERTIFICATE-----\n...",
+  "wireguard": {
+    "assigned_ip": "10.202.0.2/32",
+    "controller_public_key": "<base64>",
+    "endpoint": "controller.ozma.local:51820",
+    "allowed_ips": ["10.202.0.0/16"]
+  }
+}
+```
+
+`expires_at` is Unix seconds (the controller emits a float); the Android
+client also accepts an RFC 3339 timestamp and converts it to epoch
+milliseconds. Older responses using `client_certificate_pem` and
+`expires_at_epoch_ms` are still parsed, but only when the corresponding new
+field is absent. If both current and legacy fields are present with different
+values, or if the certificate/expiry field names are missing, parsing fails
+with a typed `EnrollmentResponseException`.
+
+Before persisting anything, the client:
+
+- parses `mtls_certificate_pem` and checks its public key against the submitted
+  enrollment key or the renewal CSR key;
+- requires `ca_certificate_pem` to contain a CA certificate and verifies the
+  leaf's signature and issuer against it;
+- checks `cert_serial` against the certificate serial;
+- checks `expires_at` against the certificate `notAfter` (5-minute tolerance).
+
+Only then are the leaf, CA, serial, and expiry persisted together. Any
+mismatch surfaces as a typed error code and leaves the previous identity
+intact.
+
 ### Certificate Lifecycle
 
 - **Lifetime**: 30 days
@@ -454,9 +498,37 @@ TLS session resumption is **disabled** for connections requiring mTLS client cer
 
 Node-to-Controller requests are authenticated by the WireGuard peer identity alone. The Controller looks up the source WireGuard IP to determine which node is making the request. No additional token required.
 
+### Session tokens
+
+Native session admission uses a short-lived HMAC-SHA-256 token in the first
+`Hello`; see [protocols.md](protocols.md#session-tokens) for the wire form and
+claim table. The security-relevant checks are:
+
+- **Exact policy.** `iss`, `aud`, and `purpose` must equal the verifier's
+  configured values. The default policy is `ozma` / `ozma-node` /
+  `session.media`. Blank, missing, unknown, or wrong values are typed
+  `token.invalid`.
+- **Key id and rotation.** The verifier trusts a set of `{kid -> secret}` and
+  requires the token's `kid` to be present. Introduce a new key at the
+  verifier, switch the issuer, overlap for the longest token TTL plus clock
+  skew, then retire the old key. A retired or unknown `kid` is rejected.
+- **Node/session/client binding.** The node media path verifies the token for
+  its own `node_id`, requires the token's `session_id` to match the `Hello`,
+  and requires the token's `client_id` to match the session owner. The client
+  identity is taken from the signed claims, never from a value beside the
+  token.
+- **Expiry and replay.** Expiry is exclusive at `expires_at`; `issued_at` may
+  be at most the configured clock skew in the future. The node enables a
+  bounded replay cache (3600 s TTL, 4096 entries) so a nonce is accepted once.
+  The cache is best-effort across eviction and restarts, so token TTLs stay
+  short; stateless verifiers rely on TTL alone.
+- **Cutover.** `st2-hs256` and the old profile-less envelope are rejected. The
+  cutover has no dual-read window: re-issue tokens as `st3-hs256`, and expect
+  clients that cached an offer across the upgrade to fetch a new one.
+
 ### Human / Application Clients (Web UI, CLI, third-party)
 
-Requests from browsers and tools require a **bearer token** (JWT signed with the Controller's Ed25519 key).
+Requests from browsers and tools require a **bearer token** (JWT signed with the controller's dedicated Ed25519 JWT key, not the mesh identity or mesh CA key).
 
 - `POST /api/v1/auth/token` with `{ "password": "..." }` returns a signed JWT.
 - Default expiry: 24 hours. Configurable.
@@ -548,7 +620,21 @@ The IdP coexists with the existing device auth model:
 
 ### JWT Token Model
 
-JWTs are signed with the controller's Ed25519 identity key. Multi-user tokens include the user UUID as the `sub` claim. Legacy tokens use `sub: "admin"` for backward compatibility.
+JWTs and OIDC `id_token`s are signed with a dedicated Ed25519 key,
+`controller/state/controller-jwt.key` (override with `OZMA_JWT_KEY_FILE`).
+It is separate from the mesh CA certificate key and the mesh controller
+identity key used by session establishment. Multi-user tokens include the user
+UUID as the `sub` claim. Legacy tokens use `sub: "admin"` for backward
+compatibility.
+
+The key is generated on first use, wrapped with AES-256-GCM under the
+controller master key (see [Controller Key Management](#controller-key-management-and-at-rest-protection)),
+and never logged. Deployments upgrading from the shared-key scheme generate a
+new JWT key on first start; tokens signed with the old mesh identity key stop
+verifying and clients must authenticate again. This is logged at startup. A
+raw 32-byte Ed25519 seed or 64-byte libsodium secret key may also be
+provisioned through `OZMA_JWT_KEY_FILE`; the file must be regular, mode
+`0600`, and not a symlink.
 
 ---
 
@@ -592,15 +678,35 @@ Only safe headers are forwarded. `X-Forwarded-For/Proto/Host` are set from trust
 ### Access Control
 
 - **Grant creation**: only the authenticated user can be the grantor (enforced server-side; body `grantor_user_id` is ignored)
+- **Ownership**: the grantor must own or control the `resource_id` (`node` → `NodeInfo.owner_id`, `service` → `ServiceDefinition.owner_user_id`). Unknown resources fail closed; apps have no local owner metadata and require `admin` scope. Unowned legacy resources may be shared.
 - **Grant viewing**: restricted to the grantor, grantee, or admin
 - **Grant revocation**: restricted to the grantor or admin
 - **Expiry**: grants can have an expiry timestamp; expired grants are inactive
 
-### Cross-Controller Trust
+### Cross-Controller Grant Tokens
 
-Controllers link via the existing mesh CA trust model (mutual Ed25519 certificate signing). Cross-user proxy requests carry the grant ID for verification on both sides.
+Controller-to-controller proxy requests are authenticated with a
+short-lived HMAC-SHA-256 capability token, not a bare grant ID header.
 
-For Connect relay sharing, grant tokens are JWTs signed by Connect, binding grantor, grantee, and service ID. Both controllers validate the token before proxying.
+- Wire format: `ozg1.<base64url(payload)>.<base64url(mac)>`
+- Version/profile: `ver: 1`, `profile: "ozma-share-grant-v1"`
+- Bound claims: `grant_id`, grantor/grantee user IDs, `resource_type`, `resource_id`, `aud` (peer controller ID), `iat`, `exp`, `scope`, `jti`, `iss`
+- Default lifetime: 5 minutes (`TOKEN_DEFAULT_TTL`), hard ceiling 1 hour; cannot outlive the grant
+- Verification: constant-time MAC comparison (`hmac.compare_digest`), plus expiry, audience, resource, grant-active, and claim-to-stored-grant binding checks
+- Audience mismatch, tampering, a foreign controller key, expiry, or revocation all reject the token
+
+The HMAC key is generated on first use as `shares.key` next to
+`shares.json`, written atomically with `0600`. Deployments that share
+grants across controllers must provision the same key on both sides (for
+example through the WireGuard mesh bootstrap); without it, verification
+fails closed. Tokens are accepted through `X-Ozma-Grant-Token` or
+`Authorization: Bearer`. `/api/v1/shares/verify` validates a token;
+`/api/v1/services/proxy/{resource_id}` requires a valid token for mesh
+peer traffic. The legacy `X-Ozma-Grant-Id` header is gone.
+
+For Connect relay sharing, Connect also issues its own JWT for the relay;
+both the local grant token and the Connect token are validated before
+proxying.
 
 ---
 
@@ -622,45 +728,242 @@ Sensitive files are written with restrictive permissions:
 | `users.json` | Argon2id password hashes | `0600` |
 | `connect_cache.json` | Connect JWT token | `0600` |
 | `certs/` | TLS private keys | `0600` |
-| `mesh_registry.json` | Mesh CA private key (encrypted) | `0600` |
+| `mesh_registry.json` | Mesh CA and controller identity private keys (AES-256-GCM) | `0600` (dir `0700`, atomic) |
+| `state/controller-master.key` | Controller master key wrapping private keys | `0600` (dir `0700`) |
+| `state/controller-jwt.key` | Dedicated JWT/OIDC Ed25519 signing key (AES-256-GCM) | `0600` (atomic) |
+| `shares.json` | Share grants and peer controllers | `0600` (dir `0700`, atomic) |
+| `shares.key` | Share grant token HMAC key | `0600` |
+| `recording_data/policies.json` | Camera recording policies; backend credentials sealed | `0600` (atomic) |
+| `recording_data/recording_credentials.key` | AES-256-GCM key for backend credentials | `0600` |
+| `key_data/key.json` | Master-key blob (password/export/none) | `0600` |
+| `key_data/blob_auth.key` | Controller blob-authentication key | `0600` |
+| `key_data/unlock_state.json` | Failed-attempt / lockout state | `0600` |
+
+---
+
+## Controller Key Management and At-Rest Protection
+
+The controller uses purpose-separated Ed25519 keys. A key is never shared
+between two purposes:
+
+| Purpose | Storage | Used for |
+|---|---|---|
+| `mesh-ca` | `mesh_registry.json` (`mesh_ca.private_key_enc`) | Signs node pairing certificates |
+| `mesh-controller-id` | `mesh_registry.json` (`controller.private_key_enc`) | Controller identity and legacy session handshake signing |
+| `jwt-signing` | `state/controller-jwt.key` | JWT and OIDC `id_token` signing |
+
+`controller/key_at_rest.py` wraps each private key independently with
+AES-256-GCM:
+
+```
+{"version": 1, "alg": "AES-256-GCM", "kdf": "raw" | "scrypt",
+ "purpose": "<purpose>", "salt": "<base64>", "nonce": "<base64>",
+ "ct": "<base64>"}
+```
+
+The purpose, KDF and salt are authenticated as associated data. Moving a
+ciphertext to another purpose, tampering with it, or opening it with the wrong
+master key raises a typed `KeyDecryptError`; the controller never regenerates
+a key to recover.
+
+**Master key sources.** Exactly one source is used:
+
+1. `OZMA_CONTROLLER_KEY_PASSPHRASE_FILE` — an operator passphrase file
+   (at least 16 bytes after trimming). Each envelope stores a 16-byte scrypt
+   salt and derives a per-envelope AES key.
+2. `OZMA_CONTROLLER_MASTER_KEY_FILE` — raw key material of at least 32 bytes.
+   Exactly 32 bytes are used directly; longer material is HKDF-SHA-256
+   condensed to 32 bytes.
+3. Default: `state/controller-master.key`, generated from `os.urandom(32)` on
+   first use and written atomically `0600` in a `0700` directory.
+
+Setting both environment variables is a `MasterKeyConfigError`; there is no
+silent precedence. A missing operator-configured file is a
+`MasterKeyUnavailableError` and is never created. When an existing registry or
+JWT envelope is loaded, a missing master key is also an error: the controller
+does not generate a replacement that would make existing ciphertext
+undecryptable.
+
+**File handling.** Private files must be regular files (symlinks are rejected
+by `lstat` and `O_NOFOLLOW`) and mode `0600` or stricter; group/other bits are
+an `UnsafeKeyFileError`. Writes use a same-directory temp file opened
+`O_NOFOLLOW` with mode 0600, `fsync`, `os.replace`, then a directory `fsync`.
+`mesh_registry.json` is written atomically with mode `0600`, and its directory
+is tightened to `0700`.
+
+**Legacy migration.** Registries written before this format contain plaintext
+`mesh_ca.private_key` / `controller.private_key` (or the old Argon2id
+SecretBox CA field). Startup fails closed with
+`PlaintextKeyMigrationRequired` until the operator backs up the registry and
+sets `OZMA_CONTROLLER_ALLOW_PLAINTEXT_KEY_MIGRATION=1` for one start. For the
+old passphrase-encrypted CA field, call `MeshCA.initialise(passphrase)` once.
+The migration re-wraps both identities under the master key, removes the
+legacy fields, and is idempotent; later starts need no flag. Applications that
+embed `MeshCA` directly pass `MeshCA(..., allow_plaintext_migration=True)`.
+
+**Rotation.** These keys are long-lived. Rotation tooling (dual-publish /
+overlap / retire) is not implemented yet; replacing the master key requires
+re-wrapping every envelope, and replacing the JWT key invalidates all issued
+tokens. Plan rotation as an explicit operator workflow rather than deleting a
+key file, which only produces typed load failures.
+
+## Controller Master Key Store
+
+`controller/key_store.py` holds the 32-byte master key that HKDF derives
+mesh, footage, config and verification subkeys. The key is memory-only after
+unlock; at rest only a password-wrapped, export-backed or ephemeral blob is
+written.
+
+**Blob format policy.** The on-disk/Connect blob is pinned to `version: 1`.
+Unknown versions or methods are rejected. Before any KDF or AEAD work the
+store validates every required field and its length: `hkdf_salt` 32 bytes,
+verification and key nonces 12 bytes, `key_ct` 48 bytes, `verify_ct` 30 bytes,
+`argon2_salt` 16 bytes, controller id ≤ 256 characters and all base64 fields
+≤ 4096 characters. Blobs over 64 KiB are rejected unread. Argon2id parameters
+read from disk or Connect must stay inside controller policy: `t` 2–10,
+`m` 64 MiB–1 GiB, `p` 1–16, with `m ≥ 8p`. The calibration floor is 64 MiB.
+This prevents a hostile blob from weakening the password KDF or exhausting
+memory during unlock.
+
+**Blob authentication.** Every blob written by the controller carries
+`blob_mac`, an HMAC-SHA-256 over the canonical security fields (version,
+method, controller id, HKDF salt, Argon2 parameters/salt, nonces and
+ciphertexts) keyed by `blob_auth.key`. The auth key is random per controller
+and never leaves local storage. A tampered file or a blob substituted by
+Connect fails authentication and is rejected before unlock. MAC and
+controller-id comparisons use `hmac.compare_digest()`.
+
+Legacy unauthenticated blobs are rejected by default. Migration requires an
+explicit operator decision: `KeyStore(..., allow_legacy=True)` for a local
+file, or `POST /api/v1/keys/restore?allow_unauthenticated=true` for a Connect
+blob. The flag never relaxes the version/method/Argon2/field policy; it only
+permits an unauthenticated blob to be re-signed once with this controller's
+auth key. `blob_auth.key` is not included in the Connect backup, so recovery
+onto replacement hardware always needs that operator confirmation, or a
+restored copy of the auth key.
+
+**Brute-force lockout.** After 5 failed unlock attempts the store enters a
+300-second lockout. Attempt count and lockout deadline are persisted in
+`unlock_state.json` (mode 0600) and reloaded on restart, so a process restart
+does not reset the counter. Stored attempts are clamped to the 5-attempt
+maximum and a stored deadline is clamped to at most one lockout period, so a
+tampered state file cannot cause an indefinite denial of service. A
+successful unlock, or expiry of the lockout, clears the counter. Deleting the
+state file resets the limit; this is local-tamper defence, not a substitute
+for API rate limiting.
+
+Blob and state writes are atomic: write to a same-directory `.tmp` opened
+`O_NOFOLLOW` with mode 0600, `fsync`, `os.replace`, then `fsync` the directory.
+Incomplete blobs (missing salt/nonce/ciphertext or method-specific fields) are
+rejected before the write.
+
+---
+
+## Camera Recording Encryption
+
+Camera recording is policy-driven (`controller/camera_recording.py`). Policies
+with `encrypted: true` use an s3, nas or connect backend and fail closed: if
+the footage key cannot be derived from the controller key store, the job or
+upload aborts with a typed `CameraRecordingCryptoError`. A plaintext segment is
+never uploaded and never given a normal `.mp4` object name under an encrypted
+policy. Encrypted output is named `<segment>.mp4.enc`.
+
+**Segment format.** Each segment is sealed with ChaCha20-Poly1305 using
+`key_store.derive_subkey("footage")`:
+
+```
+profile || header_len (u32 BE) || header (canonical JSON)
+        || nonce (12 bytes) || ciphertext + tag
+```
+
+The profile is `ozma:camera-segment:v2:chacha20poly1305:aad`. The authenticated
+header binds a versioned domain plus the policy id, segment id, recording
+timestamp and a non-secret key id (SHA-256 of the footage key, truncated).
+That header is the AEAD associated data. Decryption with a different policy,
+segment name, timestamp or key id is rejected, so a valid ciphertext cannot be
+moved between segments even when the same footage key is reused. The helper
+`_decrypt_segment(data, key, expected_identity)` requires the expected
+identity and returns a typed `SegmentIntegrityError` on failure.
+
+**Backend credentials.** S3 access key ids, secret access keys, session tokens
+and other backend passwords/tokens are sealed individually with AES-256-GCM
+under a dedicated `recording_data/recording_credentials.key` (mode `0600`,
+refusing symlinks or group/world-readable modes). The key file is created
+atomically on first use. `policies.json` therefore contains only
+`ozma-camera-cred:v1:` envelopes; API responses continue to redact secrets.
+
+Legacy `policies.json` files containing plaintext credentials are migrated
+once on load, with a warning naming the affected policies. If the dedicated
+key cannot be provisioned or validated, loading fails with
+`CredentialMigrationRequiredError` instead of continuing with plaintext.
+Operators upgrading from a plaintext build should back up `policies.json`,
+start the controller with write access to the recording data directory, and
+verify the file no longer contains the original secret before deleting the
+backup. Re-provision credentials if the old key file was lost; sealed records
+cannot be recovered.
 
 ---
 
 ## OTA Firmware Signing
 
 All OTA paths are fail-closed. An artifact is never written to an inactive
-partition unless both its SHA-256 digest and its Ed25519 signature verify
+partition unless both its SHA-256 digest and its signed release envelope verify
 against a pinned public key. A missing key, missing signature, or malformed
 signature is a rejection, not a warning.
 
 ### Controller A/B Updates
 
 The controller appliance updates its A/B root partitions through
-`controller/update_manager.py`. Release artifacts are signed by
-`controller/scripts/sign_release.py` (or the CI `sign-ota` job) over the exact
-artifact bytes, and the manifest carries `sha256` plus a base64-encoded
-64-byte Ed25519 `signature` over those same bytes.
+`controller/update_manager.py`. New releases use the versioned
+`ozma-ota-v2` envelope produced by `controller/scripts/sign_release.py` or
+the CI `sign-ota` job:
 
-At startup the controller loads `controller/ota_signing.pub` as 32 raw bytes.
-If the file is absent, is not a 32-byte Ed25519 key, or the Ed25519 backend
-cannot be imported, the update manager is disabled. In that state
-`check_for_update()` and `apply_update()` return typed `disabled` failures and
-do not contact the update server, download an artifact, or run `dd`. The
-manager reports `enabled`, `disabled_reason`, `disabled_detail`,
-`signing_key_fingerprint`, and `last_error` through `status()`
-(`GET /api/v1/update/status`).
+```json
+{
+  "payload": {
+    "format": "ozma-ota-v2",
+    "envelope_version": 2,
+    "algorithm": "ed25519",
+    "key_id": "ota-signing",
+    "channel": "stable",
+    "release_id": "ozma-controller-v1.2.0.whl",
+    "version": "1.2.0",
+    "sha256": "<64 lowercase hex>",
+    "issued_at": 1760000000,
+    "expires_at": 1760086400
+  },
+  "signature": "<base64>"
+}
+```
 
-Every update must carry a non-empty signature. The manager strictly decodes
-the base64, rejects anything that is not exactly 64 bytes, and verifies the
-signature unconditionally before writing. SHA-256 remains mandatory, but a
-matching digest alone is never sufficient to apply an update.
+The signature covers `b"ozma-ota-v2\0" || suite_byte ||
+canonical_json(payload)`. The canonical JSON is sorted so the signer and
+verifier cannot drift on field order. The envelope binds the algorithm, key
+id, channel, release id, version, artifact SHA-256 and validity window. Both
+Ed25519 (`suite 1`) and FIPS 204 ML-DSA-65 (`suite 2`) profiles are supported;
+the manager's configured profile and key id must match the envelope exactly.
 
-**Migration TODO:** the current contract signs raw artifact bytes without a
-format version or domain-separation tag. Moving to a versioned payload (for
-example `ozma-ota-v2` with an explicit domain prefix and length binding) must
-update `controller/scripts/sign_release.py`, the CI `sign-ota` job,
-`UpdateManager`, and this document together, with a documented dual-read
-migration window. Do not change one signer or verifier in isolation.
+At startup the controller loads `controller/ota_signing.pub` as a raw public
+key and infers the profile from its length (32 bytes Ed25519, 1,952 bytes
+ML-DSA-65). Missing or malformed keys, or an unavailable crypto backend,
+disable the manager. `OZMA_OTA_SIGNING_KEY_ID` overrides the default
+`ota-signing` key id. `check_for_update()` and `apply_update()` return typed
+`disabled` failures and never contact the update server, download an artifact,
+or run `dd` while disabled.
+
+Before any download, `UpdateManager` verifies the envelope signature,
+profile, key id, channel, release id/version, SHA-256 and issued/expiry window.
+It rejects expired envelopes, envelopes issued more than five minutes in the
+future, and version regression against the active slot (`rollback`). After the
+download, SHA-256 is checked again against the signed digest.
+
+**Dual-verify migration.** Raw `.sig` files over artifact bytes are legacy and
+have no algorithm, domain, release or expiry binding. They are rejected unless
+the deployment explicitly sets `OZMA_OTA_ALLOW_LEGACY_SIGNATURES=1`, and they
+are only valid for an Ed25519 OTA key. New manifests must use `.sig.json` v2
+envelopes. The verifier never retries a failed v2 envelope as legacy, and
+never re-labels a legacy signature as v2.
+
 
 ### Device IR Artifacts
 
@@ -675,29 +978,49 @@ unsigned. See `docs/device-ir-artifact-signing.md`.
 
 ### Firmware Manifest
 
-Node firmware images are signed with Ed25519. Nodes verify the signature before writing to the inactive partition. An image that fails verification is rejected.
+Node firmware manifests keep their `firmware-manifest-v1` shape. A detached
+`FirmwareManifestSignature` lives beside the canonical manifest and is
+verified by `ozma-firmware-core` before payload digests are trusted:
 
 ```json
 {
-  "version": "0.3.1",
-  "platform": "milkv-duo-s",
-  "url": "/api/v1/firmware/milkv-duo-s/0.3.1.img.gz",
-  "sha256": "e3b0c44...",
-  "size_bytes": 41943040,
-  "signature": "<base64-encoded Ed25519 signature>",
-  "signed_payload": "milkv-duo-s:0.3.1:<sha256>"
+  "signature_version": 1,
+  "signature_algorithm": "ml-dsa-65-v1",
+  "key_id": "firmware-2026",
+  "signature_hex": "<lowercase hex>"
 }
 ```
 
-The signature covers `<platform_id>:<version>:<sha256_of_image>`, binding content, version, and target platform together.
+The authenticated bytes are
+`b"ozma.firmware.manifest-signature.v1" || 0x00 || suite_byte ||
+u32be(key_id length) || key_id || canonical_manifest_json`. The manifest is
+parsed as `FirmwareManifestV1` and re-serialized compactly first, so
+whitespace/key-order changes do not alter the signature. Ed25519 and
+ML-DSA-65 are supported through the shared `ozma-component` profile and
+trust-store types. Verification accepts only an injected
+`SigningTrustStore`; no trust root is read from the manifest itself.
+
+The loader integration point is `FirmwareCore::from_manifest_json`: a loader
+must call `verify_firmware_manifest_signature(manifest_json, signature,
+trust)` before passing the same bytes and `FirmwarePayloads` to the core.
+This branch does not change the manifest format or wire it into a platform
+partition writer; the verification API and tests are the enforceable
+contract for the loader to call.
+
+The detached signature binds the canonical manifest content, the signature
+suite and the trusted key id. A loader must verify it before accepting any
+payload digest from that manifest.
 
 ### Node Verification Steps
 
-1. Download firmware image.
-2. Verify SHA-256 matches `sha256` field.
-3. Reconstruct `signed_payload` and verify `signature` using the embedded verification public key.
-4. If either check fails: discard image, log error, do not write to flash.
-5. If both pass: write to inactive partition, set boot flag, reboot.
+1. Download the firmware manifest and payloads.
+2. Verify the detached `FirmwareManifestSignature` with the injected trust
+   store, and reject unknown/revoked/expired keys or a profile mismatch.
+3. Recompute each payload digest and compare it with the canonical signed
+   manifest.
+4. If any check fails: discard the image, log the typed error, and do not
+   write flash.
+5. If all pass: write to the inactive partition, set the boot flag, reboot.
 
 ### Rollback
 

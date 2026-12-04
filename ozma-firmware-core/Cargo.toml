@@ -7,6 +7,8 @@ license = "AGPL-3.0-only"
 
 [dependencies]
 ozma-device-ir = { path = "../ozma-device-ir" }
+ozma-component = { path = "../ozma-component" }
+ozma-crypto = { path = "../ozma-crypto" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = "0.10"

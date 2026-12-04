@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
 """
-API authentication — JWT bearer tokens signed with the controller's Ed25519 key.
+API authentication — JWT bearer tokens signed with a dedicated Ed25519 key.
 
 Implements the control plane auth model from docs/security.md:
 
   - Human/application clients authenticate with a bearer token (JWT)
-  - JWTs are signed with the controller's Ed25519 identity key
+  - JWTs are signed with ``controller-jwt.key``, purpose-separated from the
+    mesh CA and mesh controller identity keys
   - WireGuard-sourced requests (10.200.x.x or ULA fdXX::/48) bypass token requirements
   - Scopes: read, write, admin
 
@@ -19,14 +20,21 @@ import base64
 import ipaddress
 import json
 import logging
+import os
 import re
 import secrets
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from nacl.exceptions import InvalidkeyError
 from nacl.pwhash import argon2id
 
+from key_at_rest import (
+    DEFAULT_STATE_DIR, JWT_KEY_FILENAME, JWT_KEY_PURPOSE, MASTER_KEY_FILENAME,
+    KeyAtRestError, MasterKey, decrypt_private_key, encrypt_private_key,
+    is_envelope, load_master_key, read_private_file, write_private_file,
+)
 from transport import IdentityKeyPair
 
 log = logging.getLogger("ozma.auth")
@@ -98,6 +106,79 @@ def generate_admin_password() -> str:
 
 
 # ── JWT (Ed25519-signed) ──────────────────────────────────────────────────
+
+ENV_JWT_KEY_FILE = "OZMA_JWT_KEY_FILE"
+DEFAULT_JWT_KEY_FILE = DEFAULT_STATE_DIR / JWT_KEY_FILENAME
+
+
+def jwt_key_path() -> Path:
+    """Return the dedicated JWT signing key path (env override or state dir)."""
+    configured = os.environ.get(ENV_JWT_KEY_FILE, "").strip()
+    return Path(configured).expanduser() if configured else DEFAULT_JWT_KEY_FILE
+
+
+def load_jwt_keypair(
+    path: Path | str | None = None,
+    *,
+    master_key_path: Path | str | None = None,
+) -> IdentityKeyPair:
+    """Load or create the dedicated JWT/OIDC signing key.
+
+    New keys are stored as an AES-256-GCM envelope under the controller master
+    key (see ``key_at_rest``).  A raw 32-byte Ed25519 seed or 64-byte libsodium
+    secret key provisioned by the operator is also accepted, provided the file
+    is mode ``0600`` and not a symlink.
+
+    A missing key is generated on first use.  Tokens signed by the previous
+    (mesh identity) key then fail verification; this is logged explicitly.
+    """
+    key_path = Path(path).expanduser() if path is not None else jwt_key_path()
+    master_path = (
+        Path(master_key_path).expanduser() if master_key_path is not None
+        else DEFAULT_STATE_DIR / MASTER_KEY_FILENAME
+    )
+    master: MasterKey | None = None
+
+    if os.path.lexists(key_path):
+        raw = read_private_file(key_path)
+        try:
+            parsed = json.loads(raw)
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            parsed = None
+        if is_envelope(parsed):
+            master = load_master_key(master_path, create_if_missing=False)
+            secret = decrypt_private_key(parsed, JWT_KEY_PURPOSE, master)
+            return _jwt_keypair_from_secret(secret, key_path)
+        if isinstance(parsed, dict):
+            raise KeyAtRestError(
+                f"{key_path} contains an unrecognised key envelope"
+            )
+        return _jwt_keypair_from_secret(raw, key_path)
+
+    master = load_master_key(master_path, create_if_missing=True)
+    seed = os.urandom(32)
+    envelope = encrypt_private_key(seed, JWT_KEY_PURPOSE, master)
+    write_private_file(
+        key_path,
+        json.dumps(envelope, sort_keys=True).encode("utf-8"),
+    )
+    log.warning(
+        "Generated new controller JWT signing key at %s — JWTs signed with "
+        "any previous key are now invalid",
+        key_path,
+    )
+    return IdentityKeyPair.from_seed(seed)
+
+
+def _jwt_keypair_from_secret(secret: bytes, path: Path) -> IdentityKeyPair:
+    if len(secret) == 32:
+        return IdentityKeyPair.from_seed(secret)
+    if len(secret) == 64:
+        return IdentityKeyPair.from_private_bytes(secret)
+    raise KeyAtRestError(
+        f"{path} must contain a 32-byte Ed25519 seed or 64-byte secret key"
+    )
+
 
 def _b64url_encode(data: bytes) -> str:
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")

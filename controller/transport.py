@@ -101,6 +101,15 @@ class IdentityKeyPair:
         return IdentityKeyPair(public_key=pk, private_key=sk)
 
     @classmethod
+    def from_seed(cls, seed: bytes) -> "IdentityKeyPair":
+        """Reconstruct a keypair from a 32-byte Ed25519 seed."""
+        _require_nacl()
+        if len(seed) != 32:
+            raise ValueError(f"Expected 32 seed bytes, got {len(seed)}")
+        pk, sk = nacl.bindings.crypto_sign_seed_keypair(seed)
+        return IdentityKeyPair(public_key=pk, private_key=sk)
+
+    @classmethod
     def from_private_bytes(cls, private_bytes: bytes) -> "IdentityKeyPair":
         """Reconstruct a keypair from stored private key bytes (64-byte libsodium format)."""
         _require_nacl()

@@ -766,7 +766,9 @@ fn validate_artifact(artifact: &CompiledArtifact) -> Result<(), ArtifactError> {
         )
     })?;
     let canonical = serde_json::to_vec(&artifact.spec)?;
-    if blake3::hash(&canonical).to_hex().as_str() != artifact.spec_digest {
+    if blake3::hash(&canonical).to_hex().as_str() != artifact.spec_digest
+        && !matches_pre_firmware_digest(&artifact.spec, &artifact.spec_digest)?
+    {
         return Err(ArtifactError::DigestMismatch);
     }
     if let Some(envelope) = &artifact.signature {
@@ -779,6 +781,54 @@ fn validate_artifact(artifact: &CompiledArtifact) -> Result<(), ArtifactError> {
         decode_signature(&envelope.signature_hex)?;
     }
     Ok(())
+}
+
+fn matches_pre_firmware_digest(spec: &DeviceSpec, digest: &str) -> Result<bool, ArtifactError> {
+    use crate::model::FirmwareReference;
+    use serde::ser::SerializeStruct;
+
+    if spec.firmware != FirmwareReference::default() {
+        return Ok(false);
+    }
+
+    // Version 2 artifacts written before firmware provenance omit that field.
+    // Reproduce the original ordered serialization only for empty provenance;
+    // any actual provenance must be covered by the current digest.
+    struct PreFirmwareSpec<'a>(&'a DeviceSpec);
+
+    impl Serialize for PreFirmwareSpec<'_> {
+        fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+            // Exhaustive so any new field forces a compatibility decision.
+            let DeviceSpec {
+                ir_version,
+                id,
+                name,
+                provenance,
+                buses,
+                program,
+                planning,
+                firmware: _,
+                evidence,
+                outputs,
+                limits,
+            } = self.0;
+            let mut state = serializer.serialize_struct("DeviceSpec", 10)?;
+            state.serialize_field("ir_version", ir_version)?;
+            state.serialize_field("id", id)?;
+            state.serialize_field("name", name)?;
+            state.serialize_field("provenance", provenance)?;
+            state.serialize_field("buses", buses)?;
+            state.serialize_field("program", program)?;
+            state.serialize_field("planning", planning)?;
+            state.serialize_field("evidence", evidence)?;
+            state.serialize_field("outputs", outputs)?;
+            state.serialize_field("limits", limits)?;
+            state.end()
+        }
+    }
+
+    let canonical = serde_json::to_vec(&PreFirmwareSpec(spec))?;
+    Ok(blake3::hash(&canonical).to_hex().as_str() == digest)
 }
 
 fn decode_signature(encoded: &str) -> Result<[u8; SIGNATURE_BYTES], ArtifactError> {
@@ -1013,6 +1063,106 @@ mod tests {
         assert!(matches!(
             decode_artifact(&bytes),
             Err(ArtifactError::MalformedSignatureEncoding)
+        ));
+    }
+
+    fn pinned_fixture() -> (CompiledArtifact, BTreeMap<String, TrustedKey>) {
+        const FIXTURE_KEY_ID: &str = "ozma-vector-key-1";
+        let raw = include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../tests/fixtures/crypto/device-ir/si7021.signed.device-artifact.json"
+        ));
+        let artifact = decode_artifact(raw.as_bytes()).expect("decode pinned artifact");
+        let public_key = include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../tests/fixtures/crypto/device-ir/ozma-vector-key-1.pub.hex"
+        ))
+        .trim();
+        let (key_id, trusted) =
+            parse_trusted_key(&format!("{FIXTURE_KEY_ID}={public_key}")).expect("trusted key");
+        assert_eq!(key_id, FIXTURE_KEY_ID);
+        assert_eq!(
+            trusted.public_key,
+            signing_public_key(&SEED).unwrap(),
+            "pinned public key must match the documented test seed"
+        );
+        (artifact, BTreeMap::from([(key_id, trusted)]))
+    }
+
+    #[test]
+    fn pinned_ml_dsa_fixture_verifies_and_rejects_tampering() {
+        const FIXTURE_KEY_ID: &str = "ozma-vector-key-1";
+        const FIXTURE_SIGNED_AT: u64 = 1_766_000_000;
+        let (artifact, trusted) = pinned_fixture();
+        let envelope = artifact.signature.as_ref().expect("signature envelope");
+        assert_eq!(artifact.device_id, "si7021");
+        assert_eq!(envelope.signer_key_id, FIXTURE_KEY_ID);
+        assert_eq!(envelope.signed_at, Some(FIXTURE_SIGNED_AT));
+        verify(&artifact, &trusted).expect("pinned fixture verifies");
+
+        let mut tampered = artifact.clone();
+        tampered.spec.firmware = serde_json::from_value(serde_json::json!({
+            "flash_methods": [{
+                "id": "vendor_ota",
+                "kind": "vendor_ota",
+                "description": "A valid firmware method absent from the signed fixture"
+            }]
+        }))
+        .unwrap();
+        assert!(matches!(
+            verify(&tampered, &trusted),
+            Err(ArtifactError::DigestMismatch)
+        ));
+
+        let current = decode_artifact(&compile(&tampered.spec).unwrap()).unwrap();
+        assert_eq!(current.spec.firmware, tampered.spec.firmware);
+
+        let mut tampered = artifact.clone();
+        tampered.signature.as_mut().unwrap().signed_at = Some(FIXTURE_SIGNED_AT + 1);
+        assert!(matches!(
+            verify(&tampered, &trusted),
+            Err(ArtifactError::BadSignature)
+        ));
+
+        let mut tampered = artifact.clone();
+        let original = tampered.signature.as_ref().unwrap().signature_hex.clone();
+        let replacement = if original.starts_with("00") {
+            "01"
+        } else {
+            "00"
+        };
+        tampered.signature.as_mut().unwrap().signature_hex =
+            format!("{replacement}{}", &original[2..]);
+        assert!(matches!(
+            verify(&tampered, &trusted),
+            Err(ArtifactError::BadSignature)
+        ));
+
+        let mut relabelled = artifact.clone();
+        relabelled.signature.as_mut().unwrap().signer_key_id = "ozma-other-key".to_owned();
+        let mut relabelled_trust = trusted.clone();
+        relabelled_trust.insert(
+            "ozma-other-key".to_owned(),
+            TrustedKey::new(signing_public_key(&SEED).unwrap()),
+        );
+        assert!(matches!(
+            verify(&relabelled, &relabelled_trust),
+            Err(ArtifactError::BadSignature)
+        ));
+
+        let mut wrong_key = BTreeMap::new();
+        wrong_key.insert(
+            FIXTURE_KEY_ID.to_owned(),
+            TrustedKey::new(signing_public_key(&OTHER_SEED).unwrap()),
+        );
+        assert!(matches!(
+            verify(&artifact, &wrong_key),
+            Err(ArtifactError::BadSignature)
+        ));
+
+        assert!(matches!(
+            verify(&artifact, &BTreeMap::new()),
+            Err(ArtifactError::UnknownSigner(key)) if key == FIXTURE_KEY_ID
         ));
     }
 

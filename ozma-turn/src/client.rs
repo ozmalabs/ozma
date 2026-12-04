@@ -25,8 +25,8 @@ use tracing::{debug, trace, warn};
 use crate::crypto::long_term_key;
 use crate::error::{Result, TurnError};
 use crate::message::{
-    attr, encode_channel_data, parse_channel_data, Attribute, Class, Message, Method,
-    TRANSACTION_ID_LEN,
+    attr, encode_channel_data, parse_channel_data, Attribute, Class, IntegrityProfile, Message,
+    Method, TRANSACTION_ID_LEN,
 };
 use crate::server::{TurnCredentials, TurnServer, TurnTransport};
 
@@ -54,6 +54,12 @@ pub struct TurnConfig {
     /// Run a background refresh task. Disable for one-shot tests or callers
     /// that refresh explicitly.
     pub auto_refresh: bool,
+    /// Message-integrity profile used for authenticated requests.
+    ///
+    /// [`IntegrityProfile::Sha1`] is the default coturn-compatible profile.
+    /// [`IntegrityProfile::Sha256`] is explicit and only works with a server
+    /// that implements RFC 8489 MESSAGE-INTEGRITY-SHA256.
+    pub integrity_profile: IntegrityProfile,
     /// DER-encoded trust anchor for TURN over TLS.
     ///
     /// When set, this replaces the system/webpki roots so a private CA can be
@@ -70,6 +76,7 @@ impl Default for TurnConfig {
             lifetime: DEFAULT_LIFETIME,
             refresh_margin: Duration::from_secs(60),
             auto_refresh: true,
+            integrity_profile: IntegrityProfile::Sha1,
             tls_root_ca_der: None,
         }
     }
@@ -103,6 +110,17 @@ impl TurnConfig {
     /// Disable the background refresh task.
     pub fn without_auto_refresh(mut self) -> Self {
         self.auto_refresh = false;
+        self
+    }
+
+    /// Select the message-integrity profile.
+    ///
+    /// Keep [`IntegrityProfile::Sha1`] for coturn. Ask for
+    /// [`IntegrityProfile::Sha256`] only when the server is known to implement
+    /// RFC 8489 MESSAGE-INTEGRITY-SHA256; a SHA-1-only server produces
+    /// [`TurnError::UnsupportedIntegrityProfile`] instead of a silent fallback.
+    pub fn with_integrity_profile(mut self, profile: IntegrityProfile) -> Self {
+        self.integrity_profile = profile;
         self
     }
 
@@ -483,6 +501,7 @@ impl ClientCore {
         F: Fn(&[u8; TRANSACTION_ID_LEN]) -> Vec<Attribute>,
     {
         let mut challenges = 0;
+        let profile = self.config.integrity_profile;
         loop {
             let auth = self.auth.lock().await.clone();
             let authenticated = auth.realm.is_some() && auth.nonce.is_some();
@@ -505,7 +524,7 @@ impl ClientCore {
                 None
             };
             let encoded = match &key {
-                Some(key) => message.encode_with_integrity(key),
+                Some(key) => message.encode_with_integrity_profile(key, profile),
                 None => message.encode(),
             };
             trace!(
@@ -521,20 +540,42 @@ impl ClientCore {
                     self.config.request_retries,
                 )
                 .await?;
+            if received.message.attribute(attr::FINGERPRINT).is_some()
+                && !Message::verify_fingerprint(&received.raw)
+            {
+                return Err(TurnError::Protocol(
+                    "TURN response has an invalid FINGERPRINT".to_string(),
+                ));
+            }
             match received.message.class {
                 Class::Success => {
                     if let Some(key) = &key {
-                        if !Message::verify_integrity(&received.raw, key) {
-                            return Err(TurnError::Protocol(
-                                "TURN success response is missing a valid MESSAGE-INTEGRITY"
-                                    .to_string(),
-                            ));
+                        if !Message::verify_integrity_profile(&received.raw, key, profile) {
+                            if profile == IntegrityProfile::Sha256
+                                && Message::verify_integrity(&received.raw, key)
+                            {
+                                return Err(TurnError::UnsupportedIntegrityProfile {
+                                    offered: IntegrityProfile::Sha1,
+                                });
+                            }
+                            return Err(TurnError::Protocol(format!(
+                                "TURN success response is missing a valid {}",
+                                match profile {
+                                    IntegrityProfile::Sha1 => "MESSAGE-INTEGRITY",
+                                    IntegrityProfile::Sha256 => "MESSAGE-INTEGRITY-SHA256",
+                                }
+                            )));
                         }
                     }
                     return Ok(received);
                 }
                 Class::Error => {
                     let code = received.message.error_code().map(|(code, _)| code);
+                    if profile == IntegrityProfile::Sha256 && code == Some(420) {
+                        return Err(TurnError::UnsupportedIntegrityProfile {
+                            offered: IntegrityProfile::Sha1,
+                        });
+                    }
                     if matches!(code, Some(401) | Some(438)) && challenges < max_challenges {
                         let mut state = self.auth.lock().await;
                         if let Some(nonce) = received
@@ -1356,6 +1397,46 @@ mod tests {
         assert!(error.is_authentication_failure(), "{error:?}");
         assert!(!error.to_string().contains("wrong-password"));
         assert!(server.stats().unauthorized() >= 1);
+    }
+
+    #[tokio::test]
+    async fn sha256_profile_allocates_against_a_sha256_server() {
+        let config = TestServerConfig {
+            integrity_profile: IntegrityProfile::Sha256,
+            ..TestServerConfig::default()
+        };
+        let (_server, endpoint) = udp_server(config).await;
+        let allocation = TurnClient::allocate_with_config(
+            &endpoint,
+            &credentials(),
+            TurnTransport::Udp,
+            TurnConfig::default().with_integrity_profile(IntegrityProfile::Sha256),
+        )
+        .await
+        .expect("SHA-256 profile allocation");
+        assert_ne!(allocation.relay_addr().port(), 0);
+    }
+
+    #[tokio::test]
+    async fn sha256_profile_against_a_sha1_only_server_is_typed() {
+        let (_server, endpoint) = udp_server(TestServerConfig::default()).await;
+        let error = TurnClient::allocate_with_config(
+            &endpoint,
+            &credentials(),
+            TurnTransport::Udp,
+            TurnConfig::default().with_integrity_profile(IntegrityProfile::Sha256),
+        )
+        .await
+        .expect_err("SHA-1-only server must not silently downgrade");
+        assert!(error.is_integrity_profile_unsupported(), "{error:?}");
+        match &error {
+            TurnError::UnsupportedIntegrityProfile { offered } => {
+                assert_eq!(*offered, IntegrityProfile::Sha1);
+            }
+            other => panic!("unexpected error: {other:?}"),
+        }
+        assert!(!error.to_string().contains("test-password"));
+        assert!(!error.to_string().contains("test-user"));
     }
 
     #[tokio::test]

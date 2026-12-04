@@ -1,8 +1,14 @@
 # SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
 """Unit tests for sharing.py — grant creation, expiry, peer management."""
+import base64
+import json
+import os
+import stat
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -13,7 +19,13 @@ pytestmark = pytest.mark.unit
 @pytest.fixture
 def sharing_mgr(tmp_path):
     from sharing import SharingManager
-    return SharingManager(tmp_path / "shares.json")
+    # Legacy/unowned resources: the controller treats an empty owner as
+    # shareable, so this resolver preserves the pre-ownership tests.
+    return SharingManager(
+        tmp_path / "shares.json",
+        controller_id="ctrl-local",
+        ownership_resolver=lambda _resource_type, _resource_id: "",
+    )
 
 
 class TestShareGrants:
@@ -93,9 +105,12 @@ class TestShareGrants:
 
     def test_persistence(self, tmp_path):
         from sharing import SharingManager
-        mgr1 = SharingManager(tmp_path / "shares.json")
+        resolver = lambda _resource_type, _resource_id: ""
+        mgr1 = SharingManager(tmp_path / "shares.json",
+                              ownership_resolver=resolver)
         g = mgr1.create_grant("u-a", "u-b", "service", "svc-1")
-        mgr2 = SharingManager(tmp_path / "shares.json")
+        mgr2 = SharingManager(tmp_path / "shares.json",
+                              ownership_resolver=resolver)
         assert mgr2.get_grant(g.id) is not None
 
 
@@ -126,3 +141,343 @@ class TestPeers:
         sharing_mgr.add_peer("ctrl-a", "u-1", "A", "10.0.0.1")
         sharing_mgr.add_peer("ctrl-b", "u-1", "B", "10.0.0.2")
         assert len(sharing_mgr.list_peers()) == 2
+
+
+def _reencode_payload(token: str, mutate) -> str:
+    prefix, payload, _signature = token.split(".")
+    padded = payload + "=" * (-len(payload) % 4)
+    claims = json.loads(base64.urlsafe_b64decode(padded))
+    mutate(claims)
+    replacement = base64.urlsafe_b64encode(
+        json.dumps(claims, separators=(",", ":")).encode()
+    ).rstrip(b"=").decode()
+    return f"{prefix}.{replacement}.{_signature}"
+
+
+class TestGrantTokens:
+    def test_valid_token_binds_grant_and_audience(self, sharing_mgr):
+        grant = sharing_mgr.create_grant("u-a", "u-b", "service", "svc-1")
+        token = sharing_mgr.issue_grant_token(grant, audience="ctrl-peer")
+        claims = sharing_mgr.verify_grant_token(token, "ctrl-peer")
+        assert claims is not None
+        assert claims["grant_id"] == grant.id
+        assert claims["grantor"] == "u-a"
+        assert claims["grantee"] == "u-b"
+        assert claims["resource_id"] == "svc-1"
+        assert claims["aud"] == "ctrl-peer"
+        assert claims["ver"] == 1
+        assert claims["profile"] == "ozma-share-grant-v1"
+        assert claims["scope"] == ["read"]
+        assert claims["exp"] > claims["iat"]
+
+    def test_expired_token_rejected(self, sharing_mgr, monkeypatch):
+        grant = sharing_mgr.create_grant("u-a", "u-b", "service", "svc-1")
+        token = sharing_mgr.issue_grant_token(grant, audience="ctrl-peer", ttl=30)
+        original_time = time.time
+        monkeypatch.setattr("sharing.time.time", lambda: original_time() + 3600)
+        assert sharing_mgr.verify_grant_token(token, "ctrl-peer") is None
+
+    def test_wrong_audience_rejected(self, sharing_mgr):
+        grant = sharing_mgr.create_grant("u-a", "u-b", "service", "svc-1")
+        token = sharing_mgr.issue_grant_token(grant, audience="ctrl-peer")
+        assert sharing_mgr.verify_grant_token(token, "ctrl-other") is None
+
+    def test_tampered_payload_rejected(self, sharing_mgr):
+        grant = sharing_mgr.create_grant("u-a", "u-b", "service", "svc-1")
+        token = sharing_mgr.issue_grant_token(grant, audience="ctrl-peer")
+        tampered = _reencode_payload(token, lambda c: c.update({"grantee": "u-evil"}))
+        assert sharing_mgr.verify_grant_token(tampered, "ctrl-peer") is None
+
+    def test_tampered_signature_rejected(self, sharing_mgr):
+        grant = sharing_mgr.create_grant("u-a", "u-b", "service", "svc-1")
+        token = sharing_mgr.issue_grant_token(grant, audience="ctrl-peer")
+        prefix, payload, signature = token.split(".")
+        flipped = ("A" if signature[0] != "A" else "B") + signature[1:]
+        assert sharing_mgr.verify_grant_token(
+            f"{prefix}.{payload}.{flipped}", "ctrl-peer"
+        ) is None
+
+    def test_wrong_resource_rejected(self, sharing_mgr):
+        grant = sharing_mgr.create_grant("u-a", "u-b", "service", "svc-1")
+        token = sharing_mgr.issue_grant_token(grant, audience="ctrl-peer")
+        assert sharing_mgr.verify_grant_token(
+            token, "ctrl-peer", expected_resource_id="svc-2"
+        ) is None
+
+    def test_revoked_grant_token_rejected(self, sharing_mgr):
+        grant = sharing_mgr.create_grant("u-a", "u-b", "service", "svc-1")
+        token = sharing_mgr.issue_grant_token(grant, audience="ctrl-peer")
+        sharing_mgr.revoke_grant(grant.id)
+        assert sharing_mgr.verify_grant_token(token, "ctrl-peer") is None
+
+    def test_token_from_foreign_key_rejected(self, tmp_path):
+        from sharing import SharingManager
+        resolver = lambda _t, _i: ""
+        issuer = SharingManager(tmp_path / "a.json", controller_id="ctrl-a",
+                                ownership_resolver=resolver)
+        verifier = SharingManager(tmp_path / "b.json", controller_id="ctrl-a",
+                                  ownership_resolver=resolver)
+        grant = issuer.create_grant("u-a", "u-b", "service", "svc-1")
+        token = issuer.issue_grant_token(grant, audience="ctrl-peer")
+        # The verifier has a different key file, so the MAC cannot match.
+        assert verifier.verify_grant_token(token, "ctrl-peer") is None
+
+
+class TestGrantOwnership:
+    def _manager(self, tmp_path, owner):
+        from sharing import SharingManager
+        return SharingManager(
+            tmp_path / "shares.json",
+            controller_id="ctrl-local",
+            ownership_resolver=lambda _resource_type, _resource_id: owner,
+        )
+
+    def test_owner_can_create_grant(self, tmp_path):
+        mgr = self._manager(tmp_path, "u-owner")
+        grant = mgr.create_grant("u-owner", "u-bob", "node", "node-1")
+        assert grant.resource_id == "node-1"
+
+    def test_non_owner_is_denied(self, tmp_path):
+        from sharing import GrantOwnershipError
+        mgr = self._manager(tmp_path, "u-owner")
+        with pytest.raises(GrantOwnershipError):
+            mgr.create_grant("u-other", "u-bob", "node", "node-1")
+
+    def test_unknown_resource_fails_closed(self, tmp_path):
+        from sharing import GrantOwnershipError
+        mgr = self._manager(tmp_path, None)
+        with pytest.raises(GrantOwnershipError):
+            mgr.create_grant("u-owner", "u-bob", "service", "missing")
+
+    def test_app_requires_admin(self, tmp_path):
+        from sharing import GrantOwnershipError
+        mgr = self._manager(tmp_path, None)
+        with pytest.raises(GrantOwnershipError):
+            mgr.create_grant("u-owner", "u-bob", "app", "com.example.app")
+        grant = mgr.create_grant(
+            "u-owner", "u-bob", "app", "com.example.app", is_admin=True
+        )
+        assert grant.resource_type == "app"
+
+    def test_missing_resolver_fails_closed(self, tmp_path):
+        from sharing import GrantOwnershipError, SharingManager
+        mgr = SharingManager(tmp_path / "shares.json", controller_id="ctrl-local")
+        with pytest.raises(GrantOwnershipError):
+            mgr.create_grant("u-owner", "u-bob", "node", "node-1")
+
+
+class TestShareFilePermissions:
+    def test_state_key_and_directory_are_private(self, tmp_path):
+        from sharing import SharingManager
+        state_dir = tmp_path / "sharing"
+        mgr = SharingManager(
+            state_dir / "shares.json",
+            controller_id="ctrl-local",
+            ownership_resolver=lambda _t, _i: "",
+        )
+        mgr.create_grant("u-a", "u-b", "service", "svc-1")
+        assert stat.S_IMODE(os.stat(state_dir / "shares.json").st_mode) == 0o600
+        assert stat.S_IMODE(os.stat(state_dir / "shares.key").st_mode) == 0o600
+        assert stat.S_IMODE(os.stat(state_dir).st_mode) == 0o700
+
+    def test_legacy_state_file_permissions_are_tightened(self, tmp_path):
+        from sharing import SharingManager
+        path = tmp_path / "shares.json"
+        path.write_text('{"grants": [], "peers": []}')
+        os.chmod(path, 0o644)
+        SharingManager(path, controller_id="ctrl-local",
+                       ownership_resolver=lambda _t, _i: "")
+        assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
+
+
+class TestPeerProxyToken:
+    async def test_proxy_sends_token_not_grant_id(self, sharing_mgr, monkeypatch):
+        import httpx
+        grant = sharing_mgr.create_grant("u-alice", "u-bob", "service", "svc-1")
+        sharing_mgr.add_peer("ctrl-peer", "u-alice", "Peer", "10.0.0.9")
+        captured = {}
+
+        class FakeResponse:
+            content = b"ok"
+            status_code = 200
+
+        class FakeClient:
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *args):
+                return False
+
+            async def request(self, method, url, content, headers):
+                captured.update(method=method, url=url, headers=headers)
+                return FakeResponse()
+
+        monkeypatch.setattr(httpx, "AsyncClient", lambda **_kwargs: FakeClient())
+        request = SimpleNamespace(method="GET", body=AsyncMock(return_value=b""))
+        response = await sharing_mgr.proxy_to_shared_service(grant, request)
+
+        assert response.status_code == 200
+        assert "X-Ozma-Grant-Id" not in captured["headers"]
+        token = captured["headers"]["X-Ozma-Grant-Token"]
+        claims = sharing_mgr.verify_grant_token(token, "ctrl-peer")
+        assert claims is not None
+        assert claims["grant_id"] == grant.id
+        assert captured["url"].endswith("/api/v1/services/proxy/svc-1")
+
+    async def test_proxy_fails_closed_when_token_cannot_be_issued(
+        self, sharing_mgr, monkeypatch
+    ):
+        import httpx
+        grant = sharing_mgr.create_grant("u-alice", "u-bob", "service", "svc-1")
+        sharing_mgr.add_peer("ctrl-peer", "u-alice", "Peer", "10.0.0.9")
+        sharing_mgr.revoke_grant(grant.id)
+
+        def unexpected_client(**_kwargs):
+            pytest.fail("proxy must not contact the peer without a valid token")
+
+        monkeypatch.setattr(httpx, "AsyncClient", unexpected_client)
+        request = SimpleNamespace(method="GET", body=AsyncMock(return_value=b""))
+        response = await sharing_mgr.proxy_to_shared_service(grant, request)
+        assert response.status_code == 502
+
+
+class TestSharingAPI:
+    def _app_and_manager(self, tmp_path, keypair):
+        from api import build_app
+        from auth import AuthConfig
+        from scenarios import ScenarioManager
+        from sharing import SharingManager
+        from state import AppState
+        from stream import StreamManager
+
+        state = AppState()
+        owners = {"node-alice": "u-alice", "node-bob": "u-bob"}
+        manager = SharingManager(
+            tmp_path / "shares.json",
+            controller_id="ctrl-local",
+            ownership_resolver=lambda _resource_type, resource_id: owners.get(resource_id),
+        )
+        app = build_app(
+            state,
+            ScenarioManager(tmp_path / "scenarios.json", state),
+            streams=StreamManager(state, static_dir=tmp_path / "streams"),
+            auth_config=AuthConfig(enabled=True),
+            mesh_ca=SimpleNamespace(controller_keypair=keypair),
+            sharing=manager,
+        )
+        return app, state, manager
+
+    @pytest.fixture
+    def keypair(self):
+        from transport import IdentityKeyPair
+        return IdentityKeyPair.generate()
+
+    def test_verify_endpoint_rejects_missing_header(self, tmp_path, keypair):
+        from fastapi.testclient import TestClient
+        app, _state, _manager = self._app_and_manager(tmp_path, keypair)
+        response = TestClient(app).post("/api/v1/shares/verify")
+        assert response.status_code == 401
+
+    def test_verify_endpoint_accepts_valid_token(self, tmp_path, keypair):
+        from fastapi.testclient import TestClient
+        app, _state, manager = self._app_and_manager(tmp_path, keypair)
+        grant = manager.create_grant(
+            "u-alice", "u-bob", "node", "node-alice", is_admin=True
+        )
+        token = manager.issue_grant_token(grant, audience="ctrl-local")
+        response = TestClient(app).post(
+            "/api/v1/shares/verify",
+            headers={"X-Ozma-Grant-Token": token},
+        )
+        assert response.status_code == 200
+        body = response.json()
+        assert body["grant"]["grant_id"] == grant.id
+        assert body["grant"]["resource_id"] == "node-alice"
+
+    def test_verify_endpoint_accepts_bearer_token(self, tmp_path, keypair):
+        from fastapi.testclient import TestClient
+        app, _state, manager = self._app_and_manager(tmp_path, keypair)
+        grant = manager.create_grant(
+            "u-alice", "u-bob", "node", "node-alice", is_admin=True
+        )
+        token = manager.issue_grant_token(grant, audience="ctrl-local")
+        response = TestClient(app).post(
+            "/api/v1/shares/verify",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert response.status_code == 200
+
+    def test_verify_endpoint_rejects_wrong_audience(self, tmp_path, keypair):
+        from fastapi.testclient import TestClient
+        app, _state, manager = self._app_and_manager(tmp_path, keypair)
+        grant = manager.create_grant(
+            "u-alice", "u-bob", "node", "node-alice", is_admin=True
+        )
+        token = manager.issue_grant_token(grant, audience="ctrl-other")
+        response = TestClient(app).post(
+            "/api/v1/shares/verify",
+            headers={"X-Ozma-Grant-Token": token},
+        )
+        assert response.status_code == 401
+
+    def test_share_creation_denies_non_owner(self, tmp_path, keypair):
+        from auth import create_jwt
+        from fastapi.testclient import TestClient
+        app, _state, _manager = self._app_and_manager(tmp_path, keypair)
+        token = create_jwt(keypair, ["read", "write"], subject="u-alice")
+        response = TestClient(app).post(
+            "/api/v1/shares",
+            headers={"Authorization": f"Bearer {token}"},
+            json={
+                "grantee_user_id": "u-bob",
+                "resource_type": "node",
+                "resource_id": "node-bob",
+            },
+        )
+        assert response.status_code == 403
+
+    def test_share_creation_allows_owner(self, tmp_path, keypair):
+        from auth import create_jwt
+        from fastapi.testclient import TestClient
+        app, _state, _manager = self._app_and_manager(tmp_path, keypair)
+        token = create_jwt(keypair, ["read", "write"], subject="u-alice")
+        response = TestClient(app).post(
+            "/api/v1/shares",
+            headers={"Authorization": f"Bearer {token}"},
+            json={
+                "grantee_user_id": "u-bob",
+                "resource_type": "node",
+                "resource_id": "node-alice",
+            },
+        )
+        assert response.status_code == 200
+        assert response.json()["grantor_user_id"] == "u-alice"
+
+    def test_service_proxy_requires_grant_token_on_mesh(self, tmp_path, keypair):
+        from fastapi.testclient import TestClient
+        app, _state, manager = self._app_and_manager(tmp_path, keypair)
+        client = TestClient(app)
+        missing = client.get("/api/v1/services/proxy/svc-1")
+        assert missing.status_code == 401
+
+        grant = manager.create_grant(
+            "u-alice", "u-bob", "service", "svc-1", is_admin=True
+        )
+        valid = manager.issue_grant_token(grant, audience="ctrl-local")
+        accepted = client.get(
+            "/api/v1/services/proxy/svc-1",
+            headers={"X-Ozma-Grant-Token": valid},
+        )
+        assert accepted.status_code != 401
+
+        wrong = manager.issue_grant_token(
+            manager.create_grant(
+                "u-alice", "u-bob", "service", "svc-1", is_admin=True
+            ),
+            audience="ctrl-other",
+        )
+        rejected = client.get(
+            "/api/v1/services/proxy/svc-1",
+            headers={"X-Ozma-Grant-Token": wrong},
+        )
+        assert rejected.status_code == 401

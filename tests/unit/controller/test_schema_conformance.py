@@ -56,7 +56,10 @@ def test_partial_import_source_formats_match_importers() -> None:
     allowed = set(
         schema["properties"]["source"]["properties"]["format"]["enum"]
     )
-    assert {"CMSIS-SVD", "DBC", "DTS", "ddsl", "ddsl-json", "osd"} <= allowed
+    assert {
+        "CMSIS-SVD", "DBC", "DTS", "ddsl", "ddsl-json", "osd",
+        "ozma-behaviour-trace",
+    } <= allowed
 
 
 @pytest.mark.parametrize(

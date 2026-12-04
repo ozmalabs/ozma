@@ -55,9 +55,11 @@ repository/distribution path; they must not be treated as native libraries.
      activate only controller-assigned releases under an explicit policy.
 
 3. **Trust and package validation**
-   - Verify the signed release record against a configured trusted Ed25519
-     release key before trusting its digest or metadata. Reuse `ozma-crypto`
-     verification primitives and establish a key-rotation format before release.
+   - Verify the schema 2 signed release record against a configured,
+     algorithm-tagged trusted release key before trusting its digest or
+     metadata. Ed25519 and ML-DSA-65 profiles are supported; schema 1 is
+     Ed25519-only behind the explicit legacy flag. Reuse `ozma-component`
+     signing/trust-store primitives.
    - Verify package size and SHA-256, archive paths, manifest identity, target,
      ABI, core version range, dependency constraints, and requested capabilities
      before loading any code.
@@ -156,16 +158,21 @@ sharing that Python manager's implementation.
 
 ## Implemented foundation and current gate
 
-The repository now contains the versioned Ed25519 release/catalog contract,
-controller publishing/assignment/revocation endpoints, a one-time issued
-node-scoped pull credential, and an opt-in node poller that verifies signatures
-and stages bounded artifacts in the per-user component store.
+The repository now contains the schema 2 release/catalog contract with signed
+Ed25519 or ML-DSA-65 algorithm tags, controller publishing/assignment/revocation
+endpoints, a one-time issued node-scoped pull credential, and an opt-in node
+poller that verifies signatures and stages bounded artifacts in the per-user
+component store.
 `ozma-node --component-store-status` reports the persisted staged state. The node poller
 uses `OZMA_COMPONENT_UPDATE_TOKEN`, `OZMA_COMPONENT_TARGET`, and
 `OZMA_COMPONENT_RELEASE_KEYS`; release key entries use
-`key-id=64-hex-character-public-key`. The list must trust both the controller's
-catalog signing key and the component publisher key. The update URL defaults to
-`--register-url` and must be an origin; remote update requests require HTTPS.
+`key-id=64-hex-character-public-key` for Ed25519 or
+`key-id=ml-dsa-65-v1:3904-hex-character-public-key`. The list must trust both
+the controller's catalog signing key and the component publisher key. Schema 1
+signatures are accepted only with `--component-allow-legacy-v1` /
+`OZMA_COMPONENT_ALLOW_LEGACY_V1=true` during the migration window. The update
+URL defaults to `--register-url` and must be an origin; remote update requests
+require HTTPS.
 Artifacts are capped at 128 MiB each; the userspace store retains at most 512 MiB
 of active and rollback artifacts and prunes unreferenced versions.
 
@@ -205,6 +212,7 @@ cargo run -p ozma-component --bin sign_component_release -- \
   --target-triple x86_64-unknown-linux-gnu \
   --release-id example-component-1.0.0-linux-x86_64 \
   --key-id example-release --key /secure/example-release.key \
+  --algorithm ed25519 \
   --output signed_release.json
 ```
 

@@ -1,0 +1,29 @@
+{
+  "profile": "st3-hs256",
+  "source": "ozma-auth/src/token.rs TokenIssuer::issue",
+  "mac_domain_hex": "6f7a6d612d73657373696f6e2d746f6b656e00",
+  "secret_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "key_id": "k1",
+  "claims": {
+    "session_id": "session-vector-1",
+    "client_id": "client-vector-1",
+    "iss": "ozma",
+    "aud": "ozma-node",
+    "kid": "k1",
+    "purpose": "session.media",
+    "node_id": "node-vector-1",
+    "permissions": [
+      "view",
+      "control"
+    ],
+    "issued_at": 1766000000,
+    "expires_at": 1766000600,
+    "nonce": "fixed-nonce-vector-1"
+  },
+  "claims_json_utf8": "{\"session_id\":\"session-vector-1\",\"client_id\":\"client-vector-1\",\"iss\":\"ozma\",\"aud\":\"ozma-node\",\"kid\":\"k1\",\"purpose\":\"session.media\",\"node_id\":\"node-vector-1\",\"permissions\":[\"view\",\"control\"],\"issued_at\":1766000000,\"expires_at\":1766000600,\"nonce\":\"fixed-nonce-vector-1\"}",
+  "expected_payload_b64url": "eyJzZXNzaW9uX2lkIjoic2Vzc2lvbi12ZWN0b3ItMSIsImNsaWVudF9pZCI6ImNsaWVudC12ZWN0b3ItMSIsImlzcyI6Im96bWEiLCJhdWQiOiJvem1hLW5vZGUiLCJraWQiOiJrMSIsInB1cnBvc2UiOiJzZXNzaW9uLm1lZGlhIiwibm9kZV9pZCI6Im5vZGUtdmVjdG9yLTEiLCJwZXJtaXNzaW9ucyI6WyJ2aWV3IiwiY29udHJvbCJdLCJpc3N1ZWRfYXQiOjE3NjYwMDAwMDAsImV4cGlyZXNfYXQiOjE3NjYwMDA2MDAsIm5vbmNlIjoiZml4ZWQtbm9uY2UtdmVjdG9yLTEifQ",
+  "expected_mac_b64url": "nYiyMbuPGOdzOeKHD8ERkl_ERevCeMXkNV1Fc7adS8k",
+  "expected_token": "st3-hs256.eyJzZXNzaW9uX2lkIjoic2Vzc2lvbi12ZWN0b3ItMSIsImNsaWVudF9pZCI6ImNsaWVudC12ZWN0b3ItMSIsImlzcyI6Im96bWEiLCJhdWQiOiJvem1hLW5vZGUiLCJraWQiOiJrMSIsInB1cnBvc2UiOiJzZXNzaW9uLm1lZGlhIiwibm9kZV9pZCI6Im5vZGUtdmVjdG9yLTEiLCJwZXJtaXNzaW9ucyI6WyJ2aWV3IiwiY29udHJvbCJdLCJpc3N1ZWRfYXQiOjE3NjYwMDAwMDAsImV4cGlyZXNfYXQiOjE3NjYwMDA2MDAsIm5vbmNlIjoiZml4ZWQtbm9uY2UtdmVjdG9yLTEifQ.nYiyMbuPGOdzOeKHD8ERkl_ERevCeMXkNV1Fc7adS8k",
+  "verify_now": 1766000100,
+  "notes": "MAC covers b'ozma-session-token\\x00' followed by the exact ASCII profile.payload segment, including the dot."
+}

@@ -6,7 +6,7 @@
 //! not assign a release to a node or authorize activation.
 
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap},
+    collections::{BTreeMap, BTreeSet},
     fs::{self, File, OpenOptions},
     io::{Read, Write},
     path::{Path, PathBuf},
@@ -23,6 +23,7 @@ use axum::{
     Json, Router,
 };
 use ozma_component::update_contract::{ArtifactType, SignedUpdate};
+use ozma_component::SigningTrustStore;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -130,7 +131,7 @@ struct AuditExportCursorV1 {
 #[derive(Clone)]
 pub struct DeviceIrReleaseCatalog {
     root: Arc<PathBuf>,
-    publisher_keys: Arc<HashMap<String, [u8; 32]>>,
+    publisher_keys: Arc<SigningTrustStore>,
     // Serializes operations through this process. The OS lock below also
     // protects separate node processes sharing the catalog directory.
     operation: Arc<Mutex<()>>,
@@ -139,7 +140,7 @@ pub struct DeviceIrReleaseCatalog {
 impl DeviceIrReleaseCatalog {
     pub fn open(
         root: impl AsRef<Path>,
-        publisher_keys: HashMap<String, [u8; 32]>,
+        publisher_keys: SigningTrustStore,
     ) -> Result<Self, CatalogError> {
         if publisher_keys.is_empty() {
             return Err(CatalogError::InvalidRelease);
@@ -151,12 +152,12 @@ impl DeviceIrReleaseCatalog {
     /// not establish publisher trust; the empty key set makes publication fail
     /// signature verification.
     pub fn open_read_only(root: impl AsRef<Path>) -> Result<Self, CatalogError> {
-        Self::open_inner(root, HashMap::new())
+        Self::open_inner(root, SigningTrustStore::new())
     }
 
     fn open_inner(
         root: impl AsRef<Path>,
-        publisher_keys: HashMap<String, [u8; 32]>,
+        publisher_keys: SigningTrustStore,
     ) -> Result<Self, CatalogError> {
         let root = root.as_ref();
         fs::create_dir_all(root)?;
@@ -969,6 +970,7 @@ mod tests {
                 contract_version: CONTRACT_VERSION,
                 release_id: "release-1".into(),
                 operation: "device_ir_activate".into(),
+                flash_method_id: None,
                 artifact_type: ArtifactType::DeviceIrBundle,
                 target_id: "node-family".into(),
                 compatible_hardware: vec!["board-r1".into()],
@@ -979,15 +981,16 @@ mod tests {
                 runtime_abi: Some(1),
                 capabilities: BTreeSet::new(),
                 resource_bindings: BTreeSet::new(),
+                signature_algorithm: None,
             },
             "publisher-1".into(),
             &key,
         );
-        let catalog = DeviceIrReleaseCatalog::open(
-            temp_dir(),
-            HashMap::from([("publisher-1".into(), key.public_key())]),
-        )
-        .unwrap();
+        let mut publisher_keys = SigningTrustStore::new();
+        publisher_keys
+            .insert_ed25519("publisher-1", key.public_key())
+            .unwrap();
+        let catalog = DeviceIrReleaseCatalog::open(temp_dir(), publisher_keys).unwrap();
         (catalog, key, bytes, signed, now)
     }
 
@@ -1098,6 +1101,7 @@ mod tests {
                 contract_version: CONTRACT_VERSION,
                 release_id: format!("release-{n}"),
                 operation: "device_ir_activate".into(),
+                flash_method_id: None,
                 artifact_type: ArtifactType::DeviceIrBundle,
                 target_id: "node-family".into(),
                 compatible_hardware: vec!["board-r1".into()],
@@ -1108,6 +1112,7 @@ mod tests {
                 runtime_abi: Some(1),
                 capabilities: BTreeSet::new(),
                 resource_bindings: BTreeSet::new(),
+                signature_algorithm: None,
             },
             "publisher-1".into(),
             &key,

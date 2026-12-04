@@ -8,7 +8,10 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use ozma_aperture::{evaluate_with_policy_version, Aperture, Dimension, Frame, Provenance, Value};
 use ozma_api::state::{CaptureReport, ClientCaptureSink};
 use ozma_api::NodeBackend;
-use ozma_auth::{ConsentPolicy, TokenClaims, TokenIssuer, TokenVerifier};
+use ozma_auth::{
+    ConsentPolicy, TokenClaims, TokenIssuer, TokenVerifier, DEFAULT_REPLAY_CACHE_MAX_ENTRIES,
+    DEFAULT_REPLAY_CACHE_TTL_SECONDS,
+};
 use ozma_capture::CaptureRegistry;
 use ozma_display::{FakeVirtualDisplayProvider, VirtualDisplayProvider};
 use ozma_encode::{EncoderRegistry, SelectedEncoder};
@@ -233,7 +236,10 @@ impl SessionBackend {
             captures: CaptureRegistry::system_with_pipewire(),
             encoders: EncoderRegistry::with_software_h264(),
             token_issuer: TokenIssuer::new(secret),
-            token_verifier: TokenVerifier::new(secret),
+            token_verifier: TokenVerifier::new(secret).with_replay_cache(
+                DEFAULT_REPLAY_CACHE_TTL_SECONDS,
+                DEFAULT_REPLAY_CACHE_MAX_ENTRIES,
+            ),
             transport: Mutex::new(None),
             webtransport: Mutex::new(None),
             input: Arc::new(FakeInputSink::default()),
@@ -956,9 +962,15 @@ impl SessionBackend {
             })
     }
 
-    /// Verify a controller-issued session token.
+    /// Verify a controller-issued session token for this node.
+    ///
+    /// The token must be bound to this node's id, use the expected
+    /// issuer/audience/key-id/purpose policy, and not have been used before
+    /// (the node enables the bounded replay cache). Session and client binding
+    /// is checked by the transport call site once it has resolved the session.
     pub fn verify_token(&self, token: &str) -> Result<TokenClaims, ApiError> {
-        self.token_verifier.verify(token, now())
+        self.token_verifier
+            .verify_for_node(token, now(), &self.capabilities.node_id)
     }
 
     /// Expire idle sessions and consent requests. The supervisor should call
@@ -1461,6 +1473,7 @@ impl NodeBackend for SessionBackend {
             let (token, _) = self.token_issuer.issue_new(
                 session.id.clone(),
                 session.spec.client_id.clone(),
+                Some(self.capabilities.node_id.clone()),
                 session.permissions.clone(),
                 ttl,
                 now(),
@@ -1495,6 +1508,7 @@ impl NodeBackend for SessionBackend {
         let (token, _claims) = self.token_issuer.issue_new(
             session.id.clone(),
             session.spec.client_id.clone(),
+            Some(self.capabilities.node_id.clone()),
             session.permissions.clone(),
             ttl,
             now(),
@@ -1849,6 +1863,45 @@ mod tests {
         let claims = backend.verify_token(&offer.token).unwrap();
         assert_eq!(claims.permissions, expected);
         assert!(!claims.permissions.contains(Permission::Control));
+    }
+
+    #[test]
+    fn session_tokens_are_bound_to_this_node_and_single_use() {
+        let backend = backend();
+        let now = now();
+        let claims = TokenClaims::new(
+            "session-1",
+            "client-1",
+            PermissionSet::empty(),
+            now,
+            now + 60,
+        )
+        .with_node_id("other-node");
+
+        let wrong_node = backend.token_issuer.issue(&claims).unwrap();
+        assert_eq!(
+            backend.verify_token(&wrong_node).unwrap_err().code,
+            ozma_protocol::codes::TOKEN_INVALID
+        );
+
+        // The rejected token must not have consumed its nonce in the replay
+        // cache; the correctly bound token verifies once and only once.
+        let claims = claims.with_node_id(backend.capabilities().node_id.clone());
+        let token = backend.token_issuer.issue(&claims).unwrap();
+        let decoded = backend.verify_token(&token).unwrap();
+        assert!(decoded
+            .ensure_session_binding(&SessionId::new("session-1"), &ClientId::new("client-1"))
+            .is_ok());
+        assert!(decoded
+            .ensure_session_binding(&SessionId::new("other-session"), &ClientId::new("client-1"))
+            .is_err());
+        assert!(decoded
+            .ensure_session_binding(&SessionId::new("session-1"), &ClientId::new("other-client"))
+            .is_err());
+        assert_eq!(
+            backend.verify_token(&token).unwrap_err().code,
+            ozma_protocol::codes::TOKEN_INVALID
+        );
     }
 
     #[test]

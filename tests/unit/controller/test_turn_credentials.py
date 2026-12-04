@@ -12,6 +12,8 @@ import pytest
 
 from config import Config
 from turn_credentials import (
+    PROFILE_HMAC_SHA1,
+    PROFILE_HMAC_SHA256,
     TurnCredentialError,
     TurnCredentialIssuer,
     credential_for,
@@ -21,13 +23,40 @@ from turn_credentials import (
 
 pytestmark = pytest.mark.unit
 
-SECRET = "controller-turn-secret"
+SERVERS = "turn:relay.example:3478?transport=udp,turns:relay.example:5349"
+SECRET = "controller-turn-secret-0123456789abcdef0123456789"
+PREVIOUS_SECRET = "controller-turn-old-secret-fedcba9876543210fedcba"
+NEW_SECRET = "controller-turn-new-secret-00112233445566778899"
+WRONG_SECRET = "controller-turn-wrong-secret-aaaabbbbccccdddd"
 NOW = 1_700_000_000
 
 
-def _issuer(ttl: int = 3600) -> TurnCredentialIssuer:
+def _issuer(
+    ttl: int = 3600,
+    *,
+    secret: str = SECRET,
+    previous_secret: str = "",
+    realm: str = "ozma",
+    profile: str = PROFILE_HMAC_SHA1,
+) -> TurnCredentialIssuer:
     return TurnCredentialIssuer(
-        "turn:relay.example:3478?transport=udp,turns:relay.example:5349", SECRET, ttl
+        SERVERS,
+        secret,
+        ttl,
+        previous_secret=previous_secret,
+        realm=realm,
+        profile=profile,
+    )
+
+
+def _verify(issuer, issued, *, subject="node-a", realm="ozma", now=NOW + 1, **kwargs):
+    return issuer.verify(
+        issued["username"],
+        issued["credential"],
+        subject=subject,
+        realm=realm,
+        now=now,
+        **kwargs,
     )
 
 
@@ -58,7 +87,7 @@ def _payload(**overrides) -> dict:
     return payload
 
 
-def test_credential_format_is_the_coturn_hmac_convention():
+def test_credential_format_binds_realm_and_subject():
     issued = _issuer(300).issue("session-a", now=NOW)
 
     assert issued["servers"] == [
@@ -66,7 +95,7 @@ def test_credential_format_is_the_coturn_hmac_convention():
         "turns:relay.example:5349",
     ]
     assert issued["expires_at"] == NOW + 300
-    assert issued["username"] == f"{NOW + 300}:session-a"
+    assert issued["username"] == f"{NOW + 300}:session-a:ozma"
     expected = base64.b64encode(
         hmac.new(SECRET.encode(), issued["username"].encode(), hashlib.sha1).digest()
     ).decode()
@@ -78,22 +107,26 @@ def test_credentials_expire_and_are_scoped_by_username():
     issuer = _issuer(300)
     issued = issuer.issue("node-a", now=NOW)
 
-    assert issuer.verify(issued["username"], issued["credential"], now=NOW + 299)
-    assert not issuer.verify(issued["username"], issued["credential"], now=NOW + 300)
+    assert _verify(issuer, issued, now=NOW + 299)
+    assert not _verify(issuer, issued, now=NOW + 300)
     # The expiry is embedded in the username, not only in the response field.
     assert issued["username"].startswith(f"{issued['expires_at']}:")
 
 
 def test_wrong_secret_is_rejected_constant_time():
     issued = _issuer().issue("node-a", now=NOW)
-    assert not verify_credential("wrong-secret", issued["username"], issued["credential"])
-    assert not TurnCredentialIssuer(
-        "turn:relay.example:3478", "wrong-secret"
-    ).verify(issued["username"], issued["credential"], now=NOW)
+    assert not verify_credential(WRONG_SECRET, issued["username"], issued["credential"])
+    assert not _issuer(secret=WRONG_SECRET).verify(
+        issued["username"],
+        issued["credential"],
+        subject="node-a",
+        realm="ozma",
+        now=NOW,
+    )
     assert not verify_credential(SECRET, issued["username"], "not-the-credential")
 
 
-def test_absent_and_partial_secret_configuration_is_a_typed_error():
+def test_absent_partial_and_short_secret_configuration_is_typed():
     with pytest.raises(TurnCredentialError) as error:
         TurnCredentialIssuer("turn:relay.example:3478", "")
     assert error.value.code == "turn_secret_missing"
@@ -103,6 +136,143 @@ def test_absent_and_partial_secret_configuration_is_a_typed_error():
     assert error.value.code == "turn_secret_missing"
 
     assert TurnCredentialIssuer.from_settings("", "") is None
+
+    with pytest.raises(TurnCredentialError) as error:
+        TurnCredentialIssuer("turn:relay.example:3478", "short-secret")
+    assert error.value.code == "turn_secret_weak"
+
+
+@pytest.mark.parametrize(
+    "secret",
+    [
+        "x" * 31,
+        "a" * 32,
+        "abcd" * 8,
+        "password" * 4,
+        "changeme" * 4,
+    ],
+)
+def test_short_and_weak_secrets_are_rejected(secret):
+    with pytest.raises(TurnCredentialError) as error:
+        TurnCredentialIssuer("turn:relay.example:3478", secret)
+    assert error.value.code == "turn_secret_weak"
+
+
+def test_secret_file_replaces_the_inline_secret(tmp_path):
+    secret_file = tmp_path / "turn-secret"
+    secret_file.write_text(SECRET + "\n", encoding="utf-8")
+
+    issuer = TurnCredentialIssuer.from_settings(
+        SERVERS, secret_file=str(secret_file)
+    )
+    assert issuer is not None
+    issued = issuer.issue("node-a", now=NOW)
+    assert _verify(issuer, issued)
+
+    with pytest.raises(TurnCredentialError) as error:
+        TurnCredentialIssuer(SERVERS, SECRET, secret_file=str(secret_file))
+    assert error.value.code == "turn_secret_ambiguous"
+
+    with pytest.raises(TurnCredentialError) as error:
+        TurnCredentialIssuer(SERVERS, secret_file=str(tmp_path / "missing"))
+    assert error.value.code == "turn_secret_file_invalid"
+
+
+def test_rotation_accepts_previous_and_issues_with_current():
+    old = _issuer(secret=SECRET)
+    old_issued = old.issue("node-a", now=NOW)
+
+    rotated = _issuer(secret=NEW_SECRET, previous_secret=SECRET)
+    assert rotated.rotation_enabled
+    assert _verify(rotated, old_issued)
+    assert not _issuer(secret=NEW_SECRET).verify(
+        old_issued["username"],
+        old_issued["credential"],
+        subject="node-a",
+        realm="ozma",
+        now=NOW,
+    )
+
+    new_issued = rotated.issue("node-a", now=NOW)
+    assert new_issued["credential"] == credential_for(
+        NEW_SECRET, new_issued["username"]
+    )
+    assert new_issued["credential"] != credential_for(SECRET, new_issued["username"])
+    assert _verify(rotated, new_issued)
+    assert not _verify(old, new_issued)
+
+
+def test_realm_and_subject_binding_is_checked_before_the_mac():
+    issuer = _issuer(realm="relay.example")
+    issued = issuer.issue("node-a", now=NOW)
+
+    assert _verify(issuer, issued, realm="relay.example")
+    assert not _verify(issuer, issued, subject="node-b", realm="relay.example")
+    assert not _verify(issuer, issued, realm="other.example")
+    assert not issuer.verify(
+        issued["username"],
+        issued["credential"],
+        subject="node-b",
+        realm="relay.example",
+        now=NOW,
+    )
+
+    # Replacing the embedded realm without re-signing must fail the MAC.
+    tampered = issued["username"].replace(":relay.example", ":evil.example")
+    assert not issuer.verify(
+        tampered,
+        issued["credential"],
+        subject="node-a",
+        realm="evil.example",
+        now=NOW,
+    )
+
+
+def test_mac_is_verified_before_expiry(monkeypatch):
+    issuer = _issuer()
+    expired = f"{NOW - 1}:node-a:ozma"
+
+    def _expiry_must_not_be_read():
+        raise AssertionError("expiry was evaluated before the MAC")
+
+    monkeypatch.setattr("turn_credentials.time.time", _expiry_must_not_be_read)
+    assert not issuer.verify(
+        expired,
+        "forged-credential",
+        subject="node-a",
+        realm="ozma",
+    )
+
+    # A valid MAC still expires; now= avoids the clock.
+    assert not issuer.verify(
+        expired,
+        credential_for(SECRET, expired),
+        subject="node-a",
+        realm="ozma",
+        now=NOW,
+    )
+
+
+def test_explicit_sha256_profile_is_opt_in():
+    issuer = _issuer(profile=PROFILE_HMAC_SHA256)
+    issued = issuer.issue("node-a", now=NOW)
+    expected = base64.b64encode(
+        hmac.new(SECRET.encode(), issued["username"].encode(), hashlib.sha256).digest()
+    ).decode()
+    assert issued["credential"] == expected
+    assert _verify(issuer, issued)
+
+    # The default SHA-1 profile is a different deployment contract.
+    assert not verify_credential(
+        SECRET, issued["username"], issued["credential"], PROFILE_HMAC_SHA1
+    )
+    assert verify_credential(
+        SECRET, issued["username"], issued["credential"], PROFILE_HMAC_SHA256
+    )
+
+    with pytest.raises(TurnCredentialError) as error:
+        _issuer(profile="hmac-sha512")
+    assert error.value.code == "turn_profile_invalid"
 
 
 @pytest.mark.parametrize("ttl", [0, -1, 86_401])
@@ -134,18 +304,39 @@ def test_server_list_accepts_the_documented_forms_and_rejects_typos():
 def test_config_reads_turn_settings_and_defaults(monkeypatch):
     monkeypatch.setenv("OZMA_TURN_SERVERS", "turn:relay.example:3478?transport=udp")
     monkeypatch.setenv("OZMA_TURN_SECRET", SECRET)
+    monkeypatch.setenv("OZMA_TURN_SECRET_FILE", "/run/secrets/ozma-turn")
+    monkeypatch.setenv("OZMA_TURN_PREVIOUS_SECRET", PREVIOUS_SECRET)
+    monkeypatch.setenv("OZMA_TURN_REALM", "relay.example")
+    monkeypatch.setenv("OZMA_TURN_CREDENTIAL_PROFILE", "hmac-sha256")
     monkeypatch.setenv("OZMA_TURN_TTL_SECONDS", "900")
     config = Config.from_env()
     assert config.turn_servers == "turn:relay.example:3478?transport=udp"
     assert config.turn_secret == SECRET
+    assert config.turn_secret_file == "/run/secrets/ozma-turn"
+    assert config.turn_previous_secret == PREVIOUS_SECRET
+    assert config.turn_realm == "relay.example"
+    assert config.turn_credential_profile == "hmac-sha256"
     assert config.turn_ttl_seconds == 900
 
-    monkeypatch.delenv("OZMA_TURN_SERVERS", raising=False)
-    monkeypatch.delenv("OZMA_TURN_SECRET", raising=False)
-    monkeypatch.delenv("OZMA_TURN_TTL_SECONDS", raising=False)
+    for name in [
+        "OZMA_TURN_SERVERS",
+        "OZMA_TURN_SECRET",
+        "OZMA_TURN_SECRET_FILE",
+        "OZMA_TURN_PREVIOUS_SECRET",
+        "OZMA_TURN_PREVIOUS_SECRET_FILE",
+        "OZMA_TURN_REALM",
+        "OZMA_TURN_CREDENTIAL_PROFILE",
+        "OZMA_TURN_TTL_SECONDS",
+    ]:
+        monkeypatch.delenv(name, raising=False)
     defaults = Config.from_env()
     assert defaults.turn_servers == ""
     assert defaults.turn_secret == ""
+    assert defaults.turn_secret_file == ""
+    assert defaults.turn_previous_secret == ""
+    assert defaults.turn_previous_secret_file == ""
+    assert defaults.turn_realm == "ozma"
+    assert defaults.turn_credential_profile == "hmac-sha1"
     assert defaults.turn_ttl_seconds == 3600
 
 
@@ -169,7 +360,7 @@ def test_credentials_endpoint_returns_an_ephemeral_set(tmp_path):
     assert response.status_code == 200
     body = response.json()
     assert set(body) == {"servers", "username", "credential", "expires_at"}
-    assert body["username"].endswith(":node-a")
+    assert body["username"].endswith(":node-a:ozma")
     assert body["servers"][0].startswith("turn:")
     assert SECRET not in response.text
     assert verify_credential(SECRET, body["username"], body["credential"])
@@ -203,7 +394,7 @@ def test_credentials_endpoint_uses_the_authenticated_node_as_subject(
         headers={"Authorization": "Bearer node-token"},
     )
     assert response.status_code == 200
-    assert response.json()["username"].endswith(":node-a")
+    assert response.json()["username"].endswith(":node-a:ozma")
     # A dashboard JWT is not a node identity and must not mint relay credentials.
     assert client.get(
         "/api/v1/turn/credentials",
@@ -291,7 +482,9 @@ def test_registration_response_carries_turn_credentials_but_node_dict_does_not(t
     assert response.status_code == 200
     body = response.json()
     credentials = body["turn_credentials"]
-    assert credentials["username"].endswith(":node-a._ozma._udp.local.")
+    assert credentials["username"].endswith(
+        ":node-a._ozma._udp.local.:ozma"
+    )
     assert credentials["expires_at"] > 0
     assert verify_credential(
         SECRET, credentials["username"], credentials["credential"]

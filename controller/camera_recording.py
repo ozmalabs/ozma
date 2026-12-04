@@ -25,14 +25,32 @@ Recording is policy-driven.  Each policy binds a trigger to a storage backend:
 
 Encryption
 ----------
-When encrypted=True (available for s3 and connect backends), each segment is
-encrypted with ChaCha20-Poly1305 using a subkey derived from the master key:
+When encrypted=True (available for s3, nas and connect backends), each segment
+is encrypted with ChaCha20-Poly1305 using a subkey derived from the master key:
 
     key  = key_store.derive_subkey("footage")   # 32 bytes from HKDF
-    file = nonce (12 bytes) || ciphertext+tag
+    file = profile || header_len (u32 BE) || header (canonical JSON)
+           || nonce (12 bytes) || ciphertext+tag
 
-The nonce is random per segment.  Without the master key, segments cannot be
-decrypted, even by Ozma Labs.
+The profile is ``ozma:camera-segment:v2:chacha20poly1305:aad``.  The header
+carries the policy id, segment id, recording timestamp and key id, and the
+whole header is authenticated as ChaCha20-Poly1305 associated data.
+Decryption therefore rejects a ciphertext moved between policies, segments or
+timestamps even when the same footage key is reused.  Without the master key,
+segments cannot be decrypted, even by Ozma Labs.
+
+Encryption fails closed.  If a policy requests encryption and the footage key
+cannot be derived, the job/upload aborts with a typed ``CameraRecordingCryptoError``;
+plaintext is never uploaded under an encrypted policy.
+
+Backend credentials
+-------------------
+Sensitive storage credentials (``access_key_id``, ``secret_access_key``,
+``session_token``, ``password``, ``token``) are never written to
+``policies.json`` in plaintext.  They are individually sealed with AES-256-GCM
+under a dedicated ``recording_credentials.key`` (mode 0600) in the recording
+data directory.  Legacy plaintext entries are migrated on load; if the key
+cannot be provisioned, loading fails with ``CredentialMigrationRequiredError``.
 
 Usage
 -----
@@ -50,9 +68,13 @@ Usage
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
+import hashlib
 import json
 import logging
 import os
+import struct
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -86,6 +108,96 @@ class RecordingState(str, Enum):
     RECORDING  = "recording"
     UPLOADING  = "uploading"
     ERROR      = "error"
+
+
+# ---------------------------------------------------------------------------
+# Crypto configuration and typed errors
+# ---------------------------------------------------------------------------
+
+# Envelope/profile prefix.  The version lives in the prefix and is
+# authenticated as part of the associated data.
+SEGMENT_PROFILE = b"ozma:camera-segment:v2:chacha20poly1305:aad\0"
+SEGMENT_PROFILE_NAME = "chacha20poly1305-v2"
+
+CREDENTIAL_KEY_FILENAME = "recording_credentials.key"
+CREDENTIAL_PROFILE = b"ozma:camera-backend-credential:v1:aes256gcm:hkdf-sha256\0"
+CREDENTIAL_FIELD_PREFIX = "ozma-camera-cred:v1:"
+
+# Backend config keys whose values must never reach policies.json in plaintext.
+SENSITIVE_BACKEND_FIELDS = (
+    "access_key_id",
+    "secret_access_key",
+    "session_token",
+    "secret_key",
+    "password",
+    "token",
+)
+
+# Backends that can encrypt a segment before it leaves the controller.
+ENCRYPTABLE_BACKENDS = frozenset({
+    StorageBackend.NAS,
+    StorageBackend.S3,
+    StorageBackend.CONNECT,
+})
+
+
+class CameraRecordingCryptoError(Exception):
+    """Base class for typed camera-recording crypto failures."""
+
+
+class FootageKeyUnavailableError(CameraRecordingCryptoError):
+    """Encryption was requested but the footage key could not be derived."""
+
+
+class EncryptionNotSupportedError(CameraRecordingCryptoError):
+    """Encryption was requested for a backend that cannot encrypt segments."""
+
+
+class SegmentIntegrityError(CameraRecordingCryptoError):
+    """A segment envelope failed authentication, identity or format checks."""
+
+
+class UnsupportedSegmentFormatError(SegmentIntegrityError):
+    """A segment envelope has an unknown profile or is truncated."""
+
+
+class CredentialCryptoError(CameraRecordingCryptoError):
+    """Base class for backend-credential sealing failures."""
+
+
+class CredentialKeyUnavailableError(CredentialCryptoError):
+    """The dedicated credential key is missing or has unsafe permissions."""
+
+
+class CredentialIntegrityError(CredentialCryptoError):
+    """A sealed backend credential failed authentication."""
+
+
+class CredentialMigrationRequiredError(CredentialCryptoError):
+    """Plaintext credentials could not be migrated to sealed storage."""
+
+
+@dataclass(frozen=True)
+class SegmentIdentity:
+    """Authenticated identity of one encrypted segment.
+
+    Bound into the AEAD associated data so ciphertext cannot be swapped
+    between policies, segments or recording timestamps.
+    """
+
+    policy_id: str
+    segment_id: str
+    recorded_at: int
+    key_id: str
+
+    def to_header(self) -> dict[str, Any]:
+        return {
+            "profile": SEGMENT_PROFILE_NAME,
+            "policy_id": self.policy_id,
+            "segment_id": self.segment_id,
+            "recorded_at": self.recorded_at,
+            "key_id": self.key_id,
+        }
 
 
 # ---------------------------------------------------------------------------
@@ -223,49 +335,185 @@ class RecordingJob:
 # Segment encryption
 # ---------------------------------------------------------------------------
 
-def _encrypt_segment(plaintext: bytes, key: bytes) -> bytes:
-    """
-    Encrypt a segment with ChaCha20-Poly1305.
+def _key_id(key: bytes) -> str:
+    """Stable, non-secret identifier for a footage key (rotation detector)."""
+    if not isinstance(key, (bytes, bytearray)) or len(key) != 32:
+        raise FootageKeyUnavailableError("Footage key must be exactly 32 bytes")
+    return hashlib.sha256(bytes(key)).hexdigest()[:16]
 
-    Returns: nonce (12 bytes) || ciphertext+tag
+
+def _encode_segment_header(identity: SegmentIdentity) -> bytes:
+    return json.dumps(
+        identity.to_header(), sort_keys=True, separators=(",", ":"),
+    ).encode("utf-8")
+
+
+def _segment_aad(header_json: bytes) -> bytes:
+    # Profile/version, length and canonical header are all authenticated.
+    return SEGMENT_PROFILE + struct.pack(">I", len(header_json)) + header_json
+
+
+def _decode_segment_envelope(data: bytes) -> tuple[dict[str, Any], int]:
+    """Return (header, offset of nonce) or raise a typed integrity error."""
+    if not data.startswith(SEGMENT_PROFILE):
+        raise UnsupportedSegmentFormatError("Unsupported camera segment profile")
+    pos = len(SEGMENT_PROFILE)
+    if len(data) < pos + 4:
+        raise UnsupportedSegmentFormatError("Truncated camera segment header")
+    (header_len,) = struct.unpack(">I", data[pos:pos + 4])
+    pos += 4
+    end = pos + header_len
+    if header_len == 0 or end + 12 + 16 > len(data):
+        raise UnsupportedSegmentFormatError("Truncated camera segment envelope")
+    try:
+        header = json.loads(data[pos:end].decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise UnsupportedSegmentFormatError("Malformed camera segment header") from exc
+    if not isinstance(header, dict):
+        raise UnsupportedSegmentFormatError("Malformed camera segment header")
+    return header, end
+
+
+def _encrypt_segment(plaintext: bytes, key: bytes, identity: SegmentIdentity) -> bytes:
+    """
+    Encrypt a segment with ChaCha20-Poly1305 and identity-bound AAD.
+
+    Returns: profile || header_len (u32 BE) || header || nonce || ciphertext+tag
     """
     from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
+
+    if identity.key_id != _key_id(key):
+        raise SegmentIntegrityError("Segment identity does not match footage key")
+    header = _encode_segment_header(identity)
     nonce = os.urandom(12)
     cipher = ChaCha20Poly1305(key)
-    ct = cipher.encrypt(nonce, plaintext, None)
-    return nonce + ct
+    ct = cipher.encrypt(nonce, plaintext, _segment_aad(header))
+    return SEGMENT_PROFILE + struct.pack(">I", len(header)) + header + nonce + ct
 
 
-def _decrypt_segment(data: bytes, key: bytes) -> bytes:
-    """Decrypt a segment produced by _encrypt_segment."""
+def _decrypt_segment(data: bytes, key: bytes, expected: SegmentIdentity) -> bytes:
+    """Decrypt and authenticate a segment produced by _encrypt_segment."""
+    from cryptography.exceptions import InvalidTag
     from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
-    nonce, ct = data[:12], data[12:]
-    return ChaCha20Poly1305(key).decrypt(nonce, ct, None)
 
+    header, nonce_offset = _decode_segment_envelope(data)
+    if header.get("profile") != SEGMENT_PROFILE_NAME:
+        raise UnsupportedSegmentFormatError("Unsupported camera segment profile")
+    if _key_id(key) != expected.key_id:
+        raise SegmentIntegrityError("Footage key id does not match segment identity")
+    if header != expected.to_header():
+        raise SegmentIntegrityError(
+            "Segment identity mismatch (policy, segment, timestamp or key id)"
+        )
+    nonce = data[nonce_offset:nonce_offset + 12]
+    ct = data[nonce_offset + 12:]
+    header_json = _encode_segment_header(expected)
+    try:
+        return ChaCha20Poly1305(key).decrypt(
+            nonce, ct, _segment_aad(header_json),
+        )
+    except InvalidTag as exc:
+        raise SegmentIntegrityError("Camera segment authentication failed") from exc
+
+
+# ---------------------------------------------------------------------------
+# Backend credential sealing
+# ---------------------------------------------------------------------------
+
+def _derive_credential_key(material: bytes) -> bytes:
+    """Derive the dedicated AES key used to seal backend credentials."""
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+
+    return HKDF(
+        algorithm=hashes.SHA256(),
+        length=32,
+        salt=None,
+        info=CREDENTIAL_PROFILE,
+    ).derive(material)
+
+
+def _is_sealed_credential(value: Any) -> bool:
+    return isinstance(value, str) and value.startswith(CREDENTIAL_FIELD_PREFIX)
+
+
+def _seal_credential(value: str, key: bytes) -> str:
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+    nonce = os.urandom(12)
+    ct = AESGCM(key).encrypt(nonce, value.encode("utf-8"), CREDENTIAL_PROFILE)
+    sealed = CREDENTIAL_PROFILE + nonce + ct
+    return CREDENTIAL_FIELD_PREFIX + base64.b64encode(sealed).decode("ascii")
+
+
+def _unseal_credential(value: str, key: bytes) -> str:
+    from cryptography.exceptions import InvalidTag
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+    if not _is_sealed_credential(value):
+        raise CredentialIntegrityError("Backend credential is not sealed")
+    try:
+        sealed = base64.b64decode(
+            value[len(CREDENTIAL_FIELD_PREFIX):], validate=True,
+        )
+    except (ValueError, binascii.Error) as exc:
+        raise CredentialIntegrityError("Malformed sealed backend credential") from exc
+    if not sealed.startswith(CREDENTIAL_PROFILE):
+        raise CredentialIntegrityError("Unsupported backend credential profile")
+    payload = sealed[len(CREDENTIAL_PROFILE):]
+    if len(payload) < 12 + 16:
+        raise CredentialIntegrityError("Truncated sealed backend credential")
+    try:
+        plaintext = AESGCM(key).decrypt(
+            payload[:12], payload[12:], CREDENTIAL_PROFILE,
+        )
+    except InvalidTag as exc:
+        raise CredentialIntegrityError(
+            "Backend credential authentication failed",
+        ) from exc
+    return plaintext.decode("utf-8")
 
 # ---------------------------------------------------------------------------
 # Storage backend helpers
 # ---------------------------------------------------------------------------
+
+def _seal_segment(
+    segment_path: Path,
+    encrypted: bool,
+    footage_key: bytes | None,
+    identity: SegmentIdentity | None,
+) -> tuple[bytes, str]:
+    """Read a segment and either seal it or fail closed. Returns (data, suffix)."""
+    data = segment_path.read_bytes()
+    if encrypted:
+        if footage_key is None:
+            raise FootageKeyUnavailableError(
+                f"Encryption requested for {segment_path.name} but footage key is unavailable"
+            )
+        if identity is None:
+            raise CameraRecordingCryptoError(
+                f"Encryption requested for {segment_path.name} without segment identity"
+            )
+        return _encrypt_segment(data, footage_key, identity), ".enc"
+    return data, ""
+
 
 async def _upload_to_s3(
     segment_path: Path,
     config: dict,
     encrypted: bool,
     footage_key: bytes | None,
+    identity: SegmentIdentity | None = None,
 ) -> None:
     """Upload a segment file to an S3-compatible endpoint."""
+    data, suffix = _seal_segment(segment_path, encrypted, footage_key, identity)
+    object_name = config.get("prefix", "") + segment_path.name + suffix
+
     try:
         import boto3  # type: ignore
         from botocore.config import Config  # type: ignore
     except ImportError:
         raise RuntimeError("boto3 is required for S3 recording backend — pip install boto3")
-
-    data = segment_path.read_bytes()
-    if encrypted and footage_key:
-        data = _encrypt_segment(data, footage_key)
-        object_name = config.get("prefix", "") + segment_path.name + ".enc"
-    else:
-        object_name = config.get("prefix", "") + segment_path.name
 
     def _sync_upload() -> None:
         kwargs: dict[str, Any] = dict(
@@ -288,16 +536,13 @@ async def _write_to_nas(
     config: dict,
     encrypted: bool,
     footage_key: bytes | None,
+    identity: SegmentIdentity | None = None,
 ) -> None:
     """Copy a segment to a NAS path (NFS/SMB must already be mounted)."""
+    data, suffix = _seal_segment(segment_path, encrypted, footage_key, identity)
     dest_dir = Path(config.get("path", "/mnt/nas/cameras"))
     dest_dir.mkdir(parents=True, exist_ok=True)
-    data = segment_path.read_bytes()
-    if encrypted and footage_key:
-        data = _encrypt_segment(data, footage_key)
-        dest = dest_dir / (segment_path.name + ".enc")
-    else:
-        dest = dest_dir / segment_path.name
+    dest = dest_dir / (segment_path.name + suffix)
 
     def _sync_write() -> None:
         dest.write_bytes(data)
@@ -313,17 +558,14 @@ async def _upload_to_connect(
     encrypted: bool,
     footage_key: bytes | None,
     connect: Any | None,
+    identity: SegmentIdentity | None = None,
 ) -> None:
     """Upload a segment to Ozma Connect ZK storage."""
     if connect is None:
         raise RuntimeError("Ozma Connect client not available for connect recording backend")
 
-    data = segment_path.read_bytes()
-    if encrypted and footage_key:
-        data = _encrypt_segment(data, footage_key)
-        object_name = config.get("prefix", "footage/") + segment_path.name + ".enc"
-    else:
-        object_name = config.get("prefix", "footage/") + segment_path.name
+    data, suffix = _seal_segment(segment_path, encrypted, footage_key, identity)
+    object_name = config.get("prefix", "footage/") + segment_path.name + suffix
 
     # OzmaConnect.upload_footage() — stores ciphertext, no key escrow
     await connect.upload_footage(object_name=object_name, data=data)
@@ -394,6 +636,7 @@ class CameraRecordingManager:
         self._policies: dict[str, RecordingPolicy] = {}
         self._active_jobs: dict[str, RecordingJob] = {}   # key: "{policy_id}:{node_id}"
         self._tasks: list[asyncio.Task] = []
+        self._credential_key_cache: bytes | None = None
 
         self._temp_dir = Path("/tmp/ozma-rec")
 
@@ -604,10 +847,24 @@ class CameraRecordingManager:
     # ------------------------------------------------------------------
 
     async def _start_job(self, policy: RecordingPolicy, node: Any) -> RecordingJob | None:
-        """Start a recording pipeline for a camera node."""
+        """Start a recording pipeline for a camera node.
+
+        Encrypted policies fail closed: if the footage key is unavailable (or
+        the backend cannot encrypt), no job is started so no plaintext segment
+        can be produced under an encrypted policy.
+        """
         job_key = f"{policy.id}:{node.id}"
         if job_key in self._active_jobs:
             return self._active_jobs[job_key]
+
+        try:
+            self._require_footage_key(policy)
+        except CameraRecordingCryptoError as exc:
+            log.error(
+                "Refusing to start camera recording policy %s (%s): %s",
+                policy.id, policy.name, exc,
+            )
+            return None
 
         # Get the RTSP URL from the camera node's stream list
         rtsp_url = self._get_rtsp_url(node, quality="record")
@@ -709,12 +966,17 @@ class CameraRecordingManager:
     async def _upload_loop(self, job: RecordingJob, policy: RecordingPolicy, seg_dir: Path) -> None:
         """Watch seg_dir for completed .mp4 segments and upload them."""
         uploaded: set[str] = set()
-        footage_key: bytes | None = None
-        if policy.encrypted and self._key_store:
-            try:
-                footage_key = self._key_store.derive_subkey("footage")
-            except Exception as exc:
-                log.error("Cannot derive footage key — segments will be unencrypted: %s", exc)
+        try:
+            footage_key = self._require_footage_key(policy)
+        except CameraRecordingCryptoError as exc:
+            # Fail closed: an encrypted policy must never upload plaintext.
+            job.state = RecordingState.ERROR
+            job.last_error = str(exc)
+            log.error(
+                "Aborting camera segment upload for policy %s (%s): %s",
+                policy.id, policy.name, exc,
+            )
+            return
 
         while True:
             try:
@@ -731,6 +993,7 @@ class CameraRecordingManager:
                     except Exception as exc:
                         log.error("Segment upload failed (%s): %s", seg.name, exc)
                         job.last_error = str(exc)
+                await asyncio.sleep(5)
             except asyncio.CancelledError:
                 # Upload any remaining segments before stopping
                 for seg in sorted(seg_dir.glob("*.mp4")):
@@ -744,17 +1007,76 @@ class CameraRecordingManager:
                 break
             except Exception:
                 log.exception("Upload loop error for job %s", job.id)
-            await asyncio.sleep(5)
+                await asyncio.sleep(5)
 
     async def _upload_segment(self, seg_path: Path, policy: RecordingPolicy, footage_key: bytes | None) -> None:
         """Dispatch segment to the configured backend."""
+        identity: SegmentIdentity | None = None
+        if policy.encrypted:
+            if footage_key is None:
+                raise FootageKeyUnavailableError(
+                    f"Encryption requested for {seg_path.name} but footage key is unavailable"
+                )
+            identity = self._segment_identity(seg_path, policy, footage_key)
+
         if policy.backend == StorageBackend.S3:
-            await _upload_to_s3(seg_path, policy.backend_config, policy.encrypted, footage_key)
+            await _upload_to_s3(
+                seg_path, policy.backend_config, policy.encrypted, footage_key, identity,
+            )
         elif policy.backend == StorageBackend.NAS:
-            await _write_to_nas(seg_path, policy.backend_config, policy.encrypted, footage_key)
+            await _write_to_nas(
+                seg_path, policy.backend_config, policy.encrypted, footage_key, identity,
+            )
         elif policy.backend == StorageBackend.CONNECT:
-            await _upload_to_connect(seg_path, policy.backend_config, policy.encrypted, footage_key, self._connect)
+            await _upload_to_connect(
+                seg_path, policy.backend_config, policy.encrypted, footage_key,
+                self._connect, identity,
+            )
         # LOCAL backend: ffmpeg writes directly to Frigate's storage path, no upload needed
+
+    # ------------------------------------------------------------------
+    # Crypto helpers
+    # ------------------------------------------------------------------
+
+    def _require_footage_key(self, policy: RecordingPolicy) -> bytes | None:
+        """Return the footage key for an encrypted policy, or fail closed.
+
+        Returns None only for policies that do not request encryption.
+        """
+        if not policy.encrypted:
+            return None
+        if policy.backend not in ENCRYPTABLE_BACKENDS:
+            raise EncryptionNotSupportedError(
+                f"Backend {policy.backend.value} cannot encrypt camera segments"
+            )
+        if self._key_store is None:
+            raise FootageKeyUnavailableError(
+                "Encryption requested but no key store is configured"
+            )
+        try:
+            key = self._key_store.derive_subkey("footage")
+        except Exception as exc:
+            raise FootageKeyUnavailableError(
+                f"Cannot derive footage key: {exc}"
+            ) from exc
+        if not isinstance(key, (bytes, bytearray)) or len(key) != 32:
+            raise FootageKeyUnavailableError("Footage key has an invalid length")
+        return bytes(key)
+
+    def _segment_identity(
+        self, seg_path: Path, policy: RecordingPolicy, footage_key: bytes,
+    ) -> SegmentIdentity:
+        """Build the authenticated identity bound into a segment's AAD."""
+        try:
+            recorded_at = int(time.mktime(time.strptime(seg_path.stem, "%Y%m%d_%H%M%S")))
+        except (ValueError, OverflowError):
+            recorded_at = int(seg_path.stat().st_mtime)
+        return SegmentIdentity(
+            policy_id=policy.id,
+            segment_id=seg_path.name,
+            recorded_at=recorded_at,
+            key_id=_key_id(footage_key),
+        )
 
     # ------------------------------------------------------------------
     # Helpers
@@ -796,31 +1118,148 @@ class CameraRecordingManager:
     def _policies_path(self) -> Path:
         return self._data_dir / "policies.json"
 
+    @property
+    def _credential_key_path(self) -> Path:
+        return self._data_dir / CREDENTIAL_KEY_FILENAME
+
+    def _credential_key(self, *, create: bool = False) -> bytes:
+        """Load the dedicated 32-byte credential key, optionally creating it.
+
+        Existing sealed credentials never trigger key creation: a missing key
+        is a typed error rather than silently making the records unreadable.
+        """
+        if self._credential_key_cache is not None:
+            return self._credential_key_cache
+
+        self._data_dir.mkdir(parents=True, exist_ok=True)
+        key_path = self._credential_key_path
+        if not key_path.exists() and not create:
+            raise CredentialKeyUnavailableError(
+                "Camera recording credential key is missing"
+            )
+        try:
+            fd = os.open(
+                key_path,
+                os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0),
+                0o600,
+            )
+        except FileExistsError:
+            pass
+        else:
+            with os.fdopen(fd, "wb") as fh:
+                fh.write(os.urandom(32))
+                fh.flush()
+                os.fsync(fh.fileno())
+
+        if key_path.is_symlink():
+            raise CredentialKeyUnavailableError(
+                "Camera recording credential key must not be a symlink"
+            )
+        try:
+            st = key_path.stat()
+        except FileNotFoundError as exc:
+            raise CredentialKeyUnavailableError(
+                "Camera recording credential key is missing"
+            ) from exc
+        if st.st_mode & 0o077:
+            raise CredentialKeyUnavailableError(
+                "Camera recording credential key is accessible to other users"
+            )
+        material = key_path.read_bytes()
+        if len(material) != 32:
+            raise CredentialKeyUnavailableError(
+                "Camera recording credential key is malformed"
+            )
+        self._credential_key_cache = _derive_credential_key(material)
+        return self._credential_key_cache
+
+    @staticmethod
+    def _seal_backend_config(config: dict, key: bytes) -> dict:
+        sealed = dict(config)
+        for name in SENSITIVE_BACKEND_FIELDS:
+            value = sealed.get(name)
+            if isinstance(value, str) and value and not _is_sealed_credential(value):
+                sealed[name] = _seal_credential(value, key)
+        return sealed
+
+    def _open_backend_config(self, config: dict) -> tuple[dict, list[str]]:
+        """Decrypt sealed credentials; report any legacy plaintext fields."""
+        opened = dict(config)
+        plaintext: list[str] = []
+        key: bytes | None = None
+        for name in SENSITIVE_BACKEND_FIELDS:
+            value = opened.get(name)
+            if not isinstance(value, str) or not value:
+                continue
+            if _is_sealed_credential(value):
+                if key is None:
+                    key = self._credential_key()
+                opened[name] = _unseal_credential(value, key)
+            else:
+                plaintext.append(name)
+        return opened, plaintext
+
     def _save(self) -> None:
         self._data_dir.mkdir(parents=True, exist_ok=True)
+        key: bytes | None = None
+        payload: list[dict] = []
+        for policy in self._policies.values():
+            config = dict(policy.backend_config)
+            if any(
+                isinstance(config.get(name), str)
+                and config.get(name)
+                and not _is_sealed_credential(config.get(name))
+                for name in SENSITIVE_BACKEND_FIELDS
+            ):
+                if key is None:
+                    key = self._credential_key(create=True)
+                config = self._seal_backend_config(config, key)
+            payload.append({**policy.to_dict(), "backend_config": config})
+
         tmp = self._policies_path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(
-            [p.to_dict() for p in self._policies.values()],
-            indent=2,
-        ))
-        # Restore credentials that were redacted in to_dict()
-        # by saving the raw backend_config separately
-        raw = [
-            {**p.to_dict(), "backend_config": p.backend_config}
-            for p in self._policies.values()
-        ]
-        tmp.write_text(json.dumps(raw, indent=2))
-        tmp.chmod(0o600)
-        tmp.rename(self._policies_path)
+        fd = os.open(
+            tmp,
+            os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0),
+            0o600,
+        )
+        with os.fdopen(fd, "w") as fh:
+            json.dump(payload, fh, indent=2)
+            fh.flush()
+        os.chmod(tmp, 0o600)
+        tmp.replace(self._policies_path)
 
     def _load(self) -> None:
         if not self._policies_path.exists():
             return
+        migrated: list[tuple[str, list[str]]] = []
         try:
             items = json.loads(self._policies_path.read_text())
             for item in items:
-                p = RecordingPolicy.from_dict(item)
-                self._policies[p.id] = p
+                config, plaintext = self._open_backend_config(
+                    item.get("backend_config", {})
+                )
+                policy = RecordingPolicy.from_dict({**item, "backend_config": config})
+                self._policies[policy.id] = policy
+                if plaintext:
+                    migrated.append((policy.id, plaintext))
+            if migrated:
+                # Explicit one-way migration: new writes are always sealed.
+                try:
+                    self._save()
+                except CredentialCryptoError as exc:
+                    raise CredentialMigrationRequiredError(
+                        "Plaintext camera recording credentials require migration "
+                        f"for policies {[policy_id for policy_id, _ in migrated]}"
+                    ) from exc
+                log.warning(
+                    "Migrated plaintext camera recording credentials to sealed "
+                    "storage for %d policies: %s",
+                    len(migrated),
+                    [(policy_id, fields) for policy_id, fields in migrated],
+                )
             log.info("Loaded %d recording policies", len(self._policies))
+        except CredentialCryptoError:
+            self._policies.clear()
+            raise
         except Exception:
             log.exception("Failed to load recording policies")

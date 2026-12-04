@@ -359,6 +359,7 @@ mod tests {
                 ]),
             },
             planning: PlanningReference::default(),
+            firmware: Default::default(),
             evidence: vec![],
             outputs: vec![ozma_device_ir::Output {
                 id: "powered".into(),

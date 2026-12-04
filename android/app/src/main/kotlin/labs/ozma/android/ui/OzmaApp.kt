@@ -3375,7 +3375,7 @@ private fun SettingsScreen(
                 issuedAtEpochMs = cert.notBefore.time,
                 expiresAtEpochMs = cert.notAfter.time,
             )
-            decision to identity.getRecordedBackingTier()
+            Triple(decision, identity.getRecordedBackingTier(), cert)
         } else {
             null
         }
@@ -3486,7 +3486,7 @@ private fun SettingsScreen(
                 ) {
                     Text("mTLS Certificate Lifecycle", style = MaterialTheme.typography.titleMedium)
                     if (certInfo != null) {
-                        val (decision, backingTier) = certInfo
+                        val (decision, backingTier, certificate) = certInfo
                         val stateLabel = when (decision.state) {
                             CertLifecycleState.OK -> "Healthy"
                             CertLifecycleState.RENEW_RECOMMENDED -> "Renewal Recommended (Day 15+)"
@@ -3500,6 +3500,17 @@ private fun SettingsScreen(
                         )
                         Text(
                             text = "Key backing tier: ${backingTier.wireValue}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        val serial = identity.getRecordedCertificateSerial()
+                            ?: certificate.serialNumber.toString(16)
+                        val expiresAt = identity.getRecordedCertificateExpiryEpochMs()
+                            ?: certificate.notAfter.time
+                        Text(
+                            text = "Serial: $serial • Expires: " +
+                                java.text.DateFormat.getDateTimeInstance()
+                                    .format(java.util.Date(expiresAt)),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

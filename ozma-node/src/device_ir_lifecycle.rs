@@ -22,6 +22,7 @@ use crate::{
     serial::SerialService,
 };
 use ozma_component::update_contract::SignedUpdate;
+use ozma_component::{SignatureAlgorithm, SigningTrustStore};
 use std::collections::BTreeMap;
 
 const ASSIGNMENT_DOMAIN: &[u8] = b"ozma-device-ir-assignment-v1\0";
@@ -90,18 +91,57 @@ pub fn parse_authority_keys<'a>(
     Ok(keys)
 }
 
-pub fn publisher_keys_from_env() -> Result<HashMap<String, [u8; 32]>, String> {
+pub fn publisher_keys_from_env() -> Result<SigningTrustStore, String> {
     let entries = match std::env::var("OZMA_DEVICE_IR_PUBLISHER_KEYS") {
         Ok(entries) => entries,
-        Err(std::env::VarError::NotPresent) => return Ok(HashMap::new()),
+        Err(std::env::VarError::NotPresent) => return Ok(SigningTrustStore::new()),
         Err(error) => return Err(error.to_string()),
     };
-    parse_authority_keys(
-        entries
-            .split([',', ';'])
-            .map(str::trim)
-            .filter(|entry| !entry.is_empty()),
-    )
+    let allow_legacy = matches!(
+        std::env::var("OZMA_DEVICE_IR_ALLOW_LEGACY_V1").as_deref(),
+        Ok("1") | Ok("true") | Ok("TRUE")
+    );
+    parse_publisher_keys(entries.split([',', ';']), allow_legacy)
+}
+
+/// Parse `KEY_ID=[algorithm:]HEX` publisher trust entries. The algorithm is
+/// optional for legacy Ed25519 configuration; ML-DSA-65 keys must name it.
+pub fn parse_publisher_keys<'a>(
+    entries: impl IntoIterator<Item = &'a str>,
+    allow_legacy_v1: bool,
+) -> Result<SigningTrustStore, String> {
+    let mut trust = SigningTrustStore::with_legacy_v1(allow_legacy_v1);
+    for entry in entries {
+        let entry = entry.trim();
+        if entry.is_empty() {
+            continue;
+        }
+        let (id, rest) = entry.split_once('=').ok_or("expected KEY_ID=HEX")?;
+        let id = id.trim();
+        if !ozma_device_ir::is_valid_signer_key_id(id) {
+            return Err("invalid authority key id".to_owned());
+        }
+        let (algorithm, encoded) = match rest.trim().split_once(':') {
+            Some(("ed25519", encoded)) => (SignatureAlgorithm::Ed25519, encoded),
+            Some(("ml-dsa-65-v1", encoded)) => (SignatureAlgorithm::MlDsa65V1, encoded),
+            Some((other, _)) => return Err(format!("unsupported signature algorithm '{other}'")),
+            None => (SignatureAlgorithm::Ed25519, rest.trim()),
+        };
+        let expected = algorithm.public_key_len() * 2;
+        if encoded.len() != expected {
+            return Err(format!(
+                "publisher key `{id}` must have {expected} hex characters for {algorithm}"
+            ));
+        }
+        let key = decode_hex(encoded).ok_or_else(|| format!("invalid publisher key `{id}`"))?;
+        if key.len() != algorithm.public_key_len() {
+            return Err(format!("invalid publisher key `{id}`"));
+        }
+        trust
+            .insert(id.to_owned(), algorithm, key)
+            .map_err(|error| error.to_string())?;
+    }
+    Ok(trust)
 }
 
 impl SignedAssignment {
@@ -167,7 +207,7 @@ pub struct LifecycleState {
 /// persisted with an assignment.
 pub struct DeviceIrLifecycleContext {
     pub assignment_keys: HashMap<String, [u8; 32]>,
-    pub publisher_keys: HashMap<String, [u8; 32]>,
+    pub publisher_keys: SigningTrustStore,
     pub now: u64,
     pub node_id: String,
     pub hardware: String,
@@ -320,7 +360,7 @@ impl DeviceIrLifecycleStore {
         &self,
         assignment: &SignedAssignment,
         assignment_keys: &HashMap<String, [u8; 32]>,
-        publisher_keys: &HashMap<String, [u8; 32]>,
+        publisher_keys: &SigningTrustStore,
         now: u64,
         node_id: &str,
         hardware: &str,
@@ -708,11 +748,13 @@ fn decode_sig(s: &str) -> Option<[u8; 64]> {
     v.try_into().ok()
 }
 fn decode_hex(s: &str) -> Option<Vec<u8>> {
-    if s.len() % 2 != 0 {
+    if !s.len().is_multiple_of(2) {
         return None;
     }
     s.as_bytes()
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|c| Some((digit(c[0])? << 4) | digit(c[1])?))
         .collect()
 }
@@ -753,7 +795,7 @@ mod tests {
     ) -> (
         SignedAssignment,
         HashMap<String, [u8; 32]>,
-        HashMap<String, [u8; 32]>,
+        SigningTrustStore,
     ) {
         let pubkey = IdentityKeyPair::from_seed(&[61; 32]);
         let assigner = IdentityKeyPair::from_seed(&[62; 32]);
@@ -764,6 +806,7 @@ mod tests {
                 contract_version: 1,
                 release_id: format!("ir-{generation}"),
                 operation: "device_ir_activate".into(),
+                flash_method_id: None,
                 artifact_type: ArtifactType::DeviceIrBundle,
                 target_id: "node-1".into(),
                 compatible_hardware: vec!["board-r1".into()],
@@ -774,6 +817,7 @@ mod tests {
                 runtime_abi: Some(DEVICE_RUNTIME_ABI),
                 capabilities: BTreeSet::new(),
                 resource_bindings: BTreeSet::from([binding.into()]),
+                signature_algorithm: None,
             },
             "publisher".into(),
             &pubkey,
@@ -792,14 +836,20 @@ mod tests {
         (
             SignedAssignment::sign(payload, "authority".into(), &assigner),
             HashMap::from([("authority".into(), assigner.public_key())]),
-            HashMap::from([("publisher".into(), pubkey.public_key())]),
+            {
+                let mut trust = SigningTrustStore::new();
+                trust
+                    .insert_ed25519("publisher", pubkey.public_key())
+                    .unwrap();
+                trust
+            },
         )
     }
     fn stage(
         store: &DeviceIrLifecycleStore,
         a: &SignedAssignment,
         ak: &HashMap<String, [u8; 32]>,
-        pk: &HashMap<String, [u8; 32]>,
+        pk: &SigningTrustStore,
         allowed: &BTreeSet<String>,
     ) -> Result<(), LifecycleError> {
         stage_with_grants(
@@ -815,7 +865,7 @@ mod tests {
         store: &DeviceIrLifecycleStore,
         a: &SignedAssignment,
         ak: &HashMap<String, [u8; 32]>,
-        pk: &HashMap<String, [u8; 32]>,
+        pk: &SigningTrustStore,
         allowed: &BTreeSet<String>,
         grants: &BTreeSet<String>,
     ) -> Result<(), LifecycleError> {
@@ -887,7 +937,7 @@ mod tests {
 
     fn context(
         ak: &HashMap<String, [u8; 32]>,
-        pk: &HashMap<String, [u8; 32]>,
+        pk: &SigningTrustStore,
         allowed: &[&str],
     ) -> DeviceIrLifecycleContext {
         DeviceIrLifecycleContext {
