@@ -209,6 +209,10 @@ not yet have a reviewed source commit):
   fixture and rejects adding real firmware provenance to those old signed
   bytes. The routing intent, quality and switch pages redirect superseded
   portable semantics while preserving legacy paths, headings and encodings.
+- Wider runtime CI is not all green. On the unchanged runtime base `40abf9d5a`,
+  OpenAPI drift, the crypto job's missing `libpam`, formatting/Clippy, and a
+  scene reconnect `PeerClosed` were already observed. The signed Device IR
+  failure on that base is the one addressed in this change.
 
 - The runtime index still pins `12b8824809ab3fe3e131074da310d965d8ec1a06`.
   SDK `main` advanced to `75659d3bd5bc363fc0cfb20c95d3c3545dad9972`:
