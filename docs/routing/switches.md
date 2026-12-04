@@ -72,27 +72,11 @@ us what they set, or `user` if they explicitly confirmed it.
 
 ### Router Behaviour with Switches
 
-1. **Confirmed switches**: The router MUST treat switchable internal links like
-   any other link. It MAY activate routes, read state, and trust the response.
-
-2. **Write-only switches**: The router MUST send the switch command and mark the
-   internal link as active with `commanded` quality. If the pipeline then fails
-   (e.g., no video arriving when expected), the router SHOULD retry or alert the
-   user, since the switch state is uncertain.
-
-3. **Manual switches**: The router MUST NOT attempt to activate routes — it
-   SHOULD only recommend the required action. The pipeline MUST be marked as
-   requiring user action. Once the user confirms the switch position, the route
-   SHOULD be marked `user` quality.
-
-4. **Event-only switches**: The router MUST observe state changes (e.g., a KVM
-   switch with hotkey detection that reports which input is active) but MUST NOT
-   command changes. These devices MAY be used for integrating existing
-   infrastructure the user controls manually but Ozma should be aware of.
-
-The router MUST check control path reachability before attempting to switch a
-writable device. If the control interface (serial, IP, IR) is unavailable, the
-router MUST NOT assume the switch will succeed.
+For portable feedback, admission and uncertain effects, use the SDK
+[routing profile](https://github.com/ozmalabs/ozma-sdk/blob/v0.1.0-dev.10/spec/prose/profiles/routing.md#evidence-and-switches).
+The matrix and controllability values above are draft runtime model shapes.
+In particular, a write-only device can produce command history while leaving
+the active route unresolved.
 
 ### Examples
 
