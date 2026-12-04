@@ -226,6 +226,22 @@ key observations and a publisher exit. The older paired batch overlapped
 part of this run and host I/O pressure varied, so this was not an isolated
 qualification of the new observer. It did not meet the latency target.
 
+With the same pinned on-demand observer, a serial batch staged the fixture,
+Chromium executables and profiles, snapshots, and logs on `/applications`
+(ZFS). All 30 runs exited cleanly and observed presentation overlap (0 ms
+gap). The host's pre-run full I/O pressure (Linux PSI, `avg10`) ranged from
+52.02% to 71.33%. Chromium needed a short temporary profile path on the
+same filesystem; an earlier long-path launch failed before measurement.
+
+| Browser send to changed canvas | p50 | p95 | Max |
+| --- | ---: | ---: | ---: |
+| Keydown | 107.2 ms | 149.6 ms | 168.5 ms |
+| Keyup | 102.4 ms | 164.1 ms | 168.2 ms |
+
+Keydown met the 150 ms p95 target for this loopback configuration; keyup
+missed by 14.1 ms. The run did not measure startup, reverse handoff, or
+physical display latency.
+
 On the Linux loopback host (Xvfb 640×480×24, Openbox 3.6.1, Playwright
 1.58.0 / Chromium 145.0.7632.6), one headed publisher sent authenticated
 observations to `/api/v1/app-host/instances` and scene updates through a
