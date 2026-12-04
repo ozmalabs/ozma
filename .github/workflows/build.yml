@@ -9,6 +9,10 @@ on:
         description: 'Also build the deprecated Python ozma-agent DMG/EXE (not part of the Rust release)'
         type: boolean
         default: false
+      proxmox_package:
+        description: 'Also build the experimental Proxmox plugin Debian package'
+        type: boolean
+        default: false
 
 env:
   CARGO_TERM_COLOR: always
@@ -345,6 +349,26 @@ jobs:
           path: |
             ozma-webrtc-helper.tar.gz
             ozma-webrtc-helper.tar.gz.sha256
+          if-no-files-found: error
+
+  # ── Experimental Proxmox plugin package (manual opt-in only) ────────────
+  proxmox-package:
+    name: Proxmox plugin Debian package [experimental, manual opt-in]
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.proxmox_package }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Debian packaging dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y dpkg-dev debhelper dh-python python3-all
+      - name: Build Proxmox plugin package
+        run: dpkg-buildpackage -us -uc -b
+        working-directory: proxmox-plugin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: experimental-proxmox-plugin-deb
+          path: '*.deb'
           if-no-files-found: error
 
   # ── Deprecated Python agent installers (manual opt-in only) ─────────────
