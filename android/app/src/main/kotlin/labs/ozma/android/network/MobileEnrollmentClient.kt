@@ -10,12 +10,14 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayInputStream
 import java.net.Socket
 import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.Principal
 import java.security.PrivateKey
 import java.security.SecureRandom
+import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLContext
@@ -44,8 +46,22 @@ data class EnrollmentResponse(
     val allowedIps: List<String>,
 )
 
+data class RenewalProofBody(
+    val signatureBase64: String,
+    val timestamp: Long,
+    val expiresAt: Long,
+)
+
+data class RenewalRequest(
+    val csrPem: String,
+    val proof: RenewalProofBody,
+    val deviceId: String? = null,
+)
+
 data class RenewalResponse(
     val clientCertificatePem: String,
+    val caCertificatePem: String,
+    val certSerial: String?,
     val expiresAtEpochMs: Long,
 )
 
@@ -116,20 +132,56 @@ class MobileEnrollmentClient(
     }
 
     /** `POST /api/v1/mobile/renew` (mTLS-authenticated; TLS session resumption disabled). */
-    fun renew(mtlsPublicKeyDerBase64: String): Result<RenewalResponse> {
-        val bodyJson = JSONObject()
-            .put("mtls_public_key", mtlsPublicKeyDerBase64)
+    fun renew(request: RenewalRequest): Result<RenewalResponse> {
+        val bodyJson = buildRenewalBody(request)
         val httpReq = Request.Builder()
             .url("${baseUrl.trimEnd('/')}/api/v1/mobile/renew")
             .post(bodyJson.toString().toRequestBody(jsonMediaType))
             .build()
 
         return executeJson(buildClient(requireMtls = true), httpReq) { obj ->
+            val certificatePem = obj.getString("mtls_certificate_pem")
             RenewalResponse(
-                clientCertificatePem = obj.getString("client_certificate_pem"),
-                expiresAtEpochMs = obj.getLong("expires_at_epoch_ms"),
+                clientCertificatePem = certificatePem,
+                caCertificatePem = obj.getString("ca_certificate_pem"),
+                certSerial = obj.optString("cert_serial").takeIf { it.isNotBlank() },
+                expiresAtEpochMs = renewalExpiryEpochMs(obj, certificatePem),
             )
         }
+    }
+
+    internal fun buildRenewalBody(request: RenewalRequest): JSONObject {
+        val proofJson = JSONObject()
+            .put("signature", request.proof.signatureBase64)
+            .put("timestamp", request.proof.timestamp)
+            .put("expires_at", request.proof.expiresAt)
+        return JSONObject()
+            .put("csr_pem", request.csrPem)
+            .put("renew_proof", proofJson)
+            .apply {
+                if (!request.deviceId.isNullOrBlank()) {
+                    put("device_id", request.deviceId)
+                }
+            }
+    }
+
+    private fun renewalExpiryEpochMs(obj: JSONObject, certificatePem: String): Long {
+        // The controller returns Unix seconds as a float; older fixtures may
+        // carry milliseconds, so accept only implausibly small values as seconds.
+        val raw = obj.optDouble("expires_at", Double.NaN)
+        if (!raw.isNaN() && raw > 0.0) {
+            return if (raw < 100_000_000_000.0) (raw * 1000.0).toLong() else raw.toLong()
+        }
+        return runCatching {
+            val der = java.util.Base64.getMimeDecoder().decode(
+                certificatePem
+                    .replace("-----BEGIN CERTIFICATE-----", "")
+                    .replace("-----END CERTIFICATE-----", ""),
+            )
+            val certificate = CertificateFactory.getInstance("X.509")
+                .generateCertificate(ByteArrayInputStream(der)) as X509Certificate
+            certificate.notAfter.time
+        }.getOrDefault(0L)
     }
 
     /** `GET /api/v1/mobile/devices` (mTLS-authenticated). */
@@ -178,6 +230,14 @@ class MobileEnrollmentClient(
         revoked = obj.optBoolean("revoked", false),
     )
 
+    private fun parseApiError(statusCode: Int, body: String): MobileApiException {
+        val detail = runCatching { JSONObject(body).optJSONObject("detail") }.getOrNull()
+        val code = detail?.optString("code")?.takeIf { it.isNotBlank() }
+        val message = detail?.optString("message")?.takeIf { it.isNotBlank() }
+            ?: body
+        return MobileApiException(statusCode, message, code)
+    }
+
     private fun <T> executeJson(
         client: OkHttpClient,
         request: Request,
@@ -188,7 +248,7 @@ class MobileEnrollmentClient(
                 val body = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
                     return Result.failure(
-                        MobileApiException(response.code, body.ifEmpty { response.message }),
+                        parseApiError(response.code, body.ifEmpty { response.message }),
                     )
                 }
                 val json = if (body.isBlank()) JSONObject() else JSONObject(body)
@@ -271,5 +331,20 @@ class MobileEnrollmentClient(
     }
 }
 
-class MobileApiException(val statusCode: Int, message: String) :
-    RuntimeException("HTTP $statusCode: $message")
+class MobileApiException(
+    val statusCode: Int,
+    val detailMessage: String,
+    val code: String? = null,
+) : RuntimeException(
+    buildString {
+        append("HTTP $statusCode")
+        if (!code.isNullOrBlank()) append(" [$code]")
+        append(": $detailMessage")
+    },
+) {
+    /** Typed renewal proof/key rejections that must be shown, not blindly retried. */
+    val isRenewalProofRejection: Boolean
+        get() = code == "invalid_renew_proof" ||
+            code == "renew_key_unchanged" ||
+            code?.startsWith("renew_proof_") == true
+}

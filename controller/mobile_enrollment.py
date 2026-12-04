@@ -11,19 +11,23 @@ from __future__ import annotations
 
 import base64
 import binascii
+import hashlib
 import ipaddress
 import json
 import logging
+import os
 import secrets
 import threading
 import time
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from typing import Any, Callable
+from pathlib import Path
+from typing import Any, Callable, Mapping, Protocol, Sequence
 from urllib.parse import parse_qs, unquote
 
 from cryptography import x509
+from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
@@ -49,6 +53,27 @@ MAX_PHONE_VIDEO_FRAME_BYTES = 524288
 MIN_PHONE_VIDEO_DIMENSION = 1
 MAX_PHONE_VIDEO_DIMENSION = 4096
 VALID_PHONE_VIDEO_CODECS = frozenset({"jpeg", "h264", "h265"})
+
+# Mobile Client CA / device state persistence. The production controller passes
+# an explicit state directory; unit tests may keep the manager in-memory by
+# omitting state_dir.
+DEFAULT_MOBILE_STATE_DIR = Path(__file__).resolve().parent / "mobile_state"
+MOBILE_CA_CERT_FILE = "mobile-ca.cert.pem"
+MOBILE_CA_KEY_FILE = "mobile-ca.key.pem"
+MOBILE_STATE_FILE = "mobile-enrollment-state.json"
+MOBILE_STATE_VERSION = 1
+
+# Renewal proof-of-possession. The signed payload is newline-delimited and
+# domain-separated; the signature is ECDSA P-256/SHA-256 made by the private key
+# of the *current* client certificate.
+RENEW_PROOF_DOMAIN = "ozma-mobile-renew-proof-v1"
+MAX_RENEW_PROOF_AGE_SECONDS = 300
+MAX_RENEW_PROOF_TTL_SECONDS = 600
+RENEW_PROOF_FUTURE_SKEW_SECONDS = 60
+MAX_RENEW_SIGNATURE_BYTES = 1024
+
+TRUSTED_CLIENT_CERT_PROXY_ENV = "OZMA_TRUST_CLIENT_CERT_PROXY"
+CLIENT_CERT_PROXY_HEADERS = ("x-client-cert", "x-ssl-client-cert")
 
 
 class MobileEnrollmentError(Exception):
@@ -126,17 +151,259 @@ def _extract_p256_public_key(
     return pub
 
 
+def _spki_der(public_key: ec.EllipticCurvePublicKey) -> bytes:
+    """Canonical DER SubjectPublicKeyInfo for a P-256 public key."""
+    return public_key.public_bytes(
+        serialization.Encoding.DER,
+        serialization.PublicFormat.SubjectPublicKeyInfo,
+    )
+
+
+def _spki_sha256(public_key: ec.EllipticCurvePublicKey) -> str:
+    return hashlib.sha256(_spki_der(public_key)).hexdigest()
+
+
+def build_renew_proof_payload(
+    *,
+    old_cert_fingerprint: str,
+    new_spki_sha256: str,
+    user_id: str,
+    device_id: str,
+    timestamp: int,
+    expires_at: int,
+) -> bytes:
+    """Canonical, domain-separated payload signed during certificate renewal.
+
+    Every field is bound into the signature so a proof cannot be transplanted
+    to another certificate, device, key, or time window.
+    """
+    fields = (
+        RENEW_PROOF_DOMAIN,
+        f"old_cert_sha256={old_cert_fingerprint}",
+        f"new_spki_sha256={new_spki_sha256}",
+        f"user_id={user_id}",
+        f"device_id={device_id}",
+        f"timestamp={int(timestamp)}",
+        f"expires_at={int(expires_at)}",
+    )
+    return ("\n".join(fields) + "\n").encode("utf-8")
+
+
+def _decode_renew_signature(raw: Any) -> bytes:
+    if isinstance(raw, bytes):
+        signature = raw
+    elif isinstance(raw, str):
+        try:
+            signature = base64.b64decode(raw.strip(), validate=True)
+        except (binascii.Error, ValueError) as exc:
+            raise MobileEnrollmentError(
+                "invalid_renew_proof", "renewal signature is not valid base64", 401
+            ) from exc
+    else:
+        raise MobileEnrollmentError(
+            "renew_proof_required", "renewal proof signature is required", 401
+        )
+    if not signature or len(signature) > MAX_RENEW_SIGNATURE_BYTES:
+        raise MobileEnrollmentError(
+            "invalid_renew_proof", "renewal signature has an invalid length", 401
+        )
+    return signature
+
+
+def _proof_timestamp(value: Any, field: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        raise MobileEnrollmentError(
+            "invalid_renew_proof", f"renewal proof {field} is required", 401
+        )
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError) as exc:
+        raise MobileEnrollmentError(
+            "invalid_renew_proof", f"renewal proof {field} must be an integer", 401
+        ) from exc
+    return parsed
+
+
+def _ensure_private_dir(directory: Path) -> None:
+    try:
+        directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+        os.chmod(directory, 0o700)
+    except OSError as exc:
+        raise MobileEnrollmentError(
+            "mobile_state_io", f"create mobile state directory {directory}: {exc}", 500
+        ) from exc
+
+
+def _secure_write(path: Path, data: bytes) -> None:
+    """Atomically write a ``0600`` file inside an already-private directory."""
+    tmp = path.with_name(f".{path.name}.tmp.{os.getpid()}.{threading.get_ident()}")
+    try:
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        try:
+            os.write(fd, data)
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, path)
+        os.chmod(path, 0o600)
+    except OSError as exc:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise MobileEnrollmentError(
+            "mobile_state_io", f"write mobile state file {path}: {exc}", 500
+        ) from exc
+
+
+def _parse_trusted_proxy_networks(raw: str | Sequence[str] | None) -> tuple[ipaddress._BaseNetwork, ...]:
+    """Parse ``OZMA_TRUST_CLIENT_CERT_PROXY`` CIDRs."""
+    if raw is None:
+        return ()
+    entries = [raw] if isinstance(raw, str) else list(raw)
+    networks: list[ipaddress._BaseNetwork] = []
+    for entry in entries:
+        for part in str(entry or "").replace(";", ",").split(","):
+            cleaned = part.strip()
+            if not cleaned:
+                continue
+            try:
+                networks.append(ipaddress.ip_network(cleaned, strict=False))
+            except ValueError as exc:
+                raise MobileEnrollmentError(
+                    "invalid_client_cert_proxy",
+                    f"invalid trusted client certificate proxy CIDR: {cleaned}",
+                    500,
+                ) from exc
+    return tuple(networks)
+
+
+def _client_ip(request: Request) -> ipaddress._BaseAddress | None:
+    client = request.client
+    if client is None or not client.host:
+        return None
+    try:
+        address = ipaddress.ip_address(client.host)
+    except ValueError:
+        return None
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
+        return address.ipv4_mapped
+    return address
+
+
+def _der_cert_to_pem(der: bytes) -> str:
+    try:
+        cert = x509.load_der_x509_certificate(der)
+    except ValueError as exc:
+        raise MobileEnrollmentError(
+            "invalid_client_cert", f"invalid DER client certificate: {exc}", 401
+        ) from exc
+    return cert.public_bytes(serialization.Encoding.PEM).decode("ascii")
+
+
+def _normalise_client_cert(value: Any) -> str:
+    if isinstance(value, bytes):
+        if b"BEGIN CERTIFICATE" in value:
+            return value.decode("utf-8", errors="strict")
+        return _der_cert_to_pem(value)
+    if not isinstance(value, str) or not value.strip():
+        return ""
+    text = value.strip()
+    if "BEGIN CERTIFICATE" in text:
+        return text
+    decoded = unquote(text)
+    if "BEGIN CERTIFICATE" in decoded:
+        return decoded
+    try:
+        return base64.b64decode(decoded, validate=True).decode("utf-8")
+    except (binascii.Error, UnicodeDecodeError):
+        return decoded
+
+
+def _tls_peer_certificate(request: Request) -> str:
+    """Read a peer certificate only from the ASGI/TLS transport, never headers."""
+    extensions = request.scope.get("extensions")
+    if isinstance(extensions, dict):
+        tls = extensions.get("tls")
+        if isinstance(tls, dict):
+            for key in ("client_cert", "peer_cert"):
+                cert = _normalise_client_cert(tls.get(key))
+                if cert:
+                    return cert
+            chain = tls.get("client_cert_chain")
+            if isinstance(chain, (list, tuple)) and chain:
+                cert = _normalise_client_cert(chain[0])
+                if cert:
+                    return cert
+
+    ssl_object = request.scope.get("ssl_object")
+    if ssl_object is not None:
+        getter = getattr(ssl_object, "getpeercert", None)
+        if callable(getter):
+            try:
+                der = getter(binary_form=True)
+            except TypeError:
+                der = None
+            except Exception:
+                der = None
+            if der:
+                return _der_cert_to_pem(der)
+
+    transport = request.scope.get("transport")
+    if transport is not None:
+        getter = getattr(transport, "get_extra_info", None)
+        if callable(getter):
+            try:
+                peercert = getter("peercert")
+            except Exception:
+                peercert = None
+            if peercert:
+                return _normalise_client_cert(peercert)
+
+    state_cert = getattr(request.state, "mtls_cert_pem", None)
+    if state_cert:
+        return _normalise_client_cert(state_cert)
+    return ""
+
+
+class AttestationVerifier(Protocol):
+    """Server-side attestation verifier plug-in.
+
+    Implementations must validate a Play Integrity token, an Android Key
+    Attestation chain, or an iOS App Attest assertion against the platform's
+    trust roots. Only an exact ``True`` return means the token is verified;
+    ``False`` or an exception is a failure. The controller never treats
+    client-supplied ``verified`` flags or verdict JSON as evidence.
+    """
+
+    def verify(
+        self,
+        *,
+        token: str,
+        platform: str,
+        key_backing_tier: str,
+        user_id: str,
+        device_id: str,
+    ) -> bool:
+        """Return ``True`` only when the attestation token verifies."""
+
+
 def _evaluate_attestation(
     *,
     platform: str,
     key_backing_tier: str,
-    key_attestation: Any,
-    play_integrity_verdict: Any,
+    attestation_token: str | None,
+    verifier: AttestationVerifier | None,
+    user_id: str,
+    device_id: str,
 ) -> tuple[str, list[str]]:
-    """Evaluate Android Key Attestation / Play Integrity or iOS App Attest inputs.
+    """Evaluate server-side attestation without trusting client assertions.
 
-    Returns ``(verdict, reasons)`` where ``verdict`` is one of
-    ``"verified"``, ``"unverified"``, or ``"failed"``.
+    Returns ``(verdict, reasons)`` where ``verdict`` is one of ``"verified"``,
+    ``"unverified"``, or ``"failed"``. Without a configured verifier every
+    enrollment is ``unverified``; a policy that requires integrity must then
+    fail closed (the caller enforces that).
     """
     reasons: list[str] = []
     tier = (key_backing_tier or "software").strip().lower()
@@ -147,45 +414,37 @@ def _evaluate_attestation(
             400,
         )
 
-    integrity_passed = True
-    if isinstance(play_integrity_verdict, dict):
-        if play_integrity_verdict.get("passed") is False:
-            integrity_passed = False
-            reasons.append("play_integrity_failed")
-        verdicts = play_integrity_verdict.get("deviceRecognitionVerdict")
-        if isinstance(verdicts, list) and verdicts and "MEETS_DEVICE_INTEGRITY" not in verdicts and "MEETS_STRONG_INTEGRITY" not in verdicts:
-            integrity_passed = False
-            reasons.append("play_integrity_missing_device_integrity")
-    elif isinstance(play_integrity_verdict, str):
-        norm = play_integrity_verdict.strip().lower()
-        if norm in {"failed", "fail", "rejected", "untrusted"}:
-            integrity_passed = False
-            reasons.append("play_integrity_failed")
-
-    if not integrity_passed:
-        return "failed", reasons
-
-    has_attestation = bool(key_attestation)
-    if isinstance(key_attestation, dict) and key_attestation.get("verified") is False:
-        return "failed", ["key_attestation_failed"]
-
-    if platform == "android":
-        if has_attestation and tier in {"strongbox", "tee"}:
-            return "verified", reasons
-        if not has_attestation:
-            reasons.append("missing_key_attestation")
-        if tier == "software":
-            reasons.append("software_backed_key")
+    token = (attestation_token or "").strip()
+    if not token:
+        reasons.append("missing_attestation_token")
         return "unverified", reasons
 
-    if platform == "ios":
-        if has_attestation and tier == "secure_enclave":
-            return "verified", reasons
-        if not has_attestation:
-            reasons.append("missing_app_attest")
+    if verifier is None:
+        reasons.append("attestation_verifier_not_configured")
         return "unverified", reasons
 
-    return ("verified" if has_attestation else "unverified"), reasons
+    try:
+        accepted = verifier.verify(
+            token=token,
+            platform=platform,
+            key_backing_tier=tier,
+            user_id=user_id,
+            device_id=device_id,
+        )
+    except Exception:  # verifier failures are policy failures, not 500s
+        log.warning(
+            "Attestation verifier %s raised for platform=%s device=%s",
+            type(verifier).__name__,
+            platform,
+            device_id,
+            exc_info=True,
+        )
+        return "failed", ["attestation_verification_error"]
+
+    if accepted is not True:
+        return "failed", ["attestation_verification_failed"]
+
+    return "verified", reasons
 
 
 def _parse_node_enroll_uri(uri: str) -> dict[str, str | None]:
@@ -532,12 +791,47 @@ class AgentApprovalQueue:
 
 
 class MobileClientCA:
-    """Dedicated P-256 Mobile Client CA for signing mobile mTLS certificates."""
+    """Dedicated P-256 Mobile Client CA for signing mobile mTLS certificates.
 
-    def __init__(self, common_name: str = "Ozma Mobile Client CA") -> None:
+    With ``state_dir`` the CA certificate/key pair is persisted as
+    ``mobile-ca.cert.pem``/``mobile-ca.key.pem`` (``0600`` inside ``0700``) and
+    loaded on the next start. A missing pair is created once; a partial,
+    malformed, or mismatched pair raises a typed error instead of silently
+    regenerating and invalidating every enrolled device.
+    """
+
+    def __init__(
+        self,
+        common_name: str = "Ozma Mobile Client CA",
+        *,
+        state_dir: str | os.PathLike[str] | None = None,
+    ) -> None:
+        self._common_name = common_name
+        self._state_dir = Path(state_dir).expanduser() if state_dir is not None else None
+        if self._state_dir is None:
+            self._generate()
+        else:
+            _ensure_private_dir(self._state_dir)
+            cert_path = self._state_dir / MOBILE_CA_CERT_FILE
+            key_path = self._state_dir / MOBILE_CA_KEY_FILE
+            cert_present = cert_path.is_file()
+            key_present = key_path.is_file()
+            if cert_present != key_present:
+                raise MobileEnrollmentError(
+                    "mobile_ca_incomplete",
+                    f"mobile CA state must contain both {MOBILE_CA_CERT_FILE} and {MOBILE_CA_KEY_FILE}",
+                    500,
+                )
+            if cert_present and key_present:
+                self._load(cert_path, key_path)
+            else:
+                self._generate()
+                self._persist()
+
+    def _generate(self) -> None:
         self._private_key = ec.generate_private_key(ec.SECP256R1())
         now = datetime.now(timezone.utc)
-        subject = issuer = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, common_name)])
+        subject = issuer = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, self._common_name)])
         self._ca_cert = (
             x509.CertificateBuilder()
             .subject_name(subject)
@@ -565,6 +859,74 @@ class MobileClientCA:
         )
         self.ca_cert_pem = self._ca_cert.public_bytes(serialization.Encoding.PEM).decode("ascii")
         self.fingerprint = self._ca_cert.fingerprint(hashes.SHA256()).hex()
+
+    def _persist(self) -> None:
+        assert self._state_dir is not None
+        _ensure_private_dir(self._state_dir)
+        key_pem = self._private_key.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+        _secure_write(self._state_dir / MOBILE_CA_KEY_FILE, key_pem)
+        _secure_write(
+            self._state_dir / MOBILE_CA_CERT_FILE,
+            self.ca_cert_pem.encode("ascii"),
+        )
+        try:
+            os.chmod(self._state_dir / MOBILE_CA_KEY_FILE, 0o600)
+            os.chmod(self._state_dir / MOBILE_CA_CERT_FILE, 0o600)
+        except OSError as exc:
+            raise MobileEnrollmentError(
+                "mobile_state_io", f"restrict mobile CA permissions: {exc}", 500
+            ) from exc
+
+    def _load(self, cert_path: Path, key_path: Path) -> None:
+        try:
+            cert_bytes = cert_path.read_bytes()
+            key_bytes = key_path.read_bytes()
+        except OSError as exc:
+            raise MobileEnrollmentError(
+                "mobile_ca_io", f"read mobile CA state {self._state_dir}: {exc}", 500
+            ) from exc
+        try:
+            cert = x509.load_pem_x509_certificate(cert_bytes)
+            key = serialization.load_pem_private_key(key_bytes, password=None)
+        except (ValueError, TypeError) as exc:
+            raise MobileEnrollmentError(
+                "mobile_ca_corrupt", f"mobile CA state is malformed: {exc}", 500
+            ) from exc
+        if not isinstance(key, ec.EllipticCurvePrivateKey) or not isinstance(key.curve, ec.SECP256R1):
+            raise MobileEnrollmentError(
+                "mobile_ca_corrupt", "mobile CA key must be an EC P-256 private key", 500
+            )
+        cert_public = cert.public_key()
+        if not isinstance(cert_public, ec.EllipticCurvePublicKey) or _spki_der(cert_public) != _spki_der(key.public_key()):
+            raise MobileEnrollmentError(
+                "mobile_ca_corrupt", "mobile CA certificate does not match its private key", 500
+            )
+        try:
+            constraints = cert.extensions.get_extension_for_class(x509.BasicConstraints).value
+        except x509.ExtensionNotFound as exc:
+            raise MobileEnrollmentError(
+                "mobile_ca_corrupt", "mobile CA certificate has no basic constraints", 500
+            ) from exc
+        if not constraints.ca:
+            raise MobileEnrollmentError(
+                "mobile_ca_corrupt", "mobile CA certificate is not a CA certificate", 500
+            )
+        try:
+            os.chmod(key_path, 0o600)
+            os.chmod(cert_path, 0o600)
+            os.chmod(cert_path.parent, 0o700)
+        except OSError as exc:
+            raise MobileEnrollmentError(
+                "mobile_state_io", f"restrict mobile CA permissions: {exc}", 500
+            ) from exc
+        self._ca_cert = cert
+        self._private_key = key
+        self.ca_cert_pem = cert.public_bytes(serialization.Encoding.PEM).decode("ascii")
+        self.fingerprint = cert.fingerprint(hashes.SHA256()).hex()
 
     @property
     def ca_cert(self) -> x509.Certificate:
@@ -666,13 +1028,19 @@ class MobileEnrollmentManager:
         max_devices_per_user: int = DEFAULT_MAX_DEVICES_PER_USER,
         require_device_integrity: bool = False,
         mobile_ca: MobileClientCA | None = None,
+        state_dir: str | os.PathLike[str] | None = None,
+        attestation_verifier: AttestationVerifier | None = None,
+        trusted_client_cert_proxies: str | Sequence[str] | None = None,
         now_fn: Callable[[], float] | None = None,
         on_add_wg_peer: Callable[[MobileDevice], None] | None = None,
         on_remove_wg_peer: Callable[[MobileDevice], None] | None = None,
         on_drop_sessions: Callable[[str], None] | None = None,
     ) -> None:
         self._lock = threading.Lock()
-        self._ca = mobile_ca or MobileClientCA()
+        self._state_dir = Path(state_dir).expanduser() if state_dir is not None else None
+        if self._state_dir is not None:
+            _ensure_private_dir(self._state_dir)
+        self._ca = mobile_ca or MobileClientCA(state_dir=self._state_dir)
         self._controller_endpoint = controller_endpoint
         self._wg_endpoint = wg_endpoint
         self._wg_controller_public_key = wg_controller_public_key or base64.b64encode(b"ozma-ctrl-wg-key-000000000000000").decode("ascii")
@@ -681,6 +1049,12 @@ class MobileEnrollmentManager:
         self._cert_lifetime_days = cert_lifetime_days
         self.max_devices_per_user = max_devices_per_user
         self.require_device_integrity = require_device_integrity
+        self._attestation_verifier = attestation_verifier
+        if trusted_client_cert_proxies is None:
+            trusted_client_cert_proxies = os.environ.get(TRUSTED_CLIENT_CERT_PROXY_ENV, "")
+        self._trusted_client_cert_proxies = _parse_trusted_proxy_networks(
+            trusted_client_cert_proxies
+        )
         self._now_fn = now_fn or time.time
         self._on_add_wg_peer = on_add_wg_peer
         self._on_remove_wg_peer = on_remove_wg_peer
@@ -693,12 +1067,178 @@ class MobileEnrollmentManager:
         self._wg_peers: dict[str, dict[str, str]] = {}
         self._active_sessions: dict[str, set[str]] = {}
         self._revoked_serials: set[str] = set()
+        self._used_renew_proofs: set[str] = set()
         self._next_ip_offset = 2  # skip .0.0 (network) and .0.1 (controller gateway)
         self._agent_queue = AgentApprovalQueue(now_fn=self._now_fn)
         self._display_ir_actions: list[dict[str, Any]] = []
         self._doorbell_states: dict[str, dict[str, Any]] = {}
         self._phone_audio_downlink: dict[str, dict[str, Any]] = {}
         self._phone_video_downlink: dict[str, dict[str, Any]] = {}
+        if self._state_dir is not None:
+            self._load_state()
+
+    @property
+    def state_dir(self) -> Path | None:
+        return self._state_dir
+
+    @property
+    def attestation_verifier(self) -> AttestationVerifier | None:
+        return self._attestation_verifier
+
+    @property
+    def trusted_client_cert_proxies(self) -> tuple[ipaddress._BaseNetwork, ...]:
+        return self._trusted_client_cert_proxies
+
+    def _state_path(self) -> Path:
+        assert self._state_dir is not None
+        return self._state_dir / MOBILE_STATE_FILE
+
+    def _load_state(self) -> None:
+        path = self._state_path()
+        if not path.exists():
+            return
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+        except OSError as exc:
+            raise MobileEnrollmentError(
+                "mobile_state_io", f"read mobile state {path}: {exc}", 500
+            ) from exc
+        except ValueError as exc:
+            raise MobileEnrollmentError(
+                "mobile_state_corrupt", f"mobile state {path} is not valid JSON: {exc}", 500
+            ) from exc
+        if not isinstance(raw, dict) or raw.get("version") != MOBILE_STATE_VERSION:
+            raise MobileEnrollmentError(
+                "mobile_state_corrupt", f"mobile state {path} has an unsupported schema", 500
+            )
+        if raw.get("ca_fingerprint") != self._ca.fingerprint:
+            raise MobileEnrollmentError(
+                "mobile_state_corrupt",
+                "mobile state belongs to a different Mobile Client CA",
+                500,
+            )
+        try:
+            revoked = raw.get("revoked_serials", [])
+            proofs = raw.get("used_renew_proofs", [])
+            next_offset = raw.get("next_ip_offset", 2)
+            devices = raw.get("devices", [])
+            if not isinstance(revoked, list) or not all(isinstance(s, str) for s in revoked):
+                raise ValueError("revoked_serials must be a string list")
+            if not isinstance(proofs, list) or not all(isinstance(s, str) for s in proofs):
+                raise ValueError("used_renew_proofs must be a string list")
+            if isinstance(next_offset, bool) or not isinstance(next_offset, int) or next_offset < 2:
+                raise ValueError("next_ip_offset must be an integer >= 2")
+            if not isinstance(devices, list):
+                raise ValueError("devices must be a list")
+            loaded_devices = [self._device_from_state(item) for item in devices]
+        except (TypeError, ValueError, KeyError) as exc:
+            raise MobileEnrollmentError(
+                "mobile_state_corrupt", f"mobile state {path} is malformed: {exc}", 500
+            ) from exc
+
+        self._devices = {device.device_id: device for device in loaded_devices}
+        self._revoked_serials = set(revoked)
+        self._used_renew_proofs = set(proofs)
+        self._next_ip_offset = next_offset
+        self._wg_peers = {
+            device.device_id: {
+                "public_key": device.wg_public_key,
+                "allowed_ips": f"{device.assigned_ip}/32",
+            }
+            for device in loaded_devices
+            if not device.revoked and device.cert_serial not in self._revoked_serials
+        }
+
+    @staticmethod
+    def _device_from_state(raw: Any) -> MobileDevice:
+        if not isinstance(raw, dict):
+            raise ValueError("device entry must be an object")
+        required = (
+            "device_id",
+            "user_id",
+            "device_name",
+            "platform",
+            "wg_public_key",
+            "assigned_ip",
+            "mtls_public_key_pem",
+            "cert_serial",
+            "enrolled_at",
+            "last_seen",
+            "expires_at",
+            "attestation_verdict",
+            "key_backing_tier",
+        )
+        missing = [key for key in required if key not in raw]
+        if missing:
+            raise ValueError(f"device entry missing {', '.join(missing)}")
+        reasons = raw.get("attestation_reasons", [])
+        if not isinstance(reasons, list) or not all(isinstance(item, str) for item in reasons):
+            raise ValueError("attestation_reasons must be a string list")
+        revoked = raw.get("revoked", False)
+        if not isinstance(revoked, bool):
+            raise ValueError("revoked must be a boolean")
+        revoked_at = raw.get("revoked_at")
+        if revoked_at is not None and not isinstance(revoked_at, (int, float)):
+            raise ValueError("revoked_at must be a number or null")
+        return MobileDevice(
+            device_id=str(raw["device_id"]),
+            user_id=str(raw["user_id"]),
+            device_name=str(raw["device_name"]),
+            platform=str(raw["platform"]),
+            wg_public_key=str(raw["wg_public_key"]),
+            assigned_ip=str(raw["assigned_ip"]),
+            mtls_public_key_pem=str(raw["mtls_public_key_pem"]),
+            cert_serial=str(raw["cert_serial"]),
+            enrolled_at=float(raw["enrolled_at"]),
+            last_seen=float(raw["last_seen"]),
+            expires_at=float(raw["expires_at"]),
+            attestation_verdict=str(raw["attestation_verdict"]),
+            attestation_reasons=list(reasons),
+            key_backing_tier=str(raw["key_backing_tier"]),
+            play_integrity_verdict=None,
+            revoked=revoked,
+            revoked_at=float(revoked_at) if revoked_at is not None else None,
+        )
+
+    def _persist_state_locked(self) -> None:
+        if self._state_dir is None:
+            return
+        payload = {
+            "version": MOBILE_STATE_VERSION,
+            "ca_fingerprint": self._ca.fingerprint,
+            "next_ip_offset": self._next_ip_offset,
+            "revoked_serials": sorted(self._revoked_serials),
+            "used_renew_proofs": sorted(self._used_renew_proofs),
+            "devices": [
+                {
+                    "device_id": device.device_id,
+                    "user_id": device.user_id,
+                    "device_name": device.device_name,
+                    "platform": device.platform,
+                    "wg_public_key": device.wg_public_key,
+                    "assigned_ip": device.assigned_ip,
+                    "mtls_public_key_pem": device.mtls_public_key_pem,
+                    "cert_serial": device.cert_serial,
+                    "enrolled_at": device.enrolled_at,
+                    "last_seen": device.last_seen,
+                    "expires_at": device.expires_at,
+                    "attestation_verdict": device.attestation_verdict,
+                    "attestation_reasons": list(device.attestation_reasons),
+                    "key_backing_tier": device.key_backing_tier,
+                    "revoked": device.revoked,
+                    "revoked_at": device.revoked_at,
+                }
+                for device in self._devices.values()
+            ],
+        }
+        try:
+            encoded = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
+        except (TypeError, ValueError) as exc:
+            raise MobileEnrollmentError(
+                "mobile_state_io", f"serialize mobile state: {exc}", 500
+            ) from exc
+        _secure_write(self._state_path(), encoded)
+
 
     @property
     def agent_queue(self) -> AgentApprovalQueue:
@@ -815,25 +1355,36 @@ class MobileEnrollmentManager:
         device_name: str = "",
         platform: str = "android",
         key_backing_tier: str = "software",
+        attestation_token: str | None = None,
         key_attestation: Any = None,
         play_integrity_verdict: Any = None,
     ) -> dict[str, Any]:
-        """Consume QR token and enroll a mobile device with WG peer + 30-day mTLS cert."""
+        """Consume QR token and enroll a mobile device with WG peer + 30-day mTLS cert.
+
+        ``key_attestation`` and ``play_integrity_verdict`` are accepted for wire
+        compatibility but never trusted; only ``attestation_token`` passed to a
+        configured :class:`AttestationVerifier` can produce a ``verified``
+        verdict.
+        """
         now = self._now_fn()
         wg_key = _validate_wg_public_key(wg_public_key)
         pub_key = _extract_p256_public_key(
             mtls_public_key_pem=mtls_public_key_pem,
             csr_pem=csr_pem,
         )
-        verdict, reasons = _evaluate_attestation(
-            platform=(platform or "android").strip().lower(),
-            key_backing_tier=key_backing_tier,
-            key_attestation=key_attestation,
-            play_integrity_verdict=play_integrity_verdict,
-        )
 
         with self._lock:
             tok_rec = self._consume_token_locked(token, now)
+
+            dev_id = (device_id or "").strip() or str(uuid.uuid4())
+            verdict, reasons = _evaluate_attestation(
+                platform=(platform or "android").strip().lower(),
+                key_backing_tier=key_backing_tier,
+                attestation_token=attestation_token,
+                verifier=self._attestation_verifier,
+                user_id=tok_rec.user_id,
+                device_id=dev_id,
+            )
 
             if self.require_device_integrity and verdict != "verified":
                 log.warning(
@@ -866,7 +1417,6 @@ class MobileEnrollmentManager:
                     409,
                 )
 
-            dev_id = (device_id or "").strip() or str(uuid.uuid4())
             if dev_id in self._devices and not self._devices[dev_id].revoked:
                 raise MobileEnrollmentError("device_exists", f"device {dev_id} is already enrolled", 409)
 
@@ -899,7 +1449,7 @@ class MobileEnrollmentManager:
                 attestation_verdict=verdict,
                 attestation_reasons=reasons,
                 key_backing_tier=(key_backing_tier or "software").strip().lower(),
-                play_integrity_verdict=play_integrity_verdict,
+                play_integrity_verdict=None,
             )
             self._devices[dev_id] = device
             self._wg_peers[dev_id] = {
@@ -907,6 +1457,7 @@ class MobileEnrollmentManager:
                 "allowed_ips": f"{assigned_ip}/32",
             }
             tok_rec.device_id = dev_id
+            self._persist_state_locked()
 
         if self._on_add_wg_peer is not None:
             self._on_add_wg_peer(device)
@@ -929,66 +1480,181 @@ class MobileEnrollmentManager:
             },
         }
 
-    def authenticate_mtls(self, cert_pem: str) -> MobileDevice:
-        """Verify an mTLS client certificate against CA, expiry, and revocation blocklist."""
+    def _verify_client_cert(
+        self, cert_pem: str
+    ) -> tuple[x509.Certificate, str, str, str]:
+        """Verify a client certificate against the Mobile Client CA/validity."""
         if not cert_pem or not cert_pem.strip():
             raise MobileEnrollmentError("mtls_required", "mTLS client certificate is required", 401)
-        now_ts = self._now_fn()
-        now_dt = datetime.fromtimestamp(now_ts, tz=timezone.utc)
-        _, user_id, device_id, serial_hex = self._ca.verify_client_cert(cert_pem, now=now_dt)
+        now_dt = datetime.fromtimestamp(self._now_fn(), tz=timezone.utc)
+        cert, user_id, device_id, serial_hex = self._ca.verify_client_cert(cert_pem, now=now_dt)
+        public_key = cert.public_key()
+        if not isinstance(public_key, ec.EllipticCurvePublicKey) or not isinstance(
+            public_key.curve, ec.SECP256R1
+        ):
+            raise MobileEnrollmentError(
+                "invalid_client_cert", "mTLS client certificate must be P-256", 401
+            )
+        return cert, user_id, device_id, serial_hex
 
+    def _check_device_locked(
+        self, user_id: str, device_id: str, serial_hex: str, now_ts: float
+    ) -> MobileDevice:
+        if serial_hex in self._revoked_serials:
+            raise MobileEnrollmentError("cert_revoked", "mTLS certificate has been revoked", 401)
+        device = self._devices.get(device_id)
+        if device is None or device.user_id != user_id:
+            raise MobileEnrollmentError("unknown_device", "enrolled mobile device not found", 401)
+        if device.revoked:
+            raise MobileEnrollmentError("device_revoked", "mobile device has been revoked", 401)
+        if device.cert_serial != serial_hex:
+            raise MobileEnrollmentError("cert_superseded", "mTLS certificate is no longer current", 401)
+        device.last_seen = now_ts
+        return device
+
+    def authenticate_mtls(self, cert_pem: str) -> MobileDevice:
+        """Verify an mTLS client certificate against CA, expiry, and revocation blocklist."""
+        _, user_id, device_id, serial_hex = self._verify_client_cert(cert_pem)
+        now_ts = self._now_fn()
         with self._lock:
-            if serial_hex in self._revoked_serials:
-                raise MobileEnrollmentError("cert_revoked", "mTLS certificate has been revoked", 401)
-            device = self._devices.get(device_id)
-            if device is None or device.user_id != user_id:
-                raise MobileEnrollmentError("unknown_device", "enrolled mobile device not found", 401)
-            if device.revoked:
-                raise MobileEnrollmentError("device_revoked", "mobile device has been revoked", 401)
-            if device.cert_serial != serial_hex:
-                raise MobileEnrollmentError("cert_superseded", "mTLS certificate is no longer current", 401)
-            device.last_seen = now_ts
-            return device
+            return self._check_device_locked(user_id, device_id, serial_hex, now_ts)
 
     def renew(
         self,
         *,
         client_cert_pem: str,
-        mtls_public_key_pem: str | None = None,
         csr_pem: str | None = None,
+        mtls_public_key_pem: str | None = None,
+        renew_proof: Mapping[str, Any] | str | None = None,
+        signature: str | bytes | None = None,
+        timestamp: Any = None,
+        expires_at: Any = None,
+        device_id: str | None = None,
     ) -> dict[str, Any]:
-        """Issue a fresh 30-day mTLS cert for an mTLS-authenticated mobile device."""
-        device = self.authenticate_mtls(client_cert_pem)
+        """Issue a fresh mTLS cert after proof of possession of the current key.
+
+        The caller must present the current client certificate and an ECDSA
+        P-256/SHA-256 signature by that certificate's private key over
+        :func:`build_renew_proof_payload` for the new CSR. The old certificate is
+        revoked only after the replacement has been issued.
+        """
+        cert, user_id, cert_device_id, old_serial = self._verify_client_cert(client_cert_pem)
         now_ts = self._now_fn()
         now_dt = datetime.fromtimestamp(now_ts, tz=timezone.utc)
 
-        if mtls_public_key_pem or csr_pem:
-            pub_key = _extract_p256_public_key(
-                mtls_public_key_pem=mtls_public_key_pem,
-                csr_pem=csr_pem,
-            )
-        else:
-            pub_key = _extract_p256_public_key(mtls_public_key_pem=device.mtls_public_key_pem)
-
+        # Authenticate the current certificate (CA, expiry, revocation, device,
+        # current-serial) before parsing any renewal material.
         with self._lock:
-            if device.revoked:
-                raise MobileEnrollmentError("device_revoked", "mobile device has been revoked", 401)
-            old_serial = device.cert_serial
+            self._check_device_locked(user_id, cert_device_id, old_serial, now_ts)
+
+        if not csr_pem or not str(csr_pem).strip():
+            raise MobileEnrollmentError(
+                "renew_csr_required",
+                "a PKCS#10 CSR is required for certificate renewal",
+                400,
+            )
+        new_public_key = _extract_p256_public_key(csr_pem=csr_pem)
+        cert_public_key = cert.public_key()
+        assert isinstance(cert_public_key, ec.EllipticCurvePublicKey)
+        if _spki_der(new_public_key) == _spki_der(cert_public_key):
+            raise MobileEnrollmentError(
+                "renew_key_unchanged",
+                "renewal CSR must contain a new public key",
+                400,
+            )
+
+        proof = renew_proof if isinstance(renew_proof, Mapping) else None
+        if isinstance(renew_proof, (str, bytes)) and signature is None:
+            signature = renew_proof
+        sig_raw = signature
+        proof_timestamp: Any = timestamp
+        proof_expires: Any = expires_at
+        if proof is not None:
+            sig_raw = proof.get("signature", proof.get("signature_base64", sig_raw))
+            proof_timestamp = proof.get("timestamp", proof_timestamp)
+            proof_expires = proof.get("expires_at", proof.get("expires", proof_expires))
+        if sig_raw is None or proof_timestamp is None or proof_expires is None:
+            raise MobileEnrollmentError(
+                "renew_proof_required",
+                "renewal requires a signature, timestamp, and expires_at from the current key",
+                401,
+            )
+        proof_ts = _proof_timestamp(proof_timestamp, "timestamp")
+        proof_exp = _proof_timestamp(proof_expires, "expires_at")
+        if proof_exp < proof_ts:
+            raise MobileEnrollmentError(
+                "invalid_renew_proof", "renewal proof expires before its timestamp", 401
+            )
+        if proof_exp < int(now_ts) or int(now_ts) - proof_ts > MAX_RENEW_PROOF_AGE_SECONDS:
+            raise MobileEnrollmentError(
+                "renew_proof_expired", "renewal proof has expired", 401
+            )
+        if proof_exp - proof_ts > MAX_RENEW_PROOF_TTL_SECONDS:
+            raise MobileEnrollmentError(
+                "invalid_renew_proof", "renewal proof lifetime is too long", 401
+            )
+        if proof_ts > int(now_ts) + RENEW_PROOF_FUTURE_SKEW_SECONDS:
+            raise MobileEnrollmentError(
+                "renew_proof_not_yet_valid", "renewal proof timestamp is in the future", 401
+            )
+
+        requested_device = (device_id or "").strip()
+        if requested_device and requested_device != cert_device_id:
+            raise MobileEnrollmentError(
+                "renew_device_mismatch",
+                "renewal request device does not match the client certificate",
+                401,
+            )
+
+        payload = build_renew_proof_payload(
+            old_cert_fingerprint=cert.fingerprint(hashes.SHA256()).hex(),
+            new_spki_sha256=_spki_sha256(new_public_key),
+            user_id=user_id,
+            device_id=cert_device_id,
+            timestamp=proof_ts,
+            expires_at=proof_exp,
+        )
+        proof_signature = _decode_renew_signature(sig_raw)
+        try:
+            cert_public_key.verify(
+                proof_signature,
+                payload,
+                ec.ECDSA(hashes.SHA256()),
+            )
+        except (InvalidSignature, ValueError, TypeError) as exc:
+            raise MobileEnrollmentError(
+                "invalid_renew_proof",
+                "renewal proof signature does not verify with the current certificate key",
+                401,
+            ) from exc
+
+        proof_digest = hashlib.sha256(payload + b"\x00" + proof_signature).hexdigest()
+        with self._lock:
+            device = self._check_device_locked(
+                user_id, cert_device_id, old_serial, now_ts
+            )
+            if proof_digest in self._used_renew_proofs:
+                raise MobileEnrollmentError(
+                    "renew_proof_replayed", "renewal proof has already been used", 401
+                )
+
             cert_pem, new_serial, expires_dt = self._ca.issue_client_cert(
                 user_id=device.user_id,
                 device_id=device.device_id,
-                public_key=pub_key,
+                public_key=new_public_key,
                 lifetime_days=self._cert_lifetime_days,
                 now=now_dt,
             )
+            self._used_renew_proofs.add(proof_digest)
             self._revoked_serials.add(old_serial)
             device.cert_serial = new_serial
             device.expires_at = expires_dt.timestamp()
             device.last_seen = now_ts
-            device.mtls_public_key_pem = pub_key.public_bytes(
+            device.mtls_public_key_pem = new_public_key.public_bytes(
                 serialization.Encoding.PEM,
                 serialization.PublicFormat.SubjectPublicKeyInfo,
             ).decode("ascii")
+            self._persist_state_locked()
 
         return {
             "device_id": device.device_id,
@@ -999,6 +1665,7 @@ class MobileEnrollmentManager:
             "mtls_certificate_pem": cert_pem,
             "ca_certificate_pem": self._ca.ca_cert_pem,
         }
+
 
     def list_devices(self, *, user_id: str | None = None) -> list[dict[str, Any]]:
         with self._lock:
@@ -1026,6 +1693,7 @@ class MobileEnrollmentManager:
             self._revoked_serials.add(device.cert_serial)
             self._wg_peers.pop(device_id, None)
             dropped_sessions = sorted(self._active_sessions.pop(device_id, set()))
+            self._persist_state_locked()
 
         if self._on_remove_wg_peer is not None:
             self._on_remove_wg_peer(device)
@@ -2230,25 +2898,53 @@ class MobileEnrollmentManager:
             return [dict(item) for item in self._display_ir_actions]
 
 
-def _extract_client_cert_pem(request: Request) -> str:
-    """Extract mTLS client certificate PEM from ASGI TLS extension or proxy header."""
-    tls_ext = request.scope.get("extensions", {}).get("tls", {})
-    if isinstance(tls_ext, dict) and tls_ext.get("client_cert"):
-        return str(tls_ext["client_cert"])
-    state_cert = getattr(request.state, "mtls_cert_pem", None)
-    if state_cert:
-        return str(state_cert)
-    for header in ("x-client-cert", "x-ssl-client-cert"):
+def _extract_client_cert_pem(
+    request: Request,
+    *,
+    trusted_proxy_networks: Sequence[ipaddress._BaseNetwork] = (),
+) -> str:
+    """Extract an mTLS client certificate from a trusted server-side source.
+
+    Accepted sources are the ASGI TLS extension, a raw ``ssl_object``/
+    transport peer certificate, or ``request.state.mtls_cert_pem`` set by
+    server-side middleware. Proxy headers are honoured **only** when the TCP
+    peer address matches ``OZMA_TRUST_CLIENT_CERT_PROXY``; in the default
+    configuration they are ignored entirely.
+    """
+    cert = _tls_peer_certificate(request)
+    if cert:
+        return cert
+
+    header_value = ""
+    for header in CLIENT_CERT_PROXY_HEADERS:
         raw = request.headers.get(header)
         if raw:
-            decoded = unquote(raw)
-            if "BEGIN CERTIFICATE" in decoded:
-                return decoded
-            try:
-                return base64.b64decode(raw, validate=True).decode("utf-8")
-            except Exception:
-                return decoded
-    return ""
+            header_value = raw
+            break
+    if not header_value:
+        return ""
+
+    client_ip = _client_ip(request)
+    trusted = bool(client_ip is not None and trusted_proxy_networks and any(
+        client_ip in network for network in trusted_proxy_networks
+    ))
+    if not trusted:
+        if trusted_proxy_networks:
+            raise MobileEnrollmentError(
+                "untrusted_client_cert_source",
+                "client certificate header is only accepted from a configured trusted proxy",
+                401,
+            )
+        # Default path: ignore spoofable headers entirely.
+        return ""
+
+    cert = _normalise_client_cert(header_value)
+    if not cert:
+        raise MobileEnrollmentError(
+            "invalid_client_cert", "trusted proxy supplied an invalid client certificate", 401
+        )
+    return cert
+
 
 
 def _require_auth_ctx(request: Request) -> AuthContext:
@@ -2298,6 +2994,7 @@ def build_router(manager: MobileEnrollmentManager) -> APIRouter:
                 device_name=str(body.get("device_name") or ""),
                 platform=str(body.get("platform") or "android"),
                 key_backing_tier=str(body.get("key_backing_tier") or "software"),
+                attestation_token=body.get("attestation_token"),
                 key_attestation=body.get("key_attestation"),
                 play_integrity_verdict=body.get("play_integrity_verdict"),
             )
@@ -2306,15 +3003,23 @@ def build_router(manager: MobileEnrollmentManager) -> APIRouter:
 
     @router.post("/renew")
     def renew_mobile_cert(request: Request, body: dict[str, Any] = Body(default={})) -> dict[str, Any]:
-        cert_pem = _extract_client_cert_pem(request)
         try:
+            cert_pem = _extract_client_cert_pem(
+                request,
+                trusted_proxy_networks=manager.trusted_client_cert_proxies,
+            )
             return manager.renew(
                 client_cert_pem=cert_pem,
-                mtls_public_key_pem=body.get("mtls_public_key_pem"),
                 csr_pem=body.get("csr_pem"),
+                renew_proof=body.get("renew_proof"),
+                signature=body.get("signature"),
+                timestamp=body.get("timestamp"),
+                expires_at=body.get("expires_at"),
+                device_id=body.get("device_id"),
             )
         except MobileEnrollmentError as err:
             raise _http_error(err) from err
+
 
     @router.get("/devices")
     def list_mobile_devices(request: Request, user_id: str | None = None) -> dict[str, Any]:

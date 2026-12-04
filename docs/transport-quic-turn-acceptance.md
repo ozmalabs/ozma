@@ -115,6 +115,8 @@ parity remains gated on a kernel-capable runner.
 | Symmetric-NAT emulation | Direct QUIC is dropped before the client starts; TURN is the only path | `ozma-transport/tests/live_nat.rs`, `scripts/transport-live-matrix.sh nat-symmetric` | Live/namespaces |
 | IPv6 NAT matrix | Direct, blocked and TURN-relayed IPv6 QUIC through `ip6` masquerade; skip when IPv6/coturn is unavailable | `ozma-transport/tests/live_nat.rs`, `scripts/transport-live-matrix.sh nat-ipv6` | Live/namespaces |
 | Session relay offer | Node binds a relay listener at startup and advertises the candidate only after the allocation; expiry removes it | `ozma-node/tests/quic_session.rs` | In-process |
+| TURN response integrity | Authenticated success must carry valid MESSAGE-INTEGRITY; attributes after it (except a final FINGERPRINT), truncated/overlong header lengths, and bad fingerprints are rejected | `ozma-turn/src/{message,client}.rs` unit tests (`success_without_message_integrity_is_rejected`, `success_with_appended_attributes_is_rejected`, `success_with_truncated_integrity_header_is_rejected`, `success_with_bad_fingerprint_is_rejected`) | Pure/In-process |
+| QUIC descriptor pin | Missing, empty or malformed SHA-256 pins fail with `client.certificate-pin`; a well-formed mismatch stays `client.certificate` | `ozma-client/src/cert.rs` unit tests | Pure |
 | Controller TURN credentials | HMAC-SHA1 format, TTL/expiry, typed missing secret/not configured, read scope, registration response shape, secret absent from responses/logs | `tests/unit/controller/test_turn_credentials.py` | Pure/API |
 | Node TURN credential injection | Registration/prefetch parsing, expired credential rejection, precedence over environment relay for mesh and session config | `ozma-node/src/registration.rs` unit tests | Pure |
 | Controller mesh CA | CA creation/reload, `0700`/`0600` permissions, 10-year CA, CSR signing, SAN/CN mismatch, statement expiry | `tests/unit/controller/test_mesh_ca.py` | Pure/API |
@@ -144,6 +146,7 @@ parity remains gated on a kernel-capable runner.
 | Explicit `wg`/`quic` | No silent fallback; typed conflict when failover is requested | `ozma-mesh/tests/transport_failover.rs`, `ozma-mesh/src/transport.rs` | In-process |
 | Single active transport | Guard refuses a second transport and switches atomically after drain | `ozma-mesh/src/transport.rs` unit tests | Pure |
 | WebTransport offer | Browser flattens offer/descriptor candidates, keeps secure unexpired HTTPS entries, filters TURN allocations, orders host→srflx→relay and falls back to the single descriptor when none are usable; native selection unchanged | `web/session-candidates.test.mjs`; `ozma-client-core/src/session.rs` unit tests | Pure/Node |
+| WebTransport profile | Native proof client always pins a SHA-256 certificate hash; the classical `wtransport` browser profile has no certificate-validation bypass feature | `ozma-transport/src/webtransport.rs` build/API surface | Pure |
 
 ### Failover semantics
 
@@ -222,6 +225,14 @@ their selection mechanics differ:
 - This is a transport-adapter limitation, not a wire change: the offer carries
   the same candidates for both clients. Mid-session migration remains HTTP/3
   connection migration; candidate selection happens at connect time.
+- WebTransport is an explicit **classical browser profile**, not the native
+  hybrid profile. The listener uses `wtransport`'s ring defaults and a
+  generated ECDSA P-256 identity; the native proof client and browsers pin its
+  SHA-256 through `serverCertificateHashes`. It does not negotiate
+  `X25519MLKEM768`. The former `webtransport-insecure` feature and
+  `connect_without_validation` API are removed, so release builds have no
+  certificate-validation bypass path. Qualifying browser hybrid TLS is
+  separate work.
 
 ## Not covered automatically (hardware/live only)
 

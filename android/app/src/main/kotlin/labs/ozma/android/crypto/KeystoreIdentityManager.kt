@@ -42,6 +42,23 @@ data class WireGuardKeyMaterial(
 )
 
 /**
+ * In-flight certificate rotation. The old key alias and certificate stay
+ * untouched until the controller returns a replacement; [newKeyAlias] holds the
+ * fresh P-256 key that signed [csrPem].
+ */
+data class PendingMtlsRenewal(
+    val csrPem: String,
+    val newKeyAlias: String,
+    val oldKeyAlias: String,
+    val oldPrivateKey: PrivateKey,
+    val oldCertificate: X509Certificate,
+    val identity: CertificateIdentity,
+    val newPublicKey: java.security.PublicKey,
+    val newSpkiSha256: String,
+    val newBackingTier: KeyBackingTier,
+)
+
+/**
  * Manages hardware-backed mobile credentials per `docs/security.md`:
  * - P-256 mTLS keypair in AndroidKeyStore (StrongBox preferred, TEE fallback) + Key Attestation chain.
  * - X25519 WireGuard keypair (API 31+ native Keystore where supported, or AES-256-GCM Keystore-wrapped).
@@ -50,17 +67,22 @@ class KeystoreIdentityManager(private val context: Context) {
 
     companion object {
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
-        private const val MTLS_KEY_ALIAS = "ozma_mtls_p256"
+        private const val MTLS_KEY_ALIAS_LEGACY = "ozma_mtls_p256"
+        private const val MTLS_KEY_ALIAS_ALT = "ozma_mtls_p256_alt"
+        private val MTLS_KEY_ALIASES = setOf(MTLS_KEY_ALIAS_LEGACY, MTLS_KEY_ALIAS_ALT)
         private const val WG_WRAP_ALIAS = "ozma_wg_wrap_aes"
         private const val WG_NATIVE_ALIAS = "ozma_wg_x25519"
         private const val PREFS_NAME = "ozma_identity_prefs"
         private const val PREF_MTLS_CERT_PEM = "mtls_cert_pem"
+        private const val PREF_MTLS_CA_CERT_PEM = "mtls_ca_cert_pem"
+        private const val PREF_MTLS_KEY_ALIAS = "mtls_key_alias"
         private const val PREF_WG_PUB = "wg_public_key"
         private const val PREF_WG_PRIV_ENC = "wg_priv_encrypted"
         private const val PREF_WG_PRIV_IV = "wg_priv_iv"
         private const val PREF_WG_NATIVE = "wg_native_keystore"
         private const val PREF_BACKING_TIER = "mtls_backing_tier"
         private const val GCM_TAG_BITS = 128
+        private val RENEWAL_LOCK = Any()
     }
 
     private val prefs by lazy {
@@ -72,13 +94,18 @@ class KeystoreIdentityManager(private val context: Context) {
      * [attestationChallenge] and returns the public key + Key Attestation certificate chain.
      */
     fun generateMtlsKeypair(attestationChallenge: ByteArray): MtlsIdentity {
-        val (keyPair, tier) = generateP256InKeystore(attestationChallenge)
+        val alias = activeMtlsKeyAlias()
+        val (keyPair, tier) = generateP256InKeystore(alias, attestationChallenge)
         val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-        val chain = keyStore.getCertificateChain(MTLS_KEY_ALIAS)
+        val chain = keyStore.getCertificateChain(alias)
             ?.map { Base64.encodeToString(it.encoded, Base64.NO_WRAP) }
             ?: emptyList()
 
-        prefs.edit().putString(PREF_BACKING_TIER, tier.wireValue).apply()
+        prefs.edit()
+            .putString(PREF_MTLS_KEY_ALIAS, alias)
+            .putString(PREF_BACKING_TIER, tier.wireValue)
+            .commit()
+        deleteMtlsKey(otherMtlsKeyAlias(alias))
 
         return MtlsIdentity(
             publicKeyDerBase64 = Base64.encodeToString(keyPair.public.encoded, Base64.NO_WRAP),
@@ -87,10 +114,13 @@ class KeystoreIdentityManager(private val context: Context) {
         )
     }
 
-    private fun generateP256InKeystore(challenge: ByteArray): Pair<KeyPair, KeyBackingTier> {
+    private fun generateP256InKeystore(
+        alias: String,
+        challenge: ByteArray?,
+    ): Pair<KeyPair, KeyBackingTier> {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             try {
-                val kp = buildAndGenerateP256(challenge, strongBox = true)
+                val kp = buildAndGenerateP256(alias, challenge, strongBox = true)
                 return kp to resolveBackingTier(kp.private, KeyBackingTier.STRONGBOX)
             } catch (_: StrongBoxUnavailableException) {
                 // Fall back to TEE-backed Keystore.
@@ -98,20 +128,26 @@ class KeystoreIdentityManager(private val context: Context) {
                 // Some devices throw ProviderException instead of StrongBoxUnavailableException.
             }
         }
-        val kp = buildAndGenerateP256(challenge, strongBox = false)
+        val kp = buildAndGenerateP256(alias, challenge, strongBox = false)
         return kp to resolveBackingTier(kp.private, KeyBackingTier.TEE)
     }
 
-    private fun buildAndGenerateP256(challenge: ByteArray, strongBox: Boolean): KeyPair {
+    private fun buildAndGenerateP256(
+        alias: String,
+        challenge: ByteArray?,
+        strongBox: Boolean,
+    ): KeyPair {
         val generator = KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, ANDROID_KEYSTORE)
         val builder = KeyGenParameterSpec.Builder(
-            MTLS_KEY_ALIAS,
+            alias,
             KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY,
         )
             .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
             .setDigests(KeyProperties.DIGEST_SHA256, KeyProperties.DIGEST_SHA384)
-            .setAttestationChallenge(challenge)
 
+        if (challenge != null) {
+            builder.setAttestationChallenge(challenge)
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && strongBox) {
             builder.setIsStrongBoxBacked(true)
         }
@@ -245,8 +281,105 @@ class KeystoreIdentityManager(private val context: Context) {
         return generator.generateKey()
     }
 
-    fun storeSignedMtlsCertificatePem(certPem: String) {
-        prefs.edit().putString(PREF_MTLS_CERT_PEM, certPem).apply()
+    fun storeSignedMtlsCertificatePem(certPem: String, caCertPem: String? = null) {
+        val editor = prefs.edit().putString(PREF_MTLS_CERT_PEM, certPem)
+        if (!caCertPem.isNullOrBlank()) {
+            editor.putString(PREF_MTLS_CA_CERT_PEM, caCertPem)
+        }
+        editor.commit()
+    }
+
+    /**
+     * Generates the replacement key and CSR for a renewal, leaving the current
+     * key/certificate untouched. Pair with [completeMtlsRenewal] on success or
+     * [abortMtlsRenewal] on failure.
+     */
+    fun beginMtlsRenewal(): PendingMtlsRenewal = synchronized(RENEWAL_LOCK) {
+        val oldAlias = activeMtlsKeyAlias()
+        val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+        val oldPrivateKey = keyStore.getKey(oldAlias, null) as? PrivateKey
+            ?: throw IllegalStateException("current mTLS private key is missing")
+        val oldCertificate = loadMtlsCertificate()
+            ?: throw IllegalStateException("current mTLS certificate is missing")
+        val identity = RenewalProof.parseIdentity(oldCertificate)
+        val newAlias = otherMtlsKeyAlias(oldAlias)
+
+        deleteMtlsKey(newAlias)
+        try {
+            val (newKeyPair, newTier) = generateP256InKeystore(newAlias, challenge = null)
+            val csrPem = Pkcs10Csr.generatePem(
+                publicKey = newKeyPair.public,
+                subjectCommonName = identity.commonName,
+                signer = newKeyPair.private,
+            )
+            PendingMtlsRenewal(
+                csrPem = csrPem,
+                newKeyAlias = newAlias,
+                oldKeyAlias = oldAlias,
+                oldPrivateKey = oldPrivateKey,
+                oldCertificate = oldCertificate,
+                identity = identity,
+                newPublicKey = newKeyPair.public,
+                newSpkiSha256 = RenewalProof.sha256Hex(newKeyPair.public.encoded),
+                newBackingTier = newTier,
+            )
+        } catch (e: Exception) {
+            deleteMtlsKey(newAlias)
+            throw e
+        }
+    }
+
+    /**
+     * Parses the new certificate/CA pair, verifies it matches the CSR key, and
+     * atomically switches the active alias and stored certificate. Only after
+     * that commit is the old key deleted.
+     */
+    fun completeMtlsRenewal(
+        pending: PendingMtlsRenewal,
+        certPem: String,
+        caCertPem: String,
+    ): X509Certificate = synchronized(RENEWAL_LOCK) {
+        val certificate = parsePemCertificate(certPem)
+        val caCertificate = parsePemCertificate(caCertPem)
+        if (!certificate.publicKey.encoded.contentEquals(pending.newPublicKey.encoded)) {
+            throw IllegalStateException("renewal response certificate does not match the CSR key")
+        }
+        if (caCertificate.basicConstraints < 0) {
+            throw IllegalStateException("renewal response CA certificate is not a CA")
+        }
+        val currentCertificate = loadMtlsCertificate()
+            ?: throw IllegalStateException("current mTLS certificate is missing")
+        if (activeMtlsKeyAlias() != pending.oldKeyAlias ||
+            !currentCertificate.encoded.contentEquals(pending.oldCertificate.encoded)
+        ) {
+            throw IllegalStateException("renewal was superseded by another identity change")
+        }
+
+        val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+        if (!keyStore.containsAlias(pending.newKeyAlias)) {
+            throw IllegalStateException("renewal key alias is missing")
+        }
+
+        val committed = prefs.edit()
+            .putString(PREF_MTLS_CERT_PEM, certPem)
+            .putString(PREF_MTLS_CA_CERT_PEM, caCertPem)
+            .putString(PREF_MTLS_KEY_ALIAS, pending.newKeyAlias)
+            .putString(PREF_BACKING_TIER, pending.newBackingTier.wireValue)
+            .commit()
+        if (!committed) {
+            throw IllegalStateException("failed to persist renewed mTLS identity")
+        }
+
+        runCatching { keyStore.deleteEntry(pending.oldKeyAlias) }
+        certificate
+    }
+
+    fun abortMtlsRenewal(pending: PendingMtlsRenewal) {
+        synchronized(RENEWAL_LOCK) {
+            if (pending.newKeyAlias != activeMtlsKeyAlias()) {
+                deleteMtlsKey(pending.newKeyAlias)
+            }
+        }
     }
 
     /** Clears stored certificates, wrapped keys, and AndroidKeyStore aliases. */
@@ -254,7 +387,7 @@ class KeystoreIdentityManager(private val context: Context) {
         prefs.edit().clear().apply()
         runCatching {
             val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-            listOf(MTLS_KEY_ALIAS, WG_WRAP_ALIAS, WG_NATIVE_ALIAS).forEach { alias ->
+            (MTLS_KEY_ALIASES + WG_WRAP_ALIAS + WG_NATIVE_ALIAS).forEach { alias ->
                 if (keyStore.containsAlias(alias)) {
                     keyStore.deleteEntry(alias)
                 }
@@ -264,12 +397,41 @@ class KeystoreIdentityManager(private val context: Context) {
 
     fun loadMtlsPrivateKey(): PrivateKey? {
         val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-        return keyStore.getKey(MTLS_KEY_ALIAS, null) as? PrivateKey
+        return keyStore.getKey(activeMtlsKeyAlias(), null) as? PrivateKey
     }
 
     fun loadMtlsCertificate(): X509Certificate? {
         val pem = prefs.getString(PREF_MTLS_CERT_PEM, null) ?: return null
         return parsePemCertificate(pem)
+    }
+
+    /** Leaf followed by the controller's Mobile Client CA, when persisted. */
+    fun loadMtlsCertificateChain(): Array<X509Certificate>? {
+        val leaf = loadMtlsCertificate() ?: return null
+        val caPem = prefs.getString(PREF_MTLS_CA_CERT_PEM, null) ?: return arrayOf(leaf)
+        val ca = runCatching { parsePemCertificate(caPem) }.getOrNull()
+        return if (ca != null && !ca.encoded.contentEquals(leaf.encoded)) {
+            arrayOf(leaf, ca)
+        } else {
+            arrayOf(leaf)
+        }
+    }
+
+    private fun activeMtlsKeyAlias(): String {
+        val recorded = prefs.getString(PREF_MTLS_KEY_ALIAS, null)
+        return if (recorded in MTLS_KEY_ALIASES) recorded!! else MTLS_KEY_ALIAS_LEGACY
+    }
+
+    private fun otherMtlsKeyAlias(active: String): String =
+        if (active == MTLS_KEY_ALIAS_LEGACY) MTLS_KEY_ALIAS_ALT else MTLS_KEY_ALIAS_LEGACY
+
+    private fun deleteMtlsKey(alias: String) {
+        runCatching {
+            val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+            if (keyStore.containsAlias(alias)) {
+                keyStore.deleteEntry(alias)
+            }
+        }
     }
 
     fun getRecordedBackingTier(): KeyBackingTier {

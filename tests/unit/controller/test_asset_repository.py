@@ -724,6 +724,50 @@ def test_sync_honours_etag_and_304(tmp_path):
     assert repository.index.entry("etag-pack") is not None
 
 
+def test_signed_ml_dsa_index_sync_and_pack_install(tmp_path):
+    import base64
+
+    from asset_trust import (
+        ML_DSA_65, TrustStore, asset_signing_payload, build_verifier,
+        canonical_index_payload, canonical_json, canonical_manifest_payload, sha256_hex,
+    )
+
+    mldsa = pytest.importorskip("cryptography.hazmat.primitives.asymmetric.mldsa")
+    key = mldsa.MLDSA65PrivateKey.generate()
+    verifier = build_verifier(TrustStore.from_mapping({
+        "key_id": "release", "algorithm": ML_DSA_65,
+        "public_key": key.public_key().public_bytes_raw().hex(),
+    }))
+
+    def sign(document, kind, canonical):
+        payload = asset_signing_payload(
+            canonical(document), kind=kind, algorithm=ML_DSA_65, key_id="release",
+        )
+        document["signature"] = {
+            "key_id": "release", "algorithm": ML_DSA_65,
+            "value": base64.b64encode(key.sign(payload)).decode("ascii"),
+        }
+
+    files, manifest = _pack("hybrid-signed-pack")
+    index = _index_payload(manifest, entries=[manifest])
+    index["content_hash"] = sha256_hex(canonical_json(index["entries"]))
+    sign(index, "index", canonical_index_payload)
+    repository = _repo(tmp_path, signature_verifier=verifier, require_signature=True)
+    result = repository.sync(
+        "https://example.test/index.json", transport=lambda *_args, **_kwargs: index,
+        policy=AssetSyncPolicy(mode="full", verify_signatures=True),
+    )
+    assert result["synced"]
+
+    sign(manifest, "manifest", canonical_manifest_payload)
+    source = _write_pack(tmp_path / "source", _rewrite_manifest(files, manifest))
+    assert repository.install(source).id == "hybrid-signed-pack"
+    manifest["name"] = "Tampered name"
+    _write_pack(source, _rewrite_manifest(files, manifest))
+    with pytest.raises(AssetSignatureError):
+        repository.install(source)
+
+
 def test_sync_signature_cases_fail_closed_without_poisoning_cache(tmp_path):
     _, manifest = _pack("signed-index-pack")
     signed_payload = _index_payload(manifest, signature="good", etag='"signed"')

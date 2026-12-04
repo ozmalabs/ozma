@@ -29,6 +29,7 @@ controller/nodes_meta.json
 controller/workspace_profiles.json
 controller/audit_logs/
 controller/cloud_backup/
+controller/mobile_state/
 controller/compliance_data/
 controller/dlp_data/
 controller/itsm_data/

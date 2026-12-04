@@ -1110,6 +1110,60 @@ pub struct Args {
     )]
     pub device_ir_revoked_releases: Vec<String>,
 
+    /// Trusted ML-DSA-65 Device IR artifact key, KEY_ID=HEX[@NOT_BEFORE[@NOT_AFTER]],
+    /// repeatable or comma-separated.
+    #[arg(
+        long = "device-ir-trusted-key",
+        env = "OZMA_DEVICE_IR_TRUSTED_KEYS",
+        value_delimiter = ','
+    )]
+    pub device_ir_trusted_keys: Vec<String>,
+
+    /// Revoke a Device IR artifact signer key id, repeatable or comma-separated.
+    #[arg(
+        long = "device-ir-revoked-key",
+        env = "OZMA_DEVICE_IR_REVOKED_KEYS",
+        value_delimiter = ','
+    )]
+    pub device_ir_revoked_keys: Vec<String>,
+
+    /// Revoke one ML-DSA-65 artifact signature, repeatable or comma-separated.
+    #[arg(
+        long = "device-ir-revoked-signature",
+        env = "OZMA_DEVICE_IR_REVOKED_SIGNATURES",
+        value_delimiter = ','
+    )]
+    pub device_ir_revoked_signatures: Vec<String>,
+
+    /// Require an ML-DSA-65 envelope on external and assigned artifacts
+    /// (default: true). Pass `=false` only for development.
+    #[arg(
+        long = "device-ir-require-signature",
+        env = "OZMA_DEVICE_IR_REQUIRE_SIGNATURE",
+        num_args = 0..=1,
+        default_missing_value = "true",
+        value_name = "BOOL"
+    )]
+    pub device_ir_require_signature: Option<bool>,
+
+    /// Explicit development override: accept unsigned external and assigned
+    /// artifacts. Mutually exclusive with requiring signatures.
+    #[arg(
+        long = "device-ir-allow-unsigned",
+        env = "OZMA_DEVICE_IR_ALLOW_UNSIGNED"
+    )]
+    pub device_ir_allow_unsigned: bool,
+
+    /// Require a signed embedded Device IR catalog manifest (default: false).
+    #[arg(
+        long = "device-ir-require-catalog-signature",
+        env = "OZMA_DEVICE_IR_REQUIRE_CATALOG_SIGNATURE",
+        num_args = 0..=1,
+        default_missing_value = "true",
+        value_name = "BOOL"
+    )]
+    pub device_ir_require_catalog_signature: Option<bool>,
+
     /// Optional artifact-declared control to run after initialization and before
     /// the first sample of a selected I²C Device IR sensor.
     #[arg(long, env = "OZMA_DEVICE_IR_STARTUP_CONTROL")]
@@ -1214,6 +1268,22 @@ pub struct Args {
     /// Require this bearer token for the node's HTTP API.
     #[arg(long, env = "OZMA_API_TOKEN")]
     pub api_token: Option<String>,
+
+    /// Operator-provisioned one-time mesh CA enrollment token.
+    ///
+    /// Bound by the controller to this node id and CSR public key, single use.
+    /// Rotation/re-enrollment needs a fresh token. This is separate from the
+    /// persistent node bearer token, which only authenticates feed/TURN reads.
+    #[arg(long, env = "OZMA_MESH_ENROLLMENT_TOKEN", value_name = "TOKEN")]
+    pub mesh_enrollment_token: Option<String>,
+
+    /// File containing a one-time mesh CA enrollment token (must be mode 0600).
+    #[arg(
+        long,
+        env = "OZMA_MESH_ENROLLMENT_TOKEN_FILE",
+        value_name = "PATH"
+    )]
+    pub mesh_enrollment_token_file: Option<std::path::PathBuf>,
 
     /// Opt in to the userspace WireGuard mesh service (`/api/v1/connect/*`).
     ///
@@ -2712,13 +2782,29 @@ async fn run() -> std::process::ExitCode {
         };
     }
 
-    let embedded_devices = match ozma_node::device_registry::embedded_catalog() {
-        Ok(devices) => devices,
+    let mut device_trust = match ozma_node::device_registry::DeviceTrustPolicy::from_cli(
+        &args.device_ir_trusted_keys,
+        &args.device_ir_revoked_keys,
+        &args.device_ir_revoked_signatures,
+        args.device_ir_require_signature,
+        args.device_ir_allow_unsigned,
+    ) {
+        Ok(policy) => policy,
         Err(error) => {
-            error!(error = %error, "embedded device IR catalog is invalid");
+            error!(error = %error, "invalid Device IR artifact trust configuration");
             return std::process::ExitCode::FAILURE;
         }
     };
+    device_trust.require_catalog_signature =
+        args.device_ir_require_catalog_signature.unwrap_or(false);
+    let embedded_devices =
+        match ozma_node::device_registry::embedded_catalog_with_policy(&device_trust) {
+            Ok(devices) => devices,
+            Err(error) => {
+                error!(error = %error, "embedded device IR catalog is invalid");
+                return std::process::ExitCode::FAILURE;
+            }
+        };
     info!(
         device_definitions = embedded_devices.len(),
         "embedded device IR catalog verified"
@@ -2822,6 +2908,7 @@ async fn run() -> std::process::ExitCode {
                     .collect::<BTreeSet<_>>(),
                 &assignment.payload.allowed_bindings,
                 &capabilities,
+                &device_trust,
                 &bytes,
             )
             .map(|verified| (assignment, bytes, verified.artifact))
@@ -2842,7 +2929,10 @@ async fn run() -> std::process::ExitCode {
         Some(artifact.clone())
     } else {
         match args.device_ir_artifact.as_deref() {
-            Some(path) => match ozma_node::device_registry::load_artifact_file(path) {
+            Some(path) => match ozma_node::device_registry::load_artifact_file_with_policy(
+                path,
+                &device_trust,
+            ) {
                 Ok(artifact) => {
                     info!(device_id = %artifact.device_id, path = %path.display(), "external device IR artifact verified");
                     Some(artifact)
@@ -2856,13 +2946,15 @@ async fn run() -> std::process::ExitCode {
         }
     };
     let power_device_ir_artifact = match args.power_device_ir_artifact.as_deref() {
-        Some(path) => match ozma_node::device_registry::load_artifact_file(path) {
-            Ok(artifact) => Some(artifact),
-            Err(error) => {
-                error!(error = %error, "power Device IR artifact rejected");
-                return std::process::ExitCode::FAILURE;
+        Some(path) => {
+            match ozma_node::device_registry::load_artifact_file_with_policy(path, &device_trust) {
+                Ok(artifact) => Some(artifact),
+                Err(error) => {
+                    error!(error = %error, "power Device IR artifact rejected");
+                    return std::process::ExitCode::FAILURE;
+                }
             }
-        },
+        }
         None => None,
     };
     if let Err(error) =
@@ -5383,6 +5475,7 @@ async fn run() -> std::process::ExitCode {
                 .iter()
                 .cloned()
                 .collect(),
+            device_trust: device_trust.clone(),
             buses: bus_state.clone(),
             i2c: i2c_maps.clone(),
             spi: spi_maps.clone(),
@@ -5402,6 +5495,7 @@ async fn run() -> std::process::ExitCode {
                     &context.revoked,
                     &context.backend_allowed_bindings,
                     &context.allowed_capabilities,
+                    &context.device_trust,
                     context.buses.clone(),
                     context.i2c.clone(),
                     context.spi.clone(),
@@ -6077,6 +6171,30 @@ async fn run() -> std::process::ExitCode {
     let mesh_state_directory = mesh_state_dir();
     let mut mesh_token =
         mesh_enrollment::load_token(&mesh_state_directory, args.api_token.as_deref());
+    let mesh_enrollment_token = if mesh_quic_wanted {
+        match mesh_enrollment::load_enrollment_token(
+            args.mesh_enrollment_token.as_deref(),
+            args.mesh_enrollment_token_file.as_deref(),
+        ) {
+            Ok(token) => token,
+            Err(error) => {
+                error!(%error, "Invalid mesh one-time enrollment token configuration");
+                return std::process::ExitCode::FAILURE;
+            }
+        }
+    } else {
+        None
+    };
+    if mesh_enrollment_token.is_some() {
+        info!(
+            "Mesh one-time enrollment token configured; it authorises one certificate issuance"
+        );
+    } else if mesh_quic_wanted {
+        warn!(
+            code = "mesh_enrollment_token_missing",
+            "No one-time mesh enrollment token configured; no certificate will be requested"
+        );
+    }
     let prepared_ca = if mesh_quic_wanted {
         match config.register_url.as_deref() {
             Some(url) => {
@@ -6085,6 +6203,7 @@ async fn run() -> std::process::ExitCode {
                     args.name.as_str(),
                     &mesh_state_directory,
                     mesh_token.as_deref(),
+                    mesh_enrollment_token.as_deref(),
                 )
                 .await
                 {
@@ -6459,6 +6578,7 @@ async fn run() -> std::process::ExitCode {
             registration_csr,
             registration_csr.map(|_| args.name.as_str()),
             mesh_token.as_deref(),
+            mesh_enrollment_token.as_deref(),
         )
         .await
         {
@@ -6472,11 +6592,11 @@ async fn run() -> std::process::ExitCode {
                 if let Some(token) = receipt.node_enrollment_token.as_deref() {
                     match mesh_enrollment::store_token(&mesh_state_directory, token) {
                         Ok(()) => info!(
-                            "Persisted the one-time mesh enrollment token returned by registration"
+                            "Persisted the node bearer token returned by registration"
                         ),
                         Err(error) => warn!(
                             %error,
-                            "Could not persist the mesh enrollment token; mesh requests stay unauthenticated"
+                            "Could not persist the node bearer token; feed/TURN requests stay unauthenticated"
                         ),
                     }
                 }
@@ -6508,6 +6628,7 @@ async fn run() -> std::process::ExitCode {
                 let renewal_node = args.name.clone();
                 let renewal_state = mesh_state_directory.clone();
                 let renewal_token = mesh_token.clone();
+                let renewal_enrollment_token = mesh_enrollment_token.clone();
                 let renewal_shutdown = shutdown.clone();
                 background.push((
                     "mesh-ca-renewal",
@@ -6524,6 +6645,7 @@ async fn run() -> std::process::ExitCode {
                                         &renewal_node,
                                         &renewal_state,
                                         renewal_token.as_deref(),
+                                        renewal_enrollment_token.as_deref(),
                                     )
                                     .await
                                     {
@@ -6532,6 +6654,7 @@ async fn run() -> std::process::ExitCode {
                                                 rotated.identity,
                                                 Some(rotated.ca_certificates_der),
                                                 Some(rotated.ca_fingerprint),
+                                                rotated.previous_ca_not_after,
                                             )
                                             .await
                                             {
@@ -6586,21 +6709,21 @@ async fn run() -> std::process::ExitCode {
                             ) {
                                 feed_token = Some(token);
                             }
-                            let ca = ozma_mesh::MeshTlsIdentity::load_issued(
+                            let ca_chain = ozma_mesh::MeshTlsIdentity::load_issued(
                                 &feed_state,
                                 &feed_node,
                             )
                             .ok()
                             .flatten()
-                            .and_then(|(_, chain)| chain.first().cloned());
-                            let Some(ca) = ca else {
+                            .map(|(_, chain)| chain);
+                            let Some(ca_chain) = ca_chain else {
                                 backoff = Duration::from_secs(15 * 60);
                                 continue;
                             };
-                            match mesh_enrollment::fetch_revocation_feed(
+                            match mesh_enrollment::fetch_revocation_feed_set(
                                 &feed_url,
                                 feed_token.as_deref(),
-                                &ca,
+                                &ca_chain,
                             )
                             .await
                             {
@@ -6609,32 +6732,47 @@ async fn run() -> std::process::ExitCode {
                                         .duration_since(UNIX_EPOCH)
                                         .map(|duration| duration.as_secs() as i64)
                                         .unwrap_or(0);
-                                    if !feed.is_fresh(now) {
+                                    let state_path = feed_state
+                                        .join(ozma_mesh::REVOCATION_STATE_FILE);
+                                    let mut state = match ozma_mesh::RevocationState::load(
+                                        &state_path,
+                                    ) {
+                                        Ok(state) => state,
+                                        Err(error) => {
+                                            warn!(
+                                                %error,
+                                                "Mesh revocation state is invalid; keeping the current revocations"
+                                            );
+                                            backoff =
+                                                (backoff * 2).min(Duration::from_secs(30 * 60));
+                                            continue;
+                                        }
+                                    };
+                                    if let Err(error) = state.validate(&feed, now) {
                                         warn!(
-                                            issued_at = feed.issued_at,
-                                            expires_at = feed.expires_at,
-                                            "Mesh revocation feed is stale; keeping the current revocations"
+                                            %error,
+                                            "Mesh revocation feed rejected (replay/future/stale); keeping the current revocations"
                                         );
                                         backoff = Duration::from_secs(15 * 60);
                                         continue;
                                     }
-                                    let fingerprints = feed
-                                        .revoked
-                                        .iter()
-                                        .map(|entry| entry.fingerprint.clone())
-                                        .collect::<Vec<_>>();
-                                    let serials = feed
-                                        .revoked
-                                        .iter()
-                                        .map(|entry| entry.serial.clone())
-                                        .collect::<Vec<_>>();
+                                    let fingerprints = feed.revoked_fingerprints();
+                                    let serials = feed.revoked_serial_issuers();
                                     match service
                                         .reload_quic_revocations(fingerprints, serials)
                                         .await
                                     {
                                         Ok(()) => {
+                                            state.record(&feed);
+                                            if let Err(error) = state.save(&state_path) {
+                                                warn!(
+                                                    %error,
+                                                    "Applied the revocation feed but could not persist anti-rollback state"
+                                                );
+                                            }
                                             info!(
-                                                revoked = feed.revoked.len(),
+                                                revoked = feed.revoked_count(),
+                                                ca_signers = feed.feeds.len(),
                                                 expires_at = feed.expires_at,
                                                 "Applied the signed mesh revocation feed"
                                             );
@@ -9350,6 +9488,7 @@ async fn apply_registration_mesh_ca(
                     rotated.identity,
                     Some(rotated.ca_certificates_der),
                     Some(rotated.ca_fingerprint),
+                    rotated.previous_ca_not_after,
                 )
                 .await
             {
@@ -10979,6 +11118,29 @@ mod tests {
         );
         assert_eq!(parsed.onewire.as_deref(), Some("true"));
         assert!(parsed.expansion_sensor_i2c_bus.is_none());
+    }
+
+    #[test]
+    fn device_ir_artifact_trust_cli_requires_signatures_by_default() {
+        let defaults = parse_args(["ozma-node"]);
+        assert_eq!(defaults.device_ir_require_signature, None);
+        assert!(!defaults.device_ir_allow_unsigned);
+        assert!(defaults.device_ir_trusted_keys.is_empty());
+
+        let required = parse_args(["ozma-node", "--device-ir-require-signature"]);
+        assert_eq!(required.device_ir_require_signature, Some(true));
+
+        let development = parse_args(["ozma-node", "--device-ir-allow-unsigned"]);
+        assert!(development.device_ir_allow_unsigned);
+
+        let keys = parse_args([
+            "ozma-node",
+            "--device-ir-trusted-key",
+            "release-a=00",
+            "--device-ir-trusted-key",
+            "release-b=11",
+        ]);
+        assert_eq!(keys.device_ir_trusted_keys.len(), 2);
     }
 
     #[test]

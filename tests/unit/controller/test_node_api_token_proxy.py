@@ -209,7 +209,7 @@ def test_c5a_graph_projects_usb_instances_and_only_authorized_provider_evidence(
         "id": "sht31-44", "type": "sht31", "timestamp": time.time(), "sample_current": True,
         "values": {"temperature": 25.0, "relative_humidity": 50.0},
         "provider": {
-            "id": "device_ir", "artifact_id": "sht31", "artifact_version": 1,
+            "id": "device_ir", "artifact_id": "sht31", "artifact_version": 2,
             "spec_digest": "a" * 64, "provenance": {"source": "fixture"},
             "bindings": [{"id": "i2c", "kind": "i2c", "bus": 1, "address": 68, "ten_bit": False}],
         },

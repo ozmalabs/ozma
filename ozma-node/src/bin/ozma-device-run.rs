@@ -178,7 +178,7 @@ fn run() -> Result<(), String> {
         .clone()
         .or(args.artifact_positional.clone())
         .ok_or_else(|| "missing artifact; pass --artifact PATH or ARTIFACT".to_owned())?;
-    let mut trust_policy = DeviceTrustPolicy::from_env()
+    let mut trust_policy = DeviceTrustPolicy::from_env_dev()
         .map_err(|error| format!("invalid device IR trust configuration: {error}"))?;
     for entry in &args.device_ir_trusted_keys {
         trust_policy.add_trusted_key(entry)?;

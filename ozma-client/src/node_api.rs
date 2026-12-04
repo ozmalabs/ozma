@@ -219,6 +219,10 @@ impl NodeApiClient {
             http::send_json(self.http.request(Method::GET, url), "node transport info").await?;
 
         let certificate_der = cert::certificate_der_from_base64(&info.certificate_der_base64)?;
+        // This HTTP transport-info response carries the DER and pin together.
+        // An absent pin is allowed here (non-QUIC metadata), while QUIC
+        // session descriptors use `verify_descriptor_fingerprint`, which
+        // rejects a missing pin.
         if !info.fingerprint.trim().is_empty() {
             cert::verify_certificate_fingerprint(&certificate_der, &info.fingerprint).map_err(
                 |error| {

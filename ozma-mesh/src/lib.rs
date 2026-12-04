@@ -133,6 +133,7 @@ pub use relay::{
 };
 #[cfg(feature = "quic")]
 pub use revocations::{
-    format_serial, leaf_is_revoked, RevocationFeed, RevokedLeaf, REVOCATION_FEED_VERSION,
-    REVOCATION_SIGNATURE_ALGORITHM,
+    format_serial, leaf_is_revoked, RevocationFeed, RevocationFeedSet, RevocationState,
+    RevokedLeaf, MAX_FEED_FUTURE_SKEW, MAX_FEED_VALIDITY, REVOCATION_FEED_VERSION,
+    REVOCATION_SIGNATURE_ALGORITHM, REVOCATION_STATE_FILE,
 };

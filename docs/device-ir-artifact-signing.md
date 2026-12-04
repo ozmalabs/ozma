@@ -11,7 +11,7 @@ A compiled artifact keeps the existing envelope and adds an optional
 
 ```json
 {
-  "artifact_version": 1,
+  "artifact_version": 2,
   "runtime_abi": 7,
   "device_id": "si7021",
   "spec_digest": "…64 lowercase hex…",
@@ -25,16 +25,24 @@ A compiled artifact keeps the existing envelope and adds an optional
 }
 ```
 
-- `signature` is optional, so existing unsigned artifacts still decode and the
-  embedded build-time catalog does not need re-signing. `signed_at` is optional
-  metadata but is authenticated when present.
+- `artifact_version` 2 is the ML-DSA format. Version 1 marked the incompatible
+  Ed25519 envelope; it is rejected with a typed
+  `legacy Ed25519 signature format unsupported` error and is never loaded as an
+  unsigned artifact. Recompile version 1 artifacts with `ozma-device-compile`.
+- `signature` is optional at the format level so development tooling can build
+  unsigned artifacts, but the daemon's external and assigned artifact loaders
+  require a signature by default. Unsigned loading needs the explicit
+  `--device-ir-allow-unsigned` / `OZMA_DEVICE_IR_ALLOW_UNSIGNED=1` development
+  override. The embedded build-time catalog is trusted through its own signed
+  manifest instead.
 - The signature never covers or alters `spec`, so `spec_digest` remains
   mandatory, is checked first, and keeps its existing meaning (BLAKE3 of the
   canonical `spec` JSON).
-- Signing uses FIPS 204 ML-DSA-65. The signed domain binds the profile;
-  missing or unknown profiles and legacy Ed25519 envelopes are rejected.
-  Generate a fresh seed and distribute its public key before signing releases.
-  Key ids are 1–128 characters from `[A-Za-z0-9._-]`.
+- Signing uses FIPS 204 ML-DSA-65. The signed payload binds both the domain and
+  the signature-profile suite byte; missing, unknown or mismatched profiles and
+  legacy Ed25519 envelopes are rejected. Generate a fresh seed and distribute
+  its public key before signing releases. Key ids are 1–128 characters from
+  `[A-Za-z0-9._-]`.
 
 ## Canonical signed payload
 
@@ -44,6 +52,7 @@ field order:
 ```
 domain                     b"ozma.device-ir.artifact-signature.v2.ml-dsa-65"
 separator                  0x00
+signature_suite            0x01 (ML-DSA-65 profile "ml-dsa-65-v1")
 artifact_version           u32 big-endian
 runtime_abi                u32 big-endian
 device_id length           u32 big-endian
@@ -57,9 +66,12 @@ signed_at                  u64 big-endian, only when present
 
 The domain prefix prevents a device-artifact signature from being replayed as a
 catalog or another signed message.
-Binding the key id means a signature cannot be re-labelled to another trusted
-key id. Binding `artifact_version` and `runtime_abi` means an old signed
-artifact cannot be presented under different compatibility metadata.
+Binding the suite byte means the envelope profile is authenticated: verification
+dispatches on the profile, rejects unknown values before cryptographic
+verification, and cannot be confused with a different suite. Binding the key id
+means a signature cannot be re-labelled to another trusted key id. Binding
+`artifact_version` and `runtime_abi` means an old signed artifact cannot be
+presented under different compatibility metadata.
 
 ## Signing tool
 
@@ -98,18 +110,20 @@ inclusive decimal Unix seconds. Omitting the window (the original form) means
 the key never expires; `@not-before` alone leaves the upper bound open, and
 `@not-before@not-after` requires `not-before <= not-after`.
 
-`ozma-device-run` accepts repeatable
-`--device-ir-trusted-key`, `--device-ir-revoked-key`,
-`--device-ir-revoked-signature` and `--device-ir-require-signature`. The node
-daemon uses the environment settings below for artifact and embedded catalog
-trust. Both commands read:
+The node daemon accepts repeatable `--device-ir-trusted-key`,
+`--device-ir-revoked-key` and `--device-ir-revoked-signature`, plus
+`--device-ir-require-signature` (default true), `--device-ir-allow-unsigned`
+(explicit development override) and `--device-ir-require-catalog-signature`.
+`ozma-device-run` keeps its explicit `--device-ir-require-signature` opt-in for
+standalone development runs. Both commands read:
 
 | Setting | Meaning |
 |---|---|
 | `OZMA_DEVICE_IR_TRUSTED_KEYS` | Comma/semicolon-separated `KEY_ID=public-key-hex[@not-before[@not-after]]` entries |
 | `OZMA_DEVICE_IR_REVOKED_KEYS` | Comma/semicolon-separated revoked key ids |
 | `OZMA_DEVICE_IR_REVOKED_SIGNATURES` | Comma/semicolon-separated revoked ML-DSA-65 signatures (6,618 hex characters) |
-| `OZMA_DEVICE_IR_REQUIRE_SIGNATURE` | `true/false`, `1/0`, `yes/no`, `on/off` |
+| `OZMA_DEVICE_IR_REQUIRE_SIGNATURE` | `true/false`, `1/0`, `yes/no`, `on/off`; daemon default true |
+| `OZMA_DEVICE_IR_ALLOW_UNSIGNED` | Explicit development override; mutually exclusive with an explicit require=true |
 | `OZMA_DEVICE_IR_REQUIRE_CATALOG_SIGNATURE` | Same values; require a signed embedded catalog manifest |
 
 Revocation is checked before the trust store: a revoked key is rejected even if
@@ -137,15 +151,25 @@ or revocation list takes effect on the next node restart.
 
 ## Verification order and policy
 
-1. Decode, bound the input, check `artifact_version`, `runtime_abi`, device id,
-   spec validity and `spec_digest`.
-2. If a signature envelope exists, reject a revoked key id, a revoked signature,
-   an unknown key id, or a key outside its validity window, then verify the
-    ML-DSA-65 signature. A signed artifact is never accepted merely because
-   signatures are optional.
-3. With `require_signature`, an unsigned artifact is rejected. Without it, an
-   unsigned artifact is accepted for development and logged at `warn`.
-4. Embedded artifacts compiled into the node binary by `ozma-node/build.rs` are
+1. Decode, bound the input, and reject `artifact_version` 1 with the typed
+   legacy Ed25519 error. Then check `artifact_version` 2, `runtime_abi`, device
+   id, spec validity and `spec_digest`.
+2. If a signature envelope exists, reject an unknown profile, a revoked key id,
+   a revoked signature, an unknown key id, or a key outside its validity
+   window, then dispatch verification by profile and verify the ML-DSA-65
+   signature. A signed artifact is never accepted merely because signatures are
+   optional.
+3. With `require_signature` (the default for daemon external and assigned
+   artifacts), an unsigned artifact is rejected. It is accepted only with the
+   explicit `--device-ir-allow-unsigned`/`OZMA_DEVICE_IR_ALLOW_UNSIGNED`
+   development override, and then logged at `warn`.
+4. Signed update/assignment envelopes are verified first in the distribution
+   path, but they authenticate transport metadata only. After decoding,
+   `verify_device_ir_bundle` and `load_verified_device_ir` additionally verify
+   the artifact's ML-DSA envelope against the same trust policy before any
+   runtime is constructed. An unsigned assigned bundle therefore fails closed
+   unless the daemon was explicitly started with the development override.
+5. Embedded artifacts compiled into the node binary by `ozma-node/build.rs` are
    checked against the build-time catalog manifest (below), then the manifest
    signature is verified when present and required when
    `require_catalog_signature` is set.
@@ -187,7 +211,7 @@ artifacts:
 
 ```json
 {
-  "manifest_version": 1,
+  "manifest_version": 2,
   "artifacts": [
     { "device_id": "si7021", "spec_digest": "…64 lowercase hex…" }
   ],
@@ -200,9 +224,11 @@ artifacts:
 }
 ```
 
-The signature is optional and covers `manifest_version`, the ordered
-`(device_id, spec_digest)` entries, the signer key id and optional `signed_at`
-under a separate domain (`ozma.device-ir.catalog-signature.v2.ml-dsa-65`). At startup the
+The signature is optional and covers `manifest_version`, the signature-profile
+suite byte, the ordered `(device_id, spec_digest)` entries, the signer key id and
+optional `signed_at` under a separate domain
+(`ozma.device-ir.catalog-signature.v2.ml-dsa-65`). Unknown catalog profiles are
+rejected with the same typed error as artifact envelopes. At startup the
 node checks that the manifest lists exactly the compiled artifacts by device id
 and digest, then applies the same trust policy (revocation, bounds) to the
 manifest signature. A signed manifest is always verified; an unsigned manifest
@@ -221,7 +247,8 @@ is emitted.
 - `ozma-device-ir` has sign/verify round-trip coverage plus tampered digest,
   tampered spec, tampered signature, tampered `signed_at`, re-labelled key id,
   unknown signer, malformed signature encoding, malformed trusted-key config,
-  unsigned decode and payload domain/field binding.
+  unsigned decode, payload domain/suite/field binding, version 1 legacy
+  rejection and unknown-profile rejection.
 - Revocation tests cover a revoked key that is still trusted and a revoked
   signature. Rotation tests cover two valid keys in an overlap window, expired
   and not-yet-valid typed rejections, inclusive bounds and the unchanged legacy
@@ -231,19 +258,25 @@ is emitted.
   artifacts.
 - `ozma-node` loader tests cover a signed file with a trusted key, an unknown
   signer, revoked key/signature files, rotation bounds, an unsigned file
-  rejected under `require_signature`, an unsigned file accepted in development
-  mode, environment/config parsing, and the release script's missing-key and
-  dry-run behavior.
+  rejected by default, an unsigned file accepted only with an explicit
+  development policy, environment/config parsing, and the release script's
+  missing-key and dry-run behavior.
+- Distribution tests cover a signed bundle accepted, unsigned bundles failing
+  closed, the explicit development override, wrong/unknown/revoked keys,
+  revoked signatures, post-envelope tampering, version 1 rejection and profile
+  confusion.
 
 ## Remaining trust and distribution work
 
 - No transparency log, timestamp authority, or online revocation distribution;
   revocation is static configuration deployed with the node.
-- `artifact_version` is unchanged, so an older node that ignores the unknown
-  `signature` field can still load a signed artifact unsigned. A future format
-  version should make signatures part of the compatibility decision.
+- `artifact_version` 2 is the compatibility boundary: version 1 artifacts are
+  rejected with the typed legacy Ed25519 error instead of being loaded as
+  unsigned. There is intentionally no Ed25519 verification fallback.
 - The controller distribution path and the `ozma-sdk` schema publication do not
   yet carry the signed envelope, catalog manifest, or trust policy; this
   document is the runtime contract they should consume.
 - The release workflow uploads signed artifacts but does not yet attach them to
   a GitHub release or publish them to the controller.
+- The daemon flags are wired for local external/assigned artifacts. Controller
+  API uploads still need to pass through the same `DeviceTrustPolicy`.

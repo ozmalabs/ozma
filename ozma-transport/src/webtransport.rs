@@ -19,6 +19,14 @@
 //! a 14-day validity, which is what the W3C `serverCertificateHashes` pinning
 //! path requires. It is therefore a *different* certificate from the raw QUIC
 //! listener; clients must pin the SHA-256 exposed here.
+//!
+//! **Profile:** WebTransport is an explicit classical browser profile. It uses
+//! `wtransport`'s ring defaults (ECDSA P-256 server identity, classical key
+//! exchange) plus the browser's SHA-256 certificate-hash pin. It does **not**
+//! offer the `X25519MLKEM768` hybrid key exchange used by native session QUIC
+//! and must not be described as hybrid. The client API always supplies a
+//! certificate hash to `wtransport`; there is no certificate-validation bypass
+//! feature in release builds.
 
 use std::fmt;
 use std::net::{IpAddr, SocketAddr};
@@ -28,13 +36,14 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use bytes::Bytes;
+use ozma_crypto::tls::hybrid_v1_provider;
 use ozma_protocol::{ApiError, Result, TransportMode};
 use tokio::sync::{mpsc, Mutex};
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
 use wtransport::endpoint::endpoint_side::{Client as ClientSide, Server as ServerSide};
 use wtransport::endpoint::Endpoint;
-use wtransport::tls::Sha256Digest;
+use wtransport::tls::{rustls, Sha256Digest, WEBTRANSPORT_ALPN};
 use wtransport::{
     ClientConfig, Connection, Identity, RecvStream, SendStream, ServerConfig, VarInt,
 };
@@ -160,9 +169,26 @@ impl WebTransportServer {
         let certificate_sha256 = *certificate.hash().as_ref();
         let fingerprint = hex_digest(&certificate_sha256);
 
+        let key = rustls::pki_types::PrivateKeyDer::try_from(
+            identity.private_key().secret_der().to_vec(),
+        )
+        .map_err(|error| {
+            ApiError::internal(format!("invalid WebTransport identity key: {error}"))
+        })?;
+        let mut tls = rustls::ServerConfig::builder_with_provider(hybrid_v1_provider())
+            .with_protocol_versions(&[&rustls::version::TLS13])
+            .map_err(|error| {
+                ApiError::internal(format!("invalid WebTransport TLS profile: {error}"))
+            })?
+            .with_no_client_auth()
+            .with_single_cert(vec![certificate_der.clone().into()], key)
+            .map_err(|error| {
+                ApiError::internal(format!("invalid WebTransport identity: {error}"))
+            })?;
+        tls.alpn_protocols = vec![WEBTRANSPORT_ALPN.to_vec()];
         let mut builder = ServerConfig::builder()
             .with_bind_address(addr)
-            .with_identity(identity)
+            .with_custom_tls(tls)
             .keep_alive_interval(config.keep_alive_interval);
         builder = builder
             .max_idle_timeout(Some(config.idle_timeout))
@@ -302,6 +328,19 @@ impl WebTransportServer {
     }
 }
 
+fn webtransport_client_tls(
+    verifier: Arc<dyn rustls::client::danger::ServerCertVerifier>,
+) -> Result<rustls::ClientConfig> {
+    let mut tls = rustls::ClientConfig::builder_with_provider(hybrid_v1_provider())
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .map_err(|error| ApiError::internal(format!("invalid WebTransport TLS profile: {error}")))?
+        .dangerous()
+        .with_custom_certificate_verifier(verifier)
+        .with_no_client_auth();
+    tls.alpn_protocols = vec![WEBTRANSPORT_ALPN.to_vec()];
+    Ok(tls)
+}
+
 /// A native WebTransport proof client.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct WebTransportClient;
@@ -330,9 +369,13 @@ impl WebTransportClient {
         config: WebTransportConfig,
         channels: ChannelMap,
     ) -> Result<WebTransportSession> {
+        let verifier = wtransport::tls::client::ServerHashVerification::new([Sha256Digest::new(
+            certificate_sha256,
+        )]);
+        let tls = webtransport_client_tls(Arc::new(verifier))?;
         let mut builder = ClientConfig::builder()
             .with_bind_default()
-            .with_server_certificate_hashes([Sha256Digest::new(certificate_sha256)]);
+            .with_custom_tls(tls);
         builder = builder
             .max_idle_timeout(Some(config.idle_timeout))
             .map_err(|_| ApiError::invalid("WebTransport idle timeout is too large"))?
@@ -345,40 +388,6 @@ impl WebTransportClient {
         Self::connect_with_endpoint(url, &config, channels, endpoint).await
     }
 
-    /// Connect without validating the server certificate.
-    ///
-    /// Only available with the `webtransport-insecure` feature. It exists for
-    /// local bring-up and unit tests; production clients pin a hash instead.
-    #[cfg(feature = "webtransport-insecure")]
-    pub async fn connect_without_validation(
-        url: &str,
-        channels: ChannelMap,
-    ) -> Result<WebTransportSession> {
-        Self::connect_without_validation_with_config(url, WebTransportConfig::default(), channels)
-            .await
-    }
-
-    /// [`Self::connect_without_validation`] with an explicit configuration.
-    #[cfg(feature = "webtransport-insecure")]
-    pub async fn connect_without_validation_with_config(
-        url: &str,
-        config: WebTransportConfig,
-        channels: ChannelMap,
-    ) -> Result<WebTransportSession> {
-        let mut builder = ClientConfig::builder()
-            .with_bind_default()
-            .with_no_cert_validation();
-        builder = builder
-            .max_idle_timeout(Some(config.idle_timeout))
-            .map_err(|_| ApiError::invalid("WebTransport idle timeout is too large"))?
-            .keep_alive_interval(config.keep_alive_interval);
-        let endpoint = Endpoint::client(builder.build()).map_err(|error| {
-            ApiError::internal(format!(
-                "failed to create WebTransport client endpoint: {error}"
-            ))
-        })?;
-        Self::connect_with_endpoint(url, &config, channels, endpoint).await
-    }
 
     async fn connect_with_endpoint(
         url: &str,
@@ -1013,6 +1022,59 @@ fn checked_frame_end(length: usize) -> Option<usize> {
 mod tests {
     use super::*;
     use std::net::Ipv4Addr;
+
+    #[tokio::test]
+    async fn rejects_wrong_certificate_hash_with_hybrid_client() {
+        let server = WebTransportServer::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))).unwrap();
+        let url = server.session_url();
+        let mut hash = server.certificate_sha256();
+        hash[0] ^= 1;
+        let accept = tokio::spawn(async move { server.accept().await });
+        let result = timeout(
+            Duration::from_secs(3),
+            WebTransportClient::connect(&url, hash, ChannelMap::default_session()),
+        )
+        .await
+        .expect("wrong certificate hash should fail promptly");
+        accept.abort();
+        let error = result.err().expect("wrong certificate hash was accepted");
+        assert!(error.to_string().contains("certificate"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn rejects_classical_only_client_with_correct_certificate_hash() {
+        let server = WebTransportServer::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))).unwrap();
+        let url = server.session_url();
+        let verifier = wtransport::tls::client::ServerHashVerification::new([Sha256Digest::new(
+            server.certificate_sha256(),
+        )]);
+        let mut tls = rustls::ClientConfig::builder_with_provider(Arc::new(
+            rustls::crypto::ring::default_provider(),
+        ))
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .unwrap()
+        .dangerous()
+        .with_custom_certificate_verifier(Arc::new(verifier))
+        .with_no_client_auth();
+        tls.alpn_protocols = vec![WEBTRANSPORT_ALPN.to_vec()];
+        let client = Endpoint::client(
+            ClientConfig::builder()
+                .with_bind_default()
+                .with_custom_tls(tls)
+                .build(),
+        )
+        .unwrap();
+        let accept = tokio::spawn(async move { server.accept().await });
+        let result = timeout(Duration::from_secs(3), client.connect(&url))
+            .await
+            .expect("classical-only handshake should fail promptly");
+        accept.abort();
+        let error = result.unwrap_err();
+        assert!(
+            error.to_string().contains("NoKxGroupsInCommon"),
+            "{error:?}"
+        );
+    }
 
     #[tokio::test]
     async fn certificate_hash_and_url_helpers_are_consistent() {
