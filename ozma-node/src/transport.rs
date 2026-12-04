@@ -845,8 +845,8 @@ impl SessionSource {
 /// or the fake fallback produces frames faster than the selected encoder rate.
 struct FrameRateLimitedCapture {
     source: SessionSource,
-    max_fps: u32,
-    last_frame_at: Option<Instant>,
+    interval: Duration,
+    next_frame_at: Option<Instant>,
     first: Option<Frame>,
 }
 
@@ -854,10 +854,24 @@ impl FrameRateLimitedCapture {
     fn new(source: SessionSource, max_fps: u32) -> Self {
         Self {
             source,
-            max_fps: max_fps.max(1),
-            last_frame_at: None,
+            interval: Duration::from_secs_f64(1.0 / f64::from(max_fps.max(1))),
+            next_frame_at: None,
             first: None,
         }
+    }
+
+    fn admit_frame(&mut self, now: Instant) -> bool {
+        // Allow a small phase correction for capture jitter, but keep the
+        // deadline on the admitted cadence rather than resetting it on each
+        // frame. After a stall, rebase so unused slots cannot accumulate.
+        let tolerance = self.interval / 8;
+        let deadline = self.next_frame_at.unwrap_or(now);
+        if deadline.saturating_duration_since(now) > tolerance {
+            return false;
+        }
+        let earliest_schedule = now.checked_sub(tolerance).unwrap_or(now);
+        self.next_frame_at = Some(deadline.max(earliest_schedule) + self.interval);
+        true
     }
 }
 
@@ -872,21 +886,14 @@ impl CaptureSource for FrameRateLimitedCapture {
     }
 
     async fn next_frame(&mut self) -> Result<Frame, MediaError> {
-        let minimum_interval = Duration::from_secs_f64(1.0 / f64::from(self.max_fps));
         loop {
             let frame = match self.first.take() {
                 Some(frame) => frame,
                 None => self.source.next_frame().await?,
             };
-            let now = Instant::now();
-            if self
-                .last_frame_at
-                .is_some_and(|last| now.duration_since(last) < minimum_interval)
-            {
-                continue;
+            if self.admit_frame(Instant::now()) {
+                return Ok(frame);
             }
-            self.last_frame_at = Some(now);
-            return Ok(frame);
         }
     }
 }
@@ -1574,6 +1581,31 @@ mod latency_tests {
 #[cfg(test)]
 mod video_fragment_tests {
     use super::*;
+
+    #[test]
+    fn capture_cadence_accepts_jitter_without_banking_frames() {
+        let start = Instant::now();
+        let mut capture =
+            FrameRateLimitedCapture::new(SessionSource::Fake(FakeCapture::default()), 30);
+        let at = |ms| start + Duration::from_millis(ms);
+        assert!(capture.admit_frame(at(0)));
+        assert!(capture.admit_frame(at(32)));
+        assert!(!capture.admit_frame(at(62)));
+        assert!(capture.admit_frame(at(66)));
+        assert!(capture.admit_frame(at(1000)));
+        assert!(!capture.admit_frame(at(1001)));
+        assert!(capture.admit_frame(at(1034)));
+
+        // A 60 fps source still delivers at most 30 frames in a second.
+        let mut capture =
+            FrameRateLimitedCapture::new(SessionSource::Fake(FakeCapture::default()), 30);
+        let admitted = (0..60)
+            .filter(|index| {
+                capture.admit_frame(start + Duration::from_nanos(index * 1_000_000_000 / 60))
+            })
+            .count();
+        assert_eq!(admitted, 30);
+    }
 
     #[test]
     fn video_fragment_count_rejects_u16_wraparound() {
