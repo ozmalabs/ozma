@@ -543,6 +543,8 @@ def _generate(tmp_path: Path, key_id: str = "cli-key", force: bool = True):
     public_path = tmp_path / "public.json"
     arguments = [
         "generate",
+        "--algorithm",
+        "ed25519",
         "--key-id",
         key_id,
         "--private-out",
@@ -554,6 +556,35 @@ def _generate(tmp_path: Path, key_id: str = "cli-key", force: bool = True):
         arguments.append("--force")
     assert display_keys.main(arguments) == 0
     return private_path, public_path, json.loads(public_path.read_text())
+
+
+def test_ml_dsa_cli_and_repository_verifier(tmp_path):
+    pytest.importorskip("cryptography.hazmat.primitives.asymmetric.mldsa")
+    private = tmp_path / "private.pem"
+    public = tmp_path / "public.json"
+    assert display_keys.main([
+        "generate", "--key-id", "release", "--private-out", str(private),
+        "--public-out", str(public),
+    ]) == 0
+    unsigned = tmp_path / "index.json"
+    signed = tmp_path / "signed.json"
+    unsigned.write_text(json.dumps(_unsigned_index()))
+    assert display_keys.main([
+        "sign-index", "--private", str(private), "--key-id", "release",
+        "--in", str(unsigned), "--out", str(signed),
+    ]) == 0
+    document = json.loads(signed.read_text())
+    key = json.loads(public.read_text())
+    store = TrustStore.from_mapping(key)
+    assert stat.S_IMODE(private.stat().st_mode) == 0o600
+    assert key["algorithm"] == "ml-dsa-65-v1"
+    assert store.verify_index(document)
+    assert build_verifier(store)(signed.read_bytes(), document["signature"]["value"], {})
+    document["signature"]["key_id"] = "renamed"
+    renamed = TrustStore.from_mapping({**key, "key_id": "renamed"})
+    assert not renamed.verify_index(document)
+    document["signature"] = document["signature"]["value"]
+    assert not store.verify_index(document)
 
 
 @requires_ed25519
@@ -612,7 +643,7 @@ def test_cli_generate_refuses_overwrite_without_force(tmp_path, capsys):
     assert display_keys.main(arguments + ["--force"]) == 0
     assert private_path.read_bytes() != original
     assert stat.S_IMODE(private_path.stat().st_mode) == 0o600
-    assert capsys.readouterr().out.startswith("ed25519:")
+    assert capsys.readouterr().out.startswith("ml-dsa-65-v1:")
 
 
 @requires_ed25519
