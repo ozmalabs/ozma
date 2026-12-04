@@ -6,8 +6,9 @@
 //! gated (`tun`) and Linux-only, and requires root/`/dev/net/tun` at runtime.
 //! Unit and integration tests use in-memory [`TunnelIo`] endpoints instead.
 //!
-//! The interface MTU must be set from [`MeshLink::mtu`] after the link is
-//! established so QUIC's negotiated inner MTU is honoured.
+//! The interface MTU is set from [`MeshLink::mtu`] after the link is
+//! established so the host does not emit packets larger than the negotiated
+//! QUIC datagram budget.
 
 use std::sync::Arc;
 
@@ -31,6 +32,10 @@ impl LinkTunnelIo {
 
 #[async_trait]
 impl TunnelIo for LinkTunnelIo {
+    async fn mtu(&self) -> Result<usize, PumpError> {
+        Ok(self.link.mtu())
+    }
+
     async fn send_packet(&self, packet: &[u8]) -> Result<(), PumpError> {
         self.link
             .send_packet(packet)
@@ -67,7 +72,7 @@ pub async fn start_tun_bridge(
     config: PumpConfig,
 ) -> Result<PacketPump, PumpError> {
     let link_mtu = link.mtu();
-    let tun = SystemTunProvider::new().open(interface).await?;
+    let tun = SystemTunProvider::new().open(interface, link_mtu).await?;
     let pump = PacketPump::new(tun, Arc::new(LinkTunnelIo::new(link)), config);
     pump.start()?;
     debug!(interface, link_mtu, "mesh TUN bridge started");
