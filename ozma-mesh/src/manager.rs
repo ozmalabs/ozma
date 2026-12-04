@@ -1276,6 +1276,23 @@ impl MeshManager {
         ca_certificates_der: Option<Vec<Vec<u8>>>,
         trusted_ca_fingerprint: Option<String>,
     ) -> Result<String> {
+        self.reload_identity_chain_with_deadline(
+            identity,
+            ca_certificates_der,
+            trusted_ca_fingerprint,
+            None,
+        )
+    }
+
+    /// Reload an identity and CA chain with an explicit rotation-overlap
+    /// deadline. The deadline is enforced at every handshake.
+    pub fn reload_identity_chain_with_deadline(
+        &self,
+        identity: MeshTlsIdentity,
+        ca_certificates_der: Option<Vec<Vec<u8>>>,
+        trusted_ca_fingerprint: Option<String>,
+        previous_ca_not_after: Option<i64>,
+    ) -> Result<String> {
         #[cfg(feature = "quic")]
         {
             let runtime = self.quic.as_ref().ok_or_else(|| {
@@ -1289,20 +1306,24 @@ impl MeshManager {
                 .unwrap_or_else(|error| error.into_inner());
             for listener in runtime.listeners() {
                 match &ca_certificates_der {
-                    Some(ca) => listener.reload_identity_with_ca_chain(
+                    Some(ca) => listener.reload_identity_with_ca_chain_and_deadline(
                         identity.clone(),
                         ca.clone(),
                         trusted_ca_fingerprint.as_deref(),
+                        previous_ca_not_after,
                     )?,
                     None => listener.reload_identity(identity.clone())?,
                 }
             }
             match &ca_certificates_der {
-                Some(ca) => runtime.connector.reload_identity_with_ca_chain(
-                    identity.clone(),
-                    ca.clone(),
-                    trusted_ca_fingerprint.as_deref(),
-                )?,
+                Some(ca) => runtime
+                    .connector
+                    .reload_identity_with_ca_chain_and_deadline(
+                        identity.clone(),
+                        ca.clone(),
+                        trusted_ca_fingerprint.as_deref(),
+                        previous_ca_not_after,
+                    )?,
                 None => runtime.connector.set_identity(identity.clone()),
             }
             let fingerprint = identity.fingerprint();
@@ -1343,7 +1364,12 @@ impl MeshManager {
         }
         #[cfg(not(feature = "quic"))]
         {
-            let _ = (identity, ca_certificates_der, trusted_ca_fingerprint);
+            let _ = (
+                identity,
+                ca_certificates_der,
+                trusted_ca_fingerprint,
+                previous_ca_not_after,
+            );
             Err(MeshError::TransportUnavailable(
                 "this build has no QUIC mesh transport".to_owned(),
             ))
@@ -1352,12 +1378,28 @@ impl MeshManager {
 
     /// Replace the revoked leaf set on every QUIC listener and connector.
     ///
-    /// Existing links keep their TLS session. The next handshake checks the
-    /// new fingerprint/serial set. An invalid entry leaves the previous set.
+    /// Existing links whose peer certificate is revoked are closed immediately;
+    /// every later handshake checks the new fingerprint and issuer-scoped
+    /// serial set. An invalid entry leaves the previous set.
     pub fn reload_revocations(
         &self,
         revoked_fingerprints: &[String],
         revoked_serials: &[String],
+    ) -> Result<()> {
+        self.reload_scoped_revocations(
+            revoked_fingerprints,
+            revoked_serials,
+            &std::collections::BTreeMap::new(),
+        )
+    }
+
+    /// Replace the revoked sets, including serials scoped to the issuing CA
+    /// fingerprint, and close any revoked active link.
+    pub fn reload_scoped_revocations(
+        &self,
+        revoked_fingerprints: &[String],
+        revoked_serials: &[String],
+        issuer_serials: &std::collections::BTreeMap<String, Vec<String>>,
     ) -> Result<()> {
         #[cfg(feature = "quic")]
         {
@@ -1367,16 +1409,22 @@ impl MeshManager {
                 )
             })?;
             for listener in runtime.listeners() {
-                listener.set_revocations(revoked_fingerprints, revoked_serials)?;
+                listener.set_scoped_revocations(
+                    revoked_fingerprints,
+                    revoked_serials,
+                    issuer_serials,
+                )?;
             }
-            runtime
-                .connector
-                .set_revocations(revoked_fingerprints, revoked_serials)?;
+            runtime.connector.set_scoped_revocations(
+                revoked_fingerprints,
+                revoked_serials,
+                issuer_serials,
+            )?;
             Ok(())
         }
         #[cfg(not(feature = "quic"))]
         {
-            let _ = (revoked_fingerprints, revoked_serials);
+            let _ = (revoked_fingerprints, revoked_serials, issuer_serials);
             Err(MeshError::TransportUnavailable(
                 "this build has no QUIC mesh transport".to_owned(),
             ))

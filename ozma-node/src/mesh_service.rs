@@ -651,8 +651,14 @@ pub trait MeshBackend: Send + Sync {
         identity: ozma_mesh::MeshTlsIdentity,
         ca_certificates_der: Option<Vec<Vec<u8>>>,
         trusted_ca_fingerprint: Option<String>,
+        previous_ca_not_after: Option<i64>,
     ) -> Result<(), MeshServiceError> {
-        let _ = (identity, ca_certificates_der, trusted_ca_fingerprint);
+        let _ = (
+            identity,
+            ca_certificates_der,
+            trusted_ca_fingerprint,
+            previous_ca_not_after,
+        );
         Err(MeshServiceError::new(
             "mesh.quic-unsupported",
             "this mesh backend does not have a QUIC listener",
@@ -663,7 +669,7 @@ pub trait MeshBackend: Send + Sync {
     async fn reload_quic_revocations(
         &self,
         _revoked_fingerprints: Vec<String>,
-        _revoked_serials: Vec<String>,
+        _revoked_serials: std::collections::BTreeMap<String, Vec<String>>,
     ) -> Result<(), MeshServiceError> {
         Ok(())
     }
@@ -1196,6 +1202,7 @@ impl MeshBackend for BoringtunMeshBackend {
         identity: ozma_mesh::MeshTlsIdentity,
         ca_certificates_der: Option<Vec<Vec<u8>>>,
         trusted_ca_fingerprint: Option<String>,
+        previous_ca_not_after: Option<i64>,
     ) -> Result<(), MeshServiceError> {
         let manager = self.manager.lock().await;
         let Some(manager) = manager.as_ref() else {
@@ -1205,7 +1212,12 @@ impl MeshBackend for BoringtunMeshBackend {
             ));
         };
         manager
-            .reload_identity_chain(identity, ca_certificates_der, trusted_ca_fingerprint)
+            .reload_identity_chain_with_deadline(
+                identity,
+                ca_certificates_der,
+                trusted_ca_fingerprint,
+                previous_ca_not_after,
+            )
             .map(|_| ())
             .map_err(|error| MeshServiceError::new("mesh.quic-identity-reload", error.to_string()))
     }
@@ -1213,7 +1225,7 @@ impl MeshBackend for BoringtunMeshBackend {
     async fn reload_quic_revocations(
         &self,
         revoked_fingerprints: Vec<String>,
-        revoked_serials: Vec<String>,
+        revoked_serials: std::collections::BTreeMap<String, Vec<String>>,
     ) -> Result<(), MeshServiceError> {
         let manager = self.manager.lock().await;
         let Some(manager) = manager.as_ref() else {
@@ -1223,7 +1235,7 @@ impl MeshBackend for BoringtunMeshBackend {
             ));
         };
         manager
-            .reload_revocations(&revoked_fingerprints, &revoked_serials)
+            .reload_scoped_revocations(&revoked_fingerprints, &[], &revoked_serials)
             .map_err(|error| MeshServiceError::new("mesh.quic-revocations", error.to_string()))
     }
 
@@ -2486,17 +2498,24 @@ impl MeshService {
         identity: ozma_mesh::MeshTlsIdentity,
         ca_certificates_der: Option<Vec<Vec<u8>>>,
         trusted_ca_fingerprint: Option<String>,
+        previous_ca_not_after: Option<i64>,
     ) -> Result<(), MeshServiceError> {
         self.backend
-            .reload_quic_identity(identity, ca_certificates_der, trusted_ca_fingerprint)
+            .reload_quic_identity(
+                identity,
+                ca_certificates_der,
+                trusted_ca_fingerprint,
+                previous_ca_not_after,
+            )
             .await
     }
 
-    /// Apply a verified controller revocation feed to every QUIC handshake.
+    /// Apply issuer-scoped revocations from a verified controller feed to every
+    /// QUIC handshake and close revoked active links.
     pub async fn reload_quic_revocations(
         &self,
         revoked_fingerprints: Vec<String>,
-        revoked_serials: Vec<String>,
+        revoked_serials: std::collections::BTreeMap<String, Vec<String>>,
     ) -> Result<(), MeshServiceError> {
         self.backend
             .reload_quic_revocations(revoked_fingerprints, revoked_serials)

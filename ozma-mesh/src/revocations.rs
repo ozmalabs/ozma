@@ -17,6 +17,9 @@
 //!   hash is checked before the signature so a truncated document fails
 //!   closed.
 
+use std::collections::BTreeMap;
+use std::path::Path;
+
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine as _;
 use ring::signature::{UnparsedPublicKey, ECDSA_P256_SHA256_ASN1};
@@ -27,13 +30,19 @@ use time::OffsetDateTime;
 use x509_parser::prelude::FromDer;
 
 use crate::error::{MeshError, Result};
-use crate::quic_tunnel::MeshQuicConfig;
+use crate::quic_tunnel::{write_private_file, MeshQuicConfig};
 use crate::transport::{format_certificate_fingerprint, parse_certificate_fingerprint};
 
 /// Feed format version accepted by this crate.
 pub const REVOCATION_FEED_VERSION: u32 = 1;
 /// Signature algorithm advertised by the controller.
 pub const REVOCATION_SIGNATURE_ALGORITHM: &str = "ecdsa-p256-sha256";
+/// Maximum tolerated clock skew for a feed issued in the future.
+pub const MAX_FEED_FUTURE_SKEW: i64 = 5 * 60;
+/// Maximum accepted validity window for one feed.
+pub const MAX_FEED_VALIDITY: i64 = 2 * 60 * 60;
+/// Node-state file persisting the last applied `issued_at` per CA key id.
+pub const REVOCATION_STATE_FILE: &str = "mesh-revocation-state.json";
 
 /// One revoked leaf in the signed body.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -154,6 +163,52 @@ impl RevocationFeed {
         }))
     }
 
+    /// Verify a feed against every trusted CA in a rotation chain.
+    ///
+    /// The wire feed may carry one signature entry per CA (current and
+    /// previous during an overlap). Every trusted anchor that has a valid
+    /// signature contributes its own verified view; the caller merges the
+    /// views so one CA's feed can never erase another CA's revocations.
+    pub fn verify_all(json: &[u8], ca_certificates_der: &[Vec<u8>]) -> Result<RevocationFeedSet> {
+        let mut feeds: Vec<RevocationFeed> = Vec::new();
+        let mut last_error = None;
+        for ca in ca_certificates_der {
+            if ca.is_empty() {
+                continue;
+            }
+            match Self::verify(json, ca) {
+                Ok(feed) => {
+                    if !feeds.iter().any(|seen| seen.key_id == feed.key_id) {
+                        feeds.push(feed);
+                    }
+                }
+                Err(error) => last_error = Some(error),
+            }
+        }
+        if feeds.is_empty() {
+            return Err(last_error.unwrap_or_else(|| {
+                MeshError::RevocationFeedInvalid(
+                    "no trusted CA verified the revocation feed".to_owned(),
+                )
+            }));
+        }
+        let issued_at = feeds[0].issued_at;
+        let expires_at = feeds[0].expires_at;
+        if feeds
+            .iter()
+            .any(|feed| feed.issued_at != issued_at || feed.expires_at != expires_at)
+        {
+            return Err(MeshError::RevocationFeedInvalid(
+                "trusted CA signatures describe different feed windows".to_owned(),
+            ));
+        }
+        Ok(RevocationFeedSet {
+            issued_at,
+            expires_at,
+            feeds,
+        })
+    }
+
     /// Reject a feed whose validity window has passed.
     pub fn ensure_fresh(&self, now_epoch: i64) -> Result<()> {
         if now_epoch >= self.expires_at {
@@ -169,66 +224,244 @@ impl RevocationFeed {
         now_epoch < self.expires_at
     }
 
-    /// Merge the feed into a QUIC config, replacing the revoked set.
-    ///
-    /// A stale feed is a typed error and leaves `config` untouched, so a
-    /// controller outage never silently clears revocations. The replacement
-    /// is intentional: the signed feed is authoritative, including lifting a
-    /// revocation when the operator unrevokes a leaf.
-    pub fn apply_to_config(&self, config: &mut MeshQuicConfig, now_epoch: i64) -> Result<bool> {
+    /// Check freshness, future skew and the maximum validity window.
+    pub fn ensure_current(&self, now_epoch: i64) -> Result<()> {
         self.ensure_fresh(now_epoch)?;
+        if self.issued_at > now_epoch.saturating_add(MAX_FEED_FUTURE_SKEW) {
+            return Err(MeshError::RevocationFeedFuture(format!(
+                "feed issued_at {} is more than {} s in the future (now {})",
+                self.issued_at, MAX_FEED_FUTURE_SKEW, now_epoch
+            )));
+        }
+        if self.expires_at.saturating_sub(self.issued_at) > MAX_FEED_VALIDITY {
+            return Err(MeshError::RevocationFeedInvalid(format!(
+                "feed validity window is {} s, above the {} s maximum",
+                self.expires_at.saturating_sub(self.issued_at),
+                MAX_FEED_VALIDITY
+            )));
+        }
+        Ok(())
+    }
+
+    /// Merge the feed into a QUIC config without erasing revocations that came
+    /// from another CA. A stale or replayed feed is a typed error and leaves
+    /// `config` untouched.
+    ///
+    /// Fingerprints are globally unique and are unioned. Serial revocations
+    /// are scoped to the signing CA key id so a serial from one issuer cannot
+    /// revoke a leaf from another issuer.
+    pub fn apply_to_config(&self, config: &mut MeshQuicConfig, now_epoch: i64) -> Result<bool> {
+        self.ensure_current(now_epoch)?;
+        merge_feeds_into_config(std::slice::from_ref(self), config)
+    }
+
+    /// Merge without dropping existing entries (alias for [`Self::apply_to_config`]).
+    pub fn merge_into_config(&self, config: &mut MeshQuicConfig, now_epoch: i64) -> Result<bool> {
+        self.apply_to_config(config, now_epoch)
+    }
+}
+
+/// A revocation feed verified by one or more trusted CA anchors.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RevocationFeedSet {
+    pub issued_at: i64,
+    pub expires_at: i64,
+    /// One verified view per trusted CA key id.
+    pub feeds: Vec<RevocationFeed>,
+}
+
+impl RevocationFeedSet {
+    /// Verify the feed against every trusted CA and merge the views.
+    pub fn verify(json: &[u8], ca_certificates_der: &[Vec<u8>]) -> Result<Self> {
+        RevocationFeed::verify_all(json, ca_certificates_der)
+    }
+
+    pub fn key_ids(&self) -> Vec<String> {
+        self.feeds.iter().map(|feed| feed.key_id.clone()).collect()
+    }
+
+    /// Union of revoked leaf fingerprints across every verified view.
+    pub fn revoked_fingerprints(&self) -> Vec<String> {
         let mut fingerprints = self
-            .revoked
+            .feeds
             .iter()
+            .flat_map(|feed| feed.revoked.iter())
             .map(|entry| entry.fingerprint.clone())
-            .collect::<Vec<_>>();
-        let mut serials = self
-            .revoked
-            .iter()
-            .map(|entry| entry.serial.clone())
             .collect::<Vec<_>>();
         fingerprints.sort();
         fingerprints.dedup();
-        serials.sort();
-        serials.dedup();
-        let changed =
-            fingerprints != config.revoked_fingerprints || serials != config.revoked_serials;
-        config.revoked_fingerprints = fingerprints;
-        config.revoked_serials = serials;
-        Ok(changed)
+        fingerprints
     }
 
-    /// Merge without dropping existing entries (safe additive helper).
-    ///
-    /// Used when a caller cannot prove the feed is the complete authoritative
-    /// set. A stale feed is still rejected.
+    /// Revoked serials scoped to the signing CA key id.
+    pub fn revoked_serial_issuers(&self) -> BTreeMap<String, Vec<String>> {
+        let mut scoped: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for feed in &self.feeds {
+            let serials = scoped.entry(feed.key_id.clone()).or_default();
+            serials.extend(feed.revoked.iter().map(|entry| entry.serial.clone()));
+            serials.sort();
+            serials.dedup();
+        }
+        scoped
+    }
+
+    /// Number of unique revoked fingerprints across all views.
+    pub fn revoked_count(&self) -> usize {
+        self.revoked_fingerprints().len()
+    }
+
+    pub fn ensure_current(&self, now_epoch: i64) -> Result<()> {
+        if now_epoch >= self.expires_at {
+            return Err(MeshError::RevocationFeedStale(format!(
+                "feed expired at {} (now {})",
+                self.expires_at, now_epoch
+            )));
+        }
+        if self.issued_at > now_epoch.saturating_add(MAX_FEED_FUTURE_SKEW) {
+            return Err(MeshError::RevocationFeedFuture(format!(
+                "feed issued_at {} is more than {} s in the future (now {})",
+                self.issued_at, MAX_FEED_FUTURE_SKEW, now_epoch
+            )));
+        }
+        if self.expires_at.saturating_sub(self.issued_at) > MAX_FEED_VALIDITY {
+            return Err(MeshError::RevocationFeedInvalid(format!(
+                "feed validity window is {} s, above the {} s maximum",
+                self.expires_at.saturating_sub(self.issued_at),
+                MAX_FEED_VALIDITY
+            )));
+        }
+        Ok(())
+    }
+
+    /// Union every verified view into the config.
     pub fn merge_into_config(&self, config: &mut MeshQuicConfig, now_epoch: i64) -> Result<bool> {
-        self.ensure_fresh(now_epoch)?;
-        let before = (
-            config.revoked_fingerprints.len(),
-            config.revoked_serials.len(),
-        );
-        for entry in &self.revoked {
+        self.ensure_current(now_epoch)?;
+        merge_feeds_into_config(&self.feeds, config)
+    }
+
+    /// Alias for [`Self::merge_into_config`]; feeds are always additive.
+    pub fn apply_to_config(&self, config: &mut MeshQuicConfig, now_epoch: i64) -> Result<bool> {
+        self.merge_into_config(config, now_epoch)
+    }
+}
+
+fn merge_feeds_into_config(feeds: &[RevocationFeed], config: &mut MeshQuicConfig) -> Result<bool> {
+    let mut changed = false;
+    for feed in feeds {
+        for entry in &feed.revoked {
             if !config
                 .revoked_fingerprints
                 .iter()
                 .any(|value| value.eq_ignore_ascii_case(&entry.fingerprint))
             {
                 config.revoked_fingerprints.push(entry.fingerprint.clone());
+                changed = true;
             }
-            if !config
-                .revoked_serials
+        }
+        let serials = config
+            .revoked_serial_issuers
+            .entry(feed.key_id.clone())
+            .or_default();
+        for entry in &feed.revoked {
+            if !serials
                 .iter()
                 .any(|value| value.eq_ignore_ascii_case(&entry.serial))
             {
-                config.revoked_serials.push(entry.serial.clone());
+                serials.push(entry.serial.clone());
+                changed = true;
             }
         }
-        Ok(before
-            != (
-                config.revoked_fingerprints.len(),
-                config.revoked_serials.len(),
+        serials.sort();
+        serials.dedup();
+    }
+    config.revoked_fingerprints.sort();
+    config.revoked_fingerprints.dedup();
+    Ok(changed)
+}
+
+/// Persisted anti-rollback state for signed revocation feeds.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct RevocationState {
+    #[serde(default = "state_version")]
+    version: u32,
+    /// Last applied `issued_at` per CA certificate SHA-256 key id.
+    #[serde(default)]
+    issued_at: BTreeMap<String, i64>,
+}
+
+fn state_version() -> u32 {
+    1
+}
+
+impl Default for RevocationState {
+    fn default() -> Self {
+        Self {
+            version: state_version(),
+            issued_at: BTreeMap::new(),
+        }
+    }
+}
+
+impl RevocationState {
+    /// Load the `0600` node-state file, or an empty state when absent.
+    pub fn load(path: &Path) -> Result<Self> {
+        let bytes = match std::fs::read(path) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(Self::default())
+            }
+            Err(error) => {
+                return Err(MeshError::TransportUnavailable(format!(
+                    "read mesh revocation state {}: {error}",
+                    path.display()
+                )))
+            }
+        };
+        let state: Self = serde_json::from_slice(&bytes).map_err(|error| {
+            MeshError::RevocationFeedInvalid(format!(
+                "parse mesh revocation state {}: {error}",
+                path.display()
             ))
+        })?;
+        if state.version != state_version() {
+            return Err(MeshError::RevocationFeedInvalid(format!(
+                "unsupported mesh revocation state version {}",
+                state.version
+            )));
+        }
+        Ok(state)
+    }
+
+    /// Reject a feed whose `issued_at` is not newer than the last applied
+    /// value for every signing CA, or one outside the freshness window.
+    pub fn validate(&self, feed: &RevocationFeedSet, now_epoch: i64) -> Result<()> {
+        feed.ensure_current(now_epoch)?;
+        for key_id in feed.key_ids() {
+            if let Some(last) = self.issued_at.get(&key_id) {
+                if feed.issued_at <= *last {
+                    return Err(MeshError::RevocationFeedReplayed(format!(
+                        "feed issued_at {} for CA {} is not newer than {}",
+                        feed.issued_at, key_id, last
+                    )));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Record the applied feed after it has been merged into the live config.
+    pub fn record(&mut self, feed: &RevocationFeedSet) {
+        for key_id in feed.key_ids() {
+            self.issued_at.insert(key_id, feed.issued_at);
+        }
+    }
+
+    /// Write the state atomically with mode `0600`.
+    pub fn save(&self, path: &Path) -> Result<()> {
+        let bytes = serde_json::to_vec_pretty(self).map_err(|error| {
+            MeshError::RevocationFeedInvalid(format!("serialise mesh revocation state: {error}"))
+        })?;
+        write_private_file(path, &bytes)
     }
 }
 
@@ -526,10 +759,14 @@ mod tests {
 
         let mut config = test_config();
         assert!(feed
-            .apply_to_config(&mut config, 1_767_225_000)
+            .apply_to_config(&mut config, 1_767_225_700)
             .expect("fresh"));
         assert_eq!(config.revoked_fingerprints, vec!["ab".repeat(32)]);
-        assert_eq!(config.revoked_serials, vec!["a"]);
+        assert_eq!(
+            config.revoked_serial_issuers.get(&sha256_hex(&ca)),
+            Some(&vec!["a".to_owned()])
+        );
+        assert!(config.revoked_serials.is_empty());
     }
 
     #[test]
@@ -624,6 +861,187 @@ mod tests {
 
         let (other, _) = test_ca();
         assert!(RevocationFeed::verify(&json, &other).is_err());
+    }
+
+    #[test]
+    fn feeds_from_different_cas_are_merged_not_replaced() {
+        let (ca_one, key_one) = test_ca();
+        let (ca_two, key_two) = test_ca();
+        let one = RevokedLeaf {
+            serial: "0a".to_owned(),
+            fingerprint: "11".repeat(32),
+            reason: "ca-one".to_owned(),
+        };
+        let two = RevokedLeaf {
+            serial: "0b".to_owned(),
+            fingerprint: "22".repeat(32),
+            reason: "ca-two".to_owned(),
+        };
+        let json_one = signed_feed(
+            &ca_one,
+            &key_one,
+            "2026-01-01T00:00:00Z",
+            "2026-01-01T00:05:00Z",
+            std::slice::from_ref(&one),
+        );
+        let json_two = signed_feed(
+            &ca_two,
+            &key_two,
+            "2026-01-01T00:05:00Z",
+            "2026-01-01T00:10:00Z",
+            std::slice::from_ref(&two),
+        );
+        let feed_one = RevocationFeed::verify(&json_one, &ca_one).expect("one");
+        let feed_two = RevocationFeed::verify(&json_two, &ca_two).expect("two");
+        let mut config = test_config();
+        feed_one
+            .apply_to_config(&mut config, 1_767_225_700)
+            .expect("one fresh");
+        feed_two
+            .apply_to_config(&mut config, 1_767_226_000)
+            .expect("two fresh");
+
+        assert!(config.revoked_fingerprints.contains(&"11".repeat(32)));
+        assert!(config.revoked_fingerprints.contains(&"22".repeat(32)));
+        assert_eq!(
+            config.revoked_serial_issuers.get(&sha256_hex(&ca_one)),
+            Some(&vec!["a".to_owned()])
+        );
+        assert_eq!(
+            config.revoked_serial_issuers.get(&sha256_hex(&ca_two)),
+            Some(&vec!["b".to_owned()])
+        );
+    }
+
+    #[test]
+    fn dual_signed_feed_merges_both_trusted_cas() {
+        let (new_ca, new_key) = test_ca();
+        let (old_ca, old_key) = test_ca();
+        let leaf = RevokedLeaf {
+            serial: "0c".to_owned(),
+            fingerprint: "33".repeat(32),
+            reason: "overlap".to_owned(),
+        };
+        let json = dual_signed_feed(
+            &new_ca,
+            &new_key,
+            &old_ca,
+            &old_key,
+            "2026-01-01T00:00:00Z",
+            "2026-01-01T00:05:00Z",
+            std::slice::from_ref(&leaf),
+        );
+        let set = RevocationFeedSet::verify(&json, &[new_ca.clone(), old_ca.clone()])
+            .expect("both CA signatures verify");
+        assert_eq!(set.feeds.len(), 2);
+        let mut config = test_config();
+        set.merge_into_config(&mut config, 1_767_225_700)
+            .expect("fresh");
+        assert!(config
+            .revoked_serial_issuers
+            .contains_key(&sha256_hex(&new_ca)));
+        assert!(config
+            .revoked_serial_issuers
+            .contains_key(&sha256_hex(&old_ca)));
+        assert_eq!(config.revoked_fingerprints, vec!["33".repeat(32)]);
+
+        // Trusting neither CA fails closed.
+        let (other, _) = test_ca();
+        assert!(RevocationFeedSet::verify(&json, &[other]).is_err());
+    }
+
+    #[test]
+    fn replayed_and_older_feeds_are_rejected() {
+        let (ca, key) = test_ca();
+        let feed = |issued_at: &str, expires_at: &str| {
+            let json = signed_feed(&ca, &key, issued_at, expires_at, &[]);
+            RevocationFeedSet::verify(&json, std::slice::from_ref(&ca)).expect("verified")
+        };
+        let first = feed("2026-01-01T00:01:00Z", "2026-01-01T00:06:00Z");
+        let same = feed("2026-01-01T00:01:00Z", "2026-01-01T00:06:00Z");
+        let older = feed("2026-01-01T00:00:00Z", "2026-01-01T00:05:00Z");
+        let mut state = RevocationState::default();
+        state
+            .validate(&first, 1_767_225_700)
+            .expect("first feed applies");
+        state.record(&first);
+        assert!(matches!(
+            state.validate(&same, 1_767_225_730),
+            Err(MeshError::RevocationFeedReplayed(_))
+        ));
+        assert!(matches!(
+            state.validate(&older, 1_767_225_730),
+            Err(MeshError::RevocationFeedReplayed(_))
+        ));
+    }
+
+    #[test]
+    fn future_and_stale_feeds_are_rejected() {
+        let (ca, key) = test_ca();
+        let future_json = signed_feed(
+            &ca,
+            &key,
+            "2026-01-01T00:10:00Z",
+            "2026-01-01T00:15:00Z",
+            &[],
+        );
+        let future =
+            RevocationFeedSet::verify(&future_json, std::slice::from_ref(&ca)).expect("verified");
+        assert!(matches!(
+            future.ensure_current(1_767_225_000),
+            Err(MeshError::RevocationFeedFuture(_))
+        ));
+
+        let stale_json = signed_feed(
+            &ca,
+            &key,
+            "2026-01-01T00:00:00Z",
+            "2026-01-01T00:05:00Z",
+            &[],
+        );
+        let stale = RevocationFeedSet::verify(&stale_json, &[ca]).expect("verified");
+        assert!(matches!(
+            stale.ensure_current(1_767_226_000),
+            Err(MeshError::RevocationFeedStale(_))
+        ));
+    }
+
+    #[test]
+    fn revocation_state_is_private_and_round_trips() {
+        let (ca, key) = test_ca();
+        let json = signed_feed(
+            &ca,
+            &key,
+            "2026-01-01T00:00:00Z",
+            "2026-01-01T00:05:00Z",
+            &[],
+        );
+        let feed = RevocationFeedSet::verify(&json, std::slice::from_ref(&ca)).expect("verified");
+        let directory = std::env::temp_dir().join(format!(
+            "ozma-revocation-state-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&directory).unwrap();
+        let path = directory.join(REVOCATION_STATE_FILE);
+        let mut state = RevocationState::default();
+        state.record(&feed);
+        state.save(&path).expect("save");
+        let loaded = RevocationState::load(&path).expect("load");
+        assert_eq!(
+            loaded.issued_at.get(&sha256_hex(&ca)).copied(),
+            Some(feed.issued_at)
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600);
+        }
+        let _ = std::fs::remove_dir_all(directory);
     }
 
     #[test]

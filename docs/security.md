@@ -244,6 +244,37 @@ These policies are configurable per controller via `PUT /api/v1/security/assuran
 
 ---
 
+### Mesh QUIC certificate trust
+
+Mesh QUIC uses TLS 1.3 with mandatory mutual certificates. Two trust modes are
+explicit: controller-issued `mesh-ca:<fingerprint>` or `self-signed-pin`.
+There is no unauthenticated listener/client mode.
+
+- **Issuance requires a one-time token.** The controller signs a CSR only with
+  an operator-provisioned token bound to one node id and the CSR SPKI SHA-256.
+  Tokens are single use, expire, and are stored digest-only (`0600`). The
+  persistent node bearer token (from registration or `--api-token`) authorises
+  revocation-feed and TURN reads but never certificate issuance. Nodes pass the
+  token via `--mesh-enrollment-token`/`OZMA_MESH_ENROLLMENT_TOKEN` or a `0600`
+  `--mesh-enrollment-token-file`; without one they do not create a CSR or request
+  a certificate. Re-enrollment/rotation needs a fresh token bound to the new CSR
+  key; a consumed token cannot be reused.
+- **Session resumption is disabled.** Mesh client configs use
+  `Resumption::disabled()` and servers set `send_tls13_tickets = 0`; QUIC early
+  data is also disabled. Every connection performs a full handshake and checks
+  the peer leaf certificate against the current revocation set, so a cached
+  ticket cannot outlive a revocation.
+- **Revocations are active.** A signed feed is verified against every trusted
+  CA in the rotation chain, merged additively (fingerprints globally, serials
+  scoped to the signing CA), and checked for replay/future/stale windows. The
+  last applied `issued_at` per CA key id is persisted `0600`; an older valid feed
+  cannot erase a revocation. Applying a feed closes any active link whose peer
+  certificate is revoked.
+- **Rotation overlap is time-bounded.** The `previous_ca_not_after` deadline is
+  enforced inside the TLS verifier on every handshake, not only when the
+  identity loads. After the overlap a listener stops trusting old-CA leaves
+  without a restart.
+
 ## Mobile Client Authentication
 
 The Ozma app (Android + iOS) authenticates to controller services without a system-wide VPN. This is required because a system-wide VPN disrupts Android Auto and CarPlay.
