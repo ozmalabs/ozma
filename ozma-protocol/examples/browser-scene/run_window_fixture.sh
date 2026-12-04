@@ -119,7 +119,7 @@ if [[ -n ${C4_LIVE_CONTROL_TEST:-} ]]; then producer_url+='&focus-probe'; fi
     --page "$producer_url" \
     >instance.json 2>publisher.log &
 publisher=$!
-for _ in {1..150}; do grep -q 'instance_id' instance.json && break; kill -0 "$publisher"; sleep .1; done
+for _ in {1..150}; do grep -qs 'instance_id' instance.json && break; kill -0 "$publisher"; sleep .1; done
 grep -q 'instance_id' instance.json
 if [[ -n ${C4_LIVE_CONTROL_TEST:-} ]]; then
     touch publisher.ready

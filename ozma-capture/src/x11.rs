@@ -269,7 +269,7 @@ impl X11CaptureConfig {
 /// ```text
 /// ffmpeg -hide_banner -loglevel error -fflags nobuffer -f x11grab
 ///        -framerate fps -i <display>+x,y
-///        -pix_fmt rgb24 -f rawvideo -s WxH -r fps -
+///        -pix_fmt rgb24 -f rawvideo -s WxH -r fps -threads:v 1 -
 /// ```
 ///
 /// The `+x,y` suffix is part of x11grab's input grammar. `-s WxH` and `-r fps`
@@ -300,6 +300,10 @@ pub fn x11grab_argv(config: &X11CaptureConfig) -> Vec<String> {
         format!("{}x{}", config.width, config.height),
         "-r".to_owned(),
         config.fps.to_string(),
+        // Raw RGB needs no compression. Frame threading can queue a full
+        // frame before writing it to the pipe.
+        "-threads:v".to_owned(),
+        "1".to_owned(),
         "-".to_owned(),
     ]
 }
@@ -953,6 +957,8 @@ mod tests {
                 "640x480",
                 "-r",
                 "15",
+                "-threads:v",
+                "1",
                 "-",
             ]
         );
