@@ -117,9 +117,18 @@ Follow-up on `96005dc77`: Chromium 159 opened the pinned hybrid WebTransport
 viewer after the isolated fixture granted its origin local-network access.
 The target received both key transitions from the replacement; the old
 session's input was rejected and both receivers had usable pictures at
-cutover. One browser keydown took 498.4 ms to reach the canvas and keyup took
-476.6 ms. Both samples exceeded the 150 ms input-to-presentation target;
-this run does not qualify any 30-trial distribution.
+cutover. A subsequent batch of 30 independent loopback runs passed all
+functional assertions, with zero failures or timeouts. All 30 observed
+rendered overlap, so the observed gap was 0 ms (p50, p95 and max).
+
+| Browser send to changed canvas | p50 | p95 | Max |
+| --- | ---: | ---: | ---: |
+| Keydown | 325.35 ms | 395.5 ms | 1,337 ms |
+| Keyup | 338.35 ms | 403.8 ms | 1,048.1 ms |
+
+Both distributions missed the 150 ms p95 input-to-presentation target.
+The batch did not measure accepted start to first usable frame, browser-to-native
+handoff, or physical display latency.
 
 On the Linux loopback host (Xvfb 640×480×24, Openbox 3.6.1, Playwright
 1.58.0 / Chromium 145.0.7632.6), one headed publisher sent authenticated
