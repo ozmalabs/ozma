@@ -202,7 +202,38 @@ lists the artifacts without building, writing or signing anything.
 preflight job checks whether `DEVICE_IR_SIGNING_KEY` and
 `DEVICE_IR_SIGNING_KEY_ID` are configured and skips the signing job with a clear
 message when they are absent. The signing job builds the tools, runs the script,
-masks the key, and uploads `dist/device-ir/` as an artifact.
+masks the key, derives the public trust anchor inside a `0600` temporary
+directory, verifies every output artifact, and only then uploads
+`dist/device-ir/` as an artifact. The seed is never printed.
+
+## Post-sign verification
+
+`scripts/verify-device-artifacts.sh` runs the distribution-side verifier
+`ozma-device-verify` over every `*.device-artifact.json`:
+
+```sh
+OZMA_DEVICE_IR_TRUSTED_KEYS='ozma-release-2026=<hex-public-key>@<not-before>' \
+  scripts/verify-device-artifacts.sh [--dir dist/device-ir] [--now UNIX_SECONDS]
+```
+
+It accepts `--trusted-keys`, `--trusted-key-file`, `--revoked-keys` and
+`--revoked-signatures`; the corresponding `OZMA_DEVICE_IR_*` environment
+variables are passed through to the verifier. Any unsigned, malformed, revoked,
+expired, not-yet-valid, unknown-key or tampered artifact fails the command; it
+does not stop at the first failure and reports the final count. Private key
+material is never read.
+
+If `dist/device-ir` does not exist, the script verifies the committed
+`tests/fixtures/crypto/device-ir` fixture against its pinned public key and says
+so explicitly. `--fixtures` selects that mode directly. A release job that has
+just signed artifacts always targets `dist/device-ir`, so a missing output
+directory is an error there.
+
+The pinned fixture (`si7021.signed.device-artifact.json` plus
+`ozma-vector-key-1.pub.hex`) is signed with a fixed test seed. The Rust test
+asserts that the pinned public key matches that seed, then verifies the artifact
+and rejects tampered `signed_at`, tampered signature bytes, a re-labelled key id,
+a wrong key and an unknown signer.
 
 ## Embedded catalog manifest
 
@@ -249,6 +280,11 @@ is emitted.
   unknown signer, malformed signature encoding, malformed trusted-key config,
   unsigned decode, payload domain/suite/field binding, version 1 legacy
   rejection and unknown-profile rejection.
+- A pinned ML-DSA-65 fixture under `tests/fixtures/crypto/device-ir/` is signed
+  with the documented test seed. The test verifies the pinned public key,
+  accepts the fixture and rejects signature, `signed_at`, key-id and
+  wrong/unknown-key tampering. `scripts/verify-device-artifacts.sh` exercises
+  the same policy over a directory and fails on any invalid artifact.
 - Revocation tests cover a revoked key that is still trusted and a revoked
   signature. Rotation tests cover two valid keys in an overlap window, expired
   and not-yet-valid typed rejections, inclusive bounds and the unchanged legacy
@@ -265,6 +301,29 @@ is emitted.
   closed, the explicit development override, wrong/unknown/revoked keys,
   revoked signatures, post-envelope tampering, version 1 rejection and profile
   confusion.
+
+## Shared release/update signature profiles
+
+Device IR artifacts keep their own v2 ML-DSA-65 envelope above; this format did
+not change in the component/OTA cutover. Other signed software envelopes now
+share `ozma-component::signing`:
+
+- component release/catalog schema 2 and device-update contract 2 sign
+  `domain || 0x00 || suite_byte || u32be(key_id length) || key_id || canonical_json`;
+- payloads carry a signed `signature_algorithm` and trust is an injected
+  `SigningTrustStore` keyed by `key_id` with an expected algorithm;
+- legacy schema/contract 1 is Ed25519-only and accepted only with explicit
+  `allow_legacy_v1`, so a v1 signature cannot be re-labelled as v2;
+- the controller `node_component_distribution` module preserves the Rust
+  `serde_json` field order and uses the shared
+  `asset_trust.domain_separated_v2_message` framing;
+- `ozma-firmware-core` verifies a detached `FirmwareManifestSignature` over
+  canonical `firmware-manifest-v1` bytes with the same algorithms.
+
+Key ids are namespaced by algorithm in the trust store: a key id trusted for
+Ed25519 is rejected if an ML-DSA-65 envelope names it, and vice versa. The
+Device IR key namespace remains separate because its signed payload is
+binary/length-prefixed and includes the artifact's runtime ABI.
 
 ## Remaining trust and distribution work
 

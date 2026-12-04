@@ -1016,6 +1016,89 @@ mod tests {
         ));
     }
 
+    fn pinned_fixture() -> (CompiledArtifact, BTreeMap<String, TrustedKey>) {
+        const FIXTURE_KEY_ID: &str = "ozma-vector-key-1";
+        let raw = include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../tests/fixtures/crypto/device-ir/si7021.signed.device-artifact.json"
+        ));
+        let artifact = decode_artifact(raw.as_bytes()).expect("decode pinned artifact");
+        let public_key = include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../tests/fixtures/crypto/device-ir/ozma-vector-key-1.pub.hex"
+        ))
+        .trim();
+        let (key_id, trusted) =
+            parse_trusted_key(&format!("{FIXTURE_KEY_ID}={public_key}")).expect("trusted key");
+        assert_eq!(key_id, FIXTURE_KEY_ID);
+        assert_eq!(
+            trusted.public_key,
+            signing_public_key(&SEED).unwrap(),
+            "pinned public key must match the documented test seed"
+        );
+        (artifact, BTreeMap::from([(key_id, trusted)]))
+    }
+
+    #[test]
+    fn pinned_ml_dsa_fixture_verifies_and_rejects_tampering() {
+        const FIXTURE_KEY_ID: &str = "ozma-vector-key-1";
+        const FIXTURE_SIGNED_AT: u64 = 1_766_000_000;
+        let (artifact, trusted) = pinned_fixture();
+        let envelope = artifact.signature.as_ref().expect("signature envelope");
+        assert_eq!(artifact.device_id, "si7021");
+        assert_eq!(envelope.signer_key_id, FIXTURE_KEY_ID);
+        assert_eq!(envelope.signed_at, Some(FIXTURE_SIGNED_AT));
+        verify(&artifact, &trusted).expect("pinned fixture verifies");
+
+        let mut tampered = artifact.clone();
+        tampered.signature.as_mut().unwrap().signed_at = Some(FIXTURE_SIGNED_AT + 1);
+        assert!(matches!(
+            verify(&tampered, &trusted),
+            Err(ArtifactError::BadSignature)
+        ));
+
+        let mut tampered = artifact.clone();
+        let original = tampered.signature.as_ref().unwrap().signature_hex.clone();
+        let replacement = if original.starts_with("00") {
+            "01"
+        } else {
+            "00"
+        };
+        tampered.signature.as_mut().unwrap().signature_hex =
+            format!("{replacement}{}", &original[2..]);
+        assert!(matches!(
+            verify(&tampered, &trusted),
+            Err(ArtifactError::BadSignature)
+        ));
+
+        let mut relabelled = artifact.clone();
+        relabelled.signature.as_mut().unwrap().signer_key_id = "ozma-other-key".to_owned();
+        let mut relabelled_trust = trusted.clone();
+        relabelled_trust.insert(
+            "ozma-other-key".to_owned(),
+            TrustedKey::new(signing_public_key(&SEED).unwrap()),
+        );
+        assert!(matches!(
+            verify(&relabelled, &relabelled_trust),
+            Err(ArtifactError::BadSignature)
+        ));
+
+        let mut wrong_key = BTreeMap::new();
+        wrong_key.insert(
+            FIXTURE_KEY_ID.to_owned(),
+            TrustedKey::new(signing_public_key(&OTHER_SEED).unwrap()),
+        );
+        assert!(matches!(
+            verify(&artifact, &wrong_key),
+            Err(ArtifactError::BadSignature)
+        ));
+
+        assert!(matches!(
+            verify(&artifact, &BTreeMap::new()),
+            Err(ArtifactError::UnknownSigner(key)) if key == FIXTURE_KEY_ID
+        ));
+    }
+
     #[test]
     fn malformed_trusted_key_config_is_rejected() {
         let key = encode_hex(&signing_public_key(&SEED).unwrap());

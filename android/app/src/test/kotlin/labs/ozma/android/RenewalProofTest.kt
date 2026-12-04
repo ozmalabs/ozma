@@ -7,11 +7,13 @@ import labs.ozma.android.network.RenewalProofBody
 import labs.ozma.android.network.RenewalRequest
 import org.bouncycastle.operator.jcajce.JcaContentVerifierProviderBuilder
 import org.bouncycastle.pkcs.PKCS10CertificationRequest
+import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 import java.security.KeyFactory
 import java.security.KeyPairGenerator
 import java.security.Signature
@@ -22,38 +24,51 @@ import java.util.Base64
 class RenewalProofTest {
 
     /**
-     * Produced by the controller helper `build_renew_proof_payload` with the
-     * same logical inputs. Field order, decimal integers, and trailing newline
-     * are all part of the contract.
+     * Canonical fixture shared with `controller/mobile_enrollment.py` and
+     * `tests/unit/test_crypto_vectors.py`: field order, decimal integers, and
+     * the trailing newline are all part of the signed contract.
      */
-    private val fixedPayload =
-        "ozma-mobile-renew-proof-v1\n" +
-            "old_cert_sha256=" + "ab".repeat(32) + "\n" +
-            "new_spki_sha256=2a22a91fd74ac9b9f4b2c1fb92f110969b008d8a304e13442cacfa1599d21069\n" +
-            "user_id=user-1\n" +
-            "device_id=device-1\n" +
-            "timestamp=1700000000\n" +
-            "expires_at=1700000300\n"
+    private val fixture: JSONObject by lazy { loadFixture() }
+    private val fields: JSONObject get() = fixture.getJSONObject("fields")
+    private val fixedPayload: String get() = fixture.getString("payload_utf8")
+    private val fixedControllerSpkiBase64: String
+        get() = fixture.getString("signer_spki_der_b64")
+    private val fixedControllerSignatureBase64: String
+        get() = fixture.getString("signature_der_b64")
 
-    private val fixedControllerSpkiBase64 =
-        "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEn62Erq4Iu+9/AQAU2CzvagneKwz4cbXODE8dE6WaWTQHy0V2nxBw4sJHD+Wxv+YxM8CwzcZOpL83kajsKgf9Tw=="
-
-    private val fixedControllerSignatureBase64 =
-        "MEQCIDGkRmDC+LuLp1UJ75/1iFpoSgJK5bXw7PeD4iRZPghwAiBKkneX66zDo1XOJ1AD4xuslveGeCxfMRl2XHYrMfhkvw=="
+    private fun loadFixture(): JSONObject {
+        val candidates = buildList {
+            System.getProperty("ozma.crypto.fixtures")?.let { add(File(it)) }
+            add(File("../../tests/fixtures/crypto"))
+            add(File("../tests/fixtures/crypto"))
+            add(File("tests/fixtures/crypto"))
+        }
+        val file = candidates
+            .asSequence()
+            .map { File(it, "mobile-renew-proof-v1.json") }
+            .firstOrNull { it.isFile }
+            ?: error("mobile-renew-proof-v1.json not found; set -Dozma.crypto.fixtures")
+        return JSONObject(file.readText(Charsets.UTF_8))
+    }
 
     @Test
     fun canonicalPayloadMatchesControllerByteForByte() {
         val actual = RenewalProof.buildPayload(
-            oldCertSha256 = "ab".repeat(32),
-            newSpkiSha256 = "2a22a91fd74ac9b9f4b2c1fb92f110969b008d8a304e13442cacfa1599d21069",
-            userId = "user-1",
-            deviceId = "device-1",
-            timestamp = 1_700_000_000L,
-            expiresAt = 1_700_000_300L,
+            oldCertSha256 = fields.getString("old_cert_sha256"),
+            newSpkiSha256 = fields.getString("new_spki_sha256"),
+            userId = fields.getString("user_id"),
+            deviceId = fields.getString("device_id"),
+            timestamp = fields.getLong("timestamp"),
+            expiresAt = fields.getLong("expires_at"),
         )
         assertArrayEquals(fixedPayload.toByteArray(Charsets.UTF_8), actual)
         assertEquals(fixedPayload, actual.toString(Charsets.UTF_8))
+        assertEquals(fixture.getString("payload_hex"), actual.toHex())
+        assertEquals(fixture.getString("payload_sha256"), RenewalProof.sha256Hex(actual))
     }
+
+    private fun ByteArray.toHex(): String =
+        joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }
 
     @Test
     fun controllerSignedProofVerifiesWithFixedPublicKey() {

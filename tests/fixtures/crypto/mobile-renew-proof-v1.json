@@ -1,0 +1,19 @@
+{
+  "profile": "ozma-mobile-renew-proof-v1",
+  "source": "controller/mobile_enrollment.py build_renew_proof_payload; signed by the current client certificate key",
+  "fields": {
+    "old_cert_sha256": "abababababababababababababababababababababababababababababababab",
+    "new_spki_sha256": "2a22a91fd74ac9b9f4b2c1fb92f110969b008d8a304e13442cacfa1599d21069",
+    "user_id": "user-1",
+    "device_id": "device-1",
+    "timestamp": 1700000000,
+    "expires_at": 1700000300
+  },
+  "payload_utf8": "ozma-mobile-renew-proof-v1\nold_cert_sha256=abababababababababababababababababababababababababababababababab\nnew_spki_sha256=2a22a91fd74ac9b9f4b2c1fb92f110969b008d8a304e13442cacfa1599d21069\nuser_id=user-1\ndevice_id=device-1\ntimestamp=1700000000\nexpires_at=1700000300\n",
+  "payload_hex": "6f7a6d612d6d6f62696c652d72656e65772d70726f6f662d76310a6f6c645f636572745f7368613235363d616261626162616261626162616261626162616261626162616261626162616261626162616261626162616261626162616261626162616261626162616261620a6e65775f73706b695f7368613235363d326132326139316664373461633962396634623263316662393266313130393639623030386438613330346531333434326361636661313539396432313036390a757365725f69643d757365722d310a6465766963655f69643d6465766963652d310a74696d657374616d703d313730303030303030300a657870697265735f61743d313730303030303330300a",
+  "payload_sha256": "fa12a82d39cc12532a1e0357fcb981e9d1eae6b5c31d98b5860a7b42a06600eb",
+  "signer_spki_der_b64": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEn62Erq4Iu+9/AQAU2CzvagneKwz4cbXODE8dE6WaWTQHy0V2nxBw4sJHD+Wxv+YxM8CwzcZOpL83kajsKgf9Tw==",
+  "signature_der_b64": "MEQCIDGkRmDC+LuLp1UJ75/1iFpoSgJK5bXw7PeD4iRZPghwAiBKkneX66zDo1XOJ1AD4xuslveGeCxfMRl2XHYrMfhkvw==",
+  "signature_algorithm": "ecdsa-p256-sha256",
+  "notes": "Newline-delimited UTF-8, trailing newline included. ECDSA P-256/SHA-256 DER signature."
+}

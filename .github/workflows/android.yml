@@ -10,6 +10,7 @@ on:
       - "ozma-protocol/**"
       - "ozma-transport/**"
       - "ozma-display-ir/**"
+      - "tests/fixtures/crypto/**"
       - ".github/workflows/android.yml"
   pull_request:
     paths:
@@ -19,6 +20,7 @@ on:
       - "ozma-protocol/**"
       - "ozma-transport/**"
       - "ozma-display-ir/**"
+      - "tests/fixtures/crypto/**"
       - ".github/workflows/android.yml"
 
 env:

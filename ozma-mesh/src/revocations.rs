@@ -1044,6 +1044,152 @@ mod tests {
         let _ = std::fs::remove_dir_all(directory);
     }
 
+    fn revocation_fixture() -> serde_json::Value {
+        serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../tests/fixtures/crypto/revocation-feed-v1.json"
+        )))
+        .expect("parse revocation fixture")
+    }
+
+    fn fixture_der(fixture: &serde_json::Value, field: &str) -> Vec<u8> {
+        B64.decode(fixture[field].as_str().unwrap())
+            .expect("decode fixture certificate")
+    }
+
+    fn fixture_feed(fixture: &serde_json::Value) -> Vec<u8> {
+        serde_json::to_vec(&fixture["feed"]).expect("serialize fixture feed")
+    }
+
+    #[test]
+    fn controller_signed_revocation_fixture_verifies_and_applies() {
+        let fixture = revocation_fixture();
+        let current_ca = fixture_der(&fixture, "current_ca_der_b64");
+        let previous_ca = fixture_der(&fixture, "previous_ca_der_b64");
+        let json = fixture_feed(&fixture);
+        let now = fixture["now_epoch"].as_i64().unwrap();
+        let expected = &fixture["expected"];
+
+        let current = RevocationFeed::verify(&json, &current_ca).expect("current CA signature");
+        assert_eq!(current.key_id, expected["current_key_id"].as_str().unwrap());
+        assert_eq!(current.issued_at, expected["issued_at"].as_i64().unwrap());
+        assert_eq!(current.expires_at, expected["expires_at"].as_i64().unwrap());
+        assert_eq!(current.revoked.len(), 1);
+        assert_eq!(
+            current.revoked[0].fingerprint,
+            expected["revoked"][0]["fingerprint"].as_str().unwrap()
+        );
+        assert_eq!(
+            current.revoked[0].serial,
+            expected["revoked"][0]["serial"].as_str().unwrap()
+        );
+
+        // The previous CA signs its own canonical body (key_id is bound), so
+        // either trusted anchor verifies the same revocation set.
+        let previous = RevocationFeed::verify(&json, &previous_ca).expect("previous CA signature");
+        assert_eq!(
+            previous.key_id,
+            expected["previous_key_id"].as_str().unwrap()
+        );
+        assert_eq!(previous.revoked, current.revoked);
+
+        let set = RevocationFeedSet::verify(&json, &[current_ca.clone(), previous_ca.clone()])
+            .expect("both trusted CAs");
+        assert_eq!(set.feeds.len(), 2);
+        assert_eq!(set.revoked_count(), 1);
+
+        let mut config = test_config();
+        set.merge_into_config(&mut config, now)
+            .expect("fixture feed is fresh");
+        assert_eq!(
+            config.revoked_fingerprints,
+            vec![expected["revoked"][0]["fingerprint"].as_str().unwrap()]
+        );
+        assert_eq!(
+            config.revoked_serial_issuers.get(&current.key_id),
+            Some(&vec![expected["revoked"][0]["serial"]
+                .as_str()
+                .unwrap()
+                .to_owned()])
+        );
+        assert_eq!(
+            config.revoked_serial_issuers.get(&previous.key_id),
+            Some(&vec![expected["revoked"][0]["serial"]
+                .as_str()
+                .unwrap()
+                .to_owned()])
+        );
+    }
+
+    #[test]
+    fn revocation_fixture_rejects_tampering_staleness_and_replay() {
+        let fixture = revocation_fixture();
+        let current_ca = fixture_der(&fixture, "current_ca_der_b64");
+        let json = fixture_feed(&fixture);
+        let now = fixture["now_epoch"].as_i64().unwrap();
+        let expires_at = fixture["expected"]["expires_at"].as_i64().unwrap();
+        let issued_at = fixture["expected"]["issued_at"].as_i64().unwrap();
+
+        let mut value: serde_json::Value = serde_json::from_slice(&json).unwrap();
+        value.as_object_mut().unwrap().remove("signatures");
+        value["signed_payload"] = serde_json::json!(B64.encode(b"{\"version\":1}"));
+        assert!(matches!(
+            RevocationFeed::verify(&serde_json::to_vec(&value).unwrap(), &current_ca),
+            Err(MeshError::RevocationFeedInvalid(_))
+        ));
+
+        let mut value: serde_json::Value = serde_json::from_slice(&json).unwrap();
+        value.as_object_mut().unwrap().remove("signatures");
+        value["content_hash"] = serde_json::json!("00".repeat(32));
+        assert!(matches!(
+            RevocationFeed::verify(&serde_json::to_vec(&value).unwrap(), &current_ca),
+            Err(MeshError::RevocationFeedInvalid(_))
+        ));
+
+        let mut value: serde_json::Value = serde_json::from_slice(&json).unwrap();
+        value.as_object_mut().unwrap().remove("signatures");
+        value["signature"] = serde_json::json!(B64.encode(b"not-a-signature"));
+        assert!(matches!(
+            RevocationFeed::verify(&serde_json::to_vec(&value).unwrap(), &current_ca),
+            Err(MeshError::RevocationFeedInvalid(_))
+                | Err(MeshError::RevocationFeedSignatureInvalid(_))
+        ));
+
+        let mut value: serde_json::Value = serde_json::from_slice(&json).unwrap();
+        value.as_object_mut().unwrap().remove("signatures");
+        value["issued_at"] = serde_json::json!("2026-01-01T00:01:00Z");
+        assert!(matches!(
+            RevocationFeed::verify(&serde_json::to_vec(&value).unwrap(), &current_ca),
+            Err(MeshError::RevocationFeedInvalid(_))
+        ));
+
+        let (other_ca, _) = test_ca();
+        assert!(matches!(
+            RevocationFeed::verify(&json, &other_ca),
+            Err(MeshError::RevocationFeedInvalid(_))
+        ));
+
+        let feed = RevocationFeed::verify(&json, &current_ca).expect("verified");
+        assert!(matches!(
+            feed.ensure_current(expires_at),
+            Err(MeshError::RevocationFeedStale(_))
+        ));
+        assert!(matches!(
+            feed.ensure_current(issued_at - 360),
+            Err(MeshError::RevocationFeedFuture(_))
+        ));
+
+        let set = RevocationFeedSet::verify(&json, std::slice::from_ref(&current_ca))
+            .expect("verified set");
+        let mut state = RevocationState::default();
+        state.validate(&set, now).expect("first feed");
+        state.record(&set);
+        assert!(matches!(
+            state.validate(&set, now + 1),
+            Err(MeshError::RevocationFeedReplayed(_))
+        ));
+    }
+
     #[test]
     fn leaf_revocation_matches_serial_bytes() {
         let (ca, key) = test_ca();

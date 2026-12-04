@@ -5115,6 +5115,7 @@ dependencies = [
  "rand 0.8.5",
  "rand_core 0.6.4",
  "rustls",
+ "serde_json",
  "sha2 0.10.9",
  "x25519-dalek",
  "zeroize",

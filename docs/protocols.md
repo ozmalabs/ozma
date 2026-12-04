@@ -708,6 +708,9 @@ Wire form: `st3-hs256.<base64url(JSON claims)>.<base64url(HMAC-SHA-256)>`.
 The MAC covers the domain separator `ozma-session-token\0` followed by the
 exact bytes `st3-hs256.<payload>`, including the dot. The profile string is
 authenticated, so it cannot be downgraded without breaking the MAC.
+`tests/fixtures/crypto/session-token-st3-hs256-v1.json` pins a fixed
+secret/claims/nonce, the canonical claims JSON, the payload, the MAC and the
+complete token; `ozma-auth` and the Python fixture test must both reproduce it.
 
 | Claim | Meaning |
 |---|---|

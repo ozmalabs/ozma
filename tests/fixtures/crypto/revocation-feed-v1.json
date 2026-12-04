@@ -1,0 +1,53 @@
+{
+  "profile": "ozma-mesh-revocation-feed-v1",
+  "source": "controller/mesh_revocations.py canonical_revocation_body + ECDSA P-256/SHA-256",
+  "now_epoch": 1767225700,
+  "current_ca_der_b64": "MIIBQzCB6qADAgECAgEBMAoGCCqGSM49BAMCMCExHzAdBgNVBAMMFm96bWEtdmVjdG9yLWNhLWN1cnJlbnQwHhcNMjUwMTAxMDAwMDAwWhcNMzAwMTAxMDAwMDAwWjAhMR8wHQYDVQQDDBZvem1hLXZlY3Rvci1jYS1jdXJyZW50MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEaxfR8uEsQkf4vOblY6RA8ncDfYEt6zOg9KE5RdiYwpZP40Li/hp/m47n60p8D54WK84zV2sxXs7LtkBoN79R9aMTMBEwDwYDVR0TAQH/BAUwAwEB/zAKBggqhkjOPQQDAgNIADBFAiEAukflphyl9MVrAW771MSYt1UHwEE5WMyygJbfFGw52e4CIBPRKkW5kNCFHfyLT8brMVZyneY97Mu623LjXYSif9v+",
+  "previous_ca_der_b64": "MIIBQzCB7KADAgECAgECMAoGCCqGSM49BAMCMCIxIDAeBgNVBAMMF296bWEtdmVjdG9yLWNhLXByZXZpb3VzMB4XDTI1MDEwMTAwMDAwMFoXDTMwMDEwMTAwMDAwMFowIjEgMB4GA1UEAwwXb3ptYS12ZWN0b3ItY2EtcHJldmlvdXMwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAR88nsYjQNPfopSOAMEtRrDwIlp4nfyGzWmC0j8R2aZeAd3VRDbjtBAKT2axp90MNu6fa3mPOmCKZ4Et50ieHPRoxMwETAPBgNVHRMBAf8EBTADAQH/MAoGCCqGSM49BAMCA0YAMEMCIFXTT2KIwHHPugDzcNE+OG39kIO4U8zQwSUFtOaDmiDMAh9rovQgtDhkKlLq2ssChMIO9yomLVo3mFt7LO31gH+a",
+  "expected": {
+    "issued_at": 1767225600,
+    "expires_at": 1767225900,
+    "current_key_id": "7f144fde9a8b829288ee61a9b3a3ff1823bdc5f5acccb1f9275f7dbb8f571e1e",
+    "previous_key_id": "e76faad0fd112d34991dd67384b6bfb98f13b5f6a5f3a491e258c196ce708b6a",
+    "revoked": [
+      {
+        "serial": "a",
+        "fingerprint": "abababababababababababababababababababababababababababababababab",
+        "reason": "vector-revoked-leaf"
+      }
+    ]
+  },
+  "feed": {
+    "version": 1,
+    "issued_at": "2026-01-01T00:00:00Z",
+    "expires_at": "2026-01-01T00:05:00Z",
+    "key_id": "7f144fde9a8b829288ee61a9b3a3ff1823bdc5f5acccb1f9275f7dbb8f571e1e",
+    "revoked": [
+      {
+        "fingerprint": "abababababababababababababababababababababababababababababababab",
+        "reason": "vector-revoked-leaf",
+        "serial": "a"
+      }
+    ],
+    "content_hash": "32f0d09182d59186f79ea93cf1324a70e5fd9d6c2f3ae1b07663932637f94a46",
+    "signed_payload": "eyJleHBpcmVzX2F0IjoiMjAyNi0wMS0wMVQwMDowNTowMFoiLCJpc3N1ZWRfYXQiOiIyMDI2LTAxLTAxVDAwOjAwOjAwWiIsImtleV9pZCI6IjdmMTQ0ZmRlOWE4YjgyOTI4OGVlNjFhOWIzYTNmZjE4MjNiZGM1ZjVhY2NjYjFmOTI3NWY3ZGJiOGY1NzFlMWUiLCJyZXZva2VkIjpbeyJmaW5nZXJwcmludCI6ImFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWIiLCJyZWFzb24iOiJ2ZWN0b3ItcmV2b2tlZC1sZWFmIiwic2VyaWFsIjoiYSJ9XSwidmVyc2lvbiI6MX0=",
+    "signature": "MEUCIQC9J9J3L5zMcVNbRPhVdCbF0QQYYSXKkxiG7vGGXMufawIgdU4UKhf8zwdYpwbR14buWxQS1TRkI0C8lq4xL12g4MA=",
+    "signature_algorithm": "ecdsa-p256-sha256",
+    "signatures": [
+      {
+        "key_id": "7f144fde9a8b829288ee61a9b3a3ff1823bdc5f5acccb1f9275f7dbb8f571e1e",
+        "content_hash": "32f0d09182d59186f79ea93cf1324a70e5fd9d6c2f3ae1b07663932637f94a46",
+        "signed_payload": "eyJleHBpcmVzX2F0IjoiMjAyNi0wMS0wMVQwMDowNTowMFoiLCJpc3N1ZWRfYXQiOiIyMDI2LTAxLTAxVDAwOjAwOjAwWiIsImtleV9pZCI6IjdmMTQ0ZmRlOWE4YjgyOTI4OGVlNjFhOWIzYTNmZjE4MjNiZGM1ZjVhY2NjYjFmOTI3NWY3ZGJiOGY1NzFlMWUiLCJyZXZva2VkIjpbeyJmaW5nZXJwcmludCI6ImFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWIiLCJyZWFzb24iOiJ2ZWN0b3ItcmV2b2tlZC1sZWFmIiwic2VyaWFsIjoiYSJ9XSwidmVyc2lvbiI6MX0=",
+        "signature": "MEUCIQC9J9J3L5zMcVNbRPhVdCbF0QQYYSXKkxiG7vGGXMufawIgdU4UKhf8zwdYpwbR14buWxQS1TRkI0C8lq4xL12g4MA=",
+        "signature_algorithm": "ecdsa-p256-sha256"
+      },
+      {
+        "key_id": "e76faad0fd112d34991dd67384b6bfb98f13b5f6a5f3a491e258c196ce708b6a",
+        "content_hash": "c4d711ca8a8c060f592a3eb21430dda3d7e9b42f1a5a99c2c6685cc7e2f60c2c",
+        "signed_payload": "eyJleHBpcmVzX2F0IjoiMjAyNi0wMS0wMVQwMDowNTowMFoiLCJpc3N1ZWRfYXQiOiIyMDI2LTAxLTAxVDAwOjAwOjAwWiIsImtleV9pZCI6ImU3NmZhYWQwZmQxMTJkMzQ5OTFkZDY3Mzg0YjZiZmI5OGYxM2I1ZjZhNWYzYTQ5MWUyNThjMTk2Y2U3MDhiNmEiLCJyZXZva2VkIjpbeyJmaW5nZXJwcmludCI6ImFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWIiLCJyZWFzb24iOiJ2ZWN0b3ItcmV2b2tlZC1sZWFmIiwic2VyaWFsIjoiYSJ9XSwidmVyc2lvbiI6MX0=",
+        "signature": "MEQCIHjxVNnEjwzrlyviz7dslv1Lnxci0icipMbjr39FM77dAiAVyp0dFvF7hW9/++//Psbv67svQ9cJCjI4YfgV8Y2JaA==",
+        "signature_algorithm": "ecdsa-p256-sha256"
+      }
+    ]
+  }
+}

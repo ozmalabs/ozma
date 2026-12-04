@@ -1013,6 +1013,64 @@ mod tests {
         );
     }
 
+    fn decode_hex(value: &str) -> Vec<u8> {
+        assert!(value.len() % 2 == 0, "hex fixture has an odd length");
+        value
+            .as_bytes()
+            .chunks_exact(2)
+            .map(|pair| {
+                let text = std::str::from_utf8(pair).expect("hex fixture is ASCII");
+                u8::from_str_radix(text, 16).expect("hex fixture is valid")
+            })
+            .collect()
+    }
+
+    #[test]
+    fn fixed_st3_hs256_vector_matches_cross_language_fixture() {
+        // `tests/fixtures/crypto/session-token-st3-hs256-v1.json` is consumed by
+        // `tests/unit/test_crypto_vectors.py`, which independently rebuilds the
+        // HMAC over the same claims bytes. Pin the complete token, not just the
+        // profile prefix: the authenticated prefix, JSON serialization order,
+        // MAC domain and base64url encoding are all part of the contract.
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../tests/fixtures/crypto/session-token-st3-hs256-v1.json"
+        )))
+        .expect("parse token fixture");
+        let secret = decode_hex(fixture["secret_hex"].as_str().unwrap());
+        let claims_json = fixture["claims_json_utf8"].as_str().unwrap();
+        let expected_token = fixture["expected_token"].as_str().unwrap();
+        let expected_mac = fixture["expected_mac_b64url"].as_str().unwrap();
+        let now = fixture["verify_now"].as_u64().unwrap();
+        let raw = &fixture["claims"];
+
+        let claims = TokenClaims::new(
+            raw["session_id"].as_str().unwrap(),
+            raw["client_id"].as_str().unwrap(),
+            permissions(),
+            raw["issued_at"].as_u64().unwrap(),
+            raw["expires_at"].as_u64().unwrap(),
+        )
+        .with_nonce(raw["nonce"].as_str().unwrap())
+        .with_node_id(raw["node_id"].as_str().unwrap());
+
+        let issuer = TokenIssuer::new(&secret);
+        let stamped = issuer.apply_policy(&claims);
+        assert_eq!(
+            serde_json::to_vec(&stamped).unwrap(),
+            claims_json.as_bytes(),
+            "claims JSON must match the canonical bytes consumed by other languages"
+        );
+
+        let token = issuer.issue(&claims).unwrap();
+        assert_eq!(token, expected_token);
+        assert_eq!(token.rsplit_once('.').unwrap().1, expected_mac);
+
+        let decoded = TokenVerifier::new(&secret).verify(&token, now).unwrap();
+        assert_eq!(decoded, stamped);
+        assert_eq!(decoded.node_id, Some(NodeId::new("node-vector-1")));
+    }
+
     #[test]
     fn debug_does_not_contain_the_secret() {
         let issuer = issuer();

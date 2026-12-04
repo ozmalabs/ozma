@@ -36,3 +36,4 @@ zeroize = { version = "1", default-features = false, features = ["alloc"] }
 [dev-dependencies]
 hex-literal = "0.4"
 rand        = "0.8"
+serde_json  = { workspace = true }

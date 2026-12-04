@@ -89,6 +89,15 @@ android {
 
     testOptions {
         unitTests.isReturnDefaultValues = true
+        unitTests.all {
+            // Cross-language crypto vectors live at the repository root so the
+            // Python reference, Rust crates and Android tests consume the same
+            // bytes instead of maintaining separate copies.
+            it.systemProperty(
+                "ozma.crypto.fixtures",
+                rootProject.projectDir.parentFile.resolve("tests/fixtures/crypto").absolutePath,
+            )
+        }
     }
 }
 
