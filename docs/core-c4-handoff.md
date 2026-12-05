@@ -447,6 +447,24 @@ handler to capture read completion. Browser keydown send-to-draw after video
 transmit was at most **2.8 ms**, and canvas observation added at most **2.7 ms**.
 These instrumented trials do not replace a complete uninstrumented rerun.
 
+An uninstrumented repeat used the same pinned `8b85355bb` binary as the
+post-sync miss. All **30 trials** passed with zero observed gap. Browser
+keydown/keyup were **126.5 / 146.6 ms p95**, and native return keydown/keyup
+were **133.4 / 130.5 ms p95**. Startup p95 was **352.3 / 877.9 / 451.7 ms**
+(native/browser/return), with a **2,437.5 ms** overall max. The repeat met
+all software timing limits. The earlier keydown miss on the same binary
+shows that the pass was not consistent across batches. Pre-run full I/O
+pressure avg10 ranged from 47.44% to 65.03%.
+
+A fresh pinned binary built from `647c1b6a7` passed **30/30** uninstrumented
+trials on `/applications` with zero observed gap both ways. Browser input p95
+was **127.5 / 130.7 ms** and native return input p95 was **131.0 / 132.9 ms**.
+Startup p95 was **348.7 / 842.9 / 450.1 ms** (native/browser/return), with a
+**899.4 ms** overall max. Browser keyup reached **163.1 ms** in the slowest
+trial; all four input p95s met the 150 ms budget. Pre-run full I/O pressure
+avg10 ranged from 56.13% to 66.99%. This qualifies the software timing gate
+on that revision.
+
 On the Linux loopback host (Xvfb 640×480×24, Openbox 3.6.1, Playwright
 1.58.0 / Chromium 145.0.7632.6), one headed publisher sent authenticated
 observations to `/api/v1/app-host/instances` and scene updates through a
