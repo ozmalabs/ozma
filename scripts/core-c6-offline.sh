@@ -6,11 +6,16 @@ shopt -s nullglob
 cd "$(dirname "$0")/.."
 
 if [[ $# == 0 ]]; then
+    cut=${C6_LINK_CUT:-loss}
+    if [[ $cut != loss && $cut != carrier ]]; then
+        echo 'Set C6_LINK_CUT to loss or carrier.' >&2
+        exit 2
+    fi
     artifacts=$(cargo test --locked --offline -p ozma-node --test scene_reconnect \
         --no-run --message-format=json)
     test_bin=$(jq -er 'select(.reason == "compiler-artifact" and .target.name == "scene_reconnect") | .executable' <<< "$artifacts")
     node_bin=$(jq -er 'select(.reason == "compiler-artifact" and .target.kind == ["bin"] and .target.name == "ozma-node") | .executable' <<< "$artifacts")
-    exec unshare -Urnm env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin \
+    exec unshare -Urnm env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin C6_LINK_CUT="$cut" \
         bash "$0" --isolated "$node_bin" "$test_bin"
 fi
 
@@ -145,16 +150,24 @@ peer_during=$(mesh_packets peer 17383)
 target_during=$(mesh_packets target 17384)
 ((peer_during > peer_before && target_during > target_before))
 echo "Established mesh, tunnel-to-TUN packets (peer $peer_before → $peer_during; target $target_before → $target_during)"
-# Blackhole both directions while leaving routes and sockets in place. A
-# carrier-down event can instead cause a local UDP send error and stop the
-# current WireGuard packet pump, which is a different failure mode.
-ip netns exec c6-peer tc qdisc add dev c6a root netem loss 100%
-ip netns exec c6-target tc qdisc add dev c6b root netem loss 100%
+if [[ ${C6_LINK_CUT:-loss} == carrier ]]; then
+    ip -n c6-peer link set dev c6a down
+    ip -n c6-target link set dev c6b down
+else
+    ip netns exec c6-peer tc qdisc add dev c6a root netem loss 100%
+    ip netns exec c6-target tc qdisc add dev c6b root netem loss 100%
+fi
 touch "$lab/link-down"
 wait_for_marker released 11
 wait_for_marker unreachable 6
-ip netns exec c6-peer tc qdisc del dev c6a root
-ip netns exec c6-target tc qdisc del dev c6b root
+if [[ ${C6_LINK_CUT:-loss} == carrier ]]; then
+    ip -n c6-peer link set dev c6a up
+    ip -n c6-target link set dev c6b up
+else
+    ip netns exec c6-peer tc qdisc del dev c6a root
+    ip netns exec c6-target tc qdisc del dev c6b root
+fi
+wait_for_mesh
 touch "$lab/restored"
 wait "$peer_pid"
 wait "$target_pid"

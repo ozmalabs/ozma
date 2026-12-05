@@ -11,7 +11,7 @@
 //!
 //! ffmpeg grabs the configured X11 display, optionally offset by `+x,y`, and
 //! writes packed RGB24 frames to stdout. The provider reads exactly
-//! `width * height * 3` bytes per frame, paces frames to the configured rate,
+//! `width * height * 3` bytes per frame at FFmpeg's configured input rate,
 //! and returns typed errors for a missing display, a spawn failure, a
 //! truncated frame, or a clean end of stream.
 //!
@@ -267,14 +267,15 @@ impl X11CaptureConfig {
 /// Build the exact ffmpeg argument vector for one X11 capture.
 ///
 /// ```text
-/// ffmpeg -hide_banner -loglevel error -f x11grab -i <display>+x,y
-///        -pix_fmt rgb24 -f rawvideo -s WxH -r fps -
+/// ffmpeg -hide_banner -loglevel error -fflags nobuffer -f x11grab
+///        -framerate fps -i <display>+x,y
+///        -pix_fmt rgb24 -f rawvideo -s WxH -fps_mode passthrough -threads:v 1 -
 /// ```
 ///
-/// The `+x,y` suffix is part of x11grab's input grammar. `-s WxH` and `-r fps`
-/// make ffmpeg scale/pace the output to exactly the geometry and rate this
-/// provider reads, and `-` writes the raw frames to stdout. This mirrors the
-/// requested desktop fallback shape; if a caller needs a true crop rather than
+/// The `+x,y` suffix is part of x11grab's input grammar. `-s WxH` scales to
+/// the geometry the provider reads, and `-` writes raw frames to stdout.
+/// The input sets the capture rate; passthrough avoids synthesizing duplicate
+/// frames when capture resumes after a stall. If a caller needs a crop rather than
 /// a scaled grab of the whole display, x11grab's input-side `-video_size` is the
 /// next refinement (not used here so the output always matches `frame_len`).
 pub fn x11grab_argv(config: &X11CaptureConfig) -> Vec<String> {
@@ -283,8 +284,12 @@ pub fn x11grab_argv(config: &X11CaptureConfig) -> Vec<String> {
         "-hide_banner".to_owned(),
         "-loglevel".to_owned(),
         "error".to_owned(),
+        "-fflags".to_owned(),
+        "nobuffer".to_owned(),
         "-f".to_owned(),
         "x11grab".to_owned(),
+        "-framerate".to_owned(),
+        config.fps.to_string(),
         "-i".to_owned(),
         config.input(),
         "-pix_fmt".to_owned(),
@@ -293,8 +298,12 @@ pub fn x11grab_argv(config: &X11CaptureConfig) -> Vec<String> {
         "rawvideo".to_owned(),
         "-s".to_owned(),
         format!("{}x{}", config.width, config.height),
-        "-r".to_owned(),
-        config.fps.to_string(),
+        "-fps_mode".to_owned(),
+        "passthrough".to_owned(),
+        // Raw RGB needs no compression. Frame threading can queue a full
+        // frame before writing it to the pipe.
+        "-threads:v".to_owned(),
+        "1".to_owned(),
         "-".to_owned(),
     ]
 }
@@ -527,7 +536,8 @@ pub struct X11CaptureSource {
     eof: bool,
     last_sequence: Option<u64>,
     last_pts: Option<u64>,
-    next_emit: Option<Instant>,
+    pace_injected_source: bool,
+    next_emit: Option<tokio::time::Instant>,
     last_error: Option<String>,
 }
 
@@ -549,7 +559,11 @@ impl X11CaptureSource {
     ///
     /// This validates configuration but does not spawn ffmpeg.
     pub fn new(config: X11CaptureConfig) -> Result<Self, ApiError> {
-        Self::with_spawner(config, Arc::new(ProcessX11Spawner::new()))
+        let mut source = Self::with_spawner(config, Arc::new(ProcessX11Spawner::new()))?;
+        // x11grab already paces the input. Holding completed pipe reads can
+        // add a frame of latency and put backpressure on the capture process.
+        source.pace_injected_source = false;
+        Ok(source)
     }
 
     /// Build a source with an injected process factory, for tests/embedding.
@@ -569,6 +583,7 @@ impl X11CaptureSource {
             eof: false,
             last_sequence: None,
             last_pts: None,
+            pace_injected_source: true,
             next_emit: None,
             last_error: None,
         })
@@ -701,15 +716,21 @@ impl CaptureSource for X11CaptureSource {
             }
         };
 
-        // Pace delivery even if the child produced the frame early. A real
-        // x11grab child is already paced by `-r`, so this usually adds no wait.
-        if let Some(next_emit) = self.next_emit {
-            let now = Instant::now();
-            if now < next_emit {
-                tokio::time::sleep(next_emit - now).await;
+        if self.pace_injected_source {
+            // An injected process need not pace frames itself.
+            let frame_interval = self.frame_interval();
+            let now = tokio::time::Instant::now();
+            let next_emit = self.next_emit.unwrap_or(now);
+            if next_emit > now {
+                tokio::time::sleep_until(next_emit).await;
             }
+            let next_deadline = next_emit + frame_interval;
+            self.next_emit = Some(if next_deadline > now {
+                next_deadline
+            } else {
+                now + frame_interval
+            });
         }
-        self.next_emit = Some(Instant::now() + self.frame_interval());
 
         let pts = monotonic_pts(elapsed_micros(self.origin), self.last_pts);
         let sequence = next_sequence(self.last_sequence);
@@ -923,8 +944,12 @@ mod tests {
                 "-hide_banner",
                 "-loglevel",
                 "error",
+                "-fflags",
+                "nobuffer",
                 "-f",
                 "x11grab",
+                "-framerate",
+                "15",
                 "-i",
                 ":0.0+10,20",
                 "-pix_fmt",
@@ -933,8 +958,10 @@ mod tests {
                 "rawvideo",
                 "-s",
                 "640x480",
-                "-r",
-                "15",
+                "-fps_mode",
+                "passthrough",
+                "-threads:v",
+                "1",
                 "-",
             ]
         );
@@ -1136,17 +1163,18 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn instant_frames_are_paced_at_the_configured_fps() {
         let config = small_config().with_fps(10);
-        let data = frame_bytes(1).repeat(2);
+        let data = frame_bytes(1).repeat(3);
         let (mut source, _, _) = test_source(config, FakeMode::Data(data));
 
         let start = tokio::time::Instant::now();
         source.next_frame().await.unwrap();
+        tokio::time::advance(Duration::from_millis(120)).await;
         source.next_frame().await.unwrap();
-        assert!(
-            start.elapsed() >= Duration::from_millis(90),
-            "second frame should wait for the 100 ms frame interval, elapsed {:?}",
-            start.elapsed()
-        );
+        assert_eq!(start.elapsed(), Duration::from_millis(120));
+        source.next_frame().await.unwrap();
+        // The next frame keeps the original 100 ms cadence rather than
+        // adding the 20 ms delay from the previous frame.
+        assert!((Duration::from_millis(200)..Duration::from_millis(220)).contains(&start.elapsed()));
     }
 
     #[tokio::test]
@@ -1184,6 +1212,9 @@ mod tests {
         let frame = source.next_frame().await.unwrap();
         assert_eq!(frame.format(), FrameFormat::rgb24(640, 480));
         assert_eq!(frame.data().len(), 640 * 480 * 3);
+        let last = source.next_frame().await.unwrap();
+        assert!(last.pts_micros() > frame.pts_micros());
+        assert_eq!(last.sequence(), frame.sequence() + 1);
         source.stop().await.unwrap();
     }
 }

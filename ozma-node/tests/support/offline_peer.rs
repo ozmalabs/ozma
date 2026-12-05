@@ -80,6 +80,14 @@ impl Fixture {
         }
         admission(self.post(&format!("{path}/start"))).await
     }
+
+    async fn resume(&self, session: &Session) -> Admission {
+        admission(
+            self.post(&format!("/{}/resume", session.id))
+                .json(&serde_json::json!({"client_id": session.spec.client_id})),
+        )
+        .await
+    }
 }
 
 #[derive(Deserialize)]
@@ -363,6 +371,10 @@ async fn peer() {
         fixture.mark("unreachable");
         fixture.wait("restored", Duration::from_secs(10)).await;
 
+        // Attachment tokens are single-use. The offline target issues fresh
+        // tokens for the retained sessions through its native resume route.
+        let original = fixture.resume(&original.session).await;
+        let replacement = fixture.resume(&replacement.session).await;
         let mut obsolete = attach_video(&fixture, &original).await;
         probe_input(&mut obsolete, key(), false).await;
         let mut resumed = attach_video(&fixture, &replacement).await;

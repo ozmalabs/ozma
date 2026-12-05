@@ -32,10 +32,12 @@ cleanup() {
 }
 trap cleanup EXIT
 
-Xvfb "$DISPLAY" -screen 0 640x480x24 -nolisten tcp >xvfb.log 2>&1 &
+# Keep the server initialized between the readiness probe and the first client.
+Xvfb "$DISPLAY" -screen 0 640x480x24 -nolisten tcp -noreset >xvfb.log 2>&1 &
 xvfb=$!
 for _ in {1..100}; do xdpyinfo >/dev/null 2>&1 && break; sleep .05; done
 kill -0 "$xvfb"
+xdpyinfo >/dev/null
 "${WINDOW_MANAGER:-openbox}" >wm.log 2>&1 &
 wm=$!
 
@@ -119,7 +121,7 @@ if [[ -n ${C4_LIVE_CONTROL_TEST:-} ]]; then producer_url+='&focus-probe'; fi
     --page "$producer_url" \
     >instance.json 2>publisher.log &
 publisher=$!
-for _ in {1..150}; do grep -q 'instance_id' instance.json && break; kill -0 "$publisher"; sleep .1; done
+for _ in {1..150}; do grep -qs 'instance_id' instance.json && break; kill -0 "$publisher"; sleep .1; done
 grep -q 'instance_id' instance.json
 if [[ -n ${C4_LIVE_CONTROL_TEST:-} ]]; then
     touch publisher.ready

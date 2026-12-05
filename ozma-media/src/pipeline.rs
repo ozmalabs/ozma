@@ -419,6 +419,11 @@ async fn run_encoder<E: Encoder>(
                     cancel.cancel();
                     return Ok(());
                 }
+                // Software encoders can complete without yielding. Give the
+                // output consumer a chance to run before encoding a backlog.
+                if !frames.is_empty() {
+                    tokio::task::yield_now().await;
+                }
             }
             Err(error) => {
                 counters.errors.fetch_add(1, Ordering::Relaxed);

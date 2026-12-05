@@ -108,7 +108,7 @@ impl PumpError {
         )
     }
 
-    /// An otherwise valid IPv4 packet has no configured mesh peer route.
+    /// An otherwise valid IPv4 packet has no usable mesh route.
     ///
     /// This is a normal drop, not a transport failure: the pump counts it and
     /// keeps both directions running.
@@ -788,11 +788,10 @@ async fn tunnel_sender(shared: Arc<Shared>, mut queue: mpsc::Receiver<Vec<u8>>) 
                 add(&shared.counters.tun_to_tunnel_bytes, packet.len() as u64);
             }
             Err(error) if error.is_drop() => {
-                // A valid IPv4 packet with no configured peer route is a local
-                // drop, never a transport failure.
+                // A packet with no usable route must not stop the pump.
                 add(&shared.counters.dropped_no_route, 1);
                 debug!(code = %error.code, reason = %error.reason,
-                       "mesh pump dropped a packet with no peer route");
+                       "mesh pump dropped a packet with no usable route");
             }
             Err(error) => {
                 add(&shared.counters.tunnel_send_errors, 1);

@@ -42,9 +42,9 @@ application-identity gaps.
   four-second QUIC idle timeout from the client; the production default is 30
   seconds. It does not establish an instantaneous release guarantee or a
   partition bound independent of transport timeout.
-- When the path returns, a new QUIC connection and Hello must pass the target's
-  normal checks again. Still-valid grants can reattach to their own live
-  sessions; the superseded session remains a viewer. A fresh decoded picture
+- When the path returns, the target's native `/resume` route issues fresh
+  single-use attachment tokens for the retained sessions. New QUIC connections
+  pass Hello again; the superseded session remains a viewer. A fresh decoded picture
 replaces the pre-cut presentation observation. The static pairing remains
   configured and new packet observations demonstrate reachability; there is
   no reconciliation of cached discovery, remote revocation, or coordinator
@@ -62,7 +62,7 @@ admission grant with expiry and offline revocation policy was not exercised.
 | --- | --- |
 | New permitted session and authorized handoff offline | **PASS for the mesh fixture.** New HTTP admission, fresh target consent, pinned native QUIC Hello, decoded 640×480 video and input acknowledgement for both presentation clients. |
 | Unknown, expired or insufficient authority | **PASS for the fixture; PARTIAL for client-visible expiry detail.** Unknown API bearer returned 401; pending consent blocked start; remote approval returned 403; view-only and obsolete clients could not send input. The exact expired offer failed transport admission and the target verifier returned `token.expired`; the peer can see a close before the error. |
-| Exclusive input and release through partition and reconnect | **PASS for bidirectional packet loss.** The sink was empty immediately after handoff and approximately **4.12 s** after the partition started. The peer could not reach the target HTTP endpoint during loss. On recovery the old grant only viewed, while the replacement could control again. **PARTIAL for carrier-down recovery:** an exploratory veth-down/up trial released input in **4.05 s**, but the first post-restore native handshake timed out. The cause was not isolated. |
+| Exclusive input and release through partition and reconnect | **PASS for bidirectional packet loss and carrier down/up.** The sink was empty immediately after handoff, approximately **4.12 s** after the packet-loss cut, and **4.09 s** after the latest carrier cut. The peer could not reach the target HTTP endpoint during loss. On recovery the old grant only viewed, while the replacement could control again. |
 
 The passing trial ran against `2e37d3d05` plus the C6 fixture on Linux
 `6.8.0-147-generic`, iproute2 `6.1.0`, Rust `1.100.1`, boringtun `0.7.1`,
@@ -74,11 +74,29 @@ namespace-only cases ignored by design.
 
 ## Reproduce
 
+The follow-up on `96005dc77` passed both bidirectional packet loss and
+carrier down/up. Transient underlay route errors did not stop the WireGuard
+packet pump. Both isolated roles passed, and packet counts increased again
+after restoration in both directions. The target released held input 4.11 s
+after the carrier cut. Scoped peer admission is still open.
+
+The 2026-12-05 carrier rerun on `80053cf55` passed both isolated roles.
+Tunnel-to-TUN totals advanced **1 → 2839 → 4171** on the peer and
+**1 → 1199 → 1732** on the target. Held input was released **4.09 s** after
+the cut, with the fixture's four-second QUIC idle timeout.
+
+After syncing PR #141 with `main`, the carrier rerun on `8b85355bb` passed
+both roles again. Tunnel-to-TUN totals advanced **1 → 2868 → 4495** on the
+peer and **1 → 1168 → 1866** on the target. Held input was released after
+**4.13 s**. The focused scene and QUIC suites reported **13 passed**, with
+three opt-in fixtures ignored by the ordinary test invocation.
+
 From a checkout with the pinned SDK populated, a supported Rust toolchain and
 workspace dependencies cached:
 
 ```sh
 scripts/core-c6-offline.sh
+C6_LINK_CUT=carrier scripts/core-c6-offline.sh
 cargo +stable test --locked --offline -p ozma-node \
   --test scene_reconnect --test quic_session -- --nocapture
 ```

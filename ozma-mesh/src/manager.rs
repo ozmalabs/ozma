@@ -2883,7 +2883,18 @@ impl MeshManager {
                         .map_err(|e| MeshError::TunnelError(format!("socket clone: {e}")))?,
                 )
                 .map_err(|e| MeshError::TunnelError(format!("from_std: {e}")))?;
-                let sent = async_sock.send_to(packet, peer_addr).await?;
+                let sent =
+                    async_sock
+                        .send_to(packet, peer_addr)
+                        .await
+                        .map_err(|error| match error.kind() {
+                            std::io::ErrorKind::NetworkDown
+                            | std::io::ErrorKind::NetworkUnreachable
+                            | std::io::ErrorKind::HostUnreachable => MeshError::NoRoute(format!(
+                                "WireGuard endpoint {peer_addr}: {error}"
+                            )),
+                            _ => MeshError::Io(error),
+                        })?;
                 debug!(peer_id = %peer_id, bytes = sent, "WireGuard: packet sent");
                 Ok(sent)
             }
