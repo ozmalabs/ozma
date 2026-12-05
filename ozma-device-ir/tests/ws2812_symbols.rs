@@ -74,8 +74,9 @@ impl DeviceIo for NoIo {
     }
 }
 
+#[allow(clippy::chunks_exact_to_as_chunks)]
 fn expected_waveform(rgb: &[u8]) -> Vec<u8> {
-    assert_eq!(rgb.len() % 3, 0);
+    assert!(rgb.len().is_multiple_of(3));
     let mut result = Vec::with_capacity(rgb.len() * 8 + 225);
     for pixel in rgb.chunks_exact(3) {
         for component in [pixel[1], pixel[0], pixel[2]] {

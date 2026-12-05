@@ -916,7 +916,7 @@ fn check_range(range: &NumericRange, path: &str, errors: &mut Vec<Diagnostic>) {
         && range.min <= range.max
         && range
             .typical
-            .map_or(true, |v| v.is_finite() && range.min <= v && v <= range.max);
+            .is_none_or(|v| v.is_finite() && range.min <= v && v <= range.max);
     if !valid {
         errors.push(Diagnostic {
             path: path.into(),
@@ -1301,6 +1301,7 @@ fn type_error(errors: &mut Vec<Diagnostic>, path: String, message: impl Into<Str
     });
 }
 
+#[allow(clippy::too_many_arguments)]
 fn walk_steps(
     steps: &[Step],
     path: &str,

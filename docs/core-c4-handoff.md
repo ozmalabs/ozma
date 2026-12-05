@@ -440,6 +440,13 @@ above the 150 ms target. Browser keyup and native return keydown/keyup were
 I/O pressure avg10 ranged from 41.68% to 64.88%. The passing result above is
 for the pre-sync binary; the current PR head has an open browser keydown gate.
 
+An 18-trial post-sync diagnostic matched all 72 transitions to their changed
+frames. It did not reproduce the slow keydown: the longest was **134.8 ms**,
+including **30.4 ms** from input send to target handler and **72.3 ms** from
+handler to capture read completion. Browser keydown send-to-draw after video
+transmit was at most **2.8 ms**, and canvas observation added at most **2.7 ms**.
+These instrumented trials do not replace a complete uninstrumented rerun.
+
 On the Linux loopback host (Xvfb 640×480×24, Openbox 3.6.1, Playwright
 1.58.0 / Chromium 145.0.7632.6), one headed publisher sent authenticated
 observations to `/api/v1/app-host/instances` and scene updates through a

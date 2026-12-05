@@ -206,8 +206,9 @@ fn test_get_counter() {
 // both `tests/unit/test_crypto_vectors.py` and this test. The complete packet,
 // not just its header, is pinned: key, nonce seed, counter, packet type,
 // plaintext, ciphertext and Poly1305 tag.
+#[allow(clippy::chunks_exact_to_as_chunks)]
 fn decode_hex(value: &str) -> Vec<u8> {
-    assert!(value.len() % 2 == 0, "hex fixture has an odd length");
+    assert!(value.len().is_multiple_of(2), "hex fixture has an odd length");
     value
         .as_bytes()
         .chunks_exact(2)

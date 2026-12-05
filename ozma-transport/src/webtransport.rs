@@ -384,7 +384,6 @@ impl WebTransportClient {
         Self::connect_with_endpoint(url, &config, channels, endpoint).await
     }
 
-
     async fn connect_with_endpoint(
         url: &str,
         config: &WebTransportConfig,
@@ -1033,7 +1032,7 @@ mod tests {
         .await
         .expect("wrong certificate hash should fail promptly");
         accept.abort();
-        let error = result.err().expect("wrong certificate hash was accepted");
+        let error = result.expect_err("wrong certificate hash was accepted");
         assert!(error.to_string().contains("certificate"), "{error}");
     }
 

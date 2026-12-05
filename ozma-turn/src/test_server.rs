@@ -429,9 +429,7 @@ enum AuthResult {
 
 async fn authenticate(inner: &ServerInner, message: &Message, raw: &[u8]) -> AuthResult {
     if inner.config.integrity_profile == IntegrityProfile::Sha1
-        && message
-            .attribute(attr::MESSAGE_INTEGRITY_SHA256)
-            .is_some()
+        && message.attribute(attr::MESSAGE_INTEGRITY_SHA256).is_some()
     {
         return AuthResult::UnsupportedProfile;
     }
@@ -454,11 +452,7 @@ async fn authenticate(inner: &ServerInner, message: &Message, raw: &[u8]) -> Aut
     }
     if username != inner.config.username
         || realm != inner.config.realm
-        || !Message::verify_integrity_profile(
-            raw,
-            &inner.key(),
-            inner.config.integrity_profile,
-        )
+        || !Message::verify_integrity_profile(raw, &inner.key(), inner.config.integrity_profile)
     {
         return AuthResult::Bad;
     }
@@ -617,7 +611,11 @@ async fn handle_packet(
                 inner.stats.releases.fetch_add(1, Ordering::Relaxed);
                 let mut response = Message::success(&message);
                 response.attributes.push(Attribute::lifetime(0));
-                let _ = out.send(response.encode_with_integrity_profile(&inner.key(), inner.config.integrity_profile));
+                let _ =
+                    out.send(response.encode_with_integrity_profile(
+                        &inner.key(),
+                        inner.config.integrity_profile,
+                    ));
                 return;
             }
             let Some(existing) = allocation.as_ref() else {
@@ -635,7 +633,10 @@ async fn handle_packet(
             };
             let mut response = Message::success(&message);
             response.attributes.push(Attribute::lifetime(granted));
-            let _ = out.send(response.encode_with_integrity_profile(&inner.key(), inner.config.integrity_profile));
+            let _ = out.send(
+                response
+                    .encode_with_integrity_profile(&inner.key(), inner.config.integrity_profile),
+            );
         }
         Method::CreatePermission => {
             match authenticate(inner, &message, raw).await {
@@ -674,7 +675,10 @@ async fn handle_packet(
             }
             inner.stats.permissions.fetch_add(1, Ordering::Relaxed);
             let response = Message::success(&message);
-            let _ = out.send(response.encode_with_integrity_profile(&inner.key(), inner.config.integrity_profile));
+            let _ = out.send(
+                response
+                    .encode_with_integrity_profile(&inner.key(), inner.config.integrity_profile),
+            );
         }
         Method::ChannelBind => {
             match authenticate(inner, &message, raw).await {
@@ -717,7 +721,10 @@ async fn handle_packet(
             }
             inner.stats.channel_binds.fetch_add(1, Ordering::Relaxed);
             let response = Message::success(&message);
-            let _ = out.send(response.encode_with_integrity_profile(&inner.key(), inner.config.integrity_profile));
+            let _ = out.send(
+                response
+                    .encode_with_integrity_profile(&inner.key(), inner.config.integrity_profile),
+            );
         }
         _ => send_error(&message, 400, "Bad Request", out),
     }
@@ -883,10 +890,13 @@ fn send_error(request: &Message, code: u16, reason: &str, out: &mpsc::UnboundedS
 fn encode_success_response(inner: &ServerInner, response: &Message) -> Vec<u8> {
     let key = inner.key();
     match inner.config.success_integrity {
-        SuccessIntegrity::Valid => response.encode_with_integrity_profile(&key, inner.config.integrity_profile),
+        SuccessIntegrity::Valid => {
+            response.encode_with_integrity_profile(&key, inner.config.integrity_profile)
+        }
         SuccessIntegrity::Missing => response.encode(),
         SuccessIntegrity::AppendedAttribute => {
-            let mut raw = response.encode_with_integrity_profile(&key, inner.config.integrity_profile);
+            let mut raw =
+                response.encode_with_integrity_profile(&key, inner.config.integrity_profile);
             raw.extend_from_slice(&attr::SOFTWARE.to_be_bytes());
             raw.extend_from_slice(&4u16.to_be_bytes());
             raw.extend_from_slice(b"evil");
@@ -896,14 +906,17 @@ fn encode_success_response(inner: &ServerInner, response: &Message) -> Vec<u8> {
             raw
         }
         SuccessIntegrity::TruncatedHeader => {
-            let mut raw = response.encode_with_integrity_profile(&key, inner.config.integrity_profile);
+            let mut raw =
+                response.encode_with_integrity_profile(&key, inner.config.integrity_profile);
             let length = u16::try_from(raw.len() - crate::message::HEADER_LEN - 4)
                 .expect("test response fits a STUN header");
             raw[2..4].copy_from_slice(&length.to_be_bytes());
             raw
         }
         SuccessIntegrity::BadFingerprint => {
-            let mut raw = crate::message::append_fingerprint(response.encode_with_integrity_profile(&key, inner.config.integrity_profile));
+            let mut raw = crate::message::append_fingerprint(
+                response.encode_with_integrity_profile(&key, inner.config.integrity_profile),
+            );
             let last = raw.len() - 1;
             raw[last] ^= 1;
             raw
