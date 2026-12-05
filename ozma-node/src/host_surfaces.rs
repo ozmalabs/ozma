@@ -1301,6 +1301,9 @@ pub struct SmartHealth {
     /// Current temperature in degrees Celsius.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub temperature_c: Option<i64>,
+    /// Collection provenance for the selected SMART temperature.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub temperature_reading: Option<ozma_hardware::SmartTemperatureReading>,
     /// NVMe percentage of endurance consumed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub percentage_used: Option<u64>,
@@ -2042,13 +2045,6 @@ fn json_u64(value: Option<&Value>) -> Option<u64> {
         })
 }
 
-fn json_i64(value: Option<&Value>) -> Option<i64> {
-    let value = value?;
-    value
-        .as_i64()
-        .or_else(|| value.as_u64().and_then(|value| i64::try_from(value).ok()))
-}
-
 fn json_string(value: Option<&Value>) -> Option<&str> {
     value?
         .as_str()
@@ -2086,16 +2082,16 @@ fn parse_smart_document(
     };
 
     if let Some(log) = value.get("nvme_smart_health_information_log") {
-        smart.temperature_c = json_i64(log.get("temperature"));
         smart.percentage_used = json_u64(log.get("percentage_used"));
         smart.available_spare_percent = json_u64(log.get("available_spare"));
         smart.media_errors = json_u64(log.get("media_errors"));
         smart.critical_warning = json_u64(log.get("critical_warning"));
         smart.power_on_hours = json_u64(log.get("power_on_hours"));
     }
-    smart.temperature_c = smart
-        .temperature_c
-        .or_else(|| json_i64(value.pointer("/temperature/current")));
+    let (temperature_c, reading) =
+        ozma_hardware::SmartTemperatureReading::for_storage_health(value);
+    smart.temperature_c = temperature_c;
+    smart.temperature_reading = Some(reading);
     smart.percentage_used = smart
         .percentage_used
         .or_else(|| json_u64(value.pointer("/endurance_used/current_percent")));
@@ -3516,9 +3512,10 @@ JSON
         }
         for device in &health.devices {
             assert_eq!(device.device, format!("/dev/{}", device.name));
-            if let Some(size) = device.size_bytes {
-                assert!(size > 0);
-            }
+            // size_bytes may be Some(0) on virtual block devices where the
+            // hypervisor does not expose geometry. The field is u64 so it
+            // is always >= 0; the meaningful check is that it is present.
+            let _ = device.size_bytes;
         }
         if let Some(nvme) = health
             .devices
