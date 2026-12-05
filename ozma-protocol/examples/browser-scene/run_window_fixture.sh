@@ -32,10 +32,12 @@ cleanup() {
 }
 trap cleanup EXIT
 
-Xvfb "$DISPLAY" -screen 0 640x480x24 -nolisten tcp >xvfb.log 2>&1 &
+# Keep the server initialized between the readiness probe and the first client.
+Xvfb "$DISPLAY" -screen 0 640x480x24 -nolisten tcp -noreset >xvfb.log 2>&1 &
 xvfb=$!
 for _ in {1..100}; do xdpyinfo >/dev/null 2>&1 && break; sleep .05; done
 kill -0 "$xvfb"
+xdpyinfo >/dev/null
 "${WINDOW_MANAGER:-openbox}" >wm.log 2>&1 &
 wm=$!
 

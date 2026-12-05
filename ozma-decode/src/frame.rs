@@ -187,12 +187,24 @@ impl DecodedVideoFrame {
     /// frame geometry (for example after a caller edits them directly); frames
     /// produced by [`DecodedVideoFrame::new`] are always well-formed.
     pub fn to_rgb(&self) -> Vec<u8> {
+        self.to_packed_rgb::<3>()
+    }
+
+    /// Convert to tightly packed RGBA8 (`width * height * 4` bytes).
+    ///
+    /// Alpha is always `255`. This is the format most headless surface APIs
+    /// and image crates expect.
+    pub fn to_rgba(&self) -> Vec<u8> {
+        self.to_packed_rgb::<4>()
+    }
+
+    fn to_packed_rgb<const CHANNELS: usize>(&self) -> Vec<u8> {
         if self.yuv.validate(self.width, self.height).is_err() {
             return Vec::new();
         }
         let width = usize::try_from(self.width).unwrap_or(0);
         let height = usize::try_from(self.height).unwrap_or(0);
-        let mut rgb = Vec::with_capacity(width.saturating_mul(height).saturating_mul(3));
+        let mut rgb = Vec::with_capacity(width.saturating_mul(height).saturating_mul(CHANNELS));
         let matrix = ColorMatrix::for_frame(self.width, self.height);
         let chroma_width = width.div_ceil(2);
 
@@ -206,24 +218,12 @@ impl DecodedVideoFrame {
                 rgb.push(r);
                 rgb.push(g);
                 rgb.push(b);
+                if CHANNELS == 4 {
+                    rgb.push(255);
+                }
             }
         }
         rgb
-    }
-
-    /// Convert to tightly packed RGBA8 (`width * height * 4` bytes).
-    ///
-    /// Alpha is always `255`. This is the format most headless surface APIs
-    /// and image crates expect.
-    pub fn to_rgba(&self) -> Vec<u8> {
-        let rgb = self.to_rgb();
-        let mut rgba = Vec::with_capacity(rgb.len() / 3 * 4);
-        for idx in 0..(rgb.len() / 3) {
-            let pixel = &rgb[idx * 3..(idx + 1) * 3];
-            rgba.extend_from_slice(pixel);
-            rgba.push(255);
-        }
-        rgba
     }
 
     /// Encode the frame as a binary PPM (`P6`) image.

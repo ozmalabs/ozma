@@ -78,9 +78,15 @@ def picture_state(image):
     """Locate the teal still's top edge and moving cyan dot in decoded pixels."""
     if image.size != SIZE:
         return None
-    pixels = image.convert("RGB").load()
+    rgb = image.convert("RGB")
+    pixels = rgb.load()
     still = [y for y in range(280) if is_teal(pixels[75, y])]
-    dot = [x for x in range(380, 616) if is_cyan(pixels[x, 83])]
+    dot = [
+        380 + index % 236
+        for index, pixel in enumerate(rgb.crop((380, 60, 616, 111)).getdata())
+        if is_cyan(pixel)
+    ]
+    dot.sort()
     return (still[0], dot[len(dot) // 2]) if still and dot else None
 
 
@@ -484,8 +490,56 @@ def live_control(args, client, viewer):
     }""",
         offers,
     )
-    first_browser = until(lambda: marker(canvas(), False), "initial browser canvas")
-    browser_start_ms = time.time_ns() / 1e6 - offers["browser_started_ms"]
+    # Read canvas pixels directly and record screenshots after the measurement.
+    # Search the motion dot's vertical range: H.264 can shift the cyan pixels
+    # off its center scanline even when the dot is already visible.
+    browser_start_ms = viewer.evaluate(
+        """started => new Promise((resolve, reject) => {
+            const canvas = document.querySelector('canvas');
+            const ctx = canvas.getContext('2d');
+            const elapsed = () => performance.timeOrigin + performance.now() - started;
+            let nextFrame;
+            let firstDraw, firstNeutral, firstStill, firstMotion;
+            function expire() {
+                cancelAnimationFrame(nextFrame);
+                const observed = JSON.stringify({
+                    firstDraw, firstNeutral, firstStill, firstMotion, stats: client.stats(),
+                });
+                reject(new Error(`No usable browser canvas within 5 seconds of session start: ${observed}`));
+            }
+            const timeout = setTimeout(expire, Math.max(0, 5000 - elapsed()));
+            function observe() {
+                if (elapsed() >= 5000) {
+                    clearTimeout(timeout);
+                    expire();
+                    return;
+                }
+                if (firstDraw === undefined && client.stats().videoFrames > 0) firstDraw = elapsed();
+                const [r, g] = ctx.getImageData(40, 460, 1, 1).data;
+                if (canvas.width === 640 && canvas.height === 480 && r > 100 && g < 75) {
+                    firstNeutral ??= elapsed();
+                    const still = ctx.getImageData(75, 0, 1, 280).data;
+                    const motion = ctx.getImageData(380, 60, 236, 51).data;
+                    const teal = still.some((red, i) => i % 4 === 0 && red < 55 &&
+                        still[i + 1] > 65 && still[i + 1] < 125 && still[i + 2] > 85 && still[i + 2] < 145);
+                    const cyan = motion.some((red, i) => i % 4 === 0 && red < 105 &&
+                        motion[i + 1] > 145 && motion[i + 2] > 190);
+                    if (teal) firstStill ??= elapsed();
+                    if (cyan) firstMotion ??= elapsed();
+                    if (teal && cyan) {
+                        clearTimeout(timeout);
+                        resolve(elapsed());
+                        return;
+                    }
+                }
+                nextFrame = requestAnimationFrame(observe);
+            }
+            observe();
+        })""",
+        offers["browser_started_ms"],
+    )
+    assert browser_start_ms < 5000, browser_start_ms
+    first_browser = until(lambda: marker(canvas(), False), "initial browser canvas evidence")
     original = until(lambda: marker(native(), False), "native composited workload")
     assert original.getpixel((75, 152))[:3] == (21, 94, 117)
     # Observe a fresh native frame after the first usable replacement canvas.
@@ -530,17 +584,21 @@ def live_control(args, client, viewer):
                 const ctx = document.querySelector('canvas').getContext('2d');
                 const sent = performance.now();
                 client.send_key(4, down, 0);
-                function observe(now) {
+                function observe() {
+                    const elapsed = performance.now() - sent;
+                    if (elapsed >= 5000) {
+                        reject(new Error('No corresponding change on the browser canvas'));
+                        return;
+                    }
                     const [r, g] = ctx.getImageData(40, 460, 1, 1).data;
                     if (down ? g > 160 && r < 75 : r > 100 && g < 75) {
                         resolve(performance.now() - sent);
-                    } else if (now - sent > 5000) {
-                        reject(new Error('No corresponding change on the browser canvas'));
                     } else {
-                        requestAnimationFrame(observe);
+                        // The canvas can change between display refreshes.
+                        setTimeout(observe, 4);
                     }
                 }
-                requestAnimationFrame(observe);
+                observe();
             })""",
             down,
         )
@@ -651,6 +709,7 @@ def main():
         browser = playwright.chromium.launch(
             headless=True,
             executable_path=chromium,
+            args=["--disable-gpu"] if os.environ.get("C4_STAGE_TRACE") else [],
         )
         page = browser.new_page(viewport={"width": 640, "height": 480})
         origin = "http://127.0.0.1:8080"

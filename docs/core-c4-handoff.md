@@ -308,6 +308,128 @@ three endpoints (370.2/1,538.9/493.6 ms). The slowest browser startup in the
 batch was 4,442.4 ms; a separate smoke run took 11,360 ms and exceeded the
 5 s startup timeout budget.
 
+A same-sequence reverse trace on 2026-12-05 used Chromium 159 for both
+publisher and viewer. The staged Openbox needed its packaged config and theme
+paths before it could manage fullscreen windows. In the first successful
+instrumented run, the changed keydown frame spent **231.8 ms** before capture
+completed, **32.7 ms** encoding, **24.7 ms** from send to reassembly, **0.7 ms**
+decoding and **40.2 ms** converting and compositing. The keyup frame spent
+**72.1 ms** before capture, **30.9 ms** encoding and **38.6 ms** converting and
+compositing. These two samples were collected during high host I/O pressure;
+they identify the largest interval in that keydown, and do not establish a
+stage p95 or qualify the gate.
+
+Eight subsequent traced runs passed all functional checks. Across 16 reverse
+transitions, input to capture completion varied from **5.1 to 75.4 ms**;
+encoding took **29.1–30.4 ms**, decoding **0.5–1.1 ms**, and conversion and
+composition **37.5–40.4 ms**. The slowest matched total was **145.3 ms**. Capture
+was the largest variable stage; composition and encode were steady costs.
+These instrumented runs do not replace the 30-trial acceptance batch.
+
+In the same runs, browser connect returned **494–534 ms** after session start
+and the node sent its first video frame at **790–851 ms**. The screenshot-based
+verifier first observed a usable canvas at **2,541–2,983 ms**. That localizes
+the extra time in these runs to the interval after the first send; it does not
+yet distinguish delivery, decode/draw, and screenshot observation, or explain
+the separate 11.36 s outlier.
+
+In three follow-up probes, the browser's decoded-frame counter and neutral
+input marker appeared together at **850–871 ms** after session start, while
+the screenshot verifier reported **2,678–2,890 ms**. The marker alone does
+not establish that the entire readiness check had passed. The live-control
+verifier times readiness (dimensions, neutral marker, still and motion colors)
+directly on the canvas, enforces the 5 s
+budget against session start, and captures screenshot evidence separately.
+
+The pinned, uninstrumented 30-trial rerun on `/applications` ZFS had **29
+clean exits**, with zero observed gap in both directions on those trials.
+Trial 5 failed the full canvas readiness check at the 5 s deadline. Successful
+trials had startup p95 of **400.4 / 3,296.7 / 585.9 ms** (native/browser/return),
+browser keydown/keyup p95 of **141.9 / 619.0 ms**, and reverse p95 of
+**308.5 / 198.0 ms**. Host full I/O pressure (pre-run avg10) ranged from
+31.91% to 64.61%. The direct canvas check did not close the startup or
+input latency gate.
+
+Six follow-up probes showed the first draw, neutral marker, and still image
+at **761–864 ms**, but the old motion check passed at **2,533–2,630 ms**.
+A captured first-frame image already contained cyan motion-dot pixels at
+`y=100`; the verifier was only sampling `y=83`. Searching the dot's expected
+vertical range for startup brought browser startup to **1,297.8 ms p95**
+(**3,280.5 ms** max) across 28 clean runs of 30. Browser input p95 was
+**133.1/135.6 ms**; native return input p95 was **188.2/161.5 ms**. Both handoffs
+had zero observed gap in the clean runs. Trial 12 failed to open the X display
+in Openbox; trial 13 passed timed canvas readiness but timed out at the
+subsequent screenshot check, which still used the old scanline.
+
+The launcher now keeps Xvfb initialized between clients, and the screenshot
+checks use the same motion region as startup. The latter still checks dot
+position and motion where required by the handoff tests.
+
+The rerun passed **30/30** functional trials with zero observed gap in
+either direction. Native/browser/return startup p95 was **362.6 / 868.5 /
+476.1 ms**, and the slowest startup on any path was **930.0 ms**. Browser
+keydown/keyup p95 was **133.2 / 121.5 ms**. Native return input still missed
+the 150 ms budget, at **154.2 / 153.5 ms** p95. The batch used a pinned,
+stripped binary on `/applications` ZFS; pre-run full I/O pressure avg10
+ranged from 55.05% to 81.56%.
+
+Writing native RGBA directly removed the intermediate RGB buffer and copy.
+With that change, another pinned `/applications` batch passed **30/30**
+functional trials with zero observed gap in either direction. Reverse median
+keydown/keyup improved from **118.5 / 120.1 ms** to **99.3 / 101.6 ms**, but
+reverse p95 was **197.6 / 157.7 ms**. Browser input p95 was **141.2 / 185.2 ms**.
+Startup p95 was **371.5 / 940.6 / 485.3 ms** (native/browser/return), with an
+overall max of **1,845.3 ms**. Pre-run full I/O pressure avg10 ranged from
+44.58% to 56.37%. This batch meets the startup limits and does not meet the
+input latency gate. The median improvement does not establish a reduced tail.
+
+A subsequent 16-trial diagnostic correlated the target key handler's marker
+style update with the exact changed frame at capture and at the receiver.
+The run matched 26 browser transitions and 31 native-return transitions.
+Browser keyup trial 11 took **170.9 ms**; **101.8 ms** was between the handler
+and capture read completion, while transmit to canvas draw took **1.7 ms**.
+Native-return keydown trial 7 took **571.7 ms**; **304.6 ms** was between encode
+completion and the start of video send, and **90.6 ms** was between that send
+and reassembly. Native-return keyup trial 11 also spent **55.7 ms** from send
+to reassembly. Typical send-to-reassembly time for native was **0.37 ms**
+(median across the matched sample). These traces show distinct slow stages.
+The style update is not an X11 paint timestamp, and the duration after encode
+does not distinguish an output queue wait from task scheduling or a previous
+send. These diagnostic runs do not qualify the latency gate.
+
+The follow-up matched all 60 transitions in 15 clean instrumented trials.
+Browser keyup trial 1 spent **125.9 ms** between encoding and send start with
+one older encoded frame ahead of it when it was queued. Once the sender ran,
+the changed frame's send call took **0.05 ms**. Native-return keyup trial 4
+had no encoded frames ahead of it, sent in **0.08 ms**, and then spent **86.0
+ms** before the frame was reassembled by the native observer. These samples
+do not support reducing encoded queue capacity as a fix for either delay.
+
+With the encoder yielding when another captured frame was already queued,
+the pinned `/applications` batch passed **30/30** functional trials with no
+observed handoff gap. Native/browser/return startup p95 was **349.1 / 835.7 /
+445.9 ms**, with an overall max of **1,501.3 ms**. Native return input met the
+150 ms target in both directions (**134.3 / 132.8 ms p95**); browser keydown
+also met it (**136.7 ms p95**), while browser keyup missed (**153.8 ms p95**,
+**155.6 ms** max). Pre-run full I/O pressure avg10 was 42.53–62.78%.
+
+The browser verifier then sampled changed canvas pixels on a 4 ms timer
+instead of waiting for a display refresh. It retained the same pixel predicate
+and five-second input timeout. The serial rerun with the **same pinned binary**
+on `/applications` passed **30/30** trials with zero observed presentation
+gap both ways. All four input transitions met the **150 ms p95** target:
+
+| Path | Input keydown p95 | Input keyup p95 | Startup p95 | Startup max |
+| --- | ---: | ---: | ---: | ---: |
+| Initial native | — | — | 349.0 ms | 349.4 ms |
+| Browser | 116.2 ms | 118.7 ms | 843.3 ms | 843.7 ms |
+| Native return | 116.8 ms | 140.8 ms | 449.6 ms | 451.9 ms |
+
+All startups met the 2 s p95 and 5 s timeout budgets. Native return keyup
+reached 164.8 ms in the slowest trial; the input budget is a p95 criterion.
+The software loopback timing gate passed. Pre-run full I/O pressure avg10 was
+46.66–66.24%. Physical display scanout remains unmeasured.
+
 On the Linux loopback host (Xvfb 640×480×24, Openbox 3.6.1, Playwright
 1.58.0 / Chromium 145.0.7632.6), one headed publisher sent authenticated
 observations to `/api/v1/app-host/instances` and scene updates through a

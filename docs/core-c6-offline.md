@@ -62,7 +62,7 @@ admission grant with expiry and offline revocation policy was not exercised.
 | --- | --- |
 | New permitted session and authorized handoff offline | **PASS for the mesh fixture.** New HTTP admission, fresh target consent, pinned native QUIC Hello, decoded 640×480 video and input acknowledgement for both presentation clients. |
 | Unknown, expired or insufficient authority | **PASS for the fixture; PARTIAL for client-visible expiry detail.** Unknown API bearer returned 401; pending consent blocked start; remote approval returned 403; view-only and obsolete clients could not send input. The exact expired offer failed transport admission and the target verifier returned `token.expired`; the peer can see a close before the error. |
-| Exclusive input and release through partition and reconnect | **PASS for bidirectional packet loss.** The sink was empty immediately after handoff and approximately **4.12 s** after the partition started. The peer could not reach the target HTTP endpoint during loss. On recovery the old grant only viewed, while the replacement could control again. **PARTIAL for carrier-down recovery:** an exploratory veth-down/up trial released input in **4.05 s**, but the first post-restore native handshake timed out. The cause was not isolated. |
+| Exclusive input and release through partition and reconnect | **PASS for bidirectional packet loss and carrier down/up.** The sink was empty immediately after handoff, approximately **4.12 s** after the packet-loss cut, and **4.09 s** after the latest carrier cut. The peer could not reach the target HTTP endpoint during loss. On recovery the old grant only viewed, while the replacement could control again. |
 
 The passing trial ran against `2e37d3d05` plus the C6 fixture on Linux
 `6.8.0-147-generic`, iproute2 `6.1.0`, Rust `1.100.1`, boringtun `0.7.1`,
@@ -79,6 +79,11 @@ carrier down/up. Transient underlay route errors did not stop the WireGuard
 packet pump. Both isolated roles passed, and packet counts increased again
 after restoration in both directions. The target released held input 4.11 s
 after the carrier cut. Scoped peer admission is still open.
+
+The 2026-12-05 carrier rerun on `80053cf55` passed both isolated roles.
+Tunnel-to-TUN totals advanced **1 → 2839 → 4171** on the peer and
+**1 → 1199 → 1732** on the target. Held input was released **4.09 s** after
+the cut, with the fixture's four-second QUIC idle timeout.
 
 From a checkout with the pinned SDK populated, a supported Rust toolchain and
 workspace dependencies cached:
