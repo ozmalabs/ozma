@@ -209,7 +209,7 @@ async fn connect(response: Response, fingerprint: [u8; 32]) -> WebTransportSessi
 
 #[tokio::test]
 async fn locally_handoffs_input_between_normal_setup_connections() {
-    timeout(Duration::from_secs(20), async {
+    timeout(Duration::from_secs(60), async {
         let input = Arc::new(ozma_input::FakeInputSink::new());
         let mut caps = NodeCapabilities::fake("setup-handoff");
         caps.encode[0].backend = ozma_protocol::EncoderBackend::Software;

@@ -274,6 +274,9 @@ pub trait TunIo: Send + Sync + 'static {
 /// pump drops the future when it is shut down.
 #[async_trait]
 pub trait TunnelIo: Send + Sync + 'static {
+    /// Effective inner packet MTU for the active tunnel. Implementations must
+    /// report the established transport limit; callers must not guess one.
+    async fn mtu(&self) -> Result<usize, PumpError>;
     async fn send_packet(&self, packet: &[u8]) -> Result<(), PumpError>;
     async fn recv_packet(&self, buffer: &mut [u8]) -> Result<usize, PumpError>;
 }
@@ -281,15 +284,17 @@ pub trait TunnelIo: Send + Sync + 'static {
 /// Opens the persistent TUN interface created by the dataplane.
 #[async_trait]
 pub trait TunProvider: Send + Sync + 'static {
-    async fn open(&self, interface: &str) -> Result<Arc<dyn TunIo>, PumpError>;
+    /// Attach to `interface` and set its MTU to the established tunnel's
+    /// packet limit before the packet pump starts.
+    async fn open(&self, interface: &str, mtu: usize) -> Result<Arc<dyn TunIo>, PumpError>;
 }
 
 /// Production TUN provider: attaches to an existing persistent Linux TUN link.
 ///
 /// The `tun-rs` crate owns the `TUNSETIFF` ioctl and the readiness integration;
-/// this crate contains no `unsafe`. The existing link's address, MTU, routes,
-/// and up/down state are left untouched (`packet_information(false)` and
-/// `inherit_enable_state`).
+/// this crate contains no `unsafe`. The existing link's address, routes and
+/// up/down state are left untouched (`packet_information(false)` and
+/// `inherit_enable_state`); its MTU is set to the established link's limit.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SystemTunProvider;
 
@@ -301,11 +306,15 @@ impl SystemTunProvider {
 
 #[async_trait]
 impl TunProvider for SystemTunProvider {
-    async fn open(&self, interface: &str) -> Result<Arc<dyn TunIo>, PumpError> {
+    #[cfg(target_os = "linux")]
+    async fn open(&self, interface: &str, mtu: usize) -> Result<Arc<dyn TunIo>, PumpError> {
+        let mtu = u16::try_from(mtu).map_err(|_| {
+            PumpError::tun_open(format!("TUN MTU {mtu} is outside the supported range"))
+        })?;
         let name = interface.to_owned();
         let device = tokio::task::spawn_blocking(move || {
             #[cfg_attr(not(unix), allow(unused_mut))]
-            let mut builder = tun_rs::DeviceBuilder::new().name(name);
+            let mut builder = tun_rs::DeviceBuilder::new().name(name).mtu(mtu);
             #[cfg(unix)]
             {
                 builder = builder.packet_information(false);
@@ -321,12 +330,21 @@ impl TunProvider for SystemTunProvider {
         })?;
         Ok(Arc::new(SystemTunIo { device }))
     }
+
+    #[cfg(not(target_os = "linux"))]
+    async fn open(&self, interface: &str, _mtu: usize) -> Result<Arc<dyn TunIo>, PumpError> {
+        Err(PumpError::tun_open(format!(
+            "system TUN interface {interface:?} is only supported on Linux"
+        )))
+    }
 }
 
+#[cfg(target_os = "linux")]
 struct SystemTunIo {
     device: tun_rs::AsyncDevice,
 }
 
+#[cfg(target_os = "linux")]
 #[async_trait]
 impl TunIo for SystemTunIo {
     async fn read_packet(&self, buffer: &mut [u8]) -> Result<usize, PumpError> {
@@ -370,6 +388,16 @@ impl ManagerPacketIo {
 
 #[async_trait]
 impl TunnelIo for ManagerPacketIo {
+    async fn mtu(&self) -> Result<usize, PumpError> {
+        let manager = self.manager.lock().await;
+        let manager = manager.as_ref().ok_or_else(|| {
+            PumpError::unavailable("mesh manager is stopped; tunnel MTU is unavailable")
+        })?;
+        manager.packet_mtu().await.map_err(|error| {
+            PumpError::unavailable(format!("cannot determine tunnel MTU: {error}"))
+        })
+    }
+
     async fn send_packet(&self, packet: &[u8]) -> Result<(), PumpError> {
         let manager = self.manager.lock().await;
         let manager = manager.as_ref().ok_or_else(|| {
@@ -1016,6 +1044,10 @@ mod tests {
 
     #[async_trait]
     impl TunnelIo for FakeTunnel {
+        async fn mtu(&self) -> Result<usize, PumpError> {
+            Ok(crate::transport::WG_INNER_MTU)
+        }
+
         async fn send_packet(&self, packet: &[u8]) -> Result<(), PumpError> {
             if let Some(error) = self
                 .send_error
@@ -1417,7 +1449,7 @@ mod tests {
         dataplane.start().expect("live dataplane start");
         let provider = SystemTunProvider::new();
         let tun = provider
-            .open(&dataplane.config().interface)
+            .open(&dataplane.config().interface, 1420)
             .await
             .expect("persistent TUN attach");
         drop(tun);

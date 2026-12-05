@@ -75,7 +75,7 @@ use crate::transport::format_certificate_fingerprint;
 use crate::transport::{compiled_transports, TunnelDescriptor};
 use crate::transport::{
     format_transport_list, parse_certificate_fingerprint, MeshLink, MeshLinkStats, MeshTransport,
-    MeshTransportGuard, MeshTransportPreference,
+    MeshTransportGuard, MeshTransportPreference, WG_INNER_MTU,
 };
 
 // ── Per-peer state ────────────────────────────────────────────────────────────
@@ -928,6 +928,40 @@ impl MeshManager {
     /// Transport currently active for a peer, if any.
     pub fn active_transport(&self, peer_id: &str) -> Option<MeshTransport> {
         self.transports.active(peer_id)
+    }
+
+    /// Smallest effective inner MTU across the active peer links.
+    ///
+    /// A single mesh TUN serves all peers, so it must respect the narrowest
+    /// established QUIC datagram budget. WireGuard uses its fixed inner MTU.
+    /// An active QUIC peer without a live link, or an empty peer set, cannot
+    /// provide a trustworthy MTU and returns a typed error.
+    pub async fn packet_mtu(&self) -> Result<usize> {
+        let guard = self.inner.read().await;
+        let mut mtu = None;
+        for (peer_id, peer) in &guard.peers {
+            let peer_mtu = match self.transports.active(peer_id) {
+                Some(MeshTransport::WireGuard) => WG_INNER_MTU,
+                Some(MeshTransport::Quic) => {
+                    peer.quic_link().map(|link| link.mtu()).ok_or_else(|| {
+                        MeshError::TransportUnavailable(format!(
+                            "active QUIC peer {peer_id} has no established link MTU"
+                        ))
+                    })?
+                }
+                None => {
+                    return Err(MeshError::TransportUnavailable(format!(
+                        "mesh peer {peer_id} has no active transport MTU"
+                    )))
+                }
+            };
+            mtu = Some(mtu.map_or(peer_mtu, |current: usize| current.min(peer_mtu)));
+        }
+        mtu.ok_or_else(|| {
+            MeshError::TransportUnavailable(
+                "no active mesh peer link is available to determine the packet MTU".to_owned(),
+            )
+        })
     }
 
     /// Fail over a peer after its active link failed.
@@ -3401,6 +3435,17 @@ mod tests {
             matches!(error, MeshError::NoRoute(_)),
             "no peer must be a routable drop, not a malformed-packet error: {error:?}"
         );
+    }
+
+    #[tokio::test]
+    async fn packet_mtu_comes_from_active_peer_transports() {
+        let manager = test_manager();
+        assert!(manager.packet_mtu().await.is_err());
+
+        let mut peer = MeshNode::generate("mtu-peer", "10.200.9.2", 51_820).0;
+        peer.mesh_transports = vec![MeshTransport::WireGuard];
+        manager.add_peer(peer).await.unwrap();
+        assert_eq!(manager.packet_mtu().await.unwrap(), WG_INNER_MTU);
     }
 
     #[tokio::test]

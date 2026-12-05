@@ -1,0 +1,273 @@
+{
+  "format": "ozma-network-ir-pfsense-observation-1",
+  "provenance": {
+    "source": "read-only commands plus one guest-only pf anchor write, driven over the serial console of a disposable pfSense CE VM",
+    "observed_at": "2026-12-03",
+    "target": {
+      "os": "pfSense CE",
+      "version": "2.7.2-RELEASE",
+      "base": "FreeBSD 14.0-CURRENT",
+      "arch": "amd64",
+      "board": "qemu guest (libvirt default NAT)",
+      "filesystem": "ufs",
+      "image": "pfSense-CE-memstick-serial-2.7.2-RELEASE-amd64.img.gz (sha256 bc3ee3d82b8195387114a64c3398505f238a6cb5393ae9b2d45d1bf9408ed192, matches the published .sha256; no signature file is published). Newest CE with a public offline installer: 2.8.0 and later are only available through the Netgate Installer, which needs a Netgate Store account.",
+      "interfaces_assigned": "WAN only (vtnet0); no LAN"
+    },
+    "commands": [
+      "cat /etc/version; uname -srm",
+      "ifconfig -a",
+      "netstat -rn",
+      "sysctl net.inet.ip.forwarding net.inet6.ip6.forwarding",
+      "pfctl -sr",
+      "pfctl -sn",
+      "pfctl -sA",
+      "sed -n '/<interfaces>/,/<\\/interfaces>/p' /cf/conf/config.xml",
+      "sed -n '/<filter>/,/<\\/filter>/p' /cf/conf/config.xml",
+      "sed -n '/<nat>/,/<\\/nat>/p' /cf/conf/config.xml",
+      "pfctl -a ozma-nettest -f - (guest-only write), pfctl -a ozma-nettest -sr, pfctl -a ozma-nettest -F all"
+    ],
+    "sanitization": "Built from the captured console output with a script, then filtered. Removed the MAC address, the EUI-64 link-local address (also in one pf rule, replaced by a placeholder), the Netgate Device ID and uptime/counters. Only the interfaces, filter and nat sections of config.xml were read; no user, password-hash, certificate or key sections were read or stored.",
+    "limitations": "Sanitized transcription of one fresh pfSense CE 2.7.2 install with a single WAN interface, not a live collector. No pfSense or pf adapter exists. No LAN, NAT port-forward, VPN, package, reboot or config.xml write was tested. The test anchor was not attached to the main ruleset, so no effective block was verified."
+  },
+  "scope": "vm:pfsense-ce-2.7.2-amd64",
+  "observations": {
+    "ip_json": {
+      "available": false,
+      "reason": "FreeBSD base has no ip -j; ifconfig and netstat output is plain text and no parser exists"
+    },
+    "ifconfig": [
+      {
+        "name": "vtnet0",
+        "flags": [
+          "UP",
+          "BROADCAST",
+          "RUNNING",
+          "SIMPLEX",
+          "MULTICAST",
+          "LOWER_UP"
+        ],
+        "inet": [
+          "192.168.122.195/24"
+        ],
+        "description": "assigned as WAN, DHCP4 from libvirt default NAT"
+      },
+      {
+        "name": "enc0",
+        "flags": []
+      },
+      {
+        "name": "lo0",
+        "flags": [
+          "UP",
+          "LOOPBACK",
+          "RUNNING",
+          "MULTICAST",
+          "LOWER_UP"
+        ],
+        "inet": [
+          "127.0.0.1/8"
+        ]
+      },
+      {
+        "name": "pflog0",
+        "flags": [
+          "PROMISC"
+        ]
+      },
+      {
+        "name": "pfsync0",
+        "flags": []
+      }
+    ],
+    "netstat_rn_inet": [
+      {
+        "destination": "default",
+        "gateway": "192.168.122.1",
+        "flags": "UGS",
+        "netif": "vtnet0"
+      },
+      {
+        "destination": "127.0.0.1",
+        "gateway": "link#3",
+        "flags": "UH",
+        "netif": "lo0"
+      },
+      {
+        "destination": "192.168.122.0/24",
+        "gateway": "link#1",
+        "flags": "U",
+        "netif": "vtnet0"
+      },
+      {
+        "destination": "192.168.122.1",
+        "gateway": "link#1",
+        "flags": "UHS",
+        "netif": "vtnet0"
+      },
+      {
+        "destination": "192.168.122.195",
+        "gateway": "link#3",
+        "flags": "UHS",
+        "netif": "lo0"
+      }
+    ],
+    "ip_forwarding": 1,
+    "ip6_forwarding": 1,
+    "pf": {
+      "enabled": true,
+      "main_rules": [
+        "scrub from any to <vpn_networks> fragment no reassemble",
+        "scrub from <vpn_networks> to any fragment no reassemble",
+        "scrub on vtnet0 inet all fragment reassemble",
+        "scrub on vtnet0 inet6 all fragment reassemble",
+        "anchor \"openvpn/*\" all",
+        "anchor \"ipsec/*\" all",
+        "block drop in log quick inet from 169.254.0.0/16 to any label \"Block IPv4 link-local\" ridentifier 1000000101",
+        "block drop in log quick inet from any to 169.254.0.0/16 label \"Block IPv4 link-local\" ridentifier 1000000102",
+        "block drop in log inet all label \"Default deny rule IPv4\" ridentifier 1000000103",
+        "block drop out log inet all label \"Default deny rule IPv4\" ridentifier 1000000104",
+        "block drop in log inet6 all label \"Default deny rule IPv6\" ridentifier 1000000105",
+        "block drop out log inet6 all label \"Default deny rule IPv6\" ridentifier 1000000106",
+        "pass quick inet6 proto ipv6-icmp all icmp6-type unreach keep state ridentifier 1000000107",
+        "pass quick inet6 proto ipv6-icmp all icmp6-type toobig keep state ridentifier 1000000107",
+        "pass quick inet6 proto ipv6-icmp all icmp6-type neighbrsol keep state ridentifier 1000000107",
+        "pass quick inet6 proto ipv6-icmp all icmp6-type neighbradv keep state ridentifier 1000000107",
+        "pass out quick inet6 proto ipv6-icmp from fe80::/10 to fe80::/10 icmp6-type echorep keep state ridentifier 1000000108",
+        "pass out quick inet6 proto ipv6-icmp from fe80::/10 to fe80::/10 icmp6-type routersol keep state ridentifier 1000000108",
+        "pass out quick inet6 proto ipv6-icmp from fe80::/10 to fe80::/10 icmp6-type routeradv keep state ridentifier 1000000108",
+        "pass out quick inet6 proto ipv6-icmp from fe80::/10 to fe80::/10 icmp6-type neighbrsol keep state ridentifier 1000000108",
+        "pass out quick inet6 proto ipv6-icmp from fe80::/10 to fe80::/10 icmp6-type neighbradv keep state ridentifier 1000000108",
+        "pass out quick inet6 proto ipv6-icmp from fe80::/10 to ff02::/16 icmp6-type echorep keep state ridentifier 1000000109",
+        "pass out quick inet6 proto ipv6-icmp from fe80::/10 to ff02::/16 icmp6-type routersol keep state ridentifier 1000000109",
+        "pass out quick inet6 proto ipv6-icmp from fe80::/10 to ff02::/16 icmp6-type routeradv keep state ridentifier 1000000109",
+        "pass out quick inet6 proto ipv6-icmp from fe80::/10 to ff02::/16 icmp6-type neighbrsol keep state ridentifier 1000000109",
+        "pass out quick inet6 proto ipv6-icmp from fe80::/10 to ff02::/16 icmp6-type neighbradv keep state ridentifier 1000000109",
+        "pass in quick inet6 proto ipv6-icmp from fe80::/10 to fe80::/10 icmp6-type echoreq keep state ridentifier 1000000110",
+        "pass in quick inet6 proto ipv6-icmp from fe80::/10 to fe80::/10 icmp6-type routersol keep state ridentifier 1000000110",
+        "pass in quick inet6 proto ipv6-icmp from fe80::/10 to fe80::/10 icmp6-type routeradv keep state ridentifier 1000000110",
+        "pass in quick inet6 proto ipv6-icmp from fe80::/10 to fe80::/10 icmp6-type neighbrsol keep state ridentifier 1000000110",
+        "pass in quick inet6 proto ipv6-icmp from fe80::/10 to fe80::/10 icmp6-type neighbradv keep state ridentifier 1000000110",
+        "pass in quick inet6 proto ipv6-icmp from ff02::/16 to fe80::/10 icmp6-type echoreq keep state ridentifier 1000000111",
+        "pass in quick inet6 proto ipv6-icmp from ff02::/16 to fe80::/10 icmp6-type routersol keep state ridentifier 1000000111",
+        "pass in quick inet6 proto ipv6-icmp from ff02::/16 to fe80::/10 icmp6-type routeradv keep state ridentifier 1000000111",
+        "pass in quick inet6 proto ipv6-icmp from ff02::/16 to fe80::/10 icmp6-type neighbrsol keep state ridentifier 1000000111",
+        "pass in quick inet6 proto ipv6-icmp from ff02::/16 to fe80::/10 icmp6-type neighbradv keep state ridentifier 1000000111",
+        "pass in quick inet6 proto ipv6-icmp from fe80::/10 to ff02::/16 icmp6-type echoreq keep state ridentifier 1000000112",
+        "pass in quick inet6 proto ipv6-icmp from fe80::/10 to ff02::/16 icmp6-type routersol keep state ridentifier 1000000112",
+        "pass in quick inet6 proto ipv6-icmp from fe80::/10 to ff02::/16 icmp6-type routeradv keep state ridentifier 1000000112",
+        "pass in quick inet6 proto ipv6-icmp from fe80::/10 to ff02::/16 icmp6-type neighbrsol keep state ridentifier 1000000112",
+        "pass in quick inet6 proto ipv6-icmp from fe80::/10 to ff02::/16 icmp6-type neighbradv keep state ridentifier 1000000112",
+        "pass in quick inet6 proto ipv6-icmp from :: to ff02::/16 icmp6-type echoreq keep state ridentifier 1000000113",
+        "pass in quick inet6 proto ipv6-icmp from :: to ff02::/16 icmp6-type routersol keep state ridentifier 1000000113",
+        "pass in quick inet6 proto ipv6-icmp from :: to ff02::/16 icmp6-type routeradv keep state ridentifier 1000000113",
+        "pass in quick inet6 proto ipv6-icmp from :: to ff02::/16 icmp6-type neighbrsol keep state ridentifier 1000000113",
+        "pass in quick inet6 proto ipv6-icmp from :: to ff02::/16 icmp6-type neighbradv keep state ridentifier 1000000113",
+        "block drop log quick inet proto tcp from any port = 0 to any label \"Block traffic from port 0\" ridentifier 1000000114",
+        "block drop log quick inet proto udp from any port = 0 to any label \"Block traffic from port 0\" ridentifier 1000000114",
+        "block drop log quick inet proto tcp from any to any port = 0 label \"Block traffic to port 0\" ridentifier 1000000115",
+        "block drop log quick inet proto udp from any to any port = 0 label \"Block traffic to port 0\" ridentifier 1000000115",
+        "block drop log quick inet6 proto tcp from any port = 0 to any label \"Block traffic from port 0\" ridentifier 1000000116",
+        "block drop log quick inet6 proto udp from any port = 0 to any label \"Block traffic from port 0\" ridentifier 1000000116",
+        "block drop log quick inet6 proto tcp from any to any port = 0 label \"Block traffic to port 0\" ridentifier 1000000117",
+        "block drop log quick inet6 proto udp from any to any port = 0 label \"Block traffic to port 0\" ridentifier 1000000117",
+        "block drop log quick from <snort2c> to any label \"Block snort2c hosts\" ridentifier 1000000118",
+        "block drop log quick from any to <snort2c> label \"Block snort2c hosts\" ridentifier 1000000119",
+        "block drop in log quick proto tcp from <sshguard> to (self) port = ssh label \"sshguard\" ridentifier 1000000301",
+        "block drop in log quick proto tcp from <sshguard> to (self) port = https label \"GUI Lockout\" ridentifier 1000000351",
+        "block drop in log quick from <virusprot> to any label \"virusprot overload table\" ridentifier 1000000400",
+        "pass in quick on vtnet0 proto udp from any port = bootps to any port = bootpc keep state label \"allow dhcp replies in WAN\" ridentifier 1000000461",
+        "pass out quick on vtnet0 proto udp from any port = bootpc to any port = bootps keep state label \"allow dhcp client out WAN\" ridentifier 1000000462",
+        "pass in quick on vtnet0 inet6 proto udp from fe80::/10 port = dhcpv6-client to fe80::/10 port = dhcpv6-client keep state label \"allow dhcpv6 client in WAN\" ridentifier 1000000463",
+        "pass in quick on vtnet0 proto udp from any port = dhcpv6-server to any port = dhcpv6-client keep state label \"allow dhcpv6 client in WAN\" ridentifier 1000000464",
+        "pass out quick on vtnet0 proto udp from any port = dhcpv6-client to any port = dhcpv6-server keep state label \"allow dhcpv6 client out WAN\" ridentifier 1000000465",
+        "block drop in log quick on vtnet0 from <bogons> to any label \"block bogon IPv4 networks from WAN\" ridentifier 11003",
+        "block drop in log quick on vtnet0 from <bogonsv6> to any label \"block bogon IPv6 networks from WAN\" ridentifier 11004",
+        "block drop in log on ! vtnet0 inet from 192.168.122.0/24 to any ridentifier 1000001470",
+        "block drop in log inet from 192.168.122.195 to any ridentifier 1000001470",
+        "block drop in log on vtnet0 inet6 from <redacted-eui64-link-local> to any ridentifier 1000001470",
+        "pass in on lo0 inet all flags S/SA keep state label \"pass IPv4 loopback\" ridentifier 1000001511",
+        "pass out on lo0 inet all flags S/SA keep state label \"pass IPv4 loopback\" ridentifier 1000001512",
+        "pass in on lo0 inet6 all flags S/SA keep state label \"pass IPv6 loopback\" ridentifier 1000001513",
+        "pass out on lo0 inet6 all flags S/SA keep state label \"pass IPv6 loopback\" ridentifier 1000001514",
+        "pass out inet all flags S/SA keep state allow-opts label \"let out anything IPv4 from firewall host itself\" ridentifier 1000001515",
+        "pass out inet6 all flags S/SA keep state allow-opts label \"let out anything IPv6 from firewall host itself\" ridentifier 1000001516",
+        "pass out route-to (vtnet0 192.168.122.1) inet from 192.168.122.195 to ! 192.168.122.0/24 flags S/SA keep state allow-opts label \"let out anything from firewall host itself\" ridentifier 1000001611",
+        "pass in quick on vtnet0 proto tcp from any to (vtnet0) port = https flags S/SA keep state label \"anti-lockout rule\" ridentifier 10002",
+        "pass in quick on vtnet0 proto tcp from any to (vtnet0) port = http flags S/SA keep state label \"anti-lockout rule\" ridentifier 10002",
+        "anchor \"userrules/*\" all",
+        "anchor \"tftp-proxy/*\" all"
+      ],
+      "nat_rules": [
+        "no nat proto carp all",
+        "nat-anchor \"natearly/*\" all",
+        "nat-anchor \"natrules/*\" all",
+        "nat on vtnet0 inet from 127.0.0.0/8 to any port = isakmp -> 192.168.122.195 static-port",
+        "nat on vtnet0 inet6 from ::1 to any port = isakmp -> (vtnet0) round-robin static-port",
+        "nat on vtnet0 inet from 127.0.0.0/8 to any -> 192.168.122.195 port 1024:65535",
+        "nat on vtnet0 inet6 from ::1 to any -> (vtnet0) port 1024:65535 round-robin",
+        "no rdr proto carp all",
+        "rdr-anchor \"tftp-proxy/*\" all"
+      ],
+      "anchors_before": [
+        "ipsec",
+        "natearly",
+        "natrules",
+        "openvpn",
+        "tftp-proxy",
+        "userrules"
+      ]
+    },
+    "config_xml": {
+      "config_version": "23.3",
+      "interfaces_xml": "        <interfaces>\n                <wan>\n                        <enable></enable>\n                        <if>vtnet0</if>\n                        <mtu></mtu>\n                        <ipaddr>dhcp</ipaddr>\n                        <ipaddrv6>dhcp6</ipaddrv6>\n                        <subnet></subnet>\n                        <gateway></gateway>\n                        <blockbogons></blockbogons>\n                        <dhcphostname></dhcphostname>\n                        <media></media>\n                        <mediaopt></mediaopt>\n                        <dhcp6-duid></dhcp6-duid>\n                        <dhcp6-ia-pd-len>0</dhcp6-ia-pd-len>\n                </wan>\n        </interfaces>",
+      "filter_xml": "        <filter>\n                <rule>\n                        <type>pass</type>\n                        <ipprotocol>inet</ipprotocol>\n                        <descr><![CDATA[Default allow LAN to any rule]]></descr>\n                        <interface>lan</interface>\n                        <tracker>0100000101</tracker>\n                        <source>\n                                <network>lan</network>\n                        </source>\n                        <destination>\n                                <any></any>\n                        </destination>\n                </rule>\n                <rule>\n                        <type>pass</type>\n                        <ipprotocol>inet6</ipprotocol>\n                        <descr><![CDATA[Default allow LAN IPv6 to any rule]]></descr>\n                        <interface>lan</interface>\n                        <tracker>0100000102</tracker>\n                        <source>\n                                <network>lan</network>\n                        </source>\n                        <destination>\n                                <any></any>\n                        </destination>\n                </rule>\n        </filter>",
+      "nat_section_present": false,
+      "note": "config.xml still contains the factory 'Default allow LAN to any' rules for interface lan, but only wan is assigned on this VM. pf therefore has no LAN pass rules."
+    },
+    "guest_only_write": {
+      "method": "pfctl -a ozma-nettest -f - with one 'block drop in quick proto tcp ... port 65000' rule",
+      "anchor_rules_during": [
+        "block drop in quick proto tcp from any to any port = 65000 label \"ozma-nettest\""
+      ],
+      "anchors_during": [
+        "ipsec",
+        "natearly",
+        "natrules",
+        "openvpn",
+        "ozma-nettest",
+        "tftp-proxy",
+        "userrules"
+      ],
+      "main_ruleset_changed_during": false,
+      "config_xml_changed_during": false,
+      "anchor_attached_to_main_ruleset": false,
+      "note": "The anchor is not referenced from the main ruleset, so the rule was loaded but never evaluated. This shows anchor load/read/flush only, not an effective block.",
+      "cleanup": {
+        "anchors_after": [
+          "ipsec",
+          "natearly",
+          "natrules",
+          "openvpn",
+          "tftp-proxy",
+          "userrules"
+        ],
+        "anchor_read_after": "pfctl: DIOCGETRULES: Invalid argument",
+        "main_ruleset_unchanged": true,
+        "config_xml_unchanged": true,
+        "ip_forwarding_after": 1
+      }
+    }
+  },
+  "expected": {
+    "rtnetlink_status": "unavailable",
+    "nftables_status": "unavailable",
+    "pf_policy_default": "unknown",
+    "main_rule_count": 80,
+    "nat_rule_count": 9,
+    "anchor_rule_count_during": 1,
+    "assigned_interfaces": [
+      "vtnet0"
+    ],
+    "config_filter_rule_count": 2
+  }
+}

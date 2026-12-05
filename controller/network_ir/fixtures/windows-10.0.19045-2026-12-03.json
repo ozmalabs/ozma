@@ -1,0 +1,433 @@
+{
+  "format": "ozma-network-ir-windows-observation-1",
+  "provenance": {
+    "source": "read-only PowerShell over WinRM (HTTP 5985, NTLM, libvirt default NAT only) plus one guest-only firewall rule write inside a disposable Windows 10 VM",
+    "observed_at": "2026-12-03",
+    "target": {
+      "os": "Windows 10 Pro",
+      "version": "10.0.19045 (22H2)",
+      "arch": "64-bit",
+      "board": "qemu guest (libvirt default NAT), e1000e NIC",
+      "image": "win10.qcow2 backing file, copy-on-write overlay"
+    },
+    "commands": [
+      "Get-CimInstance Win32_OperatingSystem",
+      "Get-NetAdapter",
+      "Get-NetIPAddress",
+      "Get-NetRoute",
+      "Get-NetFirewallProfile",
+      "Get-NetFirewallRule (first 25 and a count)",
+      "Get-NetConnectionProfile",
+      "Get-NetNat"
+    ],
+    "sanitization": "ConvertTo-Json output kept as observed, enum values stay integers. The DHCP address was replaced with 192.168.122.10 and the link-local IPv6 address was redacted. No MACs, SIDs, hostnames or user names were captured.",
+    "limitations": "Sanitized transcription of one Windows 10 guest. Fixture-only, not a live collector. The 25 firewall rules are the first 25 of the count, not a full export. No adapter exists, so nothing here is mapped into the IR."
+  },
+  "scope": "vm:windows-10-22h2",
+  "observations": {
+    "os": {
+      "Caption": "Microsoft Windows 10 Pro",
+      "Version": "10.0.19045",
+      "BuildNumber": "19045",
+      "OSArchitecture": "64-bit"
+    },
+    "adapters": [
+      {
+        "Name": "Ethernet 2",
+        "InterfaceDescription": "Intel(R) 82574L Gigabit Network Connection",
+        "Status": "Up",
+        "LinkSpeed": "1 Gbps",
+        "MediaType": "802.3",
+        "InterfaceIndex": 2
+      }
+    ],
+    "ip_addresses": [
+      {
+        "InterfaceAlias": "Ethernet 2",
+        "AddressFamily": 23,
+        "IPAddress": "fe80::redacted%2",
+        "PrefixLength": 64,
+        "PrefixOrigin": 2,
+        "Type": 1
+      },
+      {
+        "InterfaceAlias": "Loopback Pseudo-Interface 1",
+        "AddressFamily": 23,
+        "IPAddress": "::1",
+        "PrefixLength": 128,
+        "PrefixOrigin": 2,
+        "Type": 1
+      },
+      {
+        "InterfaceAlias": "Ethernet 2",
+        "AddressFamily": 2,
+        "IPAddress": "192.168.122.10",
+        "PrefixLength": 24,
+        "PrefixOrigin": 3,
+        "Type": 1
+      },
+      {
+        "InterfaceAlias": "Loopback Pseudo-Interface 1",
+        "AddressFamily": 2,
+        "IPAddress": "127.0.0.1",
+        "PrefixLength": 8,
+        "PrefixOrigin": 2,
+        "Type": 1
+      }
+    ],
+    "routes": [
+      {
+        "InterfaceAlias": "Ethernet 2",
+        "AddressFamily": 2,
+        "DestinationPrefix": "255.255.255.255/32",
+        "NextHop": "0.0.0.0",
+        "RouteMetric": 256
+      },
+      {
+        "InterfaceAlias": "Loopback Pseudo-Interface 1",
+        "AddressFamily": 2,
+        "DestinationPrefix": "255.255.255.255/32",
+        "NextHop": "0.0.0.0",
+        "RouteMetric": 256
+      },
+      {
+        "InterfaceAlias": "Ethernet 2",
+        "AddressFamily": 2,
+        "DestinationPrefix": "224.0.0.0/4",
+        "NextHop": "0.0.0.0",
+        "RouteMetric": 256
+      },
+      {
+        "InterfaceAlias": "Loopback Pseudo-Interface 1",
+        "AddressFamily": 2,
+        "DestinationPrefix": "224.0.0.0/4",
+        "NextHop": "0.0.0.0",
+        "RouteMetric": 256
+      },
+      {
+        "InterfaceAlias": "Ethernet 2",
+        "AddressFamily": 2,
+        "DestinationPrefix": "192.168.122.255/32",
+        "NextHop": "0.0.0.0",
+        "RouteMetric": 256
+      },
+      {
+        "InterfaceAlias": "Ethernet 2",
+        "AddressFamily": 2,
+        "DestinationPrefix": "192.168.122.10/32",
+        "NextHop": "0.0.0.0",
+        "RouteMetric": 256
+      },
+      {
+        "InterfaceAlias": "Ethernet 2",
+        "AddressFamily": 2,
+        "DestinationPrefix": "192.168.122.0/24",
+        "NextHop": "0.0.0.0",
+        "RouteMetric": 256
+      },
+      {
+        "InterfaceAlias": "Loopback Pseudo-Interface 1",
+        "AddressFamily": 2,
+        "DestinationPrefix": "127.255.255.255/32",
+        "NextHop": "0.0.0.0",
+        "RouteMetric": 256
+      },
+      {
+        "InterfaceAlias": "Loopback Pseudo-Interface 1",
+        "AddressFamily": 2,
+        "DestinationPrefix": "127.0.0.1/32",
+        "NextHop": "0.0.0.0",
+        "RouteMetric": 256
+      },
+      {
+        "InterfaceAlias": "Loopback Pseudo-Interface 1",
+        "AddressFamily": 2,
+        "DestinationPrefix": "127.0.0.0/8",
+        "NextHop": "0.0.0.0",
+        "RouteMetric": 256
+      },
+      {
+        "InterfaceAlias": "Ethernet 2",
+        "AddressFamily": 2,
+        "DestinationPrefix": "0.0.0.0/0",
+        "NextHop": "192.168.122.1",
+        "RouteMetric": 0
+      },
+      {
+        "InterfaceAlias": "Ethernet 2",
+        "AddressFamily": 23,
+        "DestinationPrefix": "ff00::/8",
+        "NextHop": "::",
+        "RouteMetric": 256
+      },
+      {
+        "InterfaceAlias": "Loopback Pseudo-Interface 1",
+        "AddressFamily": 23,
+        "DestinationPrefix": "ff00::/8",
+        "NextHop": "::",
+        "RouteMetric": 256
+      },
+      {
+        "InterfaceAlias": "Ethernet 2",
+        "AddressFamily": 23,
+        "DestinationPrefix": "fe80::redacted/128",
+        "NextHop": "::",
+        "RouteMetric": 256
+      },
+      {
+        "InterfaceAlias": "Ethernet 2",
+        "AddressFamily": 23,
+        "DestinationPrefix": "fe80::/64",
+        "NextHop": "::",
+        "RouteMetric": 256
+      },
+      {
+        "InterfaceAlias": "Loopback Pseudo-Interface 1",
+        "AddressFamily": 23,
+        "DestinationPrefix": "::1/128",
+        "NextHop": "::",
+        "RouteMetric": 256
+      }
+    ],
+    "firewall_profiles": [
+      {
+        "Name": "Domain",
+        "Enabled": 1,
+        "DefaultInboundAction": 0,
+        "DefaultOutboundAction": 0
+      },
+      {
+        "Name": "Private",
+        "Enabled": 1,
+        "DefaultInboundAction": 0,
+        "DefaultOutboundAction": 0
+      },
+      {
+        "Name": "Public",
+        "Enabled": 1,
+        "DefaultInboundAction": 0,
+        "DefaultOutboundAction": 0
+      }
+    ],
+    "firewall_rule_count": 482,
+    "firewall_rules_sample": [
+      {
+        "Name": "SNMPTRAP-In-UDP",
+        "Enabled": 2,
+        "Direction": 1,
+        "Action": 2,
+        "Profile": 6
+      },
+      {
+        "Name": "SNMPTRAP-In-UDP-NoScope",
+        "Enabled": 2,
+        "Direction": 1,
+        "Action": 2,
+        "Profile": 1
+      },
+      {
+        "Name": "WiFiDirect-KM-Driver-In-TCP",
+        "Enabled": 1,
+        "Direction": 1,
+        "Action": 2,
+        "Profile": 0
+      },
+      {
+        "Name": "WiFiDirect-KM-Driver-Out-TCP",
+        "Enabled": 1,
+        "Direction": 2,
+        "Action": 2,
+        "Profile": 0
+      },
+      {
+        "Name": "WiFiDirect-KM-Driver-In-UDP",
+        "Enabled": 1,
+        "Direction": 1,
+        "Action": 2,
+        "Profile": 0
+      },
+      {
+        "Name": "WiFiDirect-KM-Driver-Out-UDP",
+        "Enabled": 1,
+        "Direction": 2,
+        "Action": 2,
+        "Profile": 0
+      },
+      {
+        "Name": "DeliveryOptimization-TCP-In",
+        "Enabled": 1,
+        "Direction": 1,
+        "Action": 2,
+        "Profile": 0
+      },
+      {
+        "Name": "DeliveryOptimization-UDP-In",
+        "Enabled": 1,
+        "Direction": 1,
+        "Action": 2,
+        "Profile": 0
+      },
+      {
+        "Name": "PNRPMNRS-PNRP-In-UDP",
+        "Enabled": 2,
+        "Direction": 1,
+        "Action": 2,
+        "Profile": 0
+      },
+      {
+        "Name": "PNRPMNRS-PNRP-Out-UDP",
+        "Enabled": 2,
+        "Direction": 2,
+        "Action": 2,
+        "Profile": 0
+      },
+      {
+        "Name": "PNRPMNRS-SSDPSrv-In-UDP",
+        "Enabled": 2,
+        "Direction": 1,
+        "Action": 2,
+        "Profile": 0
+      },
+      {
+        "Name": "PNRPMNRS-SSDPSrv-Out-UDP",
+        "Enabled": 2,
+        "Direction": 2,
+        "Action": 2,
+        "Profile": 0
+      },
+      {
+        "Name": "CDPSvc-In-UDP",
+        "Enabled": 1,
+        "Direction": 1,
+        "Action": 2,
+        "Profile": 3
+      },
+      {
+        "Name": "CDPSvc-Out-UDP",
+        "Enabled": 1,
+        "Direction": 2,
+        "Action": 2,
+        "Profile": 3
+      },
+      {
+        "Name": "CDPSvc-In-TCP",
+        "Enabled": 1,
+        "Direction": 1,
+        "Action": 2,
+        "Profile": 3
+      },
+      {
+        "Name": "CDPSvc-Out-TCP",
+        "Enabled": 1,
+        "Direction": 2,
+        "Action": 2,
+        "Profile": 3
+      },
+      {
+        "Name": "CDPSvc-WFD-In-TCP",
+        "Enabled": 1,
+        "Direction": 1,
+        "Action": 2,
+        "Profile": 4
+      },
+      {
+        "Name": "CDPSvc-WFD-Out-TCP",
+        "Enabled": 1,
+        "Direction": 2,
+        "Action": 2,
+        "Profile": 4
+      },
+      {
+        "Name": "CoreNet-ICMP6-DU-In",
+        "Enabled": 1,
+        "Direction": 1,
+        "Action": 2,
+        "Profile": 0
+      },
+      {
+        "Name": "CoreNet-ICMP6-PTB-In",
+        "Enabled": 1,
+        "Direction": 1,
+        "Action": 2,
+        "Profile": 0
+      },
+      {
+        "Name": "CoreNet-ICMP6-PTB-Out",
+        "Enabled": 1,
+        "Direction": 2,
+        "Action": 2,
+        "Profile": 0
+      },
+      {
+        "Name": "CoreNet-ICMP6-TE-In",
+        "Enabled": 1,
+        "Direction": 1,
+        "Action": 2,
+        "Profile": 0
+      },
+      {
+        "Name": "CoreNet-ICMP6-TE-Out",
+        "Enabled": 1,
+        "Direction": 2,
+        "Action": 2,
+        "Profile": 0
+      },
+      {
+        "Name": "CoreNet-ICMP6-PP-In",
+        "Enabled": 1,
+        "Direction": 1,
+        "Action": 2,
+        "Profile": 0
+      },
+      {
+        "Name": "CoreNet-ICMP6-PP-Out",
+        "Enabled": 1,
+        "Direction": 2,
+        "Action": 2,
+        "Profile": 0
+      }
+    ],
+    "connection_profile": [
+      {
+        "InterfaceAlias": "Ethernet 2",
+        "NetworkCategory": 1,
+        "IPv4Connectivity": 4
+      }
+    ],
+    "net_nat": {
+      "available": false,
+      "reason": "Get-NetNat failed with 'Invalid class'; the NetNat WMI class is not present on this guest."
+    },
+    "enum_notes": "AddressFamily 2=IPv4, 23=IPv6. Firewall Direction 1=Inbound, 2=Outbound. Action 2=Allow, 4=Block. Enabled 1=True, 2=False. Profile is a bitmask, 0=Any. NetworkCategory 1=Private. Meanings are from Windows documentation, not verified here.",
+    "guest_only_write": {
+      "rule": "ozma-nettest-block: inbound TCP 65000 block, profile Any",
+      "before": {
+        "rule": null,
+        "rule_count": 482
+      },
+      "during": {
+        "rule": {
+          "Name": "ozma-nettest-block",
+          "Enabled": 1,
+          "Direction": 1,
+          "Action": 4,
+          "Profile": 0
+        },
+        "rule_count": 483,
+        "winrm_service": "Running"
+      },
+      "after": {
+        "rule": null,
+        "rule_count": 482
+      }
+    }
+  },
+  "expected": {
+    "adapter_count": 1,
+    "firewall_profile_count": 3,
+    "firewall_rule_count": 482,
+    "sample_size": 25,
+    "rtnetlink_status": "unavailable",
+    "nftables_status": "unavailable"
+  }
+}

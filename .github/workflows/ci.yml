@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'release/**']
   pull_request:
-    branches: [main]
+    branches: [main, 'release/**']
 
 jobs:
   commitlint:
@@ -120,7 +120,7 @@ jobs:
       - name: Install system deps
         run: |
           sudo apt-get update
-          sudo apt-get install -y pkg-config build-essential clang cmake nasm
+          sudo apt-get install -y pkg-config build-essential clang cmake nasm libpam0g-dev
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-python@v5
@@ -128,7 +128,7 @@ jobs:
           python-version: '3.13'
       - uses: astral-sh/setup-uv@v4
       - name: Install Python crypto dependencies
-        run: uv pip install --system pytest pytest-timeout cryptography pynacl
+        run: uv pip install --system pytest pytest-timeout cryptography pynacl fastapi
       - name: Rust vectors (AEAD, token, revocation, ML-DSA artifact)
         run: cargo test -p ozma-crypto -p ozma-auth -p ozma-mesh -p ozma-device-ir
       - name: Python consumes the same AEAD, token, revocation and mobile fixtures

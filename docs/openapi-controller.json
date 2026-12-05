@@ -1341,6 +1341,11 @@
             "title": "Mesh Ca Csr",
             "type": "string"
           },
+          "mesh_enrollment_token": {
+            "default": "",
+            "title": "Mesh Enrollment Token",
+            "type": "string"
+          },
           "mesh_node_id": {
             "default": "",
             "title": "Mesh Node Id",
@@ -2214,19 +2219,19 @@
         "type": "object"
       },
       "MeshCaEnrollRequest": {
-        "description": "Node PKCS#10 CSR enrollment before (or during) registration.",
+        "description": "Node PKCS#10 CSR enrollment before (or during) registration.\n\n``node_id`` is accepted for diagnostics only; the signing identity always\ncomes from the one-time enrollment token.",
         "properties": {
           "csr": {
             "title": "Csr",
             "type": "string"
           },
           "node_id": {
+            "default": "",
             "title": "Node Id",
             "type": "string"
           }
         },
         "required": [
-          "node_id",
           "csr"
         ],
         "title": "MeshCaEnrollRequest",
@@ -2260,16 +2265,26 @@
       },
       "MeshEnrollmentTokenRequest": {
         "additionalProperties": false,
-        "description": "Provision a node bearer token used for mesh enrollment and prefetch.",
+        "description": "Provision one single-use mesh CA enrollment token.\n\nThe token is bound to ``node_id`` and to the CSR public key supplied as\n``csr`` (preferred) or as a precomputed SPKI SHA-256\n``public_key_fingerprint``. It is returned once, expires, and is consumed\nby the first successful enrollment.",
         "properties": {
+          "csr": {
+            "default": "",
+            "title": "Csr",
+            "type": "string"
+          },
           "node_id": {
             "title": "Node Id",
             "type": "string"
           },
-          "token": {
+          "public_key_fingerprint": {
             "default": "",
-            "title": "Token",
+            "title": "Public Key Fingerprint",
             "type": "string"
+          },
+          "ttl_seconds": {
+            "default": 3600,
+            "title": "Ttl Seconds",
+            "type": "integer"
           }
         },
         "required": [
@@ -24873,8 +24888,20 @@
     },
     "/api/v1/keys/restore": {
       "post": {
-        "description": "Pull key blob from Ozma Connect.\n\nUsed for disaster recovery when local key storage has been lost.\nAfter restore, call /keys/unlock with the original password/words.",
+        "description": "Pull key blob from Ozma Connect.\n\nUsed for disaster recovery when local key storage has been lost.\nAfter restore, call /keys/unlock with the original password/words.\n\nA blob authenticated by this controller's local key is accepted\nautomatically.  On a fresh controller (no local auth key), or for a\nlegacy unauthenticated blob, set ``allow_unauthenticated=true`` only\nafter confirming the backup out of band.",
         "operationId": "keys_restore_from_connect_api_v1_keys_restore_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "allow_unauthenticated",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Allow Unauthenticated",
+              "type": "boolean"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -24887,6 +24914,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "Keys Restore From Connect"
@@ -26789,7 +26826,7 @@
     },
     "/api/v1/mesh/ca/enroll": {
       "post": {
-        "description": "Sign a node CSR before the mesh QUIC listener binds.\n\nNodes use this when they have no CA-issued identity yet; the same\ncertificate fields are also returned by direct registration. A CSR\nwhose CN/SAN is not exactly `node_id` is rejected with a typed code.\nWith controller auth enabled the caller must present its node bearer\ntoken; registration remains the auth-exempt bootstrap path.",
+        "description": "Sign a node CSR authorised by an operator one-time enrollment token.\n\nThe token's bound node id and CSR public-key fingerprint are\nauthoritative; ``req.node_id`` is only checked for an accidental\nmismatch and is never used for the certificate. The token is consumed\nbefore signing, so replayed or concurrent requests cannot mint twice.",
         "operationId": "mesh_ca_enroll_api_v1_mesh_ca_enroll_post",
         "requestBody": {
           "content": {
@@ -26830,7 +26867,7 @@
     },
     "/api/v1/mesh/ca/enrollment-token": {
       "post": {
-        "description": "Provision/rotate the bearer token a node uses for mesh enrollment.\n\nThis endpoint is admin-only and works before the node has registered,\nunlike ``/api/v1/nodes/{id}/token``. The generated token is returned\nonce; the node persists it and sends it on enrollment, revocation-feed\nand TURN-credential requests. Never log the response.",
+        "description": "Provision one single-use, node- and key-bound enrollment token (admin).\n\nThe token is returned exactly once and stored only as a SHA-256 digest\nin ``mesh-enrollment-tokens.json`` (``0600``). Supply the CSR (or its\nSPKI SHA-256) so the token cannot be replayed with a different key.",
         "operationId": "mesh_enrollment_token_api_v1_mesh_ca_enrollment_token_post",
         "requestBody": {
           "content": {
@@ -29247,6 +29284,77 @@
           }
         },
         "summary": "Network Health Node"
+      }
+    },
+    "/api/v1/network/inventory": {
+      "get": {
+        "operationId": "get_network_inventory_api_v1_network_inventory_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Network Inventory Api V1 Network Inventory Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Network Inventory"
+      }
+    },
+    "/api/v1/network/inventory/{scope}/explain": {
+      "get": {
+        "operationId": "explain_network_operation_api_v1_network_inventory__scope__explain_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scope",
+            "required": true,
+            "schema": {
+              "title": "Scope",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "operation",
+            "required": false,
+            "schema": {
+              "default": "inventory",
+              "title": "Operation",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Explain Network Operation Api V1 Network Inventory  Scope  Explain Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Explain Network Operation"
       }
     },
     "/api/v1/node-components/assignments/{node_id}": {
@@ -42407,6 +42515,27 @@
           }
         },
         "summary": "Create Share"
+      }
+    },
+    "/api/v1/shares/verify": {
+      "post": {
+        "description": "Verify a peer-controller grant token (authenticated by the token).",
+        "operationId": "verify_share_token_api_v1_shares_verify_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Verify Share Token Api V1 Shares Verify Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Verify Share Token"
       }
     },
     "/api/v1/shares/{grant_id}": {

@@ -1,0 +1,1539 @@
+{
+  "format": "ozma-network-ir-openwrt-observation-1",
+  "provenance": {
+    "source": "read-only commands over SSH inside a disposable OpenWrt VM",
+    "observed_at": "2026-12-03",
+    "target": {
+      "os": "OpenWrt",
+      "version": "25.12.6",
+      "revision": "r33311-981c978eff",
+      "target": "x86/64",
+      "board": "generic x86/64 qemu guest (libvirt default NAT)",
+      "rootfs": "ext4",
+      "kernel": "6.12.112",
+      "image": "openwrt-25.12.6-x86-64-generic-ext4-combined.img.gz (sha256 verified against the release sha256sums)"
+    },
+    "commands": [
+      "ubus call system board",
+      "ubus call network.interface dump",
+      "uci -q export network",
+      "uci -q export firewall",
+      "ip -j link / addr / route",
+      "nft -j list ruleset"
+    ],
+    "sanitization": "Allow-list only. Removed host CPU model, hostname, DHCP DUID, ULA prefix, DHCP lease address, DNS and gateway addresses, MACs. nft ruleset kept whole (it contained no addresses).",
+    "limitations": "Sanitized checked-in transcription of one OpenWrt release on one x86/64 guest. UCI and ubus data are persistent-config/runtime views kept as opaque observations. No live collection, forwarding, persistence or write qualification."
+  },
+  "scope": "vm:openwrt-25.12.6-x86-64",
+  "observations": {
+    "ip_json": {
+      "available": false,
+      "reason": "BusyBox ip (v1.37.0) has no -j option; ip -j link/addr/route exited 1 with usage text. No rtnetlink JSON exists for this release without installing ip-full."
+    },
+    "ubus_system_board": {
+      "kernel": "6.12.112",
+      "rootfs_type": "ext4",
+      "release": {
+        "distribution": "OpenWrt",
+        "version": "25.12.6",
+        "revision": "r33311-981c978eff",
+        "target": "x86/64",
+        "description": "OpenWrt 25.12.6 r33311-981c978eff"
+      }
+    },
+    "ubus_network_interface": [
+      {
+        "interface": "lan",
+        "up": true,
+        "proto": "dhcp",
+        "device": "br-lan",
+        "l3_device": "br-lan",
+        "ipv4_address_count": 1,
+        "route_count": 1
+      },
+      {
+        "interface": "loopback",
+        "up": true,
+        "proto": "static",
+        "device": "lo",
+        "l3_device": "lo",
+        "ipv4_address_count": 1,
+        "route_count": 0
+      }
+    ],
+    "uci_network": "package network\n\nconfig interface 'loopback'\n\toption device 'lo'\n\toption proto 'static'\n\tlist ipaddr '127.0.0.1/8'\n\nconfig globals 'globals'\n\nconfig device\n\toption name 'br-lan'\n\toption type 'bridge'\n\tlist ports 'eth0'\n\nconfig interface 'lan'\n\toption device 'br-lan'\n\toption proto 'dhcp'\n\n",
+    "uci_firewall": "package firewall\n\nconfig defaults\n\toption syn_flood '1'\n\toption input 'REJECT'\n\toption output 'ACCEPT'\n\toption forward 'REJECT'\n\nconfig zone\n\toption name 'lan'\n\tlist network 'lan'\n\toption input 'ACCEPT'\n\toption output 'ACCEPT'\n\toption forward 'ACCEPT'\n\nconfig zone\n\toption name 'wan'\n\tlist network 'wan'\n\tlist network 'wan6'\n\toption input 'REJECT'\n\toption output 'ACCEPT'\n\toption forward 'DROP'\n\toption masq '1'\n\toption mtu_fix '1'\n\nconfig forwarding\n\toption src 'lan'\n\toption dest 'wan'\n\nconfig rule\n\toption name 'Allow-DHCP-Renew'\n\toption src 'wan'\n\toption proto 'udp'\n\toption dest_port '68'\n\toption target 'ACCEPT'\n\toption family 'ipv4'\n\nconfig rule\n\toption name 'Allow-Ping'\n\toption src 'wan'\n\toption proto 'icmp'\n\toption icmp_type 'echo-request'\n\toption family 'ipv4'\n\toption target 'ACCEPT'\n\nconfig rule\n\toption name 'Allow-IGMP'\n\toption src 'wan'\n\toption proto 'igmp'\n\toption family 'ipv4'\n\toption target 'ACCEPT'\n\nconfig rule\n\toption name 'Allow-DHCPv6'\n\toption src 'wan'\n\toption proto 'udp'\n\toption dest_port '546'\n\toption family 'ipv6'\n\toption target 'ACCEPT'\n\nconfig rule\n\toption name 'Allow-MLD'\n\toption src 'wan'\n\toption proto 'icmp'\n\toption src_ip 'fe80::/10'\n\tlist icmp_type '130/0'\n\tlist icmp_type '131/0'\n\tlist icmp_type '132/0'\n\tlist icmp_type '143/0'\n\toption family 'ipv6'\n\toption target 'ACCEPT'\n\nconfig rule\n\toption name 'Allow-ICMPv6-Input'\n\toption src 'wan'\n\toption proto 'icmp'\n\tlist icmp_type 'echo-request'\n\tlist icmp_type 'echo-reply'\n\tlist icmp_type 'destination-unreachable'\n\tlist icmp_type 'packet-too-big'\n\tlist icmp_type 'time-exceeded'\n\tlist icmp_type 'bad-header'\n\tlist icmp_type 'unknown-header-type'\n\tlist icmp_type 'router-solicitation'\n\tlist icmp_type 'neighbour-solicitation'\n\tlist icmp_type 'router-advertisement'\n\tlist icmp_type 'neighbour-advertisement'\n\toption limit '1000/sec'\n\toption family 'ipv6'\n\toption target 'ACCEPT'\n\nconfig rule\n\toption name 'Allow-ICMPv6-Forward'\n\toption src 'wan'\n\toption dest '*'\n\toption proto 'icmp'\n\tlist icmp_type 'echo-request'\n\tlist icmp_type 'echo-reply'\n\tlist icmp_type 'destination-unreachable'\n\tlist icmp_type 'packet-too-big'\n\tlist icmp_type 'time-exceeded'\n\tlist icmp_type 'bad-header'\n\tlist icmp_type 'unknown-header-type'\n\toption limit '1000/sec'\n\toption family 'ipv6'\n\toption target 'ACCEPT'\n\nconfig rule\n\toption name 'Allow-IPSec-ESP'\n\toption src 'wan'\n\toption dest 'lan'\n\toption proto 'esp'\n\toption target 'ACCEPT'\n\nconfig rule\n\toption name 'Allow-ISAKMP'\n\toption src 'wan'\n\toption dest 'lan'\n\toption dest_port '500'\n\toption proto 'udp'\n\toption target 'ACCEPT'\n\n"
+  },
+  "nftables": {
+    "scope": "vm:openwrt-25.12.6-x86-64",
+    "nftables": [
+      {
+        "metainfo": {
+          "version": "1.1.6",
+          "release_name": "Commodore Bullmoose #7",
+          "json_schema_version": 1
+        }
+      },
+      {
+        "table": {
+          "family": "inet",
+          "name": "fw4",
+          "handle": 1
+        }
+      },
+      {
+        "chain": {
+          "family": "inet",
+          "table": "fw4",
+          "name": "input",
+          "handle": 1,
+          "type": "filter",
+          "hook": "input",
+          "prio": 0,
+          "policy": "drop"
+        }
+      },
+      {
+        "chain": {
+          "family": "inet",
+          "table": "fw4",
+          "name": "forward",
+          "handle": 2,
+          "type": "filter",
+          "hook": "forward",
+          "prio": 0,
+          "policy": "drop"
+        }
+      },
+      {
+        "chain": {
+          "family": "inet",
+          "table": "fw4",
+          "name": "output",
+          "handle": 3,
+          "type": "filter",
+          "hook": "output",
+          "prio": 0,
+          "policy": "accept"
+        }
+      },
+      {
+        "chain": {
+          "family": "inet",
+          "table": "fw4",
+          "name": "prerouting",
+          "handle": 4,
+          "type": "filter",
+          "hook": "prerouting",
+          "prio": 0,
+          "policy": "accept"
+        }
+      },
+      {
+        "chain": {
+          "family": "inet",
+          "table": "fw4",
+          "name": "handle_reject",
+          "handle": 5
+        }
+      },
+      {
+        "chain": {
+          "family": "inet",
+          "table": "fw4",
+          "name": "syn_flood",
+          "handle": 6
+        }
+      },
+      {
+        "chain": {
+          "family": "inet",
+          "table": "fw4",
+          "name": "input_lan",
+          "handle": 7
+        }
+      },
+      {
+        "chain": {
+          "family": "inet",
+          "table": "fw4",
+          "name": "output_lan",
+          "handle": 8
+        }
+      },
+      {
+        "chain": {
+          "family": "inet",
+          "table": "fw4",
+          "name": "forward_lan",
+          "handle": 9
+        }
+      },
+      {
+        "chain": {
+          "family": "inet",
+          "table": "fw4",
+          "name": "helper_lan",
+          "handle": 10
+        }
+      },
+      {
+        "chain": {
+          "family": "inet",
+          "table": "fw4",
+          "name": "accept_from_lan",
+          "handle": 11
+        }
+      },
+      {
+        "chain": {
+          "family": "inet",
+          "table": "fw4",
+          "name": "accept_to_lan",
+          "handle": 12
+        }
+      },
+      {
+        "chain": {
+          "family": "inet",
+          "table": "fw4",
+          "name": "input_wan",
+          "handle": 13
+        }
+      },
+      {
+        "chain": {
+          "family": "inet",
+          "table": "fw4",
+          "name": "output_wan",
+          "handle": 14
+        }
+      },
+      {
+        "chain": {
+          "family": "inet",
+          "table": "fw4",
+          "name": "forward_wan",
+          "handle": 15
+        }
+      },
+      {
+        "chain": {
+          "family": "inet",
+          "table": "fw4",
+          "name": "accept_to_wan",
+          "handle": 16
+        }
+      },
+      {
+        "chain": {
+          "family": "inet",
+          "table": "fw4",
+          "name": "reject_from_wan",
+          "handle": 17
+        }
+      },
+      {
+        "chain": {
+          "family": "inet",
+          "table": "fw4",
+          "name": "drop_to_wan",
+          "handle": 18
+        }
+      },
+      {
+        "chain": {
+          "family": "inet",
+          "table": "fw4",
+          "name": "dstnat",
+          "handle": 19,
+          "type": "nat",
+          "hook": "prerouting",
+          "prio": -100,
+          "policy": "accept"
+        }
+      },
+      {
+        "chain": {
+          "family": "inet",
+          "table": "fw4",
+          "name": "srcnat",
+          "handle": 20,
+          "type": "nat",
+          "hook": "postrouting",
+          "prio": 100,
+          "policy": "accept"
+        }
+      },
+      {
+        "chain": {
+          "family": "inet",
+          "table": "fw4",
+          "name": "srcnat_wan",
+          "handle": 21
+        }
+      },
+      {
+        "chain": {
+          "family": "inet",
+          "table": "fw4",
+          "name": "raw_prerouting",
+          "handle": 22,
+          "type": "filter",
+          "hook": "prerouting",
+          "prio": -300,
+          "policy": "accept"
+        }
+      },
+      {
+        "chain": {
+          "family": "inet",
+          "table": "fw4",
+          "name": "raw_output",
+          "handle": 23,
+          "type": "filter",
+          "hook": "output",
+          "prio": -300,
+          "policy": "accept"
+        }
+      },
+      {
+        "chain": {
+          "family": "inet",
+          "table": "fw4",
+          "name": "mangle_prerouting",
+          "handle": 24,
+          "type": "filter",
+          "hook": "prerouting",
+          "prio": -150,
+          "policy": "accept"
+        }
+      },
+      {
+        "chain": {
+          "family": "inet",
+          "table": "fw4",
+          "name": "mangle_postrouting",
+          "handle": 25,
+          "type": "filter",
+          "hook": "postrouting",
+          "prio": -150,
+          "policy": "accept"
+        }
+      },
+      {
+        "chain": {
+          "family": "inet",
+          "table": "fw4",
+          "name": "mangle_input",
+          "handle": 26,
+          "type": "filter",
+          "hook": "input",
+          "prio": -150,
+          "policy": "accept"
+        }
+      },
+      {
+        "chain": {
+          "family": "inet",
+          "table": "fw4",
+          "name": "mangle_output",
+          "handle": 27,
+          "type": "route",
+          "hook": "output",
+          "prio": -150,
+          "policy": "accept"
+        }
+      },
+      {
+        "chain": {
+          "family": "inet",
+          "table": "fw4",
+          "name": "mangle_forward",
+          "handle": 28,
+          "type": "filter",
+          "hook": "forward",
+          "prio": -150,
+          "policy": "accept"
+        }
+      },
+      {
+        "rule": {
+          "family": "inet",
+          "table": "fw4",
+          "chain": "input",
+          "handle": 113,
+          "comment": "!fw4: Accept traffic from loopback",
+          "expr": [
+            {
+              "match": {
+                "op": "==",
+                "left": {
+                  "meta": {
+                    "key": "iif"
+                  }
+                },
+                "right": "lo"
+              }
+            },
+            {
+              "accept": null
+            }
+          ]
+        }
+      },
+      {
+        "rule": {
+          "family": "inet",
+          "table": "fw4",
+          "chain": "input",
+          "handle": 115,
+          "comment": "!fw4: Handle inbound flows",
+          "expr": [
+            {
+              "vmap": {
+                "key": {
+                  "ct": {
+                    "key": "state"
+                  }
+                },
+                "data": {
+                  "set": [
+                    [
+                      "established",
+                      {
+                        "accept": null
+                      }
+                    ],
+                    [
+                      "related",
+                      {
+                        "accept": null
+                      }
+                    ]
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "rule": {
+          "family": "inet",
+          "table": "fw4",
+          "chain": "input",
+          "handle": 116,
+          "comment": "!fw4: Rate limit TCP syn packets",
+          "expr": [
+            {
+              "match": {
+                "op": "==",
+                "left": {
+                  "&": [
+                    {
+                      "payload": {
+                        "protocol": "tcp",
+                        "field": "flags"
+                      }
+                    },
+                    {
+                      "|": [
+                        "fin",
+                        "syn",
+                        "rst",
+                        "ack"
+                      ]
+                    }
+                  ]
+                },
+                "right": "syn"
+              }
+            },
+            {
+              "jump": {
+                "target": "syn_flood"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "rule": {
+          "family": "inet",
+          "table": "fw4",
+          "chain": "input",
+          "handle": 117,
+          "comment": "!fw4: Handle lan IPv4/IPv6 input traffic",
+          "expr": [
+            {
+              "match": {
+                "op": "==",
+                "left": {
+                  "meta": {
+                    "key": "iifname"
+                  }
+                },
+                "right": "br-lan"
+              }
+            },
+            {
+              "jump": {
+                "target": "input_lan"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "rule": {
+          "family": "inet",
+          "table": "fw4",
+          "chain": "input",
+          "handle": 118,
+          "expr": [
+            {
+              "jump": {
+                "target": "handle_reject"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "rule": {
+          "family": "inet",
+          "table": "fw4",
+          "chain": "forward",
+          "handle": 120,
+          "comment": "!fw4: Handle forwarded flows",
+          "expr": [
+            {
+              "vmap": {
+                "key": {
+                  "ct": {
+                    "key": "state"
+                  }
+                },
+                "data": {
+                  "set": [
+                    [
+                      "established",
+                      {
+                        "accept": null
+                      }
+                    ],
+                    [
+                      "related",
+                      {
+                        "accept": null
+                      }
+                    ]
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "rule": {
+          "family": "inet",
+          "table": "fw4",
+          "chain": "forward",
+          "handle": 121,
+          "comment": "!fw4: Handle lan IPv4/IPv6 forward traffic",
+          "expr": [
+            {
+              "match": {
+                "op": "==",
+                "left": {
+                  "meta": {
+                    "key": "iifname"
+                  }
+                },
+                "right": "br-lan"
+              }
+            },
+            {
+              "jump": {
+                "target": "forward_lan"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "rule": {
+          "family": "inet",
+          "table": "fw4",
+          "chain": "forward",
+          "handle": 122,
+          "expr": [
+            {
+              "jump": {
+                "target": "handle_reject"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "rule": {
+          "family": "inet",
+          "table": "fw4",
+          "chain": "output",
+          "handle": 123,
+          "comment": "!fw4: Accept traffic towards loopback",
+          "expr": [
+            {
+              "match": {
+                "op": "==",
+                "left": {
+                  "meta": {
+                    "key": "oif"
+                  }
+                },
+                "right": "lo"
+              }
+            },
+            {
+              "accept": null
+            }
+          ]
+        }
+      },
+      {
+        "rule": {
+          "family": "inet",
+          "table": "fw4",
+          "chain": "output",
+          "handle": 125,
+          "comment": "!fw4: Handle outbound flows",
+          "expr": [
+            {
+              "vmap": {
+                "key": {
+                  "ct": {
+                    "key": "state"
+                  }
+                },
+                "data": {
+                  "set": [
+                    [
+                      "established",
+                      {
+                        "accept": null
+                      }
+                    ],
+                    [
+                      "related",
+                      {
+                        "accept": null
+                      }
+                    ]
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "rule": {
+          "family": "inet",
+          "table": "fw4",
+          "chain": "output",
+          "handle": 126,
+          "comment": "!fw4: Handle lan IPv4/IPv6 output traffic",
+          "expr": [
+            {
+              "match": {
+                "op": "==",
+                "left": {
+                  "meta": {
+                    "key": "oifname"
+                  }
+                },
+                "right": "br-lan"
+              }
+            },
+            {
+              "jump": {
+                "target": "output_lan"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "rule": {
+          "family": "inet",
+          "table": "fw4",
+          "chain": "prerouting",
+          "handle": 127,
+          "comment": "!fw4: Handle lan IPv4/IPv6 helper assignment",
+          "expr": [
+            {
+              "match": {
+                "op": "==",
+                "left": {
+                  "meta": {
+                    "key": "iifname"
+                  }
+                },
+                "right": "br-lan"
+              }
+            },
+            {
+              "jump": {
+                "target": "helper_lan"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "rule": {
+          "family": "inet",
+          "table": "fw4",
+          "chain": "handle_reject",
+          "handle": 128,
+          "comment": "!fw4: Reject TCP traffic",
+          "expr": [
+            {
+              "match": {
+                "op": "==",
+                "left": {
+                  "meta": {
+                    "key": "l4proto"
+                  }
+                },
+                "right": "tcp"
+              }
+            },
+            {
+              "reject": {
+                "type": "tcp reset"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "rule": {
+          "family": "inet",
+          "table": "fw4",
+          "chain": "handle_reject",
+          "handle": 129,
+          "comment": "!fw4: Reject any other traffic",
+          "expr": [
+            {
+              "reject": {
+                "type": "icmpx",
+                "expr": "port-unreachable"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "rule": {
+          "family": "inet",
+          "table": "fw4",
+          "chain": "syn_flood",
+          "handle": 130,
+          "comment": "!fw4: Accept SYN packets below rate-limit",
+          "expr": [
+            {
+              "limit": {
+                "rate": 25,
+                "burst": 50,
+                "per": "second"
+              }
+            },
+            {
+              "return": null
+            }
+          ]
+        }
+      },
+      {
+        "rule": {
+          "family": "inet",
+          "table": "fw4",
+          "chain": "syn_flood",
+          "handle": 131,
+          "comment": "!fw4: Drop excess packets",
+          "expr": [
+            {
+              "drop": null
+            }
+          ]
+        }
+      },
+      {
+        "rule": {
+          "family": "inet",
+          "table": "fw4",
+          "chain": "input_lan",
+          "handle": 132,
+          "expr": [
+            {
+              "jump": {
+                "target": "accept_from_lan"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "rule": {
+          "family": "inet",
+          "table": "fw4",
+          "chain": "output_lan",
+          "handle": 133,
+          "expr": [
+            {
+              "jump": {
+                "target": "accept_to_lan"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "rule": {
+          "family": "inet",
+          "table": "fw4",
+          "chain": "forward_lan",
+          "handle": 134,
+          "comment": "!fw4: Accept lan to wan forwarding",
+          "expr": [
+            {
+              "jump": {
+                "target": "accept_to_wan"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "rule": {
+          "family": "inet",
+          "table": "fw4",
+          "chain": "forward_lan",
+          "handle": 135,
+          "expr": [
+            {
+              "jump": {
+                "target": "accept_to_lan"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "rule": {
+          "family": "inet",
+          "table": "fw4",
+          "chain": "accept_from_lan",
+          "handle": 136,
+          "comment": "!fw4: accept lan IPv4/IPv6 traffic",
+          "expr": [
+            {
+              "match": {
+                "op": "==",
+                "left": {
+                  "meta": {
+                    "key": "iifname"
+                  }
+                },
+                "right": "br-lan"
+              }
+            },
+            {
+              "counter": {
+                "packets": 8,
+                "bytes": 480
+              }
+            },
+            {
+              "accept": null
+            }
+          ]
+        }
+      },
+      {
+        "rule": {
+          "family": "inet",
+          "table": "fw4",
+          "chain": "accept_to_lan",
+          "handle": 137,
+          "comment": "!fw4: accept lan IPv4/IPv6 traffic",
+          "expr": [
+            {
+              "match": {
+                "op": "==",
+                "left": {
+                  "meta": {
+                    "key": "oifname"
+                  }
+                },
+                "right": "br-lan"
+              }
+            },
+            {
+              "counter": {
+                "packets": 19,
+                "bytes": 1608
+              }
+            },
+            {
+              "accept": null
+            }
+          ]
+        }
+      },
+      {
+        "rule": {
+          "family": "inet",
+          "table": "fw4",
+          "chain": "input_wan",
+          "handle": 138,
+          "comment": "!fw4: Allow-DHCP-Renew",
+          "expr": [
+            {
+              "match": {
+                "op": "==",
+                "left": {
+                  "meta": {
+                    "key": "nfproto"
+                  }
+                },
+                "right": "ipv4"
+              }
+            },
+            {
+              "match": {
+                "op": "==",
+                "left": {
+                  "payload": {
+                    "protocol": "udp",
+                    "field": "dport"
+                  }
+                },
+                "right": 68
+              }
+            },
+            {
+              "counter": {
+                "packets": 0,
+                "bytes": 0
+              }
+            },
+            {
+              "accept": null
+            }
+          ]
+        }
+      },
+      {
+        "rule": {
+          "family": "inet",
+          "table": "fw4",
+          "chain": "input_wan",
+          "handle": 139,
+          "comment": "!fw4: Allow-Ping",
+          "expr": [
+            {
+              "match": {
+                "op": "==",
+                "left": {
+                  "payload": {
+                    "protocol": "icmp",
+                    "field": "type"
+                  }
+                },
+                "right": "echo-request"
+              }
+            },
+            {
+              "counter": {
+                "packets": 0,
+                "bytes": 0
+              }
+            },
+            {
+              "accept": null
+            }
+          ]
+        }
+      },
+      {
+        "rule": {
+          "family": "inet",
+          "table": "fw4",
+          "chain": "input_wan",
+          "handle": 140,
+          "comment": "!fw4: Allow-IGMP",
+          "expr": [
+            {
+              "match": {
+                "op": "==",
+                "left": {
+                  "meta": {
+                    "key": "nfproto"
+                  }
+                },
+                "right": "ipv4"
+              }
+            },
+            {
+              "match": {
+                "op": "==",
+                "left": {
+                  "meta": {
+                    "key": "l4proto"
+                  }
+                },
+                "right": "igmp"
+              }
+            },
+            {
+              "counter": {
+                "packets": 0,
+                "bytes": 0
+              }
+            },
+            {
+              "accept": null
+            }
+          ]
+        }
+      },
+      {
+        "rule": {
+          "family": "inet",
+          "table": "fw4",
+          "chain": "input_wan",
+          "handle": 141,
+          "comment": "!fw4: Allow-DHCPv6",
+          "expr": [
+            {
+              "match": {
+                "op": "==",
+                "left": {
+                  "meta": {
+                    "key": "nfproto"
+                  }
+                },
+                "right": "ipv6"
+              }
+            },
+            {
+              "match": {
+                "op": "==",
+                "left": {
+                  "payload": {
+                    "protocol": "udp",
+                    "field": "dport"
+                  }
+                },
+                "right": 546
+              }
+            },
+            {
+              "counter": {
+                "packets": 0,
+                "bytes": 0
+              }
+            },
+            {
+              "accept": null
+            }
+          ]
+        }
+      },
+      {
+        "rule": {
+          "family": "inet",
+          "table": "fw4",
+          "chain": "input_wan",
+          "handle": 143,
+          "comment": "!fw4: Allow-MLD",
+          "expr": [
+            {
+              "match": {
+                "op": "==",
+                "left": {
+                  "payload": {
+                    "protocol": "ip6",
+                    "field": "saddr"
+                  }
+                },
+                "right": {
+                  "prefix": {
+                    "addr": "fe80::",
+                    "len": 10
+                  }
+                }
+              }
+            },
+            {
+              "match": {
+                "op": "==",
+                "left": {
+                  "concat": [
+                    {
+                      "payload": {
+                        "protocol": "icmpv6",
+                        "field": "type"
+                      }
+                    },
+                    {
+                      "payload": {
+                        "protocol": "icmpv6",
+                        "field": "code"
+                      }
+                    }
+                  ]
+                },
+                "right": {
+                  "set": [
+                    {
+                      "concat": [
+                        "mld-listener-query",
+                        0
+                      ]
+                    },
+                    {
+                      "concat": [
+                        "mld-listener-report",
+                        0
+                      ]
+                    },
+                    {
+                      "concat": [
+                        "mld-listener-done",
+                        0
+                      ]
+                    },
+                    {
+                      "concat": [
+                        "mld2-listener-report",
+                        0
+                      ]
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "counter": {
+                "packets": 0,
+                "bytes": 0
+              }
+            },
+            {
+              "accept": null
+            }
+          ]
+        }
+      },
+      {
+        "rule": {
+          "family": "inet",
+          "table": "fw4",
+          "chain": "input_wan",
+          "handle": 145,
+          "comment": "!fw4: Allow-ICMPv6-Input",
+          "expr": [
+            {
+              "match": {
+                "op": "==",
+                "left": {
+                  "payload": {
+                    "protocol": "icmpv6",
+                    "field": "type"
+                  }
+                },
+                "right": {
+                  "set": [
+                    "destination-unreachable",
+                    "time-exceeded",
+                    "echo-request",
+                    "echo-reply",
+                    "nd-router-solicit",
+                    "nd-router-advert"
+                  ]
+                }
+              }
+            },
+            {
+              "limit": {
+                "rate": 1000,
+                "burst": 5,
+                "per": "second"
+              }
+            },
+            {
+              "counter": {
+                "packets": 0,
+                "bytes": 0
+              }
+            },
+            {
+              "accept": null
+            }
+          ]
+        }
+      },
+      {
+        "rule": {
+          "family": "inet",
+          "table": "fw4",
+          "chain": "input_wan",
+          "handle": 147,
+          "comment": "!fw4: Allow-ICMPv6-Input",
+          "expr": [
+            {
+              "match": {
+                "op": "==",
+                "left": {
+                  "concat": [
+                    {
+                      "payload": {
+                        "protocol": "icmpv6",
+                        "field": "type"
+                      }
+                    },
+                    {
+                      "payload": {
+                        "protocol": "icmpv6",
+                        "field": "code"
+                      }
+                    }
+                  ]
+                },
+                "right": {
+                  "set": [
+                    {
+                      "concat": [
+                        "packet-too-big",
+                        0
+                      ]
+                    },
+                    {
+                      "concat": [
+                        "parameter-problem",
+                        0
+                      ]
+                    },
+                    {
+                      "concat": [
+                        "nd-neighbor-solicit",
+                        0
+                      ]
+                    },
+                    {
+                      "concat": [
+                        "nd-neighbor-advert",
+                        0
+                      ]
+                    },
+                    {
+                      "concat": [
+                        "parameter-problem",
+                        1
+                      ]
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "limit": {
+                "rate": 1000,
+                "burst": 5,
+                "per": "second"
+              }
+            },
+            {
+              "counter": {
+                "packets": 0,
+                "bytes": 0
+              }
+            },
+            {
+              "accept": null
+            }
+          ]
+        }
+      },
+      {
+        "rule": {
+          "family": "inet",
+          "table": "fw4",
+          "chain": "input_wan",
+          "handle": 148,
+          "expr": [
+            {
+              "jump": {
+                "target": "reject_from_wan"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "rule": {
+          "family": "inet",
+          "table": "fw4",
+          "chain": "output_wan",
+          "handle": 149,
+          "expr": [
+            {
+              "jump": {
+                "target": "accept_to_wan"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "rule": {
+          "family": "inet",
+          "table": "fw4",
+          "chain": "forward_wan",
+          "handle": 151,
+          "comment": "!fw4: Allow-ICMPv6-Forward",
+          "expr": [
+            {
+              "match": {
+                "op": "==",
+                "left": {
+                  "payload": {
+                    "protocol": "icmpv6",
+                    "field": "type"
+                  }
+                },
+                "right": {
+                  "set": [
+                    "destination-unreachable",
+                    "time-exceeded",
+                    "echo-request",
+                    "echo-reply"
+                  ]
+                }
+              }
+            },
+            {
+              "limit": {
+                "rate": 1000,
+                "burst": 5,
+                "per": "second"
+              }
+            },
+            {
+              "counter": {
+                "packets": 0,
+                "bytes": 0
+              }
+            },
+            {
+              "accept": null
+            }
+          ]
+        }
+      },
+      {
+        "rule": {
+          "family": "inet",
+          "table": "fw4",
+          "chain": "forward_wan",
+          "handle": 153,
+          "comment": "!fw4: Allow-ICMPv6-Forward",
+          "expr": [
+            {
+              "match": {
+                "op": "==",
+                "left": {
+                  "concat": [
+                    {
+                      "payload": {
+                        "protocol": "icmpv6",
+                        "field": "type"
+                      }
+                    },
+                    {
+                      "payload": {
+                        "protocol": "icmpv6",
+                        "field": "code"
+                      }
+                    }
+                  ]
+                },
+                "right": {
+                  "set": [
+                    {
+                      "concat": [
+                        "packet-too-big",
+                        0
+                      ]
+                    },
+                    {
+                      "concat": [
+                        "parameter-problem",
+                        0
+                      ]
+                    },
+                    {
+                      "concat": [
+                        "parameter-problem",
+                        1
+                      ]
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "limit": {
+                "rate": 1000,
+                "burst": 5,
+                "per": "second"
+              }
+            },
+            {
+              "counter": {
+                "packets": 0,
+                "bytes": 0
+              }
+            },
+            {
+              "accept": null
+            }
+          ]
+        }
+      },
+      {
+        "rule": {
+          "family": "inet",
+          "table": "fw4",
+          "chain": "forward_wan",
+          "handle": 154,
+          "comment": "!fw4: Allow-IPSec-ESP",
+          "expr": [
+            {
+              "match": {
+                "op": "==",
+                "left": {
+                  "meta": {
+                    "key": "l4proto"
+                  }
+                },
+                "right": "esp"
+              }
+            },
+            {
+              "counter": {
+                "packets": 0,
+                "bytes": 0
+              }
+            },
+            {
+              "jump": {
+                "target": "accept_to_lan"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "rule": {
+          "family": "inet",
+          "table": "fw4",
+          "chain": "forward_wan",
+          "handle": 155,
+          "comment": "!fw4: Allow-ISAKMP",
+          "expr": [
+            {
+              "match": {
+                "op": "==",
+                "left": {
+                  "payload": {
+                    "protocol": "udp",
+                    "field": "dport"
+                  }
+                },
+                "right": 500
+              }
+            },
+            {
+              "counter": {
+                "packets": 0,
+                "bytes": 0
+              }
+            },
+            {
+              "jump": {
+                "target": "accept_to_lan"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "rule": {
+          "family": "inet",
+          "table": "fw4",
+          "chain": "forward_wan",
+          "handle": 156,
+          "expr": [
+            {
+              "jump": {
+                "target": "drop_to_wan"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "rule": {
+          "family": "inet",
+          "table": "fw4",
+          "chain": "srcnat_wan",
+          "handle": 157,
+          "comment": "!fw4: Masquerade IPv4 wan traffic",
+          "expr": [
+            {
+              "match": {
+                "op": "==",
+                "left": {
+                  "meta": {
+                    "key": "nfproto"
+                  }
+                },
+                "right": "ipv4"
+              }
+            },
+            {
+              "masquerade": null
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "expected": {
+    "ip_json_available": false,
+    "rtnetlink_status": "unavailable",
+    "nftables_status": "complete",
+    "nftables_lowering": "unsupported",
+    "nftables_policy_analysis": "indeterminate",
+    "nft_table": "fw4",
+    "nft_input_policy": "drop",
+    "uci_firewall_defaults_input": "REJECT"
+  }
+}

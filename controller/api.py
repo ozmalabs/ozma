@@ -4396,6 +4396,57 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
 
     # --- Routing graph endpoints (Phase 1: observational) ---
 
+    # Experimental Network IR inventory. These routes expose only normalized,
+    # allowlisted fields and have no provider write or apply path.
+    @app.get("/api/v1/network/inventory")
+    async def get_network_inventory(request: Request) -> dict[str, Any]:
+        _require_scope(request, SCOPE_READ)
+        observations = []
+        for snapshot in state.network_inventory.list():
+            evidence = snapshot.get("evidence", {})
+            source = str(evidence.get("source", ""))
+            provider = ("routeros" if source.startswith("mikrotik-routeros") else
+                        "linux" if source.startswith("linux:") else "unknown")
+            observations.append({
+                "scope": snapshot["scope"],
+                "version": snapshot["version"],
+                "evidence": {
+                    "provider": provider,
+                    "status": evidence.get("status"),
+                    "observed_at": evidence.get("observed_at"),
+                    "revision": evidence.get("revision"),
+                },
+                "interfaces": [{
+                    "scope": interface.get("scope"),
+                    "name": interface.get("name"),
+                    "connector_id": interface.get("connector_id"),
+                    "directional_ports": interface.get("directional_ports", []),
+                } for interface in snapshot.get("interfaces", [])],
+                "policy": {
+                    "default": snapshot.get("policy", {}).get("default", "unknown"),
+                    "rule_count": len(snapshot.get("policy", {}).get("rules", [])),
+                },
+                "residuals": list(evidence.get("errors", [])),
+            })
+        return {"generation": state.network_inventory.generation,
+                "observations": observations,
+                "refresh_errors": state.network_inventory.refresh_status()}
+
+    @app.get("/api/v1/network/inventory/{scope:path}/explain")
+    async def explain_network_operation(
+        request: Request, scope: str, operation: str = "inventory"
+    ) -> dict[str, Any]:
+        from datetime import datetime, timezone
+        _require_scope(request, SCOPE_READ)
+        result = state.network_inventory.evaluate(
+            scope, operation=operation, now=datetime.now(timezone.utc).isoformat()
+        )
+        return {"scope": scope, "operation": result.operation,
+                "status": result.status.value,
+                "residuals": [{"requirement": r.requirement,
+                               "reason": r.reason, "recourse": r.recourse}
+                              for r in result.residuals]}
+
     @app.get("/api/v1/graph")
     async def get_graph(
         request: Request, include_peripherals: bool = False, sensor_node: str | None = None,
