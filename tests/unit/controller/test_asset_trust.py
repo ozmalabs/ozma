@@ -5,11 +5,11 @@ from __future__ import annotations
 
 import base64
 import copy
-import json
 import hmac
+import json
 import stat
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -29,17 +29,17 @@ if str(_CONTROLLER) not in sys.path:
 if str(_SCRIPTS) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS))
 
-import display_keys  # noqa: E402
-from asset_repository import (  # noqa: E402
+import display_keys
+from asset_repository import (
     AssetRepository,
     AssetSignatureError,
 )
-from asset_trust import (  # noqa: E402
+from asset_trust import (
     ENV_VAR,
     HAVE_ED25519,
+    TrustedKey,
     TrustError,
     TrustStore,
-    TrustedKey,
     build_verifier,
     canonical_index_payload,
     canonical_json,
@@ -325,8 +325,8 @@ def test_unknown_revoked_expired_and_not_yet_valid_keys_are_rejected():
         index
     ) is False
 
-    past = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
-    future = (datetime.now(timezone.utc) + timedelta(days=1)).isoformat()
+    past = (datetime.now(UTC) - timedelta(days=1)).isoformat()
+    future = (datetime.now(UTC) + timedelta(days=1)).isoformat()
     assert TrustStore([_ed25519_key(private_key, not_after=past)]).verify_index(
         index
     ) is False
@@ -543,6 +543,8 @@ def _generate(tmp_path: Path, key_id: str = "cli-key", force: bool = True):
     public_path = tmp_path / "public.json"
     arguments = [
         "generate",
+        "--algorithm",
+        "ed25519",
         "--key-id",
         key_id,
         "--private-out",
@@ -554,6 +556,35 @@ def _generate(tmp_path: Path, key_id: str = "cli-key", force: bool = True):
         arguments.append("--force")
     assert display_keys.main(arguments) == 0
     return private_path, public_path, json.loads(public_path.read_text())
+
+
+def test_ml_dsa_cli_and_repository_verifier(tmp_path):
+    pytest.importorskip("cryptography.hazmat.primitives.asymmetric.mldsa")
+    private = tmp_path / "private.pem"
+    public = tmp_path / "public.json"
+    assert display_keys.main([
+        "generate", "--key-id", "release", "--private-out", str(private),
+        "--public-out", str(public),
+    ]) == 0
+    unsigned = tmp_path / "index.json"
+    signed = tmp_path / "signed.json"
+    unsigned.write_text(json.dumps(_unsigned_index()))
+    assert display_keys.main([
+        "sign-index", "--private", str(private), "--key-id", "release",
+        "--in", str(unsigned), "--out", str(signed),
+    ]) == 0
+    document = json.loads(signed.read_text())
+    key = json.loads(public.read_text())
+    store = TrustStore.from_mapping(key)
+    assert stat.S_IMODE(private.stat().st_mode) == 0o600
+    assert key["algorithm"] == "ml-dsa-65-v1"
+    assert store.verify_index(document)
+    assert build_verifier(store)(signed.read_bytes(), document["signature"]["value"], {})
+    document["signature"]["key_id"] = "renamed"
+    renamed = TrustStore.from_mapping({**key, "key_id": "renamed"})
+    assert not renamed.verify_index(document)
+    document["signature"] = document["signature"]["value"]
+    assert not store.verify_index(document)
 
 
 @requires_ed25519
@@ -612,7 +643,7 @@ def test_cli_generate_refuses_overwrite_without_force(tmp_path, capsys):
     assert display_keys.main(arguments + ["--force"]) == 0
     assert private_path.read_bytes() != original
     assert stat.S_IMODE(private_path.stat().st_mode) == 0o600
-    assert capsys.readouterr().out.startswith("ed25519:")
+    assert capsys.readouterr().out.startswith("ml-dsa-65-v1:")
 
 
 @requires_ed25519

@@ -1,6 +1,11 @@
 # Information Quality and Data Freshness
 
-**Status**: Draft
+**Status**: Legacy controller policy and measurement encoding (draft)
+
+For portable evidence rules, see the SDK
+[routing profile](https://github.com/ozmalabs/ozma-sdk/blob/v0.1.0-dev.10/spec/prose/profiles/routing.md#evidence-and-switches).
+The ranks, refresh classes and decay below describe controller policy. The
+policy may rank a dispatched command; that rank never verifies device state.
 
 ## Conformance
 
@@ -33,25 +38,16 @@ InfoQuality: enum
   assumed     # heuristic or default — lowest trust, override as soon as possible
 ```
 
-Trust ordering MUST be: `user > measured > inferred > reported > commanded > spec > assumed`.
+The legacy trust ordering is `user > measured > inferred > reported > commanded > spec > assumed`.
 
-Higher-trust values MUST override lower-trust values for the same property.
+The legacy ranking prefers higher-trust values for the same property.
 When `measured` contradicts `spec` (e.g. a USB 3.0 port only achieving USB 2.0
 speeds behind a hub), `measured` wins.
 
-**`commanded` quality**: This level exists specifically for write-only devices.
-When the router sends a command to a device (e.g., "switch to input 3") but
-receives no confirmation, the resulting state is `commanded`. The router MUST
-treat `commanded` as better than a blind assumption (`assumed`) because the
-command was actively issued, but worse than `reported` because the outcome
-cannot be verified. If a pipeline built on `commanded` state fails to deliver
-data, the router knows the switch state is the likely culprit and MAY retry,
-try an alternative path, or escalate to the user.
-
-`commanded` values MUST NOT decay in the same way as `measured` values -- they
-remain `commanded` indefinitely until either confirmed by measurement (e.g.
-video starts flowing, upgrading to `measured`) or contradicted by observation
-(e.g. no video after timeout, downgrading to `assumed`).
+**`commanded` quality**: A controller value tagged `commanded` records that a
+command was issued without confirmation. Its legacy effective rank does not
+decay like a measurement. Later observations can establish a different current
+assessment; they do not change the evidence class of the dispatch record.
 
 ### Quality Metadata and Data Freshness
 

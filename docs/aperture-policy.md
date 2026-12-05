@@ -52,7 +52,7 @@ Start with:
 | `source` | `local-camera`, `client-camera`, `display`, `network` |
 | `privacy` | `allow`, `consent-required`, `deny` |
 | `permissions` | a `PermissionSet` |
-| `auth_strength` | `none`, `password`, `ssh-key`, `passkey`, `local` |
+| Authentication evidence | Named predicates over method, issuer, request binding, age and context; no global strength order |
 | `trust` | `local`, `lan`, `wan`, `relay`, `untrusted` |
 | `consent` | `none`, `required`, `granted`, `denied` |
 | `zone` | `loopback`, `lan`, `vpn`, `public` |
@@ -112,6 +112,23 @@ Receipts are logged, attached to diagnostics, and exposed over the API. They are
 stable enough to diff between builds and hardware profiles.
 
 ## 3. Security policy (the same model)
+
+The [authentication provenance review](authentication-provenance-review.md)
+defines how verified credentials and context observations feed this fold.
+Authentication method and confidence are evidence; they do not grant a
+permission directly. Existing policies can keep their decisions while the
+receipt distinguishes their actual admission bases.
+
+Evaluate the aperture for the action and its context, not once as a blanket
+session decision. An endpoint policy can admit a narrower operation, request
+specific step-up evidence or consent, or deny. Conditional or pending results
+do not authorize the pending effect. See
+[action-specific evaluation](authentication-provenance-review.md#evaluate-the-action-in-context).
+
+[Security intents](authentication-provenance-review.md#security-as-intent)
+can describe the desired invariant that controls and aperture frames realize.
+Only an authorized, admitted policy change can install or change those frames;
+the intent by itself grants no authority.
 
 Authentication answers **who**; the aperture answers **what may they do now, and
 why not more**. It does not replace `ozma-auth` — it is the authorization fold

@@ -15,8 +15,27 @@ class TestPasswordHashing:
     def test_hash_and_verify(self):
         from auth import hash_password, verify_password
         h = hash_password("hunter2")
+        assert h.startswith("$argon2id$v=19$m=65536,t=3,p=1$")
         assert verify_password("hunter2", h)
         assert not verify_password("wrong", h)
+
+    def test_rejects_unsupported_records_before_verification(self, monkeypatch):
+        from auth import argon2id, hash_password, verify_password
+
+        record = hash_password("secret")
+
+        def unexpected_verify(*args):
+            pytest.fail("unsupported record reached the password verifier")
+
+        monkeypatch.setattr(argon2id, "verify", unexpected_verify)
+        for unsupported in (
+            "pbkdf2:sha256:600000$YWJj$YWJj",
+            record.replace("argon2id", "argon2i"),
+            record.replace("v=19", "v=16"),
+            record.replace("m=65536", "m=1073741824"),
+            record + "\n",
+        ):
+            assert not verify_password("secret", unsupported)
 
     def test_case_sensitive(self):
         from auth import hash_password, verify_password

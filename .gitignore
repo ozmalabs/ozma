@@ -14,12 +14,14 @@ controller/macros.json
 controller/cameras.json
 controller/connect_cache.json
 controller/mesh_registry.json
+controller/state/
 controller/obs_scenes.json
 controller/provisioning.json
 controller/stream_routes.json
 controller/schedule.json
 controller/services.json
 controller/shares.json
+controller/shares.key
 controller/users.json
 controller/wg_keys.json
 controller/wg_state.json
@@ -28,6 +30,8 @@ controller/iot_network.json
 controller/nodes_meta.json
 controller/workspace_profiles.json
 controller/audit_logs/
+controller/cloud_backup/
+controller/mobile_state/
 controller/compliance_data/
 controller/dlp_data/
 controller/itsm_data/

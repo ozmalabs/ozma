@@ -124,7 +124,7 @@ def _load(path: Path) -> dict:
 
 
 def test_legacy_manifest_is_migrated_without_losing_fields(migrator, tmp_path):
-    pack_dir, manifest_path, _original, payloads = _legacy_pack(tmp_path)
+    _pack_dir, manifest_path, _original, payloads = _legacy_pack(tmp_path)
 
     report = migrator.migrate_root(tmp_path, write=True)
 
@@ -268,7 +268,7 @@ def test_symlink_payload_is_rejected_without_writing(migrator, tmp_path):
 
 
 def test_path_traversal_is_rejected_without_writing(migrator, tmp_path):
-    pack_dir, manifest_path, original, _payloads = _legacy_pack(tmp_path)
+    _pack_dir, manifest_path, original, _payloads = _legacy_pack(tmp_path)
     manifest = _load(manifest_path)
     manifest["assets"].append({
         "path": "../outside.json",
@@ -303,7 +303,7 @@ def test_invalid_json_fails_closed(migrator, tmp_path, capsys):
 
 
 def test_newer_schema_requires_force(migrator, tmp_path):
-    pack_dir, manifest_path, _original, _payloads = _legacy_pack(tmp_path)
+    _pack_dir, manifest_path, _original, _payloads = _legacy_pack(tmp_path)
     manifest = _load(manifest_path)
     manifest["schema"] = "org.ozma.asset-pack/2"
     manifest["type"] = "theme_pack"

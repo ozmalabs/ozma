@@ -25,8 +25,8 @@ use tracing::{debug, trace, warn};
 use crate::crypto::long_term_key;
 use crate::error::{Result, TurnError};
 use crate::message::{
-    attr, encode_channel_data, parse_channel_data, Attribute, Class, Message, Method,
-    TRANSACTION_ID_LEN,
+    attr, encode_channel_data, parse_channel_data, Attribute, Class, IntegrityProfile, Message,
+    Method, TRANSACTION_ID_LEN,
 };
 use crate::server::{TurnCredentials, TurnServer, TurnTransport};
 
@@ -54,6 +54,18 @@ pub struct TurnConfig {
     /// Run a background refresh task. Disable for one-shot tests or callers
     /// that refresh explicitly.
     pub auto_refresh: bool,
+    /// Message-integrity profile used for authenticated requests.
+    ///
+    /// [`IntegrityProfile::Sha1`] is the default coturn-compatible profile.
+    /// [`IntegrityProfile::Sha256`] is explicit and only works with a server
+    /// that implements RFC 8489 MESSAGE-INTEGRITY-SHA256.
+    pub integrity_profile: IntegrityProfile,
+    /// DER-encoded trust anchor for TURN over TLS.
+    ///
+    /// When set, this replaces the system/webpki roots so a private CA can be
+    /// validated without disabling certificate verification. `None` uses the
+    /// public roots. The value is runtime-only and never serialized.
+    pub tls_root_ca_der: Option<Vec<u8>>,
 }
 
 impl Default for TurnConfig {
@@ -64,6 +76,8 @@ impl Default for TurnConfig {
             lifetime: DEFAULT_LIFETIME,
             refresh_margin: Duration::from_secs(60),
             auto_refresh: true,
+            integrity_profile: IntegrityProfile::Sha1,
+            tls_root_ca_der: None,
         }
     }
 }
@@ -96,6 +110,26 @@ impl TurnConfig {
     /// Disable the background refresh task.
     pub fn without_auto_refresh(mut self) -> Self {
         self.auto_refresh = false;
+        self
+    }
+
+    /// Select the message-integrity profile.
+    ///
+    /// Keep [`IntegrityProfile::Sha1`] for coturn. Ask for
+    /// [`IntegrityProfile::Sha256`] only when the server is known to implement
+    /// RFC 8489 MESSAGE-INTEGRITY-SHA256; a SHA-1-only server produces
+    /// [`TurnError::UnsupportedIntegrityProfile`] instead of a silent fallback.
+    pub fn with_integrity_profile(mut self, profile: IntegrityProfile) -> Self {
+        self.integrity_profile = profile;
+        self
+    }
+
+    /// Trust a private CA for TURN over TLS instead of the public roots.
+    ///
+    /// `ca_der` must be a DER-encoded X.509 certificate. Certificate
+    /// verification (name, validity and chain) stays enabled.
+    pub fn with_tls_root_ca_der(mut self, ca_der: impl Into<Vec<u8>>) -> Self {
+        self.tls_root_ca_der = Some(ca_der.into());
         self
     }
 }
@@ -198,6 +232,15 @@ impl TurnAllocation {
     /// Create or refresh a permission for a peer address.
     pub async fn create_permission(&self, peer: SocketAddr) -> Result<()> {
         self.inner.create_permission(peer).await
+    }
+
+    /// Create or refresh a permission for every port on `ip`.
+    ///
+    /// TURN permissions are keyed by IP (RFC 5766 section 8), so a listener
+    /// that accepts relayed peers from another TURN server authorizes that
+    /// server's relay IP, not one guessed port.
+    pub async fn create_permission_ip(&self, ip: IpAddr) -> Result<()> {
+        self.inner.create_permission(SocketAddr::new(ip, 0)).await
     }
 
     /// Bind a channel number to a peer, returning the channel.
@@ -421,7 +464,8 @@ impl ClientCore {
             TurnTransport::Tls => {
                 #[cfg(feature = "tls")]
                 {
-                    let stream = connect_tls(server, address).await?;
+                    let stream =
+                        connect_tls(server, address, config.tls_root_ca_der.as_deref()).await?;
                     let (io, abort) = stream_io(stream, Arc::clone(&dispatcher));
                     (io, abort)
                 }
@@ -457,6 +501,7 @@ impl ClientCore {
         F: Fn(&[u8; TRANSACTION_ID_LEN]) -> Vec<Attribute>,
     {
         let mut challenges = 0;
+        let profile = self.config.integrity_profile;
         loop {
             let auth = self.auth.lock().await.clone();
             let authenticated = auth.realm.is_some() && auth.nonce.is_some();
@@ -479,7 +524,7 @@ impl ClientCore {
                 None
             };
             let encoded = match &key {
-                Some(key) => message.encode_with_integrity(key),
+                Some(key) => message.encode_with_integrity_profile(key, profile),
                 None => message.encode(),
             };
             trace!(
@@ -495,24 +540,42 @@ impl ClientCore {
                     self.config.request_retries,
                 )
                 .await?;
+            if received.message.attribute(attr::FINGERPRINT).is_some()
+                && !Message::verify_fingerprint(&received.raw)
+            {
+                return Err(TurnError::Protocol(
+                    "TURN response has an invalid FINGERPRINT".to_string(),
+                ));
+            }
             match received.message.class {
                 Class::Success => {
                     if let Some(key) = &key {
-                        if received
-                            .message
-                            .attribute(attr::MESSAGE_INTEGRITY)
-                            .is_some()
-                            && !Message::verify_integrity(&received.raw, key)
-                        {
-                            return Err(TurnError::Protocol(
-                                "TURN response MESSAGE-INTEGRITY did not verify".to_string(),
-                            ));
+                        if !Message::verify_integrity_profile(&received.raw, key, profile) {
+                            if profile == IntegrityProfile::Sha256
+                                && Message::verify_integrity(&received.raw, key)
+                            {
+                                return Err(TurnError::UnsupportedIntegrityProfile {
+                                    offered: IntegrityProfile::Sha1,
+                                });
+                            }
+                            return Err(TurnError::Protocol(format!(
+                                "TURN success response is missing a valid {}",
+                                match profile {
+                                    IntegrityProfile::Sha1 => "MESSAGE-INTEGRITY",
+                                    IntegrityProfile::Sha256 => "MESSAGE-INTEGRITY-SHA256",
+                                }
+                            )));
                         }
                     }
                     return Ok(received);
                 }
                 Class::Error => {
                     let code = received.message.error_code().map(|(code, _)| code);
+                    if profile == IntegrityProfile::Sha256 && code == Some(420) {
+                        return Err(TurnError::UnsupportedIntegrityProfile {
+                            offered: IntegrityProfile::Sha1,
+                        });
+                    }
                     if matches!(code, Some(401) | Some(438)) && challenges < max_challenges {
                         let mut state = self.auth.lock().await;
                         if let Some(nonce) = received
@@ -829,14 +892,9 @@ impl Io {
                 Ok(())
             }
             Self::Stream { writer } => {
-                let length = u16::try_from(payload.len()).map_err(|_| {
-                    std::io::Error::new(
-                        std::io::ErrorKind::InvalidInput,
-                        "TURN frame exceeds the two-byte length field",
-                    )
-                })?;
+                // STUN and ChannelData both carry their own length field, so
+                // the stream is framed by those headers; no extra prefix.
                 let mut writer = writer.lock().await;
-                writer.write_all(&length.to_be_bytes()).await?;
                 writer.write_all(payload).await?;
                 writer.flush().await?;
                 Ok(())
@@ -958,21 +1016,42 @@ fn spawn_stream_reader(
 ) -> AbortHandle {
     tokio::spawn(async move {
         loop {
-            let mut length = [0u8; 2];
-            if let Err(error) = reader.read_exact(&mut length).await {
-                debug!(error = %error, "TURN stream reader stopped");
-                return;
-            }
-            let length = usize::from(u16::from_be_bytes(length));
-            let mut payload = vec![0u8; length];
-            if let Err(error) = reader.read_exact(&mut payload).await {
-                debug!(error = %error, "TURN stream frame truncated");
-                return;
-            }
+            let payload = match read_stream_message(&mut reader).await {
+                Ok(payload) => payload,
+                Err(error) => {
+                    debug!(error = %error, "TURN stream reader stopped");
+                    return;
+                }
+            };
             dispatcher.dispatch(&payload).await;
         }
     })
     .abort_handle()
+}
+
+/// Read one RFC 5766 stream message.
+///
+/// STUN messages carry their body length in the header (total 20 + length);
+/// ChannelData carries the payload length at bytes 2..4 and is padded to a
+/// four-byte boundary. The first two bits distinguish the two formats.
+async fn read_stream_message(reader: &mut ReadHalf<BoxedStream>) -> std::io::Result<Vec<u8>> {
+    let mut header = [0u8; 4];
+    reader.read_exact(&mut header).await?;
+    let length = usize::from(u16::from_be_bytes([header[2], header[3]]));
+    let total = match header[0] & 0xC0 {
+        0x00 => 20 + length,
+        0x40 => 4 + ((length + 3) & !3),
+        _ => {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "TURN stream message has an unknown frame type",
+            ))
+        }
+    };
+    let mut payload = vec![0u8; total];
+    payload[..4].copy_from_slice(&header);
+    reader.read_exact(&mut payload[4..]).await?;
+    Ok(payload)
 }
 
 async fn resolve(authority: &str) -> Result<SocketAddr> {
@@ -1003,19 +1082,39 @@ fn lock<T>(mutex: &StdMutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 #[cfg(feature = "tls")]
-async fn connect_tls(server: &TurnServer, address: SocketAddr) -> Result<BoxedStream> {
-    use rustls::pki_types::ServerName;
+async fn connect_tls(
+    server: &TurnServer,
+    address: SocketAddr,
+    root_ca_der: Option<&[u8]>,
+) -> Result<BoxedStream> {
+    use rustls::pki_types::{CertificateDer, ServerName};
 
     let mut roots = rustls::RootCertStore::empty();
-    roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-    let config = rustls::ClientConfig::builder()
-        .with_root_certificates(roots)
-        .with_no_client_auth();
+    match root_ca_der {
+        Some(ca_der) => {
+            roots
+                .add(CertificateDer::from(ca_der.to_vec()))
+                .map_err(|error| {
+                    TurnError::Tls(format!("invalid TURN TLS root CA certificate: {error}"))
+                })?;
+        }
+        None => roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned()),
+    }
+    let config = rustls::ClientConfig::builder_with_provider(Arc::new(
+        rustls::crypto::ring::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .map_err(|error| TurnError::Tls(format!("invalid TURN TLS versions: {error}")))?
+    .with_root_certificates(roots)
+    .with_no_client_auth();
     let connector = tokio_rustls::TlsConnector::from(Arc::new(config));
     let stream = TcpStream::connect(address).await?;
     let server_name = ServerName::try_from(server.host.clone())
         .map_err(|error| TurnError::Config(format!("invalid TURN TLS server name: {error}")))?;
-    let stream = connector.connect(server_name, stream).await?;
+    let stream = connector
+        .connect(server_name, stream)
+        .await
+        .map_err(|error| TurnError::Tls(format!("TURN TLS handshake failed: {error}")))?;
     Ok(Box::new(stream))
 }
 
@@ -1024,7 +1123,7 @@ mod tests {
     use super::*;
     use crate::server::StunServer;
     use crate::stun::StunClient;
-    use crate::test_server::{TestServerConfig, TestTurnServer};
+    use crate::test_server::{SuccessIntegrity, TestServerConfig, TestTurnServer};
     use tokio::net::UdpSocket;
 
     fn credentials() -> TurnCredentials {
@@ -1054,6 +1153,10 @@ mod tests {
             .create_permission(peer_addr)
             .await
             .expect("permission");
+        allocation
+            .create_permission_ip(peer_addr.ip())
+            .await
+            .expect("permission by IP");
         assert_eq!(allocation.permissions(), vec![peer_addr.ip()]);
 
         // Send indication path before a channel exists.
@@ -1297,6 +1400,46 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn sha256_profile_allocates_against_a_sha256_server() {
+        let config = TestServerConfig {
+            integrity_profile: IntegrityProfile::Sha256,
+            ..TestServerConfig::default()
+        };
+        let (_server, endpoint) = udp_server(config).await;
+        let allocation = TurnClient::allocate_with_config(
+            &endpoint,
+            &credentials(),
+            TurnTransport::Udp,
+            TurnConfig::default().with_integrity_profile(IntegrityProfile::Sha256),
+        )
+        .await
+        .expect("SHA-256 profile allocation");
+        assert_ne!(allocation.relay_addr().port(), 0);
+    }
+
+    #[tokio::test]
+    async fn sha256_profile_against_a_sha1_only_server_is_typed() {
+        let (_server, endpoint) = udp_server(TestServerConfig::default()).await;
+        let error = TurnClient::allocate_with_config(
+            &endpoint,
+            &credentials(),
+            TurnTransport::Udp,
+            TurnConfig::default().with_integrity_profile(IntegrityProfile::Sha256),
+        )
+        .await
+        .expect_err("SHA-1-only server must not silently downgrade");
+        assert!(error.is_integrity_profile_unsupported(), "{error:?}");
+        match &error {
+            TurnError::UnsupportedIntegrityProfile { offered } => {
+                assert_eq!(*offered, IntegrityProfile::Sha1);
+            }
+            other => panic!("unexpected error: {other:?}"),
+        }
+        assert!(!error.to_string().contains("test-password"));
+        assert!(!error.to_string().contains("test-user"));
+    }
+
+    #[tokio::test]
     async fn stale_nonce_is_refreshed_and_retried() {
         let config = TestServerConfig {
             rotate_nonce_after: Some(1),
@@ -1331,6 +1474,55 @@ mod tests {
         .await
         .expect_err("malformed response must not decode");
         assert!(matches!(error, TurnError::Timeout), "{error:?}");
+    }
+
+    async fn allocate_expecting_failure(
+        integrity: SuccessIntegrity,
+    ) -> (TurnError, TestTurnServer) {
+        let config = TestServerConfig {
+            success_integrity: integrity,
+            ..TestServerConfig::default()
+        };
+        let (server, endpoint) = udp_server(config).await;
+        let error = TurnClient::allocate_with_config(
+            &endpoint,
+            &credentials(),
+            TurnTransport::Udp,
+            TurnConfig::default()
+                .with_request_timeout(Duration::from_millis(100))
+                .with_request_retries(0),
+        )
+        .await
+        .expect_err("damaged integrity must be rejected");
+        (error, server)
+    }
+
+    #[tokio::test]
+    async fn success_without_message_integrity_is_rejected() {
+        let (error, _server) = allocate_expecting_failure(SuccessIntegrity::Missing).await;
+        assert!(matches!(error, TurnError::Protocol(_)), "{error:?}");
+        assert!(error.to_string().contains("MESSAGE-INTEGRITY"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn success_with_appended_attributes_is_rejected() {
+        let (error, _server) =
+            allocate_expecting_failure(SuccessIntegrity::AppendedAttribute).await;
+        assert!(matches!(error, TurnError::Protocol(_)), "{error:?}");
+    }
+
+    #[tokio::test]
+    async fn success_with_truncated_integrity_header_is_rejected() {
+        let (error, _server) = allocate_expecting_failure(SuccessIntegrity::TruncatedHeader).await;
+        // The truncated header no longer decodes, so the response is dropped
+        // and the request times out rather than being accepted.
+        assert!(matches!(error, TurnError::Timeout), "{error:?}");
+    }
+
+    #[tokio::test]
+    async fn success_with_bad_fingerprint_is_rejected() {
+        let (error, _server) = allocate_expecting_failure(SuccessIntegrity::BadFingerprint).await;
+        assert!(matches!(error, TurnError::Protocol(_)), "{error:?}");
     }
 
     #[tokio::test]

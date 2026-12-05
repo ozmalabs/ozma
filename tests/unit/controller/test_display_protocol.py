@@ -5,9 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-import pytest
-
 import display_protocol as dp
+import pytest
 from ozma.v1 import action_pb2, data_pb2, scene_pb2
 
 pytestmark = pytest.mark.unit

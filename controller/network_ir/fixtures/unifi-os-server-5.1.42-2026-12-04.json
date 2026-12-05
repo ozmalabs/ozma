@@ -1,0 +1,102 @@
+{
+  "format": "ozma-network-ir-unifi-observation-1",
+  "provenance": {
+    "source": "HTTP GETs against UniFi OS Server 5.1.42 (Network Application 10.5.67) installed from the vendor Linux installer into a fresh Ubuntu 24.04 VM built by dev/network-lab, libvirt default NAT only, local-only setup with no Ubiquiti account",
+    "observed_at": "2026-12-04",
+    "target": {
+      "os": "UniFi OS Server",
+      "version": "5.1.42",
+      "network_application": "10.5.67",
+      "build": "atag_10.5.67_35187",
+      "host": "Ubuntu 24.04 QEMU guest",
+      "devices_adopted": 0,
+      "gateway": "none"
+    },
+    "commands": [
+      "GET /api/system",
+      "GET /proxy/network/api/s/default/rest/{networkconf,firewallrule,firewallgroup,portconf,wlanconf,routing}",
+      "GET /proxy/network/api/s/default/stat/{sysinfo,device,health}",
+      "GET /proxy/network/v2/api/site/default/{firewall-policies,firewall/zone,trafficroutes}"
+    ],
+    "sanitization": "Allow-list copy. Dropped site, object, external, SSO and anonymous IDs, the admin identity, timestamps and the VM address.",
+    "limitations": "Sanitized transcription of one fresh single-site controller with no adopted devices and no gateway, so it holds controller intent only and no device-effective state. Fixture-only, not a live collector. No UniFi adapter exists."
+  },
+  "scope": "controller:unifi-os-server-5.1.42",
+  "observations": {
+    "system": {
+      "isSetup": true
+    },
+    "networks": [
+      {
+        "name": "Default",
+        "purpose": "corporate",
+        "networkgroup": "LAN",
+        "ip_subnet": "192.168.1.1/24",
+        "vlan_enabled": false,
+        "is_nat": true,
+        "dhcpd_enabled": true,
+        "dhcpd_start": "192.168.1.6",
+        "dhcpd_stop": "192.168.1.254",
+        "domain_name": "localdomain",
+        "igmp_snooping": false,
+        "mdns_enabled": true,
+        "ipv6_interface_type": "none",
+        "ipv6_ra_enabled": true,
+        "attr_no_delete": true,
+        "attr_hidden_id": "LAN"
+      }
+    ],
+    "firewall_rules_legacy": [],
+    "firewall_groups": [],
+    "port_profiles": [],
+    "wlans": [],
+    "static_routes": [],
+    "devices": [],
+    "health": [
+      {
+        "subsystem": "wlan",
+        "status": "unknown"
+      },
+      {
+        "subsystem": "wan",
+        "status": "unknown"
+      },
+      {
+        "subsystem": "www",
+        "status": "unknown"
+      },
+      {
+        "subsystem": "lan",
+        "status": "unknown"
+      },
+      {
+        "subsystem": "vpn",
+        "status": "unknown"
+      }
+    ],
+    "v2": {
+      "firewall_policies": [],
+      "firewall_zones": [],
+      "traffic_routes": []
+    },
+    "guest_only_write": {
+      "object": "address group ozma-nettest with one member 192.168.250.1 via /rest/firewallgroup",
+      "before": [],
+      "create_status": 200,
+      "during": [
+        "ozma-nettest"
+      ],
+      "delete_status": 200,
+      "after": []
+    }
+  },
+  "expected": {
+    "network_count": 1,
+    "default_subnet": "192.168.1.1/24",
+    "device_count": 0,
+    "legacy_rule_count": 0,
+    "v2_policy_count": 0,
+    "rtnetlink_status": "unavailable",
+    "nftables_status": "unavailable"
+  }
+}

@@ -55,6 +55,8 @@ use crate::error::{MeshError, Result};
 use crate::mesh_ca::MeshCa;
 use crate::node::{MeshNode, WgPrivateKey, WgPublicKey};
 #[cfg(feature = "quic")]
+use crate::quic_tunnel::MeshTlsIdentity;
+#[cfg(feature = "quic")]
 use crate::quic_tunnel::{
     MeshQuicConfig, MeshQuicTrustMode, QuicTunnelConnector, QuicTunnelListener, TrustedMeshPeer,
 };
@@ -73,7 +75,7 @@ use crate::transport::format_certificate_fingerprint;
 use crate::transport::{compiled_transports, TunnelDescriptor};
 use crate::transport::{
     format_transport_list, parse_certificate_fingerprint, MeshLink, MeshLinkStats, MeshTransport,
-    MeshTransportGuard, MeshTransportPreference,
+    MeshTransportGuard, MeshTransportPreference, WG_INNER_MTU,
 };
 
 // ── Per-peer state ────────────────────────────────────────────────────────────
@@ -331,7 +333,7 @@ struct MeshQuicRuntime {
     connector: QuicTunnelConnector,
     relay: Option<MeshRelayConfig>,
     fingerprint: Arc<StdMutex<String>>,
-    trust_mode: MeshQuicTrustMode,
+    trust_mode: Arc<StdMutex<MeshQuicTrustMode>>,
     /// Local CA key, when this node issues/rotates its own node certificate.
     signing_ca: Option<Arc<MeshCa>>,
     /// Serializes identity rotations (key/cert persistence is per-file atomic).
@@ -809,7 +811,7 @@ impl MeshManager {
                     connector,
                     relay,
                     fingerprint: Arc::new(StdMutex::new(fingerprint)),
-                    trust_mode,
+                    trust_mode: Arc::new(StdMutex::new(trust_mode)),
                     signing_ca,
                     rotation: StdMutex::new(()),
                     pending_inbound: Arc::new(StdMutex::new(HashMap::new())),
@@ -926,6 +928,40 @@ impl MeshManager {
     /// Transport currently active for a peer, if any.
     pub fn active_transport(&self, peer_id: &str) -> Option<MeshTransport> {
         self.transports.active(peer_id)
+    }
+
+    /// Smallest effective inner MTU across the active peer links.
+    ///
+    /// A single mesh TUN serves all peers, so it must respect the narrowest
+    /// established QUIC datagram budget. WireGuard uses its fixed inner MTU.
+    /// An active QUIC peer without a live link, or an empty peer set, cannot
+    /// provide a trustworthy MTU and returns a typed error.
+    pub async fn packet_mtu(&self) -> Result<usize> {
+        let guard = self.inner.read().await;
+        let mut mtu = None;
+        for (peer_id, peer) in &guard.peers {
+            let peer_mtu = match self.transports.active(peer_id) {
+                Some(MeshTransport::WireGuard) => WG_INNER_MTU,
+                Some(MeshTransport::Quic) => {
+                    peer.quic_link().map(|link| link.mtu()).ok_or_else(|| {
+                        MeshError::TransportUnavailable(format!(
+                            "active QUIC peer {peer_id} has no established link MTU"
+                        ))
+                    })?
+                }
+                None => {
+                    return Err(MeshError::TransportUnavailable(format!(
+                        "mesh peer {peer_id} has no active transport MTU"
+                    )))
+                }
+            };
+            mtu = Some(mtu.map_or(peer_mtu, |current: usize| current.min(peer_mtu)));
+        }
+        mtu.ok_or_else(|| {
+            MeshError::TransportUnavailable(
+                "no active mesh peer link is available to determine the packet MTU".to_owned(),
+            )
+        })
     }
 
     /// Fail over a peer after its active link failed.
@@ -1165,7 +1201,13 @@ impl MeshManager {
     /// Trust mode used by the QUIC listener/connector, when provisioned.
     #[cfg(feature = "quic")]
     pub fn quic_trust_mode(&self) -> Option<MeshQuicTrustMode> {
-        self.quic.as_ref().map(|runtime| runtime.trust_mode.clone())
+        self.quic.as_ref().map(|runtime| {
+            runtime
+                .trust_mode
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .clone()
+        })
     }
 
     /// Rotate the local QUIC node certificate through the configured mesh CA.
@@ -1239,6 +1281,190 @@ impl MeshManager {
         }
     }
 
+    /// Reload a controller-issued identity and, optionally, a rotated CA.
+    ///
+    /// This is the runtime seam for controller enrollment/rotation. The leaf
+    /// and CA chain are already validated and persisted by the caller. Existing
+    /// QUIC links keep their TLS session; the next handshake uses the new leaf
+    /// and trusts the new CA. Passing `None` for `ca_certificate_der` keeps the
+    /// current trust anchor (same-CA leaf renewal). Returns the new leaf
+    /// fingerprint.
+    pub fn reload_identity(
+        &self,
+        identity: MeshTlsIdentity,
+        ca_certificate_der: Option<Vec<u8>>,
+        trusted_ca_fingerprint: Option<String>,
+    ) -> Result<String> {
+        self.reload_identity_chain(
+            identity,
+            ca_certificate_der.map(|der| vec![der]),
+            trusted_ca_fingerprint,
+        )
+    }
+
+    /// Reload an identity with a full CA chain (current first, previous during
+    /// a rotation overlap). Passing `None` keeps the current trust anchors.
+    pub fn reload_identity_chain(
+        &self,
+        identity: MeshTlsIdentity,
+        ca_certificates_der: Option<Vec<Vec<u8>>>,
+        trusted_ca_fingerprint: Option<String>,
+    ) -> Result<String> {
+        self.reload_identity_chain_with_deadline(
+            identity,
+            ca_certificates_der,
+            trusted_ca_fingerprint,
+            None,
+        )
+    }
+
+    /// Reload an identity and CA chain with an explicit rotation-overlap
+    /// deadline. The deadline is enforced at every handshake.
+    pub fn reload_identity_chain_with_deadline(
+        &self,
+        identity: MeshTlsIdentity,
+        ca_certificates_der: Option<Vec<Vec<u8>>>,
+        trusted_ca_fingerprint: Option<String>,
+        previous_ca_not_after: Option<i64>,
+    ) -> Result<String> {
+        #[cfg(feature = "quic")]
+        {
+            let runtime = self.quic.as_ref().ok_or_else(|| {
+                MeshError::TransportUnavailable(
+                    "this manager has no QUIC mesh listener configured".to_owned(),
+                )
+            })?;
+            let _rotation = runtime
+                .rotation
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
+            for listener in runtime.listeners() {
+                match &ca_certificates_der {
+                    Some(ca) => listener.reload_identity_with_ca_chain_and_deadline(
+                        identity.clone(),
+                        ca.clone(),
+                        trusted_ca_fingerprint.as_deref(),
+                        previous_ca_not_after,
+                    )?,
+                    None => listener.reload_identity(identity.clone())?,
+                }
+            }
+            match &ca_certificates_der {
+                Some(ca) => runtime
+                    .connector
+                    .reload_identity_with_ca_chain_and_deadline(
+                        identity.clone(),
+                        ca.clone(),
+                        trusted_ca_fingerprint.as_deref(),
+                        previous_ca_not_after,
+                    )?,
+                None => runtime.connector.set_identity(identity.clone()),
+            }
+            let fingerprint = identity.fingerprint();
+            *runtime
+                .fingerprint
+                .lock()
+                .unwrap_or_else(|error| error.into_inner()) = fingerprint.clone();
+            if let Some(listener) = runtime.listeners().next() {
+                *runtime
+                    .trust_mode
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner()) = listener.trust_mode();
+            }
+            let node = {
+                let mut node = self
+                    .identity
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner());
+                node.mesh_quic_fingerprint = Some(fingerprint.clone());
+                node.clone()
+            };
+            if let Some(advertiser) = self
+                ._mdns
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .as_mut()
+            {
+                advertiser.set_node(&node)?;
+            }
+            info!(
+                event = "mesh.identity.reloaded",
+                node_id = %node.id,
+                fingerprint = %fingerprint,
+                ca_rotated = ca_certificates_der.is_some(),
+                "MeshManager: mesh QUIC identity reloaded"
+            );
+            Ok(fingerprint)
+        }
+        #[cfg(not(feature = "quic"))]
+        {
+            let _ = (
+                identity,
+                ca_certificates_der,
+                trusted_ca_fingerprint,
+                previous_ca_not_after,
+            );
+            Err(MeshError::TransportUnavailable(
+                "this build has no QUIC mesh transport".to_owned(),
+            ))
+        }
+    }
+
+    /// Replace the revoked leaf set on every QUIC listener and connector.
+    ///
+    /// Existing links whose peer certificate is revoked are closed immediately;
+    /// every later handshake checks the new fingerprint and issuer-scoped
+    /// serial set. An invalid entry leaves the previous set.
+    pub fn reload_revocations(
+        &self,
+        revoked_fingerprints: &[String],
+        revoked_serials: &[String],
+    ) -> Result<()> {
+        self.reload_scoped_revocations(
+            revoked_fingerprints,
+            revoked_serials,
+            &std::collections::BTreeMap::new(),
+        )
+    }
+
+    /// Replace the revoked sets, including serials scoped to the issuing CA
+    /// fingerprint, and close any revoked active link.
+    pub fn reload_scoped_revocations(
+        &self,
+        revoked_fingerprints: &[String],
+        revoked_serials: &[String],
+        issuer_serials: &std::collections::BTreeMap<String, Vec<String>>,
+    ) -> Result<()> {
+        #[cfg(feature = "quic")]
+        {
+            let runtime = self.quic.as_ref().ok_or_else(|| {
+                MeshError::TransportUnavailable(
+                    "this manager has no QUIC mesh listener configured".to_owned(),
+                )
+            })?;
+            for listener in runtime.listeners() {
+                listener.set_scoped_revocations(
+                    revoked_fingerprints,
+                    revoked_serials,
+                    issuer_serials,
+                )?;
+            }
+            runtime.connector.set_scoped_revocations(
+                revoked_fingerprints,
+                revoked_serials,
+                issuer_serials,
+            )?;
+            Ok(())
+        }
+        #[cfg(not(feature = "quic"))]
+        {
+            let _ = (revoked_fingerprints, revoked_serials, issuer_serials);
+            Err(MeshError::TransportUnavailable(
+                "this build has no QUIC mesh transport".to_owned(),
+            ))
+        }
+    }
+
     /// Add a peer certificate to the QUIC listener's trusted set.
     ///
     /// The manager does this itself before dialling a QUIC peer; it is public
@@ -1253,9 +1479,14 @@ impl MeshManager {
                     "this manager has no QUIC mesh listener configured".to_owned(),
                 )
             })?;
+            let trust_mode = runtime
+                .trust_mode
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .clone();
             let fingerprint = match peer.mesh_quic_fingerprint.as_deref() {
                 Some(fingerprint) => fingerprint.to_owned(),
-                None if matches!(runtime.trust_mode, MeshQuicTrustMode::MeshCa { .. }) => {
+                None if matches!(trust_mode, MeshQuicTrustMode::MeshCa { .. }) => {
                     format_certificate_fingerprint(&[0u8; 32])
                 }
                 None => {
@@ -1358,9 +1589,14 @@ impl MeshManager {
                     peer.id
                 )));
             }
+            let trust_mode = runtime
+                .trust_mode
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .clone();
             let fingerprint = match peer.mesh_quic_fingerprint.clone() {
                 Some(fingerprint) => fingerprint,
-                None if matches!(runtime.trust_mode, MeshQuicTrustMode::MeshCa { .. }) => {
+                None if matches!(trust_mode, MeshQuicTrustMode::MeshCa { .. }) => {
                     format_certificate_fingerprint(&[0u8; 32])
                 }
                 None => {
@@ -3188,6 +3424,17 @@ mod tests {
             matches!(error, MeshError::NoRoute(_)),
             "no peer must be a routable drop, not a malformed-packet error: {error:?}"
         );
+    }
+
+    #[tokio::test]
+    async fn packet_mtu_comes_from_active_peer_transports() {
+        let manager = test_manager();
+        assert!(manager.packet_mtu().await.is_err());
+
+        let mut peer = MeshNode::generate("mtu-peer", "10.200.9.2", 51_820).0;
+        peer.mesh_transports = vec![MeshTransport::WireGuard];
+        manager.add_peer(peer).await.unwrap();
+        assert_eq!(manager.packet_mtu().await.unwrap(), WG_INNER_MTU);
     }
 
     #[tokio::test]

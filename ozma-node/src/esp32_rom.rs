@@ -12,6 +12,7 @@ use md5::{Digest as _, Md5};
 use sha2::Sha256;
 
 use crate::serial_programmer::{EspSerialBootloader, ObservedTarget, PROGRAM_CHUNK_BYTES};
+use ozma_component::update_contract::IdentityAssurance;
 
 const SLIP_END: u8 = 0xc0;
 const SLIP_ESC: u8 = 0xdb;
@@ -134,6 +135,9 @@ impl<T: Esp32RomIo> EspSerialBootloader for Esp32RomBootloader<T> {
                 mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]
             ),
             hardware: "esp32".into(),
+            // Read from eFuse through the ROM bootloader, below any
+            // application firmware on the chip.
+            assurance: IdentityAssurance::HardwareMeasured,
         };
         session.target = Some(target.clone());
         Ok(target)
@@ -583,16 +587,14 @@ mod tests {
         frame
     }
 
-    fn signed(
-        image: &[u8],
-        target: &str,
-    ) -> (SignedUpdate, std::collections::HashMap<String, [u8; 32]>) {
+    fn signed(image: &[u8], target: &str) -> (SignedUpdate, ozma_component::SigningTrustStore) {
         use sha2::{Digest, Sha256};
         let key = IdentityKeyPair::from_seed(&[77; 32]);
         let payload = UpdatePayload {
             contract_version: 1,
             release_id: "esp32-rom-test".into(),
             operation: "initial_flash".into(),
+            flash_method_id: Some("serial_bootloader".into()),
             artifact_type: ArtifactType::FirmwareImage,
             target_id: target.into(),
             compatible_hardware: vec!["esp32".into()],
@@ -603,11 +605,11 @@ mod tests {
             runtime_abi: None,
             capabilities: Default::default(),
             resource_bindings: Default::default(),
+            signature_algorithm: None,
         };
-        (
-            SignedUpdate::sign(payload, "publisher".into(), &key),
-            std::collections::HashMap::from([("publisher".into(), key.public_key())]),
-        )
+        let mut trust = ozma_component::SigningTrustStore::new();
+        trust.insert_ed25519("publisher", key.public_key()).unwrap();
+        (SignedUpdate::sign(payload, "publisher".into(), &key), trust)
     }
 
     fn observed_id() -> String {

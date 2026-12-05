@@ -98,13 +98,26 @@ subset used by sessions:
 - XOR-MAPPED-ADDRESS, XOR-PEER-ADDRESS, XOR-RELAYED-ADDRESS, LIFETIME,
   REQUESTED-TRANSPORT and ERROR-CODE.
 - Long-term credentials (`MD5(username:realm:password)`) with HMAC-SHA1
-  MESSAGE-INTEGRITY, 401/438 challenge retry with nonce refresh, and a
-  background allocation refresh task.
+  MESSAGE-INTEGRITY by default (the coturn profile), plus an explicit RFC 8489
+  `MESSAGE-INTEGRITY-SHA256` profile selected with
+  `TurnConfig::with_integrity_profile(IntegrityProfile::Sha256)`. A server that
+  only implements SHA-1 produces a typed `UnsupportedIntegrityProfile` error;
+  there is no silent downgrade. Both profiles share the same 401/438 challenge
+  retry with nonce refresh and the background allocation refresh task.
+- Once a request is authenticated, a success response must carry a valid
+  MESSAGE-INTEGRITY: missing integrity, an attribute after MESSAGE-INTEGRITY
+  (other than a final FINGERPRINT), a header length that does not end at the
+  integrity attribute, or a bad FINGERPRINT is a protocol error, never an
+  accepted response. A present FINGERPRINT is also verified on STUN Binding
+  and unauthenticated TURN responses. Responses before the challenge
+  (`401`/`438`) and requests are validated by the same strict codec.
 - UDP is complete; TCP and TLS use the RFC 5766 two-byte length framing and
   are available behind the `tcp`/`tls` crate features.
 - Typed errors distinguish timeouts, authentication failures, stale nonces,
-  4xx/5xx server responses, protocol errors and I/O failures. Credentials are
-  redacted from `Debug` and never logged.
+  unsupported integrity profiles, 4xx/5xx server responses, protocol errors and
+  I/O failures. Credentials are redacted from `Debug` and never logged. TURN
+  URL/transport parse errors redact the operator-supplied URL and any embedded
+  credentials.
 
 `ozma-transport` gathers candidates for a local QUIC port:
 
@@ -115,12 +128,14 @@ subset used by sessions:
 | Relay | Successful TURN allocation only | 100 |
 
 Candidates carry an absolute expiry (Unix milliseconds; `0` means no expiry)
-and the node's certificate fingerprint. `CandidateGatherer` attaches them to a
-`TransportDescriptor`/`SessionOffer` through the existing builders; a relay
-candidate is never synthesised from configuration. `CandidateDirector` tries
-candidates in priority order, keeps a winner for a stability window, and
-demotes failed paths; the existing `TransportDirector` still enforces the
-transport tier order (QUIC before relay).
+and the node's certificate fingerprint. A QUIC descriptor or candidate without
+a certificate fingerprint is a typed `client.certificate-pin` failure; the
+client never falls back to trusting the DER certificate supplied by the peer.
+`CandidateGatherer` attaches them to a `TransportDescriptor`/`SessionOffer`
+through the existing builders; a relay candidate is never synthesised from
+configuration. `CandidateDirector` tries candidates in priority order, keeps a
+winner for a stability window, and demotes failed paths; the existing
+`TransportDirector` still enforces the transport tier order (QUIC before relay).
 
 ### Native session relay (QUIC over TURN)
 
@@ -160,6 +175,15 @@ Configuration (node/environment):
 | `OZMA_TURN_USERNAME` / `OZMA_TURN_PASSWORD` | Development long-term credentials; must be set together |
 | `OZMA_TURN_ALLOCATE` | `auto` (default), `always` or `never` |
 
+Controller-issued TURN credentials (environment):
+
+| Variable | Meaning |
+|---|---|
+| `OZMA_TURN_SECRET` / `OZMA_TURN_SECRET_FILE` | Shared secret, at least 32 random bytes; set only one. Never logged or returned. |
+| `OZMA_TURN_PREVIOUS_SECRET` / `OZMA_TURN_PREVIOUS_SECRET_FILE` | Previous rotation secret; verifiers accept it, issuance always uses the current secret. |
+| `OZMA_TURN_REALM` | Realm bound into the username and required by verification (default `ozma`). |
+| `OZMA_TURN_CREDENTIAL_PROFILE` | `hmac-sha1` (default, coturn `use-auth-secret`) or the explicit `hmac-sha256` profile for relays that verify it. |
+
 `auto` and `always` bind one session relay listener at startup when TURN and
 credentials are configured; `never` suppresses relay candidates and the session
 relay listener. Configured STUN servers are queried for server-reflexive
@@ -171,7 +195,13 @@ explicit injection points are `CandidateConfig::turn_credentials` and
 
 TURN credentials are scoped to one session and one allocation. They are
 delivered only in the offer, redacted from debug output, and never written to
-logs or session events. See
+logs or session events. The controller issues usernames of the form
+`<expiry_epoch>:<subject>:<realm>` with `base64(HMAC(secret, username))`; the
+realm and subject are authenticated by the MAC and checked before the MAC,
+which is checked before the embedded expiry. Secrets must be at least 32 random
+bytes. Stock coturn `use-auth-secret` verifies HMAC-SHA1, so keep the default
+credential profile unless the relay deployment is known to verify the explicit
+SHA-256 profile. See
 [`sdk/spec/prose/transport.quic-turn.md`](../sdk/spec/prose/transport.quic-turn.md)
 for the full model and phases.
 
@@ -182,21 +212,22 @@ trait covers listener bind/accept, client connect, bidirectional and
 unidirectional streams, RFC 9221 datagrams, close codes, local/remote
 addresses, ALPN and certificate handling:
 
-- `UserspaceQuicBackend` adapts the existing `quinn` + `rustls` + `rcgen` code.
-  ALPN, certificate pinning, channel ids and the
+- `UserspaceQuicBackend` uses Quinn and rustls/AWS-LC. Native session TLS 1.3
+  requires `X25519MLKEM768` on direct and TURN-relayed paths. ALPN,
+  certificate pinning, channel ids and the
   `[channel: u8][length: u32 BE][payload]` framing are unchanged.
 - `KernelQuicBackend` is compiled behind the `kernel-quic` feature. It is an
   honest stub: construction requires a successful probe, and every
   bind/connect returns a typed `NotImplemented` until the mainline-next kernel
   API is pinned. It never falls back to userspace internally.
 
-Selection is process-wide:
+Native session backend selection:
 
 | `OZMA_QUIC_BACKEND` | Behaviour |
 |---|---|
-| `auto` (default) | Kernel only when `kernel-quic` is compiled **and** the probe succeeds; userspace otherwise |
+| `auto` (default) | Userspace, including on kernel-QUIC-capable hosts |
 | `userspace` | Always `quinn` |
-| `kernel` | Kernel only; typed `BackendUnavailable` when the feature or probe is missing, `NotImplemented` while the adapter is a stub |
+| `kernel` | Typed `BackendUnavailable` for native sessions; the backend cannot enforce the required TLS profile |
 
 The probe (`KernelQuicProbe`) is Linux-only and cached for the life of the
 process. It attempts
@@ -209,8 +240,8 @@ remains the shipping default.
 
 `ozma_transport::quic::backend_status()` returns the requested selection, the
 resolved backend (`None` on a typed selection failure), the cached probe result
-and a one-line explanation. The node's diagnostic report exposes the same
-snapshot as the `quic-backend` check. Session listeners can also be bound with
+and a one-line explanation. The node's `quic-backend` check uses
+`session_backend_status()` to reflect the native session policy. Listeners can also be bound with
 an explicit backend (`QuicServer::bind_with_backend` /
 `QuicClient::connect_with_backend`) for tests and CI matrices.
 
@@ -219,7 +250,19 @@ Kernel datapath work is deferred until the exact mainline-next
 certificate plumbing) is pinned. At that point `KernelQuicBackend` implements
 the same trait; no wire or channel change is needed.
 
+### WebTransport TLS
+
+The HTTP/3 WebTransport listener and native WebTransport client also require
+`X25519MLKEM768`. Browsers must offer it in QUIC. SHA-256 certificate hash
+verification still applies; a correct hash alone cannot authorize a classical
+handshake. See [browser verification](crypto-inventory.md).
+
+There is no certificate-validation bypass feature or API in release builds; the native proof client always pins a SHA-256 hash.
+
 ## Mesh transports (QUIC alternative to WireGuard)
+
+Mesh QUIC requires the same `X25519MLKEM768` group and retains its separate
+mutual certificate trust and revocation rules.
 
 The mesh overlay (`10.200.0.0/16`, routes, DNS and policy) can be carried by
 either WireGuard or a QUIC tunnel. Addressing and routing are identical; only
@@ -308,22 +351,24 @@ The QUIC listener is provisioned whenever mesh is enabled for `auto`/`quic`
   the node). `MeshTlsIdentity::load_or_create_issued` issues a 90-day node
   certificate (configurable validity) with CN/SAN = node id, signed by the CA;
   the certificate, key and `quic-identity.issuer.json` sidecar are persisted
-  `0600`. `MeshQuicConfig` carries `ca_certificate` (DER), `ca_path`,
-  `trusted_ca_fingerprint`, `revoked_fingerprints` and `allow_self_signed`.
-  `MeshQuicConfig::provision_with_ca(..., Some(Arc<MeshCa>))` is the explicit
-  runtime injection point; the controller/Connect distribution of the CA
-  bundle and revocation list is a follow-up.
-- **Handshake checks.** In CA mode the client verifies the chain to the CA,
-  the validity window, server-auth EKU and the expected node id as a DNS SAN;
-  the listener verifies the chain/client-auth EKU and that the leaf's SAN is a
-  trusted node id. A CA-signed certificate for the wrong node id is rejected.
-  Self-signed peers are rejected unless `allow_self_signed` is explicitly set
-  (migration only). `revoked_fingerprints` is checked in both modes. Revoked
-  and expired certificates surface as typed
+  `0600`. `MeshQuicConfig` carries `ca_certificate` (DER),
+  `additional_ca_certificates` (the previous CA during a rotation overlap),
+  `ca_path`, `trusted_ca_fingerprint`, `revoked_fingerprints`,
+  `revoked_serials` and `allow_self_signed`.
+  `MeshQuicConfig::provision_with_ca(..., Some(Arc<MeshCa>))` remains the local
+  signing injection point; controller-issued identities use
+  `provision_with_issued` / `from_issued` / `from_issued_chain` instead.
+- **Handshake checks.** In CA mode the client verifies the chain to any trusted
+  CA in the configured chain, the validity window, server-auth EKU and the
+  expected node id as a DNS SAN; the listener verifies the chain/client-auth EKU
+  and that the leaf's SAN is a trusted node id. A CA-signed certificate for the
+  wrong node id is rejected. Self-signed peers are rejected unless
+  `allow_self_signed` is explicitly set (migration only). Revocations are
+  checked by leaf SHA-256 fingerprint **and** by X.509 serial in both modes.
+  Revoked and expired certificates surface as typed
   `TunnelCertificateRevoked`/`TunnelCertificateExpired` errors where the TLS
   alert reaches this side; other failures are `TunnelUnauthenticated` or
-  `TunnelUntrustedCa`. There is no CRL/OCSP fetch; revocation is an explicit
-  fingerprint list.
+  `TunnelUntrustedCa`.
 - **Rotation.** `MeshTlsIdentity::rotate(&ca)` issues a fresh key/certificate
   signed by the same CA and persists it atomically (`0600`).
   `QuicTunnelListener::reload_identity` swaps the TLS server configuration for
@@ -332,16 +377,218 @@ The QUIC listener is provisioned whenever mesh is enabled for `auto`/`quic`
   `mesh_quic_fingerprint`, and emits a secret-free `mesh.identity.rotated`
   event. Existing QUIC links keep their established session; peers that trust
   the CA need no re-pinning. Rotation is not attempted for a self-signed
-  identity (typed `RotationInvalid`).
+  identity (typed `RotationInvalid`). Controller CA rotation additionally keeps
+  the previous CA certificate as a second trust anchor for an overlap window;
+  `reload_identity_with_ca_chain` installs both, and
+  `QuicTunnelListener::set_revocations` / `QuicTunnelConnector::set_revocations`
+  apply a verified revocation feed without dropping live links.
 - An inbound certificate is accepted only if it is in the listener's trusted
   set (registered peers, or configured peers pre-trusted at startup). A trusted
   inbound link that arrives before the peer record is parked and adopted by
   `add_peer`, never silently dropped.
-- **Follow-ups.** Controller/Connect must distribute the CA certificate (and
-  optionally the signing key for controller-issued identities), expose the
-  revocation list and a rotation API, and Connect's relay must trust the mesh
-  CA instead of a per-device client pin. Until then the node-side config and
-  `rotate_identity` API are the integration seam.
+
+### Mobile enrollment, renewal, and attestation
+
+The mobile API (`/api/v1/mobile/*`) uses a separate P-256 Mobile Client CA.
+Its certificate/key pair and the device/revocation ledger live under
+`OZMA_MOBILE_STATE_DIR` (default `<controller>/mobile_state`):
+`mobile-ca.cert.pem`, `mobile-ca.key.pem`, and
+`mobile-enrollment-state.json`, all `0600` in a `0700` directory. They are
+loaded on startup; a partial, malformed, or mismatched pair/state raises a
+typed `mobile_ca_*`/`mobile_state_*` error instead of regenerating the CA.
+
+| Endpoint | Authentication |
+|---|---|
+| `POST /api/v1/mobile/enroll` | Single-use 10-minute enrollment token plus optional server-verified attestation token |
+| `POST /api/v1/mobile/renew` | Current mTLS client certificate plus a signature from its private key |
+
+**Client certificate source.** The controller reads the client certificate from
+the ASGI TLS extension (`scope["extensions"]["tls"]["client_cert"]`), a raw
+`ssl_object` or `transport.get_extra_info("peercert")`, or middleware-set
+`request.state.mtls_cert_pem`. Proxy headers (`X-Client-Cert`,
+`X-SSL-Client-Cert`) are ignored unless the TCP peer IP matches a CIDR in
+`OZMA_TRUST_CLIENT_CERT_PROXY`; otherwise a supplied header is rejected with
+`untrusted_client_cert_source`.
+
+**Renewal proof of possession.** A renewal request carries `csr_pem` and
+`renew_proof: {signature, timestamp, expires_at}`. The signature is ECDSA
+P-256/SHA-256 made by the current certificate key over the canonical payload:
+
+```
+ozma-mobile-renew-proof-v1
+old_cert_sha256=<hex SHA-256 of the current certificate DER>
+new_spki_sha256=<hex SHA-256 of the CSR SubjectPublicKeyInfo DER>
+user_id=<certificate user id>
+device_id=<certificate device id>
+timestamp=<unix seconds>
+expires_at=<unix seconds>
+```
+
+The controller rejects missing/malformed proofs, signatures from another key,
+reused proofs, proofs older than 300 seconds, proofs expiring in the past, and
+proof lifetimes over 600 seconds. A CSR reusing the current key is
+`renew_key_unchanged`. The replacement is issued first; the old serial is then
+revoked and the ledger persisted. The optional `device_id` body field, when
+present, must match the certificate.
+
+**Attestation.** Enrollment accepts `attestation_token` and never trusts
+client-supplied `key_attestation`, `play_integrity_verdict`, or `verified`
+claims. A configured `AttestationVerifier` validates the token server-side and
+can return `verified`; without one the device is recorded `unverified`
+(`attestation_verifier_not_configured`). When `require_device_integrity` is
+enabled, any verdict other than `verified` is rejected with
+`403 integrity_required`, including when no verifier is configured. The
+Play Integrity / Android Key Attestation / App Attest adapter is the remaining
+external integration.
+
+### Controller-issued mesh CA (QUIC identity enrollment)
+
+The controller is the mesh CA for controller-managed fleets. It holds the
+signing key; nodes only receive a leaf and the public CA chain, so peers trust
+the CA instead of pinning every leaf fingerprint.
+
+| Setting | Meaning |
+|---|---|
+| `OZMA_MESH_CA_ENABLED` | `1`/`true` enables the CA; unset means "enabled when `OZMA_MESH_CA_DIR` is set" |
+| `OZMA_MESH_CA_DIR` | CA state directory (default `<controller>/mesh_ca`), created `0700` |
+| `OZMA_MESH_CA_VALIDITY_DAYS` | Node leaf lifetime (default 90, max 365) |
+
+The CA is an ECDSA P-256 X.509 CA valid for ten years. `mesh-ca.cert.pem` and
+`mesh-ca.key.pem` are written `0600`; the private key is never serialized in an
+API response or log. Only the public certificate, its lowercase hex SHA-256
+fingerprint and the leaf expiry leave the controller.
+
+Enrollment endpoints:
+
+| Endpoint | Behaviour |
+|---|---|
+| `GET /api/v1/mesh/ca` | Public CA status: certificate PEM, fingerprint, CA expiry, chain and `previous_ca_not_after` during an overlap; `404 mesh_ca_not_configured` when disabled |
+| `POST /api/v1/mesh/ca/enroll` | One-time enrollment token required (always, even with controller auth disabled); `{csr}` returns `mesh_ca_certificate`, `mesh_ca_chain`, `mesh_ca_expires_at`, `mesh_ca_not_after`, `mesh_ca_fingerprint` and, during overlap, `previous_ca_not_after`. The signing identity and key binding come from the token; a supplied `node_id` is only checked for mismatch |
+| `GET /api/v1/mesh/ca/revocations` | Node bearer token required when auth is enabled; returns the CA-signed revocation feed |
+| `POST /api/v1/mesh/ca/revoke`, `/unrevoke` | Admin; revoke/unrevoke by `node_id` (latest ledger leaf), `fingerprint`, or `serial`. Nodes apply signed feeds additively so an older feed cannot erase a revocation; un-revoking therefore requires an explicit local state clear or a fresh identity/re-enrollment before the leaf is trusted again |
+| `POST /api/v1/mesh/ca/rotate` | Admin; rotate the CA with `overlap_seconds` (default 7 days) |
+| `POST /api/v1/mesh/ca/overlap` | Admin; set/clear the previous-CA overlap (`0` clears) |
+| `POST /api/v1/mesh/ca/enrollment-token` | Admin; create a single-use token bound to `node_id` and the CSR public key (supply `csr` or its SPKI SHA-256), with `ttl_seconds`; the token is returned once and only its SHA-256 digest is persisted |
+| `POST /api/v1/nodes/register` | Auth-exempt bootstrap; plain registration still works but never grants a certificate. A CSR is signed only when the body also carries a valid `mesh_enrollment_token` bound to the same node id and key; may return a node bearer token (not an enrollment grant) |
+
+A mesh node id must be a single lowercase DNS label
+`[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?`; wildcards, slashes, spaces, dots, empty
+and uppercase ids are rejected before a token is created or a CSR is signed.
+Registration also rejects an unsafe `mesh_node_id` field, while legacy mDNS
+`id` values remain valid for plain registration.
+
+CSR validation requires a valid PKCS#10 signature, a subject CN exactly equal to
+the token-bound `node_id`, and exactly one DNS SAN equal to it. A mismatch is
+`mesh_ca_node_mismatch`; malformed PEM is `mesh_ca_csr_malformed` / missing is
+`mesh_ca_csr_missing`. The leaf has CN/SAN = node id, server+client auth EKU,
+`0600` key material and the CA chain. The controller records every issued leaf
+in `mesh-revocations.json` (`0600`) so an operator can revoke by node id; the
+node persists `quic-identity.cert.der`, `quic-identity.key.der`,
+`mesh-ca.cert.pem` (a concatenated chain during overlap) and
+`quic-identity.issuer.json` under the mesh state directory.
+
+Startup order is: load the persisted node token, fetch CA status, load/renew the
+leaf, fetch and verify the revocation feed, provision the QUIC listener, then
+register. Direct registration carries the CSR as a fallback for controllers
+that only implement the registration response. A controller without a CA, an
+unreachable endpoint, or an invalid response leaves the persisted identity or
+the self-signed pinning mode active; the node logs the explicit `trust_mode`
+(`mesh-ca:<fingerprint>` or `self-signed-pin`).
+
+Renewal runs every six hours. The node enrolls a fresh key/CSR when the leaf
+expires within seven days or when the controller advertises a different CA
+fingerprint. The response is validated against any CA in the advertised chain
+and the pending key before an atomic persist; a typed failure keeps the old
+identity usable. `MeshManager::reload_identity_chain` swaps the listener TLS
+config and connector identity for new handshakes. Existing QUIC links survive,
+and peers trusting the CA reconnect without re-pinning.
+
+**Revocation feed.** `GET /api/v1/mesh/ca/revocations` returns
+`{issued_at, expires_at, key_id, revoked: [{serial, fingerprint, reason}],
+content_hash, signed_payload, signature, signature_algorithm}`. `signed_payload`
+is compact canonical JSON (sorted keys) carrying `version`, timestamps, `key_id`
+and the sorted revocation list; `content_hash` is its SHA-256 and `signature` is
+ECDSA P-256/SHA-256 over those exact bytes with the mesh CA key. `key_id` is the
+CA certificate SHA-256.
+
+Nodes verify the feed against **every** trusted CA in the configured rotation
+chain, accept each valid signature view, and merge them. Fingerprints are
+global and additive; serial revocations are scoped to the signing CA key id, so
+a serial from one issuer can never revoke a leaf from another issuer (the leaf
+AuthorityKeyIdentifier is matched to the CA SubjectKeyIdentifier). A feed is
+rejected when it is past `expires_at`, issued more than five minutes in the
+future, has an excessive validity window, or has an `issued_at` that is not
+newer than the last applied value for that signing CA. The last applied
+`issued_at` per CA key id is persisted `0600` in
+`mesh-revocation-state.json` in the node state directory, so replaying an older
+valid feed cannot erase a revocation. A controller outage or unverifiable feed
+never clears the current set.
+
+Applying a feed also closes any active QUIC link whose peer certificate is now
+revoked. TLS 1.3 session tickets and resumption are disabled on mesh client and
+server configs (`send_tls13_tickets = 0`, `Resumption::disabled()`), so a
+revoked peer cannot hide behind a cached ticket; every connection performs a
+full certificate check.
+
+During a CA rotation overlap the feed additionally carries
+`signatures: [{key_id, content_hash, signed_payload, signature,
+signature_algorithm}, ...]` with one entry per CA key (current first, previous
+second). Each entry signs its own canonical body because `key_id` is part of the
+body. A node verifies any entry whose `key_id` matches an anchor it trusts, so a
+node that has not yet learned the new CA still accepts the previous-CA
+signature. The Rust verifier accepts either valid entry and fails closed if none
+matches the trusted CA.
+
+**CA rotation overlap.** `POST /api/v1/mesh/ca/rotate` creates a new CA
+key/certificate, archives the previous public certificate and advertises a
+chain of current + previous until the overlap deadline. `mesh_ca_not_after` is
+the current CA expiry and `previous_ca_not_after` is the overlap deadline (the
+previous leaf trust expires with it). Rotation stages the new pair, fsyncs it,
+archives the previous certificate/key and rotation state, then atomically
+installs the staged pair; a crash at any point either leaves the old pair usable
+or is completed from `mesh-ca.next.*` on the next start. The previous private
+key is retained `0600` only for the overlap so revocation feeds can be
+dual-signed, and is deleted when the overlap is cleared or has expired. Nodes
+install both anchors, accept leaves signed by either until that deadline, and
+after it retain only the current CA; a leaf still signed by the retired CA
+forces re-enrollment. The deadline is checked inside the TLS verifier at every
+handshake, not only when the identity file loads, so a long-running listener
+stops trusting the previous CA without a restart. Existing links keep their TLS
+session throughout.
+
+**Enrollment auth.** Every CSR signature requires an operator-provisioned
+one-time token from `POST /api/v1/mesh/ca/enrollment-token`, bound to one node
+id and one CSR public key (SPKI SHA-256). Tokens expire (default one hour), are
+single use, are returned once, and are persisted only as SHA-256 digests in
+`mesh-enrollment-tokens.json` (`0600`). Enrollment consumes the token only after
+the CSR signature/CN/SAN and key binding validate but before signing, so replay
+or concurrent requests cannot mint twice. With controller auth enabled, the
+revocation feed and `/api/v1/turn/credentials` still require a node bearer token
+from `node_tokens.json` (or `OZMA_NODE_API_TOKEN`); that bearer token
+authenticates those requests but never authorises a certificate. Registration
+stays auth-exempt, stores a supplied `api_token`, and returns a node bearer
+token (`node_enrollment_token`) when it minted one.
+
+The node takes the one-time token from `--mesh-enrollment-token` /
+`OZMA_MESH_ENROLLMENT_TOKEN`, or `--mesh-enrollment-token-file` (a regular file,
+mode `0600`). It is sent only to `POST /api/v1/mesh/ca/enroll` and as
+`mesh_enrollment_token` beside the CSR in registration; the persistent bearer
+token is never used for issuance. With no one-time token the node does **not**
+create a CSR or request a certificate: it uses a persisted CA-issued identity
+if present, otherwise the explicit `self-signed-pin` trust mode, and logs
+`mesh_enrollment_token_missing`. A rejected or failed enrollment keeps the
+persisted identity and logs `mesh_enrollment_token_rejected`; there is no
+unauthenticated CSR fallback. The node stores the bearer token `0600` as
+`mesh-enrollment.token`.
+
+**Operator note — rotation/re-enrollment.** A certificate can be issued only
+once per one-time token, and tokens expire. To re-enroll or rotate a node's leaf,
+provision a fresh token bound to the node id and the **new** CSR key, then
+restart the node (or wait for the renewal loop). Reusing a consumed token,
+reusing a token bound to an old CSR key, or copying a token to another node id
+is rejected. Provision tokens from an admin session with the node's current CSR
+(or its SPKI SHA-256); never place a token in mDNS TXT, logs or the registration
+body without its CSR.
 
 ### QUIC mesh relay (TURN)
 
@@ -445,9 +692,66 @@ both it and an HTTP 200 from the controller `/health` route.
 
 ## Security Envelope
 
-All protocols operate **inside a WireGuard mesh** (overlay network `10.200.0.0/16`, tunnel port UDP 51820). WireGuard provides mutual device authentication (Curve25519 keypairs) and encryption (ChaCha20-Poly1305) for every byte on every path. Where WireGuard is unavailable or blocked, the same overlay can be carried by a QUIC mesh tunnel with TLS 1.3 and mutual certificate pinning; the overlay address, route, DNS and policy behaviour is identical. No individual protocol needs its own encryption layer.
+All protocols operate **inside a WireGuard mesh** (overlay network `10.200.0.0/16`, tunnel port UDP 51820). WireGuard provides mutual device authentication (Curve25519 keypairs) and encryption (ChaCha20-Poly1305) for every byte on every path. Where WireGuard is unavailable or blocked, the same overlay can be carried by a QUIC mesh tunnel with TLS 1.3 and mutual certificate pinning; the overlay address, route, DNS and policy behaviour is identical. HID/control over the legacy UDP envelope additionally requires the controller's authenticated XChaCha20-Poly1305 session and is fail-closed; all other protocols rely on the overlay.
 
 See [security.md](security.md) for the full security architecture.
+
+---
+
+## Session tokens
+
+Native session `Hello` carries a short-lived token. The token binds the
+session, client, optional node, issued permissions, and an exact
+issuer/audience/key-id/purpose policy to one HMAC-SHA-256 signature.
+
+Wire form: `st3-hs256.<base64url(JSON claims)>.<base64url(HMAC-SHA-256)>`.
+The MAC covers the domain separator `ozma-session-token\0` followed by the
+exact bytes `st3-hs256.<payload>`, including the dot. The profile string is
+authenticated, so it cannot be downgraded without breaking the MAC.
+`tests/fixtures/crypto/session-token-st3-hs256-v1.json` pins a fixed
+secret/claims/nonce, the canonical claims JSON, the payload, the MAC and the
+complete token; `ozma-auth` and the Python fixture test must both reproduce it.
+
+| Claim | Meaning |
+|---|---|
+| `iss` | Issuer. Exact match required by the verifier policy. Default `ozma`. |
+| `aud` | Audience. Exact match required. Default `ozma-node`. |
+| `kid` | Key id of the HMAC secret. Must be in the verifier's trusted set. |
+| `purpose` | Token class. Exact match required. Default `session.media`. |
+| `session_id` | The one session this token authorizes. |
+| `client_id` | The paired client that may present it. |
+| `node_id` | Optional node binding; media tokens always carry it in the Rust node. |
+| `permissions` | Scoped permissions granted for the session. |
+| `issued_at`, `expires_at` | Unix seconds; expiry is exclusive (`now >= expires_at`). |
+| `nonce` | Fresh 128-bit random value for replay detection. |
+
+**Verification policy.** The verifier requires the configured `iss`, `aud`,
+and `purpose` exactly, selects the HMAC key by `kid`, and rejects any key id
+that is unknown, retired, blank, or over 128 bytes. Node media admission calls
+`verify_for_node`, then checks that the token's `session_id` matches the
+`Hello` and its `client_id` matches the session owner. Any mismatch, malformed
+claim, bad MAC, unknown key, or replayed nonce is a typed `token.invalid`;
+expiry remains `token.expired`.
+
+**Replay cache.** `TokenVerifier` can keep a bounded
+`{nonce -> forget_at}` cache. Entries are retained until the token expires or
+the configured TTL passes, whichever is sooner; at capacity the entry closest
+to expiry is evicted. The Rust node enables it with a 3600 s TTL and 4096
+entries. The cache is best-effort: a stateless verifier, a restart, or an
+eviction still relies on short token lifetimes to bound replay. Keep token TTLs
+short and do not treat the cache as durable single-use state.
+
+**Rotation.** Add the new `{kid, secret}` to every verifier first, switch the
+issuer's active `kid` (and policy if it changes), keep both keys trusted for at
+least the longest token TTL plus clock skew, then remove the old key. A token
+signed by a retired key id is rejected. Rotation does not require a profile
+change.
+
+**Cutover.** `st2-hs256` tokens and the older profile-less envelope are
+rejected explicitly; there is no dual-read. This is the one-release rollback
+boundary: the previous release still verifies what it issued, but this release
+requires clients and controllers to re-request an `st3` token. A client that
+caches an offer token across the upgrade must fetch a new offer.
 
 ---
 
@@ -459,7 +763,7 @@ Port 51820 is the only port exposed on the physical network. All other ports are
 |---|---|---|---|
 | **51820** | **UDP** | **Any ↔ Controller** | **WireGuard tunnel** |
 | 51821 | UDP | Any ↔ Any | QUIC mesh tunnel listener (`OZMA_MESH_QUIC_PORT`) |
-| 7331 | UDP | Controller → Node | HID keyboard/mouse reports |
+| 7331 | UDP | Controller → Node | HID keyboard/mouse reports (AEAD session required; legacy UDP) |
 | 7332 | UDP | Controller → Node | MJPEG camera feed |
 | 6980 | UDP | Bidirectional | VBAN uncompressed audio |
 | 7340 | UDP | Bidirectional | Opus RTP compressed audio |
@@ -493,7 +797,7 @@ Nodes announce themselves using mDNS.
 | `cap` | `hid,audio,camera` | Comma-separated declared capabilities |
 | `api_port` | `7382` | Node HTTP API port |
 | `quic_port` | `4433` | Native QUIC/WebTransport port, when enabled |
-| `hid_port` | `7331` | HID listener port (legacy UDP) |
+| `hid_port` | `7331` | HID listener port (legacy UDP, AEAD session required) |
 | `audio_port` | `6980` | VBAN audio port |
 | `stream_port` / `stream_path` | `7382` / `/hls` | Capture stream endpoint |
 | `hw` | `milkv-duo-s` | Hardware platform identifier |
@@ -532,7 +836,12 @@ Mouse payload (6 bytes):
   X/Y are 0–32767 absolute coordinates.
 ```
 
-The Controller captures evdev events, translates to HID reports, and sends them over UDP to the active node's HID port.
+The Controller captures evdev events, translates to HID reports, and sends them
+over UDP to the active node's HID port **only after an authenticated encrypted
+session is established** (see [Encrypted Wire Format](#encrypted-wire-format)).
+The legacy UDP envelope is the `0x01`/`0x02` payload inside the AEAD frame, not
+the bare `type || payload` bytes. If the active node has no session, the
+controller drops and counts the event; there is no plaintext fallback.
 
 ---
 
@@ -729,6 +1038,10 @@ Bytes 10-N:  Ciphertext + 16-byte Poly1305 MAC
 3. Node responds: version + ephemeral pubkey + signature + certificate + timestamp
 4. Both compute X25519 DH → HKDF-SHA256 → session keys (separate send/recv)
 5. Channel binding: both verify a session ID derived from the transcript hash
+6. PyNaCl is mandatory for all of the above. If it is missing, the controller
+   raises `CryptoConfigError` at startup and does not run degraded. There is no
+   plaintext or HMAC-only transport mode; `OZMA_ALLOW_INSECURE_TRANSPORT` has
+   been removed. Unauthenticated HID events are dropped and counted.
 
 ## Message Versioning
 
@@ -761,8 +1074,9 @@ native sessions and JSON for the legacy/debug path. Consequences:
 
 The legacy UDP AEAD envelope is separate from the session protocol and remains
 in use by controller-compatible HID/audio until the encrypted path is
-implemented by the Rust node. The table above is the implementation contract;
+implemented by the Rust node. It is fail-closed: HID requires an authenticated
+session and is dropped otherwise, PyNaCl is mandatory, and no plaintext or
+HMAC-only fallback exists. The table above is the implementation contract;
 the older `protocol/specs` documents (which used different values) are retired
 and now live, unedited, in `sdk/spec/prose/protocol/`. The SDK owns the
 protocol specifications; this document is a summary, not the contract.
-

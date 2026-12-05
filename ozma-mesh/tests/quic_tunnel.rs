@@ -105,17 +105,92 @@ async fn connect_pair(
 }
 
 #[tokio::test]
+async fn revoking_a_peer_closes_the_active_link_and_blocks_reconnect() {
+    use std::sync::Arc;
+
+    let config = QuicTunnelConfig {
+        mtu: 1200,
+        handshake_timeout: Duration::from_secs(2),
+        ..QuicTunnelConfig::default()
+    };
+    let identity_a = identity("node-a");
+    let identity_b = identity("node-b");
+    let node_a = node("node-a", "10.200.1.1");
+    let node_b = node("node-b", "10.200.2.1");
+
+    let listener = Arc::new(
+        QuicTunnelListener::bind(
+            "127.0.0.1:0".parse().expect("loopback"),
+            identity_b.clone(),
+            vec![
+                TrustedMeshPeer::new(node_a.clone(), identity_a.fingerprint())
+                    .expect("trusted peer"),
+            ],
+            config.clone(),
+        )
+        .expect("bind listener"),
+    );
+    let address = listener.local_addr().expect("listener address");
+    let accept = tokio::spawn({
+        let listener = Arc::clone(&listener);
+        async move { listener.accept().await }
+    });
+    let connector =
+        Arc::new(QuicTunnelConnector::new(identity_a.clone(), config.clone()).expect("connector"));
+    let descriptor =
+        TunnelDescriptor::quic(address.to_string(), identity_b.fingerprint(), None, 1200);
+    let client = connector
+        .connect(node_b.clone(), &descriptor)
+        .await
+        .expect("initial connection");
+    let server = accept.await.expect("accept task").expect("server accept");
+    assert!(client.is_established() && server.is_established());
+
+    // Revoke node-a on the listener only. The server must close the existing
+    // authenticated connection instead of leaving a revoked session running.
+    listener
+        .set_revocations(&[identity_a.fingerprint()], &[])
+        .expect("apply revocation");
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while client.is_established() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("server must close the revoked active link");
+
+    // A cached TLS ticket must not let the revoked client resume or complete a
+    // fresh handshake. The listener also sends zero tickets, so no resume is
+    // possible; the reconnect is rejected by the full certificate check.
+    let error = connector
+        .connect(node_b, &descriptor)
+        .await
+        .expect_err("revoked client cannot reconnect");
+    let _ = error;
+    client.close().await.ok();
+    listener.close();
+}
+
+#[tokio::test]
 async fn two_endpoints_exchange_ipv4_packets_both_ways() {
     let config = QuicTunnelConfig {
         mtu: 1200,
         ..QuicTunnelConfig::default()
     };
-    let (_identity_a, _identity_b, _node_a, _node_b, client, server) = connect_pair(config).await;
+    let (identity_a, identity_b, _node_a, _node_b, client, server) = connect_pair(config).await;
 
     assert_eq!(client.transport(), MeshTransport::Quic);
     assert_eq!(server.transport(), MeshTransport::Quic);
     assert_eq!(client.peer().id, "node-b");
     assert_eq!(server.peer().id, "node-a");
+    assert_eq!(
+        client.peer_certificate_fingerprint(),
+        identity_b.fingerprint_bytes()
+    );
+    assert_eq!(
+        server.peer_certificate_fingerprint(),
+        identity_a.fingerprint_bytes()
+    );
     assert_eq!(client.mtu(), 1200);
     assert_eq!(server.mtu(), 1200);
     assert!(client.is_established());

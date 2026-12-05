@@ -22,6 +22,7 @@ fn relay_config(server: &TestTurnServer, turn: TurnConfig) -> TurnRelayConfig {
         server: server.turn_server(TurnTransport::Udp),
         credentials: credentials(),
         turn,
+        permission_ips: Vec::new(),
     }
 }
 

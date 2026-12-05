@@ -6,6 +6,8 @@
 
 use thiserror::Error;
 
+use crate::message::IntegrityProfile;
+
 /// Result alias for TURN operations.
 pub type Result<T> = std::result::Result<T, TurnError>;
 
@@ -49,9 +51,23 @@ pub enum TurnError {
     #[error("invalid TURN configuration: {0}")]
     Config(String),
 
+    /// TLS trust or handshake failure. The message never contains credentials.
+    #[error("TURN TLS error: {0}")]
+    Tls(String),
+
     /// The selected client-to-server transport is not compiled in.
     #[error("TURN transport {0} is not supported in this build")]
     UnsupportedTransport(&'static str),
+
+    /// The server only implements a weaker message-integrity profile.
+    #[error(
+        "TURN server does not support MESSAGE-INTEGRITY-SHA256; \
+         it only offers {offered}"
+    )]
+    UnsupportedIntegrityProfile {
+        /// Profile the server accepted (currently HMAC-SHA1).
+        offered: IntegrityProfile,
+    },
 }
 
 impl TurnError {
@@ -77,6 +93,16 @@ impl TurnError {
     /// True when the credential was rejected.
     pub fn is_authentication_failure(&self) -> bool {
         matches!(self, Self::Unauthorized(_))
+    }
+
+    /// True when TLS trust or the handshake failed.
+    pub fn is_tls_failure(&self) -> bool {
+        matches!(self, Self::Tls(_))
+    }
+
+    /// True when the server refused the requested integrity profile.
+    pub fn is_integrity_profile_unsupported(&self) -> bool {
+        matches!(self, Self::UnsupportedIntegrityProfile { .. })
     }
 
     /// Build a typed error from a STUN error response.
@@ -119,5 +145,24 @@ mod tests {
         let error = TurnError::Unauthorized("bad credential".to_string());
         assert!(error.is_authentication_failure());
         assert!(!error.to_string().contains("secret"));
+    }
+
+    #[test]
+    fn tls_errors_are_identifiable() {
+        let error = TurnError::Tls("invalid peer certificate: UnknownIssuer".to_string());
+        assert!(error.is_tls_failure());
+        assert!(!error.to_string().contains("secret"));
+    }
+
+    #[test]
+    fn unsupported_integrity_profile_is_typed() {
+        let error = TurnError::UnsupportedIntegrityProfile {
+            offered: IntegrityProfile::Sha1,
+        };
+        assert!(error.is_integrity_profile_unsupported());
+        assert!(!error.is_retryable());
+        let text = error.to_string();
+        assert!(text.contains("MESSAGE-INTEGRITY-SHA256"));
+        assert!(text.contains("HMAC-SHA1"));
     }
 }

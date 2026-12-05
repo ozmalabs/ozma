@@ -9,24 +9,30 @@ license     = "AGPL-3.0-only"
 default = ["quic"]
 # IP-over-QUIC tunnel dataplane (quinn + rustls). The WireGuard path and the
 # transport selection model are always compiled.
-quic = ["dep:quinn", "dep:rustls", "dep:rcgen", "dep:time", "dep:ozma-turn", "ozma-turn/relay-socket"]
+quic = ["dep:quinn", "dep:rustls", "dep:rcgen", "dep:time", "dep:x509-parser", "dep:ring", "dep:ozma-crypto", "dep:ozma-turn", "ozma-turn/relay-socket"]
 # Linux TUN bridge for a MeshLink (uses the existing bounded packet pump).
 tun = ["quic"]
 
 [dependencies]
 # Userspace WireGuard (Cloudflare boringtun)
 boringtun    = { version = "0.7.1", default-features = false }
+ozma-crypto  = { path = "../ozma-crypto", optional = true, features = ["hybrid-tls"] }
 
-# QUIC mesh tunnels: TLS 1.3 only, ring provider, no aws-lc native build.
+# QUIC mesh tunnels: TLS 1.3 with required hybrid key exchange.
 quinn        = { version = "0.11", optional = true, default-features = false, features = ["rustls-ring", "runtime-tokio", "log"] }
 # TURN-relayed QUIC mesh paths reuse the native TURN client (UDP, TCP, TLS).
 ozma-turn    = { path = "../ozma-turn", features = ["tcp", "tls"], optional = true }
-rustls       = { version = "0.23", optional = true, default-features = false, features = ["ring", "std", "logging"] }
+rustls       = { workspace = true, optional = true, features = ["ring", "std", "logging"] }
 # Mesh QUIC identity provisioning: self-signed fallback, optional mesh CA,
 # node certificate issuance and rotation.
-rcgen        = { version = "0.13", optional = true, default-features = false, features = ["crypto", "ring", "x509-parser"] }
+rcgen        = { version = "0.13", optional = true, default-features = false, features = ["crypto", "ring", "pem", "x509-parser"] }
 # Certificate validity windows for CA-issued node identities.
-time         = { version = "0.3", optional = true, default-features = false, features = ["std"] }
+time         = { version = "0.3", optional = true, default-features = false, features = ["std", "parsing"] }
+# Controller-issued leaf/CA validation (chain, SAN, validity) before persisting.
+x509-parser  = { version = "0.16", optional = true, default-features = false }
+# ECDSA P-256 verification of the controller signing key (same ring provider
+# rustls uses). No signing happens on the node.
+ring         = { version = "0.17", optional = true }
 
 # mDNS advertising / browsing (_ozma._udp.local)
 libmdns      = "0.7"
@@ -87,6 +93,16 @@ path = "tests/quic_relay.rs"
 required-features = ["quic"]
 
 [[test]]
+name = "live_turn"
+path = "tests/live_turn.rs"
+required-features = ["quic"]
+
+[[test]]
 name = "quic_ca"
 path = "tests/quic_ca.rs"
+required-features = ["quic"]
+
+[[test]]
+name = "quic_enrollment"
+path = "tests/quic_enrollment.rs"
 required-features = ["quic"]

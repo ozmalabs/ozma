@@ -14,11 +14,12 @@ import pytest
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 _CONTROLLER = _REPO_ROOT / "controller"
 import sys
+
 if str(_CONTROLLER) not in sys.path:
     sys.path.insert(0, str(_CONTROLLER))
 
-from asset_repository import AssetRepository, AssetSignatureError, AssetSyncPolicy  # noqa: E402
-from asset_trust import canonical_index_payload, canonical_json  # noqa: E402
+from asset_repository import AssetRepository, AssetSignatureError, AssetSyncPolicy
+from asset_trust import canonical_index_payload, canonical_json
 
 pytestmark = pytest.mark.unit
 _KEY = b"local-index-signing-key"

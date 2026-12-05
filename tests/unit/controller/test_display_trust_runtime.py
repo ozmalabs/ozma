@@ -9,7 +9,6 @@ import json
 from pathlib import Path
 
 import pytest
-
 from display_config import DisplayConfig, DisplayConfigError
 from display_runtime import build_runtime
 
@@ -107,7 +106,7 @@ def test_status_reports_key_presence_without_material(tmp_path: Path) -> None:
 
 
 def test_injected_verifier_wins_over_config(tmp_path: Path) -> None:
-    sentinel = lambda payload, signature, files: True  # noqa: E731
+    sentinel = lambda payload, signature, files: True
     runtime = build_runtime(
         DisplayConfig.from_mapping({"trusted_keys": _trust_json()}),
         cache_dir=tmp_path / "cache",

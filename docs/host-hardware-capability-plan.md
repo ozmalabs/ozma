@@ -1,10 +1,17 @@
 # Host hardware capability coverage plan
 
-**Status:** implementation plan  
-**Reference inventory:** queen, as documented in `/home/matt/code/setup/docs/infrastructure.md` and its CoolerControl disk monitor.  
+**Status:** implementation plan
+
+**Reference inventory:** the reference host and its CoolerControl disk monitor.
+
 **Scope:** general host hardware inventory, telemetry, and thermal-control inputs. Ozma does not need to reproduce the setup repository's service deployment or homelab inventory management.
 
 ## Goal
+
+The [standards review](host-hardware-standards-review.md) and
+[SDK hardware profile](../sdk/spec/prose/profiles/host-hardware.md) capture the
+portable identity, relationship and observation requirements. The implementation
+sequence below retains the runtime collector and hardware qualification work.
 
 Make Ozma capable of discovering and representing the *classes* of hardware in the reference setup, with provider-specific collection behind stable models. Queen is a useful acceptance host because it combines SATA, SAS, NVMe, two SAS3008 HBAs, GPUs, multiple NICs, and a fan controller. Device names and this machine's topology must not become assumptions in shared code.
 
@@ -67,6 +74,21 @@ model catalog ─model-of── physical instance       thermal group ─member-
 
 ### 1. Contract and reconciliation
 
+**Partial implementation:** Linux and Windows hardware snapshots now add
+`storage[].smart.temperature_reading` for parsed SMART reports. It identifies
+the `smartctl` source field and collection time, and distinguishes a numeric
+reading (including zero) from a report with no usable temperature. An absent
+reading record, including on older snapshots, carries no new evidence. The
+legacy numeric fields are unchanged. This reuses the collector's existing
+SMART report; it does not add another probe or assert sensor sample time.
+The node storage-health parser now emits the same reading shape alongside its
+legacy integer temperature. It preserves that endpoint's existing preference
+for NVMe composite temperature before the generic `temperature.current`
+field and identifies which source was selected. A failed probe has no
+temperature-reading record; a parsed report without usable temperature has a
+reading with no value. The two endpoints can still collect independently;
+identical reading shapes do not imply a single observation or a shared cache.
+
 - Map `ozma-hardware::StorageInfo` and the storage-health API to canonical device-graph entities and observations; document which collector owns each field.
 - Define the hardware graph entity/relationship profile, graph IDs, identity correlation rules, provenance/confidence fields, and static-versus-dynamic relationship freshness.
 - Map existing host, chassis, enclosure, and physical-drive records onto existing Device IDs before creating any new IDs. Specify a migration/reconciliation path for Python agent inventory and Rust hardware snapshots.
@@ -75,6 +97,21 @@ model catalog ─model-of── physical instance       thermal group ─member-
 - Keep per-platform collectors behind the existing collector abstraction and avoid making Linux-only fields mandatory.
 
 ### 2. Storage-class completeness
+
+**Source audit:** the current Linux inventory iterates `/sys/block`, excludes
+device-mapper entries by name, and calls `smartctl` without a protocol argument
+even though the collector receives an interface label. That label can be a
+legacy SATA fallback when no transport attribute exists. Treat it and the
+device path as display/locator data, not graph identity or proof of the
+right protocol. Disambiguating SAS, NVMe namespaces and multipath calls for
+qualified source evidence rather than changing command selection from a
+name heuristic. The storage-health route already exposes optional readings
+and bounded per-device probe failures; sharing its collection/cache lifecycle
+with inventory remains a separate step.
+Linux disk-rate compatibility fields now reuse the counter-reset handling
+already used for NIC telemetry, so a decreased counter after a reset or path
+reuse does not underflow. That legacy zero rate is not evidence of zero I/O
+or a resolved physical identity.
 
 - Audit `/sys/block` filtering and stable IDs for whole devices, partitions, multipath, device mapper, and virtual block devices.
 - Verify `smartctl` protocol selection for SATA, SAS/SCSI, and NVMe; include useful SCSI log-page temperature and NVMe composite/sensor temperatures when reported.
@@ -159,4 +196,5 @@ model catalog ─model-of── physical instance       thermal group ─member-
 - `ozma-node`: hardware/thermal API wiring and shared polling/cache lifecycle.
 - `docs/routing/hardware.md`, storage-health docs, thermal docs, and `docs/plan-execution-status.md`: contracts and evidence state.
 
-No implementation or hardware mutation is part of this plan-writing change.
+The additive SMART projection above is the first runtime slice; shared
+collection, stable correlation and hardware qualification remain open.

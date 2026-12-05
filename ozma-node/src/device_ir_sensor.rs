@@ -1204,7 +1204,14 @@ mod tests {
                 }] if command == &[0x24, 0x00] => Ok(vec![vec![]]),
                 [i2c::I2cRdwrOp { kind: Read(6), .. }] => {
                     let bad_crc = self.bad_crc.load(std::sync::atomic::Ordering::Relaxed);
-                    Ok(vec![vec![0x66, 0x66, 0x93 ^ u8::from(bad_crc), 0x80, 0x00, 0xa2]])
+                    Ok(vec![vec![
+                        0x66,
+                        0x66,
+                        0x93 ^ u8::from(bad_crc),
+                        0x80,
+                        0x00,
+                        0xa2,
+                    ]])
                 }
                 _ => panic!("unexpected SHT31 transaction: {messages:?}"),
             }
@@ -1551,8 +1558,10 @@ mod tests {
 
     #[tokio::test]
     async fn migrated_sht31_definition_runs_through_the_node_provider() {
-        use crate::controller_compat::{CompatStats, ConnectionInfo, ConnectionState, legacy_router};
-        use axum::body::{Body, to_bytes};
+        use crate::controller_compat::{
+            legacy_router, CompatStats, ConnectionInfo, ConnectionState,
+        };
+        use axum::body::{to_bytes, Body};
         use axum::http::{Request, StatusCode};
         use tower::ServiceExt;
 
@@ -1565,7 +1574,8 @@ mod tests {
             .with_i2c_allow(&["1:0x44".to_owned()])
             .unwrap();
         let bus = Arc::new(Sht31Bus::default());
-        let bus_state = BusState::with_backends(bus_config, bus.clone(), Arc::new(UnusedSpi)).unwrap();
+        let bus_state =
+            BusState::with_backends(bus_config, bus.clone(), Arc::new(UnusedSpi)).unwrap();
         let sensor = Arc::new(DeviceIrSensor::on_i2c_bus(&artifact, bus_state, 1).unwrap());
         assert_eq!(sensor.sensor_type(), "sht31");
         assert_eq!(sensor.address(), 0x44);
@@ -1615,7 +1625,8 @@ mod tests {
         assert_eq!(body["sensors"][0]["values"], latest["values"]);
         assert_eq!(body["sensors"][0]["sample_current"], true);
 
-        bus.bad_crc.store(true, std::sync::atomic::Ordering::Relaxed);
+        bus.bad_crc
+            .store(true, std::sync::atomic::Ordering::Relaxed);
         assert!(sensor.sample().is_err());
         let response = app
             .oneshot(Request::get("/sensors").body(Body::empty()).unwrap())
@@ -1992,8 +2003,12 @@ mod tests {
         let bus_config = BusConfig::new()
             .with_i2c_allow(&["1:0x45".to_owned()])
             .unwrap();
-        let bus_state =
-            BusState::with_backends(bus_config, Arc::new(Sht31Bus::default()), Arc::new(UnusedSpi)).unwrap();
+        let bus_state = BusState::with_backends(
+            bus_config,
+            Arc::new(Sht31Bus::default()),
+            Arc::new(UnusedSpi),
+        )
+        .unwrap();
         let sensor =
             DeviceIrSensor::on_i2c_bus_with_address(&artifact, bus_state, 1, 0x45).unwrap();
         assert_eq!(sensor.address(), 0x45);

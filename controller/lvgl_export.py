@@ -23,7 +23,8 @@ import hashlib
 import json
 import math
 import re
-from typing import Any, Mapping, Sequence
+from collections.abc import Mapping, Sequence
+from typing import Any
 
 LVGL_EXPORT_SCHEMA = "org.ozma.lvgl-export/1"
 LVGL_TARGET_FORMAT = "lvgl_c"
@@ -130,7 +131,7 @@ def _round(value: float, places: int = 3) -> float:
 
 
 def _clamp(value: float, low: float, high: float) -> float:
-    return low if value < low else high if value > high else value
+    return low if value < low else min(value, high)
 
 
 def _text(value: Any, field: str, limit: int = MAX_TEXT_LENGTH) -> str:
@@ -1016,7 +1017,7 @@ def _c_static_arrays(records: Sequence[Mapping[str, Any]]) -> list[str]:
         lines.extend(_threshold_array(record))
         if record["kind"] == "sparkline" and record["points"]:
             ident = record["identifier"]
-            values = ", ".join(str(int(round(value))) for value in record["points"])
+            values = ", ".join(str(round(value)) for value in record["points"])
             lines.append(f"static const lv_coord_t {ident}_points[] = {{ {values} }};")
             lines.append(f"#define {ident.upper()}_POINT_COUNT {len(record['points'])}")
             lines.append("")
@@ -1578,9 +1579,9 @@ __all__ = [
     "LVGL_TARGET_FORMAT",
     "LVGL_TRANSLATOR",
     "LVGL_TRANSLATOR_VERSION",
-    "LvglExportError",
     "MAX_DIMENSION",
     "MAX_WIDGETS",
+    "LvglExportError",
     "export_lvgl",
     "export_lvgl_json",
 ]

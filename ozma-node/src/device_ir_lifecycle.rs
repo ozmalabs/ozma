@@ -18,9 +18,11 @@ use sha2::{Digest, Sha256};
 use crate::{
     buses::BusState,
     device_ir_distribution::{load_verified_device_ir, DeviceIrUpdateError, LoadDeviceIrError},
+    device_registry::DeviceTrustPolicy,
     serial::SerialService,
 };
 use ozma_component::update_contract::SignedUpdate;
+use ozma_component::{SignatureAlgorithm, SigningTrustStore};
 use std::collections::BTreeMap;
 
 const ASSIGNMENT_DOMAIN: &[u8] = b"ozma-device-ir-assignment-v1\0";
@@ -62,6 +64,84 @@ impl SignedAssignment {
         }
         Ok(serde_json::from_slice(&bytes)?)
     }
+}
+
+/// Parse the Ed25519 authority keys used by v1 release and assignment envelopes.
+pub fn parse_authority_keys<'a>(
+    entries: impl IntoIterator<Item = &'a str>,
+) -> Result<HashMap<String, [u8; 32]>, String> {
+    let mut keys = HashMap::new();
+    for entry in entries {
+        let (id, encoded) = entry.split_once('=').ok_or("expected KEY_ID=HEX")?;
+        let id = id.trim();
+        if !ozma_device_ir::is_valid_signer_key_id(id) {
+            return Err("invalid authority key id".to_owned());
+        }
+        let encoded = encoded.trim();
+        if encoded.len() != 64 {
+            return Err(format!("authority key `{id}` must have 64 hex characters"));
+        }
+        let public = decode_hex(&encoded.to_ascii_lowercase())
+            .and_then(|bytes| bytes.try_into().ok())
+            .ok_or_else(|| format!("invalid authority key `{id}`"))?;
+        if keys.insert(id.to_owned(), public).is_some() {
+            return Err(format!("duplicate authority key `{id}`"));
+        }
+    }
+    Ok(keys)
+}
+
+pub fn publisher_keys_from_env() -> Result<SigningTrustStore, String> {
+    let entries = match std::env::var("OZMA_DEVICE_IR_PUBLISHER_KEYS") {
+        Ok(entries) => entries,
+        Err(std::env::VarError::NotPresent) => return Ok(SigningTrustStore::new()),
+        Err(error) => return Err(error.to_string()),
+    };
+    let allow_legacy = matches!(
+        std::env::var("OZMA_DEVICE_IR_ALLOW_LEGACY_V1").as_deref(),
+        Ok("1") | Ok("true") | Ok("TRUE")
+    );
+    parse_publisher_keys(entries.split([',', ';']), allow_legacy)
+}
+
+/// Parse `KEY_ID=[algorithm:]HEX` publisher trust entries. The algorithm is
+/// optional for legacy Ed25519 configuration; ML-DSA-65 keys must name it.
+pub fn parse_publisher_keys<'a>(
+    entries: impl IntoIterator<Item = &'a str>,
+    allow_legacy_v1: bool,
+) -> Result<SigningTrustStore, String> {
+    let mut trust = SigningTrustStore::with_legacy_v1(allow_legacy_v1);
+    for entry in entries {
+        let entry = entry.trim();
+        if entry.is_empty() {
+            continue;
+        }
+        let (id, rest) = entry.split_once('=').ok_or("expected KEY_ID=HEX")?;
+        let id = id.trim();
+        if !ozma_device_ir::is_valid_signer_key_id(id) {
+            return Err("invalid authority key id".to_owned());
+        }
+        let (algorithm, encoded) = match rest.trim().split_once(':') {
+            Some(("ed25519", encoded)) => (SignatureAlgorithm::Ed25519, encoded),
+            Some(("ml-dsa-65-v1", encoded)) => (SignatureAlgorithm::MlDsa65V1, encoded),
+            Some((other, _)) => return Err(format!("unsupported signature algorithm '{other}'")),
+            None => (SignatureAlgorithm::Ed25519, rest.trim()),
+        };
+        let expected = algorithm.public_key_len() * 2;
+        if encoded.len() != expected {
+            return Err(format!(
+                "publisher key `{id}` must have {expected} hex characters for {algorithm}"
+            ));
+        }
+        let key = decode_hex(encoded).ok_or_else(|| format!("invalid publisher key `{id}`"))?;
+        if key.len() != algorithm.public_key_len() {
+            return Err(format!("invalid publisher key `{id}`"));
+        }
+        trust
+            .insert(id.to_owned(), algorithm, key)
+            .map_err(|error| error.to_string())?;
+    }
+    Ok(trust)
 }
 
 impl SignedAssignment {
@@ -127,7 +207,7 @@ pub struct LifecycleState {
 /// persisted with an assignment.
 pub struct DeviceIrLifecycleContext {
     pub assignment_keys: HashMap<String, [u8; 32]>,
-    pub publisher_keys: HashMap<String, [u8; 32]>,
+    pub publisher_keys: SigningTrustStore,
     pub now: u64,
     pub node_id: String,
     pub hardware: String,
@@ -135,6 +215,9 @@ pub struct DeviceIrLifecycleContext {
     pub revoked: BTreeSet<String>,
     pub backend_allowed_bindings: BTreeSet<String>,
     pub allowed_capabilities: BTreeSet<String>,
+    /// ML-DSA-65 envelope policy for the artifact itself. This is separate
+    /// from the Ed25519 publisher/assignment envelopes and fails closed.
+    pub device_trust: DeviceTrustPolicy,
     pub buses: BusState,
     pub i2c: BTreeMap<String, u16>,
     pub spi: BTreeMap<String, String>,
@@ -178,6 +261,7 @@ impl DeviceIrLifecycleContext {
             &self.revoked,
             &assignment.payload.allowed_bindings,
             &self.allowed_capabilities,
+            &self.device_trust,
             bytes,
             self.buses.clone(),
             self.i2c.clone(),
@@ -271,11 +355,12 @@ impl DeviceIrLifecycleStore {
         state.last_error = Some(message.chars().take(512).collect());
         self.write_state(&state)
     }
+    #[allow(clippy::too_many_arguments)]
     pub fn stage(
         &self,
         assignment: &SignedAssignment,
         assignment_keys: &HashMap<String, [u8; 32]>,
-        publisher_keys: &HashMap<String, [u8; 32]>,
+        publisher_keys: &SigningTrustStore,
         now: u64,
         node_id: &str,
         hardware: &str,
@@ -283,6 +368,7 @@ impl DeviceIrLifecycleStore {
         revoked: &BTreeSet<String>,
         backend_allowed_bindings: &BTreeSet<String>,
         allowed_capabilities: &BTreeSet<String>,
+        device_trust: &DeviceTrustPolicy,
         buses: BusState,
         i2c: BTreeMap<String, u16>,
         spi: BTreeMap<String, String>,
@@ -309,6 +395,7 @@ impl DeviceIrLifecycleStore {
             revoked,
             declared,
             allowed_capabilities,
+            device_trust,
             &bytes,
             buses,
             i2c,
@@ -661,11 +748,13 @@ fn decode_sig(s: &str) -> Option<[u8; 64]> {
     v.try_into().ok()
 }
 fn decode_hex(s: &str) -> Option<Vec<u8>> {
-    if s.len() % 2 != 0 {
+    if !s.len().is_multiple_of(2) {
         return None;
     }
     s.as_bytes()
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|c| Some((digit(c[0])? << 4) | digit(c[1])?))
         .collect()
 }
@@ -684,6 +773,13 @@ mod tests {
     use ozma_device_ir::{compile, DeviceSpec, DEVICE_RUNTIME_ABI};
     use tempfile::tempdir;
 
+    fn development_policy() -> DeviceTrustPolicy {
+        DeviceTrustPolicy {
+            require_signature: false,
+            ..DeviceTrustPolicy::default()
+        }
+    }
+
     fn bundle(binding: &str) -> Vec<u8> {
         let spec: DeviceSpec = serde_json::from_value(serde_json::json!({
             "ir_version":1,"id":"lifecycle-test","name":"test","provenance":{"source":"test"},
@@ -699,7 +795,7 @@ mod tests {
     ) -> (
         SignedAssignment,
         HashMap<String, [u8; 32]>,
-        HashMap<String, [u8; 32]>,
+        SigningTrustStore,
     ) {
         let pubkey = IdentityKeyPair::from_seed(&[61; 32]);
         let assigner = IdentityKeyPair::from_seed(&[62; 32]);
@@ -710,6 +806,7 @@ mod tests {
                 contract_version: 1,
                 release_id: format!("ir-{generation}"),
                 operation: "device_ir_activate".into(),
+                flash_method_id: None,
                 artifact_type: ArtifactType::DeviceIrBundle,
                 target_id: "node-1".into(),
                 compatible_hardware: vec!["board-r1".into()],
@@ -720,6 +817,7 @@ mod tests {
                 runtime_abi: Some(DEVICE_RUNTIME_ABI),
                 capabilities: BTreeSet::new(),
                 resource_bindings: BTreeSet::from([binding.into()]),
+                signature_algorithm: None,
             },
             "publisher".into(),
             &pubkey,
@@ -738,14 +836,20 @@ mod tests {
         (
             SignedAssignment::sign(payload, "authority".into(), &assigner),
             HashMap::from([("authority".into(), assigner.public_key())]),
-            HashMap::from([("publisher".into(), pubkey.public_key())]),
+            {
+                let mut trust = SigningTrustStore::new();
+                trust
+                    .insert_ed25519("publisher", pubkey.public_key())
+                    .unwrap();
+                trust
+            },
         )
     }
     fn stage(
         store: &DeviceIrLifecycleStore,
         a: &SignedAssignment,
         ak: &HashMap<String, [u8; 32]>,
-        pk: &HashMap<String, [u8; 32]>,
+        pk: &SigningTrustStore,
         allowed: &BTreeSet<String>,
     ) -> Result<(), LifecycleError> {
         stage_with_grants(
@@ -761,7 +865,7 @@ mod tests {
         store: &DeviceIrLifecycleStore,
         a: &SignedAssignment,
         ak: &HashMap<String, [u8; 32]>,
-        pk: &HashMap<String, [u8; 32]>,
+        pk: &SigningTrustStore,
         allowed: &BTreeSet<String>,
         grants: &BTreeSet<String>,
     ) -> Result<(), LifecycleError> {
@@ -776,6 +880,7 @@ mod tests {
             &BTreeSet::new(),
             allowed,
             &BTreeSet::new(),
+            &development_policy(),
             BusState::default(),
             BTreeMap::new(),
             BTreeMap::new(),
@@ -799,9 +904,40 @@ mod tests {
         assert!(matches!(result, Err(LifecycleError::OperatorPermission)));
         assert_eq!(store.state().unwrap(), LifecycleState::default());
     }
+    #[test]
+    fn unsigned_assignment_is_rejected_by_the_default_trust_policy() {
+        let dir = tempdir().unwrap();
+        let store = DeviceIrLifecycleStore::open(dir.path()).unwrap();
+        let (assignment, assignment_keys, publisher_keys) = assignment(1, "bus-a");
+        let result = store.stage(
+            &assignment,
+            &assignment_keys,
+            &publisher_keys,
+            1,
+            "node-1",
+            "board-r1",
+            &BTreeSet::from(["device_ir.assign".into(), "device_ir.activate".into()]),
+            &BTreeSet::new(),
+            &BTreeSet::from(["bus-a".into()]),
+            &BTreeSet::new(),
+            &DeviceTrustPolicy::default(),
+            BusState::default(),
+            BTreeMap::new(),
+            BTreeMap::new(),
+            BTreeMap::<String, SerialService>::new(),
+        );
+        assert!(matches!(
+            result,
+            Err(LifecycleError::Load(LoadDeviceIrError::Admission(
+                DeviceIrUpdateError::Artifact(ozma_device_ir::ArtifactError::MissingSignature)
+            )))
+        ));
+        assert_eq!(store.state().unwrap(), LifecycleState::default());
+    }
+
     fn context(
         ak: &HashMap<String, [u8; 32]>,
-        pk: &HashMap<String, [u8; 32]>,
+        pk: &SigningTrustStore,
         allowed: &[&str],
     ) -> DeviceIrLifecycleContext {
         DeviceIrLifecycleContext {
@@ -814,6 +950,7 @@ mod tests {
             revoked: BTreeSet::new(),
             backend_allowed_bindings: allowed.iter().map(|v| (*v).into()).collect(),
             allowed_capabilities: BTreeSet::new(),
+            device_trust: development_policy(),
             buses: BusState::default(),
             i2c: BTreeMap::new(),
             spi: BTreeMap::new(),

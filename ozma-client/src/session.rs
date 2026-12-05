@@ -1364,9 +1364,9 @@ async fn connect_quic_descriptor(
     config: &NativeClientConfig,
     channels: ChannelMap,
 ) -> Result<QuicTransport, ApiError> {
-    cert::verify_certificate_fingerprint(
+    cert::verify_descriptor_fingerprint(
         certificate_der,
-        descriptor.certificate_fingerprint.as_deref().unwrap_or(""),
+        descriptor.certificate_fingerprint.as_deref(),
     )?;
     let endpoint = descriptor
         .endpoint
@@ -1396,9 +1396,9 @@ async fn connect_quic_candidate(
     config: &NativeClientConfig,
     channels: ChannelMap,
 ) -> Result<QuicTransport, ApiError> {
-    cert::verify_certificate_fingerprint(
+    cert::verify_descriptor_fingerprint(
         certificate_der,
-        descriptor.certificate_fingerprint.as_deref().unwrap_or(""),
+        descriptor.certificate_fingerprint.as_deref(),
     )?;
     let address = resolve_endpoint(&candidate.endpoint).await?;
     let quic = quic_config_for(descriptor, config);
@@ -1848,6 +1848,7 @@ mod latency_tests {
             turn: TurnConfig::default()
                 .with_request_timeout(Duration::from_millis(500))
                 .with_request_retries(1),
+            permission_ips: Vec::new(),
         };
         let quic_config = QuicConfig::default().with_handshake_timeout(Duration::from_secs(3));
         let certificate = SelfSignedCertificate::generate(&["localhost".to_owned()]).unwrap();
@@ -1896,6 +1897,7 @@ mod latency_tests {
                 credential: "test-password".to_owned(),
                 transport: TransportMode::Relay,
                 ttl_seconds: 60,
+                permission_ips: Vec::new(),
             }),
         };
         let offer = SessionOfferBuilder::new("session-candidates")
@@ -1959,6 +1961,7 @@ mod latency_tests {
             turn: TurnConfig::default()
                 .with_request_timeout(Duration::from_millis(500))
                 .with_request_retries(1),
+            permission_ips: Vec::new(),
         };
         let config = QuicConfig::default().with_handshake_timeout(Duration::from_secs(3));
         let certificate = SelfSignedCertificate::generate(&["localhost".to_owned()]).unwrap();
@@ -2008,6 +2011,7 @@ mod latency_tests {
                     credential: "test-password".to_owned(),
                     transport: TransportMode::Relay,
                     ttl_seconds: 60,
+                    permission_ips: Vec::new(),
                 }),
             })
             .build()
@@ -2085,6 +2089,7 @@ mod latency_tests {
                 credential: "relay-secret".to_owned(),
                 transport: TransportMode::Relay,
                 ttl_seconds: 60,
+                permission_ips: Vec::new(),
             }),
         };
         let offer = SessionOfferBuilder::new("session-relay-only")

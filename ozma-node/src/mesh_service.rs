@@ -643,6 +643,37 @@ pub trait MeshBackend: Send + Sync {
         ))
     }
 
+    /// Reload a controller-issued QUIC leaf and optionally a rotated CA trust
+    /// chain (current first, previous during an overlap). Backends without
+    /// QUIC return a typed error.
+    async fn reload_quic_identity(
+        &self,
+        identity: ozma_mesh::MeshTlsIdentity,
+        ca_certificates_der: Option<Vec<Vec<u8>>>,
+        trusted_ca_fingerprint: Option<String>,
+        previous_ca_not_after: Option<i64>,
+    ) -> Result<(), MeshServiceError> {
+        let _ = (
+            identity,
+            ca_certificates_der,
+            trusted_ca_fingerprint,
+            previous_ca_not_after,
+        );
+        Err(MeshServiceError::new(
+            "mesh.quic-unsupported",
+            "this mesh backend does not have a QUIC listener",
+        ))
+    }
+
+    /// Apply a verified revocation feed. Backends without QUIC are a no-op.
+    async fn reload_quic_revocations(
+        &self,
+        _revoked_fingerprints: Vec<String>,
+        _revoked_serials: std::collections::BTreeMap<String, Vec<String>>,
+    ) -> Result<(), MeshServiceError> {
+        Ok(())
+    }
+
     /// Secret-free rotation status, when the backend supports it.
     fn rotation_status(&self) -> Option<RotationStatus> {
         None
@@ -1164,6 +1195,48 @@ impl MeshBackend for BoringtunMeshBackend {
             .lock()
             .unwrap_or_else(|error| error.into_inner()) = Some(status.clone());
         Ok(status)
+    }
+
+    async fn reload_quic_identity(
+        &self,
+        identity: ozma_mesh::MeshTlsIdentity,
+        ca_certificates_der: Option<Vec<Vec<u8>>>,
+        trusted_ca_fingerprint: Option<String>,
+        previous_ca_not_after: Option<i64>,
+    ) -> Result<(), MeshServiceError> {
+        let manager = self.manager.lock().await;
+        let Some(manager) = manager.as_ref() else {
+            return Err(MeshServiceError::new(
+                "mesh.not-running",
+                "the mesh manager is not running",
+            ));
+        };
+        manager
+            .reload_identity_chain_with_deadline(
+                identity,
+                ca_certificates_der,
+                trusted_ca_fingerprint,
+                previous_ca_not_after,
+            )
+            .map(|_| ())
+            .map_err(|error| MeshServiceError::new("mesh.quic-identity-reload", error.to_string()))
+    }
+
+    async fn reload_quic_revocations(
+        &self,
+        revoked_fingerprints: Vec<String>,
+        revoked_serials: std::collections::BTreeMap<String, Vec<String>>,
+    ) -> Result<(), MeshServiceError> {
+        let manager = self.manager.lock().await;
+        let Some(manager) = manager.as_ref() else {
+            return Err(MeshServiceError::new(
+                "mesh.not-running",
+                "the mesh manager is not running",
+            ));
+        };
+        manager
+            .reload_scoped_revocations(&revoked_fingerprints, &[], &revoked_serials)
+            .map_err(|error| MeshServiceError::new("mesh.quic-revocations", error.to_string()))
     }
 
     fn rotation_status(&self) -> Option<RotationStatus> {
@@ -2416,6 +2489,39 @@ impl MeshService {
         self.backend.identity()
     }
 
+    /// Reload a controller-issued QUIC leaf/CA for new handshakes.
+    ///
+    /// Existing QUIC links are untouched. A failure is typed and leaves the
+    /// previous in-memory identity usable.
+    pub async fn reload_quic_identity(
+        &self,
+        identity: ozma_mesh::MeshTlsIdentity,
+        ca_certificates_der: Option<Vec<Vec<u8>>>,
+        trusted_ca_fingerprint: Option<String>,
+        previous_ca_not_after: Option<i64>,
+    ) -> Result<(), MeshServiceError> {
+        self.backend
+            .reload_quic_identity(
+                identity,
+                ca_certificates_der,
+                trusted_ca_fingerprint,
+                previous_ca_not_after,
+            )
+            .await
+    }
+
+    /// Apply issuer-scoped revocations from a verified controller feed to every
+    /// QUIC handshake and close revoked active links.
+    pub async fn reload_quic_revocations(
+        &self,
+        revoked_fingerprints: Vec<String>,
+        revoked_serials: std::collections::BTreeMap<String, Vec<String>>,
+    ) -> Result<(), MeshServiceError> {
+        self.backend
+            .reload_quic_revocations(revoked_fingerprints, revoked_serials)
+            .await
+    }
+
     fn stop_packet_pump(&self) -> bool {
         self.set_pump_error(None);
         if let Some(monitor) = self
@@ -2529,29 +2635,34 @@ impl MeshService {
                         None => Some(MeshServiceError::from(PumpError::unavailable(
                             "the running tunnel exposes no packet API",
                         ))),
-                        Some(tunnel) => match provider.open(&interface).await {
+                        Some(tunnel) => match tunnel.mtu().await {
                             Err(error) => Some(MeshServiceError::from(error)),
-                            Ok(tun) => {
-                                let pump = PacketPump::new(tun, tunnel, PumpConfig::default());
-                                match pump.start() {
-                                    Err(error) => Some(MeshServiceError::from(error)),
-                                    Ok(()) => {
-                                        self.set_pump_error(None);
-                                        *self
-                                            .pump
-                                            .lock()
-                                            .unwrap_or_else(|error| error.into_inner()) =
-                                            Some(pump.clone());
-                                        self.log.record(
-                                            MeshEventKind::Dataplane,
-                                            format!("mesh packet pump is running on {interface}"),
-                                            None,
-                                        );
-                                        self.spawn_pump_monitor(pump);
-                                        None
+                            Ok(mtu) => match provider.open(&interface, mtu).await {
+                                Err(error) => Some(MeshServiceError::from(error)),
+                                Ok(tun) => {
+                                    let pump = PacketPump::new(tun, tunnel, PumpConfig::default());
+                                    match pump.start() {
+                                        Err(error) => Some(MeshServiceError::from(error)),
+                                        Ok(()) => {
+                                            self.set_pump_error(None);
+                                            *self
+                                                .pump
+                                                .lock()
+                                                .unwrap_or_else(|error| error.into_inner()) =
+                                                Some(pump.clone());
+                                            self.log.record(
+                                                MeshEventKind::Dataplane,
+                                                format!(
+                                                    "mesh packet pump is running on {interface} at MTU {mtu}"
+                                                ),
+                                                None,
+                                            );
+                                            self.spawn_pump_monitor(pump);
+                                            None
+                                        }
                                     }
                                 }
-                            }
+                            },
                         },
                     }
                 } else {
@@ -4650,6 +4761,7 @@ mod tests {
     #[derive(Default)]
     struct FakeTunProvider {
         calls: Mutex<Vec<String>>,
+        mtus: Mutex<Vec<usize>>,
         error: Mutex<Option<PumpError>>,
         probe: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
     }
@@ -4657,6 +4769,13 @@ mod tests {
     impl FakeTunProvider {
         fn calls(&self) -> Vec<String> {
             self.calls
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .clone()
+        }
+
+        fn mtus(&self) -> Vec<usize> {
+            self.mtus
                 .lock()
                 .unwrap_or_else(|error| error.into_inner())
                 .clone()
@@ -4673,7 +4792,7 @@ mod tests {
 
     #[async_trait]
     impl TunProvider for FakeTunProvider {
-        async fn open(&self, interface: &str) -> Result<Arc<dyn TunIo>, PumpError> {
+        async fn open(&self, interface: &str, mtu: usize) -> Result<Arc<dyn TunIo>, PumpError> {
             if let Some(probe) = self
                 .probe
                 .lock()
@@ -4686,6 +4805,10 @@ mod tests {
                 .lock()
                 .unwrap_or_else(|error| error.into_inner())
                 .push(interface.to_owned());
+            self.mtus
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .push(mtu);
             if let Some(error) = self
                 .error
                 .lock()
@@ -4715,6 +4838,10 @@ mod tests {
 
     #[async_trait]
     impl TunnelIo for IdleTunnel {
+        async fn mtu(&self) -> Result<usize, PumpError> {
+            Ok(ozma_mesh::transport::WG_INNER_MTU)
+        }
+
         async fn send_packet(&self, _packet: &[u8]) -> Result<(), PumpError> {
             Ok(())
         }
@@ -4728,12 +4855,35 @@ mod tests {
 
     #[async_trait]
     impl TunnelIo for FailingTunnel {
+        async fn mtu(&self) -> Result<usize, PumpError> {
+            Ok(ozma_mesh::transport::WG_INNER_MTU)
+        }
+
         async fn send_packet(&self, _packet: &[u8]) -> Result<(), PumpError> {
             Ok(())
         }
 
         async fn recv_packet(&self, _buffer: &mut [u8]) -> Result<usize, PumpError> {
             Err(PumpError::tunnel_receive("simulated decapsulation failure"))
+        }
+    }
+
+    struct UnknownMtuTunnel;
+
+    #[async_trait]
+    impl TunnelIo for UnknownMtuTunnel {
+        async fn mtu(&self) -> Result<usize, PumpError> {
+            Err(PumpError::unavailable(
+                "active tunnel MTU is not established",
+            ))
+        }
+
+        async fn send_packet(&self, _packet: &[u8]) -> Result<(), PumpError> {
+            Ok(())
+        }
+
+        async fn recv_packet(&self, _buffer: &mut [u8]) -> Result<usize, PumpError> {
+            std::future::pending().await
         }
     }
 
@@ -4856,6 +5006,8 @@ mod tests {
             service.status().await.pump.unwrap().state,
             PumpState::Running
         );
+        assert_eq!(provider.calls(), vec!["ozma0".to_owned()]);
+        assert_eq!(provider.mtus(), vec![ozma_mesh::transport::WG_INNER_MTU]);
         service.stop().await.unwrap();
     }
 
@@ -4921,6 +5073,21 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn pump_does_not_guess_when_tunnel_mtu_is_unknown() {
+        let provider = Arc::new(FakeTunProvider::default());
+        let (service, _backend, _runner) = pump_service(
+            NodeSysfs::rooted(),
+            provider.clone(),
+            Some(Arc::new(UnknownMtuTunnel)),
+        );
+
+        let error = service.start().await.unwrap_err();
+        assert_eq!(error.code, "mesh.pump-unavailable");
+        assert!(provider.calls().is_empty(), "unknown MTU must not open TUN");
+        assert!(provider.mtus().is_empty(), "unknown MTU is never guessed");
+    }
+
+    #[tokio::test]
     async fn pump_running_status_has_real_zero_counters_and_stops_cleanly() {
         let provider = Arc::new(FakeTunProvider::default());
         let (service, _backend, _runner) = pump_service(
@@ -4948,6 +5115,7 @@ mod tests {
         );
         assert!(service.packet_pump().is_some());
         assert_eq!(provider.calls(), vec!["ozma0".to_owned()]);
+        assert_eq!(provider.mtus(), vec![ozma_mesh::transport::WG_INNER_MTU]);
 
         let app = router(Some(service.clone()));
         let response = app

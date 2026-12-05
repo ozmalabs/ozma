@@ -4,12 +4,14 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import ipaddress
 import os
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import pytest
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
@@ -29,9 +31,23 @@ from mobile_enrollment import (  # noqa: E402
     DEFAULT_TOKEN_TTL_SECONDS,
     MOBILE_WG_SUBNET,
     MobileClientCA,
+    MobileEnrollmentError,
     MobileEnrollmentManager,
+    build_renew_proof_payload,
     build_router,
 )
+
+_TEST_TLS_HEADER = "X-Test-TLS-Client-Cert"
+
+
+class AcceptingAttestationVerifier:
+    """Test verifier: accepts a fixed token, rejects everything else."""
+
+    def __init__(self, token: str = "attestation-good") -> None:
+        self.token = token
+
+    def verify(self, *, token: str, platform: str, key_backing_tier: str, user_id: str, device_id: str) -> bool:
+        return token == self.token
 
 
 def _gen_wg_pubkey() -> str:
@@ -49,12 +65,82 @@ def _gen_p256_pubkey_pem() -> tuple[ec.EllipticCurvePrivateKey, str]:
 
 def _gen_p256_csr_pem(cn: str = "mobile-device") -> tuple[ec.EllipticCurvePrivateKey, str]:
     priv = ec.generate_private_key(ec.SECP256R1())
+    return priv, _csr_for_key(priv, cn)
+
+
+def _csr_for_key(priv: ec.EllipticCurvePrivateKey, cn: str = "mobile-device") -> str:
     csr = (
         x509.CertificateSigningRequestBuilder()
         .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, cn)]))
         .sign(priv, hashes.SHA256())
     )
-    return priv, csr.public_bytes(serialization.Encoding.PEM).decode("ascii")
+    return csr.public_bytes(serialization.Encoding.PEM).decode("ascii")
+
+
+def _renew_proof(
+    *,
+    old_private_key: ec.EllipticCurvePrivateKey,
+    old_cert_pem: str,
+    new_csr_pem: str,
+    user_id: str,
+    device_id: str,
+    timestamp: int,
+    expires_at: int,
+    signing_key: ec.EllipticCurvePrivateKey | None = None,
+) -> dict[str, object]:
+    old_cert = x509.load_pem_x509_certificate(old_cert_pem.encode("utf-8"))
+    csr = x509.load_pem_x509_csr(new_csr_pem.encode("utf-8"))
+    spki = csr.public_key().public_bytes(
+        serialization.Encoding.DER,
+        serialization.PublicFormat.SubjectPublicKeyInfo,
+    )
+    payload = build_renew_proof_payload(
+        old_cert_fingerprint=old_cert.fingerprint(hashes.SHA256()).hex(),
+        new_spki_sha256=hashlib.sha256(spki).hexdigest(),
+        user_id=user_id,
+        device_id=device_id,
+        timestamp=timestamp,
+        expires_at=expires_at,
+    )
+    signature = (signing_key or old_private_key).sign(payload, ec.ECDSA(hashes.SHA256()))
+    return {
+        "signature": base64.b64encode(signature).decode("ascii"),
+        "timestamp": timestamp,
+        "expires_at": expires_at,
+    }
+
+
+def _tls_header(cert_pem: str) -> dict[str, str]:
+    return {_TEST_TLS_HEADER: base64.b64encode(cert_pem.encode("utf-8")).decode("ascii")}
+
+
+def _enroll_device(
+    mgr: MobileEnrollmentManager,
+    client: TestClient,
+    *,
+    user_id: str = "user-1",
+    device_name: str = "Pixel",
+) -> dict[str, object]:
+    private_key, public_pem = _gen_p256_pubkey_pem()
+    token = mgr.create_enrollment_token(user_id=user_id)
+    response = client.post(
+        "/api/v1/mobile/enroll",
+        json={
+            "token": token["token"],
+            "wg_public_key": _gen_wg_pubkey(),
+            "mtls_public_key_pem": public_pem,
+            "device_name": device_name,
+        },
+    )
+    assert response.status_code == 201, response.text
+    data = response.json()
+    return {
+        "private_key": private_key,
+        "cert_pem": data["mtls_certificate_pem"],
+        "serial": data["cert_serial"],
+        "device_id": data["device_id"],
+        "user_id": user_id,
+    }
 
 
 class FakeClock:
@@ -77,6 +163,11 @@ def _make_test_app(
 
     @app.middleware("http")
     async def inject_auth(request: Request, call_next):
+        raw_cert = request.headers.get(_TEST_TLS_HEADER)
+        if raw_cert:
+            cert_pem = base64.b64decode(raw_cert).decode("utf-8")
+            extensions = request.scope.setdefault("extensions", {})
+            extensions["tls"] = {"client_cert": cert_pem}
         if request.url.path not in {"/api/v1/mobile/enroll", "/api/v1/mobile/renew"}:
             if auth_ctx_factory is not None:
                 ctx = auth_ctx_factory(request)
@@ -200,6 +291,7 @@ class TestEnrollmentAndIPAllocation:
         added_peers: list[str] = []
         mgr = MobileEnrollmentManager(
             now_fn=clock,
+            attestation_verifier=AcceptingAttestationVerifier(),
             on_add_wg_peer=lambda dev: added_peers.append(dev.device_id),
         )
         client = TestClient(_make_test_app(mgr, auth_ctx_factory=_admin_ctx))
@@ -215,7 +307,8 @@ class TestEnrollmentAndIPAllocation:
                 "device_name": "Pixel 9",
                 "platform": "android",
                 "key_backing_tier": "strongbox",
-                "key_attestation": {"chain": ["leaf", "intermediate"]},
+                "attestation_token": "attestation-good",
+                "key_attestation": {"chain": ["leaf", "intermediate"], "verified": True},
                 "play_integrity_verdict": {"deviceRecognitionVerdict": ["MEETS_DEVICE_INTEGRITY"]},
             },
         )
@@ -335,7 +428,10 @@ class TestEnrollmentAndIPAllocation:
         assert res1["attestation_verdict"] == "unverified"
 
         # Strict True: unverified or failed attestation rejected with 403
-        mgr_strict = MobileEnrollmentManager(require_device_integrity=True)
+        mgr_strict = MobileEnrollmentManager(
+            require_device_integrity=True,
+            attestation_verifier=AcceptingAttestationVerifier(),
+        )
         client = TestClient(_make_test_app(mgr_strict, auth_ctx_factory=_admin_ctx))
 
         tok2 = mgr_strict.create_enrollment_token(user_id="user-1")
@@ -363,6 +459,7 @@ class TestEnrollmentAndIPAllocation:
                 "mtls_public_key_pem": pub3,
                 "platform": "android",
                 "key_backing_tier": "tee",
+                "attestation_token": "attestation-good",
                 "key_attestation": {"chain": ["leaf"]},
                 "play_integrity_verdict": {"deviceRecognitionVerdict": ["MEETS_STRONG_INTEGRITY"]},
             },
@@ -382,7 +479,7 @@ class TestRenewalAndRevocation:
         assert no_cert.status_code == 401
         assert no_cert.json()["detail"]["code"] == "mtls_required"
 
-        # Untrusted CA cert rejected
+        # Untrusted CA cert rejected (supplied via the test TLS extension)
         other_ca = MobileClientCA(common_name="Rogue CA")
         _, rogue_pub = _gen_p256_pubkey_pem()
         rogue_key = serialization.load_pem_public_key(rogue_pub.encode("utf-8"))
@@ -393,15 +490,15 @@ class TestRenewalAndRevocation:
         )
         untrusted = client.post(
             "/api/v1/mobile/renew",
-            headers={"X-Client-Cert": base64.b64encode(rogue_cert_pem.encode("utf-8")).decode("ascii")},
+            headers=_tls_header(rogue_cert_pem),
             json={},
         )
         assert untrusted.status_code == 401
         assert untrusted.json()["detail"]["code"] == "invalid_client_cert"
 
-        # Enroll real device
+        # Enroll real device; keep the private key for renewal proof.
+        old_priv, pub_pem = _gen_p256_pubkey_pem()
         tok = mgr.create_enrollment_token(user_id="user-1")
-        _, pub_pem = _gen_p256_pubkey_pem()
         enrolled = client.post(
             "/api/v1/mobile/enroll",
             json={
@@ -412,13 +509,25 @@ class TestRenewalAndRevocation:
         ).json()
         old_cert_pem = enrolled["mtls_certificate_pem"]
         old_serial = enrolled["cert_serial"]
+        device_id = enrolled["device_id"]
 
-        # Advance 15 days (day-15 renewal window) and renew
+        # Advance 15 days (day-15 renewal window) and renew with a new CSR,
+        # proving possession of the current certificate key.
         clock.advance(15 * 86400)
+        _, new_csr_pem = _gen_p256_csr_pem()
+        proof = _renew_proof(
+            old_private_key=old_priv,
+            old_cert_pem=old_cert_pem,
+            new_csr_pem=new_csr_pem,
+            user_id="user-1",
+            device_id=device_id,
+            timestamp=int(clock.now),
+            expires_at=int(clock.now) + 300,
+        )
         renewed = client.post(
             "/api/v1/mobile/renew",
-            headers={"X-Client-Cert": base64.b64encode(old_cert_pem.encode("utf-8")).decode("ascii")},
-            json={},
+            headers=_tls_header(old_cert_pem),
+            json={"csr_pem": new_csr_pem, "renew_proof": proof},
         )
         assert renewed.status_code == 200
         r_data = renewed.json()
@@ -426,20 +535,30 @@ class TestRenewalAndRevocation:
         assert r_data["last_seen"] == clock.now
         assert old_serial in mgr.revoked_serials
 
-        # Old cert cannot be replayed
+        # Old cert cannot be used to renew again (revoked serial).
+        _, another_csr_pem = _gen_p256_csr_pem()
+        replay_proof = _renew_proof(
+            old_private_key=old_priv,
+            old_cert_pem=old_cert_pem,
+            new_csr_pem=another_csr_pem,
+            user_id="user-1",
+            device_id=device_id,
+            timestamp=int(clock.now),
+            expires_at=int(clock.now) + 300,
+        )
         replay = client.post(
             "/api/v1/mobile/renew",
-            headers={"X-Client-Cert": base64.b64encode(old_cert_pem.encode("utf-8")).decode("ascii")},
-            json={},
+            headers=_tls_header(old_cert_pem),
+            json={"csr_pem": another_csr_pem, "renew_proof": replay_proof},
         )
         assert replay.status_code == 401
         assert replay.json()["detail"]["code"] == "cert_revoked"
 
-        # Expired new cert rejected
+        # Expired new cert rejected before any proof handling.
         clock.advance(31 * 86400)
         expired = client.post(
             "/api/v1/mobile/renew",
-            headers={"X-Client-Cert": base64.b64encode(r_data["mtls_certificate_pem"].encode("utf-8")).decode("ascii")},
+            headers=_tls_header(r_data["mtls_certificate_pem"]),
             json={},
         )
         assert expired.status_code == 401
@@ -484,7 +603,7 @@ class TestRenewalAndRevocation:
         # Immediate block on renew
         renew_resp = client.post(
             "/api/v1/mobile/renew",
-            headers={"X-Client-Cert": base64.b64encode(enrolled["mtls_certificate_pem"].encode("utf-8")).decode("ascii")},
+            headers=_tls_header(enrolled["mtls_certificate_pem"]),
             json={},
         )
         assert renew_resp.status_code == 401
@@ -1325,6 +1444,395 @@ class TestDisplayIrEndpoints:
         assert unauth_client.post("/api/v1/display/ir/action", json={"action_id": "a1"}).status_code == 401
 
 
+class TestClientCertificateSource:
+    def test_spoofed_proxy_headers_ignored_without_trusted_proxy(self) -> None:
+        clock = FakeClock()
+        mgr = MobileEnrollmentManager(now_fn=clock)
+        client = TestClient(_make_test_app(mgr, auth_ctx_factory=_admin_ctx))
+        device = _enroll_device(mgr, client)
+        _, csr_pem = _gen_p256_csr_pem()
+        proof = _renew_proof(
+            old_private_key=device["private_key"],  # type: ignore[arg-type]
+            old_cert_pem=device["cert_pem"],  # type: ignore[arg-type]
+            new_csr_pem=csr_pem,
+            user_id=device["user_id"],  # type: ignore[arg-type]
+            device_id=device["device_id"],  # type: ignore[arg-type]
+            timestamp=int(clock.now),
+            expires_at=int(clock.now) + 300,
+        )
+        encoded = base64.b64encode(str(device["cert_pem"]).encode("utf-8")).decode("ascii")
+        for header in ("X-Client-Cert", "X-SSL-Client-Cert"):
+            response = client.post(
+                "/api/v1/mobile/renew",
+                headers={header: encoded},
+                json={"csr_pem": csr_pem, "renew_proof": proof},
+            )
+            assert response.status_code == 401
+            assert response.json()["detail"]["code"] == "mtls_required"
+
+    def test_trusted_proxy_header_accepted_only_from_configured_cidr(self) -> None:
+        clock = FakeClock()
+        mgr = MobileEnrollmentManager(
+            now_fn=clock,
+            trusted_client_cert_proxies="10.42.0.0/16",
+        )
+        app = _make_test_app(mgr, auth_ctx_factory=_admin_ctx)
+        trusted = TestClient(app, client=("10.42.1.9", 4242))
+        untrusted = TestClient(app, client=("10.43.1.9", 4242))
+
+        device = _enroll_device(mgr, trusted)
+        _, csr_pem = _gen_p256_csr_pem()
+        proof = _renew_proof(
+            old_private_key=device["private_key"],  # type: ignore[arg-type]
+            old_cert_pem=device["cert_pem"],  # type: ignore[arg-type]
+            new_csr_pem=csr_pem,
+            user_id=device["user_id"],  # type: ignore[arg-type]
+            device_id=device["device_id"],  # type: ignore[arg-type]
+            timestamp=int(clock.now),
+            expires_at=int(clock.now) + 300,
+        )
+        encoded = base64.b64encode(str(device["cert_pem"]).encode("utf-8")).decode("ascii")
+
+        rejected = untrusted.post(
+            "/api/v1/mobile/renew",
+            headers={"X-Client-Cert": encoded},
+            json={"csr_pem": csr_pem, "renew_proof": proof},
+        )
+        assert rejected.status_code == 401
+        assert rejected.json()["detail"]["code"] == "untrusted_client_cert_source"
+
+        accepted = trusted.post(
+            "/api/v1/mobile/renew",
+            headers={"X-Client-Cert": encoded},
+            json={"csr_pem": csr_pem, "renew_proof": proof},
+        )
+        assert accepted.status_code == 200, accepted.text
+        assert accepted.json()["cert_serial"] != device["serial"]
+
+
+class TestRenewProofOfPossession:
+    def _setup(self) -> tuple[FakeClock, MobileEnrollmentManager, TestClient, dict[str, object]]:
+        clock = FakeClock()
+        mgr = MobileEnrollmentManager(now_fn=clock)
+        client = TestClient(_make_test_app(mgr, auth_ctx_factory=_admin_ctx))
+        return clock, mgr, client, _enroll_device(mgr, client)
+
+    def _proof(
+        self,
+        clock: FakeClock,
+        device: dict[str, object],
+        csr_pem: str,
+        *,
+        timestamp: int | None = None,
+        expires_at: int | None = None,
+        signing_key: ec.EllipticCurvePrivateKey | None = None,
+    ) -> dict[str, object]:
+        return _renew_proof(
+            old_private_key=device["private_key"],  # type: ignore[arg-type]
+            old_cert_pem=device["cert_pem"],  # type: ignore[arg-type]
+            new_csr_pem=csr_pem,
+            user_id=device["user_id"],  # type: ignore[arg-type]
+            device_id=device["device_id"],  # type: ignore[arg-type]
+            timestamp=int(clock.now) if timestamp is None else timestamp,
+            expires_at=int(clock.now) + 300 if expires_at is None else expires_at,
+            signing_key=signing_key,
+        )
+
+    def test_renew_requires_csr_and_proof(self) -> None:
+        clock, _mgr, client, device = self._setup()
+        _, csr_pem = _gen_p256_csr_pem()
+
+        missing_csr = client.post(
+            "/api/v1/mobile/renew",
+            headers=_tls_header(str(device["cert_pem"])),
+            json={},
+        )
+        assert missing_csr.status_code == 400
+        assert missing_csr.json()["detail"]["code"] == "renew_csr_required"
+
+        missing_proof = client.post(
+            "/api/v1/mobile/renew",
+            headers=_tls_header(str(device["cert_pem"])),
+            json={"csr_pem": csr_pem},
+        )
+        assert missing_proof.status_code == 401
+        assert missing_proof.json()["detail"]["code"] == "renew_proof_required"
+
+    def test_wrong_key_and_tampered_binding_rejected(self) -> None:
+        clock, _mgr, client, device = self._setup()
+        _, csr_pem = _gen_p256_csr_pem()
+        wrong_key = ec.generate_private_key(ec.SECP256R1())
+        wrong_proof = self._proof(clock, device, csr_pem, signing_key=wrong_key)
+        rejected = client.post(
+            "/api/v1/mobile/renew",
+            headers=_tls_header(str(device["cert_pem"])),
+            json={"csr_pem": csr_pem, "renew_proof": wrong_proof},
+        )
+        assert rejected.status_code == 401
+        assert rejected.json()["detail"]["code"] == "invalid_renew_proof"
+
+        # Proof signed for CSR A cannot be moved to CSR B.
+        _, other_csr = _gen_p256_csr_pem()
+        proof_a = self._proof(clock, device, csr_pem)
+        swapped = client.post(
+            "/api/v1/mobile/renew",
+            headers=_tls_header(str(device["cert_pem"])),
+            json={"csr_pem": other_csr, "renew_proof": proof_a},
+        )
+        assert swapped.status_code == 401
+        assert swapped.json()["detail"]["code"] == "invalid_renew_proof"
+
+    def test_expired_stale_and_future_proofs_rejected(self) -> None:
+        clock, _mgr, client, device = self._setup()
+        _, csr_pem = _gen_p256_csr_pem()
+
+        expired = self._proof(
+            clock,
+            device,
+            csr_pem,
+            timestamp=int(clock.now) - 1000,
+            expires_at=int(clock.now) - 1,
+        )
+        response = client.post(
+            "/api/v1/mobile/renew",
+            headers=_tls_header(str(device["cert_pem"])),
+            json={"csr_pem": csr_pem, "renew_proof": expired},
+        )
+        assert response.status_code == 401
+        assert response.json()["detail"]["code"] == "renew_proof_expired"
+
+        future = self._proof(
+            clock,
+            device,
+            csr_pem,
+            timestamp=int(clock.now) + 3600,
+            expires_at=int(clock.now) + 3900,
+        )
+        response = client.post(
+            "/api/v1/mobile/renew",
+            headers=_tls_header(str(device["cert_pem"])),
+            json={"csr_pem": csr_pem, "renew_proof": future},
+        )
+        assert response.status_code == 401
+        assert response.json()["detail"]["code"] == "renew_proof_not_yet_valid"
+
+        too_long = self._proof(
+            clock,
+            device,
+            csr_pem,
+            expires_at=int(clock.now) + 601,
+        )
+        response = client.post(
+            "/api/v1/mobile/renew",
+            headers=_tls_header(str(device["cert_pem"])),
+            json={"csr_pem": csr_pem, "renew_proof": too_long},
+        )
+        assert response.status_code == 401
+        assert response.json()["detail"]["code"] == "invalid_renew_proof"
+
+    def test_same_key_and_malformed_csr_rejected(self) -> None:
+        clock, _mgr, client, device = self._setup()
+        same_key_csr = _csr_for_key(device["private_key"])  # type: ignore[arg-type]
+        proof = self._proof(clock, device, same_key_csr)
+        unchanged = client.post(
+            "/api/v1/mobile/renew",
+            headers=_tls_header(str(device["cert_pem"])),
+            json={"csr_pem": same_key_csr, "renew_proof": proof},
+        )
+        assert unchanged.status_code == 400
+        assert unchanged.json()["detail"]["code"] == "renew_key_unchanged"
+
+        malformed = client.post(
+            "/api/v1/mobile/renew",
+            headers=_tls_header(str(device["cert_pem"])),
+            json={
+                "csr_pem": "not a csr",
+                "renew_proof": {
+                    "signature": base64.b64encode(b"x" * 64).decode("ascii"),
+                    "timestamp": int(clock.now),
+                    "expires_at": int(clock.now) + 300,
+                },
+            },
+        )
+        assert malformed.status_code == 400
+        assert malformed.json()["detail"]["code"] == "invalid_csr"
+
+    def test_valid_proof_issues_new_cert_and_revokes_old(self) -> None:
+        clock, mgr, client, device = self._setup()
+        new_key, csr_pem = _gen_p256_csr_pem()
+        proof = self._proof(clock, device, csr_pem)
+        response = client.post(
+            "/api/v1/mobile/renew",
+            headers=_tls_header(str(device["cert_pem"])),
+            json={"csr_pem": csr_pem, "renew_proof": proof},
+        )
+        assert response.status_code == 200, response.text
+        issued = response.json()
+        assert issued["cert_serial"] != device["serial"]
+        assert device["serial"] in mgr.revoked_serials
+        cert = x509.load_pem_x509_certificate(issued["mtls_certificate_pem"].encode("utf-8"))
+        expected_spki = new_key.public_key().public_bytes(
+            serialization.Encoding.DER,
+            serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+        actual_spki = cert.public_key().public_bytes(
+            serialization.Encoding.DER,
+            serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+        assert actual_spki == expected_spki
+
+    def test_replayed_certificate_and_proof_rejected(self) -> None:
+        clock, _mgr, client, device = self._setup()
+        _, csr_pem = _gen_p256_csr_pem()
+        proof = self._proof(clock, device, csr_pem)
+        body = {"csr_pem": csr_pem, "renew_proof": proof}
+        first = client.post(
+            "/api/v1/mobile/renew",
+            headers=_tls_header(str(device["cert_pem"])),
+            json=body,
+        )
+        assert first.status_code == 200
+        replay = client.post(
+            "/api/v1/mobile/renew",
+            headers=_tls_header(str(device["cert_pem"])),
+            json=body,
+        )
+        assert replay.status_code == 401
+        assert replay.json()["detail"]["code"] in {"cert_revoked", "renew_proof_replayed"}
+
+
+class TestAttestationVerification:
+    def test_client_supplied_verified_claims_are_ignored(self) -> None:
+        mgr = MobileEnrollmentManager(require_device_integrity=False)
+        client = TestClient(_make_test_app(mgr, auth_ctx_factory=_admin_ctx))
+        token = mgr.create_enrollment_token(user_id="user-1")
+        _, pub_pem = _gen_p256_pubkey_pem()
+        response = client.post(
+            "/api/v1/mobile/enroll",
+            json={
+                "token": token["token"],
+                "wg_public_key": _gen_wg_pubkey(),
+                "mtls_public_key_pem": pub_pem,
+                "platform": "android",
+                "key_backing_tier": "strongbox",
+                "key_attestation": {"verified": True, "chain": ["forged"]},
+                "play_integrity_verdict": {
+                    "passed": True,
+                    "deviceRecognitionVerdict": ["MEETS_STRONG_INTEGRITY"],
+                },
+            },
+        )
+        assert response.status_code == 201
+        assert response.json()["attestation_verdict"] == "unverified"
+
+    def test_required_integrity_without_verifier_fails_closed(self) -> None:
+        mgr = MobileEnrollmentManager(require_device_integrity=True)
+        client = TestClient(_make_test_app(mgr, auth_ctx_factory=_admin_ctx))
+        for payload in (
+            {"key_backing_tier": "tee"},
+            {"key_backing_tier": "tee", "attestation_token": "any-token"},
+        ):
+            token = mgr.create_enrollment_token(user_id="user-1")
+            _, pub_pem = _gen_p256_pubkey_pem()
+            response = client.post(
+                "/api/v1/mobile/enroll",
+                json={
+                    "token": token["token"],
+                    "wg_public_key": _gen_wg_pubkey(),
+                    "mtls_public_key_pem": pub_pem,
+                    **payload,
+                },
+            )
+            assert response.status_code == 403
+            assert response.json()["detail"]["code"] == "integrity_required"
+
+    def test_verifier_success_accepted_and_failure_rejected(self) -> None:
+        mgr = MobileEnrollmentManager(
+            require_device_integrity=True,
+            attestation_verifier=AcceptingAttestationVerifier(),
+        )
+        client = TestClient(_make_test_app(mgr, auth_ctx_factory=_admin_ctx))
+
+        token = mgr.create_enrollment_token(user_id="user-1")
+        _, pub_pem = _gen_p256_pubkey_pem()
+        accepted = client.post(
+            "/api/v1/mobile/enroll",
+            json={
+                "token": token["token"],
+                "wg_public_key": _gen_wg_pubkey(),
+                "mtls_public_key_pem": pub_pem,
+                "key_backing_tier": "tee",
+                "attestation_token": "attestation-good",
+            },
+        )
+        assert accepted.status_code == 201, accepted.text
+        assert accepted.json()["attestation_verdict"] == "verified"
+
+        token = mgr.create_enrollment_token(user_id="user-1")
+        _, pub_pem = _gen_p256_pubkey_pem()
+        rejected = client.post(
+            "/api/v1/mobile/enroll",
+            json={
+                "token": token["token"],
+                "wg_public_key": _gen_wg_pubkey(),
+                "mtls_public_key_pem": pub_pem,
+                "key_backing_tier": "tee",
+                "attestation_token": "attestation-bad",
+            },
+        )
+        assert rejected.status_code == 403
+        assert rejected.json()["detail"]["code"] == "integrity_required"
+
+
+class TestMobileStatePersistence:
+    def test_ca_and_device_state_survive_restart(self, tmp_path: Path) -> None:
+        clock = FakeClock()
+        state_dir = tmp_path / "mobile-state"
+        mgr = MobileEnrollmentManager(state_dir=state_dir, now_fn=clock)
+        client = TestClient(_make_test_app(mgr, auth_ctx_factory=_admin_ctx))
+        device = _enroll_device(mgr, client)
+        fingerprint = mgr.ca.fingerprint
+
+        assert (state_dir.stat().st_mode & 0o777) == 0o700
+        assert ((state_dir / "mobile-ca.key.pem").stat().st_mode & 0o777) == 0o600
+        assert ((state_dir / "mobile-ca.cert.pem").stat().st_mode & 0o777) == 0o600
+        assert ((state_dir / "mobile-enrollment-state.json").stat().st_mode & 0o777) == 0o600
+
+        reloaded = MobileEnrollmentManager(state_dir=state_dir, now_fn=clock)
+        assert reloaded.ca.fingerprint == fingerprint
+        assert reloaded.ca.ca_cert_pem == mgr.ca.ca_cert_pem
+        assert device["device_id"] in {item["device_id"] for item in reloaded.list_devices()}
+        assert reloaded.authenticate_mtls(str(device["cert_pem"])).device_id == device["device_id"]
+
+        reloaded.revoke_device(str(device["device_id"]))
+        restarted = MobileEnrollmentManager(state_dir=state_dir, now_fn=clock)
+        assert device["serial"] in restarted.revoked_serials
+        revoked = restarted.get_device(str(device["device_id"]))
+        assert revoked.revoked is True
+
+    def test_corrupt_state_is_a_typed_error(self, tmp_path: Path) -> None:
+        state_dir = tmp_path / "mobile-state"
+        MobileEnrollmentManager(state_dir=state_dir)
+        state_path = state_dir / "mobile-enrollment-state.json"
+        state_path.write_text("{not-json", encoding="utf-8")
+        with pytest.raises(MobileEnrollmentError) as excinfo:
+            MobileEnrollmentManager(state_dir=state_dir)
+        assert excinfo.value.code == "mobile_state_corrupt"
+
+    def test_corrupt_and_incomplete_ca_state_is_typed(self, tmp_path: Path) -> None:
+        state_dir = tmp_path / "ca-state"
+        state_dir.mkdir(mode=0o700)
+        (state_dir / "mobile-ca.key.pem").write_text("garbage", encoding="utf-8")
+        with pytest.raises(MobileEnrollmentError) as excinfo:
+            MobileClientCA(state_dir=state_dir)
+        assert excinfo.value.code == "mobile_ca_incomplete"
+
+        (state_dir / "mobile-ca.cert.pem").write_text("garbage", encoding="utf-8")
+        with pytest.raises(MobileEnrollmentError) as excinfo:
+            MobileClientCA(state_dir=state_dir)
+        assert excinfo.value.code == "mobile_ca_corrupt"
+
+
 class TestAndroidEndToEndLifecycle:
     def test_full_android_lifecycle_end_to_end(self) -> None:
         clock = FakeClock()
@@ -1354,7 +1862,7 @@ class TestAndroidEndToEndLifecycle:
         assert endpoint == "https://ctrl.example.com:8443"
 
         # 2. POST /api/v1/mobile/enroll
-        _, csr_pem = _gen_p256_csr_pem(cn="pixel-9-e2e")
+        csr_priv_v1, csr_pem = _gen_p256_csr_pem(cn="pixel-9-e2e")
         enroll_resp = client.post(
             "/api/v1/mobile/enroll",
             json={
@@ -1456,14 +1964,22 @@ class TestAndroidEndToEndLifecycle:
         assert decide_resp.status_code == 200
         assert decide_resp.json()["approval"]["status"] == "approved"
 
-        # 7. POST /api/v1/mobile/renew (day-15 renewal)
+        # 7. POST /api/v1/mobile/renew (day-15 renewal with proof of possession)
         clock.advance(15 * 86400)
+        _, csr_pem_v2 = _gen_p256_csr_pem(cn="pixel-9-e2e-v2")
+        renew_proof = _renew_proof(
+            old_private_key=csr_priv_v1,
+            old_cert_pem=cert_pem_v1,
+            new_csr_pem=csr_pem_v2,
+            user_id="android-user-1",
+            device_id=device_id,
+            timestamp=int(clock.now),
+            expires_at=int(clock.now) + 300,
+        )
         renew_resp = client.post(
             "/api/v1/mobile/renew",
-            headers={
-                "X-Client-Cert": base64.b64encode(cert_pem_v1.encode("utf-8")).decode("ascii"),
-            },
-            json={},
+            headers=_tls_header(cert_pem_v1),
+            json={"csr_pem": csr_pem_v2, "renew_proof": renew_proof},
         )
         assert renew_resp.status_code == 200
         renewed = renew_resp.json()
@@ -1479,9 +1995,7 @@ class TestAndroidEndToEndLifecycle:
 
         post_revoke_renew = client.post(
             "/api/v1/mobile/renew",
-            headers={
-                "X-Client-Cert": base64.b64encode(cert_pem_v2.encode("utf-8")).decode("ascii"),
-            },
+            headers=_tls_header(cert_pem_v2),
             json={},
         )
         assert post_revoke_renew.status_code == 401
@@ -1795,6 +2309,5 @@ class TestTwoWayVideoDoorbellIntegration:
         assert unauth.get("/api/v1/nodes/doorbell-test/phone-audio-downlink/latest").status_code == 401
         assert unauth.post("/api/v1/nodes/doorbell-test/phone-video-downlink", json={}).status_code == 401
         assert unauth.get("/api/v1/nodes/doorbell-test/phone-video-downlink/latest").status_code == 401
-
 
 

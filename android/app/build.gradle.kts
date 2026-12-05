@@ -89,6 +89,15 @@ android {
 
     testOptions {
         unitTests.isReturnDefaultValues = true
+        unitTests.all {
+            // Cross-language crypto vectors live at the repository root so the
+            // Python reference, Rust crates and Android tests consume the same
+            // bytes instead of maintaining separate copies.
+            it.systemProperty(
+                "ozma.crypto.fixtures",
+                rootProject.projectDir.parentFile.resolve("tests/fixtures/crypto").absolutePath,
+            )
+        }
     }
 }
 
@@ -134,5 +143,6 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
     testImplementation("com.google.zxing:core:3.5.3")
+    testImplementation("org.bouncycastle:bcpkix-jdk18on:1.77")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

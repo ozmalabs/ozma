@@ -6,9 +6,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-import pytest
-
 import display_ir as ir
+import pytest
 from display_importers.adaptive_cards import (
     MAX_EXPORT_WIDGETS,
     AdaptiveCardError,
@@ -411,6 +410,7 @@ def test_adaptive_card_export_rejects_unbounded_sizes():
 
 def test_wallpaper_engine_profile_import_maps_shaders_modifiers_and_properties() -> None:
     import json
+
     from display_importers.registry import import_source
 
     profile = {
@@ -470,6 +470,7 @@ Text=Visualizer
 
 def test_wallpaper_engine_hlsl_and_uniform_normalization() -> None:
     import json
+
     from display_importers.registry import import_source
 
     profile = {
@@ -494,6 +495,7 @@ def test_wallpaper_engine_hlsl_and_uniform_normalization() -> None:
 
 def test_signalrgb_json_layout_and_html_theme_import() -> None:
     import json
+
     from display_importers.registry import import_source
 
     layout_payload = {
@@ -556,6 +558,7 @@ def test_signalrgb_json_layout_and_html_theme_import() -> None:
 
 def test_wled_cfg_ledmap_and_presets_import() -> None:
     import json
+
     from display_importers.registry import import_source
 
     cfg = {"hw": {"led": {"total": 60, "ins": [{"len": 60, "rgbw": True}]}}}

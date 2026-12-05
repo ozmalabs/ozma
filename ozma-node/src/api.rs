@@ -24,6 +24,7 @@ use tracing::{error, info, warn};
 
 use crate::backend::{SessionBackend, WebTransportInfo};
 use crate::browser_scene::BrowserSceneHub;
+use crate::registration::TurnCredentialSet;
 use crate::transport::QuicRuntime;
 #[cfg(feature = "webtransport")]
 use crate::transport::WebTransportRuntime;
@@ -157,6 +158,7 @@ pub async fn serve_with_scene_replay_and_sink(
         multi_console_hls,
         shutdown,
         None,
+        None,
     )
     .await
 }
@@ -181,8 +183,13 @@ pub async fn serve_with_scene_replay_and_sink_and_browser_scene(
     multi_console_hls: Option<crate::multi_hls::MultiConsoleHls>,
     shutdown: CancellationToken,
     browser_scene_hub: Option<Arc<BrowserSceneHub>>,
+    turn_credentials: Option<TurnCredentialSet>,
 ) -> Result<()> {
-    let backend = backend_with_encoders(SessionBackend::new(capabilities, consent_policy)).await;
+    let backend = backend_with_encoders(
+        SessionBackend::new(capabilities, consent_policy)
+            .with_turn_credentials(turn_credentials.as_ref()),
+    )
+    .await;
     let backend = match capture_registry {
         Some(captures) => backend.with_capture_registry(captures),
         None => backend,

@@ -282,19 +282,21 @@ typed startup calibration from `--device-ir-startup-control configure` and
 accepted and translate to those declared control parameters and a validated
 address in the device's `0x40`–`0x4f` range.
 
-**Artifact signing delivered:** external artifacts now carry an optional
-Ed25519 signature envelope outside `spec` (signer key id, signature, optional
-`signing time`). The signed payload is domain-separated and binds
-`artifact_version`, `runtime_abi`, `device_id`, the mandatory `spec_digest`
-and the signer key id in a length-prefixed binary encoding. `ozma-device-sign`
-signs an existing artifact atomically from a seed or `0600` key file, and the
-loader verifies digest first, then key pinning and signature. Unsigned
-artifacts remain development-only: they are rejected when
-`--device-ir-require-signature` / `OZMA_DEVICE_IR_REQUIRE_SIGNATURE` is set, and
-accepted with a warning otherwise. Trusted keys come from repeatable
-`--device-ir-trusted-key KEY_ID=HEX` (`ozma-device-run`) or
-`OZMA_DEVICE_IR_TRUSTED_KEYS`. The embedded build-time catalog remains trusted
-as a build input. See [`docs/device-ir-artifact-signing.md`](device-ir-artifact-signing.md).
+**Artifact signing delivered:** format 2 external artifacts carry an optional
+ML-DSA-65 signature envelope outside `spec` (profile suite, signer key id,
+signature, optional signing time). The signed payload is domain-separated and
+binds the profile suite byte, `artifact_version`, `runtime_abi`, `device_id`,
+the mandatory `spec_digest` and the signer key id in a length-prefixed binary
+encoding. Version 1 Ed25519 artifacts are rejected with a typed error.
+`ozma-device-sign` signs an existing artifact atomically from a seed or `0600`
+key file, and the loader verifies digest first, then key pinning and signature.
+External and assigned artifacts fail closed by default; unsigned loading is
+development-only and requires the explicit `--device-ir-allow-unsigned` /
+`OZMA_DEVICE_IR_ALLOW_UNSIGNED` override. Trusted keys and revocations come
+from repeatable flags or `OZMA_DEVICE_IR_*`; `ozma-device-run` keeps its
+explicit `--device-ir-require-signature` opt-in. The embedded build-time catalog
+remains trusted behind its own manifest signature. See
+[`docs/device-ir-artifact-signing.md`](device-ir-artifact-signing.md).
 
 **Checkpoint commits:** `112d97d` added the deterministic standalone compiler;
 `6e21da2` added the persistent node runner and I²C/SPI adapters; `10d6a76`
@@ -373,6 +375,26 @@ compensated nominal values, which remain covered by the datasheet-derived
 vectors. Commit `afc8c36`.
 
 ### 5. Existing-driver migration and format ingestion — representative migrations and partial importers delivered
+
+#### Firmware provenance and reimplementation planning
+
+Device IR may optionally record known firmware builds, flash methods, and
+build-to-build transitions. This ledger is non-executable: it describes
+currently known access requirements, identity assurance, recovery, publisher,
+signing provenance, and update routes without making any method mandatory.
+A device remains a valid Device IR target when no flashing method is known;
+multiple OTA routes and version-specific transitions are represented
+independently. Firmware releases signed by Ozma bind the selected method ID,
+and the manifest digest binds the core, target HAL, and Device IR module
+digests transitively.
+
+The purpose is deterministic reimplementation: observe existing behavior,
+author enough behavior in Device IR (or reviewed native HAL modules for
+constructs not expressible in IR), then build a replacement that does not
+depend on OEM software at runtime. OEM firmware can be evidence or a temporary
+upgrade path, never an implicit runtime requirement. Captures remain explicitly
+partial until reviewed; MMIO/SoC register semantics are a future Device IR bus
+or HAL capability, not guessed from raw traces.
 
 SHT31 and the opt-in INA219 current sensor now use shared IR execution, while BME280 is available as a compiled
 external artifact. PCA9685 demonstrates parameterized LED control; IIO ADC and

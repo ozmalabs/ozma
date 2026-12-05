@@ -14,7 +14,7 @@ import os
 import re
 import shutil
 import tempfile
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -61,7 +61,7 @@ class ImportConflictError(ImportStoreError):
 
 
 def _utc_now() -> str:
-    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    return datetime.now(UTC).isoformat().replace("+00:00", "Z")
 
 
 def _canonical_json(value: Any) -> str:
@@ -129,7 +129,7 @@ class ImportStore:
             )
 
         import_id = "imp-" + sha256_hex(
-            f"{name}\0{result.format}\0".encode("utf-8") + raw
+            f"{name}\0{result.format}\0".encode() + raw
         )[:24]
         target = self.pack_dir(import_id)
         if (target / "manifest.json").is_file():
@@ -250,10 +250,10 @@ class ImportStore:
 __all__ = [
     "DEFAULT_MAX_IMPORT_BYTES",
     "IMPORT_PACK_SCHEMA",
+    "DisplayImportError",
     "ImportConflictError",
     "ImportNotFoundError",
     "ImportStore",
     "ImportStoreError",
     "ImportTooLargeError",
-    "DisplayImportError",
 ]

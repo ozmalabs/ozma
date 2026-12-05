@@ -7,9 +7,8 @@ import copy
 import json
 from pathlib import Path
 
-import pytest
-
 import display_ir as ir
+import pytest
 
 pytestmark = pytest.mark.unit
 

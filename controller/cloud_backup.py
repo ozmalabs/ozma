@@ -69,15 +69,14 @@ from __future__ import annotations
 
 import asyncio
 import base64
-import hashlib
-import hmac
 import itertools
 import json
 import logging
 import os
+import tempfile
 import time
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 from pathlib import Path
 from typing import Any, Callable
@@ -373,88 +372,114 @@ class CredentialRecord:
         return rec
 
 
-def _derive_key(mesh_key_bytes: bytes | None) -> bytes:
-    """Derive a 32-byte AES key from the mesh CA private key via HKDF-SHA256."""
-    ikm = mesh_key_bytes or os.urandom(32)
-    # HKDF extract + expand (manual, no external dep)
-    salt = b"ozma-cloud-backup-creds-v1"
-    prk = hmac.new(salt, ikm, hashlib.sha256).digest()
-    info = b"aes256gcm encryption key"
-    okm = hmac.new(prk, info + b"\x01", hashlib.sha256).digest()
-    return okm
+_CREDENTIAL_PROFILE = b"ozma-cloud-backup-creds:v2:aes256gcm:hkdf-sha256\0"
+
+
+def _credential_key_material(path: Path) -> bytes:
+    key_path = path.with_suffix(".key")
+    try:
+        key = key_path.read_bytes()
+    except FileNotFoundError:
+        if not path.exists():
+            # Publish a complete key without replacing one another process created.
+            with tempfile.NamedTemporaryFile(dir=path.parent) as temporary:
+                temporary.write(os.urandom(32))
+                temporary.flush()
+                os.fsync(temporary.fileno())
+                try:
+                    os.link(temporary.name, key_path)
+                except FileExistsError:
+                    pass
+        try:
+            key = key_path.read_bytes()
+        except FileNotFoundError:
+            raise ValueError("Cloud-backup credential key is missing") from None
+    if len(key) != 32 or key_path.stat().st_mode & 0o077:
+        raise ValueError("Cloud-backup credential key is malformed or accessible to other users")
+    return key
+
+
+def _derive_key(key_material: bytes) -> bytes:
+    """Derive a 32-byte AES key dedicated to cloud-backup credentials."""
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+
+    return HKDF(
+        algorithm=hashes.SHA256(), length=32, salt=None, info=_CREDENTIAL_PROFILE,
+    ).derive(key_material)
 
 
 def _encrypt_json(data: dict, key: bytes) -> bytes:
-    """AES-256-GCM encrypt JSON.  Returns nonce(12) + tag(16) + ciphertext."""
-    try:
-        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-        nonce = os.urandom(12)
-        ct = AESGCM(key).encrypt(nonce, json.dumps(data).encode(), None)
-        return nonce + ct
-    except ImportError:
-        # Fallback: base64-encoded plaintext (still mode 0o600)
-        log.warning("cryptography package unavailable — credentials stored unencrypted")
-        return b"PLAIN:" + json.dumps(data).encode()
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+    nonce = os.urandom(12)
+    ciphertext = AESGCM(key).encrypt(nonce, json.dumps(data).encode(), _CREDENTIAL_PROFILE)
+    return _CREDENTIAL_PROFILE + nonce + ciphertext
 
 
 def _decrypt_json(data: bytes, key: bytes) -> dict:
-    if data.startswith(b"PLAIN:"):
-        return json.loads(data[6:])
+    from cryptography.exceptions import InvalidTag
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+    if not data.startswith(_CREDENTIAL_PROFILE):
+        raise ValueError("Unsupported cloud-backup credential crypto profile")
+    sealed = data[len(_CREDENTIAL_PROFILE):]
+    if len(sealed) < 12 + 16:
+        raise ValueError("Truncated cloud-backup credential record")
     try:
-        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-        nonce, ct = data[:12], data[12:]
-        return json.loads(AESGCM(key).decrypt(nonce, ct, None))
-    except Exception as e:
-        raise ValueError(f"Failed to decrypt credentials: {e}") from e
+        plaintext = AESGCM(key).decrypt(sealed[:12], sealed[12:], _CREDENTIAL_PROFILE)
+    except InvalidTag as error:
+        raise ValueError("Cloud-backup credential authentication failed") from error
+    return json.loads(plaintext)
 
 
 class CredentialStore:
     """
     Encrypted credential storage for cloud backup sources.
 
-    Credentials are AES-256-GCM encrypted using a key derived from the
-    controller's mesh CA private key.  The credential file is created with
-    mode 0o600 and is never logged.
+    Credentials are AES-256-GCM encrypted with a key derived from a dedicated
+    local key file. Both files are created with mode 0o600.
     """
 
-    def __init__(self, path: Path, mesh_key_bytes: bytes | None = None) -> None:
+    def __init__(self, path: Path) -> None:
         self._path = path
-        self._key = _derive_key(mesh_key_bytes)
+        self._key = _derive_key(_credential_key_material(path))
         self._records: dict[str, CredentialRecord] = {}
         self._load()
 
     def _load(self) -> None:
         if not self._path.exists():
             return
-        try:
-            raw = self._path.read_bytes()
-            data = _decrypt_json(raw, self._key)
-            for d in data.get("credentials", []):
-                rec = CredentialRecord.from_dict(d)
-                self._records[rec.id] = rec
-        except Exception as e:
-            log.error("Failed to load cloud backup credentials: %s", e)
+        data = _decrypt_json(self._path.read_bytes(), self._key)
+        for d in data["credentials"]:
+            rec = CredentialRecord.from_dict(d)
+            self._records[rec.id] = rec
 
-    def _save(self) -> None:
-        data = {"credentials": [r.to_dict() for r in self._records.values()]}
+    def _save(self, records: dict[str, CredentialRecord]) -> None:
+        data = {"credentials": [record.to_dict() for record in records.values()]}
         encrypted = _encrypt_json(data, self._key)
-        # Write to temp then rename for atomicity
-        tmp = self._path.with_suffix(".tmp")
-        tmp.touch(mode=0o600)
-        tmp.write_bytes(encrypted)
-        tmp.rename(self._path)
-        self._path.chmod(0o600)
+        temporary = tempfile.NamedTemporaryFile(dir=self._path.parent, delete=False)
+        temp_path = Path(temporary.name)
+        try:
+            with temporary:
+                temporary.write(encrypted)
+                temporary.flush()
+                os.fsync(temporary.fileno())
+            temp_path.replace(self._path)
+        finally:
+            temp_path.unlink(missing_ok=True)
+        self._records = records
 
     def store(self, rec: CredentialRecord) -> None:
-        self._records[rec.id] = rec
-        self._save()
+        self._save({**self._records, rec.id: rec})
 
     def get(self, source_id: str) -> CredentialRecord | None:
         return self._records.get(source_id)
 
     def delete(self, source_id: str) -> None:
-        self._records.pop(source_id, None)
-        self._save()
+        records = self._records.copy()
+        records.pop(source_id, None)
+        self._save(records)
 
     def all_records(self) -> list[CredentialRecord]:
         return list(self._records.values())
@@ -462,9 +487,7 @@ class CredentialStore:
     def update_token(self, source_id: str, token: str, expires_at: float) -> None:
         rec = self._records.get(source_id)
         if rec:
-            rec.access_token = token
-            rec.token_expires_at = expires_at
-            self._save()
+            self.store(replace(rec, access_token=token, token_expires_at=expires_at))
 
 
 # ── Delta state store ─────────────────────────────────────────────────────────
@@ -1496,25 +1519,18 @@ class RcloneBackupAgent:
       - --tpslimit / --bwlimit passed from BackupSource config
       - --backup-dir for versioned backups (changed/deleted files preserved)
       - --log-format json for structured log parsing
-      - Optional config encryption: RCLONE_CONFIG_PASS derived from mesh key
+      - Config encryption using a dedicated persistent password
 
     rclone.conf lives at data_dir/rclone.conf and is never logged.
     """
 
     _BINARY = "rclone"
 
-    def __init__(self, data_dir: Path,
-                 mesh_key_bytes: bytes | None = None) -> None:
+    def __init__(self, data_dir: Path) -> None:
         self._dir = data_dir
         self._conf = data_dir / "rclone.conf"
-        self._conf_pass: str | None = None
-        if mesh_key_bytes:
-            # Derive a stable config password from the mesh key.
-            # rclone uses this to encrypt the rclone.conf at rest.
-            import hashlib as _hl
-            raw = hmac.new(b"ozma-rclone-conf-pass-v1",
-                           mesh_key_bytes, _hl.sha256).hexdigest()
-            self._conf_pass = raw[:32]
+        self._conf_pass = _credential_key_material(self._conf).hex()
+        self._config_lock = asyncio.Lock()
 
     def _base_cmd(self) -> list[str]:
         """Common flags prepended to every rclone invocation."""
@@ -1522,9 +1538,35 @@ class RcloneBackupAgent:
 
     def _base_env(self) -> dict[str, str]:
         env = {**os.environ}
-        if self._conf_pass:
-            env["RCLONE_CONFIG_PASS"] = self._conf_pass
+        env["RCLONE_CONFIG_PASS"] = self._conf_pass
+        env.pop("RCLONE_PASSWORD_COMMAND", None)
         return env
+
+    async def _ensure_encrypted_config(self) -> None:
+        async with self._config_lock:
+            if self._conf.exists():
+                with self._conf.open("rb") as config:
+                    prefix = config.read(512)
+                if b"\nRCLONE_ENCRYPT_V0:\n" not in prefix:
+                    raise ValueError("Unsupported or unencrypted rclone configuration")
+                self._conf.chmod(0o600)
+                return
+            env = self._base_env()
+            env["RCLONE_PASSWORD_COMMAND"] = "printenv RCLONE_CONFIG_PASS"
+            with tempfile.TemporaryDirectory(dir=self._dir) as directory:
+                path = Path(directory) / "rclone.conf"
+                proc = await asyncio.create_subprocess_exec(
+                    self._BINARY, "config", "encryption", "set", "--config", str(path),
+                    stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.DEVNULL,
+                    stderr=asyncio.subprocess.DEVNULL, env=env,
+                )
+                if await proc.wait() != 0 or not path.is_file():
+                    raise ValueError("rclone could not initialize encrypted configuration")
+                path.chmod(0o600)
+                try:
+                    os.link(path, self._conf)
+                except FileExistsError:
+                    pass
 
     async def check_available(self) -> tuple[bool, str]:
         """Returns (available, version_string)."""
@@ -1576,11 +1618,11 @@ class RcloneBackupAgent:
         For OAuth providers this is non-interactive — supply all params directly
         (e.g. client_id, client_secret, token for pre-authorised remotes).
         """
-        self._conf.parent.mkdir(parents=True, exist_ok=True)
-        if not self._conf.exists():
-            self._conf.touch(mode=0o600)
-        else:
-            self._conf.chmod(0o600)
+        try:
+            await self._ensure_encrypted_config()
+        except (OSError, ValueError) as error:
+            log.error("rclone encrypted config is unavailable: %s", error)
+            return False
 
         cmd = [*self._base_cmd(), "config", "create", name, remote_type]
         for k, v in params.items():
@@ -1592,9 +1634,9 @@ class RcloneBackupAgent:
             stderr=asyncio.subprocess.PIPE,
             env=self._base_env(),
         )
-        _, stderr = await proc.communicate()
+        await proc.communicate()
         if proc.returncode != 0:
-            log.error("rclone config create failed: %s", stderr.decode())
+            log.error("rclone config create failed (exit %s)", proc.returncode)
             return False
         self._conf.chmod(0o600)
         log.info("rclone remote configured: %s (type=%s)", name, remote_type)
@@ -1889,14 +1931,13 @@ class CloudBackupManager:
     Top-level manager wiring together all cloud backup components.
 
     Lifecycle:
-        mgr = CloudBackupManager(data_dir, mesh_key_bytes)
+        mgr = CloudBackupManager(data_dir)
         await mgr.start()
         # controller runs
         await mgr.stop()
     """
 
     def __init__(self, data_dir: Path,
-                 mesh_key_bytes: bytes | None = None,
                  queue: "BackupQueue | None" = None,
                  result_channel: "BackupResultChannel | None" = None) -> None:
         """
@@ -1904,9 +1945,6 @@ class CloudBackupManager:
         ----------
         data_dir:
             Directory for credentials, delta state, and local backup data.
-        mesh_key_bytes:
-            Controller's mesh CA private key bytes — used to derive the
-            credential encryption key and rclone config password.
         queue:
             Optional external BackupQueue (Connect-side).  When provided, jobs
             are dispatched to the external queue and execution happens in spot-
@@ -1920,10 +1958,7 @@ class CloudBackupManager:
         self._dir = data_dir
         self._dir.mkdir(parents=True, exist_ok=True)
 
-        self._cred_store = CredentialStore(
-            data_dir / "cloud_backup_credentials.json",
-            mesh_key_bytes,
-        )
+        self._cred_store = CredentialStore(data_dir / "cloud_backup_credentials.json")
         self._delta_store = DeltaStateStore(data_dir / "cloud_backup_state.json")
         self._rate_registry = RateLimiterRegistry()
 
@@ -1934,7 +1969,7 @@ class CloudBackupManager:
                                        self._rate_registry, backup_data)
         self._google = GoogleWorkspaceBackupAgent(self._cred_store, self._delta_store,
                                                   self._rate_registry, backup_data)
-        self._rclone = RcloneBackupAgent(data_dir, mesh_key_bytes)
+        self._rclone = RcloneBackupAgent(data_dir)
 
         # Use the injected queue (Connect external) or default to local in-process queue.
         self._queue: BackupQueue = queue if queue is not None else LocalBackupQueue()

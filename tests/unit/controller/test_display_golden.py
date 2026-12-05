@@ -18,9 +18,8 @@ import json
 import os
 from pathlib import Path
 
-import pytest
-
 import display_ir as ir
+import pytest
 from display_importers.adaptive_cards import (
     MAX_EXPORT_BYTES,
     AdaptiveCardError,

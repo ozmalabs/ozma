@@ -15,6 +15,8 @@ pub mod codes {
     pub const CLIENT_CONFIG: &str = "client.config";
     /// Certificate loading, decoding, or fingerprint mismatch.
     pub const CLIENT_CERTIFICATE: &str = "client.certificate";
+    /// A required certificate pin was missing or malformed.
+    pub const CLIENT_CERTIFICATE_PIN: &str = "client.certificate-pin";
     /// The peer sent control data the client could not parse.
     pub const CLIENT_PROTOCOL: &str = "client.protocol";
     /// The controller HTTP API failed.
@@ -37,6 +39,10 @@ pub(crate) fn config(message: impl Into<String>) -> ApiError {
 
 pub(crate) fn certificate(message: impl Into<String>) -> ApiError {
     ApiError::new(codes::CLIENT_CERTIFICATE, message)
+}
+
+pub(crate) fn certificate_pin(message: impl Into<String>) -> ApiError {
+    ApiError::new(codes::CLIENT_CERTIFICATE_PIN, message)
 }
 
 pub(crate) fn protocol(message: impl Into<String>) -> ApiError {

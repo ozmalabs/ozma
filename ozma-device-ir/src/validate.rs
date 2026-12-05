@@ -222,6 +222,7 @@ pub fn validate(spec: &DeviceSpec, limits: ValidationLimits) -> Result<(), Vec<D
             );
         }
     }
+    validate_firmware(&spec.firmware, &mut errors);
     validate_planning(&spec.planning, &mut errors);
     if spec
         .limits
@@ -450,6 +451,22 @@ pub fn validate(spec: &DeviceSpec, limits: ValidationLimits) -> Result<(), Vec<D
     }
 }
 
+/// Non-fatal guidance for device maintainers; this never rejects a DeviceSpec.
+pub fn firmware_warnings(spec: &DeviceSpec) -> Vec<Diagnostic> {
+    spec.firmware
+        .builds
+        .iter()
+        .enumerate()
+        .filter(|(_, build)| {
+            build.publisher == FirmwarePublisher::Ozma && build.update_methods.is_empty()
+        })
+        .map(|(i, _)| Diagnostic {
+            path: format!("firmware.builds[{i}].update_methods"),
+            message: "Ozma build has no declared OTA update method".into(),
+        })
+        .collect()
+}
+
 fn check_declared_limit<T: PartialOrd + std::fmt::Display>(
     errors: &mut Vec<Diagnostic>,
     field: &str,
@@ -463,6 +480,270 @@ fn check_declared_limit<T: PartialOrd + std::fmt::Display>(
             message: format!(
                 "declared {field} = {declared} exceeds absolute implementation ceiling {ceiling_name} = {ceiling}"
             ),
+        });
+    }
+}
+
+fn validate_firmware(firmware: &FirmwareReference, errors: &mut Vec<Diagnostic>) {
+    let fail = |path: String, message: String, errors: &mut Vec<Diagnostic>| {
+        errors.push(Diagnostic { path, message })
+    };
+    let mut methods = BTreeSet::new();
+    for (i, method) in firmware.flash_methods.iter().enumerate() {
+        let path = format!("firmware.flash_methods[{i}]");
+        check_id(&method.id, &format!("{path}.id"), errors);
+        if let FlashMethodKindValue::Custom(kind) = &method.kind {
+            if kind.is_empty()
+                || kind.len() > 64
+                || !kind.bytes().enumerate().all(|(i, b)| {
+                    if i == 0 {
+                        b.is_ascii_lowercase()
+                    } else {
+                        b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_'
+                    }
+                })
+            {
+                fail(format!("{path}.kind"), "custom method kind must be 1-64 lowercase ASCII letters, digits, or underscores, beginning with a letter".into(), errors);
+            }
+        }
+        if !methods.insert(method.id.as_str()) {
+            fail(
+                format!("{path}.id"),
+                "duplicate flash method id".into(),
+                errors,
+            );
+        }
+        if method.description.trim().is_empty() {
+            fail(
+                format!("{path}.description"),
+                "must not be empty".into(),
+                errors,
+            );
+        }
+        if let Some(identity) = method.identity {
+            if identity == FlashIdentity::SoftwareReported
+                && matches!(
+                    &method.kind,
+                    FlashMethodKindValue::Known(FlashMethodKind::InCircuitSpi)
+                        | FlashMethodKindValue::Known(FlashMethodKind::InCircuitSwdJtag)
+                        | FlashMethodKindValue::Known(FlashMethodKind::EmmcIsp)
+                        | FlashMethodKindValue::Known(FlashMethodKind::ChipOff)
+                        | FlashMethodKindValue::Known(FlashMethodKind::ChipReplace)
+                )
+            {
+                fail(
+                    format!("{path}.identity"),
+                    "direct physical flash methods cannot rely only on target-software identity"
+                        .into(),
+                    errors,
+                );
+            }
+        }
+        check_optional_text(
+            method.recovery.as_deref(),
+            &format!("{path}.recovery"),
+            errors,
+        );
+        for (j, reference) in method.references.iter().enumerate() {
+            check_nonempty(
+                &reference.locator,
+                &format!("{path}.references[{j}].locator"),
+                errors,
+            );
+        }
+        for (j, access) in method.access.iter().enumerate() {
+            match access {
+                FlashAccess::LocalNetwork { ports } if ports.contains(&0) => fail(
+                    format!("{path}.access[{j}].ports"),
+                    "ports must be 1..=65535".into(),
+                    errors,
+                ),
+                FlashAccess::Physical { actions } if actions.is_empty() => fail(
+                    format!("{path}.access[{j}].actions"),
+                    "physical access needs at least one action".into(),
+                    errors,
+                ),
+                _ => {}
+            }
+        }
+    }
+    let mut builds = BTreeSet::new();
+    for (i, build) in firmware.builds.iter().enumerate() {
+        let path = format!("firmware.builds[{i}]");
+        check_id(&build.id, &format!("{path}.id"), errors);
+        if !builds.insert(build.id.as_str()) {
+            fail(
+                format!("{path}.id"),
+                "duplicate firmware build id".into(),
+                errors,
+            );
+        }
+        if build.version.trim().is_empty() {
+            fail(
+                format!("{path}.version"),
+                "must not be empty".into(),
+                errors,
+            );
+        }
+        for (j, digest) in build.digests.iter().enumerate() {
+            if digest.algorithm.trim().is_empty()
+                || digest.value.trim().is_empty()
+                || (digest.algorithm.eq_ignore_ascii_case("sha256")
+                    && (digest.value.len() != 64
+                        || !digest
+                            .value
+                            .bytes()
+                            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())))
+            {
+                fail(
+                    format!("{path}.digests[{j}]"),
+                    "algorithm and value must not be empty".into(),
+                    errors,
+                );
+            }
+        }
+        for (field, refs) in [
+            ("writable_by", &build.writable_by),
+            ("update_methods", &build.update_methods),
+        ] {
+            for (j, id) in refs.iter().enumerate() {
+                if !methods.contains(id.as_str()) {
+                    fail(
+                        format!("{path}.{field}[{j}]"),
+                        format!("unknown flash method `{id}`"),
+                        errors,
+                    );
+                }
+            }
+        }
+        match (build.publisher, &build.signing) {
+            (FirmwarePublisher::Ozma, Some(signing)) => {
+                if signing.key_id.trim().is_empty()
+                    || signing.release_id.trim().is_empty()
+                    || signing.manifest_sha256.len() != 64
+                    || !signing
+                        .manifest_sha256
+                        .bytes()
+                        .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+                {
+                    fail(format!("{path}.signing"), "Ozma signing requires key_id, release_id, and lowercase SHA-256 manifest digest".into(), errors);
+                }
+                if let Some(digest) = build
+                    .digests
+                    .iter()
+                    .find(|digest| digest.algorithm.eq_ignore_ascii_case("sha256"))
+                {
+                    if digest.value != signing.manifest_sha256 {
+                        fail(format!("{path}.signing.manifest_sha256"), "must match the Ozma build's sha256 digest when that digest is declared".into(), errors);
+                    }
+                }
+            }
+            (FirmwarePublisher::Ozma, None) => fail(
+                format!("{path}.signing"),
+                "Ozma build requires signing metadata".into(),
+                errors,
+            ),
+            (_, Some(_)) => fail(
+                format!("{path}.signing"),
+                "signing metadata is reserved for Ozma builds".into(),
+                errors,
+            ),
+            _ => {}
+        }
+    }
+    for (i, transition) in firmware.transitions.iter().enumerate() {
+        let path = format!("firmware.transitions[{i}]");
+        for (field, id) in [
+            ("from", transition.from.as_str()),
+            ("to", transition.to.as_str()),
+        ] {
+            if !builds.contains(id) {
+                fail(
+                    format!("{path}.{field}"),
+                    format!("unknown firmware build `{id}`"),
+                    errors,
+                );
+            }
+        }
+        if !methods.contains(transition.method.as_str()) {
+            fail(
+                format!("{path}.method"),
+                format!("unknown flash method `{}`", transition.method),
+                errors,
+            );
+        }
+        if let Some(method) = firmware
+            .flash_methods
+            .iter()
+            .find(|method| method.id == transition.method)
+        {
+            match transition.status {
+                TransitionStatus::Supported
+                    if !firmware
+                        .builds
+                        .iter()
+                        .find(|build| build.id == transition.to)
+                        .is_some_and(|build| build.writable_by.contains(&transition.method)) =>
+                {
+                    fail(
+                        format!("{path}.method"),
+                        "supported transition method must be listed in target build writable_by"
+                            .into(),
+                        errors,
+                    );
+                }
+                TransitionStatus::Supported
+                    if method.identity == Some(FlashIdentity::SoftwareReported)
+                        && matches!(
+                            &method.kind,
+                            FlashMethodKindValue::Known(FlashMethodKind::InCircuitSpi)
+                                | FlashMethodKindValue::Known(FlashMethodKind::InCircuitSwdJtag)
+                                | FlashMethodKindValue::Known(FlashMethodKind::EmmcIsp)
+                                | FlashMethodKindValue::Known(FlashMethodKind::ChipOff)
+                                | FlashMethodKindValue::Known(FlashMethodKind::ChipReplace)
+                        ) =>
+                {
+                    fail(
+                        format!("{path}.method"),
+                        "direct physical transition cannot rely only on target-software identity"
+                            .into(),
+                        errors,
+                    );
+                }
+                _ => {}
+            }
+        }
+        if transition.status == TransitionStatus::Blocked && transition.notes.is_empty() {
+            fail(
+                format!("{path}.notes"),
+                "blocked transition needs an explanation".into(),
+                errors,
+            );
+        }
+        for (j, reference) in transition.references.iter().enumerate() {
+            check_nonempty(
+                &reference.locator,
+                &format!("{path}.references[{j}].locator"),
+                errors,
+            );
+        }
+    }
+}
+
+fn check_optional_text(value: Option<&str>, path: &str, errors: &mut Vec<Diagnostic>) {
+    if value.is_some_and(|v| v.len() > 4096) {
+        errors.push(Diagnostic {
+            path: path.into(),
+            message: "must not exceed 4096 bytes".into(),
+        });
+    }
+}
+
+fn check_nonempty(value: &str, path: &str, errors: &mut Vec<Diagnostic>) {
+    if value.trim().is_empty() {
+        errors.push(Diagnostic {
+            path: path.into(),
+            message: "must not be empty".into(),
         });
     }
 }

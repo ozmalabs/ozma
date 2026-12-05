@@ -1,0 +1,40 @@
+{
+  "format": "ozma-network-ir-routeros-fixture-observation-1",
+  "provenance": {
+    "source": "read-only RouterOS CLI observation",
+    "observed_at": "2026-12-03",
+    "target": {
+      "model": "RB5009UG+S+",
+      "routeros_version": "7.18.2 (stable)",
+      "architecture": "arm64"
+    },
+    "commands": [
+      "/interface bridge print detail",
+      "/interface bridge port print detail",
+      "/interface bridge vlan print detail"
+    ],
+    "sanitization": "No MAC addresses, credentials, addresses, leases, or firewall configuration included.",
+    "limitations": "Transcribed read-only inventory subset, not a complete device snapshot or forwarding qualification."
+  },
+  "scope": "router:RB5009UG+S+:192.168.40.1",
+  "raw": {
+    "bridge": [
+      {"name": "bridge", "vlan-filtering": true, "protocol-mode": "rstp", "pvid": 1}
+    ],
+    "bridge_ports": [
+      {"interface": "ether2", "bridge": "bridge", "pvid": 1, "hw": true, "inactive": true, "hw_configured": true, "hw_operational": null},
+      {"interface": "ether3", "bridge": "bridge", "pvid": 1, "hw": true, "inactive": true, "hw_configured": true, "hw_operational": null},
+      {"interface": "ether4", "bridge": "bridge", "pvid": 1, "hw": true, "inactive": true, "hw_configured": true, "hw_operational": null},
+      {"interface": "ether5", "bridge": "bridge", "pvid": 1, "hw": true, "inactive": true, "hw_configured": true, "hw_operational": null},
+      {"interface": "ether6", "bridge": "bridge", "pvid": 1, "hw": true, "inactive": true, "hw_configured": true, "hw_operational": null},
+      {"interface": "ether7", "bridge": "bridge", "pvid": 11, "comment": "Iot", "hw": true, "inactive": true, "hw_configured": true, "hw_operational": null},
+      {"interface": "ether8", "bridge": "bridge", "pvid": 420, "comment": "Cameras", "hw": true, "inactive": true, "hw_configured": true, "hw_operational": null},
+      {"interface": "sfp-sfpplus1", "bridge": "bridge", "pvid": 1, "comment": "10G Switch", "hw": true, "inactive": false, "hw_configured": true, "hw_operational": true}
+    ],
+    "bridge_vlans": [
+      {"bridge": "bridge", "vlan_ids": "11", "comment": "iot", "tagged": ["sfp-sfpplus1", "bridge"], "untagged": ["ether7"]},
+      {"bridge": "bridge", "vlan_ids": "420", "comment": "cameras", "tagged": ["sfp-sfpplus1", "bridge"], "untagged": ["ether8"]},
+      {"bridge": "bridge", "vlan_ids": "1", "dynamic": true, "source": "added by pvid", "tagged": [], "untagged": ["bridge", "sfp-sfpplus1"]}
+    ]
+  }
+}

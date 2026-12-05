@@ -15,8 +15,8 @@ Base64 and hex key material are both accepted.  A bare string is interpreted
 as hex when it is an even-length hex digest and as base64 otherwise; explicit
 ``hex:`` and ``base64:`` prefixes remove the ambiguity.
 
-Ed25519 is the production algorithm.  HMAC-SHA256 exists for tests and
-private deployments only.
+New display keys use ML-DSA-65. Explicitly trusted Ed25519 keys still verify
+existing Connect assets. HMAC-SHA256 is for tests and private deployments.
 """
 
 from __future__ import annotations
@@ -26,10 +26,10 @@ import binascii
 import hashlib
 import hmac as hmac_module
 import json
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
-from typing import Any, Callable
+from datetime import UTC, datetime
+from typing import Any
 
 try:  # pragma: no cover - availability depends on the deployment
     from cryptography.exceptions import InvalidSignature
@@ -41,6 +41,11 @@ except ImportError:  # pragma: no cover
     Ed25519PublicKey = None  # type: ignore[assignment]
     HAVE_ED25519 = False
 
+try:
+    from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PublicKey
+except ImportError:  # pragma: no cover - older controller installations
+    MLDSA65PublicKey = None  # type: ignore[assignment]
+
 __all__ = [
     "ALGORITHMS",
     "ED25519",
@@ -48,8 +53,9 @@ __all__ = [
     "HAVE_ED25519",
     "HMAC_SHA256",
     "INDEX_SCHEMA",
-    "KeyVerifier",
     "MANIFEST_SCHEMA",
+    "ML_DSA_65",
+    "KeyVerifier",
     "TrustError",
     "TrustStore",
     "TrustedKey",
@@ -57,13 +63,19 @@ __all__ = [
     "canonical_index_payload",
     "canonical_json",
     "canonical_manifest_payload",
+    "domain_separated_v2_message",
     "key_fingerprint",
     "sha256_hex",
 ]
 
 ED25519 = "ed25519"
 HMAC_SHA256 = "hmac-sha256"
-ALGORITHMS = frozenset({ED25519, HMAC_SHA256})
+ML_DSA_65 = "ml-dsa-65-v1"
+ALGORITHMS = frozenset({ED25519, HMAC_SHA256, ML_DSA_65})
+
+# Suite bytes used by the shared domain-separated v2 release envelope. These
+# must stay in sync with `ozma-component::signing::SignatureAlgorithm`.
+PROFILE_SUITE_BYTES = {ED25519: 0x01, ML_DSA_65: 0x02}
 
 INDEX_SCHEMA = "org.ozma.asset-index/1"
 MANIFEST_SCHEMA = "org.ozma.asset-pack/1"
@@ -93,6 +105,34 @@ def canonical_json(value: Any) -> bytes:
     ).encode("utf-8")
 
 
+def domain_separated_v2_message(
+    domain: bytes, algorithm: str, key_id: str, payload: bytes
+) -> bytes:
+    """Shared v2 signature framing used by release and update envelopes.
+
+    Layout: ``domain || 0x00 || suite || u32be(len(key_id)) || key_id ||
+    payload``. The payload is the caller's canonical serialization; this
+    helper only binds the domain, algorithm profile and key id so a signature
+    cannot be replayed across profiles or trusted key ids.
+    """
+    algorithm = _normalise_algorithm(algorithm)
+    suite = PROFILE_SUITE_BYTES.get(algorithm)
+    if suite is None:
+        raise TrustError(f"algorithm {algorithm!r} has no v2 suite byte")
+    text = str(key_id or "").strip()
+    if not text or len(text.encode("utf-8")) > 128:
+        raise TrustError("v2 signature key_id is invalid")
+    encoded_id = text.encode("utf-8")
+    return (
+        bytes(domain)
+        + b"\0"
+        + bytes([suite])
+        + len(encoded_id).to_bytes(4, "big")
+        + encoded_id
+        + bytes(payload)
+    )
+
+
 def canonical_index_payload(index: Mapping[str, Any]) -> bytes:
     """Canonical index payload: the document without its signature envelope."""
     unsigned = {
@@ -119,6 +159,14 @@ def canonical_manifest_payload(manifest: Mapping[str, Any]) -> bytes:
         }
         unsigned[_CHECKSUMS_KEY] = cleaned
     return canonical_json(unsigned)
+
+
+def asset_signing_payload(payload: bytes, *, kind: str, algorithm: str, key_id: str) -> bytes:
+    """Bind the new profile, document kind and trusted key id to the payload."""
+    if algorithm == ML_DSA_65:
+        metadata = canonical_json({"algorithm": algorithm, "key_id": key_id, "kind": kind})
+        return b"ozma-display-asset-signature-v1\0" + metadata + b"\0" + payload
+    return payload
 
 
 def sha256_hex(data: bytes) -> str:
@@ -192,8 +240,8 @@ def _parse_timestamp(value: Any, *, label: str) -> datetime | None:
         except ValueError:
             raise TrustError(f"{label} is not an ISO timestamp") from None
     if moment.tzinfo is None:
-        moment = moment.replace(tzinfo=timezone.utc)
-    return moment.astimezone(timezone.utc)
+        moment = moment.replace(tzinfo=UTC)
+    return moment.astimezone(UTC)
 
 
 def _normalise_algorithm(value: Any) -> str:
@@ -217,7 +265,7 @@ def _as_bool(value: Any) -> bool:
 class TrustedKey:
     """One deployment-trusted signing key.
 
-    ``public_key`` holds raw Ed25519 public bytes (base64 or hex) or the shared
+    ``public_key`` holds raw public bytes (base64 or hex) or the shared
     HMAC secret for test/private deployments.  It is excluded from ``repr``.
     """
 
@@ -239,6 +287,8 @@ class TrustedKey:
             raise TrustError(
                 f"ed25519 public key for {key_id!r} must be 32 bytes"
             )
+        if algorithm == ML_DSA_65 and len(raw) != 1952:
+            raise TrustError(f"ML-DSA-65 public key for {key_id!r} must be 1952 bytes")
         not_before = _parse_timestamp(self.not_before, label="not_before")
         not_after = _parse_timestamp(self.not_after, label="not_after")
         if not_before is not None and not_after is not None and not_before > not_after:
@@ -269,17 +319,17 @@ class TrustedKey:
     def is_active(self, now: datetime | None = None) -> bool:
         if self.revoked:
             return False
-        moment = now or datetime.now(timezone.utc)
+        moment = now or datetime.now(UTC)
         if moment.tzinfo is None:
-            moment = moment.replace(tzinfo=timezone.utc)
-        moment = moment.astimezone(timezone.utc)
-        if self.not_before is not None:
-            if moment < _parse_timestamp(self.not_before, label="not_before"):
-                return False
-        if self.not_after is not None:
-            if moment > _parse_timestamp(self.not_after, label="not_after"):
-                return False
-        return True
+            moment = moment.replace(tzinfo=UTC)
+        moment = moment.astimezone(UTC)
+        if self.not_before is not None and moment < _parse_timestamp(
+            self.not_before, label="not_before"
+        ):
+            return False
+        return self.not_after is None or moment <= _parse_timestamp(
+            self.not_after, label="not_after"
+        )
 
     def require_active(self, now: datetime | None = None) -> None:
         if self.revoked:
@@ -310,6 +360,14 @@ def _verify_signature(
         if not key.is_active(now):
             return False
         body = bytes(payload)
+        if key.algorithm == ML_DSA_65:
+            if MLDSA65PublicKey is None:
+                return False
+            raw_signature = _decode_signature(signature)
+            if raw_signature is None or len(raw_signature) != 3309:
+                return False
+            MLDSA65PublicKey.from_public_bytes(key.key_bytes()).verify(raw_signature, body)
+            return True
         if key.algorithm == ED25519:
             if not HAVE_ED25519 or Ed25519PublicKey is None:
                 return False
@@ -334,7 +392,7 @@ def _verify_signature(
         return False
     except (InvalidSignature, ValueError, TypeError, TrustError, OSError):
         return False
-    except Exception:  # pragma: no cover - defensive fail-closed
+    except Exception:  # noqa: BLE001  # Defensive fail-closed verification.
         return False
 
 
@@ -639,6 +697,8 @@ class TrustStore:
                     "bare signatures require a configured default key"
                 )
             key = self.require(self._default_key_id)
+            if key.algorithm == ML_DSA_65:
+                raise TrustError("ML-DSA-65 requires an explicit signature envelope")
             key.require_active(now)
             return key, key.algorithm, value
         raise TrustError("signature is missing or malformed")
@@ -668,12 +728,13 @@ class TrustStore:
             key, algorithm, value = self._signature_for(index, now=now)
             if algorithm != key.algorithm:
                 return False
-            return _verify_signature(
-                key, canonical_index_payload(index), value, now=now
+            payload = asset_signing_payload(
+                canonical_index_payload(index), kind="index", algorithm=algorithm, key_id=key.key_id,
             )
+            return _verify_signature(key, payload, value, now=now)
         except (TrustError, ValueError, TypeError, KeyError):
             return False
-        except Exception:  # pragma: no cover - defensive fail-closed
+        except Exception:  # noqa: BLE001  # Reject unexpected verifier failures.
             return False
 
     def verify_manifest(
@@ -690,16 +751,15 @@ class TrustStore:
             key, algorithm, value = self._signature_for(manifest, now=now)
             if algorithm != key.algorithm:
                 return False
-            if not _verify_signature(
-                key, canonical_manifest_payload(manifest), value, now=now
-            ):
+            payload = asset_signing_payload(
+                canonical_manifest_payload(manifest), kind="manifest", algorithm=algorithm, key_id=key.key_id,
+            )
+            if not _verify_signature(key, payload, value, now=now):
                 return False
-            if files is not None and not _manifest_hashes_ok(manifest, files):
-                return False
-            return True
+            return not (files is not None and not _manifest_hashes_ok(manifest, files))
         except (TrustError, ValueError, TypeError, KeyError):
             return False
-        except Exception:  # pragma: no cover - defensive fail-closed
+        except Exception:  # noqa: BLE001  # Reject unexpected verifier failures.
             return False
 
 
@@ -778,18 +838,25 @@ class _RepositoryVerifier:
             document = json.loads(bytes(payload).decode("utf-8"))
             if not isinstance(document, Mapping):
                 return False
+            envelope = document.get(_SIGNATURE_KEY)
+            if isinstance(envelope, Mapping) and envelope.get("algorithm") == ML_DSA_65:
+                if envelope.get("key_id") != self._key.key_id:
+                    return False
+                if _looks_like_index(document):
+                    return self._store.verify_index(document)
+                return self._store.verify_manifest(document, files)
+            if self._key.algorithm == ML_DSA_65:
+                return False
             if _looks_like_index(document):
                 canonical = canonical_index_payload(document)
                 return _verify_signature(self._key, canonical, signature)
             canonical = canonical_manifest_payload(document)
             if not _verify_signature(self._key, canonical, signature):
                 return False
-            if files is not None and not _manifest_hashes_ok(document, files):
-                return False
-            return True
+            return not (files is not None and not _manifest_hashes_ok(document, files))
         except (ValueError, TypeError, UnicodeError, TrustError):
             return False
-        except Exception:  # pragma: no cover - defensive fail-closed
+        except Exception:  # noqa: BLE001  # Reject unexpected verifier failures.
             return False
 
     def __repr__(self) -> str:

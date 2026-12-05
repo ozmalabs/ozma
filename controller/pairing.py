@@ -15,8 +15,10 @@ Also supports:
   - Auto-pair on loopback (soft nodes on same host)
   - Node-to-node pairing (Ozma Link, no controller)
 
-The mesh CA private key is encrypted at rest (Argon2id + secretbox).
-It is decrypted only during pairing ceremonies.
+The mesh CA and controller identity private keys are separate and encrypted
+at rest with AES-256-GCM under the controller master key (see
+``key_at_rest``).  They are decrypted only in memory.  Legacy plaintext
+registries require the explicit ``allow_plaintext_migration`` confirmation.
 """
 
 from __future__ import annotations
@@ -32,11 +34,19 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from key_at_rest import (
+    CONTROLLER_IDENTITY_KEY_PURPOSE, MASTER_KEY_FILENAME, MESH_CA_KEY_PURPOSE,
+    KeyAtRestError, MasterKey, PlaintextKeyMigrationRequired,
+    decrypt_private_key, encrypt_private_key, ensure_private_dir, is_envelope,
+    load_master_key, read_private_file, write_private_file,
+)
 from transport import IdentityKeyPair, EphemeralKeyPair
 
 log = logging.getLogger("ozma.pairing")
 
 REGISTRY_PATH = Path(__file__).parent / "mesh_registry.json"
+REGISTRY_VERSION = 3
+MAX_REGISTRY_BYTES = 16 * 1024 * 1024
 
 # Try to import argon2 for CA key encryption
 _HAS_NACL = False
@@ -108,8 +118,15 @@ class MeshCA:
     The CA private key is encrypted at rest.
     """
 
-    def __init__(self, registry_path: Path = REGISTRY_PATH) -> None:
-        self._registry_path = registry_path
+    def __init__(self, registry_path: Path = REGISTRY_PATH, *,
+                 master_key_file: Path | None = None,
+                 allow_plaintext_migration: bool = False) -> None:
+        self._registry_path = Path(registry_path)
+        self._master_key_file = (
+            Path(master_key_file) if master_key_file is not None else None
+        )
+        self._allow_plaintext_migration = bool(allow_plaintext_migration)
+        self._master_key: MasterKey | None = None
         self._ca_keypair: IdentityKeyPair | None = None
         self._controller_keypair: IdentityKeyPair | None = None
         self._controller_cert: NodeCertificate | None = None
@@ -133,16 +150,31 @@ class MeshCA:
         """
         Load or create the mesh CA and controller identity.
 
-        If no registry exists, generates new keypairs.
-        If registry exists, loads and decrypts.
+        If no registry exists, generates new keypairs and the controller master
+        key (if none is configured or present).
+        If registry exists, loads and decrypts with the master key.  *passphrase*
+        is accepted only to read registries written by the legacy Argon2id
+        SecretBox format; new writes always use the controller master key.
         """
         if self._registry_path.exists():
             self._load(passphrase)
         else:
-            self._create(passphrase)
+            self._master_key = load_master_key(
+                self._default_master_key_path(), create_if_missing=True,
+            )
+            self._create()
 
-    def _create(self, passphrase: str) -> None:
+    def _default_master_key_path(self) -> Path:
+        if self._master_key_file is not None:
+            return self._master_key_file
+        return self._registry_path.parent / "state" / MASTER_KEY_FILENAME
+
+    def _create(self) -> None:
         """Generate new mesh CA + controller identity."""
+        if self._master_key is None:
+            self._master_key = load_master_key(
+                self._default_master_key_path(), create_if_missing=True,
+            )
         log.info("Generating new mesh CA keypair...")
         self._ca_keypair = IdentityKeyPair.generate()
         self._controller_keypair = IdentityKeyPair.generate()
@@ -155,47 +187,82 @@ class MeshCA:
             capabilities=["controller"],
         )
 
-        self._save(passphrase)
+        self._save()
         log.info("Mesh CA created. Fingerprint: %s",
                  IdentityKeyPair(self._ca_keypair.public_key, b"").fingerprint()
                  if self._ca_keypair else "?")
 
     def _load(self, passphrase: str) -> None:
-        """Load registry from disk."""
-        data = json.loads(self._registry_path.read_text())
+        """Load registry from disk, decrypting private keys in memory only."""
+        data = json.loads(read_private_file(
+            self._registry_path, max_bytes=MAX_REGISTRY_BYTES,
+        ))
+        if not isinstance(data, dict):
+            raise KeyAtRestError("mesh registry is not a JSON object")
 
+        migrated_legacy = False
+        needs_master = False
         ca_data = data.get("mesh_ca", {})
-        ca_priv_hex = ca_data.get("private_key_encrypted", "")
-        ca_priv_plain = ca_data.get("private_key", "")
-        ca_pub_hex = ca_data.get("public_key", "")
+        ctrl = data.get("controller", {})
+        if is_envelope(ca_data.get("private_key_enc")):
+            needs_master = True
+        if is_envelope(ctrl.get("private_key_enc")):
+            needs_master = True
+        if needs_master:
+            # Existing encrypted keys must never trigger master-key generation:
+            # a missing key is a typed error, not a silent re-key.
+            self._master_key = load_master_key(
+                self._default_master_key_path(), create_if_missing=False,
+            )
 
-        if ca_pub_hex and (ca_priv_hex or ca_priv_plain):
-            ca_pub = bytes.fromhex(ca_pub_hex)
-            if ca_priv_hex and passphrase and _HAS_NACL:
-                # Decrypt CA private key
-                encrypted = bytes.fromhex(ca_priv_hex)
-                key = nacl.pwhash.argon2id.kdf(
-                    32, passphrase.encode(),
-                    encrypted[:16],  # salt is first 16 bytes
-                    opslimit=nacl.pwhash.argon2id.OPSLIMIT_MODERATE,
-                    memlimit=nacl.pwhash.argon2id.MEMLIMIT_MODERATE,
+        ca_pub_hex = ca_data.get("public_key", "")
+        ca_envelope = ca_data.get("private_key_enc")
+        ca_legacy_enc = ca_data.get("private_key_encrypted", "")
+        ca_legacy_plain = ca_data.get("private_key", "")
+        if ca_envelope and not is_envelope(ca_envelope):
+            raise KeyAtRestError("mesh CA key envelope is unrecognised or corrupt")
+
+        if ca_pub_hex and (ca_envelope or ca_legacy_enc or ca_legacy_plain):
+            ca_pub = _hex_key(ca_pub_hex, "mesh CA public key")
+            if is_envelope(ca_envelope):
+                ca_priv = decrypt_private_key(
+                    ca_envelope, MESH_CA_KEY_PURPOSE, self._master(),
                 )
-                box = nacl.secret.SecretBox(key)
-                ca_priv = box.decrypt(encrypted[16:])
-                self._ca_keypair = IdentityKeyPair(public_key=ca_pub, private_key=ca_priv)
-            elif ca_priv_plain:
-                # No passphrase — load plaintext (development only)
-                self._ca_keypair = IdentityKeyPair(
-                    public_key=ca_pub,
-                    private_key=bytes.fromhex(ca_priv_plain),
-                )
+            elif ca_legacy_enc:
+                if not passphrase:
+                    raise KeyAtRestError(
+                        "mesh CA key uses the legacy passphrase format; pass the "
+                        "passphrase once to migrate it to the controller master key"
+                    )
+                ca_priv = _decrypt_legacy_ca(ca_legacy_enc, passphrase)
+                migrated_legacy = True
+            elif ca_legacy_plain:
+                self._require_plaintext_migration("mesh CA private key")
+                ca_priv = _hex_key(ca_legacy_plain, "mesh CA private key")
+                migrated_legacy = True
+            else:
+                ca_priv = b""
+            if ca_priv:
+                self._ca_keypair = _keypair_from_private(ca_priv, ca_pub, "mesh CA")
 
         # Controller identity
-        ctrl = data.get("controller", {})
-        if ctrl.get("public_key") and ctrl.get("private_key"):
-            self._controller_keypair = IdentityKeyPair(
-                public_key=bytes.fromhex(ctrl["public_key"]),
-                private_key=bytes.fromhex(ctrl["private_key"]),
+        ctrl_pub_hex = ctrl.get("public_key", "")
+        ctrl_envelope = ctrl.get("private_key_enc")
+        ctrl_legacy_plain = ctrl.get("private_key", "")
+        if ctrl_envelope and not is_envelope(ctrl_envelope):
+            raise KeyAtRestError("controller identity key envelope is unrecognised or corrupt")
+        if ctrl_pub_hex and (ctrl_envelope or ctrl_legacy_plain):
+            ctrl_pub = _hex_key(ctrl_pub_hex, "controller public key")
+            if is_envelope(ctrl_envelope):
+                ctrl_priv = decrypt_private_key(
+                    ctrl_envelope, CONTROLLER_IDENTITY_KEY_PURPOSE, self._master(),
+                )
+            else:
+                self._require_plaintext_migration("controller identity private key")
+                ctrl_priv = _hex_key(ctrl_legacy_plain, "controller private key")
+                migrated_legacy = True
+            self._controller_keypair = _keypair_from_private(
+                ctrl_priv, ctrl_pub, "controller identity",
             )
         if ctrl.get("certificate"):
             self._controller_cert = NodeCertificate.from_dict(ctrl["certificate"])
@@ -208,28 +275,50 @@ class MeshCA:
         self._revocations = data.get("revocations", [])
         self._ca_generation = data.get("mesh_ca", {}).get("generation", 1)
 
+        if migrated_legacy:
+            # Re-encrypt every private key under the master key and drop the
+            # legacy fields.  This is a one-time, operator-confirmed migration.
+            if self._master_key is None:
+                self._master_key = load_master_key(
+                    self._default_master_key_path(), create_if_missing=True,
+                )
+            self._save()
+            log.warning(
+                "Migrated mesh registry %s to AES-256-GCM at-rest encryption; "
+                "legacy plaintext/passphrase fields removed",
+                self._registry_path,
+            )
+
         log.info("Mesh registry loaded: %d nodes, %d revocations",
                  len(self._nodes), len(self._revocations))
 
-    def _save(self, passphrase: str = "") -> None:
-        """Persist registry to disk."""
+    def _master(self) -> MasterKey:
+        if self._master_key is None:
+            raise KeyAtRestError("controller master key is not loaded")
+        return self._master_key
+
+    def _require_plaintext_migration(self, what: str) -> None:
+        if self._allow_plaintext_migration:
+            log.warning(
+                "Migrating plaintext %s from %s (operator-confirmed)",
+                what, self._registry_path,
+            )
+            return
+        raise PlaintextKeyMigrationRequired(
+            f"{self._registry_path} contains a plaintext {what}; back up the "
+            "registry, then restart with OZMA_CONTROLLER_ALLOW_PLAINTEXT_KEY_MIGRATION=1 "
+            "to encrypt it under the controller master key"
+        )
+
+    def _save(self) -> None:
+        """Persist the registry with every private key AES-256-GCM encrypted."""
+        master = self._master()
         ca_data: dict[str, Any] = {"generation": self._ca_generation}
         if self._ca_keypair:
             ca_data["public_key"] = self._ca_keypair.public_key.hex()
-            if passphrase and _HAS_NACL:
-                # Encrypt CA private key
-                salt = os.urandom(16)
-                key = nacl.pwhash.argon2id.kdf(
-                    32, passphrase.encode(), salt,
-                    opslimit=nacl.pwhash.argon2id.OPSLIMIT_MODERATE,
-                    memlimit=nacl.pwhash.argon2id.MEMLIMIT_MODERATE,
-                )
-                box = nacl.secret.SecretBox(key)
-                encrypted = salt + box.encrypt(self._ca_keypair.private_key)
-                ca_data["private_key_encrypted"] = encrypted.hex()
-            else:
-                # Plaintext (development only)
-                ca_data["private_key"] = self._ca_keypair.private_key.hex()
+            ca_data["private_key_enc"] = encrypt_private_key(
+                self._ca_keypair.private_key, MESH_CA_KEY_PURPOSE, master,
+            )
 
             fp = hashlib.sha256(self._ca_keypair.public_key).hexdigest()
             ca_data["fingerprint"] = " ".join(fp[i:i+4].upper() for i in range(0, 32, 4))
@@ -237,7 +326,11 @@ class MeshCA:
         ctrl_data: dict[str, Any] = {}
         if self._controller_keypair:
             ctrl_data["public_key"] = self._controller_keypair.public_key.hex()
-            ctrl_data["private_key"] = self._controller_keypair.private_key.hex()
+            ctrl_data["private_key_enc"] = encrypt_private_key(
+                self._controller_keypair.private_key,
+                CONTROLLER_IDENTITY_KEY_PURPOSE,
+                master,
+            )
         if self._controller_cert:
             ctrl_data["certificate"] = self._controller_cert.to_dict()
 
@@ -246,13 +339,17 @@ class MeshCA:
             nodes_data[node_id] = {"certificate": cert.to_dict()}
 
         data = {
-            "version": 2,
+            "version": REGISTRY_VERSION,
             "mesh_ca": ca_data,
             "controller": ctrl_data,
             "nodes": nodes_data,
             "revocations": self._revocations,
         }
-        self._registry_path.write_text(json.dumps(data, indent=2))
+        ensure_private_dir(self._registry_path.parent, tighten=True)
+        write_private_file(
+            self._registry_path,
+            json.dumps(data, indent=2).encode("utf-8"),
+        )
 
     # ── Certificate signing ─────────────────────────────────────────────────
 
@@ -329,9 +426,12 @@ class MeshCA:
         if not self._ca_keypair:
             return None
 
+        if passphrase:
+            log.warning("approve_node(passphrase=...) is deprecated and ignored; "
+                        "mesh keys are encrypted under the controller master key")
         cert = self._sign_certificate(node_id, node_pubkey, capabilities)
         self._nodes[node_id] = cert
-        self._save(passphrase)
+        self._save()
         log.info("Node approved: %s (fingerprint: %s)",
                  node_id,
                  IdentityKeyPair(node_pubkey, b"").fingerprint())
@@ -367,7 +467,10 @@ class MeshCA:
             "reason": reason,
         })
         del self._nodes[node_id]
-        self._save(passphrase)
+        if passphrase:
+            log.warning("revoke_node(passphrase=...) is deprecated and ignored; "
+                        "mesh keys are encrypted under the controller master key")
+        self._save()
         log.info("Node revoked: %s (%s)", node_id, reason)
         return True
 
@@ -380,7 +483,10 @@ class MeshCA:
             node_id, cert.public_key, cert.capabilities,
         )
         self._nodes[node_id] = new_cert
-        self._save(passphrase)
+        if passphrase:
+            log.warning("renew_node(passphrase=...) is deprecated and ignored; "
+                        "mesh keys are encrypted under the controller master key")
+        self._save()
         return new_cert
 
     # ── Auto-pair (loopback only) ───────────────────────────────────────────
@@ -432,3 +538,51 @@ class MeshCA:
             "paired_nodes": len(self._nodes),
             "revoked_nodes": len(self._revocations),
         }
+
+
+# ── Key decoding helpers ────────────────────────────────────────────────────
+
+def _hex_key(value: Any, what: str) -> bytes:
+    if not isinstance(value, str) or not value:
+        raise KeyAtRestError(f"{what} is missing or not a hex string")
+    try:
+        return bytes.fromhex(value)
+    except ValueError as exc:
+        raise KeyAtRestError(f"{what} is not valid hex") from exc
+
+
+def _keypair_from_private(private_key: bytes, public_key: bytes,
+                          what: str) -> IdentityKeyPair:
+    if len(private_key) != 64:
+        raise KeyAtRestError(
+            f"{what} private key must be 64 bytes, got {len(private_key)}"
+        )
+    keypair = IdentityKeyPair.from_private_bytes(private_key)
+    if keypair.public_key != public_key:
+        raise KeyAtRestError(f"{what} public and private keys do not match")
+    return keypair
+
+
+def _decrypt_legacy_ca(encrypted_hex: str, passphrase: str) -> bytes:
+    """Decrypt the legacy Argon2id + SecretBox CA format (salt || box)."""
+    if not _HAS_NACL:
+        raise KeyAtRestError("PyNaCl is required to read the legacy mesh CA key")
+    try:
+        encrypted = bytes.fromhex(encrypted_hex)
+    except ValueError as exc:
+        raise KeyAtRestError("legacy mesh CA key is not valid hex") from exc
+    if len(encrypted) < 16 + 16:
+        raise KeyAtRestError("legacy mesh CA ciphertext is truncated")
+    salt = encrypted[:16]
+    try:
+        key = nacl.pwhash.argon2id.kdf(
+            32, passphrase.encode(),
+            salt,
+            opslimit=nacl.pwhash.argon2id.OPSLIMIT_MODERATE,
+            memlimit=nacl.pwhash.argon2id.MEMLIMIT_MODERATE,
+        )
+        return nacl.secret.SecretBox(key).decrypt(encrypted[16:])
+    except Exception as exc:
+        raise KeyAtRestError(
+            "could not decrypt legacy mesh CA key (wrong passphrase or tampered file)"
+        ) from exc

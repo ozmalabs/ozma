@@ -1,0 +1,25 @@
+{
+  "format": "ozma-behaviour-trace",
+  "format_version": 1,
+  "capture": {
+    "target": "synthetic-ptz-camera",
+    "firmware": "synthetic-1",
+    "method": "hand-written test fixture",
+    "note": "Synthetic events only. Not captured from any real device."
+  },
+  "events": [
+    {"kind": "gpio", "t_us": 0, "chip": "gpiochip0", "line": 12, "op": "set", "value": false},
+    {"kind": "gpio", "t_us": 10000, "chip": "gpiochip0", "line": 12, "op": "set", "value": true},
+    {"kind": "i2c", "t_us": 15000, "adapter": 0, "address": 55, "write": [240], "read": [35, 117]},
+    {"kind": "i2c", "t_us": 15200, "adapter": 0, "address": 55, "write": [254, 0]},
+    {"kind": "mmio", "t_us": 15300, "address": 3758096384, "width_bits": 32, "op": "write", "value": 1},
+    {"kind": "mmio", "t_us": 15400, "address": 3758096384, "width_bits": 32, "op": "write", "value": 1},
+    {"kind": "mmio", "t_us": 15500, "address": 3758096388, "width_bits": 32, "op": "read", "value": 0},
+    {"kind": "marker", "t_us": 20000, "label": "night_mode"},
+    {"kind": "gpio", "t_us": 20100, "chip": "gpiochip1", "line": 3, "op": "read", "value": true},
+    {"kind": "gpio", "t_us": 20200, "chip": "gpiochip0", "line": 7, "op": "set", "value": true},
+    {"kind": "marker", "t_us": 30000, "label": "pan_left"},
+    {"kind": "pwm", "t_us": 30000, "device": "pwmchip0", "channel": "pwm1", "period_ns": 1000000, "duty_ns": 250000},
+    {"kind": "pwm", "t_us": 530000, "device": "pwmchip0", "channel": "pwm1", "period_ns": 1000000, "duty_ns": 0}
+  ]
+}

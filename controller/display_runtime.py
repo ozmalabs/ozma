@@ -14,10 +14,13 @@ application (or per test) so different configurations can coexist.
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+import logging
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
+
+log = logging.getLogger("ozma.display_runtime")
 
 try:  # controller modules are imported top-level (controller/ is on sys.path)
     from asset_repository import (
@@ -112,16 +115,16 @@ class DisplayRuntime:
             index_stats = self.asset_repository.index.stats()
             counts["asset_index_packs"] = int(index_stats.get("packs", 0))
             counts["asset_index_versions"] = int(index_stats.get("versions", 0))
-        except Exception:  # corrupt/absent cache must not break the status API
-            pass
+        except Exception as error:  # noqa: BLE001  # Optional status metrics never block status.
+            log.debug("asset index status is unavailable: %s", type(error).__name__)
         try:
             counts["installed_packs"] = len(self.asset_repository.installed_ids())
-        except Exception:
-            pass
+        except Exception as error:  # noqa: BLE001  # Optional status metrics never block status.
+            log.debug("installed pack status is unavailable: %s", type(error).__name__)
         try:
             counts["imports"] = len(self.import_store.list_imports())
-        except Exception:
-            pass
+        except Exception as error:  # noqa: BLE001  # Optional status metrics never block status.
+            log.debug("private import status is unavailable: %s", type(error).__name__)
 
         return {
             "profile": self.config.profile,

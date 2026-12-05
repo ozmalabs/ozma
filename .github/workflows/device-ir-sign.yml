@@ -1,0 +1,77 @@
+name: Device IR release signing
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  preflight:
+    name: Check signing secrets
+    runs-on: ubuntu-latest
+    outputs:
+      configured: ${{ steps.check.outputs.configured }}
+    steps:
+      - name: Check DEVICE_IR_SIGNING_KEY and DEVICE_IR_SIGNING_KEY_ID
+        id: check
+        env:
+          DEVICE_IR_SIGNING_KEY: ${{ secrets.DEVICE_IR_SIGNING_KEY }}
+          DEVICE_IR_SIGNING_KEY_ID: ${{ secrets.DEVICE_IR_SIGNING_KEY_ID }}
+        run: |
+          if [ -n "${DEVICE_IR_SIGNING_KEY}" ] && [ -n "${DEVICE_IR_SIGNING_KEY_ID}" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+            echo "Device IR signing secrets are configured."
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "Device IR signing secrets are not configured; skipping signed artifact upload."
+          fi
+
+  sign:
+    name: Sign device artifacts
+    needs: preflight
+    if: needs.preflight.outputs.configured == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build Device IR tools
+        run: |
+          cargo build --release -p ozma-device-ir \
+            --bin ozma-device-compile --bin ozma-device-sign --bin ozma-device-verify
+      - name: Sign examples/device artifacts
+        env:
+          DEVICE_IR_SIGNING_KEY: ${{ secrets.DEVICE_IR_SIGNING_KEY }}
+          DEVICE_IR_SIGNING_KEY_ID: ${{ secrets.DEVICE_IR_SIGNING_KEY_ID }}
+          OZMA_DEVICE_IR_BIN_DIR: target/release
+          OZMA_DEVICE_IR_DIST_DIR: dist/device-ir
+        run: |
+          echo "::add-mask::${DEVICE_IR_SIGNING_KEY}"
+          bash scripts/sign-device-artifacts.sh
+      - name: Verify signed artifacts before upload
+        env:
+          DEVICE_IR_SIGNING_KEY: ${{ secrets.DEVICE_IR_SIGNING_KEY }}
+          DEVICE_IR_SIGNING_KEY_ID: ${{ secrets.DEVICE_IR_SIGNING_KEY_ID }}
+          OZMA_DEVICE_IR_BIN_DIR: target/release
+          OZMA_DEVICE_IR_DIST_DIR: dist/device-ir
+        run: |
+          # Derive the public trust anchor from the release seed inside a
+          # private temporary directory. Only the public key is passed on the
+          # command line; the seed is never printed.
+          umask 077
+          key_dir="$(mktemp -d)"
+          trap 'rm -rf "$key_dir"' EXIT
+          printf '%s' "$DEVICE_IR_SIGNING_KEY" > "$key_dir/seed"
+          chmod 600 "$key_dir/seed"
+          public_key="$(target/release/ozma-device-sign --public-key "$key_dir/seed")"
+          bash scripts/verify-device-artifacts.sh \
+            --trusted-keys "${DEVICE_IR_SIGNING_KEY_ID}=${public_key}"
+      - name: Upload signed artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: device-ir-signed
+          path: dist/device-ir/
+          if-no-files-found: error

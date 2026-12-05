@@ -83,6 +83,21 @@ pub enum MeshError {
     #[error("mesh tunnel peer certificate is not issued by a trusted mesh CA: {0}")]
     TunnelUntrustedCa(String),
 
+    #[error("mesh revocation feed is invalid: {0}")]
+    RevocationFeedInvalid(String),
+
+    #[error("mesh revocation feed signature is invalid: {0}")]
+    RevocationFeedSignatureInvalid(String),
+
+    #[error("mesh revocation feed is stale: {0}")]
+    RevocationFeedStale(String),
+
+    #[error("mesh revocation feed was already applied: {0}")]
+    RevocationFeedReplayed(String),
+
+    #[error("mesh revocation feed is from the future: {0}")]
+    RevocationFeedFuture(String),
+
     #[error("mesh tunnel MTU error: {0}")]
     TunnelMtu(String),
 

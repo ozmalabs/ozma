@@ -151,18 +151,31 @@ pub fn certificate_fingerprint(certificate_der: &[u8]) -> String {
 }
 
 /// Compare a supplied fingerprint with the DER bytes, accepting common
-/// formatting (`sha256:`, uppercase, `:` or `-` separators). An empty expected
-/// fingerprint is not checked.
+/// formatting (`sha256:`, uppercase, `:` or `-` separators). Empty or
+/// malformed pins are a typed error rather than a skipped check.
 pub fn verify_certificate_fingerprint(
     certificate_der: &[u8],
     expected: &str,
 ) -> Result<(), ApiError> {
     let expected = expected.trim();
-    if expected.is_empty() {
-        return Ok(());
+    let normalized = normalize_fingerprint(expected);
+    if normalized.len() != 64
+        || !normalized
+            .chars()
+            .all(|character| character.is_ascii_hexdigit())
+    {
+        return Err(error::certificate_pin(
+            "The expected certificate fingerprint is not a SHA-256 hex digest",
+        )
+        .with_details(json!({
+            "expected": expected,
+        }))
+        .with_remediation(
+            "Pass the node's 64-character SHA-256 certificate fingerprint (--cert or /api/v1/transport).",
+        ));
     }
     let actual = certificate_fingerprint(certificate_der);
-    if normalize_fingerprint(expected) != actual {
+    if normalized != actual {
         return Err(error::certificate(
             "The certificate does not match the expected SHA-256 fingerprint",
         )
@@ -175,6 +188,25 @@ pub fn verify_certificate_fingerprint(
         ));
     }
     Ok(())
+}
+
+/// Verify the certificate pin carried by a QUIC transport descriptor.
+///
+/// A QUIC descriptor without a pin is rejected: there is no fallback to
+/// trusting the DER certificate supplied by the peer.
+pub fn verify_descriptor_fingerprint(
+    certificate_der: &[u8],
+    expected: Option<&str>,
+) -> Result<(), ApiError> {
+    let Some(expected) = expected else {
+        return Err(error::certificate_pin(
+            "The QUIC transport descriptor has no certificate fingerprint",
+        )
+        .with_remediation(
+            "Advertise the node certificate SHA-256 fingerprint in the session descriptor or candidate.",
+        ));
+    };
+    verify_certificate_fingerprint(certificate_der, expected)
 }
 
 /// Normalise a SHA-256 fingerprint for comparison.
@@ -249,6 +281,46 @@ mod tests {
         let fingerprint = certificate_fingerprint(&certificate);
         let malformed = format!("{}!", fingerprint);
         let error = verify_certificate_fingerprint(&certificate, &malformed).unwrap_err();
+        assert_eq!(error.code, crate::error::codes::CLIENT_CERTIFICATE_PIN);
+    }
+
+    #[test]
+    fn empty_and_malformed_pins_fail_closed() {
+        let certificate = der();
+        let pins = vec![
+            String::new(),
+            "   ".to_string(),
+            "sha256:".to_string(),
+            "00".to_string(),
+            "0".repeat(63),
+            "0".repeat(65),
+            format!("sha256:{}", "z".repeat(64)),
+        ];
+        for pin in pins {
+            let error = verify_certificate_fingerprint(&certificate, &pin).unwrap_err();
+            assert_eq!(
+                error.code,
+                crate::error::codes::CLIENT_CERTIFICATE_PIN,
+                "pin {pin:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn quic_descriptor_without_a_pin_fails_closed() {
+        let certificate = der();
+        let error = verify_descriptor_fingerprint(&certificate, None).unwrap_err();
+        assert_eq!(error.code, crate::error::codes::CLIENT_CERTIFICATE_PIN);
+        assert!(verify_descriptor_fingerprint(&certificate, Some("")).is_err());
+    }
+
+    #[test]
+    fn quic_descriptor_pin_is_verified() {
+        let certificate = der();
+        let fingerprint = certificate_fingerprint(&certificate);
+        verify_descriptor_fingerprint(&certificate, Some(&fingerprint)).unwrap();
+        let error =
+            verify_descriptor_fingerprint(&certificate, Some(&"00".repeat(32))).unwrap_err();
         assert_eq!(error.code, crate::error::codes::CLIENT_CERTIFICATE);
     }
 

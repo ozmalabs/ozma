@@ -7,6 +7,7 @@ pub mod distribution;
 pub mod dynamic;
 pub mod manifest;
 pub mod registry;
+pub mod signing;
 pub mod update_contract;
 
 pub use distribution::{
@@ -21,4 +22,10 @@ pub use manifest::{sha256_hex, ComponentDependency, ComponentManifest, Component
 pub use registry::{
     ComponentContext, ComponentDriver, ComponentError, ComponentInfo, ComponentRegistry,
     ThirdPartyPolicy,
+};
+pub use signing::{
+    canonical_json, decode_hex, decode_signature_hex, encode_hex, ml_dsa_65_public_key,
+    sign_ml_dsa_65, v2_signing_message, verify_signature, SignatureAlgorithm, SigningError,
+    SigningTrustStore, TrustLookupError, TrustedSigningKey, ML_DSA_65_PUBLIC_KEY_BYTES,
+    ML_DSA_65_SIGNATURE_BYTES,
 };

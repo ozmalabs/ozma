@@ -736,6 +736,7 @@ fn test_relay_config(
         server: server.turn_server(ozma_turn::TurnTransport::Udp),
         credentials: ozma_turn::TurnCredentials::new("test-user", "test-password"),
         turn,
+        permission_ips: Vec::new(),
     }
 }
 
@@ -844,6 +845,7 @@ async fn relay_candidate_is_absent_without_a_successful_allocation() {
         turn: ozma_turn::TurnConfig::default()
             .with_request_timeout(Duration::from_millis(100))
             .with_request_retries(0),
+        permission_ips: Vec::new(),
     };
     let runtime = QuicRuntime::bind_with_relay(
         SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),

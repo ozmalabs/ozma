@@ -38,6 +38,7 @@ fn spec(duration_ms: u32) -> DeviceSpec {
             .into(),
         },
         planning: PlanningReference::default(),
+        firmware: Default::default(),
         evidence: vec![],
         outputs: vec![],
         limits: ProgramLimits {

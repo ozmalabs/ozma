@@ -6,12 +6,11 @@ from __future__ import annotations
 import math
 
 import pytest
-
 from lvgl_export import (
     LVGL_EXPORT_SCHEMA,
     LVGL_TARGET_FORMAT,
-    LvglExportError,
     MAX_WIDGETS,
+    LvglExportError,
     export_lvgl,
     export_lvgl_json,
 )

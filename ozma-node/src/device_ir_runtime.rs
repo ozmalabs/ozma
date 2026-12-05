@@ -391,6 +391,7 @@ mod tests {
                 .collect(),
             },
             planning: Default::default(),
+            firmware: Default::default(),
             evidence: vec![],
             // This is a digital control state, not a sensor output.  The
             // runtime must accept the artifact without requiring a sensor.

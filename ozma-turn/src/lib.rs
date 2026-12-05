@@ -38,6 +38,7 @@ pub use client::{
     PERMISSION_LIFETIME,
 };
 pub use error::{Result, TurnError};
+pub use message::IntegrityProfile;
 #[cfg(feature = "relay-socket")]
 pub use relay_socket::{
     RelaySocketConfig, RelaySocketError, TurnRelayConfig, TurnRelaySocket, TURN_RELAY_QUIC_MTU,

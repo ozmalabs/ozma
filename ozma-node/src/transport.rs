@@ -31,7 +31,7 @@ use ozma_protocol::{
 use ozma_transport::TurnRelayConfig;
 use ozma_transport::{
     ChannelId, CloseReason, QuicConfig, QuicServer, SelfSignedCertificate, SessionTransport,
-    TransportEvent, UserspaceQuicBackend,
+    TransportEvent,
 };
 #[cfg(feature = "webtransport")]
 use ozma_transport::{ChannelMap, WebTransportConfig, WebTransportServer};
@@ -94,24 +94,12 @@ impl QuicRuntime {
         let config = QuicConfig::default();
         let certificate = SelfSignedCertificate::generate(&config.certificate_names)
             .context("generating the native QUIC certificate")?;
-        // A relay listener is userspace-quinn only. Use the same backend for
-        // the direct listener so both paths present the identical certificate.
-        let server = if relay.is_some() {
-            QuicServer::bind_with_certificate_and_backend(
-                bind_addr,
-                config.clone(),
-                ozma_transport::ChannelMap::default_session(),
-                certificate.clone(),
-                &UserspaceQuicBackend,
-            )
-        } else {
-            QuicServer::bind_with_certificate(
-                bind_addr,
-                config.clone(),
-                ozma_transport::ChannelMap::default_session(),
-                certificate.clone(),
-            )
-        }
+        let server = QuicServer::bind_with_certificate(
+            bind_addr,
+            config.clone(),
+            ozma_transport::ChannelMap::default_session(),
+            certificate.clone(),
+        )
         .context("binding native QUIC listener")?;
         let local = server.local_addr().context("reading QUIC local address")?;
         let advertised = advertised_address(local);
@@ -151,6 +139,7 @@ impl QuicRuntime {
                                     credential: relay.credentials.password.clone(),
                                     transport: TransportMode::Relay,
                                     ttl_seconds: lifetime,
+                                    permission_ips: Vec::new(),
                                 }),
                             },
                         })
@@ -505,23 +494,6 @@ async fn handle_connection_on(
             return Ok(());
         }
     };
-    if claims.session_id != hello_session_id {
-        let _ = send_control(
-            &transport,
-            WireFormat::Json,
-            &ControlMessage::Error {
-                error: ozma_protocol::ApiError::new(
-                    ozma_protocol::error::codes::FORBIDDEN,
-                    "The token is for a different session",
-                ),
-            },
-        )
-        .await;
-        let _ = transport
-            .close_with_reason(CloseReason::ProtocolError)
-            .await;
-        return Ok(());
-    }
 
     let session = match backend.manager().get(&claims.session_id) {
         Ok(session) => session,
@@ -538,6 +510,21 @@ async fn handle_connection_on(
             return Ok(());
         }
     };
+
+    // The token must name the session in this Hello and the client that owns
+    // that session. Node binding was already checked by `verify_token`.
+    if let Err(error) = claims.ensure_session_binding(&hello_session_id, &session.spec.client_id) {
+        let _ = send_control(
+            &transport,
+            WireFormat::Json,
+            &ControlMessage::Error { error },
+        )
+        .await;
+        let _ = transport
+            .close_with_reason(CloseReason::ProtocolError)
+            .await;
+        return Ok(());
+    }
     let setup = backend.manager().setup_admission(&session.id);
     let expected_listener = setup.as_ref().map(|setup| {
         if setup.uses_browser() {

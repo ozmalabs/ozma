@@ -2,6 +2,7 @@
 import asyncio
 import json
 import logging
+import os
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -237,6 +238,14 @@ class AppState:
 
         # Network provisioner — set by main.py if OZMA_NETWORK_BACKEND is set
         self.network_provisioner: Any | None = None
+
+        # Experimental, read-only Network IR observation registry.
+        from network_ir.integration import ReadOnlyNetworkInventory
+        fixture_dir = os.environ.get("OZMA_NETWORK_IR_FIXTURES", "").strip()
+        if fixture_dir:
+            self.network_inventory = ReadOnlyNetworkInventory.from_fixture_directory(Path(fixture_dir))
+        else:
+            self.network_inventory = ReadOnlyNetworkInventory()
 
         # Routing graph (Phase 1: observational)
         from routing import RoutingGraph, GraphBuilder

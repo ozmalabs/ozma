@@ -59,6 +59,8 @@ pub mod pump;
 pub mod quic_tunnel;
 #[cfg(feature = "quic")]
 pub mod relay;
+#[cfg(feature = "quic")]
+pub mod revocations;
 pub mod rotation;
 pub mod transport;
 #[cfg(all(target_os = "linux", feature = "tun"))]
@@ -120,11 +122,18 @@ pub use quic_tunnel::{
     mesh_quic_bind_addr_from_env, parse_mesh_quic_bind, MeshQuicConfig, MeshQuicTrustConfig,
     MeshQuicTrustMode, MeshTlsIdentity, QuicMeshLink, QuicTunnelConfig, QuicTunnelConnector,
     QuicTunnelListener, TrustedMeshPeer, DEFAULT_MESH_QUIC_PORT, MESH_BIND_ENV,
-    MESH_QUIC_CERT_FILE, MESH_QUIC_ISSUER_FILE, MESH_QUIC_KEY_FILE, MESH_QUIC_PORT_ENV,
-    QUIC_TUNNEL_HEADER_LEN, QUIC_TUNNEL_VERSION,
+    MESH_QUIC_CA_CERT_FILE, MESH_QUIC_CERT_FILE, MESH_QUIC_CSR_FILE, MESH_QUIC_ISSUER_FILE,
+    MESH_QUIC_KEY_FILE, MESH_QUIC_NEXT_KEY_FILE, MESH_QUIC_PORT_ENV, QUIC_TUNNEL_HEADER_LEN,
+    QUIC_TUNNEL_VERSION,
 };
 #[cfg(feature = "quic")]
 pub use relay::{
     MeshQuicDirector, MeshQuicPath, MeshRelayConfig, TurnRelaySocket, DEFAULT_RELAY_LIFETIME,
     MESH_RELAY_ENV, MESH_RELAY_PASSWORD_ENV, MESH_RELAY_USERNAME_ENV, TURN_RELAY_QUIC_MTU,
+};
+#[cfg(feature = "quic")]
+pub use revocations::{
+    format_serial, leaf_is_revoked, RevocationFeed, RevocationFeedSet, RevocationState,
+    RevokedLeaf, MAX_FEED_FUTURE_SKEW, MAX_FEED_VALIDITY, REVOCATION_FEED_VERSION,
+    REVOCATION_SIGNATURE_ALGORITHM, REVOCATION_STATE_FILE,
 };
