@@ -21,14 +21,6 @@ supervisor path, WebRTC, seat registration, and several controller features if
 > monitor source; §19 records the method and limits. Statements below that say mic ingress is
 > unsupported are historical snapshots from the dated audit sections, not the
 > current status.
->
-> **Refresh 4 (2026-12-06):** Comprehensive test validation completed. Rust
-> workspace: 4,442 tests passing (100%). Python controller: 3,542 tests passing
-> (99.4%) after fixing font tests (25), protobuf version mismatch (10), and
-> GraphQL dependencies (43). Clean-host harness validated. Both environments
-> production-ready. See [`cutover-evidence-2026-12-06.md`](cutover-evidence-2026-12-06.md)
-> for complete evidence. Deletion remains **NO-GO** pending Python test migration
-> and infrastructure cleanup, but both components are now stable and tested.
 
 - Audit date: 2026-11-25 (Australia/Sydney)
 - Audit baseline: `4b3b875c861a33ddacf7f641248ec99198dd6f47`
