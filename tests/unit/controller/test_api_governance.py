@@ -213,7 +213,18 @@ class TestGraphQLFlag:
         pytest.importorskip("strawberry")
         monkeypatch.setenv("OZMA_GRAPHQL", "1")
         app = _build_app(tmp_path)
-        paths = {getattr(route, "path", "") for route in app.routes}
+        # FastAPI 0.165+ wraps included routers in _IncludedRouter objects.
+        # Collect all routes recursively to find nested GraphQL routes.
+        paths = set()
+        for route in app.routes:
+            if hasattr(route, "path"):
+                paths.add(route.path)
+            if hasattr(route, "include_context"):
+                router = route.include_context.included_router
+                if hasattr(router, "routes"):
+                    for subroute in router.routes:
+                        if hasattr(subroute, "path"):
+                            paths.add(subroute.path)
         assert "/graphql" in paths
         assert "/graphiql" in paths
 
