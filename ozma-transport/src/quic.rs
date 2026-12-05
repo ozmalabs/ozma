@@ -42,11 +42,11 @@ pub mod backend;
 #[cfg(feature = "kernel-quic")]
 pub use backend::KernelQuicBackend;
 pub use backend::{
-    backend_status, select_backend, select_backend_with, select_connect_backend_with,
-    selected_backend, BackendSelection, KernelQuicProbe, KernelQuicProbeResult, QuicBackend,
-    QuicBackendError, QuicBackendKind, QuicBackendStatus, QuicConnection, QuicConnectionError,
-    QuicListener, QuicReadError, QuicRecvStream, QuicSendDatagramError, QuicSendStream,
-    UserspaceQuicBackend, KERNEL_QUIC_IPPROTO, QUIC_BACKEND_ENV,
+    backend_status, select_backend, select_backend_with, selected_backend, BackendSelection,
+    KernelQuicProbe, KernelQuicProbeResult, QuicBackend, QuicBackendError, QuicBackendKind,
+    QuicBackendStatus, QuicConnection, QuicConnectionError, QuicListener, QuicReadError,
+    QuicRecvStream, QuicSendDatagramError, QuicSendStream, UserspaceQuicBackend,
+    KERNEL_QUIC_IPPROTO, QUIC_BACKEND_ENV,
 };
 #[cfg(feature = "turn")]
 use backend::{bind_over_socket, connect_over_socket};
@@ -802,13 +802,7 @@ impl QuicClient {
         config: QuicConfig,
         channels: ChannelMap,
     ) -> Result<QuicTransport> {
-        let certificate_der = certificate_der.as_ref();
-        let backend = select_connect_backend_with(
-            BackendSelection::from_env()?,
-            &KernelQuicProbe::detect(),
-            cfg!(feature = "kernel-quic"),
-            certificate_der,
-        )?;
+        let backend = selected_backend()?;
         Self::connect_with_backend(
             addr,
             server_name,
@@ -829,15 +823,6 @@ impl QuicClient {
         channels: ChannelMap,
         backend: &dyn QuicBackend,
     ) -> Result<QuicTransport> {
-        if backend.kind() == QuicBackendKind::Kernel && !certificate_der.as_ref().is_empty() {
-            return Err(QuicBackendError::BackendUnavailable {
-                backend: QuicBackendKind::Kernel,
-                message: "kernel QUIC cannot enforce the supplied peer DER certificate pin; \
-                         use the userspace backend"
-                    .to_owned(),
-            }
-            .into());
-        }
         let conn = backend
             .connect(addr, server_name, certificate_der.as_ref(), &config)
             .await?;

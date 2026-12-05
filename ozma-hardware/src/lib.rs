@@ -316,6 +316,66 @@ impl Default for NvmeData {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SmartTemperatureReading {
+    /// Time at which the collector received the report, not the sensor's sample time.
+    pub collected_at_unix_ms: u64,
+    /// `None` means the SMART report did not supply a usable temperature.
+    pub value_c: Option<f32>,
+    pub source: SmartTemperatureSource,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SmartTemperatureSource {
+    SmartctlTemperatureCurrent,
+    SmartctlNvmeComposite,
+}
+
+impl SmartTemperatureReading {
+    fn from_smartctl(document: &serde_json::Value) -> Self {
+        let value_c = document
+            .pointer("/temperature/current")
+            .and_then(serde_json::Value::as_f64)
+            .map(|value| value as f32)
+            .filter(|value| value.is_finite());
+        Self::collected(value_c, SmartTemperatureSource::SmartctlTemperatureCurrent)
+    }
+
+    /// Describe the integer temperature selected by the storage-health API.
+    /// This view prefers the NVMe composite field, preserving its existing API semantics.
+    pub fn for_storage_health(document: &serde_json::Value) -> (Option<i64>, Self) {
+        let nvme = document
+            .pointer("/nvme_smart_health_information_log/temperature")
+            .and_then(serde_json::Value::as_i64);
+        let (value, source) = match nvme {
+            Some(value) => (Some(value), SmartTemperatureSource::SmartctlNvmeComposite),
+            None => (
+                document
+                    .pointer("/temperature/current")
+                    .and_then(serde_json::Value::as_i64),
+                SmartTemperatureSource::SmartctlTemperatureCurrent,
+            ),
+        };
+        (
+            value,
+            Self::collected(value.map(|value| value as f32), source),
+        )
+    }
+
+    fn collected(value_c: Option<f32>, source: SmartTemperatureSource) -> Self {
+        let collected_at_unix_ms = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|duration| duration.as_millis() as u64)
+            .unwrap_or_default();
+        Self {
+            collected_at_unix_ms,
+            value_c,
+            source,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SmartData {
     pub health_percent: u32,
@@ -326,6 +386,9 @@ pub struct SmartData {
     pub pending_sectors: u64,
     pub uncorrectable_errors: u64,
     pub temperature_c: f32,
+    /// Normalized temperature evidence. Legacy snapshots have no reading record.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub temperature_reading: Option<SmartTemperatureReading>,
     pub attributes: Vec<SmartAttribute>,
     pub self_test_result: String,
     // NVMe-specific (populated for NVMe devices)
@@ -343,6 +406,7 @@ impl Default for SmartData {
             pending_sectors: 0,
             uncorrectable_errors: 0,
             temperature_c: 0.0,
+            temperature_reading: None,
             attributes: Vec::new(),
             self_test_result: String::new(),
             nvme: None,
@@ -1823,12 +1887,10 @@ impl LinuxHardwareCollector {
                                     let (pr, pw, pt) = *prev;
                                     let dt = now - pt;
                                     if dt > 0.0 {
-                                        dev.read_rate_mbs = ((r_sectors - pr) * 512) as f32
-                                            / 1_000_000.0
-                                            / dt as f32;
-                                        dev.write_rate_mbs = ((w_sectors - pw) * 512) as f32
-                                            / 1_000_000.0
-                                            / dt as f32;
+                                        dev.read_rate_mbs =
+                                            counter_rate_mbs(r_sectors, pr, dt) * 512.0;
+                                        dev.write_rate_mbs =
+                                            counter_rate_mbs(w_sectors, pw, dt) * 512.0;
                                     }
                                 }
                                 self.prev_disk
@@ -1885,12 +1947,9 @@ impl LinuxHardwareCollector {
                     }
                 }
 
-                // Temperature
-                if let Some(temp) = data.get("temperature") {
-                    if let Some(current) = temp.get("current") {
-                        smart.temperature_c = current.as_f64().unwrap_or(0.0) as f32;
-                    }
-                }
+                let temperature = SmartTemperatureReading::from_smartctl(&data);
+                smart.temperature_c = temperature.value_c.unwrap_or_default();
+                smart.temperature_reading = Some(temperature);
 
                 // ATA attributes
                 if let Some(ata_attrs) = data.get("ata_smart_attributes") {
@@ -2797,6 +2856,63 @@ impl HardwareInfoCollector {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn smartctl_temperature_distinguishes_zero_from_missing_and_legacy() {
+        use super::{SmartData, SmartTemperatureReading};
+        use serde_json::json;
+
+        let zero = SmartTemperatureReading::from_smartctl(&json!({"temperature": {"current": 0}}));
+        let missing =
+            SmartTemperatureReading::from_smartctl(&json!({"smart_status": {"passed": true}}));
+        let invalid =
+            SmartTemperatureReading::from_smartctl(&json!({"temperature": {"current": "unknown"}}));
+        assert_eq!(zero.value_c, Some(0.0));
+        assert_eq!(missing.value_c, None);
+        assert_eq!(invalid.value_c, None);
+
+        let legacy = serde_json::to_value(SmartData::default()).unwrap();
+        assert!(legacy.get("temperature_reading").is_none());
+        let decoded: SmartData = serde_json::from_value(legacy).unwrap();
+        assert_eq!(decoded.temperature_c, 0.0);
+        assert!(decoded.temperature_reading.is_none());
+
+        let report = SmartData {
+            temperature_reading: Some(zero),
+            ..decoded
+        };
+        let serialized = serde_json::to_value(report).unwrap();
+        assert_eq!(serialized["temperature_reading"]["value_c"], json!(0.0));
+        assert_eq!(
+            serialized["temperature_reading"]["source"],
+            "smartctl_temperature_current"
+        );
+    }
+
+    #[test]
+    fn storage_health_temperature_preserves_source_precedence() {
+        use super::SmartTemperatureReading;
+        use serde_json::json;
+
+        let document = json!({
+            "temperature": {"current": 27},
+            "nvme_smart_health_information_log": {"temperature": 0}
+        });
+        let (legacy, reading) = SmartTemperatureReading::for_storage_health(&document);
+        assert_eq!(legacy, Some(0));
+        let reading = serde_json::to_value(reading).unwrap();
+        assert_eq!(reading["value_c"], json!(0.0));
+        assert_eq!(reading["source"], "smartctl_nvme_composite");
+
+        let mut document = document;
+        document["nvme_smart_health_information_log"]["temperature"] = json!(null);
+        let (legacy, reading) = SmartTemperatureReading::for_storage_health(&document);
+        assert_eq!(legacy, Some(27));
+        assert_eq!(
+            serde_json::to_value(reading).unwrap()["source"],
+            "smartctl_temperature_current"
+        );
+    }
+
     use super::{
         bounded_command_output, counter_rate_mbs, parse_cache_kb, read_bounded_system_text,
         sector_count_to_bytes, smart_health_penalty, smartctl_status_allows_json, BatteryInfo,
