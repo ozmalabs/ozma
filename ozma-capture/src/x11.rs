@@ -267,24 +267,28 @@ impl X11CaptureConfig {
 /// Build the exact ffmpeg argument vector for one X11 capture.
 ///
 /// ```text
-/// ffmpeg -hide_banner -loglevel error -f x11grab -i <display>+x,y
-///        -pix_fmt rgb24 -f rawvideo -s WxH -r fps -
+/// ffmpeg -hide_banner -loglevel error -fflags nobuffer -f x11grab
+///        -framerate fps -i <display>+x,y
+///        -pix_fmt rgb24 -f rawvideo -s WxH -fps_mode passthrough -threads:v 1 -
 /// ```
 ///
-/// The `+x,y` suffix is part of x11grab's input grammar. `-s WxH` and `-r fps`
-/// make ffmpeg scale/pace the output to exactly the geometry and rate this
-/// provider reads, and `-` writes the raw frames to stdout. This mirrors the
-/// requested desktop fallback shape; if a caller needs a true crop rather than
-/// a scaled grab of the whole display, x11grab's input-side `-video_size` is the
-/// next refinement (not used here so the output always matches `frame_len`).
+/// The `+x,y` suffix is part of x11grab's input grammar. `-fflags nobuffer`
+/// disables input buffering for low-latency capture. `-framerate fps` before
+/// `-i` sets the input rate, and `-fps_mode passthrough` preserves the input
+/// timing without dropping or duplicating frames. `-threads:v 1` limits video
+/// threading for predictable CPU usage. `-` writes the raw frames to stdout.
 pub fn x11grab_argv(config: &X11CaptureConfig) -> Vec<String> {
     vec![
         config.ffmpeg_bin.to_string_lossy().into_owned(),
         "-hide_banner".to_owned(),
         "-loglevel".to_owned(),
         "error".to_owned(),
+        "-fflags".to_owned(),
+        "nobuffer".to_owned(),
         "-f".to_owned(),
         "x11grab".to_owned(),
+        "-framerate".to_owned(),
+        config.fps.to_string(),
         "-i".to_owned(),
         config.input(),
         "-pix_fmt".to_owned(),
@@ -293,8 +297,10 @@ pub fn x11grab_argv(config: &X11CaptureConfig) -> Vec<String> {
         "rawvideo".to_owned(),
         "-s".to_owned(),
         format!("{}x{}", config.width, config.height),
-        "-r".to_owned(),
-        config.fps.to_string(),
+        "-fps_mode".to_owned(),
+        "passthrough".to_owned(),
+        "-threads:v".to_owned(),
+        "1".to_owned(),
         "-".to_owned(),
     ]
 }
