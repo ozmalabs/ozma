@@ -430,6 +430,16 @@ reached 164.8 ms in the slowest trial; the input budget is a p95 criterion.
 The software loopback timing gate passed. Pre-run full I/O pressure avg10 was
 46.66–66.24%. Physical display scanout remains unmeasured.
 
+The rerun after syncing with `main` used a newly built, pinned `8b85355bb`
+binary and the same canvas predicate and sampling interval. It again passed
+**30/30** functional trials with zero observed gap, but did **not** reproduce
+the full timing pass. Browser keydown was **160.1 ms p95** (**160.6 ms** max),
+above the 150 ms target. Browser keyup and native return keydown/keyup were
+**126.6 / 134.7 / 130.2 ms p95**. Startup p95 was **350.6 / 870.1 / 447.6 ms**
+(native/browser/return), and the overall max was **940.7 ms**. Pre-run full
+I/O pressure avg10 ranged from 41.68% to 64.88%. The passing result above is
+for the pre-sync binary; the current PR head has an open browser keydown gate.
+
 On the Linux loopback host (Xvfb 640×480×24, Openbox 3.6.1, Playwright
 1.58.0 / Chromium 145.0.7632.6), one headed publisher sent authenticated
 observations to `/api/v1/app-host/instances` and scene updates through a

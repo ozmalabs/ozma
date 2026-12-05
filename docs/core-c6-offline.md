@@ -85,6 +85,12 @@ Tunnel-to-TUN totals advanced **1 → 2839 → 4171** on the peer and
 **1 → 1199 → 1732** on the target. Held input was released **4.09 s** after
 the cut, with the fixture's four-second QUIC idle timeout.
 
+After syncing PR #141 with `main`, the carrier rerun on `8b85355bb` passed
+both roles again. Tunnel-to-TUN totals advanced **1 → 2868 → 4495** on the
+peer and **1 → 1168 → 1866** on the target. Held input was released after
+**4.13 s**. The focused scene and QUIC suites reported **13 passed**, with
+three opt-in fixtures ignored by the ordinary test invocation.
+
 From a checkout with the pinned SDK populated, a supported Rust toolchain and
 workspace dependencies cached:
 
