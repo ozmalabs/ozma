@@ -23,7 +23,17 @@ const MAX_VALUES_PER_TABLE: usize = 256;
 const MAX_COMMENTS: usize = 16_384;
 
 /// Return type for parsing DBC signal attributes (factor, offset, min, max, unit, receivers).
-type SignalAttributesResult<E> = Result<(f64, f64, Option<f64>, Option<f64>, Option<String>, Vec<String>), E>;
+type SignalAttributesResult<E> = Result<
+    (
+        f64,
+        f64,
+        Option<f64>,
+        Option<f64>,
+        Option<String>,
+        Vec<String>,
+    ),
+    E,
+>;
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
