@@ -91,6 +91,11 @@ peer and **1 → 1168 → 1866** on the target. Held input was released after
 **4.13 s**. The focused scene and QUIC suites reported **13 passed**, with
 three opt-in fixtures ignored by the ordinary test invocation.
 
+The packet-loss rerun on `0f503e390` passed both isolated roles.
+Tunnel-to-TUN totals advanced **1 → 2698 → 3999** on the peer and
+**1 → 1214 → 1800** on the target. Held input was released **4.15 s** after
+the cut, with the fixture's four-second QUIC idle timeout.
+
 From a checkout with the pinned SDK populated, a supported Rust toolchain and
 workspace dependencies cached:
 
