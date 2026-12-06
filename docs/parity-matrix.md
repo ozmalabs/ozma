@@ -382,6 +382,10 @@ capability. `/audio/nodes` returned a typed 501.
 
 ## Phase 4 cutover audit (2026-11-25)
 
+For the current go/no-go and remaining release gates, see the
+[2026-12-06 assessment](phase4-cutover-audit.md#current-assessment-and-release-plan-2026-12-06).
+The original baseline below is historical.
+
 Phase 4 is not complete. A read-only audit on clean detached commit
 `4b3b875` recorded the current Python→Rust cutover matrix, Python-only
 controller consumers, runtime references to the Python trees, Rust

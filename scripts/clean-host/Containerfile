@@ -22,6 +22,7 @@ RUN apt-get update \
         libasound2-dev \
         libpipewire-0.3-dev \
         libpam0g-dev \
+        libdbus-1-dev \
         libclang-dev \
         clang \
         libxdo-dev \

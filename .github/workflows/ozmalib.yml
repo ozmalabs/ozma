@@ -66,9 +66,7 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - name: Build ozmalib wheel with maturin
-        run: |
-          python -m pip install --upgrade pip maturin
-          maturin build --release --manifest-path ozmalib/Cargo.toml --out dist
+        run: python -m pip wheel --no-deps ozmalib/ --wheel-dir dist
       - name: Install wheel in bare venv and run pytest + smoke tests
         run: |
           REPO_ROOT="$PWD"
@@ -224,7 +222,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Install pytest
-        run: python -m pip install --upgrade pip pytest
+      - name: Install controller test dependencies
+        run: python -m pip install pytest -r controller/requirements.txt
       - name: Run workflow host unit tests
         run: pytest -v tests/unit/controller/test_workflow_host.py

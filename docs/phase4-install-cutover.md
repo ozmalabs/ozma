@@ -223,29 +223,114 @@ DRY   webrtc helper: ~/.local/share/ozma/webrtc/gst_webrtc_worker.py
 
 ### 3.1 Runtime rollback without reverting the commit
 
+For Linux desktop and VM rollback, use a wheel bundle from the matching
+release, prepared for the host's Python version and architecture. It must
+include `ozma-agent`, `ozma-softnode`, `ozmalib`, all required dependencies, and
+a checksum manifest verified against the release. The local qualification
+used CPython 3.12 on Ubuntu 24.04 x86-64. The `--legacy-python` AppImage installer
+still resolves `releases/latest`; it is not the qualified rollback path.
+
 ```bash
-# 1. Stop the Rust node unit (keep the controller running).
+# Set WHEELS to the absolute path of the verified rollback wheel directory.
+(cd "$WHEELS" && sha256sum -c SHA256SUMS)
+ROLLBACK_VENV=$(mktemp -d "$HOME/.ozma-rollback.XXXXXX")
+python3.12 -m venv "$ROLLBACK_VENV"
+"$ROLLBACK_VENV/bin/python" -m pip install --no-index --find-links "$WHEELS" "$WHEELS"/ozma_agent-*.whl
+"$ROLLBACK_VENV/bin/python" -m pip check
+
+# Keep the controller running. Stop the Rust desktop node before reusing its ports.
+# Record whether the unit is enabled and active before changing it.
+systemctl --user is-enabled ozma-node@desktop.service
+systemctl --user is-active ozma-node@desktop.service
 systemctl --user disable --now ozma-node@desktop.service
+PATH="$ROLLBACK_VENV/bin:$PATH" ozma-agent install --name "$NODE_NAME" --controller "$CONTROLLER_URL"
+curl -fsS http://127.0.0.1:7382/health
+```
 
-# 2. Re-install the deprecated agent/AppImage path.
-bash install.sh --legacy-python
+Run the desktop agent in the target desktop user's session. For Linux X11,
+the user manager needs that session's `DISPLAY` and, when required,
+`XAUTHORITY`. To switch back, run the rollback venv's `ozma-agent uninstall`,
+verify its listeners are gone, and restore the Rust unit's prior enabled and
+running state.
 
-# 3. Or keep Rust installed and only run the Python demo:
+For VM rollback, use `ozma_softnode-*.whl` in a **separate** fresh venv with
+the same offline install flow. Record the Rust supervisor's enabled and active
+state, then `sudo systemctl disable --now ozma-virtual-node.service` for the
+system install. With the guest running and the QMP socket writable by the
+rollback service account, the qualified standalone invocation is:
+
+```bash
+sudo -u ozma-node "$VM_ROLLBACK_VENV/bin/ozma-softnode" \
+  --name "$VM_NAME" --qmp "$QMP_SOCKET" --host 127.0.0.1 --port 7332 --api-port 7382
+```
+
+The venv must be accessible to `ozma-node`. Adjust ports and bind address to
+match the configured deployment. This is direct QMP; the bundle does not
+provide the optional Python libvirt binding for supervisor discovery. Stop
+the Python process or unit and confirm that it released the socket and
+listeners before restoring the Rust supervisor to its prior state.
+
+The demo and recorder can use the installed VM rollback wheel. If the
+override is unset, they use the legacy checkout during the overlap:
+
+```bash
+export OZMA_PYTHON_SOFTNODE_BIN="$VM_ROLLBACK_VENV/bin/ozma-softnode"
 bash demo/run_demo.sh --python
 python demo/record.py --start-services --backend python
-
-# 4. Old helper path still works through the shim:
---webrtc-helper-script softnode/gst_webrtc_worker.py
 ```
 
 ### 3.2 Full release rollback
 
-The audit's tag strategy is still the source of truth
-(`phase4-cutover-audit.md` §10): check out
-`rust-cutover-<version>-python-default`, then reinstall that tag's installer
-and units. The Rust units do not reference Python, so a source-only checkout is
-not enough; rerun the tag's `install.sh` (or the prior package) before
-re-enabling services.
+The overlap release workflow requires
+`ozma-python-rollback-linux-x86_64-cp312.tar.gz` alongside the Rust packages
+and controller artifacts. Verify the release's attested `SHA256SUMS`, then
+verify the archive against its entry in that manifest before extracting it.
+Verify the wheel checksums inside the archive before installing. A release
+candidate must still pass recovery using the published artifacts.
+
+Record the controller revision and back up its operator environment and
+persistent files while the service is stopped. Include the actual path named
+by `OZMA_NODE_TOKEN_STORE`, when configured, and the controller scenario
+file. Preserve ownership and permissions, protect the backup because it
+may contain tokens, and verify its integrity before restoring. An operator
+must inventory any additional state used by the deployment, including
+identity, user, and service-specific stores. Restore into a stopped controller,
+then verify its API and node registration before restoring traffic.
+
+For the overlap release rehearsal, record the exact tag, commit, SDK pin,
+and controller artifact. Download by tag and bind the checksum attestation
+to the repository, release workflow, source tag, and commit. If using the
+controller image, verify its digest and provenance separately. On a clean
+Ubuntu 24.04 x86-64 host, use the verified archives and installer scripts
+from that commit to repeat these checks:
+
+```bash
+gh release download "$TAG" --repo ozmalabs/ozma
+gh attestation verify SHA256SUMS --repo ozmalabs/ozma \
+  --signer-workflow ozmalabs/ozma/.github/workflows/build.yml \
+  --source-ref "refs/tags/$TAG" --source-digest "$COMMIT"
+sha256sum --check SHA256SUMS
+```
+
+1. **VM:** Install the system unit; serve health, running power, QMP snapshot
+   and HLS from a libvirt guest. Stop Rust and check its child and listeners
+   are gone. Start the installed Python softnode on the same socket and
+   ports; require a fresh JPEG, health and clean shutdown.
+2. **Desktop:** Serve a non-blank X11 snapshot from Rust and then from the
+   installed agent. Verify the user unit runs the agent from the rollback
+   venv, and that uninstall releases both listeners. Verify controller
+   registration separately if it is part of the supported desktop profile.
+3. **Controller:** Start the published controller artifact. With the service
+   stopped, archive the operator environment, scenario file and configured
+   token store. Start a clean process with only the bootstrap settings while
+   the files are displaced; verify that the scenario and token configuration
+   are absent. Restore the verified archive, restart with the restored
+   environment, and compare scenario and token metadata after re-registration.
+
+Keep provenance, checksums, assertion results, and cleanup logs with the
+release record. This rehearsal covers same-version Linux VM/X11 recovery and
+the sampled controller state. Hardware-node rollback, other platforms, and
+cross-version recovery require their own evidence.
 
 ### 3.3 Upgrading an existing install
 

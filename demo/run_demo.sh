@@ -24,6 +24,8 @@
 # The Rust path uses the same VM/QMP sockets, mDNS node names, and controller.
 # Set OZMA_NODE_BIN to point at a specific ozma-node binary; otherwise the
 # script looks in target/release, target/debug, then $PATH.
+# For --python, set OZMA_PYTHON_SOFTNODE_BIN=/path/to/venv/bin/ozma-softnode
+# to use the installed wheel entry point. Unset or empty uses the checkout.
 # WebRTC stays off by default; --webrtc passes the canonical helper at
 # scripts/webrtc/gst_webrtc_worker.py and requires Python 3 + GStreamer.
 
@@ -33,7 +35,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 usage() {
-    sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 # ---------------------------------------------------------------------------
@@ -164,7 +166,11 @@ start_vm_node() {
             "${webrtc_args[@]}" \
             >"$log" 2>&1 &
     else
-        "$PYTHON" "$REPO_ROOT/softnode/soft_node.py" \
+        local softnode_cmd=("$PYTHON" "$REPO_ROOT/softnode/soft_node.py")
+        if [[ -n "$PYTHON_SOFTNODE_BIN" ]]; then
+            softnode_cmd=("$PYTHON_SOFTNODE_BIN")
+        fi
+        "${softnode_cmd[@]}" \
             --name "$name" --port "$port" --qmp "$qmp" \
             --vnc-host 127.0.0.1 --vnc-port "$vnc_port" \
             --audio-sink "$sink" \
@@ -236,6 +242,16 @@ run_tests() {
 
 [[ "${1:-}" == "stop" ]]   && stop_all
 [[ "${1:-}" == "status" ]] && status_all
+
+PYTHON_SOFTNODE_BIN="${OZMA_PYTHON_SOFTNODE_BIN:-}"
+if [[ "$DEMO_BACKEND" == "python" && -n "$PYTHON_SOFTNODE_BIN" ]]; then
+    # Treat relative values as paths from the caller's directory, never PATH lookups.
+    [[ "$PYTHON_SOFTNODE_BIN" == /* ]] || PYTHON_SOFTNODE_BIN="$PWD/$PYTHON_SOFTNODE_BIN"
+    if [[ ! -f "$PYTHON_SOFTNODE_BIN" || ! -x "$PYTHON_SOFTNODE_BIN" ]]; then
+        echo "ERROR: OZMA_PYTHON_SOFTNODE_BIN must point to an executable file: $PYTHON_SOFTNODE_BIN" >&2
+        exit 1
+    fi
+fi
 
 # "test" mode: start everything, run tests, stop everything, exit with test result
 if [[ "${1:-}" == "test" ]]; then

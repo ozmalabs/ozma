@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "ozma-agent"
 version = "1.1.0"
 description = "Ozma desktop agent — make any machine part of your ozma mesh"
-readme = "../README.md"
+readme = "README.md"
 license = {text = "AGPL-3.0-only WITH OzmaPluginException"}
 requires-python = ">=3.11"
 authors = [{name = "Ozma Labs", email = "dev@ozmalabs.com"}]
@@ -23,6 +23,7 @@ classifiers = [
 ]
 dependencies = [
     "aiohttp>=3.9",
+    "ozmalib==0.1.0",
     "zeroconf>=0.80",
     "Pillow>=10.0",
 ]
