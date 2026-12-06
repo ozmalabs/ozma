@@ -12588,7 +12588,7 @@ async fn audio_graph_snapshot(
     drain_endpoint_notifications: bool,
 ) -> Result<AudioGraph, Response> {
     if control.endpoint_service().is_none() {
-        let router = control.router().map_err(|response| response)?;
+        let router = control.router()?;
         let snapshot = router.graph().await.map_err(audio_graph_error_response)?;
         let backend_id = match control.backend() {
             "pipewire" => "pipewire.pulse",
@@ -13805,6 +13805,7 @@ struct SavedMixBusRelayTarget {
     #[cfg_attr(not(windows), allow(dead_code))]
     bus: ozma_audio::AudioIntentMixBus,
     application_id: String,
+    #[cfg_attr(not(any(windows, test)), allow(dead_code))]
     source_plumb_id: String,
     process_id: u32,
     stable_endpoint_id: String,
@@ -16903,39 +16904,41 @@ mod tests {
     }
 
     fn mix_bus_relay_document() -> AudioIntentDocument {
-        let mut document = AudioIntentDocument::default();
-        document.plumbs = vec![
-            ozma_audio::AudioIntentPlumb {
-                id: "app-plumb".into(),
-                name: "App".into(),
-                kind: ozma_audio::AudioIntentPlumbKind::Application,
-                direction: AudioDirection::Source,
-                matching: ozma_audio::AudioMatchPreference {
-                    application_id: Some("exe:C:\\Apps\\app.exe".into()),
-                    ..Default::default()
-                },
-            },
-            ozma_audio::AudioIntentPlumb {
-                id: "bus-plumb".into(),
-                name: "Bus".into(),
-                kind: ozma_audio::AudioIntentPlumbKind::MixBus,
-                direction: AudioDirection::Bidirectional,
-                matching: Default::default(),
-            },
-            ozma_audio::AudioIntentPlumb {
-                id: "speaker".into(),
-                name: "Speaker".into(),
-                kind: ozma_audio::AudioIntentPlumbKind::PhysicalDevice,
-                direction: AudioDirection::Sink,
-                matching: ozma_audio::AudioMatchPreference {
-                    device: Some(ozma_audio::AudioDeviceMatch {
-                        stable_id: Some("endpoint-stable".into()),
+        let mut document = AudioIntentDocument {
+            plumbs: vec![
+                ozma_audio::AudioIntentPlumb {
+                    id: "app-plumb".into(),
+                    name: "App".into(),
+                    kind: ozma_audio::AudioIntentPlumbKind::Application,
+                    direction: AudioDirection::Source,
+                    matching: ozma_audio::AudioMatchPreference {
+                        application_id: Some("exe:C:\\Apps\\app.exe".into()),
                         ..Default::default()
-                    }),
-                    ..Default::default()
+                    },
                 },
-            },
-        ];
+                ozma_audio::AudioIntentPlumb {
+                    id: "bus-plumb".into(),
+                    name: "Bus".into(),
+                    kind: ozma_audio::AudioIntentPlumbKind::MixBus,
+                    direction: AudioDirection::Bidirectional,
+                    matching: Default::default(),
+                },
+                ozma_audio::AudioIntentPlumb {
+                    id: "speaker".into(),
+                    name: "Speaker".into(),
+                    kind: ozma_audio::AudioIntentPlumbKind::PhysicalDevice,
+                    direction: AudioDirection::Sink,
+                    matching: ozma_audio::AudioMatchPreference {
+                        device: Some(ozma_audio::AudioDeviceMatch {
+                            stable_id: Some("endpoint-stable".into()),
+                            ..Default::default()
+                        }),
+                        ..Default::default()
+                    },
+                },
+            ],
+            ..Default::default()
+        };
         document.mix_buses.push(ozma_audio::AudioIntentMixBus {
             id: "bus-plumb".into(),
             output_format: ozma_audio::AudioIntentBusFormat {
@@ -19570,17 +19573,13 @@ mod tests {
             .expect("authorized input WebSocket connects");
         socket
             .send(ClientMessage::Text(
-                serde_json::json!({"type":"key", "keycode":30, "down":true})
-                    .to_string()
-                    .into(),
+                serde_json::json!({"type":"key", "keycode":30, "down":true}).to_string(),
             ))
             .await
             .unwrap();
         socket
             .send(ClientMessage::Text(
-                serde_json::json!({"type":"pointer", "x":100, "y":200, "buttons":1})
-                    .to_string()
-                    .into(),
+                serde_json::json!({"type":"pointer", "x":100, "y":200, "buttons":1}).to_string(),
             ))
             .await
             .unwrap();
@@ -19619,7 +19618,7 @@ mod tests {
         use futures_util::SinkExt;
         use tokio_tungstenite::tungstenite::Message as ClientMessage;
 
-        for (payload, binary) in vec![
+        for (payload, binary) in [
             ("{bad json".to_owned(), false),
             (
                 r#"{"type":"type","text":"ignored by legacy node"}"#.to_owned(),
@@ -19642,9 +19641,9 @@ mod tests {
             .await
             .unwrap();
             let frame = if binary {
-                ClientMessage::Binary(payload.as_bytes().to_vec().into())
+                ClientMessage::Binary(payload.as_bytes().to_vec())
             } else {
-                ClientMessage::Text(payload.into())
+                ClientMessage::Text(payload)
             };
             let _ = socket.send(frame).await;
             let _ = tokio::time::timeout(Duration::from_secs(2), socket.next()).await;
@@ -19672,9 +19671,7 @@ mod tests {
                 .unwrap();
         socket
             .send(ClientMessage::Text(
-                serde_json::json!({"type":"click", "x":17, "y":29, "button":0})
-                    .to_string()
-                    .into(),
+                serde_json::json!({"type":"click", "x":17, "y":29, "button":0}).to_string(),
             ))
             .await
             .unwrap();
@@ -25229,58 +25226,60 @@ mod tests {
         let directory = profile_directory("route-output-control");
         std::fs::create_dir_all(&directory).unwrap();
         let store = Arc::new(AudioIntentStore::new(directory.join("routing-intent.json")));
-        let mut document = AudioIntentDocument::default();
-        document.plumbs = vec![
-            ozma_audio::AudioIntentPlumb {
-                id: "app".to_owned(),
-                name: "App".to_owned(),
-                kind: ozma_audio::AudioIntentPlumbKind::Application,
-                direction: AudioDirection::Source,
-                matching: ozma_audio::AudioMatchPreference {
-                    application_id: Some("exe:/app.exe".to_owned()),
-                    ..Default::default()
-                },
-            },
-            ozma_audio::AudioIntentPlumb {
-                id: "current-output".to_owned(),
-                name: "Current Output".to_owned(),
-                kind: ozma_audio::AudioIntentPlumbKind::PhysicalDevice,
-                direction: AudioDirection::Sink,
-                matching: ozma_audio::AudioMatchPreference {
-                    device: Some(ozma_audio::AudioDeviceMatch {
-                        stable_id: Some("pipewire.pulse.endpoint:ozma-vm1".to_owned()),
+        let mut document = AudioIntentDocument {
+            plumbs: vec![
+                ozma_audio::AudioIntentPlumb {
+                    id: "app".to_owned(),
+                    name: "App".to_owned(),
+                    kind: ozma_audio::AudioIntentPlumbKind::Application,
+                    direction: AudioDirection::Source,
+                    matching: ozma_audio::AudioMatchPreference {
+                        application_id: Some("exe:/app.exe".to_owned()),
                         ..Default::default()
-                    }),
-                    ..Default::default()
+                    },
                 },
-            },
-            ozma_audio::AudioIntentPlumb {
-                id: "studio-output".to_owned(),
-                name: "Studio Output".to_owned(),
-                kind: ozma_audio::AudioIntentPlumbKind::PhysicalDevice,
-                direction: AudioDirection::Sink,
-                matching: ozma_audio::AudioMatchPreference {
-                    device: Some(ozma_audio::AudioDeviceMatch {
-                        stable_id: Some("pipewire.pulse.endpoint:ozma-vm2".to_owned()),
+                ozma_audio::AudioIntentPlumb {
+                    id: "current-output".to_owned(),
+                    name: "Current Output".to_owned(),
+                    kind: ozma_audio::AudioIntentPlumbKind::PhysicalDevice,
+                    direction: AudioDirection::Sink,
+                    matching: ozma_audio::AudioMatchPreference {
+                        device: Some(ozma_audio::AudioDeviceMatch {
+                            stable_id: Some("pipewire.pulse.endpoint:ozma-vm1".to_owned()),
+                            ..Default::default()
+                        }),
                         ..Default::default()
-                    }),
-                    ..Default::default()
+                    },
                 },
-            },
-            ozma_audio::AudioIntentPlumb {
-                id: "disconnected-output".to_owned(),
-                name: "Disconnected Output".to_owned(),
-                kind: ozma_audio::AudioIntentPlumbKind::PhysicalDevice,
-                direction: AudioDirection::Sink,
-                matching: ozma_audio::AudioMatchPreference {
-                    device: Some(ozma_audio::AudioDeviceMatch {
-                        stable_id: Some("pipewire.pulse.endpoint:gone".to_owned()),
+                ozma_audio::AudioIntentPlumb {
+                    id: "studio-output".to_owned(),
+                    name: "Studio Output".to_owned(),
+                    kind: ozma_audio::AudioIntentPlumbKind::PhysicalDevice,
+                    direction: AudioDirection::Sink,
+                    matching: ozma_audio::AudioMatchPreference {
+                        device: Some(ozma_audio::AudioDeviceMatch {
+                            stable_id: Some("pipewire.pulse.endpoint:ozma-vm2".to_owned()),
+                            ..Default::default()
+                        }),
                         ..Default::default()
-                    }),
-                    ..Default::default()
+                    },
                 },
-            },
-        ];
+                ozma_audio::AudioIntentPlumb {
+                    id: "disconnected-output".to_owned(),
+                    name: "Disconnected Output".to_owned(),
+                    kind: ozma_audio::AudioIntentPlumbKind::PhysicalDevice,
+                    direction: AudioDirection::Sink,
+                    matching: ozma_audio::AudioMatchPreference {
+                        device: Some(ozma_audio::AudioDeviceMatch {
+                            stable_id: Some("pipewire.pulse.endpoint:gone".to_owned()),
+                            ..Default::default()
+                        }),
+                        ..Default::default()
+                    },
+                },
+            ],
+            ..Default::default()
+        };
         document.routes.push(ozma_audio::AudioIntentRoute {
             id: "route-1".to_owned(),
             source_id: "app".to_owned(),
@@ -25406,32 +25405,34 @@ mod tests {
         let directory = profile_directory("channel-map-write-failure");
         std::fs::create_dir_all(&directory).unwrap();
         let store = Arc::new(AudioIntentStore::new(directory.join("routing-intent.json")));
-        let mut document = AudioIntentDocument::default();
-        document.plumbs = vec![
-            ozma_audio::AudioIntentPlumb {
-                id: "app".to_owned(),
-                name: "App".to_owned(),
-                kind: ozma_audio::AudioIntentPlumbKind::Application,
-                direction: AudioDirection::Source,
-                matching: ozma_audio::AudioMatchPreference {
-                    application_id: Some("exe:/app.exe".to_owned()),
-                    ..Default::default()
-                },
-            },
-            ozma_audio::AudioIntentPlumb {
-                id: "sink".to_owned(),
-                name: "Sink".to_owned(),
-                kind: ozma_audio::AudioIntentPlumbKind::PhysicalDevice,
-                direction: AudioDirection::Sink,
-                matching: ozma_audio::AudioMatchPreference {
-                    device: Some(ozma_audio::AudioDeviceMatch {
-                        stable_id: Some("device-1".to_owned()),
+        let mut document = AudioIntentDocument {
+            plumbs: vec![
+                ozma_audio::AudioIntentPlumb {
+                    id: "app".to_owned(),
+                    name: "App".to_owned(),
+                    kind: ozma_audio::AudioIntentPlumbKind::Application,
+                    direction: AudioDirection::Source,
+                    matching: ozma_audio::AudioMatchPreference {
+                        application_id: Some("exe:/app.exe".to_owned()),
                         ..Default::default()
-                    }),
-                    ..Default::default()
+                    },
                 },
-            },
-        ];
+                ozma_audio::AudioIntentPlumb {
+                    id: "sink".to_owned(),
+                    name: "Sink".to_owned(),
+                    kind: ozma_audio::AudioIntentPlumbKind::PhysicalDevice,
+                    direction: AudioDirection::Sink,
+                    matching: ozma_audio::AudioMatchPreference {
+                        device: Some(ozma_audio::AudioDeviceMatch {
+                            stable_id: Some("device-1".to_owned()),
+                            ..Default::default()
+                        }),
+                        ..Default::default()
+                    },
+                },
+            ],
+            ..Default::default()
+        };
         document.routes.push(ozma_audio::AudioIntentRoute {
             id: "route-1".to_owned(),
             source_id: "app".to_owned(),
@@ -25470,32 +25471,34 @@ mod tests {
         let directory = profile_directory("channel-map-partial-update");
         std::fs::create_dir_all(&directory).unwrap();
         let store = Arc::new(AudioIntentStore::new(directory.join("routing-intent.json")));
-        let mut document = AudioIntentDocument::default();
-        document.plumbs = vec![
-            ozma_audio::AudioIntentPlumb {
-                id: "app".to_owned(),
-                name: "App".to_owned(),
-                kind: ozma_audio::AudioIntentPlumbKind::Application,
-                direction: AudioDirection::Source,
-                matching: ozma_audio::AudioMatchPreference {
-                    application_id: Some("exe:/app.exe".to_owned()),
-                    ..Default::default()
-                },
-            },
-            ozma_audio::AudioIntentPlumb {
-                id: "sink".to_owned(),
-                name: "Sink".to_owned(),
-                kind: ozma_audio::AudioIntentPlumbKind::PhysicalDevice,
-                direction: AudioDirection::Sink,
-                matching: ozma_audio::AudioMatchPreference {
-                    device: Some(ozma_audio::AudioDeviceMatch {
-                        stable_id: Some("device-1".to_owned()),
+        let mut document = AudioIntentDocument {
+            plumbs: vec![
+                ozma_audio::AudioIntentPlumb {
+                    id: "app".to_owned(),
+                    name: "App".to_owned(),
+                    kind: ozma_audio::AudioIntentPlumbKind::Application,
+                    direction: AudioDirection::Source,
+                    matching: ozma_audio::AudioMatchPreference {
+                        application_id: Some("exe:/app.exe".to_owned()),
                         ..Default::default()
-                    }),
-                    ..Default::default()
+                    },
                 },
-            },
-        ];
+                ozma_audio::AudioIntentPlumb {
+                    id: "sink".to_owned(),
+                    name: "Sink".to_owned(),
+                    kind: ozma_audio::AudioIntentPlumbKind::PhysicalDevice,
+                    direction: AudioDirection::Sink,
+                    matching: ozma_audio::AudioMatchPreference {
+                        device: Some(ozma_audio::AudioDeviceMatch {
+                            stable_id: Some("device-1".to_owned()),
+                            ..Default::default()
+                        }),
+                        ..Default::default()
+                    },
+                },
+            ],
+            ..Default::default()
+        };
         document.routes.push(ozma_audio::AudioIntentRoute {
             id: "route-1".to_owned(),
             source_id: "app".to_owned(),
@@ -25536,26 +25539,28 @@ mod tests {
         let directory = profile_directory("mix-bus-controls");
         std::fs::create_dir_all(&directory).unwrap();
         let store = Arc::new(AudioIntentStore::new(directory.join("routing-intent.json")));
-        let mut document = AudioIntentDocument::default();
-        document.plumbs = vec![
-            ozma_audio::AudioIntentPlumb {
-                id: "app".to_owned(),
-                name: "App".to_owned(),
-                kind: ozma_audio::AudioIntentPlumbKind::Application,
-                direction: AudioDirection::Source,
-                matching: ozma_audio::AudioMatchPreference {
-                    application_id: Some("exe:/app.exe".to_owned()),
-                    ..Default::default()
+        let mut document = AudioIntentDocument {
+            plumbs: vec![
+                ozma_audio::AudioIntentPlumb {
+                    id: "app".to_owned(),
+                    name: "App".to_owned(),
+                    kind: ozma_audio::AudioIntentPlumbKind::Application,
+                    direction: AudioDirection::Source,
+                    matching: ozma_audio::AudioMatchPreference {
+                        application_id: Some("exe:/app.exe".to_owned()),
+                        ..Default::default()
+                    },
                 },
-            },
-            ozma_audio::AudioIntentPlumb {
-                id: "bus".to_owned(),
-                name: "Bus".to_owned(),
-                kind: ozma_audio::AudioIntentPlumbKind::MixBus,
-                direction: AudioDirection::Bidirectional,
-                matching: Default::default(),
-            },
-        ];
+                ozma_audio::AudioIntentPlumb {
+                    id: "bus".to_owned(),
+                    name: "Bus".to_owned(),
+                    kind: ozma_audio::AudioIntentPlumbKind::MixBus,
+                    direction: AudioDirection::Bidirectional,
+                    matching: Default::default(),
+                },
+            ],
+            ..Default::default()
+        };
         document.mix_buses.push(ozma_audio::AudioIntentMixBus {
             id: "bus".to_owned(),
             output_format: ozma_audio::AudioIntentBusFormat {

@@ -810,7 +810,7 @@ async fn start_media(
             );
             encoder
         }
-        Err(error) if setup.is_some() => return Err(error.into()),
+        Err(error) if setup.is_some() => return Err(error),
         Err(error) => {
             tracing::warn!(error = %error, "No real H.264 encoder available; using fake encoder");
             SessionBackend::fake_fallback_encoder(input, effective_max_bitrate_kbps)
@@ -1136,11 +1136,10 @@ async fn session_loop(
             frame = pipeline.recv() => {
                 match frame {
                     Some(frame) => {
-                        if planned && first_frame {
-                            if backend.manager().mark_streaming(session_id).is_err() {
+                        if planned && first_frame
+                            && backend.manager().mark_streaming(session_id).is_err() {
                                 break;
                             }
-                        }
                         if let Err(error) = send_video_frame(&*transport, &frame).await {
                             debug!(error = %error, "sending video frame failed");
                             break;

@@ -319,21 +319,18 @@ async fn peer() {
         send_hello(&unauthenticated, &expired.session.id, &expired.offer.token).await;
         // QUIC close can arrive before the buffered Error. Check the exact
         // grant at the target too, and require that no HelloAck is delivered.
-        loop {
-            match unauthenticated.recv().await {
-                TransportEvent::Payload {
-                    channel: ChannelId::CONTROL,
-                    payload,
-                } => {
-                    assert!(matches!(serde_json::from_slice(&payload).unwrap(),
+        match unauthenticated.recv().await {
+            TransportEvent::Payload {
+                channel: ChannelId::CONTROL,
+                payload,
+            } => {
+                assert!(matches!(serde_json::from_slice(&payload).unwrap(),
                         ControlMessage::Error { error } if error.code == codes::TOKEN_EXPIRED));
-                    break;
-                }
-                TransportEvent::Closed {
-                    reason: ozma_transport::CloseReason::PeerClosed,
-                } => break,
-                event => panic!("unexpected expired-grant response: {event:?}"),
             }
+            TransportEvent::Closed {
+                reason: ozma_transport::CloseReason::PeerClosed,
+            } => {}
+            event => panic!("unexpected expired-grant response: {event:?}"),
         }
         std::fs::write(fixture.dir.join("expired-token"), &expired.offer.token).unwrap();
         fixture.mark("check-expired");
