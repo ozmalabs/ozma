@@ -150,7 +150,7 @@ handoff and restore, and retained the replacement's ability to control.
 
 | Underlay cut | Held-input release | Tunnel-to-TUN packets: peer | Tunnel-to-TUN packets: target |
 | --- | ---: | --- | --- |
-| Bidirectional packet loss | 4.14 s | 5 → 14395 → 16298 | 7 → 6155 → 6989 |
+| Bidirectional packet loss | 4.13 s | 5 → 18008 → 19351 | 7 → 8126 → 8761 |
 | Carrier down/up | 4.15 s | 5 → 17385 → 19021 | 7 → 7661 → 8401 |
 
 The same runs checked wrong peer and client identities, wrong source, denied
