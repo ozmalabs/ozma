@@ -336,7 +336,16 @@ class WidgetPack:
 
     @classmethod
     def from_manifest(cls, manifest: dict, path: str = "") -> "WidgetPack":
-        options = [WidgetPackOption(**o) for o in manifest.get("options", [])]
+        options = []
+        for o in manifest.get("options", []):
+            # Manifests use min/max; dataclass uses min_val/max_val to avoid
+            # shadowing builtins. Translate on load.
+            o = dict(o)
+            if "min" in o:
+                o["min_val"] = o.pop("min")
+            if "max" in o:
+                o["max_val"] = o.pop("max")
+            options.append(WidgetPackOption(**o))
         return cls(
             id=manifest.get("id", ""),
             name=manifest.get("name", ""),

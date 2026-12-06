@@ -274,10 +274,8 @@ impl X11CaptureConfig {
 ///
 /// The `+x,y` suffix is part of x11grab's input grammar. `-s WxH` scales to
 /// the geometry the provider reads, and `-` writes raw frames to stdout.
-/// The input sets the capture rate; passthrough avoids synthesizing duplicate
-/// frames when capture resumes after a stall. If a caller needs a crop rather than
-/// a scaled grab of the whole display, x11grab's input-side `-video_size` is the
-/// next refinement (not used here so the output always matches `frame_len`).
+/// `-fflags nobuffer` reduces input buffering. `-framerate fps` sets the input
+/// rate, and passthrough avoids synthesizing duplicate frames after a stall.
 pub fn x11grab_argv(config: &X11CaptureConfig) -> Vec<String> {
     vec![
         config.ffmpeg_bin.to_string_lossy().into_owned(),
