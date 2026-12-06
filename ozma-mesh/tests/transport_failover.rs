@@ -74,13 +74,13 @@ fn peer_record(base: &MeshNode, manager: &MeshManager, transports: &[MeshTranspo
     peer
 }
 
-fn ipv4_packet(tag: u8, destination: [u8; 4]) -> Vec<u8> {
+fn ipv4_packet(tag: u8, source: [u8; 4], destination: [u8; 4]) -> Vec<u8> {
     let mut packet = vec![tag; 64];
     packet[0] = 0x45;
     packet[2..4].copy_from_slice(&64u16.to_be_bytes());
     packet[8] = 64;
     packet[9] = 17;
-    packet[12..16].copy_from_slice(&[10, 200, 91, 1]);
+    packet[12..16].copy_from_slice(&source);
     packet[16..20].copy_from_slice(&destination);
     packet
 }
@@ -151,7 +151,7 @@ async fn wireguard_failure_drains_then_quic_takes_over() {
     wait_established(&manager_b, "failover-a").await;
 
     let mut receiver_b = manager_b.take_packet_receiver().expect("B packet receiver");
-    let first = ipv4_packet(0x11, [10, 200, 91, 2]);
+    let first = ipv4_packet(0x11, [10, 200, 91, 1], [10, 200, 91, 2]);
     manager_a.send_ipv4(&first).await.unwrap();
     assert_eq!(received(&mut receiver_b).await, first);
 
@@ -166,7 +166,7 @@ async fn wireguard_failure_drains_then_quic_takes_over() {
         "the guard exposes exactly one active transport"
     );
 
-    let after_a = ipv4_packet(0x22, [10, 200, 91, 2]);
+    let after_a = ipv4_packet(0x22, [10, 200, 91, 1], [10, 200, 91, 2]);
     manager_a.send_ipv4(&after_a).await.unwrap();
     assert_eq!(received(&mut receiver_b).await, after_a);
 
@@ -178,7 +178,7 @@ async fn wireguard_failure_drains_then_quic_takes_over() {
         .expect("B fails over to QUIC");
     assert_eq!(selected, MeshTransport::Quic);
     let mut receiver_a = manager_a.take_packet_receiver().expect("A packet receiver");
-    let after_b = ipv4_packet(0x33, [10, 200, 91, 1]);
+    let after_b = ipv4_packet(0x33, [10, 200, 91, 2], [10, 200, 91, 1]);
     manager_b.send_ipv4(&after_b).await.unwrap();
     assert_eq!(received(&mut receiver_a).await, after_b);
 
@@ -295,7 +295,7 @@ async fn direct_quic_failure_falls_back_to_turn_relayed_quic() {
     manager_b.start().await.unwrap();
 
     let mut receiver_b = manager_b.take_packet_receiver().expect("B packet receiver");
-    let direct = ipv4_packet(0x44, [10, 200, 92, 2]);
+    let direct = ipv4_packet(0x44, [10, 200, 92, 1], [10, 200, 92, 2]);
     manager_a.send_ipv4(&direct).await.unwrap();
     assert_eq!(received(&mut receiver_b).await, direct);
 
@@ -308,7 +308,7 @@ async fn direct_quic_failure_falls_back_to_turn_relayed_quic() {
     assert_eq!(selected, MeshTransport::Quic);
     tokio::time::sleep(Duration::from_millis(100)).await;
 
-    let relayed = ipv4_packet(0x55, [10, 200, 92, 2]);
+    let relayed = ipv4_packet(0x55, [10, 200, 92, 1], [10, 200, 92, 2]);
     manager_a.send_ipv4(&relayed).await.unwrap();
     assert_eq!(received(&mut receiver_b).await, relayed);
 

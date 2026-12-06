@@ -94,6 +94,7 @@ jobs:
             target/aarch64-unknown-linux-gnu/release/ozma-node
             target/aarch64-unknown-linux-gnu/release/ozma-device-run
             target/aarch64-unknown-linux-gnu/release/ozma-device-ir-audit-export
+            target/aarch64-unknown-linux-gnu/release/ozma-offline-grant
           if-no-files-found: error
 
   # ── Debian package (aarch64) ────────────────────────────────────────────
@@ -128,7 +129,8 @@ jobs:
           chmod +x \
             target/aarch64-unknown-linux-gnu/release/ozma-node \
             target/aarch64-unknown-linux-gnu/release/ozma-device-run \
-            target/aarch64-unknown-linux-gnu/release/ozma-device-ir-audit-export
+            target/aarch64-unknown-linux-gnu/release/ozma-device-ir-audit-export \
+            target/aarch64-unknown-linux-gnu/release/ozma-offline-grant
 
       - name: Install cargo-deb
         run: cargo install cargo-deb --locked

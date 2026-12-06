@@ -31,11 +31,13 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use ozma_protocol::{codes, ApiError, Result};
 #[cfg(feature = "turn")]
-use quinn::{AsyncUdpSocket, EndpointConfig, TokioRuntime};
+use quinn::AsyncUdpSocket;
 use quinn::{
     Connection, ConnectionError, Endpoint, ReadError, ReadExactError, ReadToEndError, RecvStream,
     SendDatagramError, SendStream, VarInt,
 };
+#[cfg(any(feature = "turn", target_os = "linux"))]
+use quinn::{EndpointConfig, TokioRuntime};
 use tokio::time::timeout;
 
 #[cfg(all(feature = "kernel-quic", target_os = "linux"))]
