@@ -2,12 +2,15 @@
 //! Adapter from the real session manager to the API backend contract.
 
 use std::collections::HashMap;
+use std::net::IpAddr;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use base64::Engine as _;
 use ozma_aperture::{evaluate_with_policy_version, Aperture, Dimension, Frame, Provenance, Value};
 use ozma_api::state::{CaptureReport, ClientCaptureSink};
 use ozma_api::NodeBackend;
+use ozma_auth::offline_grant::OfflineGrantStore;
 use ozma_auth::{
     ConsentPolicy, TokenClaims, TokenIssuer, TokenVerifier, DEFAULT_REPLAY_CACHE_MAX_ENTRIES,
     DEFAULT_REPLAY_CACHE_TTL_SECONDS,
@@ -20,7 +23,7 @@ use ozma_protocol::scene::SceneCommit;
 use ozma_protocol::{
     transport::TransportInfo, ApiError, CheckStatus, ClientId, ConsentRequirement, DiagnosticCheck,
     DiagnosticReport, DisplayId, DisplayMode, DisplayTopology, DpmsState, EncoderBackend,
-    EndReason, InputEvent, NodeCapabilities, Permission, PermissionSet, PointerMode,
+    EndReason, InputEvent, NodeCapabilities, NodeId, Permission, PermissionSet, PointerMode,
     RuntimeMetrics, Session, SessionEvent, SessionId, SessionOffer, SessionSpec, SessionState,
     TrackKind, TransportMode, TransportPreference, VirtualDisplaySpec,
 };
@@ -60,6 +63,13 @@ fn now() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map(|duration| duration.as_secs())
         .unwrap_or(0)
+}
+
+fn offline_disabled() -> ApiError {
+    ApiError::new(
+        ozma_protocol::codes::FORBIDDEN,
+        "Offline admission is disabled",
+    )
 }
 
 #[derive(Clone, Debug)]
@@ -135,6 +145,19 @@ pub struct SessionBackend {
     client_captures: Mutex<HashMap<SessionId, ClientCaptureHub>>,
     setup_instance: [u8; 16],
     setup_connections: Mutex<HashMap<SessionId, bool>>,
+    offline: Mutex<Option<OfflineAdmission>>,
+}
+
+struct OfflineAdmission {
+    grants: OfflineGrantStore,
+    sessions: HashMap<SessionId, OfflineOwner>,
+    transport: ozma_protocol::transport::TransportInfo,
+}
+
+struct OfflineOwner {
+    grant: String,
+    address: IpAddr,
+    expires_at: u64,
 }
 
 #[derive(Default)]
@@ -248,7 +271,251 @@ impl SessionBackend {
             client_captures: Mutex::new(HashMap::new()),
             setup_instance,
             setup_connections: Mutex::new(HashMap::new()),
+            offline: Mutex::new(None),
         }
+    }
+
+    pub fn with_offline_grants(
+        mut self,
+        grants: OfflineGrantStore,
+        runtime: &crate::transport::QuicRuntime,
+    ) -> Self {
+        self.offline = Mutex::new(Some(OfflineAdmission {
+            grants,
+            sessions: HashMap::new(),
+            transport: ozma_protocol::transport::TransportInfo {
+                endpoint: runtime.endpoint(),
+                fingerprint: runtime.fingerprint().to_owned(),
+                certificate_der_base64: base64::engine::general_purpose::STANDARD
+                    .encode(runtime.certificate_der()),
+            },
+        }));
+        self
+    }
+
+    pub(crate) fn offline_transport_info(&self) -> Option<ozma_protocol::transport::TransportInfo> {
+        self.offline
+            .lock()
+            .expect("offline admission lock")
+            .as_ref()
+            .map(|offline| offline.transport.clone())
+    }
+
+    pub(crate) fn offline_enabled(&self) -> bool {
+        self.offline
+            .lock()
+            .expect("offline admission lock")
+            .is_some()
+    }
+
+    pub(crate) fn is_offline_session(&self, id: &SessionId) -> bool {
+        self.offline
+            .lock()
+            .expect("offline admission lock")
+            .as_ref()
+            .is_some_and(|offline| offline.sessions.contains_key(id))
+    }
+
+    pub(crate) fn create_offline_session(
+        &self,
+        id: &str,
+        secret: &str,
+        peer: &NodeId,
+        address: IpAddr,
+        mut spec: SessionSpec,
+    ) -> Result<Session, ApiError> {
+        let mut offline = self.offline.lock().expect("offline admission lock");
+        let offline = offline.as_mut().ok_or_else(offline_disabled)?;
+        let at = now();
+        let scope = offline.grants.authorize(id, secret, peer, &spec, at)?;
+        let expires_at = scope.expires_at;
+        if !matches!(spec.tracks.as_slice(), [track] if track.kind == TrackKind::Capture && track.display.is_none())
+        {
+            return Err(ApiError::new(
+                ozma_protocol::codes::FORBIDDEN,
+                "Offline admission supports one capture track per session",
+            ));
+        }
+        if spec.ttl_seconds == 0 {
+            return Err(ApiError::invalid("Offline session TTL must be positive"));
+        }
+        spec.principal = format!("offline:{peer}:{id}");
+        spec.privacy.local_display = ozma_protocol::LocalDisplayAction::Unchanged;
+        spec.ttl_seconds = spec.ttl_seconds.min(expires_at - at);
+        let session = self.create_session(spec)?;
+        offline.sessions.insert(
+            session.id.clone(),
+            OfflineOwner {
+                grant: id.to_owned(),
+                address,
+                expires_at,
+            },
+        );
+        tracing::info!(grant_id = id, %peer, session_id = %session.id, "Offline session admitted");
+        Ok(session)
+    }
+
+    pub(crate) fn with_offline_session(
+        &self,
+        credential: (&str, &str, &NodeId),
+        session: &SessionId,
+        operation: impl FnOnce(Session) -> Result<Session, ApiError>,
+    ) -> Result<(Session, Option<SessionOffer>), ApiError> {
+        let mut offline = self.offline.lock().expect("offline admission lock");
+        let offline = offline.as_mut().ok_or_else(offline_disabled)?;
+        let (id, secret, peer) = credential;
+        offline.grants.authenticate(id, secret, peer, now())?;
+        let owner = offline
+            .sessions
+            .get(session)
+            .filter(|owner| owner.grant == id)
+            .ok_or_else(|| {
+                ApiError::new(
+                    ozma_protocol::codes::FORBIDDEN,
+                    "Session is not owned by this offline grant",
+                )
+            })?;
+        let existing = self.manager.get(session)?;
+        if !existing.state.is_terminal()
+            && now()
+                >= existing
+                    .created_at
+                    .saturating_add(existing.spec.ttl_seconds)
+        {
+            return Err(ApiError::new(
+                ozma_protocol::codes::TOKEN_EXPIRED,
+                "Offline session expired",
+            ));
+        }
+        let session = operation(existing)?;
+        let offer = if session.state.is_active() && session.started_at.is_some() {
+            Some(self.offline_offer(&session, owner, offline)?)
+        } else {
+            None
+        };
+        if session.state.is_terminal() {
+            self.expire_offline_locked(offline);
+        }
+        Ok((session, offer))
+    }
+
+    pub fn revoke_offline_grant(&self, id: &str) -> Result<bool, ApiError> {
+        let mut offline = self.offline.lock().expect("offline admission lock");
+        let offline = offline.as_mut().ok_or_else(offline_disabled)?;
+        let result = offline.grants.revoke(id);
+        // A post-rename durability failure can still leave the grant revoked
+        // in memory. Release affected sessions even when reporting that error.
+        self.expire_offline_locked(offline);
+        if matches!(result, Ok(true)) {
+            tracing::info!(grant_id = id, "Offline peer grant revoked");
+        }
+        result.map_err(|error| ApiError::internal(error.to_string()))
+    }
+
+    pub(crate) fn check_offline_attachment(
+        &self,
+        session: &SessionId,
+        address: Option<IpAddr>,
+    ) -> Result<(), ApiError> {
+        let offline = self.offline.lock().expect("offline admission lock");
+        if let Some(offline) = offline.as_ref() {
+            if let Some(owner) = offline.sessions.get(session) {
+                self.check_offline_authority(Some(offline), session)?;
+                if address != Some(owner.address) {
+                    return Err(ApiError::new(
+                        ozma_protocol::codes::FORBIDDEN,
+                        "Attachment is not from the admitted mesh peer",
+                    ));
+                }
+                return Ok(());
+            }
+        }
+        if address.is_some() {
+            return Err(ApiError::new(
+                ozma_protocol::codes::FORBIDDEN,
+                "Session was not admitted by the offline listener",
+            ));
+        }
+        Ok(())
+    }
+
+    fn check_offline_authority(
+        &self,
+        offline: Option<&OfflineAdmission>,
+        session: &SessionId,
+    ) -> Result<(), ApiError> {
+        if let Some(offline) = offline {
+            if let Some(owner) = offline.sessions.get(session) {
+                let at = now();
+                offline.grants.check_active(&owner.grant, at)?;
+                let record = self.manager.get(session)?;
+                if at >= record.created_at.saturating_add(record.spec.ttl_seconds) {
+                    return Err(ApiError::new(
+                        ozma_protocol::codes::TOKEN_EXPIRED,
+                        "Offline session expired",
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn offline_offer(
+        &self,
+        session: &Session,
+        owner: &OfflineOwner,
+        offline: &OfflineAdmission,
+    ) -> Result<SessionOffer, ApiError> {
+        let at = now();
+        let remaining = owner
+            .expires_at
+            .min(session.created_at.saturating_add(session.spec.ttl_seconds))
+            .saturating_sub(at);
+        if remaining == 0 {
+            return Err(ApiError::new(
+                ozma_protocol::codes::TOKEN_EXPIRED,
+                "Offline session expired",
+            ));
+        }
+        let (token, _) = self.token_issuer.issue_new(
+            session.id.clone(),
+            session.spec.client_id.clone(),
+            Some(self.capabilities.node_id.clone()),
+            session.permissions.clone(),
+            remaining,
+            at,
+        )?;
+        SessionOfferBuilder::new(session.id.clone())
+            .token(token)
+            .expires_in(at.saturating_mul(1000), remaining)
+            .transport(
+                TransportDescriptorBuilder::quic(offline.transport.endpoint.clone())
+                    .certificate_fingerprint(offline.transport.fingerprint.clone())
+                    .build(),
+            )
+            .build()
+    }
+
+    fn expire_offline_locked(&self, offline: &mut OfflineAdmission) -> usize {
+        let mut focus = self.native_focus.lock().expect("native focus lock");
+        let mut ended = 0;
+        offline.sessions.retain(|id, owner| {
+            let Ok(session) = self.manager.get(id) else {
+                return false;
+            };
+            let at = now();
+            let denied = offline.grants.check_active(&owner.grant, at).is_err()
+                || at >= session.created_at.saturating_add(session.spec.ttl_seconds);
+            if (denied || session.state.is_terminal()) && focus.owner.as_ref() == Some(id) {
+                focus.owner = None;
+                let _ = self.release_native_input(&mut focus);
+            }
+            if denied && self.manager.stop(id, EndReason::AdminTerminated).is_ok() {
+                ended += 1;
+            }
+            true
+        });
+        ended
     }
 
     pub(crate) fn attach_setup(
@@ -584,6 +851,8 @@ impl SessionBackend {
         setup: Option<&SetupAdmission>,
         scene: bool,
     ) -> Result<NativeInputConnection<'a>, ApiError> {
+        let offline = self.offline.lock().expect("offline admission lock");
+        self.check_offline_authority(offline.as_ref(), session)?;
         let replacement = setup.is_some_and(|setup| setup.expected_input_owner.is_some());
         let setup = setup.is_some();
         let mut focus = self.native_focus.lock().expect("native focus lock");
@@ -646,12 +915,46 @@ impl SessionBackend {
         self.transfer_prepared_focus(from, to, required)
     }
 
+    pub(crate) fn transfer_offline_focus(
+        &self,
+        from: &SessionId,
+        to: &SessionId,
+    ) -> Result<(), ApiError> {
+        let offline = self.offline.lock().expect("offline admission lock");
+        let offline = offline.as_ref().ok_or_else(offline_disabled)?;
+        if !offline.sessions.contains_key(from) || !offline.sessions.contains_key(to) {
+            return Err(ApiError::new(
+                ozma_protocol::codes::FORBIDDEN,
+                "Handoff requires two offline sessions",
+            ));
+        }
+        self.transfer_prepared_focus_locked(
+            from,
+            to,
+            NativePresentationRequirement::Video,
+            Some(offline),
+        )
+    }
+
     fn transfer_prepared_focus(
         &self,
         from: &SessionId,
         to: &SessionId,
         required: NativePresentationRequirement,
     ) -> Result<(), ApiError> {
+        let offline = self.offline.lock().expect("offline admission lock");
+        self.transfer_prepared_focus_locked(from, to, required, offline.as_ref())
+    }
+
+    fn transfer_prepared_focus_locked(
+        &self,
+        from: &SessionId,
+        to: &SessionId,
+        required: NativePresentationRequirement,
+        offline: Option<&OfflineAdmission>,
+    ) -> Result<(), ApiError> {
+        self.check_offline_authority(offline, from)?;
+        self.check_offline_authority(offline, to)?;
         let mut focus = self.native_focus.lock().expect("native focus lock");
         let conflict = |message| ApiError::new(ozma_protocol::codes::CONFLICT, message);
         if focus.owner.as_ref() != Some(from) || focus.release_failed {
@@ -709,6 +1012,13 @@ impl SessionBackend {
         client: &ClientId,
         event: &InputEvent,
     ) -> Result<(), ApiError> {
+        let mut offline = self.offline.lock().expect("offline admission lock");
+        if let Err(error) = self.check_offline_authority(offline.as_ref(), session) {
+            if let Some(offline) = offline.as_mut() {
+                self.expire_offline_locked(offline);
+            }
+            return Err(error);
+        }
         let focus = self.native_focus.lock().expect("native focus lock");
         if focus.owner.as_ref() != Some(session) || focus.release_failed {
             return Err(ApiError::new(
@@ -976,7 +1286,12 @@ impl SessionBackend {
     /// Expire idle sessions and consent requests. The supervisor should call
     /// this periodically.
     pub fn expire(&self) -> usize {
-        self.manager.expire(now())
+        let mut offline = self.offline.lock().expect("offline admission lock");
+        let ended = self.manager.expire(now());
+        ended
+            + offline
+                .as_mut()
+                .map_or(0, |offline| self.expire_offline_locked(offline))
     }
 
     /// Gather candidate paths for one local transport endpoint.
@@ -1453,6 +1768,18 @@ impl NodeBackend for SessionBackend {
     }
 
     fn session_offer(&self, session: &Session) -> Result<SessionOffer, ApiError> {
+        if self
+            .offline
+            .lock()
+            .expect("offline admission lock")
+            .as_ref()
+            .is_some_and(|offline| offline.sessions.contains_key(&session.id))
+        {
+            return Err(ApiError::new(
+                ozma_protocol::codes::FORBIDDEN,
+                "Offline offers require the scoped peer listener",
+            ));
+        }
         let setup = self.manager.setup_admission(&session.id);
         let planned = setup.is_some();
         if planned && (session.started_at.is_none() || session.state.is_terminal()) {

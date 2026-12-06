@@ -1,5 +1,59 @@
 # C6: scoped offline peer operation
 
+## Scoped admission
+
+On Linux, set `OZMA_OFFLINE_ADMISSION_CONFIG` to a target-local JSON file:
+
+```json
+{
+  "grant_file": "/var/lib/ozma/offline-grants.json",
+  "listen": "10.200.96.2:17385",
+  "quic_port": 17386,
+  "interface": "ozma0",
+  "peers": {"10.200.96.1": "paired-peer"}
+}
+```
+
+Use a running mesh with static peers, discovery disabled, and separate ports
+from the ordinary node API and QUIC listeners. The target checks the address,
+interface and peer mapping against its running mesh before binding. The
+userspace mesh validates each inner IPv4 source against its authenticated peer.
+
+With the target stopped, provision a grant using
+`ozma-offline-grant <grant-file> <grant-id> <scope-json>`. The scope contains
+`peer`, `clients`, `sources`, `permissions` (`view` or `view` and `control`),
+and `expires_at` (Unix seconds). Transfer the emitted `grant-id.secret` to its
+intended peer. The target stores only the verifier. See the grant file's owning
+node as the authority for provisioning and revocation.
+
+For example, a scope file with an absolute expiry set by the operator:
+
+```json
+{
+  "peer": "paired-peer",
+  "clients": ["desk-client"],
+  "sources": ["desktop-x11"],
+  "permissions": ["view", "control"],
+  "expires_at": 1800000000
+}
+```
+
+Use the credential as a bearer on the dedicated mesh HTTP listener to create,
+inspect, start, resume, or stop that grant's sessions. Name one concrete
+capture source in each request. Control requires fresh target-local consent.
+Active responses include a short-lived, single-use offer and its native QUIC
+connection details. Verify the advertised SHA-256 fingerprint and pin the DER
+certificate in the hybrid QUIC client. The target checks that Hello arrives on
+the dedicated QUIC listener from the admitted peer and that the grant is live.
+The session TTL and attachment offer cannot outlive the grant.
+
+The existing local consent boundary also protects
+`POST /api/v1/local/offline-grants/:id/revoke` and
+`POST /api/v1/local/offline-sessions/:from/handoff/:to`. Revocation is durable;
+it stops affected sessions and releases held input. The target periodically
+expires active grants and stops their sessions. Grants survive target restart;
+live sessions and previously issued attachment offers do not.
+
 The fixture provisions two reciprocal static WireGuard peer records, places
 one `ozma-node` mesh dataplane in each Linux network namespace, and starts no
 application coordinator, Connect or relay. Dynamic discovery is disabled. The
@@ -18,7 +72,7 @@ picture; its local invocation and the pre-provisioned QUIC pin are fixture
 steps. See [C4 evidence](core-c4-handoff.md) for the separate scene path and
 application-identity gaps.
 
-## Authority and reconnection
+## Earlier node-wide bearer fixture: authority and reconnection
 
 - The retained static pairing is a node ID, WireGuard key and overlay IP with
   an explicit underlay address. It is operator-managed and has no expiry in
@@ -50,7 +104,7 @@ replaces the pre-cut presentation observation. The static pairing remains
   no reconciliation of cached discovery, remote revocation, or coordinator
   graph state in this fixture.
 
-## Results (2026-12-03)
+## Earlier node-wide bearer results (2026-12-03)
 
 **C6 overall: PARTIAL.** The owned native video fixture passed over actual
 encrypted mesh traffic with the coordinator and Connect absent. Production
@@ -72,7 +126,7 @@ before partition, after restore). The two isolated test processes each passed.
 The ordinary QUIC and scene suites reported **12 passed**, with the two
 namespace-only cases ignored by design.
 
-## Reproduce
+## Earlier recovery reruns
 
 The follow-up on `96005dc77` passed both bidirectional packet loss and
 carrier down/up. Transient underlay route errors did not stop the WireGuard
@@ -84,6 +138,8 @@ The 2026-12-05 carrier rerun on `80053cf55` passed both isolated roles.
 Tunnel-to-TUN totals advanced **1 → 2839 → 4171** on the peer and
 **1 → 1199 → 1732** on the target. Held input was released **4.09 s** after
 the cut, with the fixture's four-second QUIC idle timeout.
+
+## Reproduce scoped admission
 
 After syncing PR #141 with `main`, the carrier rerun on `8b85355bb` passed
 both roles again. Tunnel-to-TUN totals advanced **1 → 2868 → 4495** on the

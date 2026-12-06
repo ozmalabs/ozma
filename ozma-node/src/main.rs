@@ -7079,6 +7079,7 @@ async fn run() -> std::process::ExitCode {
                 api_shutdown,
                 Some(browser_scene_hub),
                 api_turn,
+                mesh_service.clone(),
             )
             .await
             {

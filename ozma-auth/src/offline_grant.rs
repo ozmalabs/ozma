@@ -55,7 +55,10 @@ impl OfflineGrantStore {
     /// reused, including IDs reserved by revoked grants.
     pub fn issue(&mut self, id: &str, scope: OfflineGrantScope, now: u64) -> io::Result<String> {
         let allowed = PermissionSet::from_iter([Permission::View, Permission::Control]);
-        if id.trim().is_empty()
+        if id.is_empty()
+            || !id
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
             || self.grants.contains_key(id)
             || scope.peer.is_empty()
             || scope.clients.is_empty()
@@ -112,16 +115,7 @@ impl OfflineGrantStore {
         spec: &SessionSpec,
         now: u64,
     ) -> Result<&OfflineGrantScope, ApiError> {
-        let grant = self
-            .grants
-            .get(id)
-            .filter(|grant| {
-                grant.scope.peer == *peer
-                    && credential_mac(secret).verify_slice(&grant.verifier).is_ok()
-            })
-            .ok_or_else(|| ApiError::new(codes::UNAUTHORIZED, "Unknown offline peer credential"))?;
-        self.check_active(id, now)?;
-        let scope = &grant.scope;
+        let scope = self.authenticate(id, secret, peer, now)?;
         if !scope.clients.contains(&spec.client_id)
             || !spec.required_permissions().is_subset_of(&scope.permissions)
             || spec.tracks.is_empty()
@@ -138,6 +132,25 @@ impl OfflineGrantStore {
             ));
         }
         Ok(scope)
+    }
+
+    pub fn authenticate(
+        &self,
+        id: &str,
+        secret: &str,
+        peer: &NodeId,
+        now: u64,
+    ) -> Result<&OfflineGrantScope, ApiError> {
+        let grant = self
+            .grants
+            .get(id)
+            .filter(|grant| {
+                grant.scope.peer == *peer
+                    && credential_mac(secret).verify_slice(&grant.verifier).is_ok()
+            })
+            .ok_or_else(|| ApiError::new(codes::UNAUTHORIZED, "Unknown offline peer credential"))?;
+        self.check_active(id, now)?;
+        Ok(&grant.scope)
     }
 
     /// Recheck the grant ID stored in trusted session ownership state.

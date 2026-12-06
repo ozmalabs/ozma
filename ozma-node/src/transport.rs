@@ -68,6 +68,22 @@ impl QuicRuntime {
     /// Bind on an explicit address. Tests use loopback with port 0.
     pub fn bind_on(bind_addr: SocketAddr) -> Result<Self> {
         let server = QuicServer::bind(bind_addr).context("binding native QUIC listener")?;
+        Self::from_server(server)
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn bind_mesh(bind_addr: SocketAddr, interface: &str) -> Result<Self> {
+        let certificate =
+            SelfSignedCertificate::generate(&QuicConfig::default().certificate_names)?;
+        Self::from_server(QuicServer::bind_mesh(bind_addr, interface, certificate)?)
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    pub fn bind_mesh(_: SocketAddr, _: &str) -> Result<Self> {
+        anyhow::bail!("offline mesh admission requires Linux interface binding")
+    }
+
+    fn from_server(server: QuicServer) -> Result<Self> {
         let local = server.local_addr().context("reading QUIC local address")?;
         let advertised = advertised_address(local);
         let certificate_der = server.certificate_der().to_vec();
@@ -356,9 +372,14 @@ pub async fn run(runtime: QuicRuntime, backend: Arc<SessionBackend>) -> Result<(
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SetupListener {
     Direct,
+    Offline,
     Relay,
     #[cfg(feature = "webtransport")]
     Browser,
+}
+
+pub async fn run_offline(runtime: QuicRuntime, backend: Arc<SessionBackend>) -> Result<()> {
+    accept_loop(runtime.server, backend, SetupListener::Offline).await
 }
 
 async fn accept_loop(
@@ -369,10 +390,13 @@ async fn accept_loop(
     loop {
         match server.accept().await {
             Ok(transport) => {
+                let peer_address =
+                    (listener == SetupListener::Offline).then(|| transport.remote_address().ip());
                 let backend = backend.clone();
                 tokio::spawn(async move {
                     if let Err(error) =
-                        handle_connection_on(Box::new(transport), backend, listener).await
+                        handle_connection_on(Box::new(transport), backend, listener, peer_address)
+                            .await
                     {
                         debug!(error = %error, "QUIC session ended with error");
                     }
@@ -409,9 +433,13 @@ pub async fn run_webtransport(
             Ok(transport) => {
                 let backend = backend.clone();
                 tokio::spawn(async move {
-                    if let Err(error) =
-                        handle_connection_on(Box::new(transport), backend, SetupListener::Browser)
-                            .await
+                    if let Err(error) = handle_connection_on(
+                        Box::new(transport),
+                        backend,
+                        SetupListener::Browser,
+                        None,
+                    )
+                    .await
                     {
                         debug!(error = %error, "WebTransport session ended with error");
                     }
@@ -436,13 +464,14 @@ async fn handle_connection(
     transport: Box<dyn SessionTransport>,
     backend: Arc<SessionBackend>,
 ) -> Result<()> {
-    handle_connection_on(transport, backend, SetupListener::Direct).await
+    handle_connection_on(transport, backend, SetupListener::Direct, None).await
 }
 
 async fn handle_connection_on(
     transport: Box<dyn SessionTransport>,
     backend: Arc<SessionBackend>,
     listener: SetupListener,
+    peer_address: Option<std::net::IpAddr>,
 ) -> Result<()> {
     let mut transport = transport;
     let (hello_session_id, hello_token, display, client_wire_formats, client_protocol) =
@@ -513,7 +542,10 @@ async fn handle_connection_on(
 
     // The token must name the session in this Hello and the client that owns
     // that session. Node binding was already checked by `verify_token`.
-    if let Err(error) = claims.ensure_session_binding(&hello_session_id, &session.spec.client_id) {
+    if let Err(error) = claims
+        .ensure_session_binding(&hello_session_id, &session.spec.client_id)
+        .and_then(|()| backend.check_offline_attachment(&hello_session_id, peer_address))
+    {
         let _ = send_control(
             &transport,
             WireFormat::Json,
@@ -588,10 +620,13 @@ async fn handle_connection_on(
         None
     };
     let mut events = backend.manager().subscribe();
-    let selected_display = display
-        .as_ref()
-        .filter(|_| setup.is_none())
-        .map(|caps| caps.select(ChannelId::VIDEO.raw()));
+    let selected_display = display.as_ref().filter(|_| setup.is_none()).map(|caps| {
+        if peer_address.is_some() {
+            DisplayProfile::Video
+        } else {
+            caps.select(ChannelId::VIDEO.raw())
+        }
+    });
     let scene = matches!(selected_display, Some(DisplayProfile::Scene { .. }));
     let can_control = session.permissions.contains(Permission::Control)
         && claims.permissions.contains(Permission::Control);
@@ -619,6 +654,9 @@ async fn handle_connection_on(
         .manager()
         .get(&session_id)
         .unwrap_or_else(|_| session.clone());
+    if session.state.is_terminal() {
+        return Ok(());
+    }
     let hello_ack = send_control(
         &transport,
         WireFormat::Json,
@@ -677,10 +715,10 @@ async fn handle_connection_on(
     let channels = transport.channel_map();
     let camera_channel = channels
         .channel_for_kind(ChannelKind::Camera)
-        .filter(|_| setup.is_none());
+        .filter(|_| setup.is_none() && peer_address.is_none());
     let mic_channel = channels
         .channel_for_kind(ChannelKind::Mic)
-        .filter(|_| setup.is_none());
+        .filter(|_| setup.is_none() && peer_address.is_none());
     let display_channel = channels.channel_for_kind(ChannelKind::Display);
     let capture = backend.client_capture(&session_id);
     // Shared with control handling so an input-latency ack can name the most
@@ -758,12 +796,13 @@ async fn start_media(
         backend.open_capture(source_id)
     };
     let capture_opened = opened.is_ok();
+    let requires_capture = setup.is_some() || backend.is_offline_session(&session.id);
     let mut source = match opened {
         Ok(real) => {
             tracing::info!(source = ?source_id, "Using named capture provider for session");
             SessionSource::Real(real)
         }
-        Err(error) if setup.is_some() => return Err(error),
+        Err(error) if requires_capture => return Err(error),
         Err(error) => {
             tracing::debug!(error = %error, "No real capture available; using fake source");
             SessionSource::Fake(
@@ -796,7 +835,7 @@ async fn start_media(
         .map_or_else(|| source.format(), Frame::format);
     let encoder = match backend.build_encoder(input, effective_max_fps, effective_max_bitrate_kbps)
     {
-        Ok(ozma_encode::SelectedEncoder::Fake(_)) if setup.is_some() => {
+        Ok(ozma_encode::SelectedEncoder::Fake(_)) if requires_capture => {
             return Err(ApiError::new(
                 ozma_protocol::codes::UNSUPPORTED,
                 "The approved capture has no usable H.264 encoder",
@@ -810,7 +849,7 @@ async fn start_media(
             );
             encoder
         }
-        Err(error) if setup.is_some() => return Err(error),
+        Err(error) if requires_capture => return Err(error),
         Err(error) => {
             tracing::warn!(error = %error, "No real H.264 encoder available; using fake encoder");
             SessionBackend::fake_fallback_encoder(input, effective_max_bitrate_kbps)
@@ -1201,7 +1240,11 @@ async fn session_loop(
                             break;
                         }
                     }
-                    Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                    Err(broadcast::error::RecvError::Lagged(_)) => {
+                        if backend.manager().get(session_id).is_ok_and(|session| session.state.is_terminal()) {
+                            break;
+                        }
+                    }
                     Err(broadcast::error::RecvError::Closed) => break,
                 }
             }

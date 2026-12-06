@@ -3,6 +3,7 @@ name        = "ozma-node"
 version     = "0.1.0"
 edition     = "2021"
 description = "Ozma hardware KVM node — mDNS, controller registration, session API, UAC2 bridge"
+default-run = "ozma-node"
 
 [[bin]]
 name = "ozma-node"
