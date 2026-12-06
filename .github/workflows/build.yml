@@ -219,7 +219,9 @@ jobs:
         id: image
         with:
           context: .
-          platforms: linux/amd64,linux/arm64,linux/arm/v7
+          # The controller's uv base has amd64 and arm64 images. ARMv7
+          # nodes are shipped separately by the Rust binary matrix below.
+          platforms: linux/amd64,linux/arm64
           push: ${{ github.event_name == 'push' }}
           tags: |
             ghcr.io/ozmalabs/ozma-controller:${{ github.event_name == 'push' && github.ref_name || github.sha }}
