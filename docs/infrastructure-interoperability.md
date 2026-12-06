@@ -15,6 +15,11 @@ can still be represented as opaque or observation-only. The SDK contract is
 for describing differences between backends, including those that cannot
 provide the same guarantees.
 
+Home Assistant is an explicit mesh-coverage target. See the
+[coverage plan](home-assistant-mesh-coverage.md) and the
+[SDK profile](../sdk/spec/prose/profiles/home-assistant.md) for inventory,
+provider and standalone acceptance boundaries.
+
 ## Dimensions borrowed from other projects
 
 | Precedent | Proposed Ozma contract dimension |
