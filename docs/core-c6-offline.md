@@ -63,14 +63,14 @@ checks routes, established peer status and increasing encrypted packet-pump
 counters in both directions before and after a bidirectional 100% packet loss
 partition on the underlay veth (`tc netem`).
 
-The target runs the production native API router, session backend and QUIC
-handler with synthetic capture and a recording input sink. The other namespace
-runs two presentation client identities on the same mesh peer. Each control
-session needs a fresh approval at the target's loopback consent route. The
-target fixture invokes C4's local handoff only after the replacement decodes a
-picture; its local invocation and the pre-provisioned QUIC pin are fixture
-steps. See [C4 evidence](core-c4-handoff.md) for the separate scene path and
-application-identity gaps.
+The target runs the scoped API router, session backend and QUIC handler with
+synthetic capture and a recording input sink. The other namespace runs multiple
+client identities on the same mesh peer. Each control session needs fresh
+approval at the target's loopback consent route. The fixture requests a local
+handoff only after the replacement decodes a picture. It also starts the
+production node with scoped admission enabled and verifies that its mesh
+listener rejects the ordinary node bearer. See [C4 evidence](core-c4-handoff.md)
+for the separate scene path and application-identity gaps.
 
 ## Earlier node-wide bearer fixture: authority and reconnection
 
@@ -140,6 +140,30 @@ Tunnel-to-TUN totals advanced **1 → 2839 → 4171** on the peer and
 the cut, with the fixture's four-second QUIC idle timeout.
 
 ## Reproduce scoped admission
+
+### Scoped qualification (2026-12-06)
+
+Both isolated roles passed with the coordinator and Connect absent. The peer
+presented fresh offers after restore and obtained decoded video. The target
+released the old owner's input on handoff, denied input from that client after
+handoff and restore, and retained the replacement's ability to control.
+
+| Underlay cut | Held-input release | Tunnel-to-TUN packets: peer | Tunnel-to-TUN packets: target |
+| --- | ---: | --- | --- |
+| Bidirectional packet loss | 4.14 s | 5 → 14395 → 16298 | 7 → 6155 → 6989 |
+| Carrier down/up | 4.15 s | 5 → 17385 → 19021 | 7 → 7661 → 8401 |
+
+The same runs checked wrong peer and client identities, wrong source, denied
+control, cross-grant resume and remote approval. The target reopened the
+grant store before admission and after revocation. Grant expiry and revocation
+each released held input with a connection open; expired and revoked grants
+could not resume, and an outstanding offer could not attach after revocation.
+Loss recovery timing uses a four-second client idle timeout. Earlier scoped
+runs hit intermittent HTTP and QUIC connection timeouts before the link cut;
+the fixture reports bounded retries for QUIC connection timeouts, using the
+same hybrid policy and certificate pin for every attempt.
+
+### Commands
 
 After syncing PR #141 with `main`, the carrier rerun on `8b85355bb` passed
 both roles again. Tunnel-to-TUN totals advanced **1 → 2868 → 4495** on the

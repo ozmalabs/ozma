@@ -170,15 +170,25 @@ async fn socket(dir: &Path, idle: Duration) -> QuicTransport {
         .parse()
         .unwrap();
     assert_eq!(address.ip().to_string(), TARGET);
-    QuicClient::connect_with_config(
-        address,
-        "localhost",
-        std::fs::read(dir.join("quic-pin.der")).unwrap(),
-        ozma_transport::QuicConfig::default().with_idle_timeout(idle),
-        ChannelMap::default_session(),
-    )
-    .await
-    .unwrap()
+    let pin = std::fs::read(dir.join("quic-pin.der")).unwrap();
+    for attempt in 1..=3 {
+        match QuicClient::connect_with_config(
+            address,
+            "localhost",
+            &pin,
+            ozma_transport::QuicConfig::default().with_idle_timeout(idle),
+            ChannelMap::default_session(),
+        )
+        .await
+        {
+            Ok(client) => return client,
+            Err(error) if attempt < 3 && error.message.ends_with("timed out") => {
+                eprintln!("pinned QUIC connect attempt {attempt} timed out: {error}");
+            }
+            Err(error) => panic!("pinned QUIC connection to {address} failed: {error}"),
+        }
+    }
+    unreachable!("the last connection attempt either succeeds or reports its error")
 }
 
 async fn send_hello(client: &QuicTransport, id: &SessionId, token: &str) {
