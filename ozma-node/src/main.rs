@@ -9,7 +9,7 @@
 //! 4. serve the versioned node API;
 //! 5. run the UAC2 audio bridge when the `audio` capability is present.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fs::File;
 use std::io::Read;
 use std::net::Ipv4Addr;
@@ -2479,7 +2479,7 @@ mod modbus_rtu_startup_tests {
     fn try_parse(args: &[&str]) -> Result<Args, clap::Error> {
         let args = args
             .iter()
-            .map(|arg| std::ffi::OsString::from(arg))
+            .map(std::ffi::OsString::from)
             .collect::<Vec<_>>();
         std::thread::Builder::new()
             .stack_size(8 * 1024 * 1024)
@@ -7079,6 +7079,7 @@ async fn run() -> std::process::ExitCode {
                 api_shutdown,
                 Some(browser_scene_hub),
                 api_turn,
+                mesh_service.clone(),
             )
             .await
             {
@@ -7545,10 +7546,12 @@ fn resolve_sensor_i2c_binding(
     Ok((bus, mapped_address.or(alias_address)))
 }
 
+type SensorStartupControl = (String, BTreeMap<String, ozma_device_ir::Value>);
+
 fn legacy_sensor_startup(
     selected: &ResolvedSensorDeviceIr,
     ina226_shunt_ohms: Option<f64>,
-) -> Result<Option<(String, BTreeMap<String, ozma_device_ir::Value>)>, String> {
+) -> Result<Option<SensorStartupControl>, String> {
     match selected.legacy_alias.as_deref() {
         Some("ina226") => {
             let shunt_microohms = expansion_sensors::scale_decimal_parameter(
@@ -7803,7 +7806,7 @@ fn validate_device_ir_startup_options(
     artifact: Option<&ozma_device_ir::CompiledArtifact>,
     control: Option<&str>,
     params_json: Option<&str>,
-) -> Result<Option<(String, BTreeMap<String, ozma_device_ir::Value>)>, String> {
+) -> Result<Option<SensorStartupControl>, String> {
     if control.is_none() && params_json.is_none() {
         return Ok(None);
     }
@@ -8027,9 +8030,8 @@ fn validate_device_ir_spi_maps(
         .spec
         .buses
         .iter()
-        .filter_map(|binding| {
-            matches!(binding.bus, ozma_device_ir::Bus::Spi { .. }).then(|| binding.id.clone())
-        })
+        .filter(|&binding| matches!(binding.bus, ozma_device_ir::Bus::Spi { .. }))
+        .map(|binding| binding.id.clone())
         .collect();
     let provided: BTreeSet<_> = maps.keys().cloned().collect();
     if expected != provided {
@@ -8172,9 +8174,8 @@ fn validate_device_ir_iio_maps(
         .spec
         .buses
         .iter()
-        .filter_map(|binding| {
-            matches!(binding.bus, ozma_device_ir::Bus::Adc { .. }).then(|| binding.id.clone())
-        })
+        .filter(|&binding| matches!(binding.bus, ozma_device_ir::Bus::Adc { .. }))
+        .map(|binding| binding.id.clone())
         .collect();
     let provided: BTreeSet<_> = maps.keys().cloned().collect();
     if expected != provided {
@@ -9019,9 +9020,7 @@ async fn build_power(
             }
         }
         Some(PowerProvider::DeviceIr) => {
-            let Some(artifact) = device_ir_artifact else {
-                return None;
-            };
+            let artifact = device_ir_artifact?;
             match ozma_node::device_ir_power::DeviceIrPower::new(artifact, bus_state) {
                 Ok(power) => Some(shared_power(power)),
                 Err(reason) => {

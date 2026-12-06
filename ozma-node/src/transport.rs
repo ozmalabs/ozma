@@ -68,6 +68,22 @@ impl QuicRuntime {
     /// Bind on an explicit address. Tests use loopback with port 0.
     pub fn bind_on(bind_addr: SocketAddr) -> Result<Self> {
         let server = QuicServer::bind(bind_addr).context("binding native QUIC listener")?;
+        Self::from_server(server)
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn bind_mesh(bind_addr: SocketAddr, interface: &str) -> Result<Self> {
+        let certificate =
+            SelfSignedCertificate::generate(&QuicConfig::default().certificate_names)?;
+        Self::from_server(QuicServer::bind_mesh(bind_addr, interface, certificate)?)
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    pub fn bind_mesh(_: SocketAddr, _: &str) -> Result<Self> {
+        anyhow::bail!("offline mesh admission requires Linux interface binding")
+    }
+
+    fn from_server(server: QuicServer) -> Result<Self> {
         let local = server.local_addr().context("reading QUIC local address")?;
         let advertised = advertised_address(local);
         let certificate_der = server.certificate_der().to_vec();
@@ -356,9 +372,14 @@ pub async fn run(runtime: QuicRuntime, backend: Arc<SessionBackend>) -> Result<(
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SetupListener {
     Direct,
+    Offline,
     Relay,
     #[cfg(feature = "webtransport")]
     Browser,
+}
+
+pub async fn run_offline(runtime: QuicRuntime, backend: Arc<SessionBackend>) -> Result<()> {
+    accept_loop(runtime.server, backend, SetupListener::Offline).await
 }
 
 async fn accept_loop(
@@ -369,10 +390,13 @@ async fn accept_loop(
     loop {
         match server.accept().await {
             Ok(transport) => {
+                let peer_address =
+                    (listener == SetupListener::Offline).then(|| transport.remote_address().ip());
                 let backend = backend.clone();
                 tokio::spawn(async move {
                     if let Err(error) =
-                        handle_connection_on(Box::new(transport), backend, listener).await
+                        handle_connection_on(Box::new(transport), backend, listener, peer_address)
+                            .await
                     {
                         debug!(error = %error, "QUIC session ended with error");
                     }
@@ -409,9 +433,13 @@ pub async fn run_webtransport(
             Ok(transport) => {
                 let backend = backend.clone();
                 tokio::spawn(async move {
-                    if let Err(error) =
-                        handle_connection_on(Box::new(transport), backend, SetupListener::Browser)
-                            .await
+                    if let Err(error) = handle_connection_on(
+                        Box::new(transport),
+                        backend,
+                        SetupListener::Browser,
+                        None,
+                    )
+                    .await
                     {
                         debug!(error = %error, "WebTransport session ended with error");
                     }
@@ -436,13 +464,14 @@ async fn handle_connection(
     transport: Box<dyn SessionTransport>,
     backend: Arc<SessionBackend>,
 ) -> Result<()> {
-    handle_connection_on(transport, backend, SetupListener::Direct).await
+    handle_connection_on(transport, backend, SetupListener::Direct, None).await
 }
 
 async fn handle_connection_on(
     transport: Box<dyn SessionTransport>,
     backend: Arc<SessionBackend>,
     listener: SetupListener,
+    peer_address: Option<std::net::IpAddr>,
 ) -> Result<()> {
     let mut transport = transport;
     let (hello_session_id, hello_token, display, client_wire_formats, client_protocol) =
@@ -513,7 +542,10 @@ async fn handle_connection_on(
 
     // The token must name the session in this Hello and the client that owns
     // that session. Node binding was already checked by `verify_token`.
-    if let Err(error) = claims.ensure_session_binding(&hello_session_id, &session.spec.client_id) {
+    if let Err(error) = claims
+        .ensure_session_binding(&hello_session_id, &session.spec.client_id)
+        .and_then(|()| backend.check_offline_attachment(&hello_session_id, peer_address))
+    {
         let _ = send_control(
             &transport,
             WireFormat::Json,
@@ -588,10 +620,13 @@ async fn handle_connection_on(
         None
     };
     let mut events = backend.manager().subscribe();
-    let selected_display = display
-        .as_ref()
-        .filter(|_| setup.is_none())
-        .map(|caps| caps.select(ChannelId::VIDEO.raw()));
+    let selected_display = display.as_ref().filter(|_| setup.is_none()).map(|caps| {
+        if peer_address.is_some() {
+            DisplayProfile::Video
+        } else {
+            caps.select(ChannelId::VIDEO.raw())
+        }
+    });
     let scene = matches!(selected_display, Some(DisplayProfile::Scene { .. }));
     let can_control = session.permissions.contains(Permission::Control)
         && claims.permissions.contains(Permission::Control);
@@ -619,6 +654,9 @@ async fn handle_connection_on(
         .manager()
         .get(&session_id)
         .unwrap_or_else(|_| session.clone());
+    if session.state.is_terminal() {
+        return Ok(());
+    }
     let hello_ack = send_control(
         &transport,
         WireFormat::Json,
@@ -677,10 +715,10 @@ async fn handle_connection_on(
     let channels = transport.channel_map();
     let camera_channel = channels
         .channel_for_kind(ChannelKind::Camera)
-        .filter(|_| setup.is_none());
+        .filter(|_| setup.is_none() && peer_address.is_none());
     let mic_channel = channels
         .channel_for_kind(ChannelKind::Mic)
-        .filter(|_| setup.is_none());
+        .filter(|_| setup.is_none() && peer_address.is_none());
     let display_channel = channels.channel_for_kind(ChannelKind::Display);
     let capture = backend.client_capture(&session_id);
     // Shared with control handling so an input-latency ack can name the most
@@ -758,12 +796,13 @@ async fn start_media(
         backend.open_capture(source_id)
     };
     let capture_opened = opened.is_ok();
+    let requires_capture = setup.is_some() || backend.is_offline_session(&session.id);
     let mut source = match opened {
         Ok(real) => {
             tracing::info!(source = ?source_id, "Using named capture provider for session");
             SessionSource::Real(real)
         }
-        Err(error) if setup.is_some() => return Err(error),
+        Err(error) if requires_capture => return Err(error),
         Err(error) => {
             tracing::debug!(error = %error, "No real capture available; using fake source");
             SessionSource::Fake(
@@ -796,7 +835,7 @@ async fn start_media(
         .map_or_else(|| source.format(), Frame::format);
     let encoder = match backend.build_encoder(input, effective_max_fps, effective_max_bitrate_kbps)
     {
-        Ok(ozma_encode::SelectedEncoder::Fake(_)) if setup.is_some() => {
+        Ok(ozma_encode::SelectedEncoder::Fake(_)) if requires_capture => {
             return Err(ApiError::new(
                 ozma_protocol::codes::UNSUPPORTED,
                 "The approved capture has no usable H.264 encoder",
@@ -810,7 +849,7 @@ async fn start_media(
             );
             encoder
         }
-        Err(error) if setup.is_some() => return Err(error.into()),
+        Err(error) if requires_capture => return Err(error),
         Err(error) => {
             tracing::warn!(error = %error, "No real H.264 encoder available; using fake encoder");
             SessionBackend::fake_fallback_encoder(input, effective_max_bitrate_kbps)
@@ -845,8 +884,8 @@ impl SessionSource {
 /// or the fake fallback produces frames faster than the selected encoder rate.
 struct FrameRateLimitedCapture {
     source: SessionSource,
-    max_fps: u32,
-    last_frame_at: Option<Instant>,
+    interval: Duration,
+    next_frame_at: Option<Instant>,
     first: Option<Frame>,
 }
 
@@ -854,10 +893,24 @@ impl FrameRateLimitedCapture {
     fn new(source: SessionSource, max_fps: u32) -> Self {
         Self {
             source,
-            max_fps: max_fps.max(1),
-            last_frame_at: None,
+            interval: Duration::from_secs_f64(1.0 / f64::from(max_fps.max(1))),
+            next_frame_at: None,
             first: None,
         }
+    }
+
+    fn admit_frame(&mut self, now: Instant) -> bool {
+        // Allow a small phase correction for capture jitter, but keep the
+        // deadline on the admitted cadence rather than resetting it on each
+        // frame. After a stall, rebase so unused slots cannot accumulate.
+        let tolerance = self.interval / 8;
+        let deadline = self.next_frame_at.unwrap_or(now);
+        if deadline.saturating_duration_since(now) > tolerance {
+            return false;
+        }
+        let earliest_schedule = now.checked_sub(tolerance).unwrap_or(now);
+        self.next_frame_at = Some(deadline.max(earliest_schedule) + self.interval);
+        true
     }
 }
 
@@ -872,21 +925,14 @@ impl CaptureSource for FrameRateLimitedCapture {
     }
 
     async fn next_frame(&mut self) -> Result<Frame, MediaError> {
-        let minimum_interval = Duration::from_secs_f64(1.0 / f64::from(self.max_fps));
         loop {
             let frame = match self.first.take() {
                 Some(frame) => frame,
                 None => self.source.next_frame().await?,
             };
-            let now = Instant::now();
-            if self
-                .last_frame_at
-                .is_some_and(|last| now.duration_since(last) < minimum_interval)
-            {
-                continue;
+            if self.admit_frame(Instant::now()) {
+                return Ok(frame);
             }
-            self.last_frame_at = Some(now);
-            return Ok(frame);
         }
     }
 }
@@ -1087,6 +1133,7 @@ async fn session_loop(
 ) -> Result<()> {
     let mut camera_assembler = VideoAssembler::new(MAX_CAMERA_ACCESS_UNIT, 4);
     let planned = backend.manager().is_setup_session(session_id);
+    let offline = backend.is_offline_session(session_id);
     let mut first_frame = true;
     loop {
         tokio::select! {
@@ -1129,11 +1176,10 @@ async fn session_loop(
             frame = pipeline.recv() => {
                 match frame {
                     Some(frame) => {
-                        if planned && first_frame {
-                            if backend.manager().mark_streaming(session_id).is_err() {
+                        if planned && first_frame
+                            && backend.manager().mark_streaming(session_id).is_err() {
                                 break;
                             }
-                        }
                         if let Err(error) = send_video_frame(&*transport, &frame).await {
                             debug!(error = %error, "sending video frame failed");
                             break;
@@ -1189,13 +1235,20 @@ async fn session_loop(
             event = events.recv() => {
                 match event {
                     Ok(event) => {
+                        if offline && event.session_id() != session_id {
+                            continue;
+                        }
                         let ended = matches!(&event, SessionEvent::Ended { session_id: ended, .. } if ended == session_id);
                         let _ = send_control(transport, wire_format, &ControlMessage::Event { event }).await;
                         if ended {
                             break;
                         }
                     }
-                    Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                    Err(broadcast::error::RecvError::Lagged(_)) => {
+                        if backend.manager().get(session_id).is_ok_and(|session| session.state.is_terminal()) {
+                            break;
+                        }
+                    }
                     Err(broadcast::error::RecvError::Closed) => break,
                 }
             }
@@ -1574,6 +1627,31 @@ mod latency_tests {
 #[cfg(test)]
 mod video_fragment_tests {
     use super::*;
+
+    #[test]
+    fn capture_cadence_accepts_jitter_without_banking_frames() {
+        let start = Instant::now();
+        let mut capture =
+            FrameRateLimitedCapture::new(SessionSource::Fake(FakeCapture::default()), 30);
+        let at = |ms| start + Duration::from_millis(ms);
+        assert!(capture.admit_frame(at(0)));
+        assert!(capture.admit_frame(at(32)));
+        assert!(!capture.admit_frame(at(62)));
+        assert!(capture.admit_frame(at(66)));
+        assert!(capture.admit_frame(at(1000)));
+        assert!(!capture.admit_frame(at(1001)));
+        assert!(capture.admit_frame(at(1034)));
+
+        // A 60 fps source still delivers at most 30 frames in a second.
+        let mut capture =
+            FrameRateLimitedCapture::new(SessionSource::Fake(FakeCapture::default()), 30);
+        let admitted = (0..60)
+            .filter(|index| {
+                capture.admit_frame(start + Duration::from_nanos(index * 1_000_000_000 / 60))
+            })
+            .count();
+        assert_eq!(admitted, 30);
+    }
 
     #[test]
     fn video_fragment_count_rejects_u16_wraparound() {

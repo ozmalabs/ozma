@@ -407,6 +407,22 @@ pub enum SessionEvent {
     },
 }
 
+impl SessionEvent {
+    pub fn session_id(&self) -> &SessionId {
+        match self {
+            Self::ConsentRequested { request } => &request.session_id,
+            Self::StateChanged { session_id, .. }
+            | Self::ConsentDecided { session_id, .. }
+            | Self::TrackStarted { session_id, .. }
+            | Self::TrackStopped { session_id, .. }
+            | Self::InputReleased { session_id, .. }
+            | Self::DisplayChanged { session_id, .. }
+            | Self::Error { session_id, .. }
+            | Self::Ended { session_id, .. } => session_id,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

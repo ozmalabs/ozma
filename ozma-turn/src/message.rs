@@ -405,11 +405,7 @@ impl Message {
     /// `MESSAGE-INTEGRITY` carries HMAC-SHA1 and `MESSAGE-INTEGRITY-SHA256`
     /// carries HMAC-SHA256. The length field used for the HMAC includes the
     /// integrity attribute itself (RFC 8489 section 14.6).
-    pub fn encode_with_integrity_profile(
-        &self,
-        key: &[u8],
-        profile: IntegrityProfile,
-    ) -> Vec<u8> {
+    pub fn encode_with_integrity_profile(&self, key: &[u8], profile: IntegrityProfile) -> Vec<u8> {
         let mut message = self.clone();
         message.attributes.retain(|attribute| {
             attribute.kind != attr::MESSAGE_INTEGRITY
@@ -424,9 +420,7 @@ impl Message {
             u16::try_from(integrity_offset - HEADER_LEN + attribute_len).unwrap_or(u16::MAX);
         bytes[2..4].copy_from_slice(&adjusted.to_be_bytes());
         let mac = match profile {
-            IntegrityProfile::Sha1 => {
-                crypto::hmac_sha1(key, &bytes[..integrity_offset]).to_vec()
-            }
+            IntegrityProfile::Sha1 => crypto::hmac_sha1(key, &bytes[..integrity_offset]).to_vec(),
             IntegrityProfile::Sha256 => {
                 crypto::hmac_sha256(key, &bytes[..integrity_offset]).to_vec()
             }
@@ -451,11 +445,7 @@ impl Message {
     /// those bytes: trailing attributes or trailing bytes are rejected, so a
     /// message cannot extend the declared length past the authenticated
     /// prefix. A present FINGERPRINT is verified as well.
-    pub fn verify_integrity_profile(
-        raw: &[u8],
-        key: &[u8],
-        profile: IntegrityProfile,
-    ) -> bool {
+    pub fn verify_integrity_profile(raw: &[u8], key: &[u8], profile: IntegrityProfile) -> bool {
         let Some((end, attributes)) = parse_attributes(raw) else {
             return false;
         };
@@ -496,12 +486,11 @@ impl Message {
         }
 
         let mut prefix = raw[..message_integrity.offset].to_vec();
-        let adjusted = match u16::try_from(
-            message_integrity.offset - HEADER_LEN + 4 + profile.value_len(),
-        ) {
-            Ok(value) => value,
-            Err(_) => return false,
-        };
+        let adjusted =
+            match u16::try_from(message_integrity.offset - HEADER_LEN + 4 + profile.value_len()) {
+                Ok(value) => value,
+                Err(_) => return false,
+            };
         prefix[2..4].copy_from_slice(&adjusted.to_be_bytes());
         let expected = &raw[message_integrity.value_start..message_integrity.value_end];
         let valid = match profile {

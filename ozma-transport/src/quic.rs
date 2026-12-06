@@ -666,6 +666,23 @@ impl QuicServer {
         })
     }
 
+    #[cfg(target_os = "linux")]
+    pub fn bind_mesh(
+        addr: SocketAddr,
+        interface: &str,
+        certificate: SelfSignedCertificate,
+    ) -> Result<Self> {
+        let config = QuicConfig::default();
+        Ok(Self {
+            listener: backend::bind_mesh(addr, interface, &config, certificate)?,
+            backend: QuicBackendKind::Userspace,
+            config,
+            channels: ChannelMap::default_session(),
+            #[cfg(feature = "turn")]
+            relay: None,
+        })
+    }
+
     /// Bind a QUIC listener on a TURN allocation.
     ///
     /// The allocation must succeed before this returns; callers must not

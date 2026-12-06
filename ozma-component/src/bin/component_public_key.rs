@@ -54,6 +54,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+#[allow(clippy::chunks_exact_to_as_chunks)]
 fn decode_hex(value: &str) -> Result<Zeroizing<Vec<u8>>, Box<dyn std::error::Error>> {
     if value.len() != 128 {
         return Err("key must be 64 raw bytes or 128 hex characters".into());
