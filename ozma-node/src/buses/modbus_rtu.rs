@@ -797,7 +797,7 @@ pub fn parse_read_response(
     };
     let p = response_payload(adu, slave, function)?;
     let expected = if function <= 2 {
-        (quantity as usize + 7) / 8
+        (quantity as usize).div_ceil(8)
     } else {
         quantity as usize * 2
     };
@@ -812,7 +812,9 @@ pub fn parse_read_response(
             .collect())
     } else {
         Ok(p[2..]
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|b| u16::from_be_bytes([b[0], b[1]]))
             .collect())
     }
@@ -965,7 +967,7 @@ pub fn transact<T: RtuTransport>(
     transport.exchange(request, config.timeout)
 }
 
-fn response_payload<'a>(adu: &'a [u8], slave: u8, function: u8) -> Result<&'a [u8], RtuError> {
+fn response_payload(adu: &[u8], slave: u8, function: u8) -> Result<&[u8], RtuError> {
     if adu.len() < 5 || adu.len() > MAX_ADU_BYTES {
         return Err(RtuError::InvalidFrame("ADU length out of range"));
     }

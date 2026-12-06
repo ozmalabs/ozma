@@ -31,11 +31,13 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use ozma_protocol::{codes, ApiError, Result};
 #[cfg(feature = "turn")]
-use quinn::{AsyncUdpSocket, EndpointConfig, TokioRuntime};
+use quinn::AsyncUdpSocket;
 use quinn::{
     Connection, ConnectionError, Endpoint, ReadError, ReadExactError, ReadToEndError, RecvStream,
     SendDatagramError, SendStream, VarInt,
 };
+#[cfg(any(feature = "turn", target_os = "linux"))]
+use quinn::{EndpointConfig, TokioRuntime};
 use tokio::time::timeout;
 
 #[cfg(all(feature = "kernel-quic", target_os = "linux"))]
@@ -570,6 +572,40 @@ impl QuicBackend for UserspaceQuicBackend {
             alpn: config.alpn.clone(),
         }))
     }
+}
+
+#[cfg(target_os = "linux")]
+pub(super) fn bind_mesh(
+    addr: SocketAddr,
+    interface: &str,
+    config: &QuicConfig,
+    certificate: SelfSignedCertificate,
+) -> Result<Arc<dyn QuicListener>> {
+    let mut server = build_server_config(config, &certificate)?;
+    server.migration(false);
+    let bind = || -> std::io::Result<Endpoint> {
+        let socket = socket2::Socket::new(
+            socket2::Domain::for_address(addr),
+            socket2::Type::DGRAM,
+            Some(socket2::Protocol::UDP),
+        )?;
+        socket.bind_device(Some(interface.as_bytes()))?;
+        socket.bind(&addr.into())?;
+        Endpoint::new(
+            EndpointConfig::default(),
+            Some(server),
+            socket.into(),
+            Arc::new(TokioRuntime),
+        )
+    };
+    let endpoint = bind()
+        .map_err(|error| ApiError::internal(format!("binding mesh QUIC on {addr}: {error}")))?;
+    Ok(Arc::new(QuinnListener {
+        endpoint,
+        certificate_der: certificate.certificate_der().to_vec(),
+        alpn: config.alpn.clone(),
+        handshake_timeout: config.handshake_timeout,
+    }))
 }
 
 /// Bind a userspace QUIC listener on an abstract UDP socket (TURN relay).

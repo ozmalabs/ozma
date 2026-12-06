@@ -22,7 +22,7 @@ on:
   workflow_dispatch:
 
 jobs:
-  build-macos:
+  compile-macos:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
@@ -41,7 +41,7 @@ jobs:
         run: cargo test -p ozma-input -p ozma-capture -p ozma-protocol
 
       - name: Build ozma-node (aarch64-apple-darwin)
-        run: cargo build --release -p ozma-node --target aarch64-apple-darwin
+        run: cargo build --release -p ozma-node --bin ozma-node --target aarch64-apple-darwin
 
       - name: Build ozma-node (x86_64-apple-darwin)
         env:
@@ -49,9 +49,9 @@ jobs:
           # from the ARM runner. CMake 4 requires legacy projects to opt into
           # at least the 3.5 policy baseline.
           CMAKE_POLICY_VERSION_MINIMUM: "3.5"
-        run: cargo build --release -p ozma-node --target x86_64-apple-darwin
+        run: cargo build --release -p ozma-node --bin ozma-node --target x86_64-apple-darwin
 
-      - name: Package universal binary and DMG
+      - name: Assemble universal binary
         run: |
           mkdir -p dist/ozma-node-macos
           lipo -create \
@@ -59,12 +59,39 @@ jobs:
             target/x86_64-apple-darwin/release/ozma-node \
             -output dist/ozma-node-macos/ozma-node
           chmod +x dist/ozma-node-macos/ozma-node
-          # Only the universal binary is needed from here; DMG creation needs scratch space.
-          rm -rf target/debug target/aarch64-apple-darwin target/x86_64-apple-darwin
-          hdiutil create -volname "Ozma Node" -srcfolder dist/ozma-node-macos -ov -format UDZO dist/ozma-node-macos-universal.dmg
+
+      - name: Upload universal binary for packaging
+        uses: actions/upload-artifact@v4
+        with:
+          name: ozma-node-macos-staging
+          path: dist/ozma-node-macos/ozma-node
+          if-no-files-found: error
+
+  build-macos:
+    needs: compile-macos
+    runs-on: macos-15
+    steps:
+      - name: Download universal binary
+        uses: actions/download-artifact@v4
+        with:
+          name: ozma-node-macos-staging
+          path: dist/ozma-node-macos/
+
+      - name: Package and verify DMG
+        run: |
+          chmod +x dist/ozma-node-macos/ozma-node
+          lipo dist/ozma-node-macos/ozma-node -verify_arch arm64 x86_64
+          # Leave room for the filesystem and temporary image before compression.
+          kib=$(du -sk dist/ozma-node-macos | cut -f1)
+          image_mib=$(( (kib + 1023) / 1024 + 64 ))
+          df -h . "${TMPDIR:-/tmp}"
+          hdiutil create -volname "Ozma Node" -srcfolder dist/ozma-node-macos \
+            -fs HFS+ -size "${image_mib}m" -ov -format UDZO dist/ozma-node-macos-universal.dmg
+          hdiutil verify dist/ozma-node-macos-universal.dmg
 
       - name: Upload macOS artifact
         uses: actions/upload-artifact@v4
         with:
           name: ozma-node-macos-universal
           path: dist/ozma-node-macos-universal.dmg
+          if-no-files-found: error

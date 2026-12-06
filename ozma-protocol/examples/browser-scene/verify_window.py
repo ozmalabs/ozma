@@ -78,9 +78,15 @@ def picture_state(image):
     """Locate the teal still's top edge and moving cyan dot in decoded pixels."""
     if image.size != SIZE:
         return None
-    pixels = image.convert("RGB").load()
+    rgb = image.convert("RGB")
+    pixels = rgb.load()
     still = [y for y in range(280) if is_teal(pixels[75, y])]
-    dot = [x for x in range(380, 616) if is_cyan(pixels[x, 83])]
+    dot = [
+        380 + index % 236
+        for index, pixel in enumerate(rgb.crop((380, 60, 616, 111)).getdata())
+        if is_cyan(pixel)
+    ]
+    dot.sort()
     return (still[0], dot[len(dot) // 2]) if still and dot else None
 
 
@@ -448,8 +454,14 @@ def live_control(args, client, viewer):
 
     def native():
         path = shared / "native.rgba"
+        request = shared / "native.snapshot"
         if path.exists():
-            return Image.frombytes("RGBA", SIZE, path.read_bytes())
+            image = Image.frombytes("RGBA", SIZE, path.read_bytes())
+            request.unlink()
+            path.unlink()
+            return image
+        if not request.exists():
+            request.touch()
         return None
 
     def canvas():
@@ -478,9 +490,58 @@ def live_control(args, client, viewer):
     }""",
         offers,
     )
+    # Read canvas pixels directly and record screenshots after the measurement.
+    # Search the motion dot's vertical range: H.264 can shift the cyan pixels
+    # off its center scanline even when the dot is already visible.
+    browser_start_ms = viewer.evaluate(
+        """started => new Promise((resolve, reject) => {
+            const canvas = document.querySelector('canvas');
+            const ctx = canvas.getContext('2d');
+            const elapsed = () => performance.timeOrigin + performance.now() - started;
+            let nextFrame;
+            let firstDraw, firstNeutral, firstStill, firstMotion;
+            function expire() {
+                cancelAnimationFrame(nextFrame);
+                const observed = JSON.stringify({
+                    firstDraw, firstNeutral, firstStill, firstMotion, stats: client.stats(),
+                });
+                reject(new Error(`No usable browser canvas within 5 seconds of session start: ${observed}`));
+            }
+            const timeout = setTimeout(expire, Math.max(0, 5000 - elapsed()));
+            function observe() {
+                if (elapsed() >= 5000) {
+                    clearTimeout(timeout);
+                    expire();
+                    return;
+                }
+                if (firstDraw === undefined && client.stats().videoFrames > 0) firstDraw = elapsed();
+                const [r, g] = ctx.getImageData(40, 460, 1, 1).data;
+                if (canvas.width === 640 && canvas.height === 480 && r > 100 && g < 75) {
+                    firstNeutral ??= elapsed();
+                    const still = ctx.getImageData(75, 0, 1, 280).data;
+                    const motion = ctx.getImageData(380, 60, 236, 51).data;
+                    const teal = still.some((red, i) => i % 4 === 0 && red < 55 &&
+                        still[i + 1] > 65 && still[i + 1] < 125 && still[i + 2] > 85 && still[i + 2] < 145);
+                    const cyan = motion.some((red, i) => i % 4 === 0 && red < 105 &&
+                        motion[i + 1] > 145 && motion[i + 2] > 190);
+                    if (teal) firstStill ??= elapsed();
+                    if (cyan) firstMotion ??= elapsed();
+                    if (teal && cyan) {
+                        clearTimeout(timeout);
+                        resolve(elapsed());
+                        return;
+                    }
+                }
+                nextFrame = requestAnimationFrame(observe);
+            }
+            observe();
+        })""",
+        offers["browser_started_ms"],
+    )
+    assert browser_start_ms < 5000, browser_start_ms
+    first_browser = until(lambda: marker(canvas(), False), "initial browser canvas evidence")
     original = until(lambda: marker(native(), False), "native composited workload")
     assert original.getpixel((75, 152))[:3] == (21, 94, 117)
-    first_browser = until(lambda: marker(canvas(), False), "initial browser canvas")
     # Observe a fresh native frame after the first usable replacement canvas.
     until(
         lambda: (
@@ -523,17 +584,21 @@ def live_control(args, client, viewer):
                 const ctx = document.querySelector('canvas').getContext('2d');
                 const sent = performance.now();
                 client.send_key(4, down, 0);
-                function observe(now) {
+                function observe() {
+                    const elapsed = performance.now() - sent;
+                    if (elapsed >= 5000) {
+                        reject(new Error('No corresponding change on the browser canvas'));
+                        return;
+                    }
                     const [r, g] = ctx.getImageData(40, 460, 1, 1).data;
                     if (down ? g > 160 && r < 75 : r > 100 && g < 75) {
                         resolve(performance.now() - sent);
-                    } else if (now - sent > 5000) {
-                        reject(new Error('No corresponding change on the browser canvas'));
                     } else {
-                        requestAnimationFrame(observe);
+                        // The canvas can change between display refreshes.
+                        setTimeout(observe, 4);
                     }
                 }
-                requestAnimationFrame(observe);
+                observe();
             })""",
             down,
         )
@@ -552,6 +617,46 @@ def live_control(args, client, viewer):
     end = until(lambda: target_counts(2, 2), "replacement keyup in publisher")
     assert registry("native-scene")[0] == registry("browser-video")[0]
     (shared / "browser_verified").touch()
+    returning = until(lambda: read_offers(shared / "reverse.json"), "native return offer")
+    def return_picture_ready():
+        picture = marker(native(), False)
+        if picture is not None and picture.getpixel((75, 152))[:3] == (21, 94, 117):
+            return picture
+        return None
+
+    until(return_picture_ready, "initial composited native return picture")
+    native_start_ms = time.time_ns() / 1e6 - returning["native_started_ms"]
+    binding = {
+        "window": window,
+        "binding_id": "native-return",
+        "display_id": "native-return",
+        "receiver": {"scope": "c4-loopback", "resource_id": "native-return"},
+    }
+    assert check(client.put(frame + "/bindings", json=binding)) == binding
+    assert registry("native-return")[0] == registry("browser-video")[0]
+    viewer.evaluate("client.send_key(4, true, 0)")
+    until(lambda: marker(canvas(), True), "browser owner target keydown")
+    until(lambda: marker(native(), True), "native replacement target keydown")
+    until(lambda: target_counts(3, 2), "browser owner keydown in publisher")
+    (shared / "reverse_ready").touch()
+    until(lambda: (shared / "reverse_transferred").exists() or None, "reverse focus transfer")
+    until(lambda: marker(native(), False), "native replacement release")
+    until(lambda: marker(canvas(), False), "browser source release")
+    until(lambda: target_counts(3, 3), "browser owner release in publisher")
+    viewer.evaluate("errors.length = 0; client.send_key(4, true, 0)")
+    until(
+        lambda: viewer.evaluate("errors.find(error => error.includes('does not own target input'))"),
+        "superseded browser input rejection",
+    )
+    assert target_counts(3, 3)
+    (shared / "reverse_stale_rejected").touch()
+    reverse_ms = {}
+    for phase, counts in [("reverse_down", (4, 3)), ("reverse_up", (4, 4))]:
+        result = shared / f"{phase}.ms"
+        until(lambda: result.exists() or None, f"{phase} composited marker")
+        reverse_ms[phase] = round(float(result.read_text()), 1)
+        end = until(lambda: target_counts(*counts), f"{phase} in publisher")
+        (shared / phase).touch()
     print(
         json.dumps(
             {
@@ -562,6 +667,12 @@ def live_control(args, client, viewer):
                 "rendered_overlap_gap_ms": 0,
                 "keydown_request_to_observed_canvas_ms": down_ms,
                 "keyup_request_to_observed_canvas_ms": up_ms,
+                "browser_start_to_observed_canvas_ms": round(browser_start_ms, 1),
+                "native_return_start_to_observed_composite_ms": round(native_start_ms, 1),
+                "reverse_observed_overlap_gap_ms": 0,
+                "return_session": returning["session"],
+                "reverse_input_to_composite_ms": reverse_ms,
+                "initial_native_start_to_composite_ms": round(float((shared / "native-startup.ms").read_text()), 1),
             },
             indent=2,
         )
@@ -594,9 +705,16 @@ def main():
         sync_playwright() as playwright,
         tempfile.TemporaryDirectory(dir=args.output) as scratch,
     ):
-        browser = playwright.chromium.launch(headless=True)
+        chromium = os.environ.get("C4_CHROMIUM")
+        browser = playwright.chromium.launch(
+            headless=True,
+            executable_path=chromium,
+            args=["--disable-gpu"] if os.environ.get("C4_STAGE_TRACE") else [],
+        )
         page = browser.new_page(viewport={"width": 640, "height": 480})
         origin = "http://127.0.0.1:8080"
+        if chromium:
+            page.context.grant_permissions(["local-network-access"], origin=origin)
         page.route(
             f"{origin}/viewer",
             lambda route: route.fulfill(

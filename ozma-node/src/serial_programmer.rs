@@ -598,18 +598,17 @@ impl ProgrammerRegistry {
     }
 }
 
+type BuildProgramTarget = (
+    Box<dyn TargetBuildAdapter>,
+    Box<dyn TargetProgrammerAdapter>,
+    TargetLease,
+);
+
 /// A family-keyed pair of build and programming adapters. It deliberately
 /// stores adapter implementations, not tool names or shell commands.
 #[derive(Default)]
 pub struct BuildProgramRegistry {
-    targets: HashMap<
-        String,
-        (
-            Box<dyn TargetBuildAdapter>,
-            Box<dyn TargetProgrammerAdapter>,
-            TargetLease,
-        ),
-    >,
+    targets: HashMap<String, BuildProgramTarget>,
 }
 
 impl BuildProgramRegistry {

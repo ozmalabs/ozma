@@ -1013,8 +1013,12 @@ mod tests {
         );
     }
 
+    #[allow(clippy::chunks_exact_to_as_chunks)]
     fn decode_hex(value: &str) -> Vec<u8> {
-        assert!(value.len() % 2 == 0, "hex fixture has an odd length");
+        assert!(
+            value.len().is_multiple_of(2),
+            "hex fixture has an odd length"
+        );
         value
             .as_bytes()
             .chunks_exact(2)

@@ -168,6 +168,18 @@ DISPLAY=:198 C4_LIVE_CONTROL_TEST=/absolute/path/to/scene_reconnect-test \
   "$(mktemp -d)"
 ```
 
+Set `C4_CHROMIUM` to the absolute path of a Chromium build that offers
+`X25519MLKEM768` in QUIC if the default Playwright browser does not. The
+fixture grants local-network access only to its loopback viewer origin.
+
+For latency measurements, record the filesystem backing the output directory
+and `TMPDIR`. The native observer keeps decoding but writes a 1.2 MB RGBA
+snapshot only when the verifier requests one. To measure with memory-backed
+fixture I/O on Linux, create an output directory with
+`mktemp -d /dev/shm/ozma-c4.XXXXXXXX`
+and set `TMPDIR` to a subdirectory of that output before launching. Label
+disk-backed and tmpfs-backed results separately.
+
 This mode runs the native backend in-process, uses the actual target-local
 consent route, and invokes the existing Rust focus operation directly. It
 starts two consented legacy native sessions, uses the real WebTransport
@@ -176,5 +188,11 @@ dedicated Xvfb. Chromium publishes observed key transitions and renders a
 marker that the real capture and browser canvas must reproduce. The verifier
 checks viewability before cutover, denies browser input before cutover,
 checks source release and stale rejection, then observes replacement keydown
-and keyup on the target and on the browser canvas. Setup's control limits
-and production input providers are unchanged.
+and keyup on the target and on the browser canvas. It then hands control back
+to a fresh native scene session and checks the equivalent release and rejection
+on the return path. The JSON records accepted start to first usable composite
+for the initial native session and to the first observed usable picture for
+the browser and native return. Reverse input is timed in the native receiver
+from send to the first matching composited frame; file writes and verifier
+polling happen after that timing sample. No measurement includes physical
+display scanout.

@@ -159,6 +159,7 @@ pub async fn serve_with_scene_replay_and_sink(
         shutdown,
         None,
         None,
+        None,
     )
     .await
 }
@@ -184,7 +185,13 @@ pub async fn serve_with_scene_replay_and_sink_and_browser_scene(
     shutdown: CancellationToken,
     browser_scene_hub: Option<Arc<BrowserSceneHub>>,
     turn_credentials: Option<TurnCredentialSet>,
+    mesh_service: Option<crate::mesh_service::MeshService>,
 ) -> Result<()> {
+    let offline = crate::offline_admission::Config::from_env()
+        .context("loading offline admission configuration")?;
+    if let Some(config) = &offline {
+        config.verify_mesh(mesh_service.as_ref()).await?;
+    }
     let backend = backend_with_encoders(
         SessionBackend::new(capabilities, consent_policy)
             .with_turn_credentials(turn_credentials.as_ref()),
@@ -217,6 +224,25 @@ pub async fn serve_with_scene_replay_and_sink_and_browser_scene(
         }
         None => backend.with_scene_producer(browser_scene.clone()),
     };
+    let offline_listener = offline
+        .map(|config| -> Result<_> {
+            let listener =
+                crate::offline_admission::bind_mesh_listener(config.listen, &config.interface)?;
+            let grants = ozma_auth::offline_grant::OfflineGrantStore::open(config.grant_file)?;
+            let quic = QuicRuntime::bind_mesh(
+                SocketAddr::new(config.listen.ip(), config.quic_port),
+                &config.interface,
+            )?;
+            Ok((listener, config.peers, grants, quic))
+        })
+        .transpose()?;
+    let (backend, offline_listener) = match offline_listener {
+        Some((listener, peers, grants, quic)) => (
+            backend.with_offline_grants(grants, &quic),
+            Some((listener, peers, quic)),
+        ),
+        None => (backend, None),
+    };
     let backend = Arc::new(backend);
 
     // Bind the HTTP listener first: a node that cannot serve its API must not
@@ -241,6 +267,37 @@ pub async fn serve_with_scene_replay_and_sink_and_browser_scene(
         backend.configure_relay_candidate(candidate);
     }
     let mut listeners: Vec<(&'static str, tokio::task::JoinHandle<()>)> = Vec::new();
+    let revoke_router = if let Some((listener, peers, offline_quic)) = offline_listener {
+        let quic_backend = backend.clone();
+        let quic_shutdown = shutdown.clone();
+        listeners.push(("offline-quic", tokio::spawn(async move {
+            tokio::select! {
+                _ = quic_shutdown.cancelled() => {},
+                result = crate::transport::run_offline(offline_quic, quic_backend) => {
+                    if let Err(error) = result { error!(%error, "Offline QUIC listener stopped"); }
+                }
+            }
+        })));
+        let router = crate::offline_admission::router(backend.clone(), peers);
+        let offline_shutdown = shutdown.clone();
+        listeners.push((
+            "offline-admission",
+            tokio::spawn(async move {
+                if let Err(error) = axum::serve(
+                    listener,
+                    router.into_make_service_with_connect_info::<SocketAddr>(),
+                )
+                .with_graceful_shutdown(offline_shutdown.cancelled_owned())
+                .await
+                {
+                    error!(%error, "Offline admission listener stopped");
+                }
+            }),
+        ));
+        Some(crate::offline_admission::revoke_router(backend.clone()))
+    } else {
+        None
+    };
 
     let quic_backend = backend.clone();
     let quic_shutdown = shutdown.clone();
@@ -323,7 +380,12 @@ pub async fn serve_with_scene_replay_and_sink_and_browser_scene(
     listeners.push((
         "session-expiry",
         tokio::spawn(async move {
-            let mut interval = tokio::time::interval(std::time::Duration::from_secs(30));
+            let seconds = if expiry_backend.offline_enabled() {
+                1
+            } else {
+                30
+            };
+            let mut interval = tokio::time::interval(std::time::Duration::from_secs(seconds));
             loop {
                 tokio::select! {
                     _ = expiry_shutdown.cancelled() => break,
@@ -377,6 +439,10 @@ pub async fn serve_with_scene_replay_and_sink_and_browser_scene(
         Some(public) => app.merge(public),
         None => app,
     };
+    let app = match revoke_router {
+        Some(revoke) => app.merge(revoke),
+        None => app,
+    };
     // HLS media is merged after the bearer layer on purpose: the controller's
     // `/stream/*` proxy does not send credentials. See the doc comment on
     // `serve_with_scene_replay_and_sink`.
@@ -384,7 +450,7 @@ pub async fn serve_with_scene_replay_and_sink_and_browser_scene(
     let app = app.layer(dev_cors());
     // Local consent metadata is same-origin only. Strip the permissive dev CORS
     // headers even from preflight responses on these paths.
-    let app = app.layer(middleware::from_fn(strip_local_consent_cors));
+    let app = app.layer(middleware::from_fn(strip_local_authority_cors));
     info!(port, "Node API listening");
     let served = axum::serve(
         listener,
@@ -460,9 +526,8 @@ fn dev_cors() -> CorsLayer {
         .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE])
 }
 
-async fn strip_local_consent_cors(request: Request, next: Next) -> Response {
-    let local_path = request.uri().path() == "/api/v1/local/consent"
-        || request.uri().path().starts_with("/api/v1/local/consent/");
+async fn strip_local_authority_cors(request: Request, next: Next) -> Response {
+    let local_path = request.uri().path().starts_with("/api/v1/local/");
     let mut response = next.run(request).await;
     if local_path {
         for name in [

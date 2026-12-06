@@ -347,7 +347,7 @@ pub fn build_keychron_q3_max_3d_model() -> Keyboard3dModel {
     let mut keys = Vec::new();
     let mut led_idx = 0usize;
 
-    for row in 0..6usize {
+    for (row, row_name) in row_names.into_iter().enumerate() {
         let cols_in_row = if row == 5 { 9 } else { 15 };
         for col in 0..cols_in_row {
             let width_u = if row == 5 && col == 3 { 6.25 } else { 1.0 };
@@ -362,7 +362,7 @@ pub fn build_keychron_q3_max_3d_model() -> Keyboard3dModel {
             } else if row == 5 && col == 3 {
                 "Space".to_string()
             } else {
-                format!("{}_C{}", row_names[row], col)
+                format!("{row_name}_C{col}")
             };
             keys.push(Key3dSpec {
                 key_code,
