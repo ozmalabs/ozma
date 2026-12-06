@@ -948,7 +948,10 @@ fn capture_one(
 
 fn pts_from_metadata(metadata: &Metadata, origin: Instant) -> u64 {
     if metadata.flags.contains(BufferFlags::TIMESTAMP_MONOTONIC) {
-        if let Some(pts) = timestamp_micros(metadata.timestamp.sec, metadata.timestamp.usec) {
+        // V4L2 timeval fields are i32 on ARMv7 and i64 on 64-bit Linux.
+        #[allow(clippy::useless_conversion)]
+        let pts = timestamp_micros(metadata.timestamp.sec.into(), metadata.timestamp.usec.into());
+        if let Some(pts) = pts {
             return pts;
         }
     }
