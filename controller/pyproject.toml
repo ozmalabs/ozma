@@ -18,18 +18,7 @@ classifiers = [
     "Programming Language :: Python :: 3.13",
     "Topic :: System :: Systems Administration",
 ]
-dependencies = [
-    "fastapi>=0.100",
-    "python-multipart>=0.0.9",
-    "uvicorn[standard]>=0.20",
-    "aiohttp>=3.9",
-    "zeroconf>=0.80",
-    "numpy>=1.24",
-    "Pillow>=10.0",
-    "pyyaml>=6.0",
-    "pynacl>=1.5",
-    "cryptography>=50.0.2",
-]
+dynamic = ["dependencies"]
 
 [project.optional-dependencies]
 vision = ["ultralytics>=8.0", "torch>=2.0"]
@@ -47,3 +36,6 @@ ozma-term-view = "term_view:main"
 Homepage = "https://ozma.dev"
 Repository = "https://github.com/ozmalabs/ozma"
 Documentation = "https://docs.ozma.dev"
+
+[tool.setuptools.dynamic]
+dependencies = {file = ["requirements.txt"]}

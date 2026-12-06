@@ -59,6 +59,8 @@ jobs:
             target/x86_64-apple-darwin/release/ozma-node \
             -output dist/ozma-node-macos/ozma-node
           chmod +x dist/ozma-node-macos/ozma-node
+          # Only the universal binary is needed from here; DMG creation needs scratch space.
+          rm -rf target/debug target/aarch64-apple-darwin target/x86_64-apple-darwin
           hdiutil create -volname "Ozma Node" -srcfolder dist/ozma-node-macos -ov -format UDZO dist/ozma-node-macos-universal.dmg
 
       - name: Upload macOS artifact
