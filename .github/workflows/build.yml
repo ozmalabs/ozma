@@ -222,7 +222,7 @@ jobs:
           platforms: linux/amd64,linux/arm64,linux/arm/v7
           push: ${{ github.event_name == 'push' }}
           tags: |
-            ghcr.io/ozmalabs/ozma-controller:${{ github.ref_name }}
+            ghcr.io/ozmalabs/ozma-controller:${{ github.event_name == 'push' && github.ref_name || github.sha }}
       - uses: actions/attest-build-provenance@v3
         if: github.event_name == 'push'
         with:
