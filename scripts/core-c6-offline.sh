@@ -48,6 +48,8 @@ cleanup() {
 }
 trap cleanup EXIT
 export C6_FIXTURE_DIR=$lab OZMA_QUIC_BACKEND=userspace
+# The debug namespace fixture retains several QUIC futures in one test task.
+export RUST_MIN_STACK=8388608
 export C6_BEARER
 C6_BEARER=$(python3 -c 'import secrets; print(secrets.token_hex(32))')
 
