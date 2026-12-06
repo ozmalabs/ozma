@@ -489,6 +489,26 @@ I/O pressure avg10 was 48.66–69.63%. This run met every software timing
 limit. The earlier 25/30 run on the same binary still stands; the repeat
 did not establish the cause of its failures.
 
+The software gate passed again on the C6-integrated runtime `6dc19e0ec`:
+**30/30 serial trials**, with zero observed gap in either direction and no
+startup timeouts. The stripped fixture binary was pinned by SHA-256 before
+and after the run on `/applications` ZFS. Both browser roles used the staged
+Chromium 159. An earlier launch used Playwright's default Chromium for the
+publisher and was stopped after seven GPU-process crashes before registration;
+those launches remain in the evidence directory outside the pinned batch.
+
+| Path | Input keydown p95 | Input keyup p95 | Startup p95 | Startup max |
+| --- | ---: | ---: | ---: | ---: |
+| Initial native | — | — | 350.0 ms | 358.3 ms |
+| Browser | 122.9 ms | 118.6 ms | 839.5 ms | 843.6 ms |
+| Native return | 102.9 ms | 121.3 ms | 448.7 ms | 451.0 ms |
+
+All input p95s are within 150 ms and all startup p95s are within 2 s, with a
+5 s startup timeout. Pre-run full I/O pressure avg10 was 59.04–73.01%.
+Evidence: `/applications/data/projects/ozma-c4-stage-isolated/c6-scoped-final/`,
+including `qualified-publisher.log`, per-trial output and the binary checksum.
+Physical display scanout remains unmeasured.
+
 On the Linux loopback host (Xvfb 640×480×24, Openbox 3.6.1, Playwright
 1.58.0 / Chromium 145.0.7632.6), one headed publisher sent authenticated
 observations to `/api/v1/app-host/instances` and scene updates through a
