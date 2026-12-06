@@ -690,7 +690,7 @@ def test_connect_status():
         check("usage" in data, "usage counters present")
         check("limits" in data, "tier limits present")
         usage = data.get("usage", {})
-        check("ai_setups" in usage, f"AI setups used: {usage.get('ai_setups', 0)}")
+        check("nodes" in usage and "controllers" in usage, "usage includes node and controller counts")
 
 
 # ---------------------------------------------------------------------------
@@ -700,27 +700,19 @@ def test_connect_status():
 def test_connect_feature_gating():
     print("\n[F26] Ozma Connect feature gating")
 
-    # On free tier, room correction should be allowed (1/month)
-    result = api_get("/api/v1/connect/check/room_correction")
-    check(result is not None, "feature check endpoint responds")
-    if result:
-        check("allowed" in result, f"room_correction: allowed={result.get('allowed')}")
+    # The OSS controller serves known local features without tier metering.
+    for feature in ("room_correction", "ai_agent", "noise_cancellation"):
+        result = api_get(f"/api/v1/connect/check/{feature}")
+        check(
+            isinstance(result, dict) and result.get("allowed") is True and result.get("feature") == feature,
+            f"{feature} is allowed by the OSS controller",
+        )
 
-    # AI setup should be allowed (3/month on free)
-    result = api_get("/api/v1/connect/check/ai_setup")
-    if result:
-        check(result.get("allowed") is True, "ai_setup allowed on free tier (< 3 used)")
-
-    # Noise cancellation should be blocked on free
-    result = api_get("/api/v1/connect/check/noise_cancellation")
-    if result:
-        check(result.get("allowed") is False, "noise_cancellation blocked on free tier")
-        check("Pro" in result.get("reason", ""), f"reason mentions upgrade: {result.get('reason', '')[:50]}")
-
-    # SSO should be blocked on free
-    result = api_get("/api/v1/connect/check/sso")
-    if result:
-        check(result.get("allowed") is False, "SSO blocked on free tier")
+    try:
+        with urllib.request.urlopen(f"{BASE_URL}/api/v1/connect/check/sso", timeout=TIMEOUT):
+            check(False, "unknown feature returns HTTP 404")
+    except urllib.error.HTTPError as error:
+        check(error.code == 404, "unknown feature returns HTTP 404")
 
 
 # ---------------------------------------------------------------------------

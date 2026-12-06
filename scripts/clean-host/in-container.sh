@@ -102,7 +102,7 @@ for pair in "$NODE_BIN:--profile" "$VNM_BIN:--node-bin" "$MULTISEAT_BIN:--seats-
         printf '%s\n' "$output" | tail -n 20 >&2
         continue
     fi
-    if printf '%s' "$output" | grep -Fq -- "$expected"; then
+    if grep -Fq -- "$expected" <<< "$output"; then
         pass "$(basename "$bin") --help (contains $expected)"
     else
         fail "$(basename "$bin") --help does not contain $expected"

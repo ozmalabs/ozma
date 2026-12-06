@@ -488,7 +488,7 @@ if command -v apparmor_parser >/dev/null 2>&1; then
         cat "$R/etc/apparmor.d/abstractions/libvirt-qemu.d/ozma"
         echo '}'
     } >"$wrapper"
-    if apparmor_parser -Q "$wrapper" >/dev/null 2>"$TMP/apparmor.err"; then
+    if apparmor_parser -Q -K "$wrapper" >/dev/null 2>"$TMP/apparmor.err"; then
         pass "apparmor_parser syntax check"
     else
         fail "apparmor_parser syntax check"

@@ -133,6 +133,11 @@ also never touch a real UDC, ConfigFS mount, or block device.
 
 ## Rust reconciliation — Phase 4: cutover assets
 
+The [2026-12-06 release assessment](phase4-cutover-audit.md#current-assessment-and-release-plan-2026-12-06)
+is the current decision. The overlap runs and waiver below apply to the historical
+`6b881a1` baseline; a published overlap release and available rollback tag were
+not verified. Requalify a frozen release candidate before retiring any Python tree.
+
 | Item | Status | Evidence |
 |---|---|---|
 | Clean-host harness | Partial (assets green; full workspace CI green) | `scripts/clean-host/run.sh` + `Containerfile` check native deps, build both binaries, run a bounded or full test selection, verify `--help`, shell/unit syntax, and a synthetic `/health` start. The 2026-11-25 container run passed dependency, build, `--help`, shell/unit, installer dry-run, `ozma-softnode` (111 tests), and synthetic `/health` checks. `cargo test -p ozma-node --lib` now passes 301 tests after the display-select/WebRTC status fixes (the earlier 2 failures were in parallel in-progress display/WebRTC work). A same-day `--host` rerun from frozen `d2b83e9` passed 17/17 with `ozma-node --lib` 312 passed/3 ignored and `ozma-softnode` 111 passed. Current checkout offline verification: `cargo fmt --all -- --check` passed; `cargo clippy --offline --no-deps --workspace --all-targets -- -D warnings` passed across all 44 crates; `cargo test --offline --workspace --exclude ozma-node --no-fail-fast` passed (2,300 passed, 0 failed, 54 ignored); `cargo test -p ozma-node --tests --offline` passed (1,044 passed, 0 failed, 20 ignored); and `cargo test -p ozma-softnode --offline` (139 passed), `cargo test -p ozma-node --bin ozma-node --offline` (27 passed, 0 failed, 0 ignored), `cargo test -p ozma-node --test desktop_profile --offline` (1 passed), `cargo test -p ozma-node --test parity --offline` (23 passed, 0 failed, 0 ignored), and `cargo test -p ozma-agent --offline` (7 passed in `tests/e2e.rs`) passed. Gate 4 is not claimed. See [`clean-host.md`](clean-host.md) and [`phase4-live-demo-report.md`](phase4-live-demo-report.md). |

@@ -14,8 +14,9 @@ Usage:
 
 Requirements:
   playwright installed via: pipx install playwright && playwright install chromium
-  --start-services needs an ozma-node binary (default backend) or the Python
-  softnode tree (--backend python).
+  --start-services defaults to an ozma-node binary. For --backend python,
+  set OZMA_PYTHON_SOFTNODE_BIN=/path/to/venv/bin/ozma-softnode to use the
+  installed wheel entry point. Unset or empty uses the checkout.
 
 The script can optionally start/stop the Ozma demo services itself if they
 aren't already running (pass --start-services).
@@ -87,6 +88,18 @@ def start_services(base_url: str, backend: str = "rust") -> None:
         print("  Controller already running.")
         return
 
+    if backend != "rust":
+        override = os.environ.get("OZMA_PYTHON_SOFTNODE_BIN")
+        if override:
+            softnode_bin = Path(override).absolute()
+            if not softnode_bin.is_file() or not os.access(softnode_bin, os.X_OK):
+                print("ERROR: OZMA_PYTHON_SOFTNODE_BIN must point to an executable file: "
+                      f"{softnode_bin}", file=sys.stderr)
+                sys.exit(1)
+            softnode_cmd = [str(softnode_bin)]
+        else:
+            softnode_cmd = [sys.executable, str(REPO_ROOT / "softnode" / "soft_node.py")]
+
     print("  Starting controller...")
     ctrl = subprocess.Popen(
         [sys.executable,
@@ -125,8 +138,7 @@ def start_services(base_url: str, backend: str = "rust") -> None:
             ]
         else:
             argv = [
-                sys.executable,
-                str(REPO_ROOT / "softnode" / "soft_node.py"),
+                *softnode_cmd,
                 "--name", name,
                 "--port", str(port),
                 "--qmp", qmp,
@@ -310,7 +322,7 @@ def main() -> None:
     p.add_argument("--backend", choices=("rust", "python"),
                    default=os.environ.get("OZMA_DEMO_BACKEND", "rust"),
                    help="Node backend for --start-services (default: rust; "
-                        "python is the one-release rollback path)")
+                         "python uses OZMA_PYTHON_SOFTNODE_BIN or the checkout)")
     p.add_argument("--wait-streams", action="store_true",
                    help="Wait for HLS streams to become active before recording")
     args = p.parse_args()

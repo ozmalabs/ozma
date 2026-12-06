@@ -1,5 +1,164 @@
 # Phase 4 cutover audit
 
+## Current assessment and release plan (2026-12-06)
+
+**Keep Rust as the default node runtime. Qualify an overlap release next.
+Retiring `softnode/`, `node/`, and `agent/` remains NO-GO.** The reviewed
+`origin/main` was `788128ea3` (SDK `c9d29a20b`). The default demo, node
+installer and systemd units use Rust. The controller still runs Python through
+the node compatibility API. `ozma-controller-service` is a Connect sidecar that
+calls that controller. The optional GStreamer WebRTC worker now lives under
+`scripts/webrtc/`; the opt-in Rust helper has direct A/V evidence, with packaged
+browser/relay and remote-audio coverage still to qualify if offered.
+
+- **Current evidence:** [Rust CI](https://github.com/ozmalabs/ozma/actions/runs/47607134313)
+  passed the workspace build, all-target check and tests; advisory fmt and
+  strict Clippy failed. [Python CI](https://github.com/ozmalabs/ozma/actions/runs/47607134349)
+  passed the controller and optional legacy jobs. The node build, aarch64
+  Debian package build, Docker build, platform build/check jobs and controller
+  OpenAPI workflow passed. These runs do not qualify a live install or rollback.
+  Local shell syntax and installer build dry-run passed. The rootless system
+  installer verifier reported 82 passes and one failure because `apparmor_parser`
+  could not open its system cache; the same profile parsed with `-Q -K`.
+- **Historical evidence:** §17.7 records the clean-host/container, default demo
+  and packaged libvirt supervisor runs on `6b881a1`. Demo tests were 70/5;
+  waiver W1 applies to the five controller-only assertions on that baseline.
+  `98b50759c` reverted a later unsupported approval. The rollback tag named in
+  §17.7 was absent from both local refs and `origin` when checked, and GitHub
+  listed no published overlap release. The release and rollback gate is open.
+- **Remaining dependencies:** the explicit legacy demo path, old dev launchers
+  (`dev/scripts/build-node-image.sh`, `dev/windows-vm/provision.sh`), Gate 2's
+  legacy fallback, `.github/workflows/ci.yml`, `ozmalib.yml` and `build.yml`,
+  and test imports in `tests/conftest.py`, `tests/multiseat/` and Proxmox
+  fixtures still refer to the legacy trees. Recent Rust conformance tests add
+  coverage but leave these consumers in place. In particular, the new
+  Ambilight letterbox test in `ozma-node/tests/hardware_parity_conformance.rs`
+  samples via its own fixture helper, so it cannot catch regressions in the
+  production sampler.
+
+| Order | Work | Exit evidence |
+|---|---|---|
+| 1 | Pin a clean release candidate and agree on supported profiles and optional capabilities. Start with Linux VM/libvirt, hardware and desktop; explicitly decide Proxmox/GPU capture, Windows/macOS, Hyper-V, Connect remote access, multiseat and optional USB/audio/media scope. Classify each legacy consumer as keep and qualify, handle with a typed unsupported response, or retire with a documented product decision. | One matrix with an owner, consumer, support decision and required fixture for each open row. The candidate records the node, SDK and matching controller revisions. |
+| 2 | Run the test and install gates from §9 on that candidate, using release artifacts on disposable hosts: clean-host host/container, staged and privileged install, packaged libvirt supervisor, default Rust demo, and legacy demo/rollback. Retest the five W1 assertions; resolve any failures or obtain a candidate-specific release decision. | Logs, artifact hashes, environment details and a successful restore of the legacy runtime and configuration. Validate the published rollback path: `install.sh --legacy-python` currently fetches an AppImage through `releases/latest`, so it needs a tested, pinned artifact or an explicit alternative. |
+| 3 | In parallel with qualification, replace default-path legacy references and map legacy tests to supported behavior. Preserve controller and cross-language tests; cover node behavior through the Rust provider or its controller-facing contract, with real devices for the supported hardware profiles. | Required profiles have live records: VM registration, HLS, input and restart/cleanup; hardware HID and capture plus advertised USB/audio; desktop capture, input and audio on each supported backend, including held-input release. Supported cross-host/browser paths have their own end-to-end evidence. |
+| 4 | Ship one signed overlap release with both operational paths, then assess each tree independently under §9. Start with `softnode/` if the packaged VM path qualifies first; assess `node/` and `agent/` as their hardware and desktop gates close. | A published overlap release, verified pinned rollback, signed-off parity rows, and a clean build, controller suite and demo with the candidate tree absent. Remove the tree only after those checks. |
+
+Keep a whole-stack Python-free install in Phase 5. Once the overlap is
+qualified, choose whether Rust takes ownership of registry/activation/session
+routing incrementally or the native session plane becomes authoritative. Begin
+with contract tests against the existing Python controller before replacing a
+controller responsibility.
+
+### Candidate qualification follow-up
+
+Used a detached checkout of `788128ea3` with SDK `c9d29a20b`.
+Local evidence is under `/tmp/opencode/ozma-phase4-788128ea3/`.
+
+- **Host and staged install:** the bounded clean-host harness passed 23/23
+  after two verifier fixes: skip AppArmor's system cache when parsing syntax
+  and avoid the `grep -q` pipeline's possible SIGPIPE under `pipefail`.
+  It includes 1,308 passing node library tests (17 ignored) and 164 passing
+  supervisor/meeting tests. A staged user install from the candidate's debug
+  binaries succeeded; native WebRTC was excluded and no unit was enabled.
+- **Container:** the initial rootless full run built the node binaries and
+  passed the health smoke, but the workspace build stopped on missing D-Bus
+  headers. With `dbus-1` added, the workspace built and the node library
+  suite reached 1,307 passes, 17 ignored and one failure: the native WebRTC
+  fixture's subprocess did not answer within its 150 ms test timeout. The
+  fixture now allows five seconds; production timeouts and the explicit
+  timeout test are unchanged. The full rootless container rerun passed: 21
+  harness checks passed, one skipped (no `systemd-analyze` in the image);
+  workspace tests and doctests totaled 4,624 passed, 0 failed, 93 ignored.
+- **Demo:** with isolated QEMU, network, controller state, and PipeWire, the
+  default Rust and Python fallback both passed the core switching/audio
+  suite. The original extended test had the same three failures in both modes
+  (Rust 66 passed, Python 68 passed, 3 skipped each). Those assertions expected
+  cloud metering; the OSS controller explicitly allows known features locally.
+  The demo checks now assert that contract and require HTTP 404 for an unknown
+  feature. The default Rust demo rerun passed both suites (extended: 69 passed,
+  0 failed, 3 skipped) and cleaned up both nodes, the controller and both VMs.
+  A second Python run launched the installed `ozma-softnode` wheel in the
+  isolated demo and passed both suites (extended: 71 passed, 0 failed,
+  3 skipped), with no demo processes or QMP sockets left afterward.
+- **Rollback packages:** baseline Python wheels failed to build or start.
+  Fixed the package README declarations, missing softnode runtime modules
+  and dependencies, and the `ozmalib` wheel's Cargo manifest path. The three
+  resulting wheels installed together in a clean CPython 3.13 Linux x86-64
+  environment; `pip check` and the installed `ozma-softnode`, `ozma-virtual-node`,
+  and `ozma-agent` help commands passed. This supplies local VM rollback
+  artifacts. Publishing them with their shared dependency and qualifying the
+  desktop rollback installer and configuration restore remain open.
+- **Privileged install and packaged libvirt:** a disposable Ubuntu 24.04
+  x86-64 VM installed the candidate's stripped development binaries byte for
+  byte and ran the system installer twice. The verifier passed 83/83 after
+  giving `systemd-analyze --user` a private runtime directory for headless
+  root invocations. The actual installed `ozma-virtual-node.service` ran as
+  `ozma-node`, discovered a system libvirt Alpine guest, started its Rust child,
+  reported running power, served a QMP JPEG snapshot and HLS playlist, and
+  stopped with no child or listening ports left. For QMP capture, the unit's
+  `PrivateTmp=yes` required a shared `TMPDIR`; the fixture used a restricted
+  group-owned directory and scoped AppArmor rules for the socket and frame
+  paths. See [systemd setup](../scripts/systemd/README.md#least-privilege).
+  This qualifies the Linux VM installation with those settings. It used
+  local development binaries, without signed release artifacts. Evidence is
+  under `/applications/data/projects/ozma-phase4-machine-788128ea3/`.
+- **Offline VM rollback:** on the same disposable host, installed the
+  hash-verified CPython 3.12 wheels and dependencies with `pip --no-index`.
+  After the Rust supervisor stopped, restarted the same libvirt domain and
+  launched the installed Python softnode on the same QMP path and node ports.
+  Health and JPEG capture passed, and shutdown freed both ports. This covers
+  the local Linux VM rollback; published signed release artifacts remain a
+  separate gate.
+- **Linux desktop rollback:** used the same verified CPython 3.12 x86-64
+  wheel bundle on the disposable host. On Xvfb, stopped the Rust desktop
+  node, started the installed Python agent on the same ports, and decoded
+  a non-blank 1920×1080 JPEG from both. Also exercised `ozma-agent install`
+  and `uninstall`: the actual systemd user unit served health and a live X11
+  snapshot, then released the port. The [rollback runbook](phase4-install-cutover.md#31-runtime-rollback-without-reverting-the-commit)
+  now uses offline wheels. The AppImage installer, physical desktop input
+  and audio, and non-Linux desktop platforms are outside this result.
+- **Controller restore:** on the same host, created a scenario and a
+  persisted per-node token through the live controller API. Stopped the
+  controller, archived its operator environment, scenarios and token store,
+  then started it with those files displaced. The scenario returned 404 and
+  the re-registered node had no configured token. After checksum verification
+  and restore, the token store retained mode `0600`, and the API returned the
+  same scenario and token metadata after re-registration. This is a bounded
+  configuration and state rehearsal; it does not qualify every controller
+  state store or rollback across different controller versions.
+- **Release workflow:** the Linux x86-64 CPython 3.12 rollback bundle is
+  now a required input to the release job. Its build packs the three local
+  wheels and their dependencies, checks the extracted archive, and installs
+  its agent and softnode wheels in separate fresh offline venvs because they
+  share top-level module names. Release-tag runs also require the successful
+  bundle build before pushing the controller image. The archive is covered by the
+  release's attested checksum manifest. The workflow build step passed locally,
+  including `pip check`, the native `ozmalib` import, and all three entry
+  points. The release checksum step also included the archive in a local
+  fixture. No signed overlap release has been published or rehearsed yet.
+
+### Retirement order
+
+Start with `softnode/`. The demo and recorder now accept
+`OZMA_PYTHON_SOFTNODE_BIN` for the installed rollback wheel, with an in-tree
+fallback during overlap. The Proxmox plugin copies both Python node trees and imports softnode WebRTC
+code. The Windows VM harness uses Python FAT and USB code as well as the
+launcher, and the RISC-V attach/detach harness assumes a Python QMP owner.
+Resolve those consumers, move any retained worker tests to the canonical
+`scripts/webrtc/` path, and update the `ozmalib` CI shim checks per retired
+tree. Add a supervisor-driven live test for controller registration, guest
+input, and child restart/reconnect; the current packaged run covers power,
+capture, HLS and shutdown. Decide support for Proxmox/GPU capture, Hyper-V,
+remote Connect and optional VM USB/audio before qualifying those paths.
+
+For `node/`, migrate the hardware image and RISC-V guest boot paths, and
+keep the endpoint-level hardware tests to qualify the Rust runtime on the
+supported boards. For `agent/`, resolve legacy guest-agent installation in
+the Rust supervisor and Proxmox plugin, then qualify the supported desktop
+and seat backends. Assess each tree independently against §9.
+
+## Historical audit (2026-11-25 onward)
+
 Status: **Phase 4 is not complete and node-tree deletion is not ready.** This
 audit found real cutover assets and a green bounded Rust suite on a clean
 commit, but it also found product gaps that would break the packaged
