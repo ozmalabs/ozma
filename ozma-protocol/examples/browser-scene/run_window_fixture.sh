@@ -121,8 +121,18 @@ if [[ -n ${C4_LIVE_CONTROL_TEST:-} ]]; then producer_url+='&focus-probe'; fi
     --page "$producer_url" \
     >instance.json 2>publisher.log &
 publisher=$!
-for _ in {1..150}; do grep -qs 'instance_id' instance.json && break; kill -0 "$publisher"; sleep .1; done
-grep -q 'instance_id' instance.json
+for _ in {1..150}; do
+    grep -qs 'instance_id' instance.json && break
+    if ! kill -0 "$publisher" 2>/dev/null; then
+        echo 'Browser scene publisher exited before registering; see publisher.log.' >&2
+        exit 1
+    fi
+    sleep .1
+done
+if ! grep -q 'instance_id' instance.json; then
+    echo 'Timed out waiting for browser scene publisher registration; see publisher.log.' >&2
+    exit 1
+fi
 if [[ -n ${C4_LIVE_CONTROL_TEST:-} ]]; then
     touch publisher.ready
     "$py" "$fixture/verify_window.py" --instance instance.json --live-control \

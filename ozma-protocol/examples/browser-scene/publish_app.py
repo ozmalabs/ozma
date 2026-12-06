@@ -6,6 +6,7 @@ import argparse
 import json
 import os
 import signal
+import sys
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
@@ -95,8 +96,10 @@ def main():
                 "innerWidth === screen.width && innerHeight === screen.height", timeout=5000,
             )
         page.locator("#start").click()
+        print("Publisher started; waiting for a scene commit and video frame", file=sys.stderr, flush=True)
         page.wait_for_function("window.ozmaAppObservation.commit && window.ozmaAppObservation.videoFrame")
         if args.kiosk:
+            print("Publisher scene ready; waiting for X11 focus", file=sys.stderr, flush=True)
             page.bring_to_front()
             page.wait_for_function("document.hasFocus()", timeout=5000)
         instance_url = None
@@ -112,6 +115,7 @@ def main():
                         for name, value in observed.items()
                     ]}
                     if instance_url is None:
+                        print("Registering publisher instance", file=sys.stderr, flush=True)
                         instance = send("POST", endpoint, payload)
                         instance_url = f"{endpoint}/{instance['instance_id']}"
                         print(json.dumps(instance), flush=True)

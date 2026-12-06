@@ -465,6 +465,30 @@ trial; all four input p95s met the 150 ms budget. Pre-run full I/O pressure
 avg10 ranged from 56.13% to 66.99%. This qualifies the software timing gate
 on that revision.
 
+The next main-synced revision, `4af0eec0b`, did not pass. Its pinned
+30-trial run used the controller and SDK from that checkout and had **25
+clean exits**. Four trials failed before the publisher registered an instance;
+one reached the five-second canvas deadline with zero decoded frames. The
+clean trials showed zero observed gap. Browser input p95 was **147.3 / 143.4
+ms**, and native return input p95 was **176.0 / 168.2 ms**. Startup p95 was
+**438.4 / 2,860.9 / 503.2 ms** (native/browser/return). Pre-run full I/O
+pressure avg10 was 33.62–59.24%. The earlier pass does not qualify this revision.
+
+Ten follow-up diagnostics on the same binary logged publisher startup steps
+and reported registration failures explicitly. All ten trials exited cleanly;
+the publisher failure did not recur. This short diagnostic run does not
+qualify the timing gate.
+
+A full serial repeat on `/applications` verified the same `4af0eec0b` binary
+by SHA-256 and kept the publisher startup logging enabled. All **30 trials**
+exited cleanly and showed zero observed gap in both directions. Browser
+keydown/keyup p95 was **130.4 / 123.4 ms**; native return keydown/keyup p95
+was **135.2 / 136.1 ms**. Startup p95 was **361.1 / 872.9 / 451.6 ms**
+(native/browser/return), with an overall max of **899.1 ms**. Pre-run full
+I/O pressure avg10 was 48.66–69.63%. This run met every software timing
+limit. The earlier 25/30 run on the same binary still stands; the repeat
+did not establish the cause of its failures.
+
 On the Linux loopback host (Xvfb 640×480×24, Openbox 3.6.1, Playwright
 1.58.0 / Chromium 145.0.7632.6), one headed publisher sent authenticated
 observations to `/api/v1/app-host/instances` and scene updates through a
