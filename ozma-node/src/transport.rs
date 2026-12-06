@@ -1133,6 +1133,7 @@ async fn session_loop(
 ) -> Result<()> {
     let mut camera_assembler = VideoAssembler::new(MAX_CAMERA_ACCESS_UNIT, 4);
     let planned = backend.manager().is_setup_session(session_id);
+    let offline = backend.is_offline_session(session_id);
     let mut first_frame = true;
     loop {
         tokio::select! {
@@ -1234,6 +1235,9 @@ async fn session_loop(
             event = events.recv() => {
                 match event {
                     Ok(event) => {
+                        if offline && event.session_id() != session_id {
+                            continue;
+                        }
                         let ended = matches!(&event, SessionEvent::Ended { session_id: ended, .. } if ended == session_id);
                         let _ = send_control(transport, wire_format, &ControlMessage::Event { event }).await;
                         if ended {
