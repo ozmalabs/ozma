@@ -3631,7 +3631,7 @@ mod tests {
         let script = dir.path().join("fake-ozma-node");
         std::fs::write(
             &script,
-            "#!/bin/sh\n: > \"$0.argv\"\nfor arg in \"$@\"; do printf '%s\\n' \"$arg\" >> \"$0.argv\"; done\n",
+            "#!/bin/sh\nset -e\nprintf '%s\\n' \"$@\" > \"$0.argv.tmp\"\nmv \"$0.argv.tmp\" \"$0.argv\"\n",
         )
         .expect("write fake child");
         let mut permissions = std::fs::metadata(&script).expect("metadata").permissions();
@@ -3687,10 +3687,8 @@ mod tests {
         let mut content = None;
         for _ in 0..200 {
             if let Ok(text) = std::fs::read_to_string(&output_path) {
-                if !text.is_empty() {
-                    content = Some(text);
-                    break;
-                }
+                content = Some(text);
+                break;
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
