@@ -665,25 +665,35 @@ fn validate_firmware(firmware: &FirmwareReference, errors: &mut Vec<Diagnostic>)
                 );
             }
         }
-        if !methods.contains(transition.method.as_str()) {
+        let method = transition.method.as_ref().and_then(|id| {
+            let method = firmware
+                .flash_methods
+                .iter()
+                .find(|method| &method.id == id);
+            if method.is_none() {
+                fail(
+                    format!("{path}.method"),
+                    format!("unknown flash method `{id}`"),
+                    errors,
+                );
+            }
+            method
+        });
+        if transition.status == TransitionStatus::Supported && transition.method.is_none() {
             fail(
                 format!("{path}.method"),
-                format!("unknown flash method `{}`", transition.method),
+                "supported transition requires a method".into(),
                 errors,
             );
         }
-        if let Some(method) = firmware
-            .flash_methods
-            .iter()
-            .find(|method| method.id == transition.method)
-        {
+        if let Some(method) = method {
             match transition.status {
                 TransitionStatus::Supported
                     if !firmware
                         .builds
                         .iter()
                         .find(|build| build.id == transition.to)
-                        .is_some_and(|build| build.writable_by.contains(&transition.method)) =>
+                        .is_some_and(|build| build.writable_by.contains(&method.id)) =>
                 {
                     fail(
                         format!("{path}.method"),
@@ -713,7 +723,9 @@ fn validate_firmware(firmware: &FirmwareReference, errors: &mut Vec<Diagnostic>)
                 _ => {}
             }
         }
-        if transition.status == TransitionStatus::Blocked && transition.notes.is_empty() {
+        if transition.status == TransitionStatus::Blocked
+            && transition.notes.iter().all(|note| note.trim().is_empty())
+        {
             fail(
                 format!("{path}.notes"),
                 "blocked transition needs an explanation".into(),

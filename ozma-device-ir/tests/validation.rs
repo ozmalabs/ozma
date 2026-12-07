@@ -533,19 +533,54 @@ fn firmware_ledger_is_optional_and_validates_references_and_ozma_signature() {
         transitions: vec![FirmwareTransition {
             from: "stock_1".into(),
             to: "ozma_1".into(),
-            method: "vendor_ota".into(),
+            method: Some("vendor_ota".into()),
             status: TransitionStatus::Supported,
             notes: vec!["Vendor signature chain verified".into()],
             references: vec![],
         }],
     };
     assert!(validate(&spec, ValidationLimits::default()).is_ok());
-    spec.firmware.transitions[0].method = "missing".into();
+    let legacy = r#"{"from":"stock_1","to":"ozma_1","method":"vendor_ota","status":"supported","notes":["Vendor signature chain verified"],"references":[]}"#;
+    assert_eq!(
+        serde_json::to_string(&spec.firmware.transitions[0]).unwrap(),
+        legacy
+    );
+    assert!(
+        serde_json::from_str::<FirmwareTransition>(&legacy.replace(r#""vendor_ota""#, "null"))
+            .is_err()
+    );
+    for status in [
+        TransitionStatus::Blocked,
+        TransitionStatus::Unknown,
+        TransitionStatus::Supported,
+    ] {
+        spec.firmware.transitions[0].status = status;
+        spec.firmware.transitions[0].method = None;
+        let json = serde_json::to_value(&spec.firmware.transitions[0]).unwrap();
+        assert!(json.get("method").is_none());
+        assert_eq!(
+            serde_json::from_value::<FirmwareTransition>(json).unwrap(),
+            spec.firmware.transitions[0]
+        );
+        assert_eq!(
+            validate(&spec, ValidationLimits::default()).is_ok(),
+            status != TransitionStatus::Supported
+        );
+        spec.firmware.transitions[0].method = Some("missing".into());
+        assert!(validate(&spec, ValidationLimits::default())
+            .unwrap_err()
+            .iter()
+            .any(|d| d.path == "firmware.transitions[0].method"));
+    }
+    spec.firmware.transitions[0].status = TransitionStatus::Blocked;
+    spec.firmware.transitions[0].method = None;
+    spec.firmware.transitions[0].notes = vec![" \t".into()];
     assert!(validate(&spec, ValidationLimits::default())
         .unwrap_err()
         .iter()
-        .any(|d| d.path == "firmware.transitions[0].method"));
-    spec.firmware.transitions[0].method = "vendor_ota".into();
+        .any(|d| d.path == "firmware.transitions[0].notes"));
+    spec.firmware.transitions[0].status = TransitionStatus::Supported;
+    spec.firmware.transitions[0].method = Some("vendor_ota".into());
     spec.firmware.builds[1].signing = None;
     assert!(validate(&spec, ValidationLimits::default())
         .unwrap_err()
