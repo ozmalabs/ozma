@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ozma-controller"
-version = "1.1.0"
+version = "1.1.0rc1"
 description = "Ozma KVM switch controller — scenarios, audio, HID, streaming, AI agent"
 readme = "README.md"
 license = {text = "AGPL-3.0-only WITH OzmaPluginException"}
