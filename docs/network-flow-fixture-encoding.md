@@ -3,8 +3,9 @@
 [`n3-flow-vector.json`](../controller/network_ir/fixtures/n3-flow-vector.json)
 is a language-neutral JSON conformance vector exercised by the controller. It
 is authored synthetic data and has no vendor model, firmware or API revision
-applicability. It is a review input for later extraction; it is not a stable
-SDK contract or a NetworkDeviceSpec catalog entry.
+applicability. The SDK integration draft extracts the scoped finding from this
+vector as `org.ozma.network-flow-evidence/1`. The replay format remains an
+experimental fixture and does not establish a NetworkDeviceSpec catalog entry.
 
 ## Exercised encoding
 
