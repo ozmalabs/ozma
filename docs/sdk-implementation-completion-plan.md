@@ -66,9 +66,10 @@ each run and both peer processes passed their recovery checks.
   and evidence coverage. Live flow evidence and NetworkDeviceSpec applicability
   are still required before publication as a stable contract.
 - Graph: SDK Control and direct-owner incident cases are runnable. The Home
-  Assistant draft adds a scoped observation record and verifies replacement on
-  reconnect. Live mesh ingestion, authorization and incident delivery recovery
-  still require runtime evidence.
+  Assistant observer can emit the scoped SDK draft record via
+  `--format sdk-draft`, with schema-checked generation changes on reconnect.
+  Live mesh ingestion, authorization and incident delivery recovery still
+  require runtime evidence.
 - HTTP: the SDK draft projects 15 reviewed operations from a pinned controller
   export. OpenAPI 3.1 validation, reproduction and TypeScript generation pass.
 - MQTT: a draft mapping and runnable vectors cover one lighting power interface,
@@ -78,3 +79,6 @@ each run and both peer processes passed their recovery checks.
   layouts. The optional Ozma witness feeds resolved positions from the nested
   frame resolver into the SDK oracle. Real geometry authority, distributed
   execution and physical calibration remain open.
+- Firmware: the [BeagleBone Black Rev C ADC preflight](core-c5b-portable-conformance.md)
+  has a reproducible cross-build, matching native and Cortex-A8 QEMU results,
+  and a manifest validated against `dev.12`. Physical board proof is still open.
