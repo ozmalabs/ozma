@@ -82,12 +82,30 @@ This slice ends at the JSON stream. Mesh ingestion, registry identity and
 renames, per-recipient controls, writes and workflow migration remain open.
 An absent entity is not classified as unauthorized, nonexistent or renamed.
 
-For the [SDK scoped observation draft](../sdk/spec/prose/profiles/home-assistant.md#scoped-entity-observation-draft-1),
-map the observer's three record kinds directly. Assign a connection generation
-at the receiving boundary, use the configured instance and subscription scope,
-and leave registry identity absent. The local WebSocket fixture pins this source
-shape against a simulated provider. Mesh ingestion and registry correlation
-still require a qualified runtime path.
+Add `--format sdk-draft` to emit the [SDK scoped observation draft](../sdk/spec/prose/profiles/home-assistant.md#scoped-entity-observation-draft-1)
+as newline-delimited JSON. The default output is the legacy format. The CLI
+binds `instance` and entity scope to local configuration, preserves the
+reported provider version, and emits no registry identity. Each accepted
+snapshot opens the next generation (starting at 1 per CLI process). A lost
+connection invalidates only its established generation; failed startup or
+reconnect attempts that never produced a snapshot emit no record and do not
+consume a generation. A new snapshot replaces the old baseline. One-shot mode
+emits only the snapshot and exits; consumers should treat EOF as loss of the
+stream, and discard earlier stream state when attaching to a new CLI process.
+
+To validate actual CLI output from the simulated provider against a checkout
+containing the SDK draft schema, install `jsonschema` and `rfc3339-validator`
+alongside the runtime test dependencies, then run from the runtime checkout:
+
+```bash
+OZMA_SDK_ROOT=/path/to/ozma-sdk python -m pytest -q \
+  controller/tests/test_home_assistant_observer.py -k sdk_draft_cli
+```
+
+The stream is an ingress projection for a configured subscription. Its
+instance value does not authenticate the provider or authorize a recipient.
+Mesh ingestion, per-recipient authority, registry retrieval and rename
+correlation still require a qualified runtime path.
 
 Live evidence (2026-12-06): tested against Core `2026.12.0` in the Home
 Assistant Container image, using two `input_boolean` helpers. Verified the
