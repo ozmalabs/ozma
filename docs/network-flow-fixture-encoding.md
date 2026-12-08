@@ -55,3 +55,7 @@ same selectors, current path/enforcement evidence and independent forwarding
 evidence, with negative results bounded to the actually exercised coverage.
 Stable publication also needs scope- and revision-qualified device applicability
 and a reviewed Resource Graph binding.
+
+The [Linux namespace lab](network-linux-flow-lab-evidence.md) separately
+records direct packet evidence for a narrower pair of IPv4 UDP/443 selectors.
+That evidence is not an input to this replay encoding.
