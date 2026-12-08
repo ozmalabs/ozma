@@ -71,6 +71,9 @@ each run and both peer processes passed their recovery checks.
   still require runtime evidence.
 - HTTP: the SDK draft projects 15 reviewed operations from a pinned controller
   export. OpenAPI 3.1 validation, reproduction and TypeScript generation pass.
+- MQTT: a draft mapping and runnable vectors cover one lighting power interface,
+  including a reporting-only projection, retained/replayed messages and uncertain
+  effects. An Ozma adapter and broker qualification are still needed.
 - Spatial: the SDK draft samples a shared effect over heterogeneous emitter
   layouts. The optional Ozma witness feeds resolved positions from the nested
   frame resolver into the SDK oracle. Real geometry authority, distributed
