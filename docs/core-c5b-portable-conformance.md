@@ -1,5 +1,12 @@
 # C5b portable feature and HAL conformance
 
+**Follow-up:** The SDK `v0.1.0-dev.12` pin includes the firmware composition and
+HAL request contracts. The [BeagleBone Black Rev C ADC preflight](../ozma-firmware-core/examples/beaglebone-black-adc/README.md)
+cross-builds the existing reference Core and Device IR feature for a named
+ARMv7 target. Native and Cortex-A8 QEMU userspace fixtures match the reference
+output, and the manifest validates against the released SDK. Named-board
+execution, real ADC timing, programming, and recovery remain unverified.
+
 **PARTIAL.** The committed Device IR host runtime executes one read-only feature
 through a reference transcript and through the production Linux IIO binding
 backed by synthetic sysfs. A portable firmware Core build and named-board

@@ -126,8 +126,9 @@ def test_vlan_rows_remain_topology_and_unobserved_policy_is_indeterminate():
     assert snapshot["provider_observations"]["vlan_entries"] == cases()["success"]["raw"]["bridge_vlans"]
     assert snapshot["policy"] == {"default": "unknown", "rules": []}
     provider = RouterOSProvider()
-    inventory = provider.evaluate(snapshot, operation="inventory", now=NOW)
-    policy = provider.evaluate(snapshot, operation="allow-traffic", now=NOW)
+    observed_at = snapshot["evidence"]["observed_at"]
+    inventory = provider.evaluate(snapshot, operation="inventory", now=observed_at)
+    policy = provider.evaluate(snapshot, operation="allow-traffic", now=observed_at)
     assert inventory.status is OperationStatus.EXACT
     assert policy.status is OperationStatus.INDETERMINATE
     assert "policy evidence was not observed" in policy.residuals[0].reason
@@ -149,7 +150,8 @@ def test_explicit_policy_input_lowers_offline_without_vlan_inference():
         {"order": 0, "action": "allow", "selector": {"vlan": 20}}
     ]}
     snapshot["operation_support"] = {"allow-traffic": "exact"}
-    result = RouterOSProvider().evaluate(snapshot, operation="allow-traffic", now=NOW)
+    result = RouterOSProvider().evaluate(snapshot, operation="allow-traffic",
+                                        now=snapshot["evidence"]["observed_at"])
     assert result.status is OperationStatus.EXACT
 
 

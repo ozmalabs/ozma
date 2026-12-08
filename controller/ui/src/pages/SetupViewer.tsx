@@ -84,7 +84,7 @@ export default function SetupViewer({ offer, certificate, control, label = 'Remo
         statsTimer = window.setInterval(() => {
           if (connected.stats().videoFrames > 0) {
             picture.current?.(true)
-            setStatus('Picture drawn on this canvas. Target input effects are unverified.')
+            setStatus('First picture drawn on this canvas.')
             window.clearTimeout(deadline)
             window.clearInterval(statsTimer)
           }

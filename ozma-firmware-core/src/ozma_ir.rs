@@ -295,19 +295,23 @@ impl DeviceIo for HalDeviceIo<'_> {
                 },
                 MAX_HAL_TIMEOUT_MS,
             ),
-            (Bus::Can { data_bitrate, .. }, BusAction::CanSend { id, data, fd, brs })
-                if !fd || data_bitrate.is_some() =>
-            {
-                (
-                    DeviceHalOperationV1::CanSend {
-                        identifier: id,
-                        data,
-                        fd,
-                        brs,
-                    },
-                    MAX_HAL_TIMEOUT_MS,
-                )
-            }
+            (
+                Bus::Can {
+                    extended,
+                    data_bitrate,
+                    ..
+                },
+                BusAction::CanSend { id, data, fd, brs },
+            ) if !fd || data_bitrate.is_some() => (
+                DeviceHalOperationV1::CanSend {
+                    identifier: id,
+                    extended: Some(*extended),
+                    data,
+                    fd,
+                    brs,
+                },
+                MAX_HAL_TIMEOUT_MS,
+            ),
             (
                 Bus::Can { data_bitrate, .. },
                 BusAction::CanReceive {
@@ -1169,7 +1173,7 @@ mod tests {
                     filter: CanFilter {
                         id: 0x120,
                         mask: 0x7f0,
-                        extended: true,
+                        extended: false,
                     },
                     length: 12,
                     timeout_ms: 250,
@@ -1197,6 +1201,7 @@ mod tests {
                 },
                 Op::CanSend {
                     identifier: 0x123,
+                    extended: Some(true),
                     data: vec![1; 12],
                     fd: true,
                     brs: true,
@@ -1204,7 +1209,7 @@ mod tests {
                 Op::CanReceive {
                     id: 0x120,
                     mask: 0x7f0,
-                    extended: true,
+                    extended: false,
                     length: 12,
                     fd: true,
                 },

@@ -16,6 +16,9 @@ versions, topology — is exactly the data a monitoring platform needs. Any syst
 that joins the Ozma mesh MUST be automatically observable without a separate
 monitoring agent, secondary data collection pipeline, or additional configuration.
 
+For how mesh observations become durable incidents and reach responders, see
+the [PagerDuty parity plan](../incident-response-parity.md).
+
 ## Specification
 
 ### Monitoring platform by construction

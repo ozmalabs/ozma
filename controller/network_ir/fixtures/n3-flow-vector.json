@@ -1,0 +1,43 @@
+{
+  "version": "network-flow-fixture-experimental-1",
+  "enforcement_point": "fixture:forward",
+  "selectors": {
+    "display-flow": {"source": "viewer", "destination": "display", "profile": "ipv4", "transport": "udp", "destination_port": 443},
+    "management-isolation": {"source": "viewer", "destination": "management", "profile": "ipv4"}
+  },
+  "paths": {
+    "display-flow": ["viewer", "fixture:forward", "display"],
+    "management-isolation": ["viewer", "fixture:forward", "management"]
+  },
+  "policy": {
+    "default": "denied",
+    "rules": [
+      {"selector": {"source": "viewer", "destination": "display", "profile": "ipv4", "transport": "udp", "destination_port": 443}, "verdict": "permitted"},
+      {"selector": {"source": "viewer", "destination": "display", "profile": "ipv4"}, "verdict": "denied"}
+    ]
+  },
+  "providers": {
+    "linux": {
+      "scope": "fixture:n3:linux",
+      "attachments": {"viewer": "linux:ifindex:2", "display": "linux:ifindex:3", "management": "linux:ifindex:4"},
+      "raw": {
+        "links": [{"ifindex": 2, "ifname": "viewer0"}, {"ifindex": 3, "ifname": "display0"}, {"ifindex": 4, "ifname": "management0"}],
+        "addresses": [],
+        "routes": []
+      }
+    },
+    "routeros": {
+      "scope": "fixture:n3:routeros",
+      "attachments": {"viewer": "routeros-interface:ether2", "display": "routeros-interface:ether3", "management": "routeros-interface:ether4"},
+      "raw": {
+        "bridge": [{"name": "bridge1", "vlan-filtering": "true"}],
+        "bridge_ports": [{"interface": "ether2", "bridge": "bridge1", "pvid": "10"}, {"interface": "ether3", "bridge": "bridge1", "pvid": "20"}, {"interface": "ether4", "bridge": "bridge1", "pvid": "30"}],
+        "bridge_vlans": [{"bridge": "bridge1", "vlan-ids": "10", "untagged": "ether2"}, {"bridge": "bridge1", "vlan-ids": "20", "untagged": "ether3"}, {"bridge": "bridge1", "vlan-ids": "30", "untagged": "ether4"}]
+      }
+    }
+  },
+  "expected": {
+    "display-flow": {"status": "exact", "verdict": "permitted", "coverage": "complete", "basis": "synthetic-inference", "enforcement_point": "fixture:forward", "policy_decision": "rule:0"},
+    "management-isolation": {"status": "exact", "verdict": "denied", "coverage": "complete", "basis": "synthetic-inference", "enforcement_point": "fixture:forward", "policy_decision": "default"}
+  }
+}

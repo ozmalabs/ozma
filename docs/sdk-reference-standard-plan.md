@@ -9,6 +9,11 @@ source files, change a wire format, or claim current implementation support.
 
 ## Published reference
 
+The [SDK implementation completion plan](sdk-implementation-completion-plan.md)
+tracks current adoption and the implementation slices that still need draft
+contracts or qualification. The checkpoint below records the first published
+reference.
+
 [Ozma SDK `v0.1.0-dev.10`](https://github.com/ozmalabs/ozma-sdk/releases/tag/v0.1.0-dev.10)
 publishes the [reference index](https://github.com/ozmalabs/ozma-sdk/blob/v0.1.0-dev.10/spec/README.md)
 at SDK commit `589528ec1361b9fd5c185c2b0daed87d3a410570`, the gitlink in this

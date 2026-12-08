@@ -4,7 +4,10 @@
 documented platform differences. They are not an Ozma support matrix.
 
 See the [build and integration plan](network-build-integration-plan.md) for
-agent work packages, merge order and qualification gates.
+agent work packages, merge order and qualification gates. The [experimental
+two-provider flow vector](network-flow-fixture-encoding.md) exercises the
+controller's Linux and RouterOS inventory bindings without device applicability
+or capability claims.
 
 ## What to reuse
 

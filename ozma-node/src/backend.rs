@@ -170,6 +170,7 @@ struct NativeFocus {
 struct FocusConnection {
     client: ClientId,
     sent_video: bool,
+    accepted_input: bool,
     scene: bool,
 }
 
@@ -887,6 +888,7 @@ impl SessionBackend {
             FocusConnection {
                 client: client.clone(),
                 sent_video: false,
+                accepted_input: false,
                 scene: scene && self.scene_producer.is_some(),
             },
         );
@@ -1019,7 +1021,7 @@ impl SessionBackend {
             }
             return Err(error);
         }
-        let focus = self.native_focus.lock().expect("native focus lock");
+        let mut focus = self.native_focus.lock().expect("native focus lock");
         if focus.owner.as_ref() != Some(session) || focus.release_failed {
             return Err(ApiError::new(
                 ozma_protocol::codes::FORBIDDEN,
@@ -1027,7 +1029,24 @@ impl SessionBackend {
             ));
         }
         self.manager
-            .apply_input(session, client, || self.input.submit(event))
+            .apply_input(session, client, || self.input.submit(event))?;
+        // Count only the keyboard/pointer events covered by the Setup plan.
+        // Cleanup such as ReleaseAll is not evidence of delivered user input.
+        let keyboard_or_pointer = matches!(
+            event,
+            InputEvent::Key { .. }
+                | InputEvent::PointerAbsolute { .. }
+                | InputEvent::Button { .. }
+                | InputEvent::Wheel { .. }
+        );
+        if let Some(connection) = focus
+            .connections
+            .get_mut(session)
+            .filter(|_| keyboard_or_pointer)
+        {
+            connection.accepted_input = true;
+        }
+        Ok(())
     }
 
     /// Replace the encoder registry with one that has been probed against the
@@ -1554,6 +1573,27 @@ impl NodeBackend for SessionBackend {
             .ok()
             .flatten()
             .and_then(|receipt| serde_json::from_value(receipt).ok());
+        let (owns_input, accepted_input, previous_owns_input, handoff_available) = {
+            let focus = self.native_focus.lock().expect("native focus lock");
+            let owns_input = session.state.is_active()
+                && !focus.release_failed
+                && focus.owner.as_ref() == Some(&session.id);
+            let connection = focus.connections.get(&session.id);
+            let accepted_input = owns_input && connection.is_some_and(|conn| conn.accepted_input);
+            let previous_owns_input = !focus.release_failed
+                && admission
+                    .expected_input_owner
+                    .as_ref()
+                    .is_some_and(|owner| focus.owner.as_ref() == Some(owner));
+            let handoff_available =
+                previous_owns_input && connection.is_some_and(|conn| conn.sent_video);
+            (
+                owns_input,
+                accepted_input,
+                previous_owns_input,
+                handoff_available,
+            )
+        };
         let feedback = Feedback {
             request_id: admission.plan.request_id.clone(),
             plan_id: admission.plan.plan_id.clone(),
@@ -1561,17 +1601,48 @@ impl NodeBackend for SessionBackend {
             session_id: session.id.clone(),
             session_state: session.state,
             policy_receipt,
-            outcomes: Vec::new(),
+            outcomes: accepted_input
+                .then(|| EffectiveOutcome {
+                    requirement: "input".into(),
+                    outcome: Outcome::Acknowledged,
+                })
+                .into_iter()
+                .collect(),
         };
         let admitted_at = chrono::DateTime::from_timestamp(session.created_at as i64, 0)?;
+        let observed_at = chrono::DateTime::from_timestamp(now() as i64, 0)?;
         let correlation = AdmittedCandidate {
             alternative_id: &admission.alternative_id,
             session_id: &session.id,
             admitted_at,
         };
         let mut residuals = feedback
-            .verification_residuals(&admission.plan, &correlation, admitted_at)
+            .verification_residuals(&admission.plan, &correlation, observed_at)
             .ok()?;
+        // Native Setup has no target-trusted picture or application observer.
+        // A sent frame, focus ownership, and policy receipts give no effect credit.
+        for residual in &mut residuals {
+            match residual.requirement.as_str() {
+                "picture" => {
+                    residual.reason =
+                        "The node has no receiver picture observation for this session.".into();
+                    residual.recourse =
+                        "Check the intended picture in the connected viewer.".into();
+                }
+                "input" => {
+                    residual.reason = if accepted_input {
+                        "The target input sink accepted input; its effect on the target is unverified."
+                    } else {
+                        "The node has no target-observed input effect for this session."
+                    }
+                    .into();
+                    residual.recourse =
+                        "Check that an authorized action changes the intended target application."
+                            .into();
+                }
+                _ => {}
+            }
+        }
         if let Some(reason) = session.end_reason {
             residuals.push(Residual {
                 requirement: "session".into(),
@@ -1579,20 +1650,6 @@ impl NodeBackend for SessionBackend {
                 recourse: "Review target status before approving another plan.".into(),
             });
         }
-        let focus = self.native_focus.lock().expect("native focus lock");
-        let owns_input = session.state.is_active()
-            && !focus.release_failed
-            && focus.owner.as_ref() == Some(&session.id);
-        let previous_owns_input = !focus.release_failed
-            && admission
-                .expected_input_owner
-                .as_ref()
-                .is_some_and(|owner| focus.owner.as_ref() == Some(owner));
-        let handoff_available = previous_owns_input
-            && focus
-                .connections
-                .get(&session.id)
-                .is_some_and(|connection| connection.sent_video);
         Some(serde_json::json!({
             "feedback": feedback, "residuals": residuals, "owns_input": owns_input,
             "previous_owns_input": previous_owns_input,
