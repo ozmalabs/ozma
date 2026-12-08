@@ -61,6 +61,12 @@ each run and both peer processes passed their recovery checks.
 
 ## Implemented draft slices
 
+- Core: the SDK now defines portable plan, admission, and effective feedback
+  records with checks against Setup and the Rust C1 fixture. A separate live
+  identity document covers running instances, windows, and presentation bindings
+  alongside the existing Application Graph. Runtime Setup currently selects
+  `direct-native`; the SDK vectors cover fallback and effect correlation, but
+  the production node does not yet emit trusted per-requirement effect outcomes.
 - Network: both provider imports pass the same [offline flow fixture](network-flow-fixture-encoding.md)
   through the normal controller API; the SDK draft records the scoped finding
   and evidence coverage. Live flow evidence and NetworkDeviceSpec applicability
