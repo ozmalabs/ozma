@@ -158,13 +158,26 @@ implementation choices remain with the runtime.
 
 ## Execution and review
 
-1. Start with R1 and F1–F3. In parallel, assign P1, N2, D1/D2, I1 and S1 fixture
-   slices. Pick one operator-approved topology, one board, and one scoped
-   provider; record access as a dependency, not a presumed capability.
-2. Each package has a named owner, target revision, fixture/provider/OS list,
-   entry point, blockers, tests and evidence link. Review contract changes with
-   both producer and consumer owners. Keep SDK and runtime changes in separate
-   review units so either side can preserve compatibility.
+Start with the following independent review units. Pick one operator-approved
+topology, one board, and one scoped provider; record access as a dependency.
+
+| First review unit | Deliverable that can be reviewed on its own |
+|---|---|
+| **R1 — Release/pin** | A reproducible adoption checklist with the archived SDK qualification results and the checks required to tag and test the candidate. Record known consumers and compatibility changes before switching the default pin. |
+| **F1/F2 — Setup evidence** | Normal Setup delivers a correlated, authorized receiver picture observation and target-workload input observation. Use the established C4 fixture first, then the product entry point. Preserve explicit unknowns for receivers that cannot attest an effect. |
+| **P1/F3 — Window continuity** | One application stays on its host while its window moves from desktop to browser and back. Verify identity, consent and retained state independently of route or focus outcomes. |
+| **N2 — Read-only integration** | Keep existing Linux and RouterOS fixture replay green; join the named Linux measurements to controller graph observations. Prepare the same bounded read-only evidence case for RouterOS. |
+| **D1/D2 — Lab proof** | Complete the read-only BeagleBone ADC board run using the checked-in preflight, and verify the catalog-to-provider binding independently of the firmware evidence. |
+| **I1 — Mesh observation** | Persist one allowlisted HA entity observation through reconnect and rename; prove stale data is not acted on and unauthorized entities are not disclosed. |
+| **S1 — First native provider** | Prove an immutable and a following open against a disposable local filesystem or Git repository, with explicit scope, stale cursor, and revocation tests. |
+
+For each work package:
+
+1. Assign a named owner and specify the target revision, environment, and
+   entry point; track dependencies and tests alongside the PR.
+2. Review contract changes with both producer and consumer owners. Keep SDK
+   and runtime changes in separate review units so either side can preserve
+   compatibility.
 3. Exercise denial, unavailable dependencies, duplicate delivery, restart,
    revocation and rollback where relevant before release qualification. Run
    the actual integration path; fixture-level success does not replace it.
