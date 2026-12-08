@@ -69,13 +69,17 @@ each run and both peer processes passed their recovery checks.
   the production node does not yet emit trusted per-requirement effect outcomes.
 - Network: both provider imports pass the same [offline flow fixture](network-flow-fixture-encoding.md)
   through the normal controller API; the SDK draft records the scoped finding
-  and evidence coverage. Live flow evidence and NetworkDeviceSpec applicability
-  are still required before publication as a stable contract.
+  and evidence coverage. A separate [Linux namespace lab](network-linux-flow-lab-evidence.md)
+  independently verified one allowed datagram and one bounded management drop.
+  RouterOS flow evidence, reviewed graph bindings, and NetworkDeviceSpec
+  applicability are still required for stable publication.
 - Graph: SDK Control and direct-owner incident cases are runnable. The Home
   Assistant observer can emit the scoped SDK draft record via
   `--format sdk-draft`, with schema-checked generation changes on reconnect.
-  Live mesh ingestion, authorization and incident delivery recovery still
-  require runtime evidence.
+  The runtime also has a local SQLite incident and scoped inbox slice with
+  restart, retry and uncertain-delivery handling. Live mesh ingestion,
+  authenticated observer and owner actions, recipient-bound paging, and
+  production enforcement still require runtime evidence.
 - HTTP: the SDK draft projects 15 reviewed operations from a pinned controller
   export. OpenAPI 3.1 validation, reproduction and TypeScript generation pass.
 - MQTT: a draft mapping and runnable vectors cover one lighting power interface,
@@ -103,3 +107,9 @@ The wider candidate Rust run passed 255 tests with three optional tests
 ignored. Update external HAL consumers before sending them explicitly formatted
 requests; the released `dev.12` schema does not accept the new field. The
 integration gitlink stays on `dev.12` until the new SDK is reviewed and tagged.
+
+The integrated SDK ran 222 Core tests with the runtime mapping, spatial, and
+separate repository-context provider witnesses enabled. The TypeScript build,
+generator and package checks, 13 Node vectors, 47 other Python conformance
+tests, the OpenAPI drift/validation checks, and three MQTT loopback checks also
+passed.
