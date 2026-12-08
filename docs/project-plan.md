@@ -1,0 +1,174 @@
+# Ozma project plan
+
+**Planning baseline: 2026-12-08.** This is the active implementation roadmap for
+Ozma. Use the [work packages](#work-packages) to choose and sequence work, the
+[SDK adoption map](#sdk-adoption-map) to find contracts that still lack a runtime
+consumer, and the [plan archive](archive/plans/README.md) for detailed prior
+requirements and decisions. The [architecture](architecture.md), specifications,
+provider matrices, and acceptance reports remain reference material.
+
+## Starting point and rules
+
+| Baseline | What to count |
+|---|---|
+| [Ozma `main` at `3969e988a`](https://github.com/ozmalabs/ozma/tree/3969e988afc4b21a97ff15249486edd9006317f7) | Released-reference baseline uses SDK `v0.1.0-dev.11`. Rust is the node runtime; the Python controller still serves the normal product paths. Use the [parity matrix](parity-matrix.md) and [cutover audit](phase4-cutover-audit.md) for release-specific evidence. |
+| [Ozma integration #161](https://github.com/ozmalabs/ozma/pull/161) | Tested against SDK `v0.1.0-dev.12`: Setup sink acknowledgement, offline and presentation checks, experimental flow evidence, scoped Home Assistant output, local incident store, BeagleBone preflight, and CAN compatibility. This is the execution baseline once merged; check the PR for current merge/CI state. |
+| [SDK `main` at `5a99252`](https://github.com/ozmalabs/ozma-sdk/tree/5a99252da31e8d0be9aaa2a19b164635be9a4349/spec) | SDK #41 is merged. Latest tag at this baseline is `v0.1.0-dev.12`; the `dev.13` snapshot is unreleased. Main contains additional contracts and test oracles, including OzmaFS, repository context, BPF frame mapping, Setup/app identity, HTTP, Control, HA, incident, MQTT, Network flow evidence, and spatial sampling. |
+
+- Keep hardware target wiring permanent: switching changes routing and focus,
+  never USB attachment. Preserve application instance state across presentation
+  moves. Workload migration is a separate admitted operation.
+- Keep desired state, observations, admission, acknowledgements, and verified
+  effects separate. Missing, stale, denied, and unsupported are distinct. The
+  resource owner controls admission; an observed route or inferred plan grants
+  nothing. Guard each disclosure, actuator and transfer independently.
+- SDK owns portable semantics and encodings. Ozma owns runtime integration;
+  platform and hosted teams own their providers (including OzmaOS, TinyNode,
+  Connect/cloud-controller, Ozagia and the sites). Publish SDK changes through a
+  reviewed tag and downstream pin; use unreleased commits in test worktrees.
+- Evidence levels: **draft**, **fixture**, **isolated live**, **named target**,
+  then **release-qualified**. Record exact revision, entry point, operation,
+  authority, environment, expected result, and residual. A profile can have
+  different levels by operation and provider; no inferred product-wide parity.
+
+## Delivery milestones
+
+Milestones are dependency gates, not dates. Advance independent features as soon
+as their own prerequisites are met; a lab or partner dependency need not stall
+fixture work or unrelated releases.
+
+| Gate | Demonstrable outcome | Work that can start in parallel |
+|---|---|---|
+| **M0 — Clean baseline** | Land the runtime integration, record exact SDK/runtime refs, verify old documents and signed artifacts, and reproduce CI from a clean checkout. Establish runtime support/evidence ownership and identify lab targets. | Read-only provider inventory, SDK fixture adoption, device and render build preflights. |
+| **M1 — Core alpha** | Normal desktop Setup carries a reviewed candidate through node consent to decoded picture and target-observed input; preview has no control. Show residuals on change or denial. Run bidirectional app-window handoff, scoped offline peer recovery and approved legacy clients. | Read-only Network IR, HA and device observations; public HTTP client generation; one isolated storage/provider proof. |
+| **M2 — Deployable fabric slices** | Qualify named managed nodes and endpoints, a scoped provider/automation workflow with readback, one portable app on two hosts, and one end-to-end storage and media path. Ship only separately verified profiles. | Windows/Android/multiseat, device characterization, readers for network/storage/catalogs, release packaging. |
+| **M3 — Managed operations** | Add approved, journaled and fenced changes: network cutover, device/host operations, service placement, storage writes, workload movement, and incident paging. Qualify restart, revocation, uncertain effects and recovery independently for each provider. | Cross-platform support, spatial calibration, protocol/provider interoperability, directory and vault interoperability. |
+| **M4 — Breadth and parity** | Grow measured coverage across hardware, ecosystems, display types, storage/media models and optional domains. Report coverage against pinned inventories and workload matrices. | Further profiles can move independently from draft to qualified; no whole-fabric or vendor-wide claim from a single vertical slice. |
+
+## Work packages
+
+Use the IDs below in PRs and lab reports. Dependencies apply to the listed
+acceptance outcome; scaffolding and fixture preparation can start earlier.
+The archive cross-references prior task IDs such as C1–C7, N0–N6 and D0–D4.
+
+### R — SDK adoption and releases
+
+| ID | Delivery and verification | Depends on |
+|---|---|---|
+| **R1 Baseline and adoption** | Land #161, reconcile the released `dev.12` pin with actual runtime CI, and inventory producers/consumers using SDK main. Prepare the next tag with full historical Protobuf checks, registry and schema resolution, round-trip fidelity, codegen/package checks (Rust, Python, TS and other shipped bindings), and signed-artifact tests. Test explicit/legacy HAL CAN, display sandbox, Git errors, bootstrap selector and peer compatibility before advancing the gitlink. | Entry work; delivers M0 |
+| **R2 Public contracts** | Adopt the pinned controller OpenAPI projection in one external client first; keep FastAPI generation canonical and reconcile mobile DTO/codegen drift. Cover auth, errors, and response shapes before adding public operations. Preserve the node HTTP, JSON Hello and negotiated Protobuf compatibility paths. | R1 for released adoption |
+| **R3 Ship and document** | Verify packages/install/upgrade/rollback, CI by OS/arch and supported providers, and migration notes. Publish the qualified scope to `ozma.sh` and the pinned SDK reference to `ozma.dev`; verify independent `connect.ozma.sh` routing and actual download links. Track runtime and SDK versions separately. | Applicable platform and feature gates |
+
+### F — Fabric graph, policy, routing and sessions
+
+| ID | Delivery and verification | Depends on |
+|---|---|---|
+| **F1 Graph and evidence** | Unify scoped resources, incarnations, attachments and directional ports across discovery, device, host, network and storage providers. Add mesh observation ownership, timestamps, coverage, reconnect and revocation. Verify compound devices, conflicting model claims and stale authority; keep device templates, current bindings and measured capacity distinct. | M0; SDK reference/Infrastructure/Control |
+| **F2 Setup and routing** | Join native Setup plan, current target/capability, consent, selected route and trusted effect observers. First verify direct KVMA including audio requirements where selected; then qualify one alternate route and failure recovery. Implement deterministic native intent, ranked admissible candidates, timing/clock/format constraints, pipeline warmth and explained residuals. Compare graph-native traces across implementations; treat external interpretation as a proposal. | F1; SDK C1 and signal routing |
+| **F3 App handoff and peer authority** | Join app instance/window to native scene, browser/video and interaction bindings. Test two instances, preview, stale ownership, local consent, focus release, failed preparation, reconnect and partition with coordinator unavailable. Qualify timing and physical USB separately. Extend to distributed affinity, bounded offline authority, service and data composition without assuming global consistency. | F1, F2; P1 |
+| **F4 Control and trust** | Use scoped access, boot integrity and security lifecycle for authorization, audience/retention, policy revisions, vault-backed grants and recovery. Start with existing local authorities. Prove stale decisions fail, authorized recovery stays possible, and a private share cannot fall back to an unauthorized sink. Bring signed operational and durable receipts through real node, controller, provider and offline paths. | F1; integrate named vaults after S2 |
+| **F5 Intent, attention and automation** | Persist occurrences, timers, cancellation, retry and outcome reporting. Exercise one deadline-guarded workflow and one alert with recipient policy, expiry and recovery. Keep observation, delivery, consent, approval and action independent; qualify external proposals before any admission. | F1, F4; I1/I2 for providers |
+
+### N — Transport, network and Connect
+
+| ID | Delivery and verification | Depends on |
+|---|---|---|
+| **N1 Session transports and remote access** | Qualify userspace QUIC/WebTransport, TURN/relay, hybrid no-downgrade policy, rekey/rotation and local/remote fallback across supported clients. Complete Connect device/account flow, protected persistence, Linux onboarding, external station and gateway/relay qualification. Compare QUIC and HTTPS/2 fallback only where allowed. | M0, F4 for production grants |
+| **N2 Network read-only** | Join Linux and RouterOS scoped inventories with real enforcement and flow evidence in the controller. Record known path and lab revisions, unknown fields, partial reads and management dependency. Expand read-only to UniFi, Windows, D-Link, OpenWrt and pfSense one named operation at a time; qualify NetworkDeviceSpec applicability and deviations. | F1, existing N3 replay and Linux lab |
+| **N3 Network change control** | Finish provider journal and reconciliation using fakes, then qualify Linux and RouterOS separately with inspection, approval, management reachability, rollback, and readback. Retain operator recovery, no silent blind writes, and compatibility with existing IoT/router and DNS/DHCP/Wi-Fi paths. | N2, F4 |
+| **N4 Transport graph and codecs** | Exercise carrier-independent mapping bootstrap on a named non-IP or alternate carrier, then one reference BPF codec with exact carrier-octet vectors, flow/resource bounds, descriptor provenance and rollback. Qualify kernel QUIC separately from the userspace default on supported OzmaOS hosts. | N1, F1; matching SDK selector, ABI and provider support |
+
+### D — Devices, firmware, and host management
+
+| ID | Delivery and verification | Depends on |
+|---|---|---|
+| **D1 Device platform** | Extend catalog/device characterization, connector geometry, adoption paths, host inventory and graph projection. Qualify real standard keyboard/mouse, a compound dock and one Device IR peripheral. Cover model/revision uncertainty, storage and controllers, chassis, power/thermal and legacy telemetry such as AIDA64 only at measured coverage. | F1 |
+| **D2 Device IR and firmware** | Maintain ESPHome compatibility, discovery/bridge and admitted actions. Execute named Device IR packages across applicable host buses (GPIO, I²C/SPI, UART, CAN, OneWire, ADC/IIO and platform control). Use native import/round-trip and hardware transcript evidence; complete the BeagleBone ADC board run, then MCU scheduling/budget, programming, OTA rollback and recovery per target. | D1, R1; authorized fixtures/boards for named evidence |
+| **D3 Host software and management** | Read Steam, Microsoft Store, dpkg/winget and other native sources with provenance and no duplicate inventory. Qualify one provider update and one approval-targeted management operation, then tenant policy, capture, compliance and rollback. Keep licensed/vendor redistribution and management parity separate. | F1, F4; W1 for governed operations |
+| **D4 Node distribution and cutover** | Qualify signed component delivery, activation, rollback, offline trust and recovery. Exercise installer/systemd/container, desktop, VM and hardware node equivalents on supported platforms. Keep Python node/softnode/agent rollback until the audit passes; handle Python controller replacement as a separate parity and migration program. | R1, D2, N1, P3; release audit |
+
+### P — Presentation, clients and peripherals
+
+| ID | Delivery and verification | Depends on |
+|---|---|---|
+| **P1 Display and authoring** | Qualify lossless Widget/Display/Remote UI IR, delta/resource recovery, local package/library/assets/fonts and signed distribution, native and browser renderers, importers, scene/video fallback, and interactions. Cover SBC/e-ink, MCU, Stream Deck, MIDI/OSC and RGB as separate endpoints; verify same-window state, accessibility and action semantics. | F1; run alongside F2/F3 |
+| **P2 Spatial and physical presentation** | Connect field and emitter geometry to a real renderer; qualify frame resolution, world evidence, calibration, discovery, device limits, sampling, distributed ownership and expiry. Use heterogeneous outputs (keyboard, strip, projector/display or spatial emitters) and record physical measurements. | D1, P1, F4; wider models follow in X1 |
+| **P3 Platform and input breadth** | Integrate setup/tray and camera/media on desktop, native client/web, and Android/mobile. Qualify mobile enrollment/cert renewal, WireGuard, fleet controls/approvals, KVM and release packaging. Exercise Linux/Windows seats, per-seat audio/input, display/IDD/DRM and supported macOS paths; add USB display sink, UVC, raw link, UAC2 and USB/IP where supported. Prove seat separation and hardware USB permanence. | F2, N1; per-OS/device gates |
+| **P4 Media and audio routing** | Qualify codec/display/media format selection and representation changes, AV clocks, audio Plumbs, playback/mic routing, Windows audio default behavior, multichannel/monitor/mix, spatial/room processing and independent protocol paths. Prove timing and effect at receiver, with consent and cleanup. | F2, P1; S3 for catalog playback |
+
+### S — Storage, data, documents and continuity
+
+| ID | Delivery and verification | Depends on |
+|---|---|---|
+| **S1 OzmaFS and mesh storage** | Start with a read-only native filesystem/Git provider on an isolated host: immutable vs following open, stable locators, search/cursors, watch gaps and revocation. Qualify HTTP/S resources, then object/database and other native graph views. Reuse mesh sync where appropriate for causal versions, rename/move, Merkle inventory, hydration/CAS and local index; test real multi-peer durability and private metadata handling. | F1, F4; SDK OzmaFS/Storage IR/Storage Graph |
+| **S2 Scoped writes, directory and vault** | Prove a real provider with explicit write authority, fencing, conflicts, interruption and recovery; test snapshot export, restore and disposal. Qualify pinned directory reads, Graph/LDIF fidelity and a named vault provider with lock/rotation, release modes and key advisories. Expand to optional corporate/tenant imports only with authority and fidelity evidence. | S1, F4 core decisions |
+| **S3 Document and Media IR** | Start one lossless native structured document codec and one media provider; preserve native fields/anchors while exposing bounded semantic projections. Add scoped search for albums/libraries, previews, captured signals, now-playing and compatible format offers; qualify playback handoff without widening audience. Expand codecs, 2D/3D and site/asset bindings independently. | S1, P1; P4 for playback |
+
+### W — Services, applications and terminals
+
+| ID | Delivery and verification | Depends on |
+|---|---|---|
+| **W1 Service contracts and dispatch** | Import one native service end-to-end (systemd socket activation first), prove round-trip and supported cross-binding operations; publish a scoped service catalog, dispatch, adoption and verified resource leasing. Then exercise GPU wake/thaw placement, partial effect and release; qualify managed workload movement with generation-safe handoff, rollback and no duplicate owner. | F1, F4, D1; S2 before moving persistent state |
+| **W2 Portable apps** | Connect authoring/package validation to installation and execution on two hosts with isolated settings, quota, persistence, logs and capability grants. Test failure, retry, upgrades and cleanup at host boundaries; separate storage graph opens from private settings. | P1, W1, F4 |
+| **W3 Terminal and repository-aware work** | Qualify one named terminal provider with independent logical session and presentation, resize/input/clipboard permissions and native round-trip. Add the pinned loopback Ozagia context client and scoped graph-only inference in a workflow that produces a reviewable proposal. Test deadline, repo identity, disclosure, stale grants and denial. | F3, F4; S1 for native Git data; F5 before automatic dispatch |
+
+### I — Ecosystem integrations and operations
+
+| ID | Delivery and verification | Depends on |
+|---|---|---|
+| **I1 Home Assistant, ESPHome and MQTT** | Ingest and persist scoped HA observations, qualify real registry identity/rename and denial, then admit one reversible action. Build the bounded MQTT lighting bridge with broker ACLs, retain/replay handling, independent reporting and effect readback. Qualify HA workflow migration, scenes/automations, restores and UI/history in named batches; keep the pinned resource inventory and per-provider coverage. | F1, F4, D2; F5 for automation |
+| **I2 Incident and communication** | Attach the local direct-owner store to an authenticated observation and owner path; qualify one recipient-bound delivery adapter with restart and uncertain outcome handling. Add schedules, escalations, workflows, dashboards, incident history, communications and provider parity by named scenario; validate Teams/chat/voice/email or other adapters only on their qualified paths. | F4, F5; W1 for governed remediation |
+| **I3 External integrations** | Track Connect, ecosystem plugins and provider-specific compatibility by supported revision rather than API presence. Expand media/library, cameras, power, local automation and external monitoring through the owning I/P/D work packages; record compatibility, packaging and rollback for each. | Corresponding provider work package |
+
+### X — Optional domain expansion
+
+| ID | Delivery and verification | Depends on |
+|---|---|---|
+| **X1 Physical, building and energy** | Version one scoped [physical/frame evidence](physical-ir.md) extension and qualify it with a measured layout. Add environment, [comfort/building](comfort-and-building-operations-review.md), thermal/power/capacity and [day-scale energy](day-scale-grid-model.md) constraints via bounded observations and named reversible scenarios. Establish evidence/authority before control. | F1, F4, D1, P2 for presentation |
+| **X2 People and institutions** | Prototype optional [Person IR](person-ir.md) and [organization, authority and rule profiles](organization-and-rules-ir.md). Qualify local private computation and a bounded disclosure, distinguish observed and inferred practices, and preserve manual judgment. Extend to [ambient assistance](ambient-assistance-review.md) and cross-domain coordination only with explicit consent and traceable evidence. | F1, F4, F5; I2 where communication is needed |
+
+## SDK adoption map
+
+The [pinned SDK index](https://github.com/ozmalabs/ozma-sdk/blob/5a99252da31e8d0be9aaa2a19b164635be9a4349/spec/README.md)
+is the complete list of indexed profiles, not a description of runtime support.
+The table assigns the currently unattached or partially consumed contracts to
+an implementation slice. Record the exact contract revision when adopting it.
+
+| SDK contracts ahead of, or only partly consumed by, Ozma | First supported consumer/evidence required | Work |
+|---|---|---|
+| Reference/Infrastructure, Control/security lifecycle, Attention, Temporal intent, Fabric assurance | Existing Setup or one authorized peer workflow with scoped observations, recoverable controls, timers and independent effect receipts | F1–F5 |
+| C1 plan/feedback, live app identity, signal routing | Normal controller/node and renderer consuming the shared draft semantics; legacy/v1 compatibility and end-to-end effect evidence | F2, F3, P1 |
+| Controller OpenAPI v1 | One generated client exercising the reviewed operations, auth and errors against the named runtime | R2 |
+| Scoped access, Directory IR, Vault Graph/advisories, Boot integrity | One named identity, directory, vault and appraisal provider; verify revocation and evidence under local policy | F4, S2 |
+| Device characterization, resource adoption, firmware composition/HAL | Named device-to-binding mapping and physical board proof; distinguish model and executable operations | D1, D2 |
+| Software inventory and device-management intent | Named read-only sources followed by one supervised update and one target-scoped management operation | D3 |
+| Contract IR, native services, service catalog, dispatch, managed handoff | systemd native round trip plus one admitted dispatch, then named platform and workload recovery | W1 |
+| App authoring, portable app runtime and Terminal Graph | Two hosts for package/settings semantics; one separately qualified terminal path | W2, W3 |
+| Repository context, graph-only inference, Git Graph | Pinned authenticated provider and scoped read-only workflow; proposal and execution kept separate | S1, W3 |
+| Object/storage search, Storage IR/Graph, OzmaFS, HTTP resources and generation management | Read-only provider, then a real write/fence/recovery path with interoperable locators and scoped search | S1, S2 |
+| Document and Media IR, shared playback, media overlays | Tested native codecs and one renderer/player preserving anchors, source fidelity and audience | S3, P1, P4 |
+| QUIC security, transport graph/bootstrap, BPF frame mapping and Network flow evidence | Named carrier, onboarding path and reference codec; independently measured network operations | N1–N4 |
+| HA mesh, local and MQTT lighting, incident response and communications | Named providers through normal action/read paths, including effect/receipt and deliberate disconnection | I1, I2 |
+| Spatial sampling and correlated host hardware | Runtime observation sources, authorized geometry and measured heterogeneous outputs | D1, P2 |
+
+Proposals still owned by Ozma (including full NetworkDeviceSpec, physical/person/
+institutional profiles and additional provider projections) need a small
+exercised contract before SDK registration. Unexercised policy defaults and
+implementation choices remain with the runtime.
+
+## Execution and review
+
+1. Start with R1 and F1–F3. In parallel, assign P1, N2, D1/D2, I1 and S1 fixture
+   slices. Pick one operator-approved topology, one board, and one scoped
+   provider; record access as a dependency, not a presumed capability.
+2. Each package has a named owner, target revision, fixture/provider/OS list,
+   entry point, blockers, tests and evidence link. Review contract changes with
+   both producer and consumer owners. Keep SDK and runtime changes in separate
+   review units so either side can preserve compatibility.
+3. Exercise denial, unavailable dependencies, duplicate delivery, restart,
+   revocation and rollback where relevant before release qualification. Run
+   the actual integration path; fixture-level success does not replace it.
+4. Update this plan when dependency or scope changes. Put detailed results in
+   [execution status](plan-execution-status.md), [parity](parity-matrix.md), the
+   provider matrix or a named acceptance report. Retain the old plans as an
+   indexed source of requirements, limits and fixture history.

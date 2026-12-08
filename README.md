@@ -61,6 +61,7 @@ The [Ozma SDK](https://github.com/ozmalabs/ozma-sdk) is the MIT-licensed home of
 - [System architecture](docs/architecture.md) — resource graph, intent and authority, presentation, interaction, and the device platform
 - [Core build and integration plan](docs/core-build-integration-plan.md) — from Setup to observed session effects, application handoff, and peer operation
 - [Documentation index](docs/README.md) — platform guides, specifications, and implementation evidence
+- [Project plan](docs/project-plan.md) — work packages, dependencies, SDK adoption, and release gates
 - [Contributing](CONTRIBUTING.md) · [Security reporting](SECURITY.md)
 
 ## License
