@@ -32,3 +32,15 @@ provider and hardware acceptance gates pass.
 | MQTT | Draft bidirectional mapping and provider conformance limited to the first state/operation slice. | Exercise retained and duplicated events, direction and ownership, loop suppression, uncertainty and independent reporting. Record broker qualification separately. |
 | Spatial presentation | Narrow world-coordinate sampling draft joining effect, frames and emitter bindings; keep device placement out of Widget IR. | Deterministic vectors cover units, interpolation, orientation/response, heterogeneous targets, and missing geometry. Real calibration needs measured device evidence. |
 | Firmware C5b | Consume the existing SDK firmware composition and HAL contracts; build the smallest reusable feature on a named target. | Same declared observable result on host and board, with distinct incompatible/missing/denied cases. Record programming and recovery only when actually exercised on authorized hardware. |
+
+## Qualification: `v0.1.0-dev.12`
+
+The integration branch pins `608f725b5e8ae972baa03741bd6a935ab9ae1e2a`.
+SDK core conformance (153 tests), TypeScript (21 tests and build), the SDK
+release-floor check and runtime Buf lint/breaking checks passed. Runtime checks
+passed for Core plan and Device/Display IR (14 tests), the unchanged signed
+Device IR artifact, QUIC and Setup/scene integration (13 tests, 3 live tests
+ignored), and the focused controller suites (40 tests, plus 15 selected Setup
+proxy and application tests). The normal Setup handoff exercised decoded
+picture and exclusive input using fixture I/O; the live browser, physical USB,
+and board gates remain separate.

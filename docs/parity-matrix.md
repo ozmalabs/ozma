@@ -44,6 +44,12 @@ guest input, snapshots, power actions, codec switching, and audio routes. See
 [`gate2-final-e2e-report.md`](gate2-final-e2e-report.md). The rows below still
 record optional breadth, regression, and explicitly deferred items.
 
+**SDK `v0.1.0-dev.12` integration:** Core plan, Device IR, and Display IR
+consumer fixtures passed against the pin, including the original signed Device
+IR artifact. These checks cover contract compatibility. The
+[SDK implementation completion plan](sdk-implementation-completion-plan.md)
+tracks provider and board qualification separately.
+
 ## Matrix
 
 | Area | Status | What is asserted today | Evidence | Gap / next gate |
