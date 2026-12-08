@@ -96,5 +96,10 @@ each run and both peer processes passed their recovery checks.
 An isolated Ozma checkout against the SDK integration draft passes Buf and 72
 focused Python app, display and routing checks. It exposed a firmware consumer
 mismatch: the draft HAL schema adds explicit CAN frame-format information, but
-the previous Rust codec rejects the field. Qualify that codec against both the
-released and candidate vectors before advancing the runtime pin.
+the previous Rust codec rejects the field. The updated codec accepts both
+formats, preserves the serialized shape of legacy requests, and uses explicit
+frame format for new requests. Its 25 tests pass against both SDK revisions.
+The wider candidate Rust run passed 255 tests with three optional tests
+ignored. Update external HAL consumers before sending them explicitly formatted
+requests; the released `dev.12` schema does not accept the new field. The
+integration gitlink stays on `dev.12` until the new SDK is reviewed and tagged.
