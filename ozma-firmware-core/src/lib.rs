@@ -5,6 +5,15 @@
 //! initialization and gives each module a capability-filtered HAL view.
 //! Target discovery, physical bus access, firmware building, and programming
 //! are deliberately outside this crate.
+//!
+//! CAN-send v1 accepts both SDK dev.12 requests without `extended` and newer
+//! requests with an explicit boolean. Legacy requests retain their byte shape
+//! when reserialized. A missing flag implies standard through `0x7ff` and
+//! extended above it; legacy requests cannot specify a low-ID extended frame.
+//! Device IR sends use the bus binding's explicit format; receives use the
+//! filter's format, which constrains both filter ID and mask to 11 or 29 bits.
+//! New explicit requests require a decoder that knows the field (the dev.12
+//! schema rejects it).
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -30,6 +39,8 @@ pub const MAX_HAL_TIMEOUT_MS: u32 = 10_000;
 pub const MAX_CONTROL_PARAMS: usize = 64;
 pub const MAX_CONTROL_ID_BYTES: usize = 128;
 pub const MAX_CONTROL_VALUE_BYTES: usize = MAX_HAL_OPERATION_BYTES;
+const CAN_STANDARD_ID_MAX: u32 = 0x7ff;
+const CAN_EXTENDED_ID_MAX: u32 = 0x1fff_ffff;
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -101,6 +112,10 @@ pub enum DeviceHalOperationV1 {
     #[serde(rename = "can_send")]
     CanSend {
         identifier: u32,
+        /// `None` is legacy wire input: infer extended only above `0x7ff`.
+        /// An extended frame with a low identifier requires `Some(true)`.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        extended: Option<bool>,
         data: Vec<u8>,
         fd: bool,
         brs: bool,
@@ -167,6 +182,8 @@ enum DeviceHalOperationV1Raw {
     #[serde(rename = "can_send")]
     CanSend {
         identifier: u32,
+        #[serde(default)]
+        extended: Option<bool>,
         data: Vec<u8>,
         fd: bool,
         brs: bool,
@@ -214,7 +231,7 @@ impl<'de> Deserialize<'de> for DeviceHalOperationV1 {
             "gpio_pulse" => &["kind", "value", "duration_ms"],
             "adc_read" => &["kind", "samples"],
             "pwm_write" => &["kind", "frequency_hz", "duty_permille"],
-            "can_send" => &["kind", "identifier", "data", "fd", "brs"],
+            "can_send" => &["kind", "identifier", "extended", "data", "fd", "brs"],
             "can_receive" => &["kind", "id", "mask", "extended", "length", "fd"],
             "onewire_read_temperature" => &["kind", "rom_id"],
             "typec_read" => &["kind", "field"],
@@ -223,6 +240,13 @@ impl<'de> Deserialize<'de> for DeviceHalOperationV1 {
         };
         if object.keys().any(|field| !fields.contains(&field.as_str())) {
             return Err(D::Error::custom("unknown Device HAL operation field"));
+        }
+        if kind == "can_send"
+            && object
+                .get("extended")
+                .is_some_and(|value| !value.is_boolean())
+        {
+            return Err(D::Error::custom("CAN send extended must be a boolean"));
         }
         let raw: DeviceHalOperationV1Raw =
             serde_json::from_value(value).map_err(D::Error::custom)?;
@@ -277,11 +301,13 @@ impl<'de> Deserialize<'de> for DeviceHalOperationV1 {
             },
             DeviceHalOperationV1Raw::CanSend {
                 identifier,
+                extended,
                 data,
                 fd,
                 brs,
             } => Self::CanSend {
                 identifier,
+                extended,
                 data,
                 fd,
                 brs,
@@ -414,23 +440,25 @@ impl DeviceHalRequestV1 {
             } => *frequency_hz > 0 && *duty_permille <= 1000,
             DeviceHalOperationV1::CanSend {
                 identifier,
+                extended,
                 data,
                 fd,
                 brs,
             } => {
-                *identifier <= 0x1fff_ffff
+                *identifier <= can_id_limit(extended.unwrap_or(*identifier > CAN_STANDARD_ID_MAX))
                     && can_payload_length_valid(data.len(), *fd)
                     && (!*brs || *fd)
             }
             DeviceHalOperationV1::CanReceive {
                 id,
                 mask,
+                extended,
                 length,
                 fd,
-                ..
             } => {
-                *id <= 0x1fff_ffff
-                    && *mask <= 0x1fff_ffff
+                let limit = can_id_limit(*extended);
+                *id <= limit
+                    && *mask <= limit
                     && can_payload_length_valid(*length as usize, *fd)
                     && valid_timeout(self.deadline_ms)
             }
@@ -449,6 +477,14 @@ impl DeviceHalRequestV1 {
                 "Device HAL v1 operation exceeds or violates bounds".into(),
             ))
         }
+    }
+}
+
+fn can_id_limit(extended: bool) -> u32 {
+    if extended {
+        CAN_EXTENDED_ID_MAX
+    } else {
+        CAN_STANDARD_ID_MAX
     }
 }
 
@@ -1791,6 +1827,71 @@ mod tests {
             ))
         );
         assert_eq!(calls.borrow().len(), 1);
+    }
+
+    #[test]
+    fn can_send_preserves_legacy_bytes_and_explicit_frame_format() {
+        for (identifier, extended, valid) in [
+            (0x123, None, true),
+            (CAN_EXTENDED_ID_MAX, None, true),
+            (CAN_EXTENDED_ID_MAX + 1, None, false),
+            (CAN_STANDARD_ID_MAX, Some(false), true),
+            (CAN_STANDARD_ID_MAX + 1, Some(false), false),
+            (0x123, Some(true), true),
+            (CAN_EXTENDED_ID_MAX, Some(true), true),
+            (CAN_EXTENDED_ID_MAX + 1, Some(true), false),
+        ] {
+            let format = extended.map_or(String::new(), |flag| format!(",\"extended\":{flag}"));
+            let json = format!(
+                r#"{{"abi_version":1,"binding_id":"can","capability":"can.send","deadline_ms":1,"operation":{{"kind":"can_send","identifier":{identifier}{format},"data":[],"fd":false,"brs":false}}}}"#
+            );
+            let parsed: DeviceHalRequestV1 = serde_json::from_str(&json).unwrap();
+            assert!(matches!(
+                parsed.operation,
+                DeviceHalOperationV1::CanSend { extended: flag, .. } if extended == flag
+            ));
+            assert_eq!(parsed.validate().is_ok(), valid, "{json}");
+            assert_eq!(serde_json::to_string(&parsed).unwrap(), json);
+        }
+
+        for invalid in ["null", "0", "\"false\""] {
+            let json = format!(
+                r#"{{"kind":"can_send","identifier":1,"extended":{invalid},"data":[],"fd":false,"brs":false}}"#
+            );
+            assert!(serde_json::from_str::<DeviceHalOperationV1>(&json).is_err());
+        }
+    }
+
+    #[test]
+    fn can_receive_bounds_identifier_and_mask_by_filter_format() {
+        for extended in [false, true] {
+            let limit = if extended {
+                CAN_EXTENDED_ID_MAX
+            } else {
+                CAN_STANDARD_ID_MAX
+            };
+            for (id, mask, valid) in [
+                (0, 0, true),
+                (limit, limit, true),
+                (limit + 1, limit, false),
+                (limit, limit + 1, false),
+            ] {
+                let request = DeviceHalRequestV1 {
+                    abi_version: 1,
+                    binding_id: "can".into(),
+                    capability: "can.receive".into(),
+                    deadline_ms: 1,
+                    operation: DeviceHalOperationV1::CanReceive {
+                        id,
+                        mask,
+                        extended,
+                        length: 1,
+                        fd: false,
+                    },
+                };
+                assert_eq!(request.validate().is_ok(), valid, "{request:?}");
+            }
+        }
     }
 
     #[test]

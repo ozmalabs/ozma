@@ -44,7 +44,7 @@ arm-linux-gnueabihf-size "$bin"
 arm-linux-gnueabihf-readelf --version-info "$bin"
 ```
 
-Two builds from the same checkout with separate Cargo target directories
+At the initial preflight revision (`12991b900`), two builds with separate Cargo target directories
 produced byte-identical ELFs (SHA-256
 `8d820e326141256a32f50b210bb30597f172be1cfd355b7a3836b9c14060b63f`).
 The qualification ELF used `/lib/ld-linux-armhf.so.3` and required glibc symbols
