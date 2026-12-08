@@ -42,5 +42,19 @@ passed for Core plan and Device/Display IR (14 tests), the unchanged signed
 Device IR artifact, QUIC and Setup/scene integration (13 tests, 3 live tests
 ignored), and the focused controller suites (40 tests, plus 15 selected Setup
 proxy and application tests). The normal Setup handoff exercised decoded
-picture and exclusive input using fixture I/O; the live browser, physical USB,
-and board gates remain separate.
+picture and exclusive input using fixture I/O.
+
+One successful [C4 live window trial](core-c4-handoff.md#live-native-focus-evidence)
+with Chromium 159 in an isolated X11/network environment also exercised picture
+and target-observed input in both handoff directions. Measured overlap gave a
+0 ms observed gap in both directions. The run observed 66.9/78.4 ms from
+browser keydown/keyup to the matching canvas and 97.7/103.2 ms from the return
+receiver's input to the matching composite. The trial does not establish a p95
+latency or physical display/USB evidence. Two launcher attempts before the
+successful run failed during setup (a Chromium GPU crash and a fullscreen
+timeout before providing Openbox's data/config paths).
+
+The [isolated C6 mesh fixture](core-c6-offline.md#commands) also passed with
+both bidirectional packet loss and carrier down/up. With the fixture's
+four-second QUIC idle timeout, held input was released after about 4.14 s in
+each run and both peer processes passed their recovery checks.
