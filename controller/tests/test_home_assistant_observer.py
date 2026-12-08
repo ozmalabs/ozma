@@ -30,7 +30,10 @@ def test_scoped_observer_replaces_state_on_reconnect(monkeypatch):
                 "id": 1, "type": "subscribe_entities", "entity_ids": [entity],
             }
             await socket.send_json({"id": 1, "type": "result", "success": True})
-            initial = {entity: {"s": "off", "lc": 1, "a": {"private": "value"}}}
+            initial = {
+                entity: {"s": "off", "lc": 1, "a": {"private": "value"}, "c": "private-context"},
+                "sensor.unselected": {"s": "on", "lc": 1},
+            }
             await socket.send_json({"id": 1, "type": "event", "event": {
                 "a": initial if connections == 1 else {},
             }})
@@ -68,12 +71,20 @@ def test_scoped_observer_replaces_state_on_reconnect(monkeypatch):
             await runner.cleanup()
 
     snapshot, change, disconnected, replacement, removed = asyncio.run(exercise())
-    assert snapshot["kind"] == "snapshot"
-    assert snapshot["states"] == [{
+    # Pin the source records for the SDK scoped-observation mapping. The
+    # consumer supplies generation; the observer has no registry evidence.
+    initial = {
         "entity_id": "sensor.observed", "state": "off",
         "last_changed": "1970-01-01T00:00:01+00:00", "last_updated": "1970-01-01T00:00:01+00:00",
-    }]
-    assert change["state"]["state"] == "on"
+    }
+    assert snapshot == {"kind": "snapshot", "instance": "home", "version": "2026.12.0", "states": [initial]}
+    assert change == {
+        "kind": "state_changed", "instance": "home", "entity_id": "sensor.observed",
+        "state": initial | {
+            "state": "on", "last_changed": "1970-01-01T00:00:02+00:00",
+            "last_updated": "1970-01-01T00:00:02+00:00",
+        },
+    }
     assert disconnected == {"kind": "disconnected", "instance": "home"}
-    assert replacement["kind"] == "snapshot" and replacement["states"] == []
-    assert removed["state"] is None
+    assert replacement == snapshot | {"states": []}
+    assert removed == change | {"state": None}

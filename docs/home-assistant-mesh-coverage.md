@@ -82,6 +82,13 @@ This slice ends at the JSON stream. Mesh ingestion, registry identity and
 renames, per-recipient controls, writes and workflow migration remain open.
 An absent entity is not classified as unauthorized, nonexistent or renamed.
 
+For the [SDK scoped observation draft](../sdk/spec/prose/profiles/home-assistant.md#scoped-entity-observation-draft-1),
+map the observer's three record kinds directly. Assign a connection generation
+at the receiving boundary, use the configured instance and subscription scope,
+and leave registry identity absent. The local WebSocket fixture pins this source
+shape against a simulated provider. Mesh ingestion and registry correlation
+still require a qualified runtime path.
+
 Live evidence (2026-12-06): tested against Core `2026.12.0` in the Home
 Assistant Container image, using two `input_boolean` helpers. Verified the
 scoped snapshot, filtering of the unselected helper, omission of private
