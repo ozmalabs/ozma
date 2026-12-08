@@ -68,6 +68,43 @@ and one authorized recipient. No roster or escalation policy is required.
 | A signal is retried or the incident service restarts. | The same occurrence is correlated to the existing incident. Pending delivery is recovered without creating a second incident; delivery failures remain visible. |
 | The owner acknowledges, then resolves after recovery; the fault recurs. | Acknowledgement and resolution are separate attributable transitions. Dismissing a notification does not change incident state. A new failure after resolution is evaluated under the recurrence policy. |
 
+### Local direct-owner slice
+
+`controller/direct_owner_incident.py` uses a local SQLite database bound to one
+owner, one observer, and one subject incarnation, with fixed vantage and path.
+Callers supply principals from a trusted local boundary and use a private
+database directory; these methods do not authenticate principal strings.
+The observer supplies a restart-stable, increasing occurrence sequence and an
+observation timestamp on the same time basis as owner transitions. The store
+records reachability and observer unavailability separately. The owner can
+acknowledge or resolve by stable request ID. A new failure observed after
+resolution can open a linked recurrence. The store does not infer a subject
+failure, expiry of observation coverage, or a second vantage from silence.
+
+Trigger and pending notice commit together. `dispatch_one()` handles one job
+at a time; only a definitive no-write outcome allows another attempt, up to
+three total. The local adapter writes to an owner-only
+inbox, with acceptance recorded in the same transaction. Acceptance does not
+prove that the owner saw the notice. If execution stops after reserving an
+attempt without a clean outcome, the reservation is visible as `uncertain`
+and is not retried automatically. Owner transitions cancel pending notices;
+dispatch rechecks state before writing and does not recall accepted notices.
+Exercise the store and fault-injected local adapter with:
+
+```bash
+python -m pytest -q controller/tests/test_direct_owner_incident.py
+```
+
+The existing `node.offline` event is emitted on node removal and carries just
+the node ID. An integration needs an authenticated external observer source with
+a stable occurrence key, subject incarnation, vantage, observation time and
+coverage; node removal is not that evidence. `NotificationManager.on_event`
+uses pattern-based fanout and returns after scheduling tasks, with transport
+errors potentially swallowed. Before connecting delivery, add a recipient-bound
+adapter with explicit accepted, definitely-not-accepted and uncertain outcomes,
+plus an authenticated responder path that binds the owner's principal. The
+local slice does not subscribe to the controller event bus or send to providers.
+
 Track [Events API v2](https://docs.pagerduty.com/developer/events-api-v2-overview)
 compatibility separately. The native home-server exercise does not qualify a
 PagerDuty endpoint or integration. An interoperability claim requires testing
