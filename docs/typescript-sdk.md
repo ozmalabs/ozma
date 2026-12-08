@@ -1,8 +1,8 @@
 # TypeScript SDK consumption and migration path
 
-Status: `@ozma/sdk` v0.1.0-dev.8 is published from the MIT SDK repository and
-mounted here as the `sdk/` submodule. Generated bindings are committed in the
-SDK, so the runtime can consume them without running `buf`.
+Status: the MIT SDK tag `v0.1.0-dev.12` contains the `@ozma/sdk` TypeScript
+package and is mounted here as the `sdk/` submodule. Generated bindings are
+committed in the SDK, so the runtime can consume them without running `buf`.
 
 The canonical contract remains `sdk/spec/proto/ozma/v1/*.proto`. The TypeScript
 package is generated from that commit; it is not a second source of truth.
@@ -28,11 +28,11 @@ submodule still matches the runtime's control envelope.
 
 ## Controller REST OpenAPI
 
-External HTTP client generators use the versioned
-[controller OpenAPI snapshot](https://github.com/ozmalabs/ozma-sdk/tree/main/spec/openapi)
-from a pinned SDK tag or commit. Its reviewed operations are projected from the
-controller export. The SDK snapshot tracks its exact upstream input and is
-checked for drift against that revision.
+External HTTP client generators can use the versioned controller OpenAPI
+snapshot from an SDK revision that includes it. The draft snapshot is prepared
+on the SDK integration branch; it is outside the `dev.12` pin. Its reviewed
+operations are projected from the controller export, with the exact upstream
+input recorded and checked for drift.
 
 The runtime's full FastAPI export also serves existing in-tree mobile codegen:
 
@@ -81,10 +81,14 @@ No web or mobile code is migrated in this slice. The intended order is:
    and runs `scripts/check-ts-sdk.mjs`, and keep the Rust contract crates as the
    runtime implementation.
 
-Consumers outside this repository install the published package:
+Consumers outside this repository can build a package from a pinned SDK
+checkout and install the resulting tarball:
 
 ```bash
-npm install @ozma/sdk @bufbuild/protobuf
+npm --prefix /path/to/ozma-sdk/typescript ci
+npm --prefix /path/to/ozma-sdk/typescript run build
+npm pack /path/to/ozma-sdk/typescript
+npm install ./ozma-sdk-0.1.0-dev.12.tgz
 ```
 
 Do not edit `sdk/` in place: change the proto in `ozmalabs/ozma-sdk`, tag it,
