@@ -19,6 +19,8 @@ and the original signed Device IR artifact regression. See the
 [SDK implementation completion plan](sdk-implementation-completion-plan.md)
 for the remaining portable contracts and their qualification gates.
 
+Native Setup effect feedback is **partial**: it exposes target-sink acknowledgement and keeps explicit residuals for receiver picture and target application effects. See [normal Setup effect feedback](core-plan-contract-c1.md#normal-setup-effect-feedback).
+
 ## Rust reconciliation — Phase 0
 
 | Item | Status | Evidence |

@@ -207,6 +207,29 @@ async fn connect(response: Response, fingerprint: [u8; 32]) -> WebTransportSessi
     client
 }
 
+fn assert_setup_effects(status: &Value, session: &Session, acknowledged: bool) {
+    let feedback = &status["setup"]["feedback"];
+    assert_eq!(feedback["session_id"], json!(session.id));
+    assert_eq!(feedback["alternative_id"], "direct-native");
+    assert!(feedback["policy_receipt"].is_object());
+    let outcomes = if acknowledged {
+        json!([{"requirement": "input", "outcome": {"status": "acknowledged"}}])
+    } else {
+        json!([])
+    };
+    assert_eq!(feedback["outcomes"], outcomes);
+    let residuals = status["setup"]["residuals"].as_array().unwrap();
+    assert!(residuals.iter().any(|item| item["requirement"] == "picture"
+        && item["reason"].as_str().unwrap().contains("no receiver")));
+    let input_reason = if acknowledged {
+        "its effect on the target is unverified"
+    } else {
+        "no target-observed input effect"
+    };
+    assert!(residuals.iter().any(|item| item["requirement"] == "input"
+        && item["reason"].as_str().unwrap().contains(input_reason)));
+}
+
 #[tokio::test]
 async fn locally_handoffs_input_between_normal_setup_connections() {
     timeout(Duration::from_secs(60), async {
@@ -266,8 +289,28 @@ async fn locally_handoffs_input_between_normal_setup_connections() {
         };
 
         let original = admitted(api.admit('1', None).await).await;
+        assert_setup_effects(&api.focus_status(&original).await, &original, false);
         api.approve(&original).await;
         let mut old = connect(api.start(&original).await, fingerprint).await;
+        assert_setup_effects(&api.focus_status(&original).await, &original, false);
+        probe_input(&mut old, InputEvent::ReleaseAll, true).await;
+        assert_setup_effects(&api.focus_status(&original).await, &original, false);
+        send(
+            &old,
+            ControlMessage::Input {
+                event: InputEvent::Key {
+                    code: 0,
+                    down: true,
+                    modifiers: Default::default(),
+                },
+            },
+        )
+        .await;
+        assert!(matches!(
+            input_response(&mut old).await,
+            ControlMessage::Error { .. }
+        ));
+        assert_setup_effects(&api.focus_status(&original).await, &original, false);
         let key = InputEvent::Key {
             code: 4,
             down: true,
@@ -277,7 +320,13 @@ async fn locally_handoffs_input_between_normal_setup_connections() {
             button: PointerButton::Left,
             down: true,
         };
-        probe_input(&mut old, key.clone(), true).await;
+        send(&old, ControlMessage::Input { event: key.clone() }).await;
+        send(&old, ControlMessage::Ping { nonce: 5 }).await;
+        assert!(matches!(
+            input_response(&mut old).await,
+            ControlMessage::Pong { nonce: 5 }
+        ));
+        assert_setup_effects(&api.focus_status(&original).await, &original, true);
         probe_input(&mut old, button.clone(), true).await;
         assert_eq!(api.admit('2', None).await.status(), StatusCode::CONFLICT);
         let replacement = admitted(api.admit('2', Some(&original.id)).await).await;
@@ -312,6 +361,7 @@ async fn locally_handoffs_input_between_normal_setup_connections() {
             ozma_protocol::codes::FORBIDDEN
         );
         probe_input(&mut new, key.clone(), false).await;
+        assert_setup_effects(&api.focus_status(&replacement).await, &replacement, false);
         assert_eq!(
             api.handoff(&original.id, &replacement.id, "https://controller.test")
                 .await,
@@ -340,7 +390,10 @@ async fn locally_handoffs_input_between_normal_setup_connections() {
             true
         );
         probe_input(&mut old, button, false).await;
+        assert_setup_effects(&api.focus_status(&original).await, &original, false);
+        assert_setup_effects(&api.focus_status(&replacement).await, &replacement, false);
         probe_input(&mut new, key.clone(), true).await;
+        assert_setup_effects(&api.focus_status(&replacement).await, &replacement, true);
         assert!(input.events().ends_with(&[InputEvent::ReleaseAll, key]));
         assert_eq!(
             api.admit('3', Some(&replacement.id)).await.status(),

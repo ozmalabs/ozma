@@ -51,6 +51,38 @@ producer must change it when relevant bindings change. Revalidation facts,
 verified effects and approval status are supplied out of band by their
 owners; this reference implementation does not establish their authenticity.
 
+## Normal Setup effect feedback
+
+The existing session status response returns the accepted request, plan,
+alternative and session in `setup.feedback`. Setup displays the associated
+`setup.residuals`. The node records `input` as `acknowledged` after an
+authorized keyboard or pointer event returns success from the target's
+configured sink.
+Ordinary input and the latency probe share this path. `ReleaseAll`, rejected
+events and failed sink calls do not create an acknowledgement. The report
+describes the current owning connection; it is not an audit history or carried
+to another session at handoff. No key data is retained for this report.
+
+There is no production observer of application-level input effects in this
+path. The input residual tells the operator to check that the intended
+application reacts. The input-latency ack reports sink acceptance and the
+latest producer frame sequence; an encoded frame can change independently
+of input. Aperture receipts still describe permission or quality policy.
+
+The native receiver's decoded pixels, and the browser client's first
+successful draw to its Setup canvas, are receiver-local observations. Failed
+canvas draws do not count as presented. The node only knows its own video
+send status, so `picture` keeps a receiver-observation residual, even when
+the session is streaming. The browser's local status is displayed separately;
+it is not submitted as trusted node feedback or evidence of a physical display.
+
+The remaining gate is an authoritative receiver observation and a target
+application effect observation, correlated to the admitted session and
+alternative. The fixture in [`core-c4-handoff.md`](core-c4-handoff.md) can
+check this boundary with an explicit workload; a generic production target
+has no such observer today. No new transport messages or session routes are
+required for the acknowledgement slice.
+
 ## C0 loopback mapping
 
 Source: [C0 baseline](core-build-baseline.md) (`8761ce7da`). Use a fixture graph
