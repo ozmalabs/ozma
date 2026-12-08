@@ -65,8 +65,9 @@ each run and both peer processes passed their recovery checks.
   records with checks against Setup and the Rust C1 fixture. A separate live
   identity document covers running instances, windows, and presentation bindings
   alongside the existing Application Graph. Runtime Setup currently selects
-  `direct-native`; the SDK vectors cover fallback and effect correlation, but
-  the production node does not yet emit trusted per-requirement effect outcomes.
+  `direct-native`; the node reports accepted input at the authorized target
+  sink as acknowledgement. Trusted receiver picture and target-application
+  input observers are still needed for verified effect outcomes.
 - Network: both provider imports pass the same [offline flow fixture](network-flow-fixture-encoding.md)
   through the normal controller API; the SDK draft records the scoped finding
   and evidence coverage. A separate [Linux namespace lab](network-linux-flow-lab-evidence.md)
