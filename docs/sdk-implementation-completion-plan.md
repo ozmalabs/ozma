@@ -58,3 +58,20 @@ The [isolated C6 mesh fixture](core-c6-offline.md#commands) also passed with
 both bidirectional packet loss and carrier down/up. With the fixture's
 four-second QUIC idle timeout, held input was released after about 4.14 s in
 each run and both peer processes passed their recovery checks.
+
+## Implemented draft slices
+
+- Network: both provider imports pass the same [offline flow fixture](network-flow-fixture-encoding.md)
+  through the normal controller API; the SDK draft records the scoped finding
+  and evidence coverage. Live flow evidence and NetworkDeviceSpec applicability
+  are still required before publication as a stable contract.
+- Graph: SDK Control and direct-owner incident cases are runnable. The Home
+  Assistant draft adds a scoped observation record and verifies replacement on
+  reconnect. Live mesh ingestion, authorization and incident delivery recovery
+  still require runtime evidence.
+- HTTP: the SDK draft projects 15 reviewed operations from a pinned controller
+  export. OpenAPI 3.1 validation, reproduction and TypeScript generation pass.
+- Spatial: the SDK draft samples a shared effect over heterogeneous emitter
+  layouts. The optional Ozma witness feeds resolved positions from the nested
+  frame resolver into the SDK oracle. Real geometry authority, distributed
+  execution and physical calibration remain open.
