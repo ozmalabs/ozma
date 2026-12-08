@@ -4,6 +4,10 @@ This document defines the Ozma security model: device identity, enrollment, tran
 
 The previous threat model — "trust the LAN because it is physically isolated" — is replaced here with a cryptographic trust model that works on a local isolated LAN, over a corporate VLAN, over a cloud relay, and across the internet. Physical isolation remains a valid and simpler deployment option, but the protocol no longer requires it.
 
+For how these mechanisms compose across intent resolution, data paths and
+policy changes, see the [graph security and lifecycle review](graph-security-and-lifecycle-review.md)
+and the SDK draft [Control contract](../sdk/spec/prose/core/control.md).
+
 ---
 
 ## Guiding Principles
