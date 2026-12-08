@@ -84,3 +84,11 @@ each run and both peer processes passed their recovery checks.
 - Firmware: the [BeagleBone Black Rev C ADC preflight](core-c5b-portable-conformance.md)
   has a reproducible cross-build, matching native and Cortex-A8 QEMU results,
   and a manifest validated against `dev.12`. Physical board proof is still open.
+
+## Next SDK tag qualification
+
+An isolated Ozma checkout against the SDK integration draft passes Buf and 72
+focused Python app, display and routing checks. It exposed a firmware consumer
+mismatch: the draft HAL schema adds explicit CAN frame-format information, but
+the previous Rust codec rejects the field. Qualify that codec against both the
+released and candidate vectors before advancing the runtime pin.
