@@ -221,7 +221,7 @@ pub fn preflight_audio_routes_with_experimental_relay(
             route.experimental_relay_detail = if route.inventory_truncated {
                 "the graph is truncated, so relay target uniqueness cannot be established"
                     .to_owned()
-            } else if route.process_id.is_none_or(|pid| pid == 0) {
+            } else if route.process_id.map_or(true, |pid| pid == 0) {
                 "the unique matching render stream has no valid transient process ID".to_owned()
             } else if !source_is_active {
                 "the unique matching render stream is not currently active".to_owned()
@@ -239,11 +239,11 @@ pub fn preflight_audio_routes_with_experimental_relay(
             } else if route
                 .endpoint_id
                 .as_ref()
-                .is_none_or(|id| id.trim().is_empty())
+                .map_or(true, |id| id.trim().is_empty())
                 || route
                     .endpoint_backend_object_id
                     .as_ref()
-                    .is_none_or(|id| id.trim().is_empty())
+                    .map_or(true, |id| id.trim().is_empty())
             {
                 "the unique matching output endpoint has no live backend ID".to_owned()
             } else {
