@@ -724,7 +724,7 @@ def test_sync_honours_etag_and_304(tmp_path):
     assert repository.index.entry("etag-pack") is not None
 
 
-def test_signed_ml_dsa_index_sync_and_pack_install(tmp_path):
+def test_signed_ml_dsa_index_sync_and_archive_download(tmp_path):
     import base64
 
     from asset_trust import (
@@ -748,8 +748,11 @@ def test_signed_ml_dsa_index_sync_and_pack_install(tmp_path):
             "value": base64.b64encode(key.sign(payload)).decode("ascii"),
         }
 
+    archive_url = "https://downloads.example.test/signed-pack.zip"
     files, manifest = _pack("hybrid-signed-pack")
-    index = _index_payload(manifest, entries=[manifest])
+    index = _index_payload(
+        manifest, entries=[{**manifest, "download_url": archive_url}],
+    )
     index["content_hash"] = sha256_hex(canonical_json(index["entries"]))
     sign(index, "index", canonical_index_payload)
     repository = _repo(tmp_path, signature_verifier=verifier, require_signature=True)
@@ -760,12 +763,21 @@ def test_signed_ml_dsa_index_sync_and_pack_install(tmp_path):
     assert result["synced"]
 
     sign(manifest, "manifest", canonical_manifest_payload)
-    source = _write_pack(tmp_path / "source", _rewrite_manifest(files, manifest))
-    assert repository.install(source).id == "hybrid-signed-pack"
+    signed_manifest = dict(manifest)
+
+    def download(url, headers=None):
+        assert url == archive_url
+        return SimpleNamespace(
+            status_code=200,
+            headers={},
+            content=_zip_bytes(_rewrite_manifest(files, manifest)),
+        )
+
     manifest["name"] = "Tampered name"
-    _write_pack(source, _rewrite_manifest(files, manifest))
     with pytest.raises(AssetSignatureError):
-        repository.install(source)
+        repository.install_from_index(manifest["id"], transport=download)
+    manifest = signed_manifest
+    assert repository.install_from_index(manifest["id"], transport=download).id == manifest["id"]
 
 
 def test_sync_signature_cases_fail_closed_without_poisoning_cache(tmp_path):

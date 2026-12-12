@@ -4415,6 +4415,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
                     "status": evidence.get("status"),
                     "observed_at": evidence.get("observed_at"),
                     "revision": evidence.get("revision"),
+                    **({"synthetic_replay": True} if evidence.get("synthetic_replay") is True else {}),
                 },
                 "interfaces": [{
                     "scope": interface.get("scope"),
@@ -4441,8 +4442,13 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         result = state.network_inventory.evaluate(
             scope, operation=operation, now=datetime.now(timezone.utc).isoformat()
         )
+        finding = result.finding
         return {"scope": scope, "operation": result.operation,
                 "status": result.status.value,
+                **({"finding": {"verdict": finding.verdict, "coverage": finding.coverage,
+                                "basis": finding.basis, "enforcement_point": finding.enforcement_point,
+                                "policy_decision": finding.policy_decision}}
+                   if finding else {}),
                 "residuals": [{"requirement": r.requirement,
                                "reason": r.reason, "recourse": r.recourse}
                               for r in result.residuals]}

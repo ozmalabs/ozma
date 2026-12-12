@@ -1,5 +1,5 @@
 # Ozma Media Indexing and Fulfilment Plan
-**Status:** Proposed plan  
+**Status:** Proposed plan
 **Scope:** Evolve Ozma's media routing and provider integrations into a
 provider-independent media application that can coexist with, interoperate
 with, and eventually replace Jellyfin, Plex, and similar systems.
@@ -584,8 +584,9 @@ acquisition and playback jobs, ambiguity-resolution workflow, and the
 two-centre readiness/placement model remain unimplemented.
 `controller/jellyfin_catalog.py` adds a bounded, viewer-scoped, read-only
 Jellyfin paged full-snapshot adapter. It commits only after all pages succeed,
-rejects a changing/inconsistent snapshot, and records unavailable or revoked
-credentials without replacing the last catalog. The adapter deliberately does
+rejects changed page totals and malformed pages, and records unavailable or revoked
+credentials without replacing the last catalog. It requests the viewer's
+`UserData` progress together with catalog identity. The adapter deliberately does
 not claim incremental sync: Jellyfin change tracking and durable job state are
 still required for the acceptance gate.
 

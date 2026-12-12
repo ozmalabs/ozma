@@ -252,6 +252,7 @@ impl MultiSourceMixBusPcmBlockProcessor {
     /// once that source enters the corrected path. `drift_ppm` is supplied by
     /// a source-specific estimator; zero is appropriate until its first
     /// complete observation window.
+    #[allow(clippy::too_many_arguments)]
     pub fn queue_source_pcm_with_drift_ppm(
         &mut self,
         source_id: &str,
@@ -273,6 +274,7 @@ impl MultiSourceMixBusPcmBlockProcessor {
         )
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn queue_source_pcm_inner(
         &mut self,
         source_id: &str,

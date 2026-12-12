@@ -10,10 +10,10 @@ use ozma_node::rgb_graph::{encode_adalight, encode_wled_drgb};
 fn test_ambilight_perimeter_sampling_with_letterbox() {
     // 6x4 image: top/bottom black bars (letterbox), middle red/blue
     let frame: Vec<Vec<(u8, u8, u8)>> = vec![
-        vec![(0, 0, 0); 4], // top bar
+        vec![(0, 0, 0); 4],                                       // top bar
         vec![(255, 0, 0), (255, 0, 0), (0, 0, 255), (0, 0, 255)], // middle red/blue
         vec![(255, 0, 0), (255, 0, 0), (0, 0, 255), (0, 0, 255)], // middle red/blue
-        vec![(0, 0, 0); 4], // bottom bar
+        vec![(0, 0, 0); 4],                                       // bottom bar
     ];
 
     // Sample perimeter: top 2, right 1, bottom 2, left 1 = 6 LEDs
@@ -72,11 +72,7 @@ fn test_adalight_packet_encoding() {
 /// Test WLED DRGB packet encoding.
 #[test]
 fn test_wled_drgb_packet_encoding() {
-    let pixels = vec![
-        [255, 0, 0],
-        [0, 255, 0],
-        [0, 0, 255],
-    ];
+    let pixels = vec![[255, 0, 0], [0, 255, 0], [0, 0, 255]];
 
     let packet = encode_wled_drgb(&pixels, 0);
 

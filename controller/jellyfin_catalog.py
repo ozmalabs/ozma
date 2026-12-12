@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import asyncio
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -67,7 +66,7 @@ class JellyfinCatalogAdapter:
             "UserId": self.user_id,
             "Recursive": "true",
             "IncludeItemTypes": "Movie,Series,Episode",
-            "Fields": "ProductionYear,ProviderIds,DateLastSaved,DateCreated",
+            "Fields": "ProductionYear,ProviderIds,UserData,DateLastSaved,DateCreated",
         }
         try:
             async with httpx.AsyncClient(timeout=self.timeout_seconds, follow_redirects=False,
@@ -107,26 +106,21 @@ class JellyfinCatalogAdapter:
                     if len(page) > self.page_size or (total > start and not page):
                         raise JellyfinCatalogError("Jellyfin returned an inconsistent catalog page.")
                     seen.extend(self._convert(item, principal_scope) for item in page)
-                    print("PAGE DONE", start, len(page), total)
                     start += len(page)
                     if start < total and start % self.page_size != 0:
                         raise JellyfinCatalogError("Jellyfin returned a short page before the catalog end.")
         except JellyfinCatalogError:
-            await asyncio.to_thread(index.record_unavailable, "jellyfin", principal_scope,
-                                    revoked=revoked, checked_at=checked_at)
+            index.record_unavailable("jellyfin", principal_scope,
+                                     revoked=revoked, checked_at=checked_at)
             raise
         except (httpx.HTTPError, ValueError, TypeError) as exc:
-            await asyncio.to_thread(index.record_unavailable, "jellyfin", principal_scope,
-                                    checked_at=checked_at)
+            index.record_unavailable("jellyfin", principal_scope, checked_at=checked_at)
             raise JellyfinCatalogError("Jellyfin catalog is unavailable.") from exc
 
-        print("SYNC START", len(seen))
-        result = await asyncio.to_thread(
-            index.sync, "jellyfin", principal_scope, seen,
+        return index.sync(
+            "jellyfin", principal_scope, seen,
             cursor=None, completed=True, full_scan=True, checked_at=checked_at,
         )
-        print("SYNC DONE")
-        return result
 
     def _convert(self, item: Any, principal_scope: str) -> ProviderMediaItem:
         if not isinstance(item, dict):
@@ -146,7 +140,8 @@ class JellyfinCatalogAdapter:
                         if isinstance(key, str) and value is not None}
         raw = {
             key: item[key] for key in (
-                "Id", "Type", "Name", "ProductionYear", "ProviderIds", "DateLastSaved", "DateCreated",
+                "Id", "Type", "Name", "ProductionYear", "ProviderIds", "UserData",
+                "DateLastSaved", "DateCreated",
             ) if key in item
         }
         revision_source = item.get("DateLastSaved") or item.get("DateCreated")

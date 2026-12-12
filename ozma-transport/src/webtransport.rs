@@ -20,13 +20,9 @@
 //! path requires. It is therefore a *different* certificate from the raw QUIC
 //! listener; clients must pin the SHA-256 exposed here.
 //!
-//! **Profile:** WebTransport is an explicit classical browser profile. It uses
-//! `wtransport`'s ring defaults (ECDSA P-256 server identity, classical key
-//! exchange) plus the browser's SHA-256 certificate-hash pin. It does **not**
-//! offer the `X25519MLKEM768` hybrid key exchange used by native session QUIC
-//! and must not be described as hybrid. The client API always supplies a
-//! certificate hash to `wtransport`; there is no certificate-validation bypass
-//! feature in release builds.
+//! **Profile:** The listener and native WebTransport client require the same
+//! TLS 1.3 `X25519MLKEM768` key exchange as native session QUIC. The ECDSA
+//! identity and SHA-256 certificate-hash checks remain in use.
 
 use std::fmt;
 use std::net::{IpAddr, SocketAddr};
@@ -387,7 +383,6 @@ impl WebTransportClient {
         })?;
         Self::connect_with_endpoint(url, &config, channels, endpoint).await
     }
-
 
     async fn connect_with_endpoint(
         url: &str,
@@ -1037,7 +1032,7 @@ mod tests {
         .await
         .expect("wrong certificate hash should fail promptly");
         accept.abort();
-        let error = result.err().expect("wrong certificate hash was accepted");
+        let error = result.expect_err("wrong certificate hash was accepted");
         assert!(error.to_string().contains("certificate"), "{error}");
     }
 

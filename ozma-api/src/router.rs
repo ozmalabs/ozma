@@ -643,7 +643,7 @@ async fn deny_session(
     Ok(Json(session_response(&backend, session)?))
 }
 
-fn ensure_local_request(request: &Request) -> Result<(), ApiFailure> {
+pub fn ensure_local_request(request: &Request) -> Result<(), ApiFailure> {
     let peer_is_loopback = request
         .extensions()
         .get::<ConnectInfo<std::net::SocketAddr>>()

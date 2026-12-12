@@ -141,8 +141,8 @@ and [remote scene integration](remote-scene-integration.md).
 
 ## Architecture acceptance milestones
 
-See the [core feature build and integration plan](core-build-integration-plan.md)
-for agent work packages, dependencies, and acceptance evidence.
+See the [project plan](project-plan.md#work-packages) for work packages,
+dependencies, and acceptance evidence.
 
 1. **Plan to execution.** Carry a feasibility result into session admission.
    Report the selected plan, any revalidation failure, and what actually ran.

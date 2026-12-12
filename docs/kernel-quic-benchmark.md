@@ -1,42 +1,38 @@
-# QUIC loopback benchmark (userspace baseline)
+# Kernel QUIC benchmark status and userspace baseline
 
-This is an opt-in loopback baseline, not a kernel-vs-userspace comparison. The
-kernel QUIC client currently rejects a non-empty peer DER pin, while the
-userspace client needs the server's self-signed certificate trusted. There is
-no explicit test-only trust API shared by both backends. Do not pass an empty
-pin to production or relax the pinned-certificate check to enable benchmarking.
-Until the adapter provides safe, explicit test trust, kernel comparative
-measurements are blocked. This harness always constructs `UserspaceQuicBackend`
-explicitly and verifies its reported kind; it cannot silently fall back.
+The kernel comparison is currently blocked. In this checkout,
+`KernelQuicBackend` is a typed stub: it can report probe availability, but bind
+and connect return `NotImplemented`. A kernel TLS helper also does not yet
+provide equivalent certificate trust/pinning semantics. Comparing probe cost or
+a different security configuration would not be a valid backend benchmark. Do
+not enable privileges, change kernel networking, or infer kernel performance.
 
-Run on a stable Rust toolchain:
-
-```sh
-RUSTC=/home/matt/.cargo/bin/rustc rustup run stable cargo test \
-  -p ozma-transport --test quic_benchmark --no-run --offline
-```
-
-Run the emitted test executable directly (Cargo's test invocation may only
-build the integration target in this environment):
+An opt-in same-host loopback userspace baseline is available; no root or network
+reconfiguration is required:
 
 ```sh
-OZMA_QUIC_BENCHMARK=1 OZMA_QUIC_BENCHMARK_ITERATIONS=10000 \
-  target/debug/build/ozma-transport/*/out/quic_benchmark-* \
-  --ignored --nocapture userspace_stream_datagram_loopback_benchmark \
-  2>&1 | tee quic-userspace-benchmark.txt
+OZMA_QUIC_BENCH=1 cargo +stable test -p ozma-transport --test quic_baseline_bench -- --ignored --nocapture
+OZMA_QUIC_BENCH=1 OZMA_QUIC_BENCH_JSON=/tmp/opencode/quic-baseline.json \
+  OZMA_QUIC_BENCH_MARKDOWN=/tmp/opencode/quic-baseline.md \
+  cargo +stable test -p ozma-transport --test quic_baseline_bench -- --ignored --nocapture
 ```
 
-The benchmark first validates exact echoed payload/channel correctness for a
-stream and a datagram, outside the timed region. It then measures request/echo
-round-trip latency separately for both channel types, reports p50/p95/p99,
-payload throughput, elapsed time, PID, OS/architecture/kernel version, and raw
-`/proc/self/stat` snapshots plus user+system CPU tick delta where available.
-Retain the raw output alongside machine/kernel configuration; results are
-host-specific and are not claims about kernel QUIC. Only a live run yields
-measurements. The default harness settings are 10,000 iterations and 64-byte
-payloads; payloads above 1000 bytes are rejected to fit the session datagram
-channel limit. Ordinary cargo tests do not run the ignored benchmark.
+The harness selects `UserspaceQuicBackend` explicitly for both endpoints and
+verifies the bound `QuicServer.backend()` is `Userspace`; it never relies on
+`auto`, whose kernel probe can succeed while the datapath is unimplemented. It
+uses the pinned-certificate client/server path on 127.0.0.1, validates reliable
+control-stream echo payloads before timing, then runs five fresh connections
+with 100 sequential 1 KiB request/response pairs. It does not measure datagrams:
+they are best-effort and require a separate loss-aware workload. JSON schema 1
+reports elapsed nanoseconds per repetition, aggregate reliable-payload
+bytes/sec, RTT p50/p95/p99 in microseconds, and process CPU time where
+`/proc/self/stat` is available.
+Metadata includes commit, kernel release, OS, and rustc. Settings are opt-in and
+strictly validated; results are labeled **userspace baseline only**. Host
+scheduling, CPU frequency, thermal state, crypto provider, and build profile
+influence results, so this is not a production capacity claim.
 
-Configuration parsing has ordinary tests. `OZMA_QUIC_BENCHMARK` must be `1`
-to run, or unset/`0` to remain disabled; iteration and payload overrides must
-be positive integers.
+Future comparison requires a working kernel adapter, documented/pinned kernel
+API and equivalent certificate verification, plus identical stream and
+datagram workloads with correctness checks before timing. Until then, do not
+publish kernel benchmark numbers.

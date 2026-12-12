@@ -22,6 +22,19 @@ const MAX_VALUE_TABLES: usize = 16_384;
 const MAX_VALUES_PER_TABLE: usize = 256;
 const MAX_COMMENTS: usize = 16_384;
 
+/// Return type for parsing DBC signal attributes (factor, offset, min, max, unit, receivers).
+type SignalAttributesResult<E> = Result<
+    (
+        f64,
+        f64,
+        Option<f64>,
+        Option<f64>,
+        Option<String>,
+        Vec<String>,
+    ),
+    E,
+>;
+
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct PartialDbcImport {
@@ -174,7 +187,7 @@ impl PartialDbcImport {
                 continue;
             }
             if line.starts_with("VERSION") {
-                let rest = line["VERSION".len()..].trim();
+                let rest = line.strip_prefix("VERSION").unwrap().trim();
                 device.version = Some(parse_quoted(rest, line_number + 1)?);
                 current_message = None;
             } else if line == "BS_:" || line.starts_with("BS_:") {
@@ -193,7 +206,7 @@ impl PartialDbcImport {
                 }
                 current_message = None;
             } else if line.starts_with("BU_:") {
-                let nodes = line[4..].split_whitespace();
+                let nodes = line.strip_prefix("BU_:").unwrap().split_whitespace();
                 for node in nodes {
                     if device.nodes.len() >= MAX_NODES {
                         return Err(invalid(
@@ -207,7 +220,7 @@ impl PartialDbcImport {
                 }
                 current_message = None;
             } else if line.starts_with("BO_ ") {
-                let rest = &line[4..];
+                let rest = line.strip_prefix("BO_ ").unwrap();
                 let (left, right) = rest
                     .split_once(':')
                     .ok_or_else(|| invalid(line_number + 1, "message is missing ':'"))?;
@@ -282,7 +295,7 @@ impl PartialDbcImport {
             } else if line.starts_with("SG_ ") {
                 let message_index = current_message
                     .ok_or_else(|| invalid(line_number + 1, "signal appears outside a message"))?;
-                let rest = &line[4..];
+                let rest = line.strip_prefix("SG_ ").unwrap();
                 let (left, right) = rest
                     .split_once(':')
                     .ok_or_else(|| invalid(line_number + 1, "signal is missing ':'"))?;
@@ -386,7 +399,7 @@ impl PartialDbcImport {
                     );
                 }
             } else if line.starts_with("VAL_ ") {
-                let rest = &line[5..];
+                let rest = line.strip_prefix("VAL_ ").unwrap();
                 let mut prefix = rest
                     .splitn(3, char::is_whitespace)
                     .filter(|part| !part.is_empty());
@@ -424,7 +437,7 @@ impl PartialDbcImport {
                         format!("comment count exceeds {MAX_COMMENTS}"),
                     ));
                 }
-                let rest = &line[4..];
+                let rest = line.strip_prefix("CM_ ").unwrap();
                 let (target, text) = parse_comment(rest, line_number + 1)?;
                 device.comments.push(DbcComment { target, text });
             } else if line.starts_with("NS_")
@@ -571,17 +584,7 @@ fn scan_quoted(value: &str, line: usize) -> Result<(String, usize), DbcImportErr
 fn parse_signal_attributes<'a>(
     parts: &mut impl Iterator<Item = &'a str>,
     line: usize,
-) -> Result<
-    (
-        f64,
-        f64,
-        Option<f64>,
-        Option<f64>,
-        Option<String>,
-        Vec<String>,
-    ),
-    DbcImportError,
-> {
+) -> SignalAttributesResult<DbcImportError> {
     let scaling = parts
         .next()
         .ok_or_else(|| invalid(line, "signal is missing scaling"))?;

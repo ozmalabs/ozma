@@ -2,12 +2,14 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from datetime import datetime, timezone
 import json
 from pathlib import Path
 from typing import Any
 
-from .model import OperationResult, OperationStatus, Residual, analyze, validate_snapshot
+from .flow_fixture import FLOW_OPERATIONS, evaluate_fixture_flow
 from .linux import import_rtnetlink
+from .model import FlowFinding, OperationResult, OperationStatus, Residual, analyze, validate_snapshot
 from .routeros import RouterOSProvider
 
 
@@ -16,12 +18,13 @@ class ReadOnlyNetworkInventory:
 
     def __init__(self) -> None:
         self._snapshots: dict[str, dict[str, Any]] = {}
+        self._flow_vectors: dict[str, dict[str, Any]] = {}
         self._refresh_errors: dict[str, str] = {}
         self._generation = 0
 
     @classmethod
     def from_fixture_directory(cls, directory: Path) -> "ReadOnlyNetworkInventory":
-        """Load the selected successful Linux and RouterOS fixtures only."""
+        """Load inventory fixtures and, if present, the shared synthetic flow vector."""
         registry = cls()
         linux_fixture = json.loads((directory / "n2-linux-cases.json").read_text())
         linux_case = next(c for c in linux_fixture["cases"] if c["id"] == "rtnetlink-complete")
@@ -33,10 +36,30 @@ class ReadOnlyNetworkInventory:
         router_snapshot = RouterOSProvider().import_snapshot(
             router_case["raw"], scope="fixture:routeros"
         )
-        registry.publish_batch({
-            "fixture:linux": linux_snapshot,
-            "fixture:routeros": router_snapshot,
-        })
+        snapshots = {"fixture:linux": linux_snapshot, "fixture:routeros": router_snapshot}
+        flow_vectors = {}
+        flow_file = directory / "n3-flow-vector.json"
+        if flow_file.is_file():
+            vector = json.loads(flow_file.read_text())
+            providers = vector.pop("providers")
+            # This timestamps the fixture replay, never a provider capture.
+            replayed_at = datetime.now(timezone.utc).isoformat()
+            linux = providers["linux"]
+            routeros = providers["routeros"]
+            flow_snapshots = {
+                linux["scope"]: import_rtnetlink(linux["raw"], scope=linux["scope"], observed_at=replayed_at),
+                routeros["scope"]: RouterOSProvider().import_snapshot(routeros["raw"], scope=routeros["scope"]),
+            }
+            for provider in (linux, routeros):
+                evidence = flow_snapshots[provider["scope"]]["evidence"]
+                evidence.update(observed_at=replayed_at, revision=vector["version"], synthetic_replay=True)
+            snapshots.update(flow_snapshots)
+            flow_vectors = {
+                provider["scope"]: {**vector, "scope": provider["scope"], "attachments": provider["attachments"]}
+                for provider in (linux, routeros)
+            }
+        registry.publish_batch(snapshots)
+        registry._flow_vectors = flow_vectors
         return registry
 
     def publish_batch(self, snapshots: dict[str, dict[str, Any]]) -> None:
@@ -52,6 +75,7 @@ class ReadOnlyNetworkInventory:
         self._snapshots.update(checked)
         for key in checked:
             self._refresh_errors.pop(key, None)
+            self._flow_vectors.pop(key, None)
         self._generation += 1
 
     def record_refresh_failure(self, scope: str, reason: str = "observation refresh failed") -> None:
@@ -82,16 +106,11 @@ class ReadOnlyNetworkInventory:
                 operation, OperationStatus.INDETERMINATE,
                 (Residual(operation, "No observation is available for this scope.",
                           "Import a complete scoped observation."),),
+                FlowFinding("indeterminate", "unknown") if operation in FLOW_OPERATIONS else None,
             )
-        result = analyze(deepcopy(snapshot), now=now, operation=operation)
-        if operation in {"display-flow", "management-isolation"}:
-            # N1/N2 snapshots presently do not model an end-to-end path claim.
-            return OperationResult(
-                operation, OperationStatus.INDETERMINATE,
-                result.residuals + (Residual(
-                    operation,
-                    "The current snapshot does not contain explicit end-to-end flow evidence.",
-                    "Add scoped topology, selectors, enforcement points, and observation evidence.",
-                ),),
+        if operation in FLOW_OPERATIONS:
+            return evaluate_fixture_flow(
+                snapshot, self._flow_vectors.get(scope), operation=operation, now=now,
+                refresh_failed=scope in self._refresh_errors,
             )
-        return result
+        return analyze(snapshot, now=now, operation=operation)

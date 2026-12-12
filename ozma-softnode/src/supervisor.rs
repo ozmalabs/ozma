@@ -2752,12 +2752,14 @@ mod tests {
 
     #[test]
     fn mic_vban_args_are_scoped_to_assigned_vm_and_named_input_sink() {
-        let mut options = ChildOptions::default();
-        options.vban_mic = VbanMicChildOptions {
-            vm_ports: HashMap::from([("vm-a".to_owned(), 6982)]),
-            bind_addr: "0.0.0.0".parse().unwrap(),
-            allowed_sources: vec!["192.0.2.50".parse().unwrap()],
-            sink_prefix: "ozma-mic-".to_owned(),
+        let options = ChildOptions {
+            vban_mic: VbanMicChildOptions {
+                vm_ports: HashMap::from([("vm-a".to_owned(), 6982)]),
+                bind_addr: "0.0.0.0".parse().unwrap(),
+                allowed_sources: vec!["192.0.2.50".parse().unwrap()],
+                sink_prefix: "ozma-mic-".to_owned(),
+            },
+            ..Default::default()
         };
         let args = build_child_argv(
             &vm("vm-a", "/run/ozma/qmp/vm-a.sock"),
@@ -3174,12 +3176,9 @@ mod tests {
         )
         .unwrap();
         assert_eq!(value_after(&built.args, "--capture-provider"), Some("qmp"));
-        assert!(
-            built
-                .args
-                .contains(&"--virtual-capture-device-number".to_owned())
-                == false
-        );
+        assert!(!built
+            .args
+            .contains(&"--virtual-capture-device-number".to_owned()));
         assert!(built
             .warnings
             .iter()
@@ -3632,7 +3631,7 @@ mod tests {
         let script = dir.path().join("fake-ozma-node");
         std::fs::write(
             &script,
-            "#!/bin/sh\n: > \"$0.argv\"\nfor arg in \"$@\"; do printf '%s\\n' \"$arg\" >> \"$0.argv\"; done\n",
+            "#!/bin/sh\nset -e\nprintf '%s\\n' \"$@\" > \"$0.argv.tmp\"\nmv \"$0.argv.tmp\" \"$0.argv\"\n",
         )
         .expect("write fake child");
         let mut permissions = std::fs::metadata(&script).expect("metadata").permissions();
@@ -3688,10 +3687,8 @@ mod tests {
         let mut content = None;
         for _ in 0..200 {
             if let Ok(text) = std::fs::read_to_string(&output_path) {
-                if !text.is_empty() {
-                    content = Some(text);
-                    break;
-                }
+                content = Some(text);
+                break;
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }

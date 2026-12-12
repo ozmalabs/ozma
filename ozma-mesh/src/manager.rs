@@ -1971,7 +1971,12 @@ impl MeshManager {
                                 }
                             }
                             match result {
-                                TunnResult::WriteToTunnelV4(data, _) => {
+                                TunnResult::WriteToTunnelV4(data, source) => {
+                                    // The overlay address identifies this key's peer to local services.
+                                    if peer.node.mesh_ip.parse::<Ipv4Addr>().ok() != Some(source) {
+                                        packet_drops.fetch_add(1, Ordering::Relaxed);
+                                        continue;
+                                    }
                                     debug!(src = %src, bytes = data.len(),
                                            "WireGuard: decapsulated IPv4 packet");
                                     match packet_tx.try_send(data.to_vec()) {
@@ -2277,6 +2282,7 @@ impl MeshManager {
         if guard.peers.contains_key(&peer_node.id) {
             return Err(MeshError::PeerAlreadyExists(peer_node.id.clone()));
         }
+        self.reject_other_owner(&guard, &peer_node)?;
 
         let tunnel = match transport {
             MeshTransport::WireGuard => Some(self.create_tunnel(&peer_node, &mut guard)?),
@@ -2593,7 +2599,7 @@ impl MeshManager {
         self.factory.create(&local_key, peer_node, index)
     }
 
-    /// Reject a discovered peer reusing another peer's mesh IP or public key.
+    /// Reject a peer reusing another peer's mesh IP or public key.
     fn reject_other_owner(&self, guard: &Inner, candidate: &MeshNode) -> Result<()> {
         let identity = self.node();
         if candidate.mesh_ip == identity.mesh_ip {
@@ -2883,7 +2889,18 @@ impl MeshManager {
                         .map_err(|e| MeshError::TunnelError(format!("socket clone: {e}")))?,
                 )
                 .map_err(|e| MeshError::TunnelError(format!("from_std: {e}")))?;
-                let sent = async_sock.send_to(packet, peer_addr).await?;
+                let sent =
+                    async_sock
+                        .send_to(packet, peer_addr)
+                        .await
+                        .map_err(|error| match error.kind() {
+                            std::io::ErrorKind::NetworkDown
+                            | std::io::ErrorKind::NetworkUnreachable
+                            | std::io::ErrorKind::HostUnreachable => MeshError::NoRoute(format!(
+                                "WireGuard endpoint {peer_addr}: {error}"
+                            )),
+                            _ => MeshError::Io(error),
+                        })?;
                 debug!(peer_id = %peer_id, bytes = sent, "WireGuard: packet sent");
                 Ok(sent)
             }
@@ -2987,16 +3004,27 @@ fn spawn_quic_link_receiver(
     packet_drops: Arc<AtomicU64>,
 ) {
     let peer_id = link.peer().id.clone();
+    let peer_ip = link.peer().mesh_ip.parse::<Ipv4Addr>().ok();
     tokio::spawn(async move {
         loop {
             match link.recv_packet().await {
-                Ok(packet) => match packet_tx.try_send(packet) {
-                    Ok(()) => {}
-                    Err(mpsc::error::TrySendError::Full(_)) => {
-                        packet_drops.fetch_add(1, Ordering::Relaxed);
+                Ok(packet)
+                    if packet.first().is_some_and(|version| version >> 4 == 4)
+                        && packet.get(12..16).is_some_and(|source| {
+                            peer_ip.is_some_and(|peer| source == peer.octets())
+                        }) =>
+                {
+                    match packet_tx.try_send(packet) {
+                        Ok(()) => {}
+                        Err(mpsc::error::TrySendError::Full(_)) => {
+                            packet_drops.fetch_add(1, Ordering::Relaxed);
+                        }
+                        Err(mpsc::error::TrySendError::Closed(_)) => break,
                     }
-                    Err(mpsc::error::TrySendError::Closed(_)) => break,
-                },
+                }
+                Ok(_) => {
+                    packet_drops.fetch_add(1, Ordering::Relaxed);
+                }
                 Err(MeshError::TunnelPacketTooLarge { size, limit }) => {
                     warn!(peer_id = %peer_id, size, limit,
                           "QUIC mesh dropped an oversized inbound packet");

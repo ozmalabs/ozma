@@ -32,6 +32,16 @@ USB video output (UVC basic + raw Ozma vendor mode) is planned in [`usb-video-pl
 
 The migration from the Python `softnode/`, `node/`, and `agent/` processes to the Rust stack is planned in [`rust-reconciliation-plan.md`](rust-reconciliation-plan.md). Parity evidence is tracked in [`parity-matrix.md`](parity-matrix.md). Phase 4 cutover assets (clean-host harness, Rust-first units, installer, demo switch) are tracked below and in [`clean-host.md`](clean-host.md); the Python trees are retained for the one-release rollback.
 
+## SDK adoption
+
+The `v0.1.0-dev.12` integration pin passes the SDK release-floor check,
+runtime Buf lint/breaking checks, focused Core plan and Device/Display IR tests,
+and the original signed Device IR artifact regression. See the
+[SDK implementation completion plan](sdk-implementation-completion-plan.md)
+for the remaining portable contracts and their qualification gates.
+
+Native Setup effect feedback is **partial**: it exposes target-sink acknowledgement and keeps explicit residuals for receiver picture and target application effects. See [normal Setup effect feedback](core-plan-contract-c1.md#normal-setup-effect-feedback).
+
 ## Rust reconciliation — Phase 0
 
 | Item | Status | Evidence |

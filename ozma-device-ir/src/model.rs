@@ -225,11 +225,21 @@ pub struct OzmaFirmwareSigning {
 pub struct FirmwareTransition {
     pub from: String,
     pub to: String,
-    pub method: String,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_method"
+    )]
+    pub method: Option<String>,
     pub status: TransitionStatus,
     pub notes: Vec<String>,
     #[serde(default)]
     pub references: Vec<SourceRef>,
+}
+
+// A missing method is valid; an explicitly supplied method must be a string.
+fn present_method<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    String::deserialize(d).map(Some)
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]

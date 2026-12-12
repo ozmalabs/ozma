@@ -8,7 +8,8 @@ success boolean. This package performs no I/O and grants no write authority.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
+from datetime import datetime
 from enum import Enum
 from typing import Any
 
@@ -62,10 +63,20 @@ class Residual:
 
 
 @dataclass(frozen=True)
+class FlowFinding:
+    verdict: str
+    coverage: str
+    basis: str | None = None
+    enforcement_point: str | None = None
+    policy_decision: str | None = None
+
+
+@dataclass(frozen=True)
 class OperationResult:
     operation: str
     status: OperationStatus
     residuals: tuple[Residual, ...] = ()
+    finding: FlowFinding | None = None
 
 
 def validate_snapshot(snapshot: dict[str, Any]) -> list[str]:
@@ -101,6 +112,16 @@ def validate_snapshot(snapshot: dict[str, Any]) -> list[str]:
     return errors
 
 
+def evidence_is_fresh(evidence: dict[str, Any], now: str) -> bool:
+    try:
+        observed = datetime.fromisoformat(evidence["observed_at"].replace("Z", "+00:00"))
+        current = datetime.fromisoformat(now.replace("Z", "+00:00"))
+        age = (current - observed).total_seconds()
+        return observed.utcoffset() is not None and 0 <= age <= evidence["max_age_seconds"]
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return False
+
+
 def analyze(snapshot: dict[str, Any], *, now: str, operation: str) -> OperationResult:
     """Conservative shared oracle used by fixtures, not a provider/runtime."""
     residuals: list[Residual] = []
@@ -109,15 +130,7 @@ def analyze(snapshot: dict[str, Any], *, now: str, operation: str) -> OperationR
         return OperationResult(operation, OperationStatus.INDETERMINATE,
                                tuple(Residual(operation, e, "Correct the input and re-import.") for e in errors))
     evidence = snapshot["evidence"]
-    stale = False
-    try:
-        from datetime import datetime, timezone
-        observed = datetime.fromisoformat(evidence["observed_at"].replace("Z", "+00:00"))
-        current = datetime.fromisoformat(now.replace("Z", "+00:00"))
-        stale = (current - observed).total_seconds() > evidence["max_age_seconds"]
-    except (KeyError, TypeError, ValueError):
-        stale = True
-    if evidence["status"] != "complete" or stale:
+    if evidence.get("status") != "complete" or not evidence_is_fresh(evidence, now):
         residuals.append(Residual(operation, "Evidence is partial or stale.", "Obtain a complete fresh observation."))
     critical = [e for e in snapshot.get("extensions", []) if e.get("critical")]
     if critical:

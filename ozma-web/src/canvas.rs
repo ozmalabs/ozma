@@ -51,7 +51,7 @@ impl CanvasSurface {
     ///
     /// The first frame (and any size change) fixes the canvas backing store to
     /// the frame's display size, then the frame is stretched to that size. A
-    /// zero-sized frame is dropped rather than drawn.
+    /// zero-sized frame or failed draw is counted as dropped, never presented.
     pub fn draw(&mut self, frame: VideoFrame) {
         let width = frame.display_width();
         let height = frame.display_height();
@@ -71,7 +71,7 @@ impl CanvasSurface {
         }
         let target_width = self.canvas.width().max(1) as f64;
         let target_height = self.canvas.height().max(1) as f64;
-        let _ = self.context.draw_image_with_video_frame_and_dw_and_dh(
+        let result = self.context.draw_image_with_video_frame_and_dw_and_dh(
             &frame,
             0.0,
             0.0,
@@ -79,6 +79,12 @@ impl CanvasSurface {
             target_height,
         );
         frame.close();
+        if result.is_err() {
+            self.stats
+                .video_dropped
+                .set(self.stats.video_dropped.get() + 1);
+            return;
+        }
         let presented = crate::audio::performance_seconds();
         if presented > 0.0 {
             self.stats.video_presented.set(presented);

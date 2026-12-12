@@ -61,6 +61,8 @@ wtransport = { version = "0.7", optional = true }
 [dev-dependencies]
 ozma-turn = { path = "../ozma-turn", features = ["test-server"] }
 tokio = { version = "1", features = ["full"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
 
 [[test]]
 name = "quic_loopback"
@@ -88,4 +90,8 @@ required-features = ["kernel-quic"]
 
 [[test]]
 name = "quic_benchmark"
+required-features = ["quic"]
+
+[[test]]
+name = "quic_baseline_bench"
 required-features = ["quic"]

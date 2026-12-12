@@ -158,7 +158,6 @@ class MediaIndex:
         checked_at: datetime | None = None,
     ) -> SyncResult:
         """Apply one provider page; only complete full scans stale missing rows."""
-        print("INDEX SYNC ENTER")
         if not provider.strip() or not principal_scope.strip():
             raise ValueError("Provider and principal scope are required.")
         if full_scan and not completed:
@@ -175,9 +174,7 @@ class MediaIndex:
             raise ValueError("A provider sync page cannot repeat an item identity.")
 
         stale_marked = 0
-        print("INDEX CONNECT")
         with closing(self._connect()) as db, db:
-            print("INDEX CONNECTED")
             db.execute("BEGIN IMMEDIATE")
             for item in batch:
                 db.execute("""
@@ -217,7 +214,6 @@ class MediaIndex:
                         THEN excluded.checked_at ELSE media_sync_state.completed_at END,
                     checked_at=excluded.checked_at, state=excluded.state, error=NULL
             """, (provider, principal_scope, cursor, checked if completed else None, checked, state))
-        print("INDEX RETURN")
         return SyncResult(provider, principal_scope, len(batch), stale_marked,
                           completed, full_scan, cursor, checked)
 

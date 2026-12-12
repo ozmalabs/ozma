@@ -147,12 +147,51 @@ class HomeAssistantObserver:
         return frame
 
 
-async def stream(observer: HomeAssistantObserver, watch: bool) -> None:
+def _sdk_record(observer: HomeAssistantObserver, record: dict[str, Any], generation: int) -> dict[str, Any]:
+    """Project normalized observer records, with provenance from the local stream."""
+    def state_row(state: dict[str, Any]) -> dict[str, Any]:
+        return {field: state[field] for field in ("entity_id", "state", "last_changed", "last_updated")}
+
+    kind = record["kind"]
+    if record["instance"] != observer.instance:
+        raise ObserverError("Entity observation does not match the configured instance")
+    envelope = {"kind": kind, "instance": observer.instance, "generation": generation}
+    if kind == "snapshot":
+        version = record.get("version")
+        if not isinstance(version, str) or not version:
+            raise ObserverError("Home Assistant did not report a version for the SDK draft snapshot")
+        return envelope | {"version": version, "states": [
+            state_row(state) for state in record["states"] if state["entity_id"] in observer.entities
+        ]}
+    if kind == "state_changed":
+        entity = record["entity_id"]
+        state = record["state"]
+        if entity not in observer.entities or (state is not None and state["entity_id"] != entity):
+            raise ObserverError("Entity change does not match the configured scope")
+        return envelope | {"entity_id": entity, "state": state_row(state) if state is not None else None}
+    raise ObserverError("Unexpected entity observation record")
+
+
+async def stream(observer: HomeAssistantObserver, watch: bool, *, output_format: str = "legacy") -> None:
     retry = 1
+    sdk_draft = output_format == "sdk-draft"
+    generation = 0
     while True:
+        established = False
         records = observer.records()
         try:
             async for record in records:
+                if sdk_draft:
+                    if established:
+                        if record["kind"] != "state_changed":
+                            raise ObserverError("Expected an entity change after the snapshot")
+                        record = _sdk_record(observer, record, generation)
+                    else:
+                        if record["kind"] != "snapshot":
+                            raise ObserverError("Expected a snapshot at the start of the connection")
+                        record = _sdk_record(observer, record, generation + 1)
+                        generation += 1
+                        established = True
                 print(json.dumps(record), flush=True)
                 retry = 1
                 if not watch:
@@ -162,7 +201,11 @@ async def stream(observer: HomeAssistantObserver, watch: bool) -> None:
                 raise
         finally:
             await records.aclose()
-        print(json.dumps({"kind": "disconnected", "instance": observer.instance}), flush=True)
+        if not sdk_draft or established:
+            disconnected = {"kind": "disconnected", "instance": observer.instance}
+            if sdk_draft:
+                disconnected["generation"] = generation
+            print(json.dumps(disconnected), flush=True)
         await asyncio.sleep(retry)
         retry = min(retry * 2, 30)
 
@@ -173,10 +216,11 @@ def main() -> None:
     parser.add_argument("--instance", required=True)
     parser.add_argument("--entity", action="append", required=True)
     parser.add_argument("--watch", action="store_true")
+    parser.add_argument("--format", choices=("legacy", "sdk-draft"), default="legacy")
     args = parser.parse_args()
     try:
         observer = HomeAssistantObserver(args.origin, os.environ.get("OZMA_HA_TOKEN", ""), args.instance, args.entity)
-        asyncio.run(stream(observer, args.watch))
+        asyncio.run(stream(observer, args.watch, output_format=args.format))
     except (ValueError, ObserverError) as error:
         parser.exit(1, f"{error}\n")
     except KeyboardInterrupt:

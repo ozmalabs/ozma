@@ -238,5 +238,5 @@ fn cpu_ticks_delta(before: Option<&str>, after: Option<&str>) -> Option<u64> {
         let fields: Vec<_> = stat.rsplit_once(')')?.1.split_whitespace().collect();
         Some(fields.get(11)?.parse::<u64>().ok()? + fields.get(12)?.parse::<u64>().ok()?)
     }
-    Some(ticks(after?)?.checked_sub(ticks(before?)?)?)
+    ticks(after?)?.checked_sub(ticks(before?)?)
 }

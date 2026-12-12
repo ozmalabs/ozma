@@ -35,6 +35,7 @@ pub mod consent;
 pub mod credential;
 pub mod error;
 pub mod grant;
+pub mod offline_grant;
 pub mod pairing;
 pub mod pam;
 pub mod ssh;

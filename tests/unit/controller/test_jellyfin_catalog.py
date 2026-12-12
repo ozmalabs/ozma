@@ -12,6 +12,7 @@ def _item(item_id, title):
     return {
         "Id": item_id, "Name": title, "Type": "Movie", "ProductionYear": 2020,
         "ProviderIds": {"Tmdb": "123"}, "DateLastSaved": "2026-12-11T00:00:00Z",
+        "UserData": {"Played": False, "PlaybackPositionTicks": 42},
     }
 
 
@@ -20,7 +21,6 @@ def test_jellyfin_adapter_paginates_and_commits_a_complete_scoped_snapshot(tmp_p
 
     def reply(request):
         requests.append(request)
-        print("HANDLER", request.url)
         start = int(request.url.params["StartIndex"])
         assert request.url.params["UserId"] == "jf-user"
         assert request.headers["Authorization"] == 'MediaBrowser Token="secret"'
@@ -43,6 +43,7 @@ def test_jellyfin_adapter_paginates_and_commits_a_complete_scoped_snapshot(tmp_p
     assert [row["provider_item_id"] for row in rows] == ["jf-1", "jf-2"]
     assert all(row["principal_scope"] == "principal/alice" for row in rows)
     assert rows[0]["provider_ids"] == {"Tmdb": "123"}
+    assert rows[0]["raw_reference"]["UserData"]["PlaybackPositionTicks"] == 42
 
 
 def test_jellyfin_adapter_does_not_reconcile_a_partial_failed_snapshot(tmp_path):
@@ -56,6 +57,10 @@ def test_jellyfin_adapter_does_not_reconcile_a_partial_failed_snapshot(tmp_path)
         return httpx.Response(503)
 
     index = MediaIndex(tmp_path / "catalog.sqlite")
+    index.sync("jellyfin", "principal/alice", [ProviderMediaItem(
+        provider="jellyfin", provider_item_id="old-id", principal_scope="principal/alice",
+        title="Existing", media_type="movie", source_revision="r0", raw_reference={"Id": "old-id"},
+    )], cursor="previous", completed=True, full_scan=True)
     adapter = JellyfinCatalogAdapter(
         "http://localhost:8096", "secret", "jf-user", page_size=1,
         transport=httpx.MockTransport(reply),
@@ -63,6 +68,9 @@ def test_jellyfin_adapter_does_not_reconcile_a_partial_failed_snapshot(tmp_path)
     with pytest.raises(JellyfinCatalogError, match="HTTP 503"):
         asyncio.run(adapter.sync(index, "principal/alice"))
 
+    assert index.search("principal/alice", "Arrival") == []
+    old_rows = index.search("principal/alice", "Existing")
+    assert len(old_rows) == 1 and old_rows[0]["freshness"] == "unknown"
     assert index.search("principal/alice", "Arrival") == []
     assert index.sync_state("jellyfin", "principal/alice")["state"] == "unavailable"
 
