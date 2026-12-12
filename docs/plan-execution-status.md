@@ -1,5 +1,27 @@
 # Plan execution status
 
+## December 12 cross-plan checks
+
+At Ozma `01ed825` with SDK gitlink `549db9b` and Python 3.14, a local
+controller run across eleven modules produced **180 passes and one failure**.
+Reproduce in Bash with the controller test dependencies and Playwright Chromium.
+
+```bash
+python -m pytest -q \
+  tests/unit/controller/test_{app_host,app_identity,component_manager,display_ir}.py \
+  tests/unit/controller/test_{mesh_revocations,mesh_sync,network_ir_api,node_component_distribution}.py \
+  tests/unit/controller/test_{terminal_renderer,setup_profiles,service_proxy}.py
+```
+
+The [live browser test](../tests/unit/controller/test_app_host.py) combined
+stdout and stderr, then attempted to parse the first line as JSON. The
+[publisher](../ozma-protocol/examples/browser-scene/publish_app.py) emitted
+its startup diagnostic to stderr before the structured instance record.
+The test failed before it could check both instances. Follow the
+[browser publication exercise](remote-scene-integration.md#p1-and-f3-acceptance-for-browser-publication)
+for separate protocol and diagnostic handling. No live handoff, hardware or
+release qualification is implied by the other tests.
+
 ## December 12 integration review
 
 Local review of Ozma `1d7665c362e54a259756d1dcc1bf8241d37ff9e7` with SDK

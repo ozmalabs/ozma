@@ -1747,3 +1747,14 @@ local status surface. Still required for parity:
 
 The Python `agent/multiseat` package remains the reference for behavior and is
 not being deleted by this crate.
+
+## P3 supervision and reconciliation exercise
+
+Replay a persisted two-seat topology with reordered device enumeration. Compute
+the minimal assignment change and compare it with a full plan. Reject ambiguous
+ownership before launching or replacing a child.
+
+Interrupt reconciliation between releasing and acquiring a display. Check that
+the previous assignment can be recovered without restarting the unaffected seat.
+Retain per-seat resource counters, hotplug-to-ready latency and child cleanup
+evidence for each compositor tested.

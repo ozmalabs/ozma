@@ -80,3 +80,14 @@ that receives only the permitted result. Check that audit projections have no
 raw measurements or cross-context identifier, and that the same coffee intent
 can map to different supported providers. No real vehicle, biometric records,
 personal data, or cross-network service is needed.
+
+## X2 local disclosure exercise
+
+Start with synthetic participants and compute availability locally. Share one
+time-bounded availability result with a named recipient. Keep source schedules
+and unrelated relationships private.
+
+Change consent during a pending query and replay an expired request. Verify that
+delivery and cache reads apply current scope, that inferred availability is
+distinguishable from a declaration and that the participant can correct it.
+Record which fields crossed the boundary.

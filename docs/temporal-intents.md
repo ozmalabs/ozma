@@ -138,3 +138,14 @@ and a timer resumes according to policy after restart. Exercise sunrise across
 a daylight-saving change. For the calendar workflow, exercise complete,
 incomplete, unknown and late completion evidence, plus calendar success with
 incomplete rule installation and recovery without duplicate calendar items.
+
+## F5 occurrence and attention exercise
+
+Use a simulated clock and one consented reminder. Persist occurrence identity,
+timezone, deadline, cancellation and the policy revision used at dispatch. Keep
+scheduling separate from recipient selection and notification.
+
+Replay a repeated local hour, a skipped local hour, restart after enqueue, and
+cancellation while a device is offline. Declare the missed-occurrence policy
+before testing. Verify no repeat delivery on reconnect and surface unresolved
+outcomes. Measure scheduler wakeups and backlog drain time under a burst.

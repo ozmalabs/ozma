@@ -81,3 +81,16 @@ or import of the old desktop placement into live bindings. Runtime snapshots
 and bindings are in memory; after a controller restart the host must republish
 and the presentation caller must recreate its bindings. The normal legacy web
 and Android clients continue to use the unselected API.
+
+## W2 installation and W3 terminal continuity
+
+Install the same Dashboard from an approved package on each named host. Verify
+that widget actions, personal settings and graph access use independent grants.
+Reopen after an interrupted upgrade, compare settings receipts and quota
+accounting, and check that uninstall applies the declared retention policy.
+
+For a terminal-backed app, detach the presentation while its session continues.
+Reattach read-only, request separate resize, input and clipboard rights and
+revoke them independently. Bound scrollback and measure bytes sent on resume.
+Change the repository revision after context selection. Reject stale proposals
+and require review before execution.

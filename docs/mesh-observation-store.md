@@ -121,3 +121,14 @@ Add a two-peer router/collector fixture and a simulated firmware source. Verify:
 Start with a local journal, a durable collector and a replayable batch format.
 Choose storage engines after measuring ingestion, constrained-node budgets,
 retention and query workloads; none is required on every node.
+
+## S1 and S2 bounded recovery exercise
+
+Replay a scoped event stream into two replicas. Bound each subscriber queue,
+retain a snapshot cursor and force a gap by taking one replica offline. Verify
+that resume explicitly requests a replacement snapshot when its cursor expires.
+
+Revoke a viewer during catch-up and compare exposed fields with a fresh
+authorized query. Interrupt a fenced write and reconcile the receipt before
+retry. Track storage growth per observation, replay cost and the time to
+converge after compaction.

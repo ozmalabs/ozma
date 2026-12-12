@@ -156,3 +156,15 @@ and effective time.
 Use qualified links to several case objects and compare trace coverage before
 inferring any skipped step. The [review fixture](institutional-model-review.md#deterministic-fixture-addition)
 adds object-centric events, late evidence and decision-time visibility checks.
+
+## X2 delegation and review exercise
+
+Create a synthetic organization with a temporary delegate and two overlapping
+rules. Preserve source, effective time, policy revision and the person
+responsible for review. Evaluate the same request before, during and after
+delegation.
+
+Withdraw the role while a proposal is pending. Require reevaluation at execution
+and explicit review of contradictory rules. Check that the decision record
+explains the applicable rule without disclosing unrelated membership. Keep
+inferred practices advisory.

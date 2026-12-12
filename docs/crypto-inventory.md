@@ -115,3 +115,15 @@ that group. The separate host TLS probe also read the negotiated group directly.
 3. Version the remaining Ozma envelopes and publish cross-language vectors for authorization and signed artifacts. Bind version and suite inside the authenticated transcript. Reject unsupported formats without retrying under a weaker profile. Replace long-lived signing keys after verifier and size qualification.
 
 Primary references: [NIST IR 8547 (final, October 2026)](https://csrc.nist.gov/pubs/ir/8547/final), [FIPS 203](https://csrc.nist.gov/pubs/fips/203/final), [FIPS 204](https://csrc.nist.gov/pubs/fips/204/final), [FIPS 205](https://csrc.nist.gov/pubs/fips/205/final), [RFC 10024](https://www.rfc-editor.org/info/rfc10024) for the TLS hybrid groups, [RFC 8489](https://www.rfc-editor.org/rfc/rfc8489), and [RFC 9106](https://www.rfc-editor.org/rfc/rfc9106). The configured single-lane PyNaCl password profile is an Ozma policy, not the RFC's four-lane recommended configuration.
+
+## F4 and R3 compatibility exercise
+
+For each supported artifact type keep a signed fixture from the previous
+release, a current fixture and a deliberately incompatible test fixture. Record
+algorithm, key identity, policy revision and the exact verifier used by
+installer, controller and node.
+
+Exercise upgrade and rollback at each supported trust epoch with online and
+offline policy inputs. Require explicit rejection or an identified compatibility
+path. Verify revoked grants cannot be restored by cached decisions. Compare
+verification cost and invalidate cached results on policy or trust changes.

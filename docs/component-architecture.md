@@ -73,3 +73,15 @@ Each component's `APIRouter` is mounted inside an isolated per-version `FastAPI`
 | `POST /api/v1/components/{component_id}/update` | hot-update | Hot-update from `{"path": "..."}` with rollback |
 | `POST /api/v1/components/{component_id}/unload` | `rmmod` | Unload component (`409` if `refcount > 0`) |
 | `GET/POST/PUT/DELETE /api/v1/components/ext/{component_id}/{subpath}` | dispatch | Forward live HTTP traffic to active component version |
+
+## W1 dispatch and component lifetime
+
+Import a disposable socket-activated service with one supported operation.
+Round-trip its native descriptor, identify unsupported fields, then bind one
+authorized request to a lease and component generation. Share a fixture between
+direct and proxied invocation.
+
+Reload while a call is active. Drain or explicitly cancel it, fence late
+completion from the previous generation and reconcile an uncertain result before
+any retry. Verify one effective owner and no leaked sockets or tasks. Compare
+cold activation with warm dispatch and idle resource cost.

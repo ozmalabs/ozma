@@ -261,3 +261,17 @@ presentation deadlines, client and host load, and text and image fidelity.
 Capture the first frame and each representation switch in the trace. Verify
 that geometry and stacking agree across profiles and that a missing resource,
 video loss, or reconnect cannot leave a permanently stale scene.
+
+## P1 and F3 acceptance for browser publication
+
+Separate the publisher protocol from diagnostics in the live browser fixture.
+Reserve stdout for the structured instance record and collect stderr
+independently. Require a valid record within a bounded startup deadline. Report
+producer exit and redacted diagnostics on timeout. Keep malformed protocol
+output a test failure.
+
+Publish two instances at different scroll offsets. Wait for their individual
+scene commits and decoded frames, then transfer one presentation. Verify the
+untouched instance retains its state. Test disconnect between publication and
+first frame, failed focus transfer and rollback. Compare per-instance frame age
+and memory after teardown.

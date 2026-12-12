@@ -271,3 +271,14 @@ forecast alone cannot establish indoor comfort; a qualified zone model can
 assess a specified load threshold. If more detail cannot change the scoped
 answer, return it without asking for more inputs. If missing detail can change
 the answer, return a conditional result or name the evidence gap.
+
+## X1 measured layout exercise
+
+Use a measured room and two synthetic power readings. Bind measurements to
+coordinate frames, observation times, units and uncertainty. Compare incremental
+recomputation with a full layout and daily energy calculation.
+
+Inject an outdated calibration, a missing interval and daylight-saving
+transition. Preserve unknowns and quantify coverage in the reported total.
+Require an independent approved fixture and observed restoration before
+extending a recommendation to equipment control.

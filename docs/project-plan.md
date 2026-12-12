@@ -67,6 +67,9 @@ fixture work or unrelated releases.
 Use the IDs below in PRs and lab reports. Dependencies apply to the listed
 acceptance outcome; scaffolding and fixture preparation can start earlier.
 The archive cross-references prior task IDs such as C1–C7, N0–N6 and D0–D4.
+The checks below each table link to proposed work in the individual plans.
+Use the package dependencies here for sequencing. Keep observed results in
+[execution status](plan-execution-status.md) or the named acceptance report.
 
 ### R — SDK adoption and releases
 
@@ -75,6 +78,18 @@ The archive cross-references prior task IDs such as C1–C7, N0–N6 and D0–D4
 | **R1 Baseline and adoption** | Reconcile the merged #161 evidence and released `dev.12` baseline with the later `549db9b` gitlink and actual runtime CI, and inventory producers/consumers using SDK main. Prepare the next tag with full historical Protobuf checks, registry and schema resolution, round-trip fidelity, codegen/package checks (Rust, Python, TS and other shipped bindings), and signed-artifact tests. Test explicit/legacy HAL CAN, display sandbox, Git errors, bootstrap selector and peer compatibility before advancing the gitlink. | Entry work; delivers M0 |
 | **R2 Public contracts** | Adopt the pinned controller OpenAPI projection in one external client first; keep FastAPI generation canonical and reconcile mobile DTO/codegen drift. Cover auth, errors, and response shapes before adding public operations. Preserve the node HTTP, JSON Hello and negotiated Protobuf compatibility paths. | R1 for released adoption |
 | **R3 Ship and document** | Verify packages/install/upgrade/rollback, CI by OS/arch and supported providers, and migration notes. Publish the qualified scope to `ozma.sh` and the pinned SDK reference to `ozma.dev`; verify independent `connect.ozma.sh` routing and actual download links. Track runtime and SDK versions separately. | Applicable platform and feature gates |
+
+#### Release and contract checks
+
+[SDK consumers](sdk-implementation-completion-plan.md#r1r2--prove-each-consumer-against-two-sdk-revisions),
+[reference inventory](sdk-reference-standard-plan.md#r1-f1-f4--publish-a-reproducible-contract-inventory),
+[Protobuf compatibility](protobuf-core-plan.md#r1r2-n1-p1--test-the-negotiated-wire-boundary) and
+[cutover](rust-reconciliation-plan.md#d4-p3-r3--qualify-cutover-per-operation).
+
+For R3, rehearse a clean install, an upgrade from the last supported version and a
+rollback using the same published artifacts. Check site download digests and
+generated client versions. Preserve separate evidence for each OS and
+architecture.
 
 ### F — Fabric graph, policy, routing and sessions
 
@@ -86,6 +101,18 @@ The archive cross-references prior task IDs such as C1–C7, N0–N6 and D0–D4
 | **F4 Control and trust** | Use scoped access, boot integrity and security lifecycle for authorization, audience/retention, policy revisions, vault-backed grants and recovery. Start with existing local authorities. Prove stale decisions fail, authorized recovery stays possible, and a private share cannot fall back to an unauthorized sink. Bring signed operational and durable receipts through real node, controller, provider and offline paths. | F1; integrate named vaults after S2 |
 | **F5 Intent, attention and automation** | Persist occurrences, timers, cancellation, retry and outcome reporting. Exercise one deadline-guarded workflow and one alert with recipient policy, expiry and recovery. Keep observation, delivery, consent, approval and action independent; qualify external proposals before any admission. | F1, F4; I1/I2 for providers |
 
+#### Session and policy checks
+
+[Core traces](core-build-integration-plan.md#f1f3--trace-one-session-through-the-real-entry-point),
+[Setup UI](gui-configuration-alpha-plan.md#f2-p3--make-unresolved-effects-visible),
+[scene transfer](remote-scene-integration.md#p1-and-f3-acceptance-for-browser-publication),
+[trust changes](crypto-inventory.md#f4-and-r3-compatibility-exercise) and
+[scheduled occurrences](temporal-intents.md#f5-occurrence-and-attention-exercise).
+
+Replay one authority change across the graph, admitted session and a queued
+action. Require each consumer to invalidate stale state independently. Record
+propagation latency and any effect already committed.
+
 ### N — Transport, network and Connect
 
 | ID | Delivery and verification | Depends on |
@@ -94,6 +121,17 @@ The archive cross-references prior task IDs such as C1–C7, N0–N6 and D0–D4
 | **N2 Network read-only** | Join Linux and RouterOS scoped inventories with real enforcement and flow evidence in the controller. Record known path and lab revisions, unknown fields, partial reads and management dependency. Expand read-only to UniFi, Windows, D-Link, OpenWrt and pfSense one named operation at a time; qualify NetworkDeviceSpec applicability and deviations. | F1, existing N3 replay and Linux lab |
 | **N3 Network change control** | Finish provider journal and reconciliation using fakes, then qualify Linux and RouterOS separately with inspection, approval, management reachability, rollback, and readback. Retain operator recovery, no silent blind writes, and compatibility with existing IoT/router and DNS/DHCP/Wi-Fi paths. | N2, F4 |
 | **N4 Transport graph and codecs** | Exercise carrier-independent mapping bootstrap on a named non-IP or alternate carrier, then one reference BPF codec with exact carrier-octet vectors, flow/resource bounds, descriptor provenance and rollback. Qualify kernel QUIC separately from the userspace default on supported OzmaOS hosts. | N1, F1; matching SDK selector, ABI and provider support |
+
+#### Carrier and network checks
+
+[Connect transitions](connect-remote-access-integration-plan.md#n1-r3--qualify-transitions-between-local-and-remote-access),
+[network changes](network-build-integration-plan.md#n2n3--advance-from-inventory-to-one-reversible-change) and
+[provider fixtures](network-provider-testability-plan.md#n2n3--reuse-the-same-provider-cases-at-three-evidence-levels).
+
+For N4, replay the same mapping through a reference carrier and a second adapter.
+Compare exact octets and decoded outcomes, reject unsupported selectors and verify
+resource cleanup after interruption. Benchmark CPU, copies and memory per flow
+before adopting another codec.
 
 ### D — Devices, firmware, and host management
 
@@ -104,6 +142,19 @@ The archive cross-references prior task IDs such as C1–C7, N0–N6 and D0–D4
 | **D3 Host software and management** | Read Steam, Microsoft Store, dpkg/winget and other native sources with provenance and no duplicate inventory. Qualify one provider update and one approval-targeted management operation, then tenant policy, capture, compliance and rollback. Keep licensed/vendor redistribution and management parity separate. | F1, F4; W1 for governed operations |
 | **D4 Node distribution and cutover** | Qualify signed component delivery, activation, rollback, offline trust and recovery. Exercise installer/systemd/container, desktop, VM and hardware node equivalents on supported platforms. Keep Python node/softnode/agent rollback until the audit passes; handle Python controller replacement as a separate parity and migration program. | R1, D2, N1, P3; release audit |
 
+#### Hardware and deployment checks
+
+[Hardware inventory](host-hardware-capability-plan.md#d1-x1--qualify-hardware-inventory-by-field),
+[Device IR](device-ir-build-plan.md#d1d2--bound-execution-from-descriptor-to-physical-observation),
+[ESPHome](device-ir-esphome-execution-plan.md#d2-i1--preserve-identity-across-native-and-bridged-observations),
+[software sources](software-source-management-plan.md#d3-w1--make-inventory-refresh-cheap-and-reversible) and
+[component distribution](node-component-distribution-plan.md#d4-r3--exercise-interrupted-activation-and-rollback).
+
+Carry board revision, package digest and provider identity from discovery through
+activation. Repeat with an incompatible replacement and verify that cached
+capabilities are discarded. Retain the last working deployment and test recovery
+independently.
+
 ### P — Presentation, clients and peripherals
 
 | ID | Delivery and verification | Depends on |
@@ -113,6 +164,23 @@ The archive cross-references prior task IDs such as C1–C7, N0–N6 and D0–D4
 | **P3 Platform and input breadth** | Integrate setup/tray and camera/media on desktop, native client/web, and Android/mobile. Qualify mobile enrollment/cert renewal, WireGuard, fleet controls/approvals, KVM and release packaging. Exercise Linux/Windows seats, per-seat audio/input, display/IDD/DRM and supported macOS paths; add USB display sink, UVC, raw link, UAC2 and USB/IP where supported. Prove seat separation and hardware USB permanence. | F2, N1; per-OS/device gates |
 | **P4 Media and audio routing** | Qualify codec/display/media format selection and representation changes, AV clocks, audio Plumbs, playback/mic routing, Windows audio default behavior, multichannel/monitor/mix, spatial/room processing and independent protocol paths. Prove timing and effect at receiver, with consent and cleanup. | F2, P1; S3 for catalog playback |
 
+#### Client and presentation checks
+
+[Display authoring](display-platform-execution-plan.md#p1-p4-w2--compare-rendering-and-actions-across-clients),
+[remote UI](remote-ui-ir-plan.md#p1-f3--restore-scenes-and-interaction-independently),
+[spatial calibration](spatial-environment-execution-plan.md#p2-x1--measure-the-entire-calibration-chain),
+[Android](android-app-plan.md#p3-n1--recover-a-mobile-session-across-lifecycle-changes),
+[multi-seat](multi-seat-plan.md#p3-d4--recover-a-seat-without-disturbing-its-neighbor),
+[Rust supervision](multiseat-rust.md#p3-supervision-and-reconciliation-exercise),
+[USB video](usb-video-plan.md#p3p4--measure-each-usb-presentation-mode-separately),
+[Windows audio](routing/windows-audio-implementation-plan.md#p4--validate-default-changes-and-process-identity) and
+[node parity](node-hermes-parity.md#d4-p1-p3p4--compare-user-outcomes-by-target).
+
+Use one synthetic scene, action and timestamped signal across the client matrix.
+Compare observed effects, accessibility and recovery per target. Publish resource
+costs and gaps independently for constrained displays, native clients and
+browsers.
+
 ### S — Storage, data, documents and continuity
 
 | ID | Delivery and verification | Depends on |
@@ -120,6 +188,18 @@ The archive cross-references prior task IDs such as C1–C7, N0–N6 and D0–D4
 | **S1 OzmaFS and mesh storage** | Start with a read-only native filesystem/Git provider on an isolated host: immutable vs following open, stable locators, search/cursors, watch gaps and revocation. Qualify HTTP/S resources, then object/database and other native graph views. Reuse mesh sync where appropriate for causal versions, rename/move, Merkle inventory, hydration/CAS and local index; test real multi-peer durability and private metadata handling. | F1, F4; SDK OzmaFS/Storage IR/Storage Graph |
 | **S2 Scoped writes, directory and vault** | Prove a real provider with explicit write authority, fencing, conflicts, interruption and recovery; test snapshot export, restore and disposal. Qualify pinned directory reads, Graph/LDIF fidelity and a named vault provider with lock/rotation, release modes and key advisories. Expand to optional corporate/tenant imports only with authority and fidelity evidence. | S1, F4 core decisions |
 | **S3 Document and Media IR** | Start one lossless native structured document codec and one media provider; preserve native fields/anchors while exposing bounded semantic projections. Add scoped search for albums/libraries, previews, captured signals, now-playing and compatible format offers; qualify playback handoff without widening audience. Expand codecs, 2D/3D and site/asset bindings independently. | S1, P1; P4 for playback |
+
+#### Storage and document checks
+
+[Mesh synchronization](mesh-sync-plan.md#s1s2--avoid-full-tree-work-on-unchanged-folders),
+[observation recovery](mesh-observation-store.md#s1-and-s2-bounded-recovery-exercise) and
+[media delivery](media-fulfilment-plan.md).
+
+For S2, restore a disposable directory snapshot with a revoked reader and rotated
+vault key. Verify current scope on restore. For S3, edit one structured document
+with an unknown field and anchored comment. Round-trip through the native codec,
+compare untouched content and surface conflicting concurrent edits before
+publication.
 
 ### W — Services, applications and terminals
 
@@ -129,6 +209,15 @@ The archive cross-references prior task IDs such as C1–C7, N0–N6 and D0–D4
 | **W2 Portable apps** | Connect authoring/package validation to installation and execution on two hosts with isolated settings, quota, persistence, logs and capability grants. Test failure, retry, upgrades and cleanup at host boundaries; separate storage graph opens from private settings. | P1, W1, F4 |
 | **W3 Terminal and repository-aware work** | Qualify one named terminal provider with independent logical session and presentation, resize/input/clipboard permissions and native round-trip. Add the pinned loopback Ozagia context client and scoped graph-only inference in a workflow that produces a reviewable proposal. Test deadline, repo identity, disclosure, stale grants and denial. | F3, F4; S1 for native Git data; F5 before automatic dispatch |
 
+#### Services and application checks
+
+[Dispatch lifetime](component-architecture.md#w1-dispatch-and-component-lifetime) and
+[installation and terminal continuity](apps-architecture.md#w2-installation-and-w3-terminal-continuity).
+
+Separate the service owner, app instance and terminal presentation in the same
+fixture. Revoke only one presentation and prove the remaining session keeps its
+authorized state. Measure time and bytes needed to reattach.
+
 ### I — Ecosystem integrations and operations
 
 | ID | Delivery and verification | Depends on |
@@ -137,12 +226,33 @@ The archive cross-references prior task IDs such as C1–C7, N0–N6 and D0–D4
 | **I2 Incident and communication** | Attach the local direct-owner store to an authenticated observation and owner path; qualify one recipient-bound delivery adapter with restart and uncertain outcome handling. Add schedules, escalations, workflows, dashboards, incident history, communications and provider parity by named scenario; validate Teams/chat/voice/email or other adapters only on their qualified paths. | F4, F5; W1 for governed remediation |
 | **I3 External integrations** | Track Connect, ecosystem plugins and provider-specific compatibility by supported revision rather than API presence. Expand media/library, cameras, power, local automation and external monitoring through the owning I/P/D work packages; record compatibility, packaging and rollback for each. | Corresponding provider work package |
 
+#### Provider and operations checks
+
+[Home Assistant coverage](home-assistant-mesh-coverage.md#i1-f5--prove-one-observation-and-one-reversible-scene),
+[incident response](incident-response-parity.md#i2-f5--close-the-direct-owner-delivery-loop) and
+[provider rollout](alpha-integration-review.md).
+
+For I3, qualify one plugin revision against both the current and prior provider
+versions. Interrupt an upgrade, restore the old adapter and verify subscription
+cleanup and stable entity identity. Expand the compatibility matrix only for
+combinations exercised.
+
 ### X — Optional domain expansion
 
 | ID | Delivery and verification | Depends on |
 |---|---|---|
 | **X1 Physical, building and energy** | Version one scoped [physical/frame evidence](physical-ir.md) extension and qualify it with a measured layout. Add environment, [comfort/building](comfort-and-building-operations-review.md), thermal/power/capacity and [day-scale energy](day-scale-grid-model.md) constraints via bounded observations and named reversible scenarios. Establish evidence/authority before control. | F1, F4, D1, P2 for presentation |
 | **X2 People and institutions** | Prototype optional [Person IR](person-ir.md) and [organization, authority and rule profiles](organization-and-rules-ir.md). Qualify local private computation and a bounded disclosure, distinguish observed and inferred practices, and preserve manual judgment. Extend to [ambient assistance](ambient-assistance-review.md) and cross-domain coordination only with explicit consent and traceable evidence. | F1, F4, F5; I2 where communication is needed |
+
+#### Optional domain checks
+
+[Measured spaces](physical-ir.md#x1-measured-layout-exercise),
+[local disclosure](person-ir.md#x2-local-disclosure-exercise) and
+[delegation](organization-and-rules-ir.md#x2-delegation-and-review-exercise).
+
+Run synthetic fixtures first. Demonstrate graceful operation with every optional
+profile disabled. Treat a disclosure decision, a recommendation and any physical
+action as independent outcomes with separate authority.
 
 ## SDK adoption map
 
