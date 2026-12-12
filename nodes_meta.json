@@ -1,0 +1,8 @@
+{
+  "rig-1-seat-0._ozma._udp.local.": {
+    "vm_guest_ip": "10.0.0.42"
+  },
+  "vm1._ozma._udp.local.": {
+    "vm_guest_ip": "10.0.0.43"
+  }
+}

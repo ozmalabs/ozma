@@ -17,13 +17,124 @@ Bandwidth calculation helpers are included for all media types.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from enum import Enum
-from typing import Any
+from typing import Any, Mapping
 
 from .model import MediaType
 
 
 # ── Video ─────────────────────────────────────────────────────────────────────
+
+class EvidenceBasis(str, Enum):
+    declared = "declared"
+    probed = "probed"
+    measured = "measured"
+    inferred = "inferred"
+
+
+class EvidenceFreshness(str, Enum):
+    unknown = "unknown"
+    fresh = "fresh"
+    stale = "stale"
+
+
+def _parse_evidence_time(value: str) -> datetime:
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise ValueError("Evidence timestamps must be valid ISO 8601 values.") from exc
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise ValueError("Evidence timestamps must include a timezone.")
+    return parsed
+
+
+@dataclass(frozen=True)
+class PropertyEvidence:
+    """Provenance and freshness for one known media-format property."""
+
+    basis: EvidenceBasis
+    source: str
+    confidence: float | None = None
+    observed_at: str | None = None
+    expires_at: str | None = None
+
+    def __post_init__(self) -> None:
+        if not self.source.strip():
+            raise ValueError("Evidence source cannot be empty.")
+        if self.confidence is not None and not 0 <= self.confidence <= 1:
+            raise ValueError("Evidence confidence must be between 0 and 1.")
+        observed = _parse_evidence_time(self.observed_at) if self.observed_at else None
+        expires = _parse_evidence_time(self.expires_at) if self.expires_at else None
+        if observed and expires and expires <= observed:
+            raise ValueError("Evidence expiry must be later than its observation.")
+
+    def freshness(self, at: datetime) -> EvidenceFreshness:
+        if at.tzinfo is None or at.utcoffset() is None:
+            raise ValueError("Freshness checks require a timezone-aware time.")
+        if self.observed_at is None:
+            return EvidenceFreshness.unknown
+        if at < _parse_evidence_time(self.observed_at):
+            return EvidenceFreshness.unknown
+        if self.expires_at is not None and at >= _parse_evidence_time(self.expires_at):
+            return EvidenceFreshness.stale
+        return EvidenceFreshness.fresh
+
+    def to_dict(self) -> dict[str, Any]:
+        result: dict[str, Any] = {"basis": self.basis.value, "source": self.source}
+        for key in ("confidence", "observed_at", "expires_at"):
+            value = getattr(self, key)
+            if value is not None:
+                result[key] = value
+        return result
+
+
+def property_evidence_freshness(
+    media_format: Any,
+    property_name: str,
+    *,
+    at: datetime | None = None,
+) -> EvidenceFreshness:
+    """Return unknown unless a known property has explicit provenance."""
+    value = getattr(media_format, property_name, None)
+    evidence = getattr(media_format, "evidence", {}).get(property_name)
+    if value is None or evidence is None:
+        return EvidenceFreshness.unknown
+    return evidence.freshness(at or datetime.now(timezone.utc))
+
+
+@dataclass(frozen=True)
+class PropertyConstraintResult:
+    satisfied: bool
+    violations: tuple[str, ...] = ()
+
+
+def check_required_properties(
+    media_format: Any,
+    required: Mapping[str, Any],
+    *,
+    at: datetime | None = None,
+) -> PropertyConstraintResult:
+    """Require matching values backed by fresh property evidence.
+
+    `media_format` may be a concrete format record or the tagged `Format`
+    wrapper. A matching default value without provenance is still unknown.
+    """
+    component = media_format
+    media_type = getattr(media_format, "media_type", None)
+    if media_type is not None:
+        component = getattr(media_format, media_type.value, None)
+    violations = []
+    for name, expected in sorted(required.items()):
+        actual = getattr(component, name, None) if component is not None else None
+        freshness = property_evidence_freshness(component, name, at=at)
+        if freshness == EvidenceFreshness.unknown:
+            violations.append(f"{name}: value or freshness evidence is unknown")
+        elif freshness == EvidenceFreshness.stale:
+            violations.append(f"{name}: evidence is stale")
+        elif actual != expected:
+            violations.append(f"{name}: {actual!r} does not satisfy {expected!r}")
+    return PropertyConstraintResult(not violations, tuple(violations))
 
 @dataclass
 class VideoFormat:
@@ -34,13 +145,26 @@ class VideoFormat:
     framerate: float = 0.0
     color_space: str | None = None    # "bt709", "bt2020", "srgb"
     bit_depth: int = 8
-    hdr: bool = False
+    hdr: bool | None = None           # None means unknown; do not treat as SDR
     chroma_subsampling: str | None = None  # "4:4:4", "4:2:2", "4:2:0"
     bitrate_bps: int | None = None
     profile: str | None = None
     level: str | None = None
     keyframe_interval: int | None = None
     lossy: bool = False
+    pixel_format: str | None = None
+    color_primaries: str | None = None
+    transfer_characteristics: str | None = None
+    matrix_coefficients: str | None = None
+    color_range: str | None = None
+    hdr_format: str | None = None    # "hdr10", "hdr10_plus", "hlg", "dolby_vision"
+    dolby_vision_profile: int | None = None
+    mastering_display: dict[str, Any] | None = None
+    content_light: dict[str, Any] | None = None
+    interlaced: bool | None = None
+    frame_rate_mode: str | None = None  # "constant", "variable", or unknown
+    schema_version: int = 2           # version of this serialized video contract
+    evidence: dict[str, PropertyEvidence] = field(default_factory=dict)
 
     @property
     def bandwidth_bps(self) -> int:
@@ -55,19 +179,29 @@ class VideoFormat:
 
     def to_dict(self) -> dict:
         d: dict[str, Any] = {
+            "schema_version": self.schema_version,
             "codec": self.codec,
             "width": self.width,
             "height": self.height,
             "framerate": self.framerate,
             "bit_depth": self.bit_depth,
-            "hdr": self.hdr,
             "lossy": self.lossy,
         }
+        if self.hdr is not None:
+            d["hdr"] = self.hdr
         for attr in ("container", "color_space", "chroma_subsampling", "bitrate_bps",
-                     "profile", "level", "keyframe_interval"):
+                     "profile", "level", "keyframe_interval", "pixel_format",
+                     "color_primaries", "transfer_characteristics", "matrix_coefficients",
+                     "color_range", "hdr_format", "dolby_vision_profile", "mastering_display",
+                     "content_light", "interlaced", "frame_rate_mode"):
             v = getattr(self, attr)
             if v is not None:
                 d[attr] = v
+        if self.evidence:
+            d["evidence"] = {
+                name: evidence.to_dict()
+                for name, evidence in sorted(self.evidence.items())
+            }
         return d
 
 
@@ -86,6 +220,12 @@ class AudioFormat:
     lossy: bool = False
     channel_layout: str | None = None  # "stereo", "5.1", "7.1"
     channel_map: list[str] = field(default_factory=list)  # ["FL","FR","FC","LFE","SL","SR"]
+    profile: str | None = None
+    language: str | None = None
+    role: str | None = None
+    loudness_lufs: float | None = None
+    schema_version: int = 2
+    evidence: dict[str, PropertyEvidence] = field(default_factory=dict)
 
     @property
     def bandwidth_bps(self) -> int:
@@ -95,6 +235,7 @@ class AudioFormat:
 
     def to_dict(self) -> dict:
         d: dict[str, Any] = {
+            "schema_version": self.schema_version,
             "codec": self.codec,
             "sample_rate": self.sample_rate,
             "channels": self.channels,
@@ -102,13 +243,90 @@ class AudioFormat:
             "lossy": self.lossy,
         }
         for attr in ("container", "sample_format", "bitrate_bps", "frame_size",
-                     "channel_layout"):
+                     "channel_layout", "profile", "language", "role", "loudness_lufs"):
             v = getattr(self, attr)
             if v is not None:
                 d[attr] = v
         if self.channel_map:
             d["channel_map"] = list(self.channel_map)
+        if self.evidence:
+            d["evidence"] = {
+                name: evidence.to_dict()
+                for name, evidence in sorted(self.evidence.items())
+            }
         return d
+
+
+@dataclass
+class SubtitleFormat:
+    """One timed text or image subtitle/caption track."""
+
+    codec: str | None = None
+    kind: str | None = None           # text, image, or unknown
+    language: str | None = None
+    role: str | None = None           # main, forced, SDH, commentary, descriptive
+    forced: bool | None = None
+    hearing_impaired: bool | None = None
+    default: bool | None = None
+    requires_burn_in: bool | None = None
+    stream_index: int | None = None
+    schema_version: int = 1
+    evidence: dict[str, PropertyEvidence] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if self.kind is not None and self.kind not in {"text", "image"}:
+            raise ValueError("Subtitle kind must be text or image when known.")
+        if self.stream_index is not None and self.stream_index < 0:
+            raise ValueError("Subtitle stream index cannot be negative.")
+
+    def to_dict(self) -> dict[str, Any]:
+        result: dict[str, Any] = {"schema_version": self.schema_version}
+        for name in (
+            "codec", "kind", "language", "role", "forced", "hearing_impaired",
+            "default", "requires_burn_in", "stream_index",
+        ):
+            value = getattr(self, name)
+            if value is not None:
+                result[name] = value
+        if self.evidence:
+            result["evidence"] = {
+                name: item.to_dict() for name, item in sorted(self.evidence.items())
+            }
+        return result
+
+
+@dataclass
+class MediaPresentationFormat:
+    """Container plus its synchronized video, audio, and subtitle tracks."""
+
+    container: str | None = None
+    video: VideoFormat | None = None
+    audio_tracks: list[AudioFormat] = field(default_factory=list)
+    subtitle_tracks: list[SubtitleFormat] = field(default_factory=list)
+    duration_ms: int | None = None
+    schema_version: int = 1
+    source_revision: str | None = None
+    evidence: dict[str, PropertyEvidence] = field(default_factory=dict)
+
+    def to_dict(self) -> dict[str, Any]:
+        result: dict[str, Any] = {
+            "schema_version": self.schema_version,
+            "audio_tracks": [item.to_dict() for item in self.audio_tracks],
+            "subtitle_tracks": [item.to_dict() for item in self.subtitle_tracks],
+        }
+        if self.container is not None:
+            result["container"] = self.container
+        if self.video is not None:
+            result["video"] = self.video.to_dict()
+        if self.duration_ms is not None:
+            result["duration_ms"] = self.duration_ms
+        if self.source_revision is not None:
+            result["source_revision"] = self.source_revision
+        if self.evidence:
+            result["evidence"] = {
+                name: item.to_dict() for name, item in sorted(self.evidence.items())
+            }
+        return result
 
 
 # ── HID ──────────────────────────────────────────────────────────────────────

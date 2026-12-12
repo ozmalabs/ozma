@@ -112,6 +112,7 @@ need_pc libudev "udev/hotplug (ozma-drivers, usb-gadget)"
 need_pc alsa "ALSA capture/playback (ozma-audio, ozma-playback)"
 need_pc libpipewire-0.3 "PipeWire audio/video (ozma-pipewire, ozma-capture)"
 need_pc pam "PAM link-time dependency (ozma-node)"
+need_pc dbus-1 "D-Bus link-time dependency (workspace tests)"
 
 if has_libclang; then
     if command -v clang >/dev/null 2>&1; then
@@ -150,16 +151,16 @@ Install the missing build dependencies without changing the Ozma tree.
 
 Debian/Ubuntu:
   sudo apt-get install pkg-config build-essential libudev-dev libasound2-dev \
-      libpipewire-0.3-dev libpam0g-dev libclang-dev clang libxdo-dev \
+      libpipewire-0.3-dev libpam0g-dev libdbus-1-dev libclang-dev clang libxdo-dev \
       cmake nasm ffmpeg
 
 Fedora/RHEL:
   sudo dnf install pkgconf-pkg-config gcc gcc-c++ systemd-devel alsa-lib-devel \
-      pipewire-devel pam-devel clang clang-devel libxdo-devel cmake nasm ffmpeg
+      pipewire-devel pam-devel dbus-devel clang clang-devel libxdo-devel cmake nasm ffmpeg
 
 Arch:
   sudo pacman -S --needed pkgconf base-devel systemd-libs alsa-lib pipewire pam \
-      clang xdotool cmake nasm ffmpeg
+      dbus clang xdotool cmake nasm ffmpeg
 
 No-sudo alternative for this repository:
   scripts/clean-host/run.sh --container

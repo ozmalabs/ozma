@@ -106,42 +106,67 @@ jobs:
           path: dist/*.whl
           if-no-files-found: error
 
-  # ── Legacy Python wheels (one-release rollback; non-blocking) ───────────
-  wheel-legacy:
-    name: Legacy Python wheel (${{ matrix.package }}) [legacy, non-blocking]
-    continue-on-error: true
-    strategy:
-      fail-fast: false
-      matrix:
-        package: [softnode, agent]
-    runs-on: ubuntu-latest
+  # ── Offline wheel bundle for the one-release Linux rollback ──────────────
+  rollback-linux:
+    name: Linux x86-64 Python 3.12 rollback bundle
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - name: Checkout public sdk submodule
         run: git submodule update --init --recursive sdk
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.13'
-      - uses: astral-sh/setup-uv@v4
-      - run: uv pip install --system build
-      - name: Build legacy wheel
-        run: python -m build ${{ matrix.package }}/ --outdir dist/
+          python-version: '3.12'
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build and verify offline rollback bundle
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d)
+          wheels="$work/wheels"
+          mkdir -p "$wheels" dist
+          python -m pip install build 'maturin>=1.4,<2.0'
+          python -m build --wheel softnode/ --outdir "$wheels"
+          python -m build --wheel agent/ --outdir "$wheels"
+          (cd ozmalib && maturin build --locked --release --interpreter python --out "$wheels")
+          python -m pip download --only-binary=:all: --find-links "$wheels" --dest "$wheels" \
+            "$wheels"/ozma_{agent,softnode}-*.whl "$wheels"/ozmalib-*.whl
+          (cd "$wheels" && sha256sum ./*.whl > SHA256SUMS)
+          archive="$PWD/dist/ozma-python-rollback-linux-x86_64-cp312.tar.gz"
+          tar -czf "$archive" -C "$wheels" .
+          mkdir "$work/unpacked"
+          tar -xzf "$archive" -C "$work/unpacked"
+          cd "$work/unpacked"
+          sha256sum --check SHA256SUMS
+          # Match the rollback runbook: each runtime gets its own environment.
+          for package in agent softnode; do
+            venv="$work/venv-$package"
+            python -m venv "$venv"
+            "$venv/bin/python" -m pip install --no-index --find-links . \
+              ./ozma_"$package"-*.whl
+            "$venv/bin/python" -m pip check
+            "$venv/bin/python" -c 'from ozmalib import _ozflow'
+          done
+          "$work/venv-agent/bin/python" -c 'import ozma_desktop_agent'
+          "$work/venv-agent/bin/ozma-agent" --help >/dev/null
+          "$work/venv-softnode/bin/ozma-softnode" --help >/dev/null
+          "$work/venv-softnode/bin/ozma-virtual-node" --help >/dev/null
       - uses: actions/upload-artifact@v4
         with:
-          name: wheel-${{ matrix.package }}
-          path: dist/*.whl
-          if-no-files-found: warn
+          name: ozma-python-rollback-linux-x86_64-cp312
+          path: dist/ozma-python-rollback-linux-x86_64-cp312.tar.gz
+          if-no-files-found: error
 
   # ── Controller image (Rust nodes are installed on their hosts) ──────────
   container:
     name: Controller image
     runs-on: ubuntu-latest
-    needs: [release-ref, rust-binaries, windows-desktop, webrtc-helper, sign-wheel]
+    needs: [release-ref, rust-binaries, windows-desktop, webrtc-helper, sign-wheel, rollback-linux]
     if: >-
       !cancelled() && needs.rust-binaries.result == 'success' &&
       needs.windows-desktop.result == 'success' && needs.webrtc-helper.result == 'success' &&
       (github.event_name == 'workflow_dispatch' ||
-       (needs.release-ref.result == 'success' && needs.sign-wheel.result == 'success'))
+       (needs.release-ref.result == 'success' && needs.sign-wheel.result == 'success' &&
+        needs.rollback-linux.result == 'success'))
     permissions:
       packages: write
       id-token: write
@@ -173,6 +198,12 @@ jobs:
             -H "Authorization: Bearer $token" \
             -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json' \
             "https://ghcr.io/v2/ozmalabs/ozma-controller/manifests/$GITHUB_REF_NAME")
+          if [ "$status" = 200 ]; then
+            echo "::error::The controller image tag already exists. It will not be overwritten."
+            echo "If the image job succeeded and no GitHub release exists, re-run only the failed jobs in the original run."
+            echo "If publication was incomplete or the image job failed after pushing, stop and contact the release owner."
+            exit 1
+          fi
           if [ "$status" != 404 ]; then
             echo "The GHCR version must be absent before publishing (registry returned $status)."
             exit 1
@@ -503,8 +534,10 @@ jobs:
           if-no-files-found: error
 
   # ── GitHub Release (default Rust-first asset set) ───────────────────────
+  # If this job fails after creating the GitHub release, the release owner must
+  # review the partial publication. Even a failed-jobs rerun skips release-ref.
   release:
-    needs: [wheel-controller, container, rust-binaries, windows-desktop, webrtc-helper, sign-wheel]
+    needs: [wheel-controller, container, rust-binaries, windows-desktop, webrtc-helper, sign-wheel, rollback-linux]
     runs-on: ubuntu-latest
     if: github.event_name == 'push'
     permissions:
@@ -520,7 +553,7 @@ jobs:
           set -euo pipefail
           cd artifacts
           find wheel-controller ozma-rust-node-linux-* ozma-desktop-windows-x64 ozma-webrtc-helper \
-            ota-artifacts-signed -type f -print0 \
+            ota-artifacts-signed ozma-python-rollback-linux-x86_64-cp312 -type f -print0 \
             | sort -z | xargs -0 sha256sum | sed -E 's|  [^/]*/|  |' > SHA256SUMS
       - uses: actions/attest-build-provenance@v3
         with:
@@ -531,6 +564,17 @@ jobs:
         run: |
           test -n "$IMAGE_DIGEST"
           printf 'Controller image: `ghcr.io/ozmalabs/ozma-controller@%s`\n' "$IMAGE_DIGEST" > release-notes.md
+      - name: Refuse to modify an existing GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Recheck at publication time: successful jobs may be reused on rerun.
+          response=$(gh api --include "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" 2>/dev/null || true)
+          status=$(awk 'NR == 1 && /^HTTP\// {print $2}' <<< "$response")
+          if [ "$status" != 404 ]; then
+            echo "::error::The GitHub release must be absent before publishing (HTTP ${status:-unknown}). If an earlier attempt created it, contact the release owner."
+            exit 1
+          fi
       - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           prerelease: ${{ contains(github.ref_name, '-') }}
@@ -546,5 +590,6 @@ jobs:
             artifacts/ozma-webrtc-helper/*.sha256
             artifacts/wheel-controller/*.whl
             artifacts/ota-artifacts-signed/*.whl.sig.json
+            artifacts/ozma-python-rollback-linux-x86_64-cp312/*.tar.gz
           fail_on_unmatched_files: true
           generate_release_notes: true

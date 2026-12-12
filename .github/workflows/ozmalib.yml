@@ -66,9 +66,7 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - name: Build ozmalib wheel with maturin
-        run: |
-          python -m pip install --upgrade pip maturin
-          maturin build --release --manifest-path ozmalib/Cargo.toml --out dist
+        run: python -m pip wheel --no-deps ozmalib/ --wheel-dir dist
       - name: Install wheel in bare venv and run pytest + smoke tests
         run: |
           REPO_ROOT="$PWD"

@@ -1,5 +1,26 @@
 # Plan execution status
 
+## Zigbee IR and providers
+
+The SDK contract and roadmap are in `sdk/spec/prose/profiles/zigbee-ir.md`.
+`ozma-zigbee` currently provides opaque IR preservation, provider-scoped
+snapshot boundaries, and bounded ZHA JSON capture/export. These are contract
+foundations only: there is no live ZHA integration, Ziggurat dependency,
+coordinator runtime, or qualified Zigbee radio support yet. Unit tests cover
+serialized opaque-state round trips and provider mismatch rejection.
+Upstream assessment: Ziggurat exposes a binary v2 COBS/WebSocket control
+protocol, requires host-owned durable network persistence, and leaves ZCL to
+the application layer. Its current manifest declares Apache-2.0; upstream is
+not pinned or vendored. These constraints are recorded in the SDK plan and
+must inform the backend design before a fork is started.
+The crate also has a typed candidate durable network-state model with explicit
+key wrappers, redacted debug output, monotonic counters, and duplicate/channel
+validation. It is not yet mapped to every Ziggurat persisted variant and does
+not qualify restart or restore behavior.
+The runtime also includes a compatibility-report/dry-run gate that blocks
+apply when unsupported state, rejoin, or destructive steps are reported. No
+provider translator currently produces such reports from real source data.
+
 Tracking the implementation of [`node-hermes-parity.md`](node-hermes-parity.md)
 and the Rust reconciliation in
 [`rust-reconciliation-plan.md`](rust-reconciliation-plan.md). This file records
@@ -132,6 +153,11 @@ unavailable-gadget fallbacks, and opt-in loopback NBD start/status/stop; they
 also never touch a real UDC, ConfigFS mount, or block device.
 
 ## Rust reconciliation — Phase 4: cutover assets
+
+The [2026-12-06 release assessment](phase4-cutover-audit.md#current-assessment-and-release-plan-2026-12-06)
+is the current decision. The overlap runs and waiver below apply to the historical
+`6b881a1` baseline; a published overlap release and available rollback tag were
+not verified. Requalify a frozen release candidate before retiring any Python tree.
 
 | Item | Status | Evidence |
 |---|---|---|

@@ -121,8 +121,14 @@ from .measurement import (
 from .measurement_engine import MeasurementEngine
 from .binding_loop import BindingLoop, AppStateResolver, EvaluationResult
 from .formats import (
+    EvidenceBasis,
+    EvidenceFreshness,
+    PropertyEvidence,
+    PropertyConstraintResult,
     VideoFormat,
     AudioFormat,
+    SubtitleFormat,
+    MediaPresentationFormat,
     HidFormat,
     ScreenFormat,
     RgbFormat,
@@ -141,6 +147,8 @@ from .formats import (
     restrict_formats,
     fixate_format,
     negotiate_format,
+    property_evidence_freshness,
+    check_required_properties,
     video_bandwidth_uncompressed,
     audio_bandwidth_uncompressed,
     hid_bandwidth,
@@ -148,6 +156,22 @@ from .formats import (
     rgb_bandwidth,
     serial_bandwidth_bytes_per_sec,
 )
+from .transforms import (
+    TransformEvidence,
+    TransformCapability,
+    TransformPlan,
+    TransformPlanningError,
+    plan_transforms,
+)
+from .probe import ProbeError, parse_ffprobe_document, probe_local_file
+from .ffmpeg_executor import (
+    FfmpegExecutionError,
+    FfmpegExecutionResult,
+    VerifiedFfmpegTransform,
+    verify_ffmpeg_video_transform,
+    execute_ffmpeg_plan,
+)
+from .ffmpeg_provider import FfmpegBuildInventory, FfmpegDiscoveryError, discover_ffmpeg_build
 
 __all__ = [
     # Phase 1 — graph model
@@ -209,8 +233,16 @@ __all__ = [
     # Phase 2 — router
     "Router",
     # Phase 3 — format system
+    "EvidenceBasis",
+    "EvidenceFreshness",
+    "PropertyEvidence",
+    "PropertyConstraintResult",
+    "property_evidence_freshness",
+    "check_required_properties",
     "VideoFormat",
     "AudioFormat",
+    "SubtitleFormat",
+    "MediaPresentationFormat",
     "HidFormat",
     "ScreenFormat",
     "RgbFormat",
@@ -235,6 +267,23 @@ __all__ = [
     "screen_bandwidth_raw",
     "rgb_bandwidth",
     "serial_bandwidth_bytes_per_sec",
+    # Media transform planning
+    "TransformEvidence",
+    "TransformCapability",
+    "TransformPlan",
+    "TransformPlanningError",
+    "plan_transforms",
+    "ProbeError",
+    "parse_ffprobe_document",
+    "probe_local_file",
+    "FfmpegExecutionError",
+    "FfmpegExecutionResult",
+    "VerifiedFfmpegTransform",
+    "verify_ffmpeg_video_transform",
+    "execute_ffmpeg_plan",
+    "FfmpegBuildInventory",
+    "FfmpegDiscoveryError",
+    "discover_ffmpeg_build",
     # Phase 6 — monitoring, journal, trend alerts, metric time series
     "StateChangeType",
     "StateChangeRecord",

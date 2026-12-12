@@ -106,6 +106,13 @@ root, or records them in `/etc/ozma/install-operator-commands.txt` under
   is used. `--provision`, `--provision-restart`, and `--provision-evdev` edit
   host XML or devices and stay off by default. Proxmox configuration is never
   edited.
+- For system libvirt guests, set `LIBVIRT_DEFAULT_URI=qemu:///system` in
+  `ozma-virtual-node.env`. Put the dedicated Ozma QMP socket outside `/tmp`
+  because the service uses `PrivateTmp=yes`, and grant the service account
+  access through a dedicated group. QMP capture also needs `TMPDIR` set to a
+  directory visible to both the node and QEMU and writable by both. On an
+  AppArmor host, authorize the exact socket path and frame-file pattern in the
+  QEMU policy. Keep the frame directory restricted to the service accounts.
 - Desktop profile: a system unit runs as `ozma-node` and cannot see a logged-in
   user's PipeWire session. Prefer a user unit (`systemctl --user`) or grant the
   desktop session explicitly. `ProtectHome=yes` is correct for system units and

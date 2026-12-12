@@ -288,6 +288,16 @@ ConverterPlugin:
     returns: ConverterHandle
 ```
 
+For media execution, register each concrete build or hardware engine as a
+provider and expose only input/output pairs it can execute. A pair also carries
+the provider revision, evidence state (`declared`, `discovered`, or `verified`),
+normalized quality loss from 0 (none) to 1 (complete loss), estimated latency,
+and resource requirements. The routing
+planner may use only `verified` pairs for executable plans; declared or
+discovered pairs can inform inventory but cannot establish a runnable path.
+Keep estimates separate from execution evidence, and probe the materialized
+output before reporting preservation of color, HDR, tracks, or quality.
+
 ### Switch plugin
 
 A switch plugin controls an external switching device (KVM switch, HDMI matrix,

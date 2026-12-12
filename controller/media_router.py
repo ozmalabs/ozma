@@ -232,6 +232,37 @@ class MediaRouter:
             raise MediaRouterError(f"Jellyfin HTTP {r.status_code}: {r.text[:200]}")
         return r.json()
 
+    async def search_jellyfin(
+        self, query: str, kind: str = "auto", limit: int = 10, *, descriptions: bool = False
+    ) -> list[MediaItem]:
+        include = {
+            "movie": "Movie",
+            "series": "Series",
+            "episode": "Episode",
+            "auto": "Movie,Series",
+        }.get(kind, "Movie,Series")
+        params = {
+            "searchTerm": query,
+            "IncludeItemTypes": include,
+            "Recursive": "true",
+            "Limit": limit,
+            "Fields": "ProductionYear,UserData,Overview,Tags,Genres,ProviderIds" if descriptions else "ProductionYear,UserData",
+        }
+        if self.config.jellyfin_user_id:
+            params["UserId"] = self.config.jellyfin_user_id
+        data = await self._jellyfin("/Items", params)
+        return [
+            MediaItem(
+                id=item.get("Id", ""),
+                title=item.get("Name", ""),
+                year=item.get("ProductionYear"),
+                kind="series" if item.get("Type") == "Series" else "movie",
+                source="jellyfin",
+                raw=item,
+            )
+            for item in data.get("Items", [])
+        ]
+
     async def search(self, query: str, kind: str = "auto", limit: int = 10) -> list[MediaItem]:
         query = query.strip()
         if not query:
@@ -240,34 +271,8 @@ class MediaRouter:
 
         # Jellyfin is the authoritative library when configured.
         if self.config.jellyfin_enabled:
-            include = {
-                "movie": "Movie",
-                "series": "Series",
-                "episode": "Episode",
-                "auto": "Movie,Series",
-            }.get(kind, "Movie,Series")
             try:
-                data = await self._jellyfin(
-                    "/Items",
-                    {
-                        "searchTerm": query,
-                        "IncludeItemTypes": include,
-                        "Recursive": "true",
-                        "Limit": limit,
-                        "Fields": "ProductionYear,UserData",
-                    },
-                )
-                for x in data.get("Items", []):
-                    items.append(
-                        MediaItem(
-                            id=x.get("Id", ""),
-                            title=x.get("Name", ""),
-                            year=x.get("ProductionYear"),
-                            kind="series" if x.get("Type") == "Series" else "movie",
-                            source="jellyfin",
-                            raw=x,
-                        )
-                    )
+                items.extend(await self.search_jellyfin(query, kind, limit))
             except MediaRouterError as exc:
                 log.warning("Jellyfin search failed: %s", exc)
 

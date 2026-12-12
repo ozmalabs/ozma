@@ -42,25 +42,99 @@ its `media_type` field. Consumers MUST ignore unrecognised media types.
 
 ```yaml
 VideoFormat:
+  schema_version: uint          # currently 2; identifies this serialized contract
   codec: string                 # "raw", "h264", "h265", "av1", "vp9", "mjpeg", "ndi"
   container: string?            # "rtp", "rtsp", "hls", "mpegts", "raw", null
   resolution: Resolution        # { w: uint, h: uint }
   framerate: float              # frames per second
-  color_space: string?          # "bt709", "bt2020", "srgb"
+  color_space: string?          # legacy aggregate; prefer explicit fields below
   bit_depth: uint?              # 8, 10, 12
-  hdr: bool?                    # HDR metadata present
+  hdr: bool?                    # true/false only when known; omitted means unknown
   chroma_subsampling: string?   # "4:4:4", "4:2:2", "4:2:0"
   bitrate_bps: uint64?          # for compressed codecs
   profile: string?              # codec profile ("main", "high", "baseline")
   level: string?                # codec level
   keyframe_interval: uint?      # frames between keyframes
   lossy: bool                   # true for all compressed codecs except lossless modes
+  pixel_format: string?
+  color_primaries: string?      # e.g. bt709, bt2020
+  transfer_characteristics: string? # e.g. bt709, smpte2084, arib-std-b67
+  matrix_coefficients: string?  # e.g. bt709, bt2020nc
+  color_range: string?          # full or limited
+  hdr_format: string?           # hdr10, hdr10_plus, hlg, dolby_vision
+  dolby_vision_profile: uint?
+  mastering_display: object?    # preserve probe fields without fabricating absent values
+  content_light: object?       # e.g. MaxCLL and MaxFALL when reported
+  interlaced: bool?             # omitted means unknown
+  frame_rate_mode: string?      # constant, variable, or unknown by omission
+  evidence: object?             # per-property source, basis, confidence, and freshness
 ```
+
+For schema version 2, absent optional color and HDR properties mean unknown.
+They MUST NOT be interpreted as SDR, BT.709, full range, or a compatible Dolby
+Vision base layer. `hdr` is a derived summary only when the source provides
+enough evidence; `hdr_format` and the original color and HDR metadata carry the
+actual distinctions. When reading version 1 records, the historical default
+`hdr: false` cannot establish that the source was SDR; readers SHOULD treat a
+missing v1 `hdr` field as unknown. Preserve unknown and source evidence through
+negotiation and serialization.
+
+`MediaPresentationFormat` schema version 1 groups one container presentation
+with its video, audio, and subtitle tracks. A subtitle track records codec,
+text/image kind, language, role, forced and SDH properties, whether the track
+needs burn-in for a receiver, and per-field evidence. Unknown values remain
+omitted. Image subtitles must not be treated as renderable text, and a receiver
+that cannot render an image subtitle needs a verified burn-in transform before
+the path can be planned.
+
+The controller's `probe_local_file` adapter invokes local `ffprobe` without a
+shell, with a timeout and a 2 MiB output cap. It binds observations to a
+size/mtime source revision and gives field evidence a default 24-hour lifetime.
+It preserves reported color fields and HDR side data. It classifies HDR10 only
+when PQ transfer and mastering-display side data are both present, and Dolby
+Vision only when DOVI side data includes a profile. A transfer tag alone does
+not establish HDR. Subtitle burn-in remains receiver-dependent and unknown.
+
+`verify_ffmpeg_video_transform` can qualify a specific video-encode edge using
+a local fixture: it probes and checks the declared source format, executes the
+selected build's encoder, probes the output, checks target fields and container,
+and verifies audio/subtitle track continuity. The resulting verified capability
+is tied to that FFmpeg build fingerprint. The caller still supplies estimated
+quality loss and latency; this verification does not measure visual quality or
+generalize beyond the exercised fixture and settings.
+
+`execute_ffmpeg_plan` currently materializes verified `remux`, `video_encode`,
+and `audio_encode` steps. It stages in the destination directory, probes each
+step output, checks the declared target codec and known format fields, checks
+audio/subtitle track continuity, and publishes without overwriting an existing
+path. It also checks the transform's FFmpeg revision against the selected build
+and verifies the mapped encoder is listed by that build. The
+`discover_ffmpeg_build` inventory reports available encoders, decoders, filters,
+and build flags; these are discovery evidence only. The executor does not yet
+measure perceptual quality, execute tone mapping or subtitle burn-in, or select
+among hardware backends.
+
+The optional `evidence` map is keyed by the property name and records the
+provenance of that property. Its basis is `declared`, `probed`, `measured`, or
+`inferred`; it also carries a non-empty source identifier and may carry
+confidence in `[0,1]`, `observed_at`, and `expires_at` timestamps. An evidence
+record without `observed_at` has unknown freshness. Omit an evidence entry when
+provenance is unavailable. Do not synthesize evidence for default values.
+Consumers must treat expired observations as stale and must not use unknown or
+stale values to satisfy a hard media constraint without a refresh or an
+explicit policy that permits stale evidence.
+
+`check_required_properties` enforces this rule for concrete format records.
+`plan_transforms` accepts `required_target_properties` and rejects values that
+are absent, lack observation time, are expired, or do not match the requested
+value. The general graph `ConstraintChecker` still negotiates advertised port
+ranges separately and does not yet consume concrete media facts.
 
 **AudioFormat**:
 
 ```yaml
 AudioFormat:
+  schema_version: uint          # currently 2; identifies this serialized contract
   codec: string                 # "pcm", "opus", "aac", "flac", "vban", "aes67"
   container: string?            # "rtp", "vban", "raw", null
   sample_rate: uint             # Hz (44100, 48000, 96000, 192000)
@@ -72,6 +146,11 @@ AudioFormat:
   lossy: bool                   # true for opus, aac, mp3, etc.
   channel_layout: string?       # "stereo", "5.1", "7.1", "7.1.4", "custom"
   channel_map: string[]?        # per-channel labels: ["FL","FR","FC","LFE","SL","SR"]
+  profile: string?              # codec profile when known
+  language: string?             # track language tag
+  role: string?                  # main, commentary, descriptive, etc.
+  loudness_lufs: float?          # measured or declared integrated loudness
+  evidence: object?              # per-property evidence, same contract as video
 ```
 
 When `channel_layout` is `"custom"`, a `channel_map` MUST be provided. For

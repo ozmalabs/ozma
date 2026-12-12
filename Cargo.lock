@@ -5764,6 +5764,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ozma-zigbee"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 1.0.69",
+]
+
+[[package]]
 name = "p256"
 version = "0.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

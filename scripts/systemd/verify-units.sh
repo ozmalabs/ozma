@@ -100,11 +100,12 @@ fi
 
 if [ "$MODE" != "system" ]; then
     mkdir -p "$TMPDIR/user"
+    mkdir -m 700 "$TMPDIR/user-runtime"
     for unit in $units; do
         dest="$TMPDIR/user/$unit"
         render_user "$SCRIPT_DIR/$unit" "$dest"
         # shellcheck disable=SC2086
-        verify_one user "$unit" "$dest" systemd-analyze --user
+        verify_one user "$unit" "$dest" env XDG_RUNTIME_DIR="$TMPDIR/user-runtime" systemd-analyze --user
     done
 fi
 

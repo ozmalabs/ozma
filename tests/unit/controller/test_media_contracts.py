@@ -1,0 +1,76 @@
+from __future__ import annotations
+
+import pytest
+
+from controller.media_contracts import (
+    CapabilityEvidence,
+    CapabilityStatus,
+    EvidenceKind,
+    ProviderCapability,
+    ProviderContract,
+    UpdateMode,
+    repository_baseline_contracts,
+)
+
+
+def test_provider_contract_serializes_versioned_scoped_evidence():
+    contract = ProviderContract(
+        provider="jellyfin",
+        revision="adapter-1",
+        capabilities=(ProviderCapability(
+            operation="read_catalog",
+            profile="user-scoped-search",
+            status=CapabilityStatus.limited,
+            media_types=("movie", "series"),
+            auth_scopes=("catalog.read", "availability.read"),
+            state_authority="jellyfin",
+            update_mode=UpdateMode.request,
+            limitations=("Interactive search only; no durable ingestion cursor.",),
+            evidence=(CapabilityEvidence(
+                EvidenceKind.repository,
+                "controller/media_router.py:search_jellyfin",
+            ),),
+        ),),
+    )
+
+    data = contract.to_dict()
+
+    assert data["contract_version"] == 1
+    assert data["provider"] == "jellyfin"
+    capability = data["capabilities"][0]
+    assert capability["status"] == "limited"
+    assert capability["auth_scopes"] == ["catalog.read", "availability.read"]
+    assert capability["evidence"][0]["kind"] == "repository"
+    assert "credential" not in str(data).casefold()
+
+
+def test_polling_capability_requires_interval_and_only_polling_uses_interval():
+    with pytest.raises(ValueError):
+        ProviderCapability("observe_session", CapabilityStatus.limited, update_mode=UpdateMode.poll)
+    with pytest.raises(ValueError):
+        ProviderCapability(
+            "observe_session", CapabilityStatus.limited,
+            poll_interval_seconds=15, update_mode=UpdateMode.event,
+        )
+
+
+def test_contract_rejects_duplicate_profiles_and_unknown_version():
+    capability = ProviderCapability("search", CapabilityStatus.supported)
+    with pytest.raises(ValueError):
+        ProviderContract("provider", "1", (capability, capability))
+    with pytest.raises(ValueError):
+        ProviderContract("provider", "1", (capability,), contract_version=99)
+
+
+def test_repository_baseline_keeps_provider_authority_and_qualification_separate():
+    contracts = {item.provider: item for item in repository_baseline_contracts()}
+
+    assert set(contracts) == {"jellyfin", "seerr", "radarr", "kodi", "plex"}
+    jellyfin = {item.operation: item for item in contracts["jellyfin"].capabilities}
+    assert jellyfin["play"].status == CapabilityStatus.delegated
+    assert jellyfin["play"].state_authority == "jellyfin"
+    assert all(evidence.kind == EvidenceKind.repository for item in jellyfin.values() for evidence in item.evidence)
+    assert all(not item.evidence or all(
+        evidence.kind != EvidenceKind.client_qualification
+        for evidence in item.evidence
+    ) for contract in contracts.values() for item in contract.capabilities)

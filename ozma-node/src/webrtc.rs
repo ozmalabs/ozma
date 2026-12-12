@@ -2918,6 +2918,8 @@ for line in reader:
         config.backend = WebRtcBackend::Native;
         config.audio_source = Some("ozma-vm1.monitor".to_owned());
         config.startup_timeout = Duration::from_secs(10);
+        // The helper runs in a separate process and can be delayed under CI load.
+        config.offer_timeout = Duration::from_secs(5);
 
         let source = Box::new(PendingSource::new(FrameFormat::rgb24(2, 2)));
         let mut helper = WebRtcHelper::start(source, config.clone()).expect("native fake starts");

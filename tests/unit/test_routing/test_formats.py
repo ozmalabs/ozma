@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent / "controller"))
@@ -12,6 +13,8 @@ import pytest
 from routing.model import MediaType
 from routing.formats import (
     AudioFormat,
+    EvidenceBasis,
+    EvidenceFreshness,
     ControlFormat,
     ControlInputSet,
     DataFormat,
@@ -23,8 +26,12 @@ from routing.formats import (
     HidFormat,
     NegotiationFailure,
     NumericRange,
+    MediaPresentationFormat,
+    PropertyEvidence,
+    check_required_properties,
     RgbFormat,
     ScreenFormat,
+    SubtitleFormat,
     VideoFormat,
     audio_bandwidth_uncompressed,
     enumerate_formats,
@@ -36,6 +43,7 @@ from routing.formats import (
     screen_bandwidth_raw,
     serial_bandwidth_bytes_per_sec,
     video_bandwidth_uncompressed,
+    property_evidence_freshness,
 )
 
 pytestmark = pytest.mark.unit
@@ -100,6 +108,98 @@ class TestVideoFormat:
         assert d["codec"] == "h264"
         assert d["width"] == 1920
         assert d["framerate"] == 60.0
+        assert d["schema_version"] == 2
+        assert "hdr" not in d  # Unknown is not an SDR declaration.
+
+    def test_explicit_color_and_hdr_metadata_roundtrip(self):
+        vf = VideoFormat(
+            codec="hevc", bit_depth=10, color_primaries="bt2020",
+            transfer_characteristics="smpte2084", matrix_coefficients="bt2020nc",
+            color_range="limited", hdr=True, hdr_format="hdr10",
+            mastering_display={"max_luminance": "1000"},
+            content_light={"max_content_light_level": 1000},
+            interlaced=False, frame_rate_mode="constant",
+        )
+        data = vf.to_dict()
+        assert data["hdr"] is True
+        assert data["hdr_format"] == "hdr10"
+        assert data["color_primaries"] == "bt2020"
+        assert data["transfer_characteristics"] == "smpte2084"
+        assert data["matrix_coefficients"] == "bt2020nc"
+        assert data["interlaced"] is False
+        assert data["mastering_display"] == {"max_luminance": "1000"}
+
+    def test_explicit_sdr_is_distinct_from_unknown(self):
+        assert "hdr" not in VideoFormat().to_dict()
+        assert VideoFormat(hdr=False).to_dict()["hdr"] is False
+
+    def test_property_evidence_preserves_basis_source_and_freshness(self):
+        evidence = PropertyEvidence(
+            basis=EvidenceBasis.probed,
+            source="ffprobe 7.1",
+            confidence=0.99,
+            observed_at="2026-12-12T12:00:00Z",
+            expires_at="2026-12-13T12:00:00Z",
+        )
+        data = VideoFormat(
+            codec="hevc", transfer_characteristics="smpte2084",
+            evidence={"transfer_characteristics": evidence},
+        ).to_dict()
+        assert data["evidence"]["transfer_characteristics"] == {
+            "basis": "probed",
+            "source": "ffprobe 7.1",
+            "confidence": 0.99,
+            "observed_at": "2026-12-12T12:00:00Z",
+            "expires_at": "2026-12-13T12:00:00Z",
+        }
+
+    def test_property_evidence_rejects_invalid_confidence(self):
+        with pytest.raises(ValueError):
+            PropertyEvidence(EvidenceBasis.inferred, "metadata mapping", confidence=1.1)
+
+    def test_property_freshness_is_unknown_fresh_or_stale(self):
+        observation = PropertyEvidence(
+            EvidenceBasis.probed, "ffprobe", observed_at="2026-12-12T10:00:00Z",
+            expires_at="2026-12-12T11:00:00Z",
+        )
+        media = VideoFormat(codec="hevc", hdr=True, evidence={"hdr": observation})
+        assert property_evidence_freshness(media, "hdr", at=datetime(2026, 12, 12, 10, 30, tzinfo=timezone.utc)) == EvidenceFreshness.fresh
+        assert property_evidence_freshness(media, "hdr", at=datetime(2026, 12, 12, 11, 0, tzinfo=timezone.utc)) == EvidenceFreshness.stale
+        assert property_evidence_freshness(media, "hdr", at=datetime(2026, 12, 12, 9, 0, tzinfo=timezone.utc)) == EvidenceFreshness.unknown
+        assert property_evidence_freshness(VideoFormat(hdr=True), "hdr") == EvidenceFreshness.unknown
+        no_timestamp = VideoFormat(
+            hdr=True, evidence={"hdr": PropertyEvidence(EvidenceBasis.declared, "user")},
+        )
+        assert property_evidence_freshness(no_timestamp, "hdr", at=datetime(2026, 12, 12, 10, 30, tzinfo=timezone.utc)) == EvidenceFreshness.unknown
+
+    def test_evidence_timestamp_requires_timezone_and_order(self):
+        with pytest.raises(ValueError):
+            PropertyEvidence(EvidenceBasis.probed, "ffprobe", observed_at="2026-12-12T10:00:00")
+        with pytest.raises(ValueError):
+            PropertyEvidence(
+                EvidenceBasis.probed, "ffprobe", observed_at="2026-12-12T10:00:00Z",
+                expires_at="2026-12-12T09:00:00Z",
+            )
+
+    def test_required_property_needs_matching_fresh_evidence(self):
+        now = datetime(2026, 12, 12, 10, 30, tzinfo=timezone.utc)
+        known = VideoFormat(
+            hdr_format="hdr10",
+            evidence={"hdr_format": PropertyEvidence(
+                EvidenceBasis.probed, "ffprobe", observed_at="2026-12-12T10:00:00Z",
+                expires_at="2026-12-12T11:00:00Z",
+            )},
+        )
+        assert check_required_properties(known, {"hdr_format": "hdr10"}, at=now).satisfied
+        assert not check_required_properties(VideoFormat(hdr_format="hdr10"), {"hdr_format": "hdr10"}, at=now).satisfied
+        stale = VideoFormat(
+            hdr_format="hdr10",
+            evidence={"hdr_format": PropertyEvidence(
+                EvidenceBasis.probed, "ffprobe", observed_at="2026-12-12T08:00:00Z",
+                expires_at="2026-12-12T09:00:00Z",
+            )},
+        )
+        assert "stale" in check_required_properties(stale, {"hdr_format": "hdr10"}, at=now).violations[0]
 
     def test_lossy_flag(self):
         assert not VideoFormat(codec="raw").lossy
@@ -118,6 +218,44 @@ class TestAudioFormat:
     def test_compressed_uses_bitrate(self):
         af = AudioFormat(codec="opus", bitrate_bps=128_000)
         assert af.bandwidth_bps == 128_000
+
+    def test_serializes_profile_track_and_property_evidence(self):
+        af = AudioFormat(
+            codec="aac", profile="LC", language="en", role="commentary",
+            evidence={"language": PropertyEvidence(EvidenceBasis.probed, "ffprobe")},
+        )
+        data = af.to_dict()
+        assert data["schema_version"] == 2
+        assert data["profile"] == "LC"
+        assert data["role"] == "commentary"
+        assert data["evidence"]["language"]["basis"] == "probed"
+
+
+def test_media_presentation_preserves_independent_audio_and_subtitle_tracks():
+    subtitle = SubtitleFormat(
+        codec="hdmv_pgs_subtitle", kind="image", language="eng", role="SDH",
+        forced=False, hearing_impaired=True, requires_burn_in=True, stream_index=3,
+        evidence={"kind": PropertyEvidence(EvidenceBasis.probed, "ffprobe")},
+    )
+    presentation = MediaPresentationFormat(
+        container="mkv",
+        video=VideoFormat(codec="hevc", hdr=None),
+        audio_tracks=[AudioFormat(codec="eac3", language="eng", role="main")],
+        subtitle_tracks=[subtitle],
+    ).to_dict()
+
+    assert "hdr" not in presentation["video"]
+    assert presentation["audio_tracks"][0]["role"] == "main"
+    assert presentation["subtitle_tracks"][0]["kind"] == "image"
+    assert presentation["subtitle_tracks"][0]["requires_burn_in"] is True
+    assert presentation["subtitle_tracks"][0]["evidence"]["kind"]["basis"] == "probed"
+
+
+def test_subtitle_format_rejects_unknown_kind_and_negative_stream_index():
+    with pytest.raises(ValueError):
+        SubtitleFormat(kind="bitmap")
+    with pytest.raises(ValueError):
+        SubtitleFormat(stream_index=-1)
 
     def test_to_dict(self):
         af = AudioFormat(codec="pcm", sample_rate=96000, channels=6)

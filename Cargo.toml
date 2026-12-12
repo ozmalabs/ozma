@@ -52,6 +52,7 @@ members = [
     "ozma-target",
     "ozma-android-ffi",
     "ozma-component",
+    "ozma-zigbee",
 ]
 
 [workspace.dependencies]
