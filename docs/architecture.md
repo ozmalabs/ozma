@@ -14,6 +14,10 @@ describe responsibilities. They are not a mandatory software stack, process
 layout, or set of separate networks. The fabric is the logical graph of those
 relationships; implementations can maintain different views of it.
 
+The [alpha integration review](alpha-integration-review.md#controller-and-node-boundaries)
+maps these responsibilities to a proposed incremental extraction of the Setup
+handlers, with route compatibility and native effect checks at each change.
+
 ## Diagram views
 
 Each tab looks at the same system through a different aperture. Here

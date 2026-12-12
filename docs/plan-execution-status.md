@@ -1,5 +1,33 @@
 # Plan execution status
 
+## December 12 integration review
+
+Local review of Ozma `1d7665c362e54a259756d1dcc1bf8241d37ff9e7` with SDK
+`549db9beb5949d2d99e502ddca838de88d7c43fd`, initialized from the gitlink.
+The release-floor record below applies to its named tag. Here
+`git -C sdk describe --tags` returned `v0.1.0-dev.12-4-g549db9b` while
+`sdk/VERSION` still contained `0.1.0-dev.12`.
+
+| Local command from the repository root (Bash) | Observation |
+|---|---|
+| `python3 -m unittest discover -s sdk/conformance/suites/runtime` | 5 passed against the pinned SDK |
+| `node --test web/session-candidates.test.mjs` | 8 passed, browser candidate selection only |
+| `python3 -m pytest tests/unit/controller/test_node_api_token_proxy.py -k setup_plan` | 2 passed after supplying PyNaCl and PyJWT in an isolated environment |
+| `python3 -m pytest tests/unit/controller/test_{media_index,media_contracts,jellyfin_catalog}.py` | 15 passed |
+| `python3 -m pytest tests/unit/test_routing/test_{ffmpeg_executor,ffmpeg_provider,formats,probe,transforms}.py` | 94 passed, 1 failed on FFmpeg n9.1 |
+
+The failing inventory test expected `scale`. The local `ffmpeg -hide_banner
+-filters` listed it with two flag positions. The expression in
+[the provider](../controller/routing/ffmpeg_provider.py) requires three and
+returned an empty filter inventory. This result is specific to that listing.
+
+A temporary SQLite exercise submitted item A with an incomplete cursor,
+then item B alone with `completed=True, full_scan=True` for the same scope.
+A became stale. This illustrates the complete-batch assumption in the shared
+index. The current Jellyfin importer collects both pages first. See the
+[acceptance checklist](alpha-integration-review.md) for follow-up tests.
+These results cover local fixtures and tools only.
+
 ## Zigbee IR and providers
 
 The SDK contract and roadmap are in `sdk/spec/prose/profiles/zigbee-ir.md`.
@@ -10,8 +38,10 @@ coordinator runtime, or qualified Zigbee radio support yet. Unit tests cover
 serialized opaque-state round trips and provider mismatch rejection.
 Upstream assessment: Ziggurat exposes a binary v2 COBS/WebSocket control
 protocol, requires host-owned durable network persistence, and leaves ZCL to
-the application layer. Its current manifest declares Apache-2.0; upstream is
-not pinned or vendored. These constraints are recorded in the SDK plan and
+the application layer. Its current manifest declares Apache-2.0; the upstream runtime
+is not vendored. The [frame client](../ozma-zigbee/src/ziggurat_client.rs)
+pins the protocol to `b846c8e7092d3a545561f5bf79f7d50784f28cda` for binary
+exchange only. These constraints are recorded in the SDK plan and
 must inform the backend design before a fork is started.
 The crate also has a typed candidate durable network-state model with explicit
 key wrappers, redacted debug output, monotonic counters, and duplicate/channel

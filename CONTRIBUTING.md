@@ -2,6 +2,11 @@
 
 Thank you for contributing to ozma. This document covers the process and guidelines.
 
+For alpha work, select a [project work package](docs/project-plan.md#work-packages)
+and use the [integration checklist](docs/alpha-integration-review.md#development-workflow)
+to identify required fixtures, provider evidence and rollback tests. Include
+the runtime and SDK commits in the test report.
+
 ## Developer Certificate of Origin (DCO)
 
 All contributions must include a DCO sign-off. This certifies that you have the

@@ -5,6 +5,7 @@ Technical documentation for the Ozma software-defined KVM fabric.
 ## Contents
 
 - [Ozma project plan](project-plan.md) — active roadmap, dependencies, acceptance gates, and SDK adoption
+- [Alpha integration checklist](alpha-integration-review.md) — Setup, SDK pinning, media performance, provider expansion and CI
 - [Plan archive](archive/plans/README.md) — earlier implementation plans and their corresponding work packages
 - [Architecture](architecture.md) — fabric domains, Ozma Core and HAL, Device IR, and implementation gaps
 - [SDK migration ledger](sdk-reference-migration-ledger.md) — source clauses, compatibility decisions, and past qualification

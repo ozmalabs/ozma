@@ -10,6 +10,14 @@ evidence-backed format and transformation model is foundational to Ozma-owned
 delivery and processing. Delegated delivery can ship using the provider's
 negotiation and observed receiver outcomes.
 
+## First runtime acceptance work
+
+Follow the [P4 and S3 checklist](alpha-integration-review.md#p4-and-s3-make-media-decisions-measurable)
+for FFmpeg inventory compatibility, bounded scoped search and atomic catalog
+publication. Keep a complete scan in one batch until the index can distinguish
+an entire scan from its last page. Verify delegated receiver playback before
+using the same evidence to prioritize native transforms.
+
 ## 1. Goal
 
 Build an Ozma media application that finds, indexes, requests, prepares,

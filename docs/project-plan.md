@@ -7,6 +7,23 @@ consumer, and the [plan archive](archive/plans/README.md) for detailed prior
 requirements and decisions. The [architecture](architecture.md), specifications,
 provider matrices, and acceptance reports remain reference material.
 
+## December 12 implementation priorities
+
+Use the [alpha integration checklist](alpha-integration-review.md) to scope
+changes within the existing milestones. At `1d7665c`, #161 had merged and
+the runtime selected SDK `549db9b`. The December 8 table below records the
+earlier baseline. See [local evidence](plan-execution-status.md#december-12-integration-review).
+
+1. **R1/M0** — distinguish the checked-out SDK commit from its VERSION and
+   put active routing, browser and provider discovery tests in required CI.
+2. **F1/F2/M1** — prove a normal Setup session through receiver and target
+   effects. Exercise retry across controller restart and worker boundaries.
+3. **S3/P4** — test scoped catalog and receiver format selection independently
+   before joining them. Fix FFmpeg inventory compatibility and bound catalog
+   scans and searches. Keep the existing S1 and presentation prerequisites.
+4. **W2/D2/I1** — run the two-host Dashboard and one scoped provider
+   observation as independent demonstrations. Preserve per-provider gates.
+
 ## Starting point and rules
 
 | Baseline | What to count |
@@ -55,7 +72,7 @@ The archive cross-references prior task IDs such as C1–C7, N0–N6 and D0–D4
 
 | ID | Delivery and verification | Depends on |
 |---|---|---|
-| **R1 Baseline and adoption** | Land #161, reconcile the released `dev.12` pin with actual runtime CI, and inventory producers/consumers using SDK main. Prepare the next tag with full historical Protobuf checks, registry and schema resolution, round-trip fidelity, codegen/package checks (Rust, Python, TS and other shipped bindings), and signed-artifact tests. Test explicit/legacy HAL CAN, display sandbox, Git errors, bootstrap selector and peer compatibility before advancing the gitlink. | Entry work; delivers M0 |
+| **R1 Baseline and adoption** | Reconcile the merged #161 evidence and released `dev.12` baseline with the later `549db9b` gitlink and actual runtime CI, and inventory producers/consumers using SDK main. Prepare the next tag with full historical Protobuf checks, registry and schema resolution, round-trip fidelity, codegen/package checks (Rust, Python, TS and other shipped bindings), and signed-artifact tests. Test explicit/legacy HAL CAN, display sandbox, Git errors, bootstrap selector and peer compatibility before advancing the gitlink. | Entry work; delivers M0 |
 | **R2 Public contracts** | Adopt the pinned controller OpenAPI projection in one external client first; keep FastAPI generation canonical and reconcile mobile DTO/codegen drift. Cover auth, errors, and response shapes before adding public operations. Preserve the node HTTP, JSON Hello and negotiated Protobuf compatibility paths. | R1 for released adoption |
 | **R3 Ship and document** | Verify packages/install/upgrade/rollback, CI by OS/arch and supported providers, and migration notes. Publish the qualified scope to `ozma.sh` and the pinned SDK reference to `ozma.dev`; verify independent `connect.ozma.sh` routing and actual download links. Track runtime and SDK versions separately. | Applicable platform and feature gates |
 
