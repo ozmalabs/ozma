@@ -52,6 +52,7 @@ members = [
     "ozma-target",
     "ozma-android-ffi",
     "ozma-component",
+    "ozma-capability",
     "ozma-zigbee",
 ]
 
@@ -82,3 +83,10 @@ aws-lc-rs   = { version = "1.19", default-features = false, features = ["aws-lc-
 prost       = "0.14"
 prost-types = "0.14"
 pbjson      = "0.9"
+base64      = "0.22"
+sha2        = "0.10"
+getrandom   = "0.2"
+tempfile    = "3"
+tower       = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"
+futures-util = { version = "0.3", default-features = false, features = ["std", "sink"] }

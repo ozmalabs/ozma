@@ -1,0 +1,1020 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! The capability end: runs a [`Capability`] over a connection to the core.
+//!
+//! [`CapabilityRuntime`] holds what outlives one connection (the manifest,
+//! the handler, the instance receipts shared by all its connections).
+//! [`CapabilityRuntime::connect_unix`] serves a Rust process capability over
+//! the core's Unix socket; the host uses the same runtime over an in-memory
+//! endpoint for in-process capabilities. [`CoreClient`] makes calls to
+//! contracts and publishes events through the core.
+
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use bytes::Bytes;
+use serde_json::{json, Map, Value};
+use tokio::sync::{mpsc, oneshot, watch, Notify};
+use tokio::time::Instant;
+use tracing::{debug, warn};
+
+use crate::capability::{
+    Body, BodyStream, Capability, Cx, EventDelivery, HandlerError, HttpRequest, HttpResponse,
+    ResponseBody, RpcRequest, WebSocket, WsMessage,
+};
+use crate::fault::{Fault, FaultError};
+use crate::lifecycle::{Lifecycle, LifecycleState};
+use crate::manifest::{Manifest, RouteKind};
+use crate::protocol::{check_call, check_core_request, CapabilityFrameError};
+use crate::receipts::{needs_receipt, receipt_scope, Begin, ReceiptScope, Receipts};
+use crate::session::{
+    ack_value, lock, now_ms, Ack, Chunk, ChunkStream, IdGen, Outstanding, StreamOut, StreamPort,
+    Waiter, Writer,
+};
+use crate::streams::{Disposition, StreamReceiver, CLOSE_ABORTED, CLOSE_TOO_BIG};
+use crate::transport::Endpoint;
+use crate::wire::{
+    body_limit_result, check_response, drain_budget_ms, parse_envelope, Envelope, EventPayload,
+    HelloPayload, HelloResult, HttpPayload, LifecyclePayload, Operation, Phase, Request,
+    RequestEnvelope, RpcPayload, Sent, WireResult, INLINE_BODY_BYTES, REPLY_MARGIN_MS, BodyEnd,
+};
+use crate::Rules;
+
+const HELLO_TIMEOUT: Duration = Duration::from_secs(10);
+const DEFAULT_CALL_TIMEOUT_MS: u64 = 30_000;
+static CONNECTIONS: AtomicU64 = AtomicU64::new(1);
+
+/// Everything about one capability instance that outlives a connection.
+pub struct CapabilityRuntime {
+    manifest: Arc<Manifest>,
+    capability: Arc<dyn Capability>,
+    rules: Rules,
+    receipts: Arc<Mutex<Receipts>>,
+    ids: Arc<IdGen>,
+}
+
+impl CapabilityRuntime {
+    pub fn new(manifest: Arc<Manifest>, capability: Arc<dyn Capability>) -> Arc<Self> {
+        Self::with_rules(manifest, capability, Rules::default())
+    }
+
+    pub fn with_rules(manifest: Arc<Manifest>, capability: Arc<dyn Capability>, rules: Rules) -> Arc<Self> {
+        Arc::new(Self {
+            manifest,
+            capability,
+            rules,
+            receipts: Arc::new(Mutex::new(Receipts::new(600_000))),
+            ids: Arc::new(IdGen::random("k")),
+        })
+    }
+
+    pub fn manifest(&self) -> &Arc<Manifest> {
+        &self.manifest
+    }
+
+    /// Connect to the core's Unix socket and serve until the connection ends.
+    #[cfg(unix)]
+    pub async fn connect_unix(
+        self: &Arc<Self>,
+        socket: impl AsRef<std::path::Path>,
+        launch_handle: &str,
+    ) -> Result<Connection, FaultError> {
+        let stream = tokio::net::UnixStream::connect(socket.as_ref())
+            .await
+            .map_err(|e| FaultError::new(Fault::Unavailable, format!("connect: {e}")))?;
+        let endpoint = crate::transport::unix::framed(stream, &self.manifest.id);
+        self.connect_endpoint(endpoint, launch_handle).await
+    }
+
+    /// Read `OZMA_CAPABILITY_SOCKET` and `OZMA_CAPABILITY_LAUNCH_HANDLE`,
+    /// remove both from the environment, and connect. Call it at start-up,
+    /// before spawning children or threads that read the environment.
+    #[cfg(unix)]
+    pub async fn connect_from_environment(self: &Arc<Self>) -> Result<Connection, FaultError> {
+        let (socket, handle) = crate::wire::take_launch_environment()?;
+        self.connect_unix(socket, &handle).await
+    }
+
+    /// Run the session over an endpoint: send `hello`, then serve.
+    pub async fn connect_endpoint(
+        self: &Arc<Self>,
+        endpoint: Endpoint,
+        launch_handle: &str,
+    ) -> Result<Connection, FaultError> {
+        let Endpoint { tx, rx } = endpoint;
+        let (closed_tx, closed_rx) = watch::channel(false);
+        let inner = Arc::new(Inner {
+            runtime: self.clone(),
+            writer: Writer::new(tx),
+            outstanding: Outstanding::default(),
+            lifecycle: Mutex::new(None),
+            streams: Mutex::new(StreamReceiver::new(8)),
+            feeds: Mutex::new(HashMap::new()),
+            inflight: Mutex::new(HashMap::new()),
+            idle: Notify::new(),
+            connection: CONNECTIONS.fetch_add(1, Ordering::Relaxed),
+            window: AtomicU64::new(8),
+            closed: closed_tx,
+        });
+        let reader = inner.clone();
+        crate::spawn_named(&format!("ozma-capability-session-{}", self.manifest.id), async move {
+            reader.read_loop(rx).await;
+        });
+        let offered = self.manifest.contract;
+        let request_id = self.ids.next();
+        let env = RequestEnvelope::new(
+            request_id.clone(),
+            Request::Hello(HelloPayload {
+                contract: offered,
+                launch_handle: launch_handle.to_string(),
+            }),
+        );
+        let (tx, rx) = oneshot::channel();
+        inner.outstanding.insert(&request_id, Sent::Hello, Waiter::Result(tx));
+        inner.writer.request(&env).await?;
+        let result = match tokio::time::timeout(HELLO_TIMEOUT, rx).await {
+            Ok(Ok(r)) => r,
+            _ => {
+                inner.outstanding.forget(&request_id);
+                inner.shutdown("hello timed out");
+                return Err(FaultError::new(Fault::Uncertain, "hello timed out"));
+            }
+        };
+        let hello: HelloResult = match result {
+            Ok(v) => serde_json::from_value(v)
+                .map_err(|e| FaultError::new(Fault::BackendUnavailable, e.to_string()))?,
+            Err(f) => {
+                inner.shutdown("hello refused");
+                return Err(FaultError::new(f, "hello refused"));
+            }
+        };
+        if hello.capability != self.manifest.id || hello.contract != offered {
+            inner.shutdown("hello bound another capability or ABI");
+            return Err(FaultError::new(
+                Fault::Denied,
+                "core bound the handle to another capability or ABI",
+            ));
+        }
+        {
+            let mut receipts = lock(&self.receipts);
+            if receipts.ttl_ms() != hello.receipt_ttl_ms {
+                *receipts = Receipts::new(hello.receipt_ttl_ms);
+            }
+        }
+        inner.window.store(u64::from(hello.stream_window), Ordering::Relaxed);
+        *lock(&inner.streams) = StreamReceiver::new(hello.stream_window as usize);
+        *lock(&inner.lifecycle) = Some(Lifecycle::new(hello.generation));
+        debug!(capability = %hello.capability, generation = hello.generation, "capability bound");
+        Ok(Connection {
+            core: CoreClient { inner },
+            capability: hello.capability,
+            generation: hello.generation,
+            closed: closed_rx,
+        })
+    }
+}
+
+/// A bound connection to the core.
+pub struct Connection {
+    pub core: CoreClient,
+    pub capability: String,
+    pub generation: u64,
+    closed: watch::Receiver<bool>,
+}
+
+impl Connection {
+    /// Wait until the connection ends (after `unregister`, or when lost).
+    pub async fn closed(&mut self) {
+        let _ = self.closed.wait_for(|c| *c).await;
+    }
+
+    /// Current lifecycle state.
+    pub fn state(&self) -> Option<LifecycleState> {
+        lock(&self.core.inner.lifecycle).as_ref().map(Lifecycle::state)
+    }
+}
+
+/// Calls into the core: `rpc` to required contracts, `event` publishes.
+#[derive(Clone)]
+pub struct CoreClient {
+    inner: Arc<Inner>,
+}
+
+impl std::fmt::Debug for CoreClient {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CoreClient")
+            .field("capability", &self.inner.runtime.manifest.id)
+            .finish()
+    }
+}
+
+/// Options of one outbound call.
+#[derive(Debug, Clone, Default)]
+pub struct CallOptions {
+    pub timeout_ms: Option<u64>,
+    /// Reuse a request ID to retry the same request (receipt replay).
+    pub request_id: Option<String>,
+    /// Act for the principal of a request in flight on this generation.
+    pub on_behalf_of: Option<String>,
+}
+
+impl CoreClient {
+    /// Call a method of a required contract. A missing reply by the
+    /// deadline is `uncertain`; retry with the same `request_id` to learn
+    /// the outcome from the receipt.
+    pub async fn call(&self, contract: &str, major: u32, method: &str, args: Value) -> Result<Value, FaultError> {
+        self.call_with(contract, major, method, args, CallOptions::default())
+            .await
+            .map(|(v, _)| v)
+    }
+
+    /// [`call`](Self::call) with options; returns the value and the request ID used.
+    pub async fn call_with(
+        &self,
+        contract: &str,
+        major: u32,
+        method: &str,
+        args: Value,
+        options: CallOptions,
+    ) -> Result<(Value, String), FaultError> {
+        let manifest = &self.inner.runtime.manifest;
+        check_call(manifest, contract, major, method)?;
+        if let Some(obo) = &options.on_behalf_of {
+            if !lock(&self.inner.inflight).contains_key(obo) {
+                return Err(FaultError::new(Fault::Denied, format!("{obo} is not in flight")));
+            }
+        }
+        let Value::Object(args) = args else {
+            return Err(FaultError::new(Fault::InvalidRequest, "args must be an object"));
+        };
+        let timeout_ms = options.timeout_ms.unwrap_or(DEFAULT_CALL_TIMEOUT_MS);
+        let request_id = options
+            .request_id
+            .unwrap_or_else(|| self.inner.runtime.ids.next());
+        let env = RequestEnvelope::new(
+            request_id.clone(),
+            Request::Rpc(RpcPayload {
+                contract: contract.into(),
+                major,
+                method: method.into(),
+                args,
+                timeout_ms,
+                on_behalf_of: options.on_behalf_of,
+                context: None,
+            }),
+        );
+        let value = self.inner.request(env, Sent::Rpc, timeout_ms).await?;
+        Ok((value, request_id))
+    }
+
+    /// Publish on a topic declared in `events.publish`.
+    pub async fn publish(&self, topic: &str, major: u32, data: Value) -> Result<(), FaultError> {
+        if !self.inner.runtime.manifest.publishes(topic, major) {
+            return Err(FaultError::new(Fault::Denied, format!("{topic}/{major} is not in events.publish")));
+        }
+        let Value::Object(data) = data else {
+            return Err(FaultError::new(Fault::InvalidRequest, "event data must be an object"));
+        };
+        let env = RequestEnvelope::new(
+            self.inner.runtime.ids.next(),
+            Request::Event(EventPayload {
+                topic: topic.into(),
+                major,
+                data,
+                context: None,
+                timeout_ms: None,
+            }),
+        );
+        self.inner
+            .request(env, Sent::Event, crate::wire::EVENT_TIMEOUT_MS)
+            .await
+            .map(|_| ())
+    }
+
+    pub fn capability(&self) -> &str {
+        &self.inner.runtime.manifest.id
+    }
+}
+
+struct InflightTask {
+    abort: tokio::task::AbortHandle,
+    effect: Arc<crate::capability::EffectSignal>,
+    receipt: Option<(ReceiptScope, [u8; 32])>,
+    /// Whether this request counts for drain (lifecycle frames do not).
+    drains: bool,
+}
+
+struct Inner {
+    runtime: Arc<CapabilityRuntime>,
+    writer: Writer,
+    outstanding: Outstanding,
+    lifecycle: Mutex<Option<Lifecycle>>,
+    streams: Mutex<StreamReceiver>,
+    feeds: Mutex<HashMap<String, Feed>>,
+    inflight: Mutex<HashMap<String, InflightTask>>,
+    idle: Notify,
+    connection: u64,
+    window: AtomicU64,
+    closed: watch::Sender<bool>,
+}
+
+/// Where the frames of an inbound stream go.
+struct Feed {
+    tx: mpsc::Sender<(Chunk, Ack)>,
+    limit: Option<u64>,
+    declared: Option<u64>,
+    received: u64,
+    end: Option<oneshot::Sender<BodyEnd>>,
+}
+
+impl StreamPort for Inner {
+    fn next_id(&self) -> String {
+        self.runtime.ids.next()
+    }
+
+    fn writer(&self) -> &Writer {
+        &self.writer
+    }
+
+    fn register(&self, request_id: &str, waiter: Waiter) {
+        self.outstanding.insert(request_id, Sent::Stream, waiter);
+    }
+
+    fn unregister(&self, request_id: &str) {
+        self.outstanding.forget(request_id);
+    }
+}
+
+fn deadline_after(ms: u64) -> Instant {
+    Instant::now() + Duration::from_millis(ms)
+}
+
+fn handler_result(operation: Operation, error: HandlerError) -> WireResult {
+    match error {
+        HandlerError::Fault(f) => Err(f.fault),
+        HandlerError::Failed(detail) => {
+            warn!(operation = operation.as_str(), %detail, "capability handler failed");
+            crate::wire::handler_error_result(operation)
+        }
+    }
+}
+
+impl Inner {
+    fn window(&self) -> usize {
+        self.window.load(Ordering::Relaxed) as usize
+    }
+
+    async fn request(&self, env: RequestEnvelope, sent: Sent, timeout_ms: u64) -> Result<Value, FaultError> {
+        let (tx, rx) = oneshot::channel();
+        self.outstanding.insert(&env.request_id, sent, Waiter::Result(tx));
+        if let Err(e) = self.writer.request(&env).await {
+            self.outstanding.forget(&env.request_id);
+            return Err(e);
+        }
+        match tokio::time::timeout(Duration::from_millis(timeout_ms), rx).await {
+            Ok(Ok(Ok(v))) => Ok(v),
+            Ok(Ok(Err(f))) => Err(FaultError::new(f, format!("{} refused", env.request_id))),
+            Ok(Err(_)) => Err(FaultError::new(Fault::Uncertain, "connection closed")),
+            Err(_) => {
+                self.outstanding.forget(&env.request_id);
+                Err(FaultError::new(
+                    Fault::Uncertain,
+                    format!("no reply to {} by its deadline", env.request_id),
+                ))
+            }
+        }
+    }
+
+    fn shutdown(&self, reason: &str) {
+        debug!(capability = %self.runtime.manifest.id, reason, "capability connection ends");
+        self.outstanding.fail_all(Fault::Uncertain);
+        self.fence(None);
+        lock(&self.feeds).clear();
+        self.closed.send_replace(true);
+    }
+
+    /// Fence in-flight requests (except `keep`): cancel their work, send no
+    /// reply, and follow the cancellation rules for their receipts.
+    fn fence(&self, keep: Option<&str>) {
+        let fenced: Vec<(String, InflightTask)> = {
+            let mut map = lock(&self.inflight);
+            let ids: Vec<String> = map.keys().filter(|k| Some(k.as_str()) != keep).cloned().collect();
+            ids.into_iter().filter_map(|k| map.remove(&k).map(|t| (k, t))).collect()
+        };
+        let now = now_ms();
+        for (id, task) in fenced {
+            task.abort.abort();
+            if let Some((scope, digest)) = task.receipt {
+                lock(&self.runtime.receipts).cancel(&scope, &id, digest, task.effect.started(), now);
+            }
+        }
+        self.idle.notify_waiters();
+    }
+
+    async fn read_loop(self: Arc<Self>, mut rx: crate::transport::FrameRx) {
+        loop {
+            let body = match rx.recv().await {
+                Some(Ok(body)) => body,
+                Some(Err(reason)) => {
+                    self.shutdown(&reason);
+                    return;
+                }
+                None => {
+                    self.shutdown("transport closed");
+                    return;
+                }
+            };
+            if let Err(reason) = self.on_frame(&body).await {
+                warn!(capability = %self.runtime.manifest.id, %reason, "closing connection");
+                self.shutdown(&reason);
+                return;
+            }
+            if *self.closed.borrow() {
+                return;
+            }
+        }
+    }
+
+    async fn on_frame(self: &Arc<Self>, body: &[u8]) -> Result<(), String> {
+        let runtime = &self.runtime;
+        match check_core_request(body, &runtime.manifest, &runtime.rules) {
+            Err(CapabilityFrameError::NotARequest) => {
+                let Ok(Envelope::Response(response)) = parse_envelope(body) else {
+                    return Err("unparseable response".into());
+                };
+                if let Some(sent) = self.outstanding.sent(&response.request_id) {
+                    let result = check_response(&response, &sent);
+                    self.outstanding.resolve(&response.request_id, result);
+                }
+                Ok(())
+            }
+            Err(CapabilityFrameError::Close(reason)) => Err(reason),
+            Err(CapabilityFrameError::Refuse(rid, fault)) => {
+                debug!(%rid, %fault, "refusing core request");
+                self.writer.respond(&rid, &Err(fault.fault)).await.map_err(|e| e.to_string())
+            }
+            Ok(None) => Ok(()),
+            Ok(Some(env)) => {
+                if lock(&self.lifecycle).is_none() {
+                    return Err("request before hello completed".into());
+                }
+                self.on_request(env).await;
+                Ok(())
+            }
+        }
+    }
+
+    async fn on_request(self: &Arc<Self>, env: RequestEnvelope) {
+        match &env.request {
+            Request::Stream(p) => {
+                let checked = lock(&self.streams).receive(p);
+                match checked {
+                    Err(f) => {
+                        let _ = self.writer.respond(&env.request_id, &Err(f.fault)).await;
+                    }
+                    Ok(Disposition::Drop) => {
+                        lock(&self.streams).consumed(&p.stream);
+                        let _ = self.writer.respond(&env.request_id, &ack_value()).await;
+                    }
+                    Ok(Disposition::Consume) => self.feed(&env.request_id, p).await,
+                }
+            }
+            Request::Lifecycle(p) => {
+                let p = p.clone();
+                let me = self.clone();
+                crate::spawn_named("ozma-capability-lifecycle", async move {
+                    me.on_lifecycle(env, p).await;
+                });
+            }
+            Request::Http(_) | Request::Rpc(_) | Request::Event(_) => self.on_call(env).await,
+            Request::Hello(_) => {}
+        }
+    }
+
+    async fn feed(self: &Arc<Self>, request_id: &str, p: &crate::wire::StreamPayload) {
+        let chunk = match Chunk::from_payload(p) {
+            Ok(c) => c,
+            Err(f) => {
+                let _ = self.writer.respond(request_id, &Err(f.fault)).await;
+                return;
+            }
+        };
+        let me = self.clone();
+        let stream = p.stream.clone();
+        let rid = request_id.to_string();
+        let ack = Ack::new(move || {
+            lock(&me.streams).consumed(&stream);
+            me.writer.respond_soon(&rid, ack_value());
+        });
+        let mut feeds = lock(&self.feeds);
+        let Some(feed) = feeds.get_mut(&p.stream) else {
+            drop(feeds);
+            drop(ack);
+            return;
+        };
+        let end = match &chunk {
+            Chunk::Data(b) => {
+                feed.received += b.len() as u64;
+                feed.limit.is_some_and(|l| feed.received > l).then_some(BodyEnd::TooLarge)
+            }
+            Chunk::Close(code) if feed.end.is_some() => {
+                match crate::wire::request_body_end(*code, feed.received, feed.declared) {
+                    BodyEnd::Complete => None,
+                    other => Some(other),
+                }
+            }
+            _ => None,
+        };
+        if let Some(end) = end {
+            // Past max_body_bytes (413) or aborted (uncertain): the runtime
+            // answers; whatever still arrives is acknowledged and dropped.
+            if let Some(tx) = feed.end.take() {
+                let _ = tx.send(end);
+            }
+            if !matches!(chunk, Chunk::Close(_)) {
+                lock(&self.streams).drop_stream(&p.stream);
+            }
+            feeds.remove(&p.stream);
+            drop(feeds);
+            drop(ack);
+            return;
+        }
+        let closing = matches!(chunk, Chunk::Close(_));
+        if feed.tx.try_send((chunk, ack)).is_err() {
+            warn!(stream = %p.stream, "inbound stream overflow");
+        }
+        if closing {
+            feeds.remove(&p.stream);
+        }
+    }
+
+    async fn on_lifecycle(self: Arc<Self>, env: RequestEnvelope, p: LifecyclePayload) {
+        let runtime = self.runtime.clone();
+        let scope = receipt_scope(Operation::Lifecycle, &runtime.manifest.id, self.connection);
+        let digest = env.digest();
+        let deadline = deadline_after(p.timeout_ms);
+        let begin = lock(&runtime.receipts).begin(&scope, &env.request_id, digest, now_ms());
+        let result = match begin {
+            Begin::Replay(r) => r,
+            Begin::Wait(w) => match crate::receipts::wait_result(w, deadline).await {
+                Some(r) => r,
+                None => return,
+            },
+            Begin::Run => {
+                let result = self.run_lifecycle(&env.request_id, &p).await;
+                lock(&runtime.receipts).commit(&scope, &env.request_id, digest, result.clone(), now_ms());
+                result
+            }
+        };
+        if Instant::now() < deadline {
+            let _ = self.writer.respond(&env.request_id, &result).await;
+        }
+        if p.phase == Phase::Unregister && result.is_ok() {
+            lock(&runtime.receipts).drop_scope(&scope);
+            self.shutdown("unregistered");
+        }
+    }
+
+    async fn run_lifecycle(self: &Arc<Self>, request_id: &str, p: &LifecyclePayload) -> WireResult {
+        let applied = {
+            let mut guard = lock(&self.lifecycle);
+            match guard.as_mut() {
+                Some(l) => l.apply(p.phase, p.generation),
+                None => Err(FaultError::new(Fault::Unavailable, "not bound")),
+            }
+        };
+        if let Err(f) = applied {
+            return Err(f.fault);
+        }
+        let deadline = deadline_after(p.timeout_ms);
+        match p.phase {
+            Phase::Drain => {
+                let budget = drain_budget_ms(self.runtime.manifest.drain_timeout_ms(), p.timeout_ms, REPLY_MARGIN_MS);
+                let until = Instant::now() + Duration::from_millis(budget);
+                loop {
+                    let idle = self.idle.notified();
+                    if !lock(&self.inflight).values().any(|t| t.drains) {
+                        break;
+                    }
+                    if tokio::time::timeout_at(until, idle).await.is_err() {
+                        break;
+                    }
+                }
+                self.fence(Some(request_id));
+            }
+            Phase::Unregister => self.fence(Some(request_id)),
+            _ => {}
+        }
+        let cx = Cx::new(request_id.to_string(), deadline, CoreClient { inner: self.clone() });
+        let handled = tokio::time::timeout_at(deadline, self.runtime.capability.lifecycle(p.phase, &cx)).await;
+        match handled {
+            Err(_) => Err(Fault::Unavailable),
+            Ok(Err(e)) => Err(match e {
+                HandlerError::Fault(f) => f.fault,
+                HandlerError::Failed(_) => Fault::Unavailable,
+            }),
+            Ok(Ok(detail)) if p.phase == Phase::Health => {
+                let mut v = json!({"healthy": true});
+                if let Some(d) = detail {
+                    v["detail"] = Value::String(d.chars().take(512).collect());
+                }
+                Ok(v)
+            }
+            Ok(Ok(_)) => ack_value(),
+        }
+    }
+
+    async fn on_call(self: &Arc<Self>, env: RequestEnvelope) {
+        // Answer order (revision 3): inbound checks were done when the frame
+        // was read; then the receipt lookup; then the lifecycle state.
+        let runtime = self.runtime.clone();
+        let operation = env.operation();
+        let route = match &env.request {
+            Request::Http(p) => runtime.manifest.route(&p.route).cloned(),
+            _ => None,
+        };
+        let streamed_body = matches!(&env.request, Request::Http(p) if p.is_streamed());
+        let timeout_ms = env.request.timeout_ms().unwrap_or(DEFAULT_CALL_TIMEOUT_MS);
+        let deadline = deadline_after(timeout_ms);
+        let receipt = needs_receipt(operation, route.as_ref()).then(|| {
+            (receipt_scope(operation, &runtime.manifest.id, self.connection), env.digest())
+        });
+        if let Some((scope, digest)) = &receipt {
+            let begin = lock(&runtime.receipts).begin(scope, &env.request_id, *digest, now_ms());
+            match begin {
+                Begin::Run => {}
+                Begin::Replay(result) => {
+                    if streamed_body {
+                        self.drop_body(&env.request_id);
+                    }
+                    let _ = self.writer.respond(&env.request_id, &result).await;
+                    return;
+                }
+                Begin::Wait(w) => {
+                    if streamed_body {
+                        self.drop_body(&env.request_id);
+                    }
+                    let me = self.clone();
+                    crate::spawn_named("ozma-capability-retry-wait", async move {
+                        if let Some(r) = crate::receipts::wait_result(w, deadline).await {
+                            let _ = me.writer.respond(&env.request_id, &r).await;
+                        }
+                    });
+                    return;
+                }
+            }
+        }
+        let admitted = lock(&self.lifecycle)
+            .as_ref()
+            .map(|l| l.admit(operation))
+            .unwrap_or_else(|| Err(FaultError::new(Fault::Unavailable, "not bound")));
+        if let Err(f) = admitted {
+            if let Some((scope, digest)) = &receipt {
+                lock(&runtime.receipts).cancel(scope, &env.request_id, *digest, false, now_ms());
+            }
+            if streamed_body {
+                self.drop_body(&env.request_id);
+            }
+            let _ = self.writer.respond(&env.request_id, &Err(f.fault)).await;
+            return;
+        }
+        // Open the request body stream before the core sends its frames.
+        let (body, too_large) = match &env.request {
+            Request::Http(p) if p.is_streamed() => {
+                let (tx, stream) = ChunkStream::channel(self.window());
+                let (big_tx, big_rx) = oneshot::channel();
+                let declared = p
+                    .headers
+                    .iter()
+                    .find(|(n, _)| n == "content-length")
+                    .and_then(|(_, v)| v.parse::<u64>().ok());
+                lock(&self.streams).open(&env.request_id);
+                lock(&self.feeds).insert(
+                    env.request_id.clone(),
+                    Feed {
+                        tx,
+                        limit: route.as_ref().and_then(|r| r.max_body_bytes),
+                        declared,
+                        received: 0,
+                        end: Some(big_tx),
+                    },
+                );
+                (
+                    Some(Body::Stream(BodyStream {
+                        inner: stream,
+                        limit: route.as_ref().and_then(|r| r.max_body_bytes),
+                        received: 0,
+                        declared,
+                        done: false,
+                    })),
+                    Some(big_rx),
+                )
+            }
+            _ => (None, None),
+        };
+        let cx = Cx::new(env.request_id.clone(), deadline, CoreClient { inner: self.clone() });
+        let effect = cx.effect_signal();
+        let me = self.clone();
+        let request_id = env.request_id.clone();
+        let key = env.request_id.clone();
+        let receipt_for_task = receipt.clone();
+        let (start_tx, start_rx) = oneshot::channel::<()>();
+        // Late-work limit: receipted work runs on past its deadline (no
+        // reply) until deadline + drain_timeout_ms; unreceipted work stops at
+        // its deadline.
+        let limit = if receipt.is_some() {
+            deadline + Duration::from_millis(runtime.manifest.drain_timeout_ms())
+        } else {
+            deadline
+        };
+        let late_effect = effect.clone();
+        let task = crate::spawn_named("ozma-capability-handler", async move {
+            let _ = start_rx.await;
+            let ran = tokio::time::timeout_at(limit, me.run_call(env.request, body, too_large, route, cx)).await;
+            let now = now_ms();
+            let Ok(result) = ran else {
+                if lock(&me.inflight).remove(&request_id).is_some() {
+                    if let Some((scope, digest)) = &receipt_for_task {
+                        lock(&me.runtime.receipts).cancel(scope, &request_id, *digest, late_effect.started(), now);
+                    }
+                }
+                me.idle.notify_waiters();
+                return;
+            };
+            let still_ours = lock(&me.inflight).remove(&request_id).is_some();
+            me.idle.notify_waiters();
+            if !still_ours {
+                return;
+            }
+            let (result, streamer) = result;
+            if let Some((scope, digest)) = &receipt_for_task {
+                lock(&me.runtime.receipts).commit(scope, &request_id, *digest, result.clone(), now);
+            }
+            if Instant::now() < deadline {
+                let _ = me.writer.respond(&request_id, &result).await;
+                if let Some(streamer) = streamer {
+                    streamer.run(me.clone()).await;
+                }
+            }
+        });
+        lock(&self.inflight).insert(
+            key,
+            InflightTask {
+                abort: task.abort_handle(),
+                effect,
+                receipt,
+                drains: true,
+            },
+        );
+        let _ = start_tx.send(());
+    }
+
+    fn drop_body(&self, request_id: &str) {
+        let mut streams = lock(&self.streams);
+        streams.open(request_id);
+        streams.drop_stream(request_id);
+    }
+
+    async fn run_call(
+        self: &Arc<Self>,
+        request: Request,
+        body: Option<Body>,
+        too_large: Option<oneshot::Receiver<BodyEnd>>,
+        route: Option<crate::manifest::Route>,
+        cx: Cx,
+    ) -> (WireResult, Option<Streamer>) {
+        let capability = self.runtime.capability.clone();
+        cx.effect_signal().invoke();
+        match request {
+            Request::Rpc(p) => {
+                let context = p.context.clone().unwrap_or_else(|| crate::context::RpcContext {
+                    caller: crate::context::Caller {
+                        capability: String::new(),
+                        generation: 1,
+                    },
+                    principal: None,
+                    scopes: None,
+                    session: None,
+                });
+                let r = capability
+                    .rpc(
+                        RpcRequest {
+                            contract: p.contract,
+                            major: p.major,
+                            method: p.method,
+                            args: p.args,
+                            context,
+                        },
+                        cx,
+                    )
+                    .await;
+                (r.or_else(|e| handler_result(Operation::Rpc, e)), None)
+            }
+            Request::Event(p) => {
+                let Some(context) = p.context.clone() else {
+                    return (Err(Fault::InvalidRequest), None);
+                };
+                let r = capability
+                    .event(
+                        EventDelivery {
+                            topic: p.topic,
+                            major: p.major,
+                            data: p.data,
+                            context,
+                        },
+                        cx,
+                    )
+                    .await;
+                (
+                    r.map(|_| Value::Object(Map::new()))
+                        .or_else(|e| handler_result(Operation::Event, e)),
+                    None,
+                )
+            }
+            Request::Http(p) => self.run_http(p, body, too_large, route, cx).await,
+            _ => (Err(Fault::InvalidRequest), None),
+        }
+    }
+
+    async fn run_http(
+        self: &Arc<Self>,
+        p: HttpPayload,
+        body: Option<Body>,
+        too_large: Option<oneshot::Receiver<BodyEnd>>,
+        route: Option<crate::manifest::Route>,
+        cx: Cx,
+    ) -> (WireResult, Option<Streamer>) {
+        let body = match (body, &p.body_b64) {
+            (Some(b), _) => b,
+            (None, Some(b64)) => match crate::wire::b64_decode(b64) {
+                Ok(bytes) => Body::Inline(Bytes::from(bytes)),
+                Err(f) => return (Err(f.fault), None),
+            },
+            (None, None) => Body::Empty,
+        };
+        let max_body = route.as_ref().and_then(|r| r.max_body_bytes);
+        if let Body::Inline(b) = &body {
+            if let Some(r) = body_limit_result(b.len() as u64, max_body) {
+                return (Ok(serde_json::to_value(r).unwrap_or(Value::Null)), None);
+            }
+        }
+        let kind = route.as_ref().map(|r| r.kind).unwrap_or(RouteKind::Http);
+        let request = HttpRequest {
+            route: p.route.clone(),
+            method: p.method,
+            path: p.path.clone(),
+            query: p.query.clone().unwrap_or_default(),
+            headers: p.headers.clone(),
+            body,
+            context: p.context.clone(),
+        };
+        let capability = self.runtime.capability.clone();
+        let stream_id = cx.request_id.clone();
+        let handler = capability.http(request, cx);
+        let outcome = match too_large {
+            Some(rx) => {
+                tokio::select! {
+                    r = handler => Ok(r),
+                    Ok(end) = rx => Err(end),
+                }
+            }
+            None => Ok(handler.await),
+        };
+        let outcome = match outcome {
+            Ok(o) => o,
+            Err(BodyEnd::TooLarge) => {
+                let r = body_limit_result(u64::MAX, Some(0)).map(|r| serde_json::to_value(r).unwrap_or(Value::Null));
+                return (r.ok_or(Fault::BackendUnavailable), None);
+            }
+            // An aborted body is not run as if complete: uncertain, kept as
+            // the receipt.
+            Err(_) => return (Err(Fault::Uncertain), None),
+        };
+        let response = match outcome {
+            Ok(r) => r,
+            Err(e) => return (handler_result(Operation::Http, e), None),
+        };
+        self.encode_response(&p, &stream_id, kind, response)
+    }
+
+    fn encode_response(
+        self: &Arc<Self>,
+        p: &HttpPayload,
+        stream: &str,
+        kind: RouteKind,
+        response: HttpResponse,
+    ) -> (WireResult, Option<Streamer>) {
+        let headers: Vec<(String, String)> = response
+            .headers
+            .iter()
+            .map(|(n, v)| (n.to_ascii_lowercase(), v.clone()))
+            .collect();
+        let status = response.status;
+        let head = |extra: Value| {
+            let mut v = json!({"status": status, "headers": headers});
+            if let (Value::Object(m), Value::Object(e)) = (&mut v, extra) {
+                m.extend(e);
+            }
+            v
+        };
+        match response.body {
+            ResponseBody::WebSocket(run) => {
+                if kind != RouteKind::Websocket || status != 101 {
+                    return (crate::wire::handler_error_result(Operation::Http), None);
+                }
+                // Open the inbound side before the 101 goes out.
+                let (tx, inbound) = ChunkStream::channel(self.window());
+                lock(&self.streams).open(stream);
+                lock(&self.feeds).insert(
+                    stream.to_string(),
+                    Feed {
+                        tx,
+                        limit: None,
+                        declared: None,
+                        received: 0,
+                        end: None,
+                    },
+                );
+                (Ok(head(json!({}))), Some(Streamer::WebSocket(stream.to_string(), inbound, run, p.timeout_ms)))
+            }
+            _ if status == 101 => (crate::wire::handler_error_result(Operation::Http), None),
+            ResponseBody::Full(bytes) if bytes.len() <= INLINE_BODY_BYTES => {
+                (Ok(head(json!({"body_b64": crate::wire::b64_encode(&bytes)}))), None)
+            }
+            ResponseBody::Full(bytes) => (
+                Ok(head(json!({"streamed": true}))),
+                Some(Streamer::Bytes(stream.to_string(), bytes, p.timeout_ms)),
+            ),
+            ResponseBody::Stream(rx) => (
+                Ok(head(json!({"streamed": true}))),
+                Some(Streamer::Channel(stream.to_string(), rx, p.timeout_ms)),
+            ),
+        }
+    }
+}
+
+/// Sends a response body or runs a WebSocket after the result went out.
+enum Streamer {
+    Bytes(String, Bytes, u64),
+    Channel(String, mpsc::Receiver<Bytes>, u64),
+    WebSocket(String, ChunkStream, crate::capability::WsHandler, u64),
+}
+
+impl Streamer {
+    async fn run(self, inner: Arc<Inner>) {
+        let window = inner.window();
+        match self {
+            Streamer::Bytes(stream, bytes, ack_ms) => {
+                let out = StreamOut::new(&stream, window, ack_ms);
+                for chunk in bytes.chunks(INLINE_BODY_BYTES) {
+                    if out.send(&*inner, Chunk::Data(Bytes::copy_from_slice(chunk))).await.is_err() {
+                        return;
+                    }
+                }
+                let _ = out.finish(&*inner, None).await;
+            }
+            Streamer::Channel(stream, mut rx, ack_ms) => {
+                let out = StreamOut::new(&stream, window, ack_ms);
+                while let Some(bytes) = rx.recv().await {
+                    for chunk in bytes.chunks(INLINE_BODY_BYTES) {
+                        if out.send(&*inner, Chunk::Data(Bytes::copy_from_slice(chunk))).await.is_err() {
+                            return;
+                        }
+                    }
+                }
+                let _ = out.finish(&*inner, None).await;
+            }
+            Streamer::WebSocket(stream, inbound, run, ack_ms) => {
+                let out = StreamOut::new(&stream, window, ack_ms);
+                let (tx, mut rx) = mpsc::channel::<WsMessage>(window.max(1));
+                let socket = WebSocket { rx: inbound, tx };
+                let app = crate::spawn_named("ozma-capability-websocket", run(socket));
+                let mut code = None;
+                while let Some(message) = rx.recv().await {
+                    let chunk = match message {
+                        WsMessage::Text(t) if t.len() <= INLINE_BODY_BYTES => Chunk::Text(t),
+                        WsMessage::Binary(b) if b.len() <= INLINE_BODY_BYTES => Chunk::Binary(b),
+                        WsMessage::Close(c) => {
+                            code = Some(c.unwrap_or(1000));
+                            break;
+                        }
+                        _ => {
+                            code = Some(CLOSE_TOO_BIG);
+                            break;
+                        }
+                    };
+                    if out.send(&*inner, chunk).await.is_err() {
+                        app.abort();
+                        return;
+                    }
+                }
+                let failed = app.await.is_err();
+                let code = if failed { CLOSE_ABORTED } else { code.unwrap_or(1000) };
+                let _ = out.finish(&*inner, Some(code)).await;
+                lock(&inner.feeds).remove(&stream);
+                lock(&inner.streams).close(&stream);
+            }
+        }
+    }
+}
