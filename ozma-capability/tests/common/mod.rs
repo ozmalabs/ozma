@@ -69,3 +69,81 @@ pub fn patched(base: &Value, patches: &[Value]) -> Value {
     }
     doc
 }
+
+use std::sync::Arc;
+
+use ozma_capability::host::{CoreService, Host, HostConfig};
+use ozma_capability::manifest::ManifestDocument;
+use ozma_capability::set::CoreDescriptor;
+use ozma_capability::signing::{sign_with_seed, ManifestKey, ManifestVerifier};
+use serde_json::json;
+
+/// Test-only ML-DSA-65 seed.
+pub const SEED: [u8; 32] = [7; 32];
+pub const KEY_ID: &str = "test-key";
+
+/// The core table used by runtime tests.
+pub fn core() -> CoreDescriptor {
+    CoreDescriptor::from_value(&json!({
+        "contract": {"major": 1, "minor": 0},
+        "contracts": [{"contract": "org.ozma.controller.core", "major": 1, "minor": 0}],
+        "topics": [{"topic": "org.ozma.controller.core.node.online", "major": 1}],
+        "reserved_routes": [
+            {"id": "auth", "path": "/api/v1/auth/{rest:path}"},
+            {"id": "status", "path": "/api/v1/status", "methods": ["GET"]}
+        ]
+    }))
+    .unwrap()
+}
+
+/// Sign a manifest object with the test key; returns the document.
+pub fn signed(manifest: Value) -> ManifestDocument {
+    let mut doc = ManifestDocument::from_value(json!({
+        "schema": "org.ozma.controller-capability/1",
+        "manifest": manifest,
+        "signatures": [{"algorithm": "ed25519", "key_id": "placeholder", "signature": "00"}]
+    }))
+    .unwrap();
+    doc.signatures.clear();
+    sign_with_seed(&mut doc, "ml-dsa-65", KEY_ID, &SEED).unwrap();
+    // Round-trip through the strict parser, as the host would receive it.
+    ManifestDocument::from_value(doc.to_value()).unwrap()
+}
+
+pub fn public_key() -> Vec<u8> {
+    let mut doc = signed(json!(minimal("probe")));
+    doc.signatures.clear();
+    sign_with_seed(&mut doc, "ml-dsa-65", KEY_ID, &SEED).unwrap()
+}
+
+pub fn verifier() -> ManifestVerifier {
+    ManifestVerifier::default_policy(&[ManifestKey {
+        algorithm: "ml-dsa-65".into(),
+        key_id: KEY_ID.into(),
+        public_key: public_key(),
+    }])
+    .unwrap()
+}
+
+/// A manifest with no routes, contracts or events.
+pub fn minimal(id: &str) -> Value {
+    json!({
+        "id": id, "version": "1.0.0", "contract": {"major": 1, "minor": 0},
+        "implementation": "rust-inproc", "origin": {"kind": "in-tree"}, "entrypoint": id,
+        "provides": [], "requires": [], "routes": [],
+        "events": {"publish": [], "subscribe": []}, "resources": [],
+        "dispatch": {"template": {"id": format!("controller.{id}"), "revision": "1"}, "instance_key": "singleton"},
+        "lifecycle": {"health_timeout_ms": 2000, "drain_timeout_ms": 500}
+    })
+}
+
+pub fn host_with(config: HostConfig, core_service: Arc<dyn CoreService>) -> Host {
+    Host::new(config, verifier(), core_service)
+}
+
+pub fn init_tracing() {
+    let _ = tracing_subscriber::fmt()
+        .with_env_filter(std::env::var("RUST_LOG").unwrap_or_else(|_| "warn".into()))
+        .with_test_writer()
+        .try_init();
+}

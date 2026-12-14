@@ -460,6 +460,22 @@ impl Host {
         runtime
     }
 
+    /// Connect an in-process capability and return its bound connection
+    /// (whose [`crate::client::CoreClient`] makes calls through the host).
+    pub async fn connect_in_process(
+        &self,
+        ticket: &Ticket,
+        capability: Arc<dyn Capability>,
+    ) -> Result<crate::client::Connection, FaultError> {
+        let runtime = CapabilityRuntime::with_rules(ticket.manifest.clone(), capability, self.inner.config.rules.clone());
+        let (core_end, cap_end) = crate::transport::in_process();
+        let host = self.clone();
+        crate::spawn_named(&format!("ozma-capability-host-{}", ticket.capability), async move {
+            host.serve_connection(core_end, None).await;
+        });
+        runtime.connect_endpoint(cap_end, &ticket.launch_handle).await
+    }
+
     /// Connect an existing runtime (for example one that keeps its instance
     /// receipts across generations) to an admitted generation.
     pub fn attach_runtime(&self, ticket: &Ticket, runtime: Arc<CapabilityRuntime>) {

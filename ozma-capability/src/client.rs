@@ -112,6 +112,7 @@ impl CapabilityRuntime {
             streams: Mutex::new(StreamReceiver::new(8)),
             feeds: Mutex::new(HashMap::new()),
             inflight: Mutex::new(HashMap::new()),
+            open_websockets: Mutex::new(Default::default()),
             idle: Notify::new(),
             connection: CONNECTIONS.fetch_add(1, Ordering::Relaxed),
             window: AtomicU64::new(8),
@@ -241,7 +242,7 @@ impl CoreClient {
         let manifest = &self.inner.runtime.manifest;
         check_call(manifest, contract, major, method)?;
         if let Some(obo) = &options.on_behalf_of {
-            if !lock(&self.inner.inflight).contains_key(obo) {
+            if !lock(&self.inner.inflight).contains_key(obo) && !lock(&self.inner.open_websockets).contains(obo) {
                 return Err(FaultError::new(Fault::Denied, format!("{obo} is not in flight")));
             }
         }
@@ -313,6 +314,8 @@ struct Inner {
     streams: Mutex<StreamReceiver>,
     feeds: Mutex<HashMap<String, Feed>>,
     inflight: Mutex<HashMap<String, InflightTask>>,
+    /// WebSocket upgrades whose socket is open (nameable by on_behalf_of).
+    open_websockets: Mutex<std::collections::HashSet<String>>,
     idle: Notify,
     connection: u64,
     window: AtomicU64,
@@ -546,6 +549,7 @@ impl Inner {
         }
         if closing {
             feeds.remove(&p.stream);
+            lock(&self.open_websockets).remove(&p.stream);
         }
     }
 
@@ -987,6 +991,7 @@ impl Streamer {
             }
             Streamer::WebSocket(stream, inbound, run, ack_ms) => {
                 let out = StreamOut::new(&stream, window, ack_ms);
+                lock(&inner.open_websockets).insert(stream.clone());
                 let (tx, mut rx) = mpsc::channel::<WsMessage>(window.max(1));
                 let socket = WebSocket { rx: inbound, tx };
                 let app = crate::spawn_named("ozma-capability-websocket", run(socket));
@@ -1009,6 +1014,7 @@ impl Streamer {
                         return;
                     }
                 }
+                lock(&inner.open_websockets).remove(&stream);
                 let failed = app.await.is_err();
                 let code = if failed { CLOSE_ABORTED } else { code.unwrap_or(1000) };
                 let _ = out.finish(&*inner, Some(code)).await;
