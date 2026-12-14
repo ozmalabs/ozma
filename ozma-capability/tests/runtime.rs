@@ -553,8 +553,58 @@ mod unix_socket {
         // Unregister: the connection closes and the handle is revoked.
         host.unload("echo").await.unwrap();
         tokio::time::timeout(Duration::from_secs(5), connection.closed()).await.unwrap();
+        assert!(matches!(host.http(call(Method::Get, "/api/v1/echo/z", CallBody::Empty, user(&[Scope::Read]))).await, HttpOutcome::NotFound));
         let again = runtime.connect_unix(&socket, &ticket.launch_handle).await;
         assert_eq!(again.err().map(|e| e.fault), Some(Fault::Denied));
+    }
+
+    /// A worker that dies leaves its routes answering 503, not 404. The
+    /// worker here is a hand-written wire client that answers lifecycle
+    /// frames and then drops its socket.
+    #[tokio::test]
+    async fn lost_worker_answers_unavailable() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        init_tracing();
+        let dir = tempfile::tempdir().unwrap();
+        let socket = dir.path().join("l.sock");
+        let host = host();
+        host.serve_unix(&socket).unwrap();
+        let mut em = echo_manifest("1.0.0", 500, 5000);
+        em["implementation"] = json!("rust-process");
+        let ticket = host.admit(&signed(em)).unwrap();
+        let handle = ticket.launch_handle.clone();
+        let worker = tokio::spawn(async move {
+            let mut s = tokio::net::UnixStream::connect(&socket).await.unwrap();
+            async fn send(s: &mut tokio::net::UnixStream, v: Value) {
+                let b = serde_json::to_vec(&v).unwrap();
+                s.write_all(&(b.len() as u32).to_be_bytes()).await.unwrap();
+                s.write_all(&b).await.unwrap();
+            }
+            async fn recv(s: &mut tokio::net::UnixStream) -> Value {
+                let mut p = [0u8; 4];
+                s.read_exact(&mut p).await.unwrap();
+                let mut b = vec![0u8; u32::from_be_bytes(p) as usize];
+                s.read_exact(&mut b).await.unwrap();
+                serde_json::from_slice(&b).unwrap()
+            }
+            send(&mut s, json!({"protocol_version": 1, "request_id": "h-1", "operation": "hello",
+                "payload": {"contract": {"major": 1, "minor": 0}, "launch_handle": handle}})).await;
+            assert!(recv(&mut s).await["result"]["Ok"]["generation"].is_u64());
+            loop {
+                let f = recv(&mut s).await;
+                let phase = f["payload"]["phase"].as_str().unwrap_or("").to_string();
+                let ok = if phase == "health" { json!({"healthy": true}) } else { json!({}) };
+                send(&mut s, json!({"protocol_version": 1, "request_id": f["request_id"], "result": {"Ok": ok}})).await;
+                if phase == "serve" {
+                    break; // then the worker "crashes"
+                }
+            }
+        });
+        host.activate(&ticket).await.unwrap();
+        worker.await.unwrap();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let r = host.http(call(Method::Get, "/api/v1/echo/z", CallBody::Empty, user(&[Scope::Read]))).await;
+        assert!(matches!(r, HttpOutcome::Fault(Fault::Unavailable)), "{r:?}");
     }
 
     #[tokio::test]

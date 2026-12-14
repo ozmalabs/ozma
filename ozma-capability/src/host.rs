@@ -637,6 +637,7 @@ impl Host {
             }
         }
         conn.lost();
+        warn!(capability = %binding.capability, generation = binding.generation, "capability connection lost; its routes answer unavailable");
     }
 
     fn on_capability_request(&self, conn: &Arc<Conn>, env: RequestEnvelope) {
@@ -1124,14 +1125,18 @@ impl Host {
             Core(Option<String>),
             Capability(String, u64, usize),
         }
-        let snapshot: Vec<(String, u64, Arc<Manifest>, Arc<Conn>)> = {
+        // Routes of a serving generation stay in the table while its worker
+        // is gone, so its requests get a typed `unavailable` (503), not 404.
+        let snapshot: Vec<ServingEntry> = {
             let state = lock(&self.inner.state);
             state
                 .capabilities
                 .iter()
                 .filter_map(|(id, c)| {
-                    let (g, conn, m) = c.active_conn()?;
-                    Some((id.clone(), g, m, conn))
+                    let a = c.active?;
+                    let g = c.generations.get(&a)?;
+                    let conn = g.conn.clone().filter(|conn| !conn.closed.load(Ordering::SeqCst));
+                    Some((id.clone(), a, g.manifest.clone(), conn))
                 })
                 .collect()
         };
@@ -1151,7 +1156,7 @@ impl Host {
             Resolution::Route(Owner::Core(route), params) => return HttpOutcome::Core { route, params },
             Resolution::Route(Owner::Capability(id, g, i), _) => (id, g, i),
         };
-        let Some((_, generation, manifest, conn)) = snapshot.into_iter().find(|(id, g, _, _)| *id == owner.0 && *g == owner.1) else {
+        let Some((_, generation, manifest, Some(conn))) = snapshot.into_iter().find(|(id, g, _, _)| *id == owner.0 && *g == owner.1) else {
             return HttpOutcome::Fault(Fault::Unavailable);
         };
         let route = manifest.routes[owner.2].clone();
@@ -1528,6 +1533,10 @@ async fn deliver_events(host: Host, capability: String, sub: Arc<Subscriber>) {
         }
     }
 }
+
+/// A serving generation in the route snapshot: capability, generation,
+/// manifest and its live connection, if any.
+type ServingEntry = (String, u64, Arc<Manifest>, Option<Arc<Conn>>);
 
 /// An open WebSocket: its session and the sender toward the capability.
 type OpenWebSocket = (Option<SessionId>, mpsc::Sender<WsMessage>);
