@@ -71,15 +71,15 @@ async def request(call, node_id, method, path, *, port="api", headers=None,
 
 
 async def gateway_request(call, node_id, method, path, *, path_prefix,
-                          purpose, timeout=5.0):
+                          purpose, timeout=5.0, body=None, headers=None):
     """Fetch a large/streamed node response through a short scoped handle."""
     path_only = path.split("?", 1)[0]
     prefix = path_prefix.rstrip("/") or "/"
     if (not isinstance(path, str) or not path.startswith("/") or path.startswith("//")
             or not (path_only == prefix or path_only.startswith(prefix.rstrip("/") + "/"))):
         raise ValueError("node path is outside the credential handle prefix")
-    if method not in ("GET", "HEAD"):
-        raise ValueError("streamed node reads only support GET or HEAD")
+    if method not in ("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"):
+        raise ValueError("unsupported streamed node HTTP method")
     if not isinstance(purpose, str) or not purpose or len(purpose) > 64:
         raise ValueError("credential handle purpose is invalid")
 
@@ -105,11 +105,20 @@ async def gateway_request(call, node_id, method, path, *, path_prefix,
     import aiohttp
 
     url = gateway_url.rstrip("/") + path
+    request_headers = {}
+    for name, value in (headers or {}).items():
+        lower = str(name).lower()
+        if lower in {"authorization", "cookie", "host", "content-length",
+                     "connection", "transfer-encoding", "proxy-authorization"}:
+            raise ValueError(f"forbidden node HTTP header: {name}")
+        request_headers[str(name)] = str(value)
     try:
         async with aiohttp.ClientSession(
             timeout=aiohttp.ClientTimeout(total=timeout), trust_env=False
         ) as session:
-            async with session.request(method, url) as response:
+            async with session.request(
+                method, url, data=body, headers=request_headers
+            ) as response:
                 raw = await response.read()
                 if response.status >= 400:
                     raise urllib.error.HTTPError(

@@ -3950,6 +3950,66 @@ def test_node_api_proxy_uses_core_gateway_without_forwarding_token(fake_node, tm
     })]
 
 
+def test_audio_api_proxy_uses_core_gateway(fake_node, tmp_path):
+    app, state = _build_app(
+        fake_node.server_address[1], tmp_path, global_token=TOKEN, node_token=TOKEN
+    )
+    calls = []
+
+    async def node_http(node_id, method, path, **kwargs):
+        calls.append((node_id, method, path, kwargs))
+        return type("Response", (), {
+            "status_code": 200,
+            "content": b'{"nodes":{},"links":[]}',
+            "text": '{"nodes":{},"links":[]}',
+        })()
+
+    state.core_node_http = node_http
+    response = _client(app).get(f"/api/v1/audio/nodes?node_id={NODE_ID}")
+
+    assert response.status_code == 200
+    assert response.json() == {"nodes": {}, "links": []}
+    assert calls == [(NODE_ID, "GET", "/audio/nodes", {
+        "port": "api",
+        "headers": {"Content-Type": "application/json"},
+        "body": None,
+        "timeout": 30.0,
+    })]
+
+
+def test_large_audio_artwork_proxy_uses_scoped_gateway(fake_node, tmp_path):
+    app, state = _build_app(
+        fake_node.server_address[1], tmp_path, global_token=TOKEN, node_token=TOKEN
+    )
+    calls = []
+
+    async def gateway_request(node_id, method, path, **kwargs):
+        calls.append((node_id, method, path, kwargs))
+        return b'{"ok":true}'
+
+    state.core_node_gateway_request = gateway_request
+
+    async def node_http(*_args, **_kwargs):
+        pytest.fail("large artwork must use the scoped gateway")
+
+    state.core_node_http = node_http
+    artwork = "x" * (40 * 1024)
+    response = _client(app).post(
+        "/api/v1/audio/media/artwork",
+        json={"node_id": NODE_ID, "artwork": artwork},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"ok": True}
+    assert len(calls) == 1
+    node_id, method, path, kwargs = calls[0]
+    assert (node_id, method, path) == (NODE_ID, "POST", "/audio/media/artwork")
+    assert kwargs["path_prefix"] == "/audio/media/artwork"
+    assert kwargs["purpose"] == "audio-proxy"
+    assert kwargs["headers"] == {"Content-Type": "application/json"}
+    assert json.loads(kwargs["body"]) == {"artwork": artwork}
+
+
 def test_config_reads_node_api_token_from_env(monkeypatch):
     monkeypatch.setenv("OZMA_NODE_API_TOKEN", TOKEN)
     assert Config.from_env().node_api_token == TOKEN

@@ -2994,7 +2994,12 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             except Exception as error:
                 raise HTTPException(status_code=502, detail=f"Node unreachable: {error}")
             try:
-                decoded = json.loads(response.content)
+                try:
+                    decoded = json.loads(response.content)
+                except (ValueError, UnicodeDecodeError):
+                    if response.status_code < 400:
+                        raise
+                    decoded = {"error": response.text or f"Node returned HTTP {response.status_code}"}
             except (ValueError, UnicodeDecodeError):
                 decoded = response.text
             return response.status_code, decoded
@@ -5799,6 +5804,80 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         port = getattr(node, "api_port", 0) or getattr(node, "stream_port", 0)
         if not port:
             raise HTTPException(status_code=503, detail="Node has no API port")
+        core_request = getattr(state, "core_node_http", None)
+        if core_request is not None:
+            port_name = "api" if getattr(node, "api_port", 0) else "stream"
+            headers = {"Content-Type": "application/json"}
+            payload = json.dumps(body).encode() if body is not None else None
+            try:
+                if path.split("?", 1)[0] == "/audio/media/artwork" or (
+                    payload is not None and len(payload) > 32 * 1024
+                ):
+                    gateway_request = getattr(state, "core_node_gateway_request", None)
+                    if gateway_request is None:
+                        raise RuntimeError("core node gateway is not connected")
+                    raw = await gateway_request(
+                        node.id,
+                        method,
+                        path,
+                        path_prefix=path.split("?", 1)[0],
+                        purpose="audio-proxy",
+                        timeout=30.0,
+                        body=payload,
+                        headers=headers,
+                    )
+                    decoded = json.loads(raw)
+                    return decoded
+
+                response = await core_request(
+                    node.id,
+                    method,
+                    path,
+                    port=port_name,
+                    headers=headers,
+                    body=payload,
+                    timeout=30.0,
+                )
+                decoded = json.loads(response.content)
+                if response.status_code >= 400:
+                    error_body = decoded if isinstance(decoded, dict) else {
+                        "error": response.text or f"Node returned HTTP {response.status_code}"
+                    }
+                    if response.status_code in (401, 403):
+                        error_body.setdefault("error", _node_auth_error(response.status_code))
+                        error_body.setdefault("code", "node.unauthorized")
+                    error_body.setdefault("ok", False)
+                    return JSONResponse(status_code=response.status_code, content=error_body)
+                return decoded
+            except urllib.error.HTTPError as error:
+                raw = error.read()
+                try:
+                    error_body = json.loads(raw)
+                    if not isinstance(error_body, dict):
+                        raise ValueError("node error body is not an object")
+                except Exception:
+                    message = raw.decode("utf-8", "replace").strip()[:500]
+                    error_body = {
+                        "ok": False,
+                        "status": error.code,
+                        "error": message or f"Node returned HTTP {error.code}",
+                    }
+                if error.code in (401, 403):
+                    error_body.setdefault("error", _node_auth_error(error.code))
+                    error_body.setdefault("code", "node.unauthorized")
+                error_body.setdefault("ok", False)
+                return JSONResponse(status_code=error.code, content=error_body)
+            except Exception as e:
+                return JSONResponse(
+                    status_code=502,
+                    content={
+                        "ok": False,
+                        "available": False,
+                        "code": "audio.proxy_failed",
+                        "error": str(e),
+                    },
+                )
+
         url = _registered_node_api_url(node, path, port)
         headers = {"Content-Type": "application/json", **_node_headers(node)}
         try:

@@ -626,12 +626,12 @@ class CoreRegistryShim:
                              headers=headers, body=body, timeout=timeout)
 
     async def node_gateway_request(self, node_id, method, path, *, path_prefix,
-                                   purpose, timeout=5.0):
+                                   purpose, timeout=5.0, body=None, headers=None):
         """Fetch a large response through a one-use core-scoped node handle."""
         from core_node_http import gateway_request
         return await gateway_request(
             self.call, node_id, method, path, path_prefix=path_prefix,
-            purpose=purpose, timeout=timeout,
+            purpose=purpose, timeout=timeout, body=body, headers=headers,
         )
 
     async def attach(self, session):

@@ -303,8 +303,9 @@ async def test_gateway_request_opens_one_use_handle_and_revokes(monkeypatch):
         async def __aexit__(self, *_args):
             return False
 
-        def request(self, method, url):
+        def request(self, method, url, **kwargs):
             calls.append(("http", method, url))
+            assert kwargs == {"data": None, "headers": {}}
             return RequestContext()
 
     monkeypatch.setattr(aiohttp, "ClientSession", Session)
@@ -374,6 +375,75 @@ async def test_serial_poll_uses_scoped_gateway_for_large_cursor_reads():
     )]
     console = manager._consoles["node-node-1-serial"]
     assert console.get_text() == "ready"
+
+
+async def test_gateway_request_streams_post_body_without_credentials(monkeypatch):
+    import aiohttp
+    from core_node_http import gateway_request
+
+    observed = {}
+
+    class Response:
+        status = 200
+        reason = "OK"
+        headers = {}
+
+        async def read(self):
+            return b'{"ok":true}'
+
+    class RequestContext:
+        async def __aenter__(self):
+            return Response()
+
+        async def __aexit__(self, *_args):
+            return False
+
+    class Session:
+        def __init__(self, **_kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return False
+
+        def request(self, method, url, **kwargs):
+            observed.update(method=method, url=url, **kwargs)
+            return RequestContext()
+
+    monkeypatch.setattr(aiohttp, "ClientSession", Session)
+
+    async def call(method, args):
+        if method == "nodes.credential.open":
+            assert args["methods"] == ["POST"]
+            return {
+                "handle": "handle-2",
+                "gateway_url": "http://127.0.0.1:32000/n/handle-2",
+                "expires_at_ms": 5000,
+            }
+        return {"revoked": True}
+
+    body = b'{"artwork":"large"}'
+    result = await gateway_request(
+        call,
+        "node-1",
+        "POST",
+        "/audio/media/artwork",
+        path_prefix="/audio/media/artwork",
+        purpose="audio-proxy",
+        timeout=5.0,
+        body=body,
+        headers={"Content-Type": "application/json"},
+    )
+
+    assert result == b'{"ok":true}'
+    assert observed == {
+        "method": "POST",
+        "url": "http://127.0.0.1:32000/n/handle-2/audio/media/artwork",
+        "data": body,
+        "headers": {"Content-Type": "application/json"},
+    }
 
 
 async def test_terminal_snapshot_uses_scoped_gateway_handle():
