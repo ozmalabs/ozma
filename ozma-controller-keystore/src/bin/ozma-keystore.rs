@@ -165,7 +165,7 @@ fn run(cli: Cli) -> Result<Value, KeyError> {
             let zk = store.zk().status();
             Ok(json!({
                 "jwt_key": paths.jwt_key, "jwt_origin": format!("{:?}", store.jwt().origin()),
-                "root_key_id": store.root_key_id(), "keys": keys_json(&store), "key_store": zk,
+                "root_key_id": store.root_key_id()?, "keys": keys_json(&store), "key_store": zk,
                 "audit_key_id": store.audit_key()?.map(|k| k.key_id()),
             }))
         }

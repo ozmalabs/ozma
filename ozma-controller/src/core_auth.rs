@@ -9,11 +9,13 @@
 //!   once when neither is set, as main.py does);
 //! * `<controller>/users.json` (with main.py's first-run migration of the
 //!   admin password to an `admin` owner user);
-//! * the JWT key `<controller>/state/controller-jwt.key` or
-//!   `OZMA_JWT_KEY_FILE`, wrapped under the master key
-//!   (`OZMA_CONTROLLER_MASTER_KEY_FILE`, `OZMA_CONTROLLER_KEY_PASSPHRASE_FILE`
-//!   or `<controller>/state/controller-master.key`), so tokens the Python
-//!   controller issued stay valid;
+//! * the key store (C4, `ozma-controller-keystore`): the JWT key
+//!   `<controller>/state/controller-jwt.key` or `OZMA_JWT_KEY_FILE`, wrapped
+//!   under the master key (`OZMA_CONTROLLER_MASTER_KEY_FILE`,
+//!   `OZMA_CONTROLLER_KEY_PASSPHRASE_FILE` or
+//!   `<controller>/state/controller-master.key`), so tokens the Python
+//!   controller issued stay valid, with its rotation ring and deny-list;
+//!   the controller identity and mesh CA keys from `mesh_registry.json`;
 //! * WireGuard bypass `10.200.0.0/16` plus the mesh ULA `/48` from
 //!   `<controller>/mesh_network.json`;
 //! * node tokens from `OZMA_NODE_TOKEN_STORE` or
@@ -26,13 +28,16 @@
 //! generates a second password nor migrates users the core already did.
 
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use anyhow::Context;
-use ozma_capability::host::Host;
+use async_trait::async_trait;
+use ozma_capability::fault::FaultError;
+use ozma_capability::host::{CoreCall, CoreService, Host};
+use ozma_capability::manifest::Lease;
 use ozma_controller_auth::api::{self, ApiState, CoreEvents, LocalLogin};
 use ozma_controller_auth::authn::{AuthConfig, CoreAuth, NodeTokenFile, Subnet};
-use ozma_controller_auth::keyfile::{self, JwtKeyOrigin, KeyPaths};
+use ozma_controller_keystore::{JwtKeyOrigin, KeyPaths, KeyStore, KeyStoreOptions, KeystoreService, LeaseSource};
 use ozma_controller_auth::sessions::SessionStore;
 use ozma_controller_auth::users::UserStore;
 use serde_json::Value;
@@ -53,6 +58,8 @@ pub struct Setup {
     pub worker_env: Vec<(String, String)>,
     /// Local login settings when the IdP is enabled (`OZMA_IDP` and auth).
     pub local_login: Option<LocalLogin>,
+    /// Every controller key (C4).
+    pub keys: Arc<KeyStore>,
 }
 
 /// Build the auth state for the Python controller in `controller_dir`.
@@ -93,9 +100,12 @@ pub fn setup(controller_dir: &Path) -> anyhow::Result<Setup> {
     }
 
     let paths = KeyPaths::from_env(controller_dir);
-    let (key, origin) = keyfile::load_jwt_keypair(&paths).with_context(|| format!("JWT signing key {}", paths.jwt_key.display()))?;
-    if origin == JwtKeyOrigin::Raw {
-        info!(path = %paths.jwt_key.display(), "JWT signing key is an operator-provisioned raw key");
+    let jwt_path = paths.jwt_key.clone();
+    let keys = Arc::new(
+        KeyStore::open(paths, KeyStoreOptions::default()).with_context(|| format!("key store (JWT signing key {})", jwt_path.display()))?,
+    );
+    if keys.jwt().origin() == JwtKeyOrigin::Raw {
+        info!(path = %jwt_path.display(), "JWT signing key is an operator-provisioned raw key");
     }
 
     let mut wireguard_bypass = vec![Subnet::parse("10.200.0.0/16").expect("static")];
@@ -138,7 +148,8 @@ pub fn setup(controller_dir: &Path) -> anyhow::Result<Setup> {
     let auth = CoreAuth::new(
         config,
         users,
-        Arc::new(key),
+        keys.jwt().clone(),
+        keys.revocations().clone(),
         Arc::new(SessionStore::new(session_ttl)),
         Arc::new(NodeTokenFile::new(token_store)),
     );
@@ -146,6 +157,7 @@ pub fn setup(controller_dir: &Path) -> anyhow::Result<Setup> {
         auth,
         worker_env,
         local_login,
+        keys,
     })
 }
 
@@ -153,17 +165,51 @@ pub fn setup(controller_dir: &Path) -> anyhow::Result<Setup> {
 /// one local mesh until mesh identity moves into the core).
 pub const LOCAL_MESH: &str = "local";
 
-/// The core contract methods the core serves with `--core-auth`.
-pub fn core_service(setup: &Setup, controller_dir: &Path) -> ozma_controller_auth::rpc::AuthCoreService {
-    let paths = KeyPaths::from_env(controller_dir);
-    let identity = match keyfile::load_controller_identity(&controller_dir.join("mesh_registry.json"), &paths) {
-        Ok(k) => k.map(|k| k.public_key()),
-        Err(e) => {
-            warn!(%e, "controller identity key not loaded; identity.public_keys lists the JWT key only");
-            None
+/// Secret leases from the host's serving manifests. The host is built
+/// after the core service, so it is set once it exists.
+#[derive(Default)]
+pub struct HostLeases(pub OnceLock<Host>);
+
+impl LeaseSource for HostLeases {
+    fn leases(&self, capability: &str, generation: u64) -> Option<Vec<Lease>> {
+        Some(self.0.get()?.serving_manifest(capability, generation)?.resources.clone())
+    }
+}
+
+/// The core contract methods the core serves with `--core-auth`: the key
+/// store's `secrets.*` and `identity.*`, and auth's `users.*`.
+pub struct CoreServices {
+    pub auth: ozma_controller_auth::rpc::AuthCoreService,
+    pub keys: KeystoreService,
+    pub leases: Arc<HostLeases>,
+}
+
+#[async_trait]
+impl CoreService for CoreServices {
+    async fn call(&self, call: CoreCall) -> Result<Value, FaultError> {
+        if call.method.starts_with("secrets.") || call.method.starts_with("identity.") {
+            self.keys.call(call).await
+        } else {
+            self.auth.call(call).await
         }
-    };
-    ozma_controller_auth::rpc::AuthCoreService::new(setup.auth.clone(), LOCAL_MESH, identity)
+    }
+}
+
+/// Build the core services; call [`CoreServices::attach`] with the host.
+pub fn core_service(setup: &Setup) -> CoreServices {
+    let leases = Arc::new(HostLeases::default());
+    CoreServices {
+        auth: ozma_controller_auth::rpc::AuthCoreService::new(setup.auth.clone(), LOCAL_MESH),
+        keys: KeystoreService::new(setup.keys.clone(), leases.clone()),
+        leases,
+    }
+}
+
+impl CoreServices {
+    /// Give the lease lookup its host (once).
+    pub fn attach(&self, host: &Host) {
+        let _ = self.leases.0.set(host.clone());
+    }
 }
 
 /// Core events on the capability host's bus.

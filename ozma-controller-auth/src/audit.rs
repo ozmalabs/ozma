@@ -30,7 +30,6 @@ use serde::Serialize;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
-use crate::keyfile::hex;
 use crate::pyjson;
 
 pub const GENESIS: &str = "genesis";
@@ -114,33 +113,19 @@ pub fn load_hmac_key_from_env() -> Result<Option<Vec<u8>>, AuditError> {
 }
 
 /// Read an HMAC key file: regular, 0600, at most 64 KiB, at least 32 bytes.
+/// The key store loads and checks it (`ozma_controller_keystore::audit_key`);
+/// the chain is its one consumer of the key bytes.
 pub fn load_hmac_key(path: &Path) -> Result<Vec<u8>, AuditError> {
-    let f = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
-        .open(path)
-        .map_err(|e| AuditError::Config(format!("audit HMAC key file {} is unavailable: {e}", path.display())))?;
-    let md = f.metadata()?;
-    if !md.is_file() {
-        return Err(AuditError::Config(format!("audit HMAC key file {} is not a regular file", path.display())));
+    match ozma_controller_keystore::audit_key::AuditKey::load(path) {
+        Ok(k) => Ok(k.expose_to_audit_chain().to_vec()),
+        Err(ozma_controller_keystore::KeyError::AuditKey(m)) => Err(AuditError::Config(m)),
+        Err(ozma_controller_keystore::KeyError::Io(e)) => Err(AuditError::Io(e)),
+        Err(e) => Err(AuditError::Config(e.to_string())),
     }
-    if md.mode() & 0o077 != 0 {
-        return Err(AuditError::Config(format!(
-            "audit HMAC key file {} must be mode 0600 (not group/other accessible)",
-            path.display()
-        )));
-    }
-    if md.len() > 65536 {
-        return Err(AuditError::Config(format!("audit HMAC key file {} is too large", path.display())));
-    }
-    let data = std::fs::read(path)?;
-    if data.len() < MIN_HMAC_KEY_BYTES {
-        return Err(AuditError::Config(format!(
-            "audit HMAC key file {} must contain at least {MIN_HMAC_KEY_BYTES} bytes",
-            path.display()
-        )));
-    }
-    Ok(data)
+}
+
+fn hex(b: &[u8]) -> String {
+    b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
 /// `_read_entries`.

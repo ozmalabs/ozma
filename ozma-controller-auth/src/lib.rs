@@ -6,10 +6,9 @@
 //! core, compatible with their files and tokens:
 //!
 //! * [`users`]: the `users.json` store, Argon2id records ([`password`]);
-//! * [`keyfile`]: the JWT signing key in `state/controller-jwt.key`
-//!   (AES-256-GCM under the controller master key) and, read-only, the
-//!   controller identity key in `mesh_registry.json`;
-//! * [`jwt`]: Ed25519 JWTs, `kid` and JWKS;
+//! * [`jwt`]: Ed25519 JWTs, `kid` and JWKS, signed and verified through the
+//!   key store's JWT key ring (`ozma_controller_keystore`, C4), which owns
+//!   every key;
 //! * [`scopes`]: roles, scopes and the hierarchy admin ⊇ write ⊇ read;
 //! * [`authn`]: request authentication with per-request revalidation
 //!   (D3), WireGuard bypass, WebSocket `?token=`, node credentials,
@@ -20,8 +19,8 @@
 //!   check (D11);
 //! * [`origin`]: externally advertised API origins;
 //! * [`audit`]: the v2 HMAC/SHA-256 audit chain;
-//! * [`rpc`]: `users.authenticate`, `users.find`, `users.get` and
-//!   `identity.public_keys` of the core contract;
+//! * [`rpc`]: `users.authenticate`, `users.find` and `users.get` of the core
+//!   contract (`identity.*` is the key store's);
 //! * [`legacy_policy`], [`edge`]: the route classes of the `legacy`
 //!   capability and the edge step that authenticates for it.
 //!
@@ -33,7 +32,6 @@ pub mod audit;
 pub mod authn;
 pub mod edge;
 pub mod jwt;
-pub mod keyfile;
 pub mod legacy_policy;
 pub mod origin;
 pub mod password;

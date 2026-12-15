@@ -151,11 +151,15 @@ pub async fn start(config: Config) -> anyhow::Result<Controller> {
     let mut host_config = HostConfig::new(legacy::core_descriptor(config.core_auth));
     host_config.route_policy = legacy::route_policy(config.core_auth);
     host_config.connect_timeout = config.connect_timeout();
-    let core_service: Arc<dyn ozma_capability::host::CoreService> = match &core {
-        Some(setup) => Arc::new(core_auth::core_service(setup, &controller_dir)),
+    let services = core.as_ref().map(|setup| Arc::new(core_auth::core_service(setup)));
+    let core_service: Arc<dyn ozma_capability::host::CoreService> = match &services {
+        Some(s) => s.clone(),
         None => Arc::new(NoCoreService),
     };
     let host = Host::new(host_config, verifier, core_service);
+    if let Some(s) = &services {
+        s.attach(&host);
+    }
 
     // Bind first, so a busy port fails before the controller starts. The
     // listener accepts nothing until the legacy capability serves; clients

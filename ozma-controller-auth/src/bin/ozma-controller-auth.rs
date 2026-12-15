@@ -7,7 +7,8 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
-use ozma_controller_auth::{audit, jwt, keyfile, origin, password};
+use ozma_controller_auth::{audit, jwt, origin, password};
+use ozma_controller_keystore::{JwtKeyRing, KeyPaths};
 
 #[derive(Parser)]
 #[command(name = "ozma-controller-auth")]
@@ -48,6 +49,9 @@ enum Cmd {
         scopes: Vec<String>,
         #[arg(long, default_value_t = 86_400)]
         expiry: i64,
+        /// Issue as the core does (`kid` header, `jti` claim).
+        #[arg(long)]
+        core: bool,
     },
     /// Verify a JWT with the key in STATE_DIR; prints the claims.
     JwtVerify {
@@ -68,6 +72,11 @@ enum Cmd {
     Origin { value: String },
 }
 
+/// The JWT key ring of STATE_DIR (`controller-jwt.key`, `controller-master.key`).
+fn ring(state_dir: &std::path::Path) -> Result<JwtKeyRing, String> {
+    JwtKeyRing::open(&KeyPaths::in_dir(state_dir)).map_err(|e| e.to_string())
+}
+
 fn main() -> ExitCode {
     let cli = Cli::parse();
     let key = |p: &Option<PathBuf>| -> Result<Option<Vec<u8>>, String> {
@@ -86,15 +95,20 @@ fn main() -> ExitCode {
             println!("{hash}");
             Ok(true)
         }
-        Cmd::JwtIssue { state_dir, sub, scopes, expiry } => {
-            let (k, _) = keyfile::load_jwt_keypair(&keyfile::KeyPaths::in_dir(&state_dir)).map_err(|e| e.to_string())?;
+        Cmd::JwtIssue { state_dir, sub, scopes, expiry, core } => {
+            let k = ring(&state_dir)?;
             let scopes: Vec<&str> = scopes.iter().map(String::as_str).collect();
-            println!("{}", jwt::create(&k, &scopes, expiry, &sub, None, None, jwt::now_secs() as i64));
+            let now = jwt::now_secs() as i64;
+            if core {
+                println!("{}", jwt::create_core(&k, &scopes, expiry, &sub, now));
+            } else {
+                println!("{}", jwt::create(&k, &scopes, expiry, &sub, None, None, now));
+            }
             Ok(true)
         }
         Cmd::JwtVerify { state_dir, token } => {
-            let (k, _) = keyfile::load_jwt_keypair(&keyfile::KeyPaths::in_dir(&state_dir)).map_err(|e| e.to_string())?;
-            match jwt::verify(&token, &k.public_key(), None, None, jwt::now_secs()) {
+            let k = ring(&state_dir)?;
+            match jwt::verify_ring(&token, &k, None, None, jwt::now_secs()) {
                 Some(c) => {
                     println!("{}", serde_json::Value::Object(c.raw));
                     Ok(true)
@@ -103,8 +117,7 @@ fn main() -> ExitCode {
             }
         }
         Cmd::Jwks { state_dir } => {
-            let (k, _) = keyfile::load_jwt_keypair(&keyfile::KeyPaths::in_dir(&state_dir)).map_err(|e| e.to_string())?;
-            println!("{}", jwt::jwks(&k.public_key()));
+            println!("{}", ring(&state_dir)?.jwks(jwt::now_secs() as i64));
             Ok(true)
         }
         Cmd::HashPassword { password: p } => {

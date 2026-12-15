@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Request authentication: who is calling, with which scopes.
 //!
-//! [`CoreAuth`] holds the auth configuration, the user store, the JWT key,
-//! the session store and the node token lookup, and turns request headers
-//! into an [`Identity`]:
+//! [`CoreAuth`] holds the auth configuration, the user store, the key
+//! store's JWT key ring and deny-list (C4), the session store and the node
+//! token lookup, and turns request headers into an [`Identity`]:
 //!
 //! * auth disabled: every request is the `auth-disabled` service principal
 //!   with every scope (Python's `auth_method="none"`);
@@ -14,7 +14,9 @@
 //!   checked against the user store on every request (D3): the user must
 //!   still exist, and its scopes are capped at the current role. The legacy
 //!   password-only token (`sub: "admin"`) stays valid while a legacy admin
-//!   password is configured;
+//!   password is configured. Any published JWT key verifies (the one the
+//!   header's `kid` names, or each for a kid-less token), and a token on the
+//!   deny-list is refused;
 //! * a per-node bearer token or the controller-wide node token, only where
 //!   the caller asks for node credentials (the core `node_credentials`
 //!   policy): a node principal (`<node id>` or `controller`).
@@ -31,7 +33,8 @@ use std::sync::{Arc, Mutex};
 use axum::http::HeaderMap;
 use ozma_capability::context::{Principal, PrincipalId, PrincipalKind};
 use ozma_capability::host::Authenticated;
-use ozma_crypto::keys::IdentityKeyPair;
+use ozma_controller_keystore::revocation::RevocationList;
+use ozma_controller_keystore::JwtKeyRing;
 use serde_json::Value;
 
 use crate::jwt::{self, LEGACY_ADMIN_SUBJECT};
@@ -281,7 +284,8 @@ impl NodeTokens for NoNodeTokens {
 pub struct CoreAuth {
     pub config: Arc<AuthConfig>,
     pub users: Arc<UserStore>,
-    key: Arc<IdentityKeyPair>,
+    jwt: Arc<JwtKeyRing>,
+    revocations: Arc<RevocationList>,
     pub sessions: Arc<SessionStore>,
     node_tokens: Arc<dyn NodeTokens>,
 }
@@ -312,14 +316,16 @@ impl CoreAuth {
     pub fn new(
         config: AuthConfig,
         users: Arc<UserStore>,
-        key: Arc<IdentityKeyPair>,
+        jwt: Arc<JwtKeyRing>,
+        revocations: Arc<RevocationList>,
         sessions: Arc<SessionStore>,
         node_tokens: Arc<dyn NodeTokens>,
     ) -> Self {
         Self {
             config: Arc::new(config),
             users,
-            key,
+            jwt,
+            revocations,
             sessions,
             node_tokens,
         }
@@ -329,31 +335,42 @@ impl CoreAuth {
         self.config.enabled
     }
 
+    /// Public key of the current JWT signing key.
     pub fn public_key(&self) -> [u8; 32] {
-        self.key.public_key()
+        self.jwt.current_public_key()
     }
 
-    /// JWKS of the JWT signing key.
+    pub fn jwt_ring(&self) -> &Arc<JwtKeyRing> {
+        &self.jwt
+    }
+
+    /// JWKS: the current and every overlapping JWT key.
     pub fn jwks(&self) -> Value {
-        jwt::jwks(&self.public_key())
+        self.jwt.jwks(jwt::now_secs() as i64)
     }
 
-    /// Issue a JWT (`create_jwt` with the configured expiry).
+    /// Issue a JWT (`create_jwt` with the configured expiry, plus `kid` and `jti`).
     pub fn issue(&self, subject: &str, scopes: &[Scope]) -> String {
-        jwt::create(
-            &self.key,
-            &scopes::names(scopes),
-            self.config.jwt_expiry_seconds,
-            subject,
-            None,
-            None,
-            jwt::now_secs() as i64,
-        )
+        jwt::create_core(&self.jwt, &scopes::names(scopes), self.config.jwt_expiry_seconds, subject, jwt::now_secs() as i64)
     }
 
-    /// Verify a JWT and revalidate it against the user store (D3).
+    /// Put a token on the deny-list until it expires.
+    pub fn revoke_token(&self, token: &str) -> Result<(), ozma_controller_keystore::KeyError> {
+        self.revocations.revoke_token(token, self.config.jwt_expiry_seconds, jwt::now_secs() as i64)
+    }
+
+    /// Revoke every token of `subject` issued until now (all its sessions).
+    pub fn revoke_subject(&self, subject: &str) -> Result<(), ozma_controller_keystore::KeyError> {
+        self.revocations.revoke_subject(subject, self.config.jwt_expiry_seconds, jwt::now_secs() as i64)
+    }
+
+    /// Verify a JWT, refuse revoked ones, and revalidate it against the user store (D3).
     pub fn verify_token(&self, token: &str) -> Option<Identity> {
-        let claims = jwt::verify(token, &self.public_key(), None, None, jwt::now_secs())?;
+        let now = jwt::now_secs();
+        let claims = jwt::verify_ring(token, &self.jwt, None, None, now)?;
+        if self.revocations.is_revoked(token, &claims.raw, now as i64) {
+            return None;
+        }
         let granted: Vec<Scope> = claims.scopes.iter().filter_map(|s| scopes::parse(s)).collect();
         if claims.sub == LEGACY_ADMIN_SUBJECT {
             if self.config.legacy_password_hash.is_empty() {
@@ -485,7 +502,12 @@ pub(crate) mod tests {
     pub(crate) fn test_auth(enabled: bool) -> (tempfile::TempDir, CoreAuth) {
         let dir = tempfile::tempdir().unwrap();
         let users = Arc::new(UserStore::open(dir.path().join("users.json")));
-        let key = Arc::new(IdentityKeyPair::from_seed(&[3u8; 32]));
+        std::fs::write(dir.path().join("jwt.key"), [3u8; 32]).unwrap();
+        std::fs::set_permissions(dir.path().join("jwt.key"), std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
+        let mut paths = ozma_controller_keystore::KeyPaths::in_dir(dir.path());
+        paths.jwt_key = dir.path().join("jwt.key");
+        let jwt = Arc::new(JwtKeyRing::open(&paths).unwrap());
+        let revocations = Arc::new(RevocationList::open(paths.jwt_revocations()).unwrap());
         let tokens = dir.path().join("node_tokens.json");
         std::fs::write(&tokens, r#"{"nodes": {"n1": {"token": "node-tok-1"}}, "revoked": []}"#).unwrap();
         let config = AuthConfig {
@@ -495,7 +517,7 @@ pub(crate) mod tests {
             wireguard_bypass: vec![Subnet::parse("10.200.0.0/16").unwrap(), Subnet::parse("fd12:3456:789a::/48").unwrap()],
             ..Default::default()
         };
-        let auth = CoreAuth::new(config, users, key, Arc::new(SessionStore::new(3600)), Arc::new(NodeTokenFile::new(tokens)));
+        let auth = CoreAuth::new(config, users, jwt, revocations, Arc::new(SessionStore::new(3600)), Arc::new(NodeTokenFile::new(tokens)));
         (dir, auth)
     }
 
@@ -525,6 +547,33 @@ pub(crate) mod tests {
         let admin = auth.issue("admin", &ALL);
         let id = auth.authenticate(&bearer(&admin), None, None).unwrap();
         assert_eq!((id.user_id(), id.scopes.len()), ("", 3));
+    }
+
+    #[test]
+    fn revoked_tokens_and_rotated_keys() {
+        let (d, auth) = test_auth(true);
+        let u = auth.users.create_user("ria", "Ria", "pw", "", "member").unwrap();
+        let a = auth.issue(&u.id, Role::Member.scopes());
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        let b = auth.issue(&u.id, Role::Member.scopes());
+        assert!(auth.verify_token(&a).is_some() && auth.verify_token(&b).is_some());
+        auth.revoke_token(&a).unwrap();
+        assert!(auth.verify_token(&a).is_none(), "revoked by jti");
+        assert!(auth.verify_token(&b).is_some(), "other tokens unaffected");
+        auth.revoke_subject(&u.id).unwrap();
+        assert!(auth.verify_token(&b).is_none(), "every session of the subject");
+        // An operator-provisioned raw key does not rotate; a wrapped key does,
+        // and earlier tokens keep verifying under the overlap.
+        assert!(auth.jwt_ring().rotate(jwt::now_secs() as i64).is_err());
+        let paths = ozma_controller_keystore::KeyPaths::in_dir(&d.path().join("state"));
+        let ring = Arc::new(JwtKeyRing::open(&paths).unwrap());
+        let rev = Arc::new(RevocationList::open(paths.jwt_revocations()).unwrap());
+        let auth2 = CoreAuth::new(AuthConfig { enabled: true, legacy_password_hash: crate::password::hash_password("x"), ..Default::default() }, auth.users.clone(), ring.clone(), rev, auth.sessions.clone(), Arc::new(NodeTokenFile::new(d.path().join("none.json"))));
+        let v = auth2.users.create_user("vi", "Vi", "pw", "", "member").unwrap();
+        let old = auth2.issue(&v.id, Role::Member.scopes());
+        ring.rotate(jwt::now_secs() as i64).unwrap();
+        assert!(auth2.verify_token(&old).is_some());
+        assert_eq!(auth2.jwks()["keys"].as_array().unwrap().len(), 2);
     }
 
     #[test]

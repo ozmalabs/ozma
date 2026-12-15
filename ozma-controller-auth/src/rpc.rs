@@ -7,13 +7,14 @@
 //!   principal and its scopes, never the hash; `denied` on failure; at most
 //!   [`MAX_FAILURES_PER_MINUTE`] failures per username and minute, then
 //!   `resource_exhausted`;
-//! * `users.find`, `users.get`: the public profile (`userView`);
-//! * `identity.public_keys`: the JWT key, and the controller identity key
-//!   when the core holds it.
+//! * `users.find`, `users.get`: the public profile (`userView`).
+//!
+//! `identity.*` and `secrets.*` are the key store's
+//! (`ozma_controller_keystore::KeystoreService`, C4).
 //!
 //! References are `{mesh, id}` (A4-QREF); this controller answers for its
 //! own mesh only, and a reference to another mesh is `not_found`. Every
-//! other method is `unsupported` (C2 serves `nodes.*`, C4 `secrets.*`;
+//! other method is `unsupported` (C2 serves `nodes.*`, C4 `secrets.*` and `identity.*`;
 //! `audit.append` waits until the core is the audit log's only writer).
 
 use std::collections::HashMap;
@@ -37,17 +38,14 @@ pub struct AuthCoreService {
     auth: CoreAuth,
     /// This controller's mesh ID for qualified references.
     mesh: String,
-    /// Controller identity public key, when loaded.
-    controller_identity: Option<[u8; 32]>,
     failures: Mutex<HashMap<String, Vec<Instant>>>,
 }
 
 impl AuthCoreService {
-    pub fn new(auth: CoreAuth, mesh: impl Into<String>, controller_identity: Option<[u8; 32]>) -> Self {
+    pub fn new(auth: CoreAuth, mesh: impl Into<String>) -> Self {
         Self {
             auth,
             mesh: mesh.into(),
-            controller_identity,
             failures: Mutex::new(HashMap::new()),
         }
     }
@@ -141,21 +139,6 @@ impl CoreService for AuthCoreService {
                 let u = (mesh == self.mesh).then(|| self.auth.users.get(id)).flatten();
                 u.map(|u| self.user_view(&u)).ok_or_else(|| FaultError::new(Fault::NotFound, "no such user"))
             }
-            "identity.public_keys" => {
-                Self::only(&call.args, &[])?;
-                let jwt = self.auth.public_key();
-                let mut keys = vec![json!({
-                    "purpose": "jwt", "algorithm": "ed25519", "key_id": crate::jwt::kid(&jwt),
-                    "public_key_b64": crate::jwt::public_key_b64(&jwt),
-                })];
-                if let Some(k) = &self.controller_identity {
-                    keys.push(json!({
-                        "purpose": "controller-identity", "algorithm": "ed25519", "key_id": crate::jwt::kid(k),
-                        "public_key_b64": crate::jwt::public_key_b64(k),
-                    }));
-                }
-                Ok(json!({ "keys": keys }))
-            }
             other => Err(FaultError::new(Fault::Unsupported, format!("{CORE_CONTRACT}.{other} is not implemented by this core"))),
         }
     }
@@ -184,7 +167,7 @@ mod tests {
     async fn users_and_keys() {
         let (_d, auth) = crate::authn::tests::test_auth(true);
         let u = auth.users.create_user("olga", "Olga", "o-1", "", "owner").unwrap();
-        let svc = AuthCoreService::new(auth, "mesh-a", Some([9u8; 32]));
+        let svc = AuthCoreService::new(auth, "mesh-a");
         let ok = svc.call(call("identity-services", "users.authenticate", json!({"username": "olga", "password": "o-1"}))).await.unwrap();
         assert_eq!(ok["user"]["ref"]["id"], u.id.as_str());
         assert_eq!(ok["scopes"], json!(["read", "write", "admin"]));
@@ -201,8 +184,6 @@ mod tests {
         assert_eq!(v["user"], json!({"mesh": "mesh-a", "id": u.id}));
         let other = svc.call(call("grid", "users.get", json!({"user": {"mesh": "mesh-b", "id": u.id}}))).await.unwrap_err();
         assert_eq!(other.fault, Fault::NotFound, "equal local IDs on another mesh are a different user");
-        let keys = svc.call(call("grid", "identity.public_keys", json!({}))).await.unwrap();
-        assert_eq!(keys["keys"].as_array().unwrap().len(), 2);
         let e = svc.call(call("grid", "secrets.open", json!({}))).await.unwrap_err();
         assert_eq!(e.fault, Fault::Unsupported);
     }

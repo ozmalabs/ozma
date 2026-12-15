@@ -13,8 +13,10 @@ path = "src/main.rs"
 ozma-capability = { path = "../ozma-capability" }
 ozma-capability-workload = { path = "../ozma-capability-workload" }
 ozma-controller-auth = { path = "../ozma-controller-auth" }
+ozma-controller-keystore = { path = "../ozma-controller-keystore" }
 
 anyhow = { workspace = true }
+async-trait = { workspace = true }
 axum = { workspace = true, features = ["ws", "tokio", "http1"] }
 clap = { workspace = true }
 getrandom = { workspace = true }

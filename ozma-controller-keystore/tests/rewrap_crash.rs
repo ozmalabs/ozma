@@ -21,7 +21,7 @@ fn setup(dir: &Path) -> (KeyPaths, Vec<(String, String)>, String) {
     ozma_controller_keystore::fsio::write_private(&paths.registry, text.as_bytes()).unwrap();
     let store = KeyStore::open(paths.clone(), KeyStoreOptions::default()).unwrap();
     let snap = snapshot(&store);
-    (paths, snap, store.root_key_id().to_string())
+    (paths, snap, store.root_key_id().unwrap())
 }
 
 fn snapshot(store: &KeyStore) -> Vec<(String, String)> {
@@ -70,7 +70,7 @@ fn kill_mid_rewrite_then_recover() {
         let r = rewrap::recover(&paths).unwrap();
         let store = KeyStore::open(paths.clone(), KeyStoreOptions::default()).unwrap();
         assert_eq!(snapshot(&store), before, "step {step}: every key is unchanged");
-        assert_eq!(store.root_key_id(), root_id);
+        assert_eq!(store.root_key_id().unwrap(), root_id);
         let master_now = std::fs::read(paths.default_master_path()).unwrap();
         if step <= 5 {
             assert!(matches!(r, Recovery::RolledBack(_)), "step {step}: {r:?}");

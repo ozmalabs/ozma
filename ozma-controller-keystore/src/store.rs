@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! [`KeyStore`]: one owner for every controller key.
 
-use std::sync::{Mutex, MutexGuard, RwLock};
+use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 use std::time::{Duration, Instant};
 
 use ozma_crypto::keys::IdentityKeyPair;
@@ -60,9 +60,10 @@ struct Identity {
 /// The controller key store.
 pub struct KeyStore {
     paths: KeyPaths,
-    jwt: JwtKeyRing,
-    revocations: RevocationList,
-    root: Root,
+    jwt: Arc<JwtKeyRing>,
+    revocations: Arc<RevocationList>,
+    /// Loaded (or created) on first use, so opening the store writes nothing new.
+    root: Mutex<Option<Arc<Root>>>,
     identity: RwLock<Identity>,
     zk: Mutex<ZkStore>,
     audit: Result<Option<AuditKey>, String>,
@@ -92,8 +93,9 @@ fn load_identity(paths: &KeyPaths) -> Result<Identity, KeyError> {
 
 impl KeyStore {
     /// Open every key: the JWT key (generated when missing, as
-    /// `load_jwt_keypair` does), the registry keys (read-only), the root
-    /// (created once), the `key_store.py` store (locked) and the audit key.
+    /// `load_jwt_keypair` does), the registry keys (read-only), the
+    /// `key_store.py` store (locked) and the audit key. The root is opened
+    /// (and created once) on first use.
     /// Fails with [`KeyError::RewrapPending`] after an interrupted re-wrap.
     pub fn open(paths: KeyPaths, opts: KeyStoreOptions) -> Result<Self, KeyError> {
         if std::fs::symlink_metadata(paths.rewrap_journal()).is_ok() {
@@ -103,18 +105,14 @@ impl KeyStore {
             )));
         }
         let jwt = JwtKeyRing::with_overlap(&paths, opts.jwt_overlap_secs)?;
-        let fresh = std::fs::symlink_metadata(paths.root_meta()).is_err() && std::fs::symlink_metadata(paths.root_key()).is_err();
-        let master = paths.load_master_key(fresh)?;
-        let root = Root::open(&paths, &master)?;
-        drop(master);
         let identity = load_identity(&paths)?;
         let mut zk = ZkStore::open(&paths.zk_dir, &opts.controller_id, opts.allow_legacy_zk_blob)?;
         zk.start()?;
         let audit = AuditKey::from_env().map_err(|e| e.to_string());
         Ok(Self {
-            revocations: RevocationList::open(paths.jwt_revocations())?,
-            jwt,
-            root,
+            revocations: Arc::new(RevocationList::open(paths.jwt_revocations())?),
+            jwt: Arc::new(jwt),
+            root: Mutex::new(None),
             identity: RwLock::new(identity),
             zk: Mutex::new(zk),
             audit,
@@ -126,12 +124,26 @@ impl KeyStore {
         &self.paths
     }
 
-    pub fn jwt(&self) -> &JwtKeyRing {
+    pub fn jwt(&self) -> &Arc<JwtKeyRing> {
         &self.jwt
     }
 
-    pub fn revocations(&self) -> &RevocationList {
+    pub fn revocations(&self) -> &Arc<RevocationList> {
         &self.revocations
+    }
+
+    /// The root, opened on first use; created only when neither its key
+    /// nor its metadata exists.
+    pub(crate) fn root(&self) -> Result<Arc<Root>, KeyError> {
+        let mut slot = self.root.lock().unwrap();
+        if let Some(r) = &*slot {
+            return Ok(r.clone());
+        }
+        let fresh = std::fs::symlink_metadata(self.paths.root_meta()).is_err() && std::fs::symlink_metadata(self.paths.root_key()).is_err();
+        let master = self.paths.load_master_key(fresh)?;
+        let r = Arc::new(Root::open(&self.paths, &master)?);
+        *slot = Some(r.clone());
+        Ok(r)
     }
 
     /// `key_store.py`'s store (status, unlock, lock).
@@ -146,17 +158,12 @@ impl KeyStore {
 
     /// Node tokens at rest for C2.
     pub fn node_tokens(&self) -> Result<NodeTokenSealer, KeyError> {
-        NodeTokenSealer::new(&self.root)
+        NodeTokenSealer::new(&*self.root()?)
     }
 
-    #[cfg(test)]
-    pub(crate) fn root(&self) -> &Root {
-        &self.root
-    }
-
-    /// Key ID of the root (not secret).
-    pub fn root_key_id(&self) -> &str {
-        &self.root.key_id
+    /// Key ID of the root (not secret); opens the root.
+    pub fn root_key_id(&self) -> Result<String, KeyError> {
+        Ok(self.root()?.key_id.clone())
     }
 
     fn refresh_identity(&self) {
@@ -235,6 +242,6 @@ impl KeyStore {
             let key = self.zk().derive_subkey(zk_purpose)?;
             return Ok(SecretKey::camera(&format!("{name}#{purpose}"), key));
         }
-        self.root.secret(name, purpose)
+        self.root()?.secret(name, purpose)
     }
 }

@@ -621,7 +621,7 @@ mod tests {
         }
         let store = s.store();
         let mut secrets: Vec<Vec<u8>> = vec![
-            store.root().key_bytes().to_vec(),
+            store.root().unwrap().key_bytes().to_vec(),
             store.secret_key("cameras.recording-backends", "").unwrap().key_bytes().to_vec(),
             store.secret_key("cameras.footage", "footage").unwrap().key_bytes().to_vec(),
             f.paths.load_master_key(false).unwrap().material().to_vec(),
