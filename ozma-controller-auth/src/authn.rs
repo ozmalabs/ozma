@@ -5,10 +5,16 @@
 //! store's JWT key ring and deny-list (C4), the session store and the node
 //! token lookup, and turns request headers into an [`Identity`]:
 //!
-//! * auth disabled: every request is the `auth-disabled` service principal
-//!   with every scope (Python's `auth_method="none"`);
+//! * auth disabled: every request is the `auth-disabled` user principal
+//!   with every scope and `auth_method: none` (Python's
+//!   `auth_method="none"`);
 //! * a source address in a WireGuard bypass subnet: the `wireguard:<ip>`
-//!   service principal with every scope;
+//!   user principal with every scope and `auth_method: wireguard`.
+//!
+//!   Both are `user` principals: A4.4 never admits a `service` principal on
+//!   an http route (the host refuses it, and the Python SDK refuses it from
+//!   ABI 1.1 on), and Python treated both as a user with every scope. The
+//!   capability tells them from a logged-in user by `auth_method`;
 //! * `Authorization: Bearer <JWT>` (on a WebSocket upgrade also the
 //!   `token` query parameter, EDGE-WS-AUTH): a user principal. The token is
 //!   checked against the user store on every request (D3): the user must
@@ -107,7 +113,7 @@ impl Identity {
 
     pub fn disabled() -> Self {
         Self {
-            principal: principal(PrincipalKind::Service, AUTH_DISABLED_PRINCIPAL),
+            principal: principal(PrincipalKind::User, AUTH_DISABLED_PRINCIPAL),
             scopes: ALL.to_vec(),
             method: Method::Disabled,
         }
@@ -115,7 +121,7 @@ impl Identity {
 
     pub fn wireguard(ip: IpAddr) -> Self {
         Self {
-            principal: principal(PrincipalKind::Service, &format!("{WIREGUARD_PRINCIPAL_PREFIX}{ip}")),
+            principal: principal(PrincipalKind::User, &format!("{WIREGUARD_PRINCIPAL_PREFIX}{ip}")),
             scopes: ALL.to_vec(),
             method: Method::WireGuard,
         }
@@ -133,7 +139,9 @@ impl Identity {
     /// admin, WireGuard, node and auth-disabled callers.
     pub fn user_id(&self) -> &str {
         match self.principal.kind {
-            PrincipalKind::User if self.principal.id.as_wire() != LEGACY_ADMIN_SUBJECT => self.principal.id.as_wire(),
+            PrincipalKind::User if self.method == Method::Jwt && self.principal.id.as_wire() != LEGACY_ADMIN_SUBJECT => {
+                self.principal.id.as_wire()
+            }
             _ => "",
         }
     }
@@ -595,6 +603,15 @@ pub(crate) mod tests {
         assert!(auth.authenticate(&none, Some("192.168.1.5".parse().unwrap()), None).is_none());
         let wg = auth.authenticate(&none, Some("10.200.3.4".parse().unwrap()), None).unwrap();
         assert_eq!(wg.method, Method::WireGuard);
+        // B2.6 / INT-1: user principals with auth_method, never service.
+        let a = wg.authenticated();
+        assert_eq!(a.principal.kind, PrincipalKind::User);
+        assert_eq!(a.auth_method, Some(ozma_capability::context::AuthMethod::Wireguard));
+        assert_eq!(wg.user_id(), "");
+        let off = Identity::disabled().authenticated();
+        assert_eq!(off.principal.kind, PrincipalKind::User);
+        assert_eq!(off.auth_method, Some(ozma_capability::context::AuthMethod::None));
+        assert_eq!(Identity::disabled().user_id(), "");
         assert!(auth.authenticate(&none, Some("fd12:3456:789a::9".parse().unwrap()), None).is_some());
         let tok = auth.issue("admin", &ALL);
         assert!(auth.authenticate(&none, None, Some(&tok)).is_some());
