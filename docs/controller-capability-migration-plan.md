@@ -640,7 +640,10 @@ Default paths per tier:
   the legacy registry shim now mirrors `nodes.list` plus `focus.active` rather
   than the transitional `legacy.nodes.snapshot`. The snapshot method is
   removed from the core dispatcher and legacy manifest. This metadata contract
-  step is implemented on `controller-migration/c6-1-node-gateway`; C6.1 remains
+  step is implemented on `controller-migration/c6-1-node-gateway`. The shim
+  also clears the controller-wide node fallback from capability `AppState`,
+  keeping missed rollback branches from attaching its bearer header; whole-
+  product Python mode retains the configured fallback. C6.1 remains
   open for the full authenticated-caller audit and C6 gate.
   The C6.1 branch now includes the B1.2 ABI 1.4 host series (`ce83eaa8f`…
   `0361e2029`) and request-bound serial/video/MJPEG edge forwarding
