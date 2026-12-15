@@ -8,6 +8,7 @@ license = "AGPL-3.0-only"
 [dependencies]
 ozma-capability = { path = "../ozma-capability" }
 ozma-crypto = { path = "../ozma-crypto" }
+ozma-controller-keystore = { path = "../ozma-controller-keystore" }
 
 aes-gcm = "0.10"
 async-trait = { workspace = true }

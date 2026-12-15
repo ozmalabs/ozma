@@ -5237,6 +5237,7 @@ dependencies = [
  "hmac",
  "libc",
  "ozma-capability",
+ "ozma-controller-keystore",
  "ozma-crypto",
  "ryu",
  "scrypt",
@@ -5250,6 +5251,36 @@ dependencies = [
  "tower",
  "tracing",
  "uuid",
+ "zeroize",
+]
+
+[[package]]
+name = "ozma-controller-keystore"
+version = "0.1.0"
+dependencies = [
+ "aes-gcm",
+ "argon2",
+ "async-trait",
+ "base64 0.22.1",
+ "chacha20poly1305",
+ "clap",
+ "getrandom 0.2.17",
+ "hkdf",
+ "hmac",
+ "libc",
+ "ozma-capability",
+ "ozma-crypto",
+ "ozma-crypto-suite",
+ "ryu",
+ "scrypt",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "subtle",
+ "tempfile",
+ "thiserror 1.0.69",
+ "tokio",
+ "tracing",
  "zeroize",
 ]
 

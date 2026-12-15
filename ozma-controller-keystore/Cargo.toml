@@ -1,0 +1,42 @@
+[package]
+name = "ozma-controller-keystore"
+version = "0.1.0"
+edition = "2021"
+description = "Controller core key store (plan node C4): master keys, key-at-rest envelopes, the key_store.py master store, controller identity, mesh CA and JWT keys, scoped secret handles, JWT rotation and revocation, re-wrap."
+license = "AGPL-3.0-only"
+
+[[bin]]
+name = "ozma-keystore"
+path = "src/bin/ozma-keystore.rs"
+
+[dependencies]
+ozma-capability = { path = "../ozma-capability" }
+ozma-crypto = { path = "../ozma-crypto" }
+# Candidate SDK crate (sdk-a5 at 92d81b1), as in ozma-capability: crypto
+# policy, registry and providers for the new formats (sealed data, scoped
+# signing domains, subkey derivation).
+ozma-crypto-suite = { path = "../../sdk-a5/rust/crates/ozma-crypto-suite" }
+
+aes-gcm = "0.10"
+argon2 = { version = "0.5", default-features = false, features = ["alloc"] }
+async-trait = { workspace = true }
+base64 = { workspace = true }
+chacha20poly1305 = "0.10"
+clap = { workspace = true }
+getrandom = { workspace = true }
+hkdf = "0.12"
+hmac = "0.12"
+libc = { workspace = true }
+ryu = "1"
+scrypt = { version = "0.11", default-features = false }
+serde = { workspace = true }
+serde_json = { workspace = true, features = ["float_roundtrip"] }
+sha2 = { workspace = true }
+subtle = "2"
+thiserror = { workspace = true }
+tracing = { workspace = true }
+zeroize = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+tokio = { workspace = true }

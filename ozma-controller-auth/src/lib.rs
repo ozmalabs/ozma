@@ -38,7 +38,8 @@ pub mod legacy_policy;
 pub mod origin;
 pub mod password;
 pub mod permissions;
-pub mod pyjson;
+/// Moved to the key store crate (C4), which writes the same Python JSON forms.
+pub use ozma_controller_keystore::pyjson;
 pub mod rpc;
 pub mod scopes;
 pub mod sessions;
