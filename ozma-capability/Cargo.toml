@@ -34,3 +34,5 @@ tracing = { workspace = true }
 tempfile = { workspace = true }
 http-body-util = { workspace = true }
 tracing-subscriber = { workspace = true }
+# B5 suites: schema-check the RPC and event payloads the stubs exchange.
+jsonschema = { version = "0.64", default-features = false }
