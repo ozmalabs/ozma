@@ -22,14 +22,17 @@ Inputs, all read-only:
   middleware, which is executed in an empty namespace)
   capabilities/<cap>/overrides.json (optional, handwritten, merged last)
 
-The contract is A4.4 (SDK commit 3a38e61, revision 4 of
-org.ozma.controller-capability/1, ABI 1.1): route path templates (with the
+The contract is A4.5 (SDK commit 6e56c97, revision 5 of
+org.ozma.controller-capability/1, ABI 1.2): route path templates (with the
 root, trailing slashes and HTTP and WebSocket routes on one template), auth
 none routes, route principals and client certificates, WebSocket message
 limits, the scope hierarchy, one dotted naming grammar, wildcard
 subscriptions, per-method requires, network and host-provider leases, lease
-overlap, streamed rpc and the A6 crypto suite. A manifest declares contract
-minor 1 exactly when it uses an ABI 1.1 feature, 1.0 otherwise.
+overlap, streamed rpc, the A6 crypto suite and the ABI 1.2 manifest fields:
+route `credential` (a token the handler verifies itself), route `forward`
+(edge-forward response policy) and egress ranges in network leases. A
+manifest declares contract minor 2 when it uses an ABI 1.2 field, minor 1
+when it uses an ABI 1.1 feature and no 1.2 field, 1.0 otherwise.
 
 Standard library only. Output is deterministic; capabilities/index.json
 records the A3 inventory hash, the input digests and the output digests.
@@ -80,14 +83,14 @@ A3_FILES = {
     "openapi_working_tree": A3_DIR / "openapi-working-tree.json",
 }
 CAPS_DIR = REPO / "capabilities"
-DEFAULT_SDK = REPO.parent / "ozma-wt" / "sdk-a44"
+DEFAULT_SDK = REPO.parent / "ozma-wt" / "sdk-a45"
 SELF = Path(__file__).resolve()
 
 SCHEMA = "org.ozma.controller-capability/1"
 CONTRACT_PREFIX = "org.ozma.controller"
-ABI = {"major": 1, "minor": 0}            # capability contract ABI of a manifest without 1.1 features
-ABI_SERVED = {"major": 1, "minor": 1}     # ABI the core serves (A4.4, revision 4: 1.1)
-CONTRACT_REVISION = "A4.4, SDK `3a38e61`, revision 4"
+ABI = {"major": 1, "minor": 0}            # capability contract ABI of a manifest without 1.1 or 1.2 features
+ABI_SERVED = {"major": 1, "minor": 2}     # ABI the core serves (A4.5, revision 5: 1.2)
+CONTRACT_REVISION = "A4.5, SDK `6e56c97`, revision 5"
 CORE = "core"
 # Capabilities generated only as an inventory draft (manifest.draft.json), whose
 # directory is otherwise owned by someone else.
@@ -96,7 +99,7 @@ LOCAL_POLICY_FILE = "local-policy.json"
 VERSION = "0.1.0"
 SKIP_PARTS = {"tests", "__pycache__", "node_modules"}   # same as capability_map.SKIP_PARTS
 
-# Patterns from the A4 schemas (controller-capability-v1 at 3a38e61, revision 4).
+# Patterns from the A4 schemas (controller-capability-v1 at 6e56c97, revision 5).
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
 SEGMENT = r"[a-z0-9][a-z0-9_-]*"
 NAME_RE = re.compile(rf"^(?=.{{1,128}}$){SEGMENT}(\.{SEGMENT})+$")          # contract and topic names
@@ -113,6 +116,18 @@ HOST_LEASE_KINDS = ("host-network", "host-service")
 # Lease kinds whose exclusive leases forbid overlap by default (revision 4, Overlap).
 OVERLAP_FORBID_KINDS = ("storage", "device", "port", "host-network", "host-service")
 STREAM_MODES = ("optional", "required")
+# ABI 1.2 route credential and forward (revision 5), as tools/controller_capability.py.
+CREDENTIAL_KIND_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+CREDENTIAL_NAME_RE = re.compile(r"^[A-Za-z0-9._~-]{1,64}$")
+HOP_BY_HOP = frozenset({"connection", "keep-alive", "proxy-connection", "te", "trailer", "transfer-encoding",
+                        "upgrade"})
+CREDENTIAL_SOURCE_FORBIDDEN = frozenset({"cookie", "proxy-authorization", "x-ozma-client-cert", "host",
+                                         "content-length", "content-type"}) | HOP_BY_HOP
+FORWARD_HEADER_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
+FORWARD_HEADERS_DEFAULT = ("content-type", "cache-control", "etag", "last-modified", "content-range",
+                           "accept-ranges", "content-disposition")
+FORWARD_HEADERS_FORBIDDEN = frozenset({"set-cookie", "www-authenticate", "proxy-authenticate", "content-length",
+                                       "authorization", "cookie", "proxy-authorization"}) | HOP_BY_HOP
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 HTTP_METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
 SCOPE_RANK = {"read": 0, "write": 1, "admin": 2}
@@ -131,6 +146,11 @@ MIDDLEWARE_SHA256 = {
     "_is_read_post": "22115bfee3a1def5c831abcea88105f647d646984638ff7a3de6df4f36d10905",
     "_required_scope": "20c5e416213a4fa1d0bca21f52a5e31c941890f7e9ca61474649cb73f3093c0f",
 }
+
+
+# Contract revision batches recorded in core/overrides.json: (key, decision field, revision).
+CONTRACT_BATCHES = (("a4_4", "revision_4", "A4.4, SDK `3a38e61`, revision 4"),
+                    ("a4_5", "revision_5", CONTRACT_REVISION))
 
 
 class GenError(Exception):
@@ -936,11 +956,76 @@ def cap_operations(inputs: Inputs, cap: str) -> list[dict]:
 NODE_CREDENTIAL_EXEMPT = ("per-node bearer token", "node component token", "node software inventory",
                           "node clipboard sync")
 ROUTE_OVERRIDE_KEYS = {"scope", "auth", "timeout_ms", "max_body_bytes", "reason", "local_policy",
-                       "principals", "client_cert", "max_message_bytes"}
+                       "principals", "client_cert", "max_message_bytes", "credential", "forward"}
 # Route fields of ABI 1.1 an override may set (revision 4); each makes the manifest minor 1.
 ROUTE_ABI11_FIELDS = ("principals", "client_cert", "max_message_bytes")
+# Route fields of ABI 1.2 an override may set (revision 5); each makes the manifest minor 2.
+ROUTE_ABI12_FIELDS = ("credential", "forward")
 # Core-local route listings that a 1.1 manifest declares as route fields instead.
 POLICY_REPLACED_BY = {"node_credentials": "principals", "client_certificates": "client_cert"}
+
+def check_credential(where: str, cred, auth: str, kind: str) -> str:
+    """Validate a route `credential` override (revision 5, Credential routes) and
+    return its description for the route basis."""
+    if not isinstance(cred, dict) or set(cred) - {"kind", "sources"} or not {"kind", "sources"} <= set(cred):
+        raise GenError(f"{where}.credential must be {{kind, sources}}")
+    if not isinstance(cred["kind"], str) or not CREDENTIAL_KIND_RE.match(cred["kind"]):
+        raise GenError(f"{where}.credential.kind must match {CREDENTIAL_KIND_RE.pattern}")
+    sources = cred["sources"]
+    if not isinstance(sources, list) or not 1 <= len(sources) <= 4:
+        raise GenError(f"{where}.credential.sources must list one to four sources")
+    seen, shown = set(), []
+    for src in sources:
+        if not isinstance(src, dict) or set(src) - {"in", "name", "scheme"} or src.get("in") not in ("header", "query"):
+            raise GenError(f"{where}.credential source {src!r}: needs in (header or query), name, optional scheme")
+        name = src.get("name")
+        if not isinstance(name, str) or not CREDENTIAL_NAME_RE.match(name):
+            raise GenError(f"{where}.credential source name {name!r} is invalid")
+        if (src["in"], name) in seen:
+            raise GenError(f"{where}.credential source {src['in']} {name} is repeated")
+        seen.add((src["in"], name))
+        if "scheme" in src and (src["scheme"] != "bearer" or src["in"] != "header"):
+            raise GenError(f"{where}.credential source {name}: scheme is `bearer`, on header sources only")
+        if src["in"] == "header":
+            if name != name.lower() or name in CREDENTIAL_SOURCE_FORBIDDEN or name.startswith("ozma-"):
+                raise GenError(f"{where}.credential source header {name} is not a credential source")
+            if name == "authorization" and auth != "none":
+                raise GenError(f"{where}.credential: authorization is a source only on an auth none route (the edge "
+                               "authenticates the principal with it)")
+        elif name == "token" and kind == "websocket" and auth != "none":
+            raise GenError(f"{where}.credential: ?token= is a source only on an auth none websocket route")
+        shown.append(f"{src['in']} `{name}`" + (" (Bearer)" if src.get("scheme") else ""))
+    return f"credential `{cred['kind']}` from " + ", then ".join(shown)
+
+
+def check_forward(where: str, fwd, kind: str) -> str:
+    """Validate a route `forward` override (revision 5, Edge-forward responses)
+    and return its description for the route basis."""
+    if kind != "http":
+        raise GenError(f"{where}.forward is for http routes")
+    if not isinstance(fwd, dict) or set(fwd) - {"errors", "headers"}:
+        raise GenError(f"{where}.forward must be {{errors?, headers?}}")
+    if fwd.get("errors", "map") not in ("map", "relay"):
+        raise GenError(f"{where}.forward.errors must be map or relay")
+    headers = fwd.get("headers", {})
+    if not isinstance(headers, dict) or set(headers) - {"keep", "add"}:
+        raise GenError(f"{where}.forward.headers must be {{keep?, add?}}")
+    keep, add = headers.get("keep"), headers.get("add", {})
+    if keep is not None and (not isinstance(keep, list) or len(set(keep)) != len(keep) or len(keep) > 32):
+        raise GenError(f"{where}.forward.headers.keep must be a list of at most 32 distinct names")
+    if not isinstance(add, dict) or len(add) > 16 or any(not isinstance(v, str) or len(v) > 1024
+                                                          for v in add.values()):
+        raise GenError(f"{where}.forward.headers.add must map at most 16 names to strings")
+    for name in list(keep or []) + list(add):
+        if (not isinstance(name, str) or not FORWARD_HEADER_RE.match(name) or name in FORWARD_HEADERS_FORBIDDEN
+                or name.startswith(("ozma-", "access-control-"))):
+            raise GenError(f"{where}.forward header {name!r} is not allowed")
+    kept = FORWARD_HEADERS_DEFAULT if keep is None else keep
+    return (f"forward errors {fwd.get('errors', 'map')}, keeps "
+            + (", ".join(f"`{h}`" for h in kept) or "no node header")
+            + (" (default)" if keep is None else "")
+            + ("".join(f", sets `{k}: {v}`" for k, v in sorted(add.items()))))
+
 
 # Generated findings an overrides.json may mark as reviewed, with a decision
 # (`reviewed.<kind>.<key>`). A reviewed finding is rendered with its decision
@@ -1128,6 +1213,11 @@ def analyze_routes(inputs: Inputs, cap: str, route_overrides: dict, issues: list
                 raise GenError(f"{cap}: overrides.routes[{key!r}].max_message_bytes is for websocket routes only")
             if not isinstance(mmb, int) or isinstance(mmb, bool) or not 1 <= mmb <= MAX_MESSAGE_BYTES:
                 raise GenError(f"{cap}: overrides.routes[{key!r}].max_message_bytes must be 1 to {MAX_MESSAGE_BYTES}")
+        if "credential" in ov_fields:
+            basis.append(check_credential(f"{cap}: overrides.routes[{key!r}]", ov_fields["credential"], auth,
+                                          op["kind"]) + ": the edge forwards it only as `context.credential`")
+        if "forward" in ov_fields:
+            basis.append(check_forward(f"{cap}: overrides.routes[{key!r}]", ov_fields["forward"], op["kind"]))
         if auth == "required" and scope is None:
             issues.append(f"`{key}`: scope unresolved ({'; '.join(basis) or 'no guard found'}); "
                           "set it in overrides.json routes")
@@ -1143,6 +1233,11 @@ def analyze_routes(inputs: Inputs, cap: str, route_overrides: dict, issues: list
             self_auth.append(f"legacy route authenticates a node credential ({mw_exempt}); under auth none "
                              "the core strips credential headers, so the capability needs the core node principal "
                              "(NODE-PRINCIPAL) and a route scope instead")
+        if self_auth and "credential" in ov_fields:
+            # Revision 5: the route declares the token the handler checks, so the edge
+            # forwards it as context.credential instead of stripping it.
+            basis.append("legacy self-authentication carried by the route credential (A4.5)")
+            self_auth = []
         if self_auth and review is not None:
             entry = review.take("node_credential", key, "; ".join(self_auth))
             if entry is not None:
@@ -1172,11 +1267,11 @@ def analyze_routes(inputs: Inputs, cap: str, route_overrides: dict, issues: list
         else:
             route["scope"] = None if cls == "unresolved" else cls
         route["kind"] = kind
-        for field in ("timeout_ms", "max_body_bytes") + ROUTE_ABI11_FIELDS:
-            vals = {json.dumps(d["override"][field]) for d in ds if field in d["override"]}
+        for field in ("timeout_ms", "max_body_bytes") + ROUTE_ABI11_FIELDS + ROUTE_ABI12_FIELDS:
+            vals = {json.dumps(d["override"][field], sort_keys=True) for d in ds if field in d["override"]}
             if len(vals) > 1:
                 raise GenError(f"{cap}: route {rid} has conflicting {field} overrides")
-            if field in ROUTE_ABI11_FIELDS and vals and len([d for d in ds if field in d["override"]]) != len(ds):
+            if field in ROUTE_ABI11_FIELDS + ROUTE_ABI12_FIELDS and vals and len([d for d in ds if field in d["override"]]) != len(ds):
                 raise GenError(f"{cap}: route {rid}: {field} must be set on every operation of the route "
                                f"({', '.join(d['method'] for d in ds)})")
             if vals:
@@ -1462,6 +1557,43 @@ def abi_manifest_features(manifest: dict) -> list[str]:
     return used
 
 
+def abi12_manifest_features(manifest: dict) -> list[str]:
+    """The ABI 1.2 manifest fields a manifest uses (revision 5), as
+    tools/controller_capability.py abi12_manifest_features."""
+    used = []
+    for route in manifest["routes"]:
+        for field in ROUTE_ABI12_FIELDS:
+            if field in route:
+                used.append(f"route `{route['id']}` {field}")
+    for lease in manifest.get("resources", []):
+        if "cidr" in lease.get("egress", {}):
+            used.append(f"lease `{lease['id']}` egress range")
+    return used
+
+
+def check_egress(cap: str, lease: dict):
+    """An egress range (ABI 1.2): CIDR with host bits zero, one to sixteen ports or
+    non-empty inclusive ranges within 1..65535."""
+    import ipaddress
+    egress = lease.get("egress", {})
+    if "cidr" not in egress:
+        return
+    where = f"{cap}/overrides.json: lease {lease['id']} egress"
+    if set(egress) != {"protocol", "cidr", "ports"} or egress["protocol"] not in ("tcp", "udp", "http", "https"):
+        raise GenError(f"{where}: a range is {{protocol, cidr, ports}}")
+    try:
+        ipaddress.ip_network(egress["cidr"], strict=True)
+    except ValueError as error:
+        raise GenError(f"{where}: cidr {egress['cidr']!r}: {error}") from None
+    ports = egress["ports"]
+    if not isinstance(ports, list) or not 1 <= len(ports) <= 16:
+        raise GenError(f"{where}: ports lists one to sixteen ports or ranges")
+    for port in ports:
+        lo, hi = (port, port) if isinstance(port, int) else (port.get("from"), port.get("to"))
+        if not (isinstance(lo, int) and isinstance(hi, int) and 1 <= lo <= hi <= 65535):
+            raise GenError(f"{where}: port {port!r} is not a port or a non-empty range in 1..65535")
+
+
 def stream_modes(out_dir: Path, dep: str, core_ov: dict) -> dict:
     """method -> {"streamed"|"response_stream": mode} of a provider's streamed rpc methods."""
     if dep == CORE:
@@ -1525,7 +1657,26 @@ def build_capability(inputs: Inputs, cap: str, out_dir: Path) -> dict:
     topic_core = core_topic_map(core_ov)
     publish, event_rows = [], []
     pattern_reviews = []
+    moved = ov.get("events", {}).get("move", {})
+    a2_published = {legacy for legacy, _ in published_topics(inputs, cap)}
+    for legacy, spec in moved.items():
+        # A topic A2 attributes to this capability but another one raises under the
+        # contract (the route that publishes it is the other capability's). The
+        # target must declare the topic under its own prefix in its overrides.
+        if legacy not in a2_published:
+            raise GenError(f"{cap}/overrides.json: events.move[{legacy!r}] is not a topic A2 attributes to {cap}")
+        if not isinstance(spec, dict) or set(spec) != {"to", "reason"} or not str(spec["reason"]).strip():
+            raise GenError(f"{cap}/overrides.json: events.move[{legacy!r}] needs exactly `to` and `reason`")
+        if spec["to"] == cap or spec["to"] not in inputs.capabilities:
+            raise GenError(f"{cap}/overrides.json: events.move[{legacy!r}].to {spec['to']!r} is not another "
+                           "A3 capability")
+        target = topic_name(spec["to"], legacy)
+        if target not in load_overrides(out_dir, spec["to"])[0].get("events", {}).get("publish", {}):
+            raise GenError(f"{cap}/overrides.json: events.move[{legacy!r}]: {spec['to']}/overrides.json does not "
+                           f"declare events.publish[{target!r}]")
     for legacy, sources in published_topics(inputs, cap):
+        if legacy in moved:
+            continue
         if "*" in legacy:
             finding = (f"published topic `{legacy}` is a pattern (built at run time, {sources[0]['source']}); "
                        "A4 publishes exact topics only, so each concrete topic needs a declaration")
@@ -1544,7 +1695,7 @@ def build_capability(inputs: Inputs, cap: str, out_dir: Path) -> dict:
         defs.setdefault(f"event.{name}", event_data_schema(inputs, sources[0]["source"]))
         event_rows.append((name, legacy, sources, consumers))
     ev_ov = ov.get("events", {})
-    unknown_ev = sorted(set(ev_ov) - {"publish", "subscribe", "unsubscribe"})
+    unknown_ev = sorted(set(ev_ov) - {"publish", "subscribe", "unsubscribe", "move"})
     if unknown_ev:
         raise GenError(f"{cap}/overrides.json: unknown events keys {unknown_ev}")
     dropped = ev_ov.get("unsubscribe", {})
@@ -1715,6 +1866,18 @@ def build_capability(inputs: Inputs, cap: str, out_dir: Path) -> dict:
             if newer:
                 req_notes[dep] += (f"; min_minor {r['min_minor']} for "
                                    + ", ".join(f"`{m}` (minor {core_minors[m]})" for m in newer))
+            # A field added to an older method's response (`x-ozma-minor` in the core
+            # overrides) needs a newer core than the method alone: requires_methods
+            # may raise min_minor, with a reason, never lower it.
+            floor = req_ov.get(dep, {}).get("min_minor")
+            if floor is not None:
+                why = str(req_ov[dep].get("min_minor_reason", "")).strip()
+                if not isinstance(floor, int) or floor < 0 or floor > core_minor(core_ov) or not why:
+                    raise GenError(f"{cap}/overrides.json: requires_methods.core.min_minor must be 0 to the core "
+                                   "minor and needs min_minor_reason")
+                if floor > r["min_minor"]:
+                    r["min_minor"] = floor
+                    req_notes[dep] += f"; min_minor {floor}: {why}"
         requires.append(r)
 
     for name, sch in ov.get("defs", {}).items():
@@ -1760,6 +1923,7 @@ def build_capability(inputs: Inputs, cap: str, out_dir: Path) -> dict:
     for lease in manifest.get("resources", []):
         if lease["kind"] in HOST_LEASE_KINDS and "egress" in lease:
             raise GenError(f"{cap}/overrides.json: {lease['kind']} lease {lease['id']} cannot carry egress")
+        check_egress(cap, lease)
         if "overlap" in lease:
             if (lease["overlap"] != "allow" or lease.get("use") != "exclusive"
                     or lease["kind"] not in OVERLAP_FORBID_KINDS):
@@ -1791,7 +1955,11 @@ def build_capability(inputs: Inputs, cap: str, out_dir: Path) -> dict:
                 abi_reasons.append(f"calls `{m}` of {dep}, which requires streamed rpc")
     if abi_ov is not None:
         abi_reasons.append(abi_ov["reason"])
-    manifest["contract"] = {"major": ABI["major"], "minor": 1 if abi_reasons else ABI["minor"]}
+    # Revision 5: minor 2 exactly when the manifest uses an ABI 1.2 field. A 1.2
+    # manifest also gets every 1.1 feature, so its 1.1 reasons are kept beside it.
+    abi12_reasons = abi12_manifest_features(manifest)
+    minor = 2 if abi12_reasons else (1 if abi_reasons else ABI["minor"])
+    manifest["contract"] = {"major": ABI["major"], "minor": minor}
     for r in manifest["requires"]:
         if not NAME_RE.match(r["contract"]):
             issues.append(f"required contract `{r['contract']}` is not a valid A4 name")
@@ -1847,7 +2015,7 @@ def build_capability(inputs: Inputs, cap: str, out_dir: Path) -> dict:
     doc = {"schema": SCHEMA, "manifest": manifest}
     md = render_contract_md(inputs, cap, manifest, details, shapes, rpc_rows, event_rows, sub_rows, requires_rows,
                             deps, removed, issues, ov, gate, decision_rows, req_notes, review.rows, dead,
-                            local_policy, abi_reasons=abi_reasons)
+                            local_policy, abi_reasons=abi_reasons, abi12_reasons=abi12_reasons)
     if cap in DRAFT_CAPS:
         files = {"manifest.draft.json": dump_json(doc)}
     else:
@@ -1905,7 +2073,7 @@ def render_sections(w, sections):
 
 def render_contract_md(inputs, cap, manifest, details, shapes, rpc_rows, event_rows, sub_rows, requires_rows,
                        deps, removed, issues, ov, gate, decision_rows, req_notes, reviewed_rows=(), dead=None,
-                       local_policy=None, abi_reasons=()) -> str:
+                       local_policy=None, abi_reasons=(), abi12_reasons=()) -> str:
     L = []
     w = L.append
     w(f"# Capability contract: `{contract_name(cap)}` major 1")
@@ -1917,9 +2085,14 @@ def render_contract_md(inputs, cap, manifest, details, shapes, rpc_rows, event_r
     w(f"- Manifest: `manifest.json` (unsigned source; signed at build/release). Payload schemas: `contract.schema.json`.")
     w(f"- Implementation now: `{manifest['implementation']}`, entrypoint `{manifest['entrypoint']}` (legacy module).")
     abi = manifest["contract"]
-    w(f"- Contract ABI {abi['major']}.{abi['minor']} ({CONTRACT_REVISION}): "
-      + ("uses ABI 1.1: " + "; ".join(abi_reasons) + "." if abi_reasons
-         else "uses no ABI 1.1 feature, so it stays 1.0 and loads on a 1.0 or 1.1 core."))
+    if abi12_reasons:
+        w(f"- Contract ABI {abi['major']}.{abi['minor']} ({CONTRACT_REVISION}): uses ABI 1.2: "
+          + "; ".join(abi12_reasons) + "." + (" Also ABI 1.1: " + "; ".join(abi_reasons) + "." if abi_reasons else "")
+          + " Loads only on a core serving 1.2.")
+    else:
+        w(f"- Contract ABI {abi['major']}.{abi['minor']} ({CONTRACT_REVISION}): "
+          + ("uses ABI 1.1: " + "; ".join(abi_reasons) + "." if abi_reasons
+             else "uses no ABI 1.1 or 1.2 feature, so it stays 1.0 and loads on any core from 1.0."))
     w(f"- Dispatch: template `{manifest['dispatch']['template']['id']}@{manifest['dispatch']['template']['revision']}`, "
       f"instance key `{manifest['dispatch']['instance_key']}`.")
     excl = gate.get("excluded_dead", [])
@@ -1970,6 +2143,10 @@ def render_contract_md(inputs, cap, manifest, details, shapes, rpc_rows, event_r
         extra = "".join(f", {k}={'+'.join(r[k]) if isinstance(r[k], list) else r[k]}"
                         for k in ("principals", "client_cert", "timeout_ms", "max_body_bytes", "max_message_bytes")
                         if k in r)
+        if "credential" in r:
+            extra += f", credential={r['credential']['kind']}"
+        if "forward" in r:
+            extra += f", forward={r['forward'].get('errors', 'map')}"
         cls = "auth none" + (" (write)" if unauthenticated_write(r) else "") if r.get("auth") == "none" \
             else r["scope"]
         w(f"| `{r['id']}` | {', '.join(r['methods'])} | `{r['path']}` | {cls}{extra} | {r['kind']} |")
@@ -1983,6 +2160,36 @@ def render_contract_md(inputs, cap, manifest, details, shapes, rpc_rows, event_r
         for key, e in sorted(dead.items()):
             w(f"| `{key}` | `{e['handler']}` at `{e['file']}:{e['line']}` | "
               f"{'`' + e['shadowed_by'] + '`' if e.get('shadowed_by') else '-'} | {e['reason']} |")
+        w("")
+    cred_routes = [r for r in manifest["routes"] if "credential" in r]
+    if cred_routes:
+        w("Credential routes (ABI 1.2, A4.5 *Credential routes*): the handler verifies a token of its own. The edge "
+          "takes the first present source, removes every listed source from the forwarded request, puts it in "
+          "`context.credential` `{kind, in, name, value}` and never logs the value; without one the handler answers "
+          "as legacy did for a missing token. Each is listed in local policy `credential_routes`.")
+        w("")
+        w("| Route ID | Kind | Sources, in order |")
+        w("|---|---|---|")
+        for r in cred_routes:
+            srcs = ", ".join(f"{s['in']} `{s['name']}`" + (" (Bearer, scheme removed)" if s.get("scheme") else "")
+                             for s in r["credential"]["sources"])
+            w(f"| `{r['id']}` | `{r['credential']['kind']}` | {srcs} |")
+        w("")
+    fwd_routes = [r for r in manifest["routes"] if "forward" in r]
+    if fwd_routes:
+        w("Edge-forward routes (ABI 1.2, A4.5 *Edge-forward responses*): when the capability answers with "
+          "`ozma-node-forward`, the edge renders the node's response with this policy. A node 401 or 403 is always "
+          "502 `node_credential_rejected` and an unreachable node 502 `Node unreachable`.")
+        w("")
+        w("| Route ID | Errors | Node headers kept | Headers set |")
+        w("|---|---|---|---|")
+        for r in fwd_routes:
+            f = r["forward"]
+            keep = f.get("headers", {}).get("keep")
+            kept = "default (" + ", ".join(FORWARD_HEADERS_DEFAULT) + ")" if keep is None else (", ".join(
+                f"`{h}`" for h in keep) or "none")
+            add = ", ".join(f"`{k}: {v}`" for k, v in sorted(f.get("headers", {}).get("add", {}).items())) or "none"
+            w(f"| `{r['id']}` | {f.get('errors', 'map')} | {kept} | {add} |")
         w("")
     if local_policy:
         w("Core-local policy entries these routes need (written to `capabilities/local-policy.json`):")
@@ -2055,6 +2262,11 @@ def render_contract_md(inputs, cap, manifest, details, shapes, rpc_rows, event_r
             w(f"| `{name}` | `{legacy or '-'}` | {', '.join('`' + s['source'] + '`' for s in sources) or 'new'} | "
               f"{', '.join(sorted(consumers)) or '-'} |")
     w("")
+    for legacy, spec in sorted(ov.get("events", {}).get("move", {}).items()):
+        w(f"- Not published here: legacy `{legacy}` (A2 attributes it to {cap}) is published by {spec['to']} as "
+          f"`{topic_name(spec['to'], legacy)}`. {spec['reason']}")
+    if ov.get("events", {}).get("move"):
+        w("")
     if sub_rows:
         w("| Subscribes to | Legacy topic | Producer | Consumed at |")
         w("|---|---|---|---|")
@@ -2192,7 +2404,7 @@ def build_core(inputs: Inputs, out_dir: Path) -> dict:
                         for p in inputs.graph["topics"].get(legacy, []) if p["capability"] == CORE), None)
             defs[f"event.{t['topic']}"] = mark_qref(event_data_schema(inputs, src)) if src else {"type": "object"}
     known = {"$comment", "notes", "todo", "operations", "topics", "extension_points", "imports", "unmapped", "defs",
-             "routes", "http", "decisions", "local_policy", "fallback_routes", "a4_4", "revisions",
+             "routes", "http", "decisions", "local_policy", "fallback_routes", "a4_4", "a4_5", "revisions",
              "group_notes"}
     unknown = sorted(set(ov) - known)
     if unknown:
@@ -2204,11 +2416,12 @@ def build_core(inputs: Inputs, out_dir: Path) -> dict:
         raise GenError(f"core/overrides.json: extensions.register point enum {sorted(enum)} differs from the "
                        f"extension points {sorted(points)}")
     minor = core_minor(ov)
-    for what, items in (("decision", ov.get("decisions", [])), ("a4_4", ov.get("a4_4", []))):
+    for what, items in (("decision", ov.get("decisions", [])), ("a4_4", ov.get("a4_4", [])),
+                        ("a4_5", ov.get("a4_5", []))):
         ids = [x["id"] for x in items]
         if len(ids) != len(set(ids)):
             raise GenError(f"core/overrides.json: duplicate {what} IDs")
-    # A4.4 entries reference open issues of capabilities (or core decisions and
+    # A4.4 and A4.5 entries reference open issues of capabilities (or core decisions and
     # todos); each reference must exist, so the consolidated list cannot go stale.
     issue_owner = {i: CORE for i in core_decision_ids(ov)}
     issue_status = {i: "core" for i in issue_owner}
@@ -2222,13 +2435,14 @@ def build_core(inputs: Inputs, out_dir: Path) -> dict:
                     raise GenError(f"issue ID {i['id']} is used by both {issue_owner[i['id']]} and {c}")
                 issue_owner[i["id"]] = c
                 issue_status[i["id"]] = status
-    for x in ov.get("a4_4", []):
-        missing = sorted(set(x.get("issues", [])) - set(issue_owner))
-        if missing:
-            raise GenError(f"core/overrides.json: a4_4 {x['id']} references unknown issues {missing}")
-        if x.get("status") not in ("resolved", "pending") or not str(x.get("revision_4", "")).strip():
-            raise GenError(f"core/overrides.json: a4_4 {x['id']} needs status resolved or pending and revision_4 "
-                           "(what A4.4 at 3a38e61 decided)")
+    for key, field, what in CONTRACT_BATCHES:
+        for x in ov.get(key, []):
+            missing = sorted(set(x.get("issues", [])) - set(issue_owner))
+            if missing:
+                raise GenError(f"core/overrides.json: {key} {x['id']} references unknown issues {missing}")
+            if x.get("status") not in ("resolved", "pending") or not str(x.get(field, "")).strip():
+                raise GenError(f"core/overrides.json: {key} {x['id']} needs status resolved or pending and {field} "
+                               f"(what {what} decided)")
     for k, spec in ov.get("local_policy", {}).items():
         if spec.get("auth", "any") not in ("any", "required", "none"):
             raise GenError(f"core/overrides.json: local_policy.{k}.auth must be any, required or none")
@@ -2289,6 +2503,7 @@ def build_core(inputs: Inputs, out_dir: Path) -> dict:
         "core": core_doc,
         "operations": sorted(ops),
         "a4_4": ov.get("a4_4", []),
+        "a4_5": ov.get("a4_5", []),
         "issue_owner": issue_owner,
         "issue_status": issue_status,
         "local_policy_defs": ov.get("local_policy", {}),
@@ -2307,8 +2522,8 @@ def render_core_md(inputs, ov, core_doc, shapes, edge_rows, issues, issue_owner=
     w(f"- Contract version: `{contract_name(CORE)}` {core_doc['contracts'][0]['major']}."
       f"{core_doc['contracts'][0]['minor']} on capability ABI {core_doc['contract']['major']}."
       f"{core_doc['contract']['minor']} ({CONTRACT_REVISION}). A capability that requires a core method newer "
-      "than minor 0 gets that `min_minor`. The core serves ABI 1.1, so it admits manifests of contract 1.0 "
-      "and 1.1.")
+      "than minor 0 gets that `min_minor`. The core serves ABI 1.2, so it admits manifests of contract 1.0, "
+      "1.1 and 1.2.")
     w("- `core.json` is the A4 `core` object: ABI, provided contracts, published topics and `reserved_routes` "
       "(path templates with methods), plus the core's own route table with scopes and auth class (input to C1).")
     w("- The core is not a capability and has no manifest. Capabilities reach it only through `rpc` to "
@@ -2362,18 +2577,21 @@ def render_core_md(inputs, ov, core_doc, shapes, edge_rows, issues, issue_owner=
         for fr in core_doc["fallback_routes"]:
             w(f"- `{', '.join(fr['methods'])} {fr['path']}`: {fr['decision']}")
         w("")
-    if ov.get("a4_4"):
-        w("## A4.4 contract changes")
+    for key, field, what in reversed(CONTRACT_BATCHES):
+        if not ov.get(key):
+            continue
+        label = what.split(",")[0]
+        w(f"## {label} contract changes")
         w("")
         w("Changes to `org.ozma.controller-capability/1` or `org.ozma.capability-wire/1` that this contract or a "
-          f"capability asked for, batched for A4.4 (plan, A4.4 row), and what {CONTRACT_REVISION} "
+          f"capability asked for, batched for {label} (plan, {label} row), and what {what} "
           "decided. A pending item keeps its interim rule as core-local behaviour.")
         w("")
-        for x in ov["a4_4"]:
+        for x in ov[key]:
             q = f"queue item {x['queue']}" if x.get("queue") else "new"
             refs = ", ".join(f"{(issue_owner or {}).get(i, '?')} {i} ({(issue_status or {}).get(i, '?')})"
                              for i in x.get("issues", []))
-            w(f"- **{x['id']}** ({q}, **{x['status']}**): {x['text']} A4.4: {x['revision_4']}"
+            w(f"- **{x['id']}** ({q}, **{x['status']}**): {x['text']} {label}: {x[field]}"
               + (f" Issues: {refs}." if refs else ""))
         w("")
     w("## Operations")
@@ -2527,7 +2745,7 @@ def blocker_kind(issue: str) -> str:
 
 def blockers_md(inputs: Inputs, results: dict, cross: list) -> str:
     """Unresolved items per capability, from one generation run, and the
-    contract changes queued for A4.4 consolidated from every open issue."""
+    contract changes batched for A4.4 and A4.5, consolidated from every open issue."""
     per = {cap: list(res["issues"]) for cap, res in results.items()}
     for cap, finding in cross:
         per.setdefault(cap, []).append(finding)
@@ -2541,7 +2759,8 @@ def blockers_md(inputs: Inputs, results: dict, cross: list) -> str:
       "cross-capability findings, and the open issues each `overrides.json` records. Reviewed findings and their "
       "decisions are listed in each capability's `contract.md` (*Reviewed findings*), resolved issues under "
       "*Resolved issues*; neither is counted here. The local policy the manifests need (unauthenticated write "
-      "routes, host-provider leases, browser-session and set-cookie routes) is in "
+      "routes, host-provider leases, credential routes, browser-session, set-cookie and plain-http cookie "
+      "routes) is in "
       f"`capabilities/{LOCAL_POLICY_FILE}`.")
     w("")
     w(f"- A3 inventory SHA-256: `{inputs.inventory_sha256}`")
@@ -2554,7 +2773,9 @@ def blockers_md(inputs: Inputs, results: dict, cross: list) -> str:
     n_resolved = sum(len(r.get("resolved_issues", [])) for r in results.values())
     w(f"- Unresolved: {sum(len(v) for v in per.values())} in {sum(1 for v in per.values() if v)} of {len(results)} "
       f"directories; reviewed findings not counted: {n_reviewed}; resolved issues not counted: {n_resolved}")
-    abi11 = sorted(c for c, r in results.items() if c != CORE and r["manifest"]["contract"]["minor"] >= 1)
+    abi12 = sorted(c for c, r in results.items() if c != CORE and r["manifest"]["contract"]["minor"] >= 2)
+    abi11 = sorted(c for c, r in results.items() if c != CORE and r["manifest"]["contract"]["minor"] == 1)
+    w(f"- Contract ABI 1.2 ({len(abi12)}): {', '.join('`' + c + '`' for c in abi12) or 'none'}")
     w(f"- Contract ABI 1.1 ({len(abi11)}): {', '.join('`' + c + '`' for c in abi11) or 'none'}; the others stay 1.0")
     w("")
     kinds = [(k, title) for k, title, _ in BLOCKER_KINDS[1:-1] + BLOCKER_KINDS[:1] + BLOCKER_KINDS[-1:]]
@@ -2583,35 +2804,39 @@ def blockers_md(inputs: Inputs, results: dict, cross: list) -> str:
             for i in rows:
                 w(f"- {i}")
             w("")
-    w("## Contract changes needed (A4.4)")
-    w("")
-    w("Consolidated from the open issues of every capability and the core's pending items "
-      "(`a4_4` in `core/overrides.json`, which must reference existing issue IDs, open or resolved), with what "
-      f"{CONTRACT_REVISION} decided. Each change lists the issues that needed it and their state now: "
-      "`resolved` (in that capability's *Resolved issues*), `open` (still counted above, for work A4.4 does not "
-      "cover) or `core` (a core decision or todo).")
-    w("")
     core_res = results.get(CORE, {})
     owner = core_res.get("issue_owner", {})
     status = core_res.get("issue_status", {})
-    items = core_res.get("a4_4", [])
-    done = [x["id"] for x in items if x.get("status") == "resolved"]
-    pending = [x["id"] for x in items if x.get("status") != "resolved"]
-    w(f"- Resolved by A4.4: {len(done)} of {len(items)} ({', '.join(done) or 'none'}).")
-    w(f"- Pending: {', '.join(pending) or 'none'}.")
-    w("")
-    for x in items:
-        q = f"A4.4 queue item {x['queue']}" if x.get("queue") else "new for A4.4"
-        w(f"### {x['id']} ({q}): {'resolved by A4.4' if x.get('status') == 'resolved' else 'pending'}")
+    for key, field, what in reversed(CONTRACT_BATCHES):
+        label = what.split(",")[0]
+        items = core_res.get(key, [])
+        if not items:
+            continue
+        w(f"## Contract changes ({label})")
         w("")
-        w(x["text"])
+        w("Consolidated from the open issues of every capability and the core's pending items "
+          f"(`{key}` in `core/overrides.json`, which must reference existing issue IDs, open or resolved), with what "
+          f"{what} decided. Each change lists the issues that needed it and their state now: "
+          f"`resolved` (in that capability's *Resolved issues*), `open` (still counted above, for work {label} does "
+          "not cover) or `core` (a core decision or todo).")
         w("")
-        w(f"A4.4: {x.get('revision_4', '')}")
+        done = [x["id"] for x in items if x.get("status") == "resolved"]
+        pending = [x["id"] for x in items if x.get("status") != "resolved"]
+        w(f"- Resolved by {label}: {len(done)} of {len(items)} ({', '.join(done) or 'none'}).")
+        w(f"- Pending: {', '.join(pending) or 'none'}.")
         w("")
-        if x.get("issues"):
-            w("Needed by: " + ", ".join(f"`{owner.get(i, '?')}` {i} ({status.get(i, '?')})" for i in x["issues"])
-              + ".")
+        for x in items:
+            q = f"{label} queue item {x['queue']}" if x.get("queue") else f"new for {label}"
+            w(f"### {x['id']} ({q}): {'resolved by ' + label if x.get('status') == 'resolved' else 'pending'}")
             w("")
+            w(x["text"])
+            w("")
+            w(f"{label}: {x.get(field, '')}")
+            w("")
+            if x.get("issues"):
+                w("Needed by: " + ", ".join(f"`{owner.get(i, '?')}` {i} ({status.get(i, '?')})" for i in x["issues"])
+                  + ".")
+                w("")
     return "\n".join(L)
 
 
@@ -2675,16 +2900,31 @@ def host_lease_policy(docs) -> dict:
     return dict(sorted(out.items()))
 
 
+def credential_route_policy(docs) -> dict:
+    """Local policy `credential_routes` (revision 5): each capability's routes that
+    declare `credential`, which a set is admitted with only when listed."""
+    out = {}
+    for doc in docs:
+        m = doc["manifest"]
+        ids = sorted(r["id"] for r in m["routes"] if "credential" in r)
+        if ids:
+            out[m["id"]] = ids
+    return dict(sorted(out.items()))
+
+
 def local_policy(docs, entries: dict, keys) -> dict:
     """Core-local policy the given manifests need: `unauthenticated` from their
-    auth none routes, `host_leases` from their host-provider leases, and each
-    other key from the route `local_policy` entries recorded in index.json at
-    generation."""
+    auth none routes, `host_leases` from their host-provider leases,
+    `credential_routes` from their credential routes, and each other key from
+    the route `local_policy` entries recorded in index.json at generation."""
     out = route_policy(docs)
     ids = {d["manifest"]["id"] for d in docs}
     for k, spec in keys.items():
         if k == "host_leases":
             out[k] = host_lease_policy(docs)
+            continue
+        if k == "credential_routes":
+            out[k] = credential_route_policy(docs)
             continue
         if k == "unauthenticated" or spec.get("per", "route") != "route":
             continue
@@ -2695,7 +2935,8 @@ def local_policy(docs, entries: dict, keys) -> dict:
 
 def local_policy_doc(policy: dict) -> dict:
     return {"$comment": ("Core-local policy entries the generated manifests need. Written by "
-                         "tools/controller_migration/manifest_gen.py from the manifests (auth none routes) and the "
+                         "tools/controller_migration/manifest_gen.py from the manifests (auth none routes, "
+                         "host-provider leases, credential routes) and the "
                          "route local_policy keys in each overrides.json; see core/contract.md, Core-local policy. "
                          "A deployment's real policy is its own configuration; do not edit."),
             "schema": "ozma.controller-migration.local-policy/1", **policy}
@@ -2984,7 +3225,7 @@ def cmd_verify(caps, out_dir: Path, sdk: Path, keep: bool, with_closure: bool = 
             print(f"  {k}: deployment-defined ({keys[k].get('shape', '')}), not generated")
     by_id = {d["manifest"]["id"]: {r["id"]: r for r in d["manifest"]["routes"]} for d in signed}
     for k in keys:
-        if k in ("unauthenticated", "host_leases") or k not in policy:
+        if k in ("unauthenticated", "host_leases", "credential_routes") or k not in policy:
             continue
         need = keys[k].get("auth", "any")
         for cap, ids in policy.get(k, {}).items():

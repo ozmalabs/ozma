@@ -4,9 +4,9 @@ Each directory here declares one controller capability's contract (node K-x of
 `docs/controller-capability-migration-plan.md`). `core/` declares the core's
 own contract, which every capability calls. The capability manifest and wire
 are defined by the SDK candidate `org.ozma.controller-capability/1` and
-`org.ozma.capability-wire/1` (A4, worktree `ozma-wt/sdk-a44`), here at
-A4.4 (branch `controller-migration/a44-contract`, commit `3a38e61`,
-revision 4, ABI 1.1): path-template routes, `auth: none` routes, the scope
+`org.ozma.capability-wire/1` (A4, worktree `ozma-wt/sdk-a45`), here at
+A4.5 (branch `controller-migration/a45-contract`, commit `6e56c97`,
+revision 5, ABI 1.2): path-template routes, `auth: none` routes, the scope
 hierarchy, one dotted naming grammar, wildcard subscriptions, per-method
 `requires`, `network` leases, signatures under the A6 crypto suite
 (`org.ozma.crypto-suite/1`), and the additive ABI 1.1 features: route
@@ -14,14 +14,21 @@ hierarchy, one dotted naming grammar, wildcard subscriptions, per-method
 trailing-slash templates, an `http` and a `websocket` route on one template,
 `host-network` and `host-service` leases, lease `overlap`, manifest
 `host_routes`, the ping liveness probe, streamed rpc and `auth_method` in
-the context. Manifests that verified under revision 3 still verify.
+the context; and the additive ABI 1.2 manifest fields: route `credential`
+(a token the handler verifies itself, forwarded only as
+`context.credential`), route `forward` (how the edge renders an
+edge-forwarded node response) and egress ranges `{protocol, cidr, ports}` in
+`network` leases. Revision 5 also makes receipt digests exact, lets
+`set-cookie` through on plain http for listed routes and for deletions, and
+gives every rpc a deadline. Manifests that verified under revision 4 still
+verify.
 
 ## Layout
 
 ```
 capabilities/
   index.json                provenance: A3 inventory hash, input, generator and output digests and contract minor per directory
-  BLOCKERS.md               generated: unresolved items per capability and the A4.4 contract changes, from a trial `--all` run
+  BLOCKERS.md               generated: unresolved items per capability and the A4.4 and A4.5 contract changes, from a trial `--all` run
   local-policy.json         generated: core-local policy entries the manifests need (see Local policy)
   <cap>/
     overrides.json          handwritten refinements (optional; the only file you edit)
@@ -114,11 +121,26 @@ EDGE-CLIENT-CERT). Both are ABI 1.1 route fields that replace the core-local
 `node_credentials` and `client_certificates` listings; the generator refuses
 those listings on a 1.1 manifest, which any manifest with such a route is.
 
+A handler that verifies a token of its own, neither a user nor a node
+credential, declares route `credential` (ABI 1.2, A4.5 *Credential routes*):
+`{kind, sources}`, the sources in the order the handler reads them (`header`
+or `query`, `scheme: bearer` for `Authorization: Bearer`). `authorization`
+is a source only on an `auth: none` route. The edge removes every listed
+source, forwards the first present one as `context.credential` and never logs
+it; the generator lists the route in local policy `credential_routes`. A
+route with `credential` settles the self-authentication finding above without
+a `reviewed` entry. The routes are core `shares.verify.public`
+(`share_grant`), mesh-connect `mesh.ca.enroll.public` (`mesh_enrollment`),
+msp-it's component catalog, artifacts and status (`component_update`) and
+screens' app-host publication (`app_host_publisher`).
+
 ## Contract ABI
 
-A manifest declares `contract` `{major: 1, minor: 1}` exactly when it relies
-on an ABI 1.1 feature, and `{1, 0}` otherwise, so a 1.0 manifest still loads
-on a core that serves only 1.0. The generator sets the minor (`contract` is
+A manifest declares `contract` `{major: 1, minor: 2}` exactly when it uses an
+ABI 1.2 manifest field (route `credential` or `forward`, an egress range; the
+SDK's `abi12_manifest_features`), `{1, 1}` when it relies on an ABI 1.1
+feature and no 1.2 field, and `{1, 0}` otherwise, so a 1.0 manifest still
+loads on a core that serves only 1.0. The generator sets the minor (`contract` is
 refused in `manifest` overrides) when the manifest uses an ABI 1.1 manifest
 field (the list of `abi_manifest_features` in the SDK checker: route
 `principals`, `client_cert`, `max_message_bytes`, a trailing-slash template,
@@ -131,7 +153,7 @@ reason (a wire feature the manifest cannot show, such as a rule on
 `context.auth_method`). The manifest minor is the floor the worker must
 negotiate in `hello`, so a 1.1 feature is never stranded on a 1.0
 connection. `contract.md` lists the reasons; `index.json` records
-`contract_minor`. `core.json` `contract` is the ABI the core serves, 1.1.
+`contract_minor`. `core.json` `contract` is the ABI the core serves, 1.2.
 
 No manifest sets `lifecycle.ping_interval_ms` or `ping_timeout_ms`: the SDK
 answers `ping` from its dispatcher, legacy blocking handlers run in the
@@ -195,16 +217,16 @@ errors, so stale overrides cannot linger.
 | Key | Effect |
 |---|---|
 | `manifest` | RFC 7386 merge patch over the generated manifest (arrays replace). Use it for `resources`, `dispatch`, `lifecycle`, `implementation`, `entrypoint`, `version`. `routes`, `id`, `provides` and `events` are generated and refused here. |
-| `routes` | `"METHOD /path": {"scope" or "auth": "none", "timeout_ms", "max_body_bytes", "principals", "client_cert", "max_message_bytes", "local_policy", "reason"}` (A3 path form). `principals`, `client_cert` and `max_message_bytes` (WebSocket routes, 1 to 16 MiB) are ABI 1.1 route fields and must be set on every operation of the route. `local_policy` lists the core-local policy keys the route needs (`browser_session`, `set_cookie`; `node_credentials` and `client_certificates` only on 1.0 manifests); the key's auth class is checked |
+| `routes` | `"METHOD /path": {"scope" or "auth": "none", "timeout_ms", "max_body_bytes", "principals", "client_cert", "max_message_bytes", "credential", "forward", "local_policy", "reason"}` (A3 path form). `principals`, `client_cert` and `max_message_bytes` (WebSocket routes, 1 to 16 MiB) are ABI 1.1 route fields, `credential` and `forward` (`{errors: map or relay, headers: {keep, add}}`, http routes only) ABI 1.2 route fields; all of them must be set on every operation of the route, and the generator applies the SDK's source and header rules. `local_policy` lists the core-local policy keys the route needs (`browser_session`, `set_cookie`, `set_cookie_insecure`; `node_credentials` and `client_certificates` only on 1.0 manifests); the key's auth class is checked |
 | `http` | `"METHOD /path": {"request", "response", "errors", "notes"}`: replaces inferred shapes |
 | `rpc` | `"<method>": {"legacy": [A2 symbols], "request", "response", "description", "consumers", "location", "streamed", "response_stream"}`: maps A2 RPC and shared-state edges to a method and gives its shapes. `streamed` (request body as `stream` data frames) and `response_stream` (streamed result) are `optional` (small payloads may stay inline) or `required`; either makes the provider ABI 1.1, and a `required` one makes its callers 1.1 |
 | `rpc_decisions` | `{"<A2 symbol>": "<decision>"}`: an A2 edge from this capability that is not an RPC operation (rendered with the decision) |
 | `dropped_edges` | `{"<kind> <A2 symbol> <source>": "<reason>"}`: an A2 edge from this capability, of any kind, that the contract does not express (cameras: its `event_queue=state.events` wiring, which it never uses). An entry that matches no edge is an error. A capability that publishes no topic but is wired to the shared event queue gets an issue until it records such an entry |
 | `abi_1_1` | `{"reason"}`: the capability relies on an ABI 1.1 wire feature its manifest cannot show (voice, identity-services: `auth_method`; cameras, storage-backup: streamed rpc calls); see Contract ABI |
 | `overlap_reasons` | `{"<lease id>": "<reason>"}`: required for each lease with `overlap: allow`, and only for those |
-| `events` | `{"publish": {"<topic>": {"schema", "consumers", "legacy"}}, "subscribe": {"<topic or pattern>": {"reason", "producer", "legacy"}}, "unsubscribe": {"<topic>": "<reason>"}}` |
+| `events` | `{"publish": {"<topic>": {"schema", "consumers", "legacy"}}, "subscribe": {"<topic or pattern>": {"reason", "producer", "legacy"}}, "unsubscribe": {"<topic>": "<reason>"}, "move": {"<legacy topic>": {"to", "reason"}}}`. `move` takes a topic A2 attributes to this capability out of its publish list because another capability raises it (discovery's `peer.linked` and `peer.unlinked`, raised by mesh-connect's routes); the target must declare it under `publish` |
 | `requires_remove` | `{"<dep>": "<reason>"}`: drop an A3 dependency the code does not warrant |
-| `requires_methods` | `{"<dep or core>": {"methods": [...], "reason"}}`: the methods called, when A2 edges miss some |
+| `requires_methods` | `{"<dep or core>": {"methods": [...], "reason"}}`: the methods called, when A2 edges miss some. For the core also `min_minor` with `min_minor_reason`, which raises (never lowers) the computed `min_minor` when the capability reads a field newer than the method (`x-ozma-minor` in the core schemas, discovery) |
 | `defs` | shared JSON Schema definitions |
 | `notes`, `resource_notes` | Markdown paragraphs rendered into `contract.md` |
 | `sections` | `[{"title", "body": [paragraphs]}]`: reviewed sections rendered into `contract.md` (for example *Consumed by media*) |
@@ -220,10 +242,13 @@ each imported core module is replaced), `unmapped` (recorded decisions),
 `todo`, `decisions` (edge and registry rules by ID, K-core.2), `local_policy`
 (the policy keys, their shape and the route auth class each needs),
 `fallback_routes` (routes the core answers only when no capability owns them),
-`group_notes` (paragraphs under an operation group), and `a4_4` (contract
+`group_notes` (paragraphs under an operation group), `a4_4` (contract
 changes queued for A4.4, each referencing the open or resolved issues that
 needed it, with `status` `resolved` or `pending` and `revision_4`, what A4.4
-at `3a38e61` decided). Core operations may carry `streamed` and
+at `3a38e61` decided) and `a4_5` (the same for A4.5 at `6e56c97`, with
+`revision_5`). A response field added after its method carries
+`x-ozma-minor` (for example `nodeView.last_seen_age_ms`, minor 3), so the
+method's own `minor` and every caller's `min_minor` stay unchanged. Core operations may carry `streamed` and
 `response_stream` like capability rpc (`nodes.http`, NODES-HTTP-STREAMED). Every
 A2 edge whose producer is the core must map to an operation, topic, import or
 decision, or generation reports it.
@@ -236,7 +261,13 @@ key-store use) in `contract.md`; reviewed leases go into `overrides.json`.
 Outbound connections are `network` leases with `egress`: a fixed
 `{protocol, host, port}` or, for destinations known only at run time (peer
 controllers, registered nodes), `{"profile": "<id>"}`, an egress profile
-that local policy defines (grid: `grid-desks`).
+that local policy `egress_profiles` defines (observability, video-streams,
+remote-access), or with ABI 1.2 a range `{protocol, cidr, ports}` (grid
+`desk-health`: `tcp 0.0.0.0/0` ports 1-65535, the revision 5 example).
+Grid uses a range rather than a profile: a profile could only resolve to
+the same range, which also needs minor 2, and once a policy defines
+`egress_profiles` every profile any manifest names must be defined, which a
+generated policy cannot do for operator-configured URLs.
 Secrets are always `secret` leases that yield scoped handles from the core's
 key store (`secrets_open`), never key material. Settings are `setting` leases
 named by key prefix.
@@ -278,7 +309,7 @@ To validate during development, sign a temporary copy with an A4 test-vector
 key:
 
 ```
-python3 tools/controller_migration/manifest_gen.py --verify [--cap grid] [--sdk ../ozma-wt/sdk-a44] [--keep]
+python3 tools/controller_migration/manifest_gen.py --verify [--cap grid] [--sdk ../ozma-wt/sdk-a45] [--keep]
 ```
 
 Without `--cap` (or with `--all`) the set is every manifest in `index.json`,
@@ -298,8 +329,8 @@ rejected and that the unsigned source is rejected, checks every
 `contract.schema.json` is a valid 2020-12 schema, and checks the set against
 `core/core.json` (`verify_set`) with the local policy of the set. It prints
 the local policy entries (unauthenticated write routes, host-provider leases,
-node credentials and client certificates of 1.0 manifests, browser-session
-and set-cookie routes), checks that each listed route exists with the auth
+node credentials and client certificates of 1.0 manifests, credential routes,
+browser-session, set-cookie and plain-http cookie routes), checks that each listed route exists with the auth
 class its key needs, and for the full set
 that `local-policy.json` is current. The directory is deleted afterwards unless
 `--keep`. It needs the SDK worktree and the `jsonschema` and `cryptography`
@@ -312,13 +343,17 @@ used are the test seeds already public in the A4 vectors.
 manifests need: `unauthenticated` (each capability with `auth: none` routes
 and the IDs of its unauthenticated write routes, A4 revision 2),
 `host_leases` (each capability's `host-network` and `host-service` lease
-IDs, revision 4), and the route lists of `browser_session` and `set_cookie`
-from the route `local_policy` keys. `node_credentials` and
+IDs, revision 4), `credential_routes` (each capability's routes that declare
+`credential`, revision 5), and the route lists of `browser_session`,
+`set_cookie` and `set_cookie_insecure` (identity-services login and logout,
+which legacy serves without `Secure` on plain http) from the route
+`local_policy` keys. `node_credentials` and
 `client_certificates` are empty: every manifest that needs them is ABI 1.1
 and declares route `principals` or `client_cert`, and the set check rejects
 the listings for 1.1 manifests (they remain transitional policy for 1.0
-manifests). `set_cookie_names` and `host_routes` are deployment-defined and
-not generated; network-services claims its hosts at run time through
+manifests). `set_cookie_names`, `host_routes` and `egress_profiles` are
+deployment-defined and not generated (a policy that defines
+`egress_profiles` must define every profile the set names); network-services claims its hosts at run time through
 `edge.host_route`, not through manifest `host_routes`, because its host
 names are configured per proxied service. The keys and their
 rules are in `core/contract.md` (*Core-local policy*). A deployment's real
@@ -350,11 +385,12 @@ signatures, requirements without a method list, route conflicts (within a
 capability, across capabilities and with the core), mid-path `:path`
 parameters and event findings that no `reviewed` entry covers, and the open
 issues from `overrides.json`. Reviewed findings and resolved issues are
-counted separately and not as blockers. The header lists the ABI 1.1
-manifests. A final section, *Contract changes needed (A4.4)*, consolidates
-the core `a4_4` entries, says which A4.4 resolved and which are pending
-(A44-PROVIDER-GRANT and A44-QREF: proposals only in revision 4), and gives
-each referenced issue's state (`resolved`, `open` or `core`).
+counted separately and not as blockers. The header lists the ABI 1.2 and 1.1
+manifests. Two final sections, *Contract changes (A4.5)* and *Contract
+changes (A4.4)*, consolidate the core `a4_5` and `a4_4` entries, say which
+each revision resolved and which are pending (A44-PROVIDER-GRANT and
+A44-QREF stay pending the joint OzmaOS review), and give each referenced
+issue's state (`resolved`, `open` or `core`).
 
 ## Legacy capability under A4.4 (B3)
 
@@ -396,3 +432,14 @@ paths. This shape was checked with the A4.4 reference checker
 declaring contract 1.0 is rejected. The Rust host must implement the A4.4
 template grammar, route kinds and fragments (B1 is at A4.3) before B3 can
 switch; nothing in the B3 worktree is changed here.
+
+Under A4.5 C1's core-local `capability_credential_routes` class and its
+`authorization` carrier (`/_ozma/legacy/http/credential`) give way to route
+`credential`: the legacy manifest declares the self-verified routes as their
+own `auth: none` routes with the same `credential` as the capability
+manifests (`/api/v1/mesh/ca/enroll`, `/api/v1/shares/verify`,
+`/api/v1/node-components/nodes/{node_id}/catalog`,
+`.../artifacts/{release_id}`, `.../status`, `/api/v1/app-host/instances` and
+`.../{instance_id}`), which the edge prefers over `legacy.read` and
+`legacy.write` by static-over-parameter precedence, and lists them in
+`credential_routes`. That makes the legacy manifest contract minor 2.

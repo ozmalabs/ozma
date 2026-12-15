@@ -5,7 +5,7 @@
     "version": "0.1.0",
     "contract": {
       "major": 1,
-      "minor": 0
+      "minor": 2
     },
     "implementation": "python-process",
     "origin": {
@@ -202,7 +202,14 @@
         "use": "exclusive",
         "access": "read-write",
         "egress": {
-          "profile": "grid-desks"
+          "protocol": "tcp",
+          "cidr": "0.0.0.0/0",
+          "ports": [
+            {
+              "from": 1,
+              "to": 65535
+            }
+          ]
         }
       }
     ],

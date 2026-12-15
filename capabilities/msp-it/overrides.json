@@ -45,26 +45,44 @@
       "reason": "`_require_node_component_admin(request, SCOPE_ADMIN)` (`api.py:19039-19050`) is passed to the distribution router as `require_scope` with `admin_scope=SCOPE_ADMIN`; every administration handler calls `require_scope(request, admin_scope)` (`node_component_distribution.py:557`). The generator does not resolve the injected scope argument, so it reported the middleware scope"
     },
     "GET /api/v1/node-components/nodes/{node_id}/artifacts/{release_id}": {
-      "scope": "read",
-      "principals": [
-        "node"
-      ],
+      "credential": {
+        "kind": "component_update",
+        "sources": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "scheme": "bearer"
+          }
+        ]
+      },
       "timeout_ms": 300000,
-      "reason": "Node-facing: the middleware exempts the node pull routes (`component_node_pull`, `api.py:933-940`) and `node_token` (`node_component_distribution.py:460-464`) checks msp-it's own per-node update credential. Decided in MSP-NODE-CREDENTIAL (resolved by A4.4): the route keeps its ordinary scope and declares `principals: [\"node\"]` (core NODE-PRINCIPAL), so the edge accepts the node's core node token and forwards `principal = {kind: node, id}`; the handler requires `principal.id == node_id` and refuses `controller`. Artifacts are up to 128 MiB (`_MAX_ARTIFACT_BYTES`), beyond the 30 s default."
+      "reason": "Node-facing: the middleware exempts the node pull and status routes (`component_node_pull`, `api.py:922-940`) and `node_token` (`node_component_distribution.py:460-464`) checks msp-it's own per-node component update token from `Authorization: Bearer` against the stored hash, independent of user JWTs and of the node API token. A4.5 route credential (MSP-NODE-CREDENTIAL, revised by GEN-5): the route is `auth: none` as in legacy and declares the token as `credential` kind `component_update`, so the edge forwards it only as `context.credential` and never logs it; the handler checks it as `node_token` does today and answers the legacy 401 `Valid component update credential required` without one. This replaces the A4.4 `principals: [\"node\"]` plan, which needed ozma-node to send its core node token instead (N-x change); no node change is needed now. Difference: legacy matched `Bearer ` case-sensitively, the edge is case-insensitive. Artifacts are up to 128 MiB (`_MAX_ARTIFACT_BYTES`), beyond the 30 s default."
     },
     "GET /api/v1/node-components/nodes/{node_id}/catalog": {
-      "scope": "read",
-      "principals": [
-        "node"
-      ],
-      "reason": "Node-facing: the middleware exempts the node pull routes (`component_node_pull`, `api.py:933-940`) and `node_token` (`node_component_distribution.py:460-464`) checks msp-it's own per-node update credential. Decided in MSP-NODE-CREDENTIAL (resolved by A4.4): the route keeps its ordinary scope and declares `principals: [\"node\"]` (core NODE-PRINCIPAL), so the edge accepts the node's core node token and forwards `principal = {kind: node, id}`; the handler requires `principal.id == node_id` and refuses `controller`."
+      "credential": {
+        "kind": "component_update",
+        "sources": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "scheme": "bearer"
+          }
+        ]
+      },
+      "reason": "Node-facing: the middleware exempts the node pull and status routes (`component_node_pull`, `api.py:922-940`) and `node_token` (`node_component_distribution.py:460-464`) checks msp-it's own per-node component update token from `Authorization: Bearer` against the stored hash, independent of user JWTs and of the node API token. A4.5 route credential (MSP-NODE-CREDENTIAL, revised by GEN-5): the route is `auth: none` as in legacy and declares the token as `credential` kind `component_update`, so the edge forwards it only as `context.credential` and never logs it; the handler checks it as `node_token` does today and answers the legacy 401 `Valid component update credential required` without one. This replaces the A4.4 `principals: [\"node\"]` plan, which needed ozma-node to send its core node token instead (N-x change); no node change is needed now. Difference: legacy matched `Bearer ` case-sensitively, the edge is case-insensitive."
     },
     "POST /api/v1/node-components/nodes/{node_id}/status": {
-      "scope": "write",
-      "principals": [
-        "node"
-      ],
-      "reason": "Node-facing: the middleware exempts the node pull routes (`component_node_pull`, `api.py:933-940`) and `node_token` (`node_component_distribution.py:460-464`) checks msp-it's own per-node update credential. Decided in MSP-NODE-CREDENTIAL (resolved by A4.4): the route keeps its ordinary scope and declares `principals: [\"node\"]` (core NODE-PRINCIPAL), so the edge accepts the node's core node token and forwards `principal = {kind: node, id}`; the handler requires `principal.id == node_id` and refuses `controller`."
+      "credential": {
+        "kind": "component_update",
+        "sources": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "scheme": "bearer"
+          }
+        ]
+      },
+      "reason": "Node-facing: the middleware exempts the node pull and status routes (`component_node_pull`, `api.py:922-940`) and `node_token` (`node_component_distribution.py:460-464`) checks msp-it's own per-node component update token from `Authorization: Bearer` against the stored hash, independent of user JWTs and of the node API token. A4.5 route credential (MSP-NODE-CREDENTIAL, revised by GEN-5): the route is `auth: none` as in legacy and declares the token as `credential` kind `component_update`, so the edge forwards it only as `context.credential` and never logs it; the handler checks it as `node_token` does today and answers the legacy 401 `Valid component update credential required` without one. This replaces the A4.4 `principals: [\"node\"]` plan, which needed ozma-node to send its core node token instead (N-x change); no node change is needed now. Difference: legacy matched `Bearer ` case-sensitively, the edge is case-insensitive. An unauthenticated write route: local policy lists it under `unauthenticated` and `credential_routes`."
     }
   },
   "requires_remove": {
@@ -653,8 +671,8 @@
     {
       "title": "Unauthenticated and node-facing routes",
       "body": [
-        "The middleware exempts four msp-it routes from user authentication (`api.py:912-945`). Three are node-facing and move to the core node principal (A4.4 route `principals: [\"node\"]`, MSP-NODE-CREDENTIAL resolved); one stays `auth: none`. Local policy must list msp-it and the write route `software.hosts.host_id.inventory.public`.",
-        "| Route ID | Methods | Legacy caller check | Contract |\n|---|---|---|---|\n| `node-components.nodes.node_id.catalog.read` | GET | `Authorization: Bearer <component update token>` checked against the node's stored hash | scope read, `principals: [\"node\"]`: the edge checks the core node token; the handler compares `principal.id` with `{node_id}` |\n| `node-components.nodes.node_id.artifacts.release_id.read` | GET | same | as above, `timeout_ms` 300000 |\n| `node-components.nodes.node_id.status.write` | POST | same | scope write, `principals: [\"node\"]` |\n| `software.hosts.host_id.inventory.public` | POST | none | `auth: none`, open to any caller as today (MSP-INVENTORY-OPEN) |"
+        "The middleware exempts four msp-it routes from user authentication (`api.py:912-945`). All four stay `auth: none`. The three node-facing component routes carry msp-it's own component update token as an A4.5 route `credential` (kind `component_update`, `Authorization: Bearer`, MSP-NODE-CREDENTIAL); the inventory route carries none. Local policy must list msp-it, the write routes `node-components.nodes.node_id.status.public` and `software.hosts.host_id.inventory.public`, and the three credential routes under `credential_routes`.",
+        "| Route ID | Methods | Legacy caller check | Contract |\n|---|---|---|---|\n| `node-components.nodes.node_id.catalog.public` | GET | `Authorization: Bearer <component update token>` checked against the node's stored hash | `auth: none`, `credential` `component_update` from `authorization` (Bearer); the handler checks it against `{node_id}`'s stored hash |\n| `node-components.nodes.node_id.artifacts.release_id.public` | GET | same | as above, `timeout_ms` 300000 |\n| `node-components.nodes.node_id.status.public` | POST | same | as above (unauthenticated write route) |\n| `software.hosts.host_id.inventory.public` | POST | none | `auth: none`, open to any caller as today (MSP-INVENTORY-OPEN) |"
       ]
     }
   ],
@@ -692,7 +710,7 @@
     {
       "id": "MSP-NODE-CREDENTIAL",
       "text": "The node component pull and status routes authenticate the node with msp-it's own per-node bearer token in `Authorization`, which the A4 core removes before forwarding. Decision (recorded for S-msp-it): use the core NODE-PRINCIPAL policy. The three routes stop being `auth: none` and declare `scope: read` (catalog, artifacts) and `scope: write` (status); local core policy lists them under `node_credentials` for msp-it; the edge validates the node's per-node token from the core token store and forwards `context.principal = {kind: node, id}`, and the handler checks that `principal.id` equals `{node_id}`. The separate component update token is retired (nodes already hold their core node token), and `POST /api/v1/node-components/credentials/{node_id}` becomes a no-op or is removed. Rejected alternative: a token in the body, which needs an agent change, puts a credential in logged payloads and cannot cover the GET artifact download. Until the legacy middleware exemption is replaced (an A3 change), the generated manifest keeps the three routes as `auth: none` and the generator still reports them.",
-      "resolution": "A4.4 route `principals` (revision 4 row 9, core NODE-PRINCIPAL). The three node pull and status routes are no longer `auth: none`: `node-components.nodes.node_id.catalog.read` and `...artifacts.release_id.read` (scope read) and `...status.write` (scope write) declare `principals: [\"node\"]`, and the handler checks `principal.id == node_id`. Follow-up work at S-msp-it, not a contract blocker: ozma-node's component updater authenticates with a separately provisioned update token (`ozma-node/src/component_update.rs:83-90`) and must send its core node token instead (N-x change); `POST /api/v1/node-components/credentials/{node_id}` and the `component-node-credentials` secret lease are retired then. Until S-msp-it the legacy worker serves the routes unchanged."
+      "resolution": "Revised by GEN-5 (A4.5 route `credential`, revision 5 *Credential routes*). The three node pull and status routes stay `auth: none`, as in legacy, and declare `credential` `{kind: component_update, sources: [authorization (Bearer)]}`; they are listed in local policy `credential_routes` (and the status POST under `unauthenticated` write routes). The edge forwards the token only as `context.credential` and never logs it; the handler verifies it as `node_token` does. Route IDs are now `node-components.nodes.node_id.catalog.public`, `...artifacts.release_id.public` and `...status.public`. The A4.4 plan (`principals: [\"node\"]`, which needed ozma-node to send its core node token and retired the update token) is withdrawn: ozma-node's component updater (`ozma-node/src/component_update.rs:83-90`) keeps working unchanged, and `POST /api/v1/node-components/credentials/{node_id}` and the `component-node-credentials` secret lease stay."
     }
   ]
 }

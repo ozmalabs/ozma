@@ -4,7 +4,8 @@
     "Screens owns controller-driven displays and the display platform: `screen_manager.ScreenManager` and screen drivers (serial/UDP LED matrices, LCDs, 7-segment), the screen WebSocket server (`screen_server`, port 7391), display client/runtime/topology/IR, widgets (system, community, Ozma Apps), the asset repository and trust, importers and exporters (LVGL, fonts, shapes), wallpaper sources and the spatial runtime.",
     "Ozma Apps use mesh-connect's Connect catalogue (`OzmaAppRegistry`, connect injected at `api.py:18918`): `connect.fetch_connect_app`, `connect.list_connect_apps`, `connect.publish_app` (`ozma_apps.py`), the names mesh-connect provides.",
     "`screen_drivers.py:396` imports `midi._hex_to_lcd_color`, a pure colour conversion helper in control-surfaces' `midi` module; it becomes shared library code (or a copy in screens), not an operation. The only control-surfaces call is `controls.execute_action` for widget buttons (`api.py:18924`).",
-    "`screen_manager.<reference>` (A2 edge to msp-it): `main.py:977` assigns the manager to `provision_mgr._screen_mgr`, which `provisioning.py` never reads, so screens provides no operation to msp-it."
+    "`screen_manager.<reference>` (A2 edge to msp-it): `main.py:977` assigns the manager to `provision_mgr._screen_mgr`, which `provisioning.py` never reads, so screens provides no operation to msp-it.",
+    "App-host publication (`/api/v1/app-host/instances`, `app_host.py`) is authenticated by a publisher token, not by a user (GEN-5): the three routes are `auth: none` with an A4.5 route `credential` (`app_host_publisher`), listed in local policy `unauthenticated` and `credential_routes`. Generated before GEN-5 they were scope `write`, which would have required a user credential the publishers do not have."
   ],
   "routes": {
     "GET /api/v1/display/ir": {
@@ -18,6 +19,48 @@
     "GET /api/v1/nodes/{node_id}/display-ir": {
       "scope": "read",
       "reason": "`_require_auth_ctx` (mobile_enrollment.py:2950) only requires an authenticated caller, so the middleware scope applies; the handler is in mesh-connect's `mobile_enrollment` router (`build_router`, display router) although A3 assigns the route to screens."
+    },
+    "POST /api/v1/app-host/instances": {
+      "auth": "none",
+      "credential": {
+        "kind": "app_host_publisher",
+        "sources": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "scheme": "bearer"
+          }
+        ]
+      },
+      "reason": "`build_app_host_router` (`app_host.py:67-76`) authenticates the publisher with its own `Authorization: Bearer` token from `OZMA_APP_HOST_PUBLISHERS`, and the middleware passes `app_host_ingest` straight to the handler without user auth, even when auth is disabled or the caller is on WireGuard (`api.py:893-900`). The derived scope `write` was wrong: no user credential is checked. A4.5 route credential: `auth: none` with `credential` kind `app_host_publisher` from `authorization` (Bearer); the edge forwards the token only as `context.credential`, and the handler compares it with each publisher token (`compare_digest`) and answers the legacy 401 with `WWW-Authenticate: Bearer` without a match. An unauthenticated write route, listed under `unauthenticated` and `credential_routes`. When no publishers are configured the legacy middleware answers 404 `App host publication is disabled`; the capability answers that itself."
+    },
+    "PUT /api/v1/app-host/instances/{instance_id}": {
+      "auth": "none",
+      "credential": {
+        "kind": "app_host_publisher",
+        "sources": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "scheme": "bearer"
+          }
+        ]
+      },
+      "reason": "`build_app_host_router` (`app_host.py:67-76`) authenticates the publisher with its own `Authorization: Bearer` token from `OZMA_APP_HOST_PUBLISHERS`, and the middleware passes `app_host_ingest` straight to the handler without user auth, even when auth is disabled or the caller is on WireGuard (`api.py:893-900`). The derived scope `write` was wrong: no user credential is checked. A4.5 route credential: `auth: none` with `credential` kind `app_host_publisher` from `authorization` (Bearer); the edge forwards the token only as `context.credential`, and the handler compares it with each publisher token (`compare_digest`) and answers the legacy 401 with `WWW-Authenticate: Bearer` without a match. An unauthenticated write route, listed under `unauthenticated` and `credential_routes`. When no publishers are configured the legacy middleware answers 404 `App host publication is disabled`; the capability answers that itself."
+    },
+    "DELETE /api/v1/app-host/instances/{instance_id}": {
+      "auth": "none",
+      "credential": {
+        "kind": "app_host_publisher",
+        "sources": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "scheme": "bearer"
+          }
+        ]
+      },
+      "reason": "`build_app_host_router` (`app_host.py:67-76`) authenticates the publisher with its own `Authorization: Bearer` token from `OZMA_APP_HOST_PUBLISHERS`, and the middleware passes `app_host_ingest` straight to the handler without user auth, even when auth is disabled or the caller is on WireGuard (`api.py:893-900`). The derived scope `write` was wrong: no user credential is checked. A4.5 route credential: `auth: none` with `credential` kind `app_host_publisher` from `authorization` (Bearer); the edge forwards the token only as `context.credential`, and the handler compares it with each publisher token (`compare_digest`) and answers the legacy 401 with `WWW-Authenticate: Bearer` without a match. An unauthenticated write route, listed under `unauthenticated` and `credential_routes`. When no publishers are configured the legacy middleware answers 404 `App host publication is disabled`; the capability answers that itself."
     }
   },
   "rpc_decisions": {

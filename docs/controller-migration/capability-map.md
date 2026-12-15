@@ -15,7 +15,7 @@ python3 tools/controller_migration/capability_map.py --check   # fails if inputs
 ## Inventory
 
 - ozma HEAD: `d6e7d653728b6174a34d6c07e556f8682bbe3425` (the working tree has uncommitted changes; the hash below covers them).
-- Controller files parsed: 369; inventory SHA-256: `94478e9637f703558c30c0e8d28a1e07ecdf28654f5648540e5707a947954c12`.
+- Controller files parsed: 369; inventory SHA-256: `2932c913ff9460e96d1dd2b89c0c07f12aab123d5afd4218c192e8e4d1179395`.
 - Method: sha256 over sorted lines '<repo-relative path>\t<sha256>\n' of every controller/**/*.py outside tests/, __pycache__/, node_modules/ (working-tree contents, including modified and untracked files).
 - `docs/openapi-controller.json` SHA-256: `e8e821b086b20e3d2cc0a703c1fffd19272a40a36a733d85487ff0f2e9c7322d`.
 - `docs/controller-migration/openapi-working-tree.json` SHA-256: `a9f43e49d6ba5ef0649746096d6f84b20bee4d2220854e0b732366bc7322c1c6`.

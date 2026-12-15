@@ -3,7 +3,9 @@
   "notes": [
     "Discovery finds nodes and devices and feeds the core registry: mDNS browsing of `_ozma._udp` and generic service types (`discovery.DiscoveryService`, `discovery_engine`), controller peer discovery and announcement on `_ozma-ctrl._tcp`, PoE-subnet auto-configuration of cameras (`auto_configure`), protocol probes (`discovery_probes`) and the node reconciler. It is the only capability allowed `nodes.upsert` and `nodes.remove` (core allow-list).",
     "Controller announcement uses the controller identity fingerprint: legacy reads `mesh_ca.controller_keypair.fingerprint()` from mesh-connect's pairing object (`main.py:999`); here it is the `key_id` of `identity.public_keys` purpose `controller-identity`, so discovery needs no mesh-connect requirement (A3 lists none).",
-    "Peer events are published from `main.py` glue today (`main.py:1022`, `1037`, `1050`, `1052`) and the same glue calls `wg_mgr.peer_with` on discovery (`main.py:1039-1042`). That call becomes mesh-connect's reaction to `org.ozma.controller.discovery.peer.discovered`, which mesh-connect subscribes to; discovery calls nothing in mesh-connect. `auto_configure._fire_event` publishes `device_discovered` (`auto_configure.py:500`), which A2 did not record; it is declared here."
+    "Peer events are published from `main.py` glue today (`main.py:1022`, `1037`, `1050`, `1052`) and the same glue calls `wg_mgr.peer_with` on discovery (`main.py:1039-1042`). That call becomes mesh-connect's reaction to `org.ozma.controller.discovery.peer.discovered`, which mesh-connect subscribes to; discovery calls nothing in mesh-connect. `auto_configure._fire_event` publishes `device_discovered` (`auto_configure.py:500`), which A2 did not record; it is declared here.",
+    "Settings keys (core SETTINGS-KEY-NAMESPACE, `<capability>.<name>` under the `settings` lease; R-discovery reads them at start, all optional): `discovery.poe_subnet`, `discovery.lease_file`, `discovery.scan_interval`, `discovery.mdns_service_type`, `discovery.mdns_requery_interval`, `discovery.node_port`, `discovery.peer_cluster_public_key`, `discovery.peer_auth_required`. The API port and public origin come from `controller.info` (minor 3) instead of `discovery.api_port` and `discovery.api_public_origin`.",
+    "Core direction (GEN-5, from R-discovery): node eviction is the core's (NODE-LIVENESS, by `registration_source`); the feed refreshes and removes only the nodes it registered. The mDNS engine, node feed and announcement are proposed to move into the core (DISC-MDNS-CORE); peers stay here on top of `mdns.browse` and `mdns.service_changed` once a core serves them."
   ],
   "events": {
     "publish": {
@@ -44,11 +46,29 @@
           ]
         }
       }
+    },
+    "move": {
+      "peer.linked": {
+        "to": "mesh-connect",
+        "reason": "Raised by `POST /api/v1/peers` (`link_peer`, `api.py:3896`), a mesh-connect route; A2 attributes the topic to discovery by module. Discovery never publishes it (R-discovery)."
+      },
+      "peer.unlinked": {
+        "to": "mesh-connect",
+        "reason": "Raised by `DELETE /api/v1/peers/{controller_id}` (`unlink_peer`, `api.py:3906`), a mesh-connect route (R-discovery)."
+      }
+    },
+    "subscribe": {
+      "org.ozma.controller.core.node.*": {
+        "producer": "core",
+        "legacy": "-",
+        "reason": "The reconciler follows the registry events instead of polling `nodes.list` every 5 s (`node_reconciler.py:140`, core NODE-LIVENESS)."
+      }
     }
   },
   "requires_methods": {
     "core": {
       "methods": [
+        "controller.info",
         "identity.public_keys",
         "nodes.get",
         "nodes.list",
@@ -56,7 +76,9 @@
         "nodes.upsert",
         "settings.get"
       ],
-      "reason": "`nodes.upsert` for `state.add_node` (discovery.py:274, discovery_engine.py:469, auto_configure.py:224, main.py:421, 791), `nodes.remove` for `state.remove_node` (discovery.py:174, discovery_engine.py:695), `nodes.list`/`nodes.get` for `state.nodes` (discovery.py:470, discovery_engine.py:686, node_reconciler.py:140, main.py:887), `identity.public_keys` for the announced controller fingerprint (main.py:999), `settings.get` for `Config` (discovery.py:39). `state.events` becomes the declared topics."
+      "reason": "`nodes.upsert` for `state.add_node` (discovery.py:274, discovery_engine.py:469, auto_configure.py:224, main.py:421, 791), `nodes.remove` for `state.remove_node` (discovery.py:174, discovery_engine.py:695), `nodes.list`/`nodes.get` for `state.nodes` (discovery.py:470, discovery_engine.py:686, node_reconciler.py:140, main.py:887), `identity.public_keys` for the announced controller fingerprint (main.py:999), `settings.get` for `Config` (discovery.py:39). `state.events` becomes the declared topics. `controller.info` for the API port and public origin of the announcement (`api_port`, `public_origin`, minor 3) instead of `discovery.api_port` and `discovery.api_public_origin` settings (R-discovery).",
+      "min_minor": 3,
+      "min_minor_reason": "`controller.info` `api_port` and `public_origin` and `nodeView.registration_source` are minor-3 fields (K-core.4)"
     }
   },
   "manifest": {
@@ -100,5 +122,11 @@
     "`mdns`: zeroconf browsers and the controller announcement (`discovery.py:34-136`) for `_ozma._udp`, `_ozma-ctrl._tcp` and the generic service types `discovery_engine` browses (`_airplay._tcp`, `_googlecast._tcp`, `_hap._tcp`, `_http._tcp`, `_https._tcp`, `_ipp._tcp`, `_mqtt._tcp`, `_printer._tcp`, `_smb._tcp`, `_spotify-connect._tcp`, `_workstation._tcp`).",
     "`lan-probes`: `AutoConfigureManager` sweeps the PoE subnet (default `192.168.100.0/24`, `auto_configure.py:37`, `144`) and `discovery_probes` connects to discovered hosts on their service ports; destinations are known only at run time, so local policy defines the `lan-discovery` profile.",
     "`settings`: `Config` fields discovery reads (`discovery.py:39`, `discovery_engine.py:32`), such as the mDNS and PoE subnet options."
-  ]
+  ],
+  "routes": {
+    "GET /api/v1/peers/discover": {
+      "timeout_ms": 10000,
+      "reason": "`discover_peers` (`api.py:3863`) browses `_ozma-ctrl._tcp` for 5 s and resolves each controller for up to 3 s (R-discovery), 8 s in all, above nothing but close to the default; 10000 ms leaves 2 s for the reply. A4.5 rpc deadlines bound any core call made while answering by the remaining time."
+    }
+  }
 }

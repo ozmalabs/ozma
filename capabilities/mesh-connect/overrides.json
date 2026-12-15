@@ -5,15 +5,11 @@
     "Connect API methods for other capabilities are named by the legacy members they call (A2 `connect.<reference>` resolved from the consumer code): screens' `OzmaAppRegistry` calls `fetch_connect_app`, `list_connect_apps`, `publish_app` (`ozma_apps.py`); storage-backup's `CloudDriveManager` calls `get_storage_quota`, `list_storage_objects`, `upload_storage_object`, `download_storage_object` (`cloud_drive.py`); cameras' `CameraConnectManager` calls `authenticated`, `_api_post` and builds a DELETE from `_api_base` and `_token` (`camera_connect.py:313-335`), now `connect.api_post` and `connect.api_delete` with the Connect token kept inside mesh-connect; cameras' `CameraRecordingManager` calls `connect.upload_footage` (`camera_recording.py:571`), which `ConnectClient` does not define (legacy defect; the connect recording backend always fails), mapped to `connect.upload_storage_object` under prefix `footage/`; voice's `LiveTranscriptionManager` stores `connect` (`live_transcription.py:107`) and never uses it.",
     "`connect.api_post` and `connect.api_delete` are restricted per caller: cameras may use paths under `/cameras/` only (`camera_connect.py:171,229,301`); other paths answer `denied`. The Connect bearer token never leaves mesh-connect.",
     "Pairing identity used by the core today (`pairing.ca_public_key`, `controller_cert`, `controller_keypair` injected into `session.SessionManager`, `main.py:317`; `pairing.is_node_trusted` in the core's `_session_monitor`, `main.py:1085`; `controller_keypair.fingerprint` for `SharingManager` and discovery's `announce_controller`, `main.py:871`, `999`): the core never calls a capability. The controller identity and mesh CA keys are core key-store keys (`identity.public_keys` purposes `controller-identity` and `mesh-ca`, `identity.sign`); mesh-connect signs certificates and revocation feeds with `identity.sign` (domain `mesh-ca`) and keeps the node-certificate registry. The core asks mesh-connect for trust through the extension point `session.node_trust` (K-core.2), which mesh-connect registers; discovery reads the fingerprint from `identity.public_keys`.",
-    "Unauthenticated routes (`auth: none`, policy-listed): read `connect.status.public`, `mesh.ca.public`, `wg.info.public`; write `mesh.ca.enroll.public`, `mobile.enroll.public`, `mobile.renew.public`. `mobile.enroll` authenticates with a one-time token in the JSON body (`mobile_enrollment.py:2985-3001`), which survives header stripping. `mesh.ca.enroll` does not (MC-ENROLL-BEARER). `mobile.renew` receives the verified TLS client certificate as `context.client_cert` (A4.4 route `client_cert: optional`, MC-RENEW-MTLS resolved). Node-credential routes (A4.4 route `principals: [\"node\"]`): `mesh.ca.revocations.read`, `turn.credentials.read`. These route fields make the manifest contract ABI 1.1, so none of them is listed in core-local policy.",
-    "Event subscriptions to discovery (`peer.discovered`, `peer.online`, `main.py:1041`) are exact, so a set that loads mesh-connect must also load discovery (A4 resolved subscriptions); A3 has no mesh-connect -> discovery requirement and none is needed for events."
+    "Unauthenticated routes (`auth: none`, policy-listed): read `connect.status.public`, `mesh.ca.public`, `wg.info.public`; write `mesh.ca.enroll.public`, `mobile.enroll.public`, `mobile.renew.public`. `mobile.enroll` authenticates with a one-time token in the JSON body (`mobile_enrollment.py:2985-3001`), which survives header stripping. `mesh.ca.enroll` takes its one-time token from `Authorization: Bearer` as an A4.5 route `credential` (`mesh_enrollment`, MC-ENROLL-BEARER resolved). `mobile.renew` receives the verified TLS client certificate as `context.client_cert` (A4.4 route `client_cert: optional`, MC-RENEW-MTLS resolved). Node-credential routes (A4.4 route `principals: [\"node\"]`): `mesh.ca.revocations.read`, `turn.credentials.read`. These route fields make the manifest contract ABI 1.1 (the route `credential` makes it 1.2); the node-principal and client-certificate routes are not listed in core-local policy, the credential route is listed under `credential_routes`.",
+    "Event subscriptions to discovery (`peer.discovered`, `peer.online`, `main.py:1041`) are exact, so a set that loads mesh-connect must also load discovery (A4 resolved subscriptions); A3 has no mesh-connect -> discovery requirement and none is needed for events.",
+    "`peer.linked` and `peer.unlinked` (GEN-5, from R-discovery) are published here: `POST /api/v1/peers` and `DELETE /api/v1/peers/{controller_id}` raise them (`api.py:3896`, `3906`). A2 attributed them to discovery by module; discovery's overrides move them. Mesh-connect subscribes to discovery's `peer.discovered` and takes over WireGuard peering (`wg_mgr.peer_with`, `main.py:1039-1042`)."
   ],
-  "open_issues": [
-    {
-      "id": "MC-ENROLL-BEARER",
-      "text": "`POST /api/v1/mesh/ca/enroll` reads the one-time mesh enrollment token from `Authorization: Bearer` (`api.py:4372`), which the core strips on an `auth: none` route. Proposal: nodes send the token in the JSON body (`enrollment_token`, beside `csr`), node change N-mesh-enroll; the legacy worker accepts both until the cutover. The token is single-use and bound to node ID and CSR key, so moving it to the body does not weaken it."
-    }
-  ],
+  "open_issues": [],
   "routes": {
     "GET /api/v1/mobile/devices": {
       "scope": "read",
@@ -56,6 +52,19 @@
     "POST /api/v1/mobile/renew": {
       "client_cert": "optional",
       "reason": "The device authenticates with its mTLS client certificate, which only the core edge sees. A4.4 route `client_cert: optional` (core EDGE-CLIENT-CERT): the edge puts the verified certificate into `context.client_cert`. Optional, not required: `MobileEnrollmentManager.renew` also accepts a renew proof (`renew_proof`, `signature`) without a certificate (`mobile_enrollment.py:3005-3017`). The route stays `auth: none`."
+    },
+    "POST /api/v1/mesh/ca/enroll": {
+      "credential": {
+        "kind": "mesh_enrollment",
+        "sources": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "scheme": "bearer"
+          }
+        ]
+      },
+      "reason": "`mesh_ca_enroll` (`api.py:4355-4395`) reads the operator's one-time mesh enrollment token with `_bearer_token` (`Authorization`, scheme `bearer` case-insensitive, `api.py:679-683`) and answers 401 `mesh_enrollment_token_required` without one. The route stays `auth: none` (middleware `_AUTH_EXEMPT`) and declares the token as an A4.5 route `credential` (kind `mesh_enrollment`), so the edge forwards it as `context.credential` and never logs it (MC-ENROLL-BEARER, resolved)."
     }
   },
   "rpc": {
@@ -634,6 +643,48 @@
       "id": "MC-BLOB",
       "text": "`connect.upload_storage_object` and `connect.download_storage_object` move file bytes (storage-backup cloud drive, cameras footage) over RPC; an rpc frame is at most 64 KiB, so `data_b64` is limited to 43692 characters (32 KiB). Proposal: add `connect.storage_presign {key, method, content_type} -> {url, headers, expires_at}` once Ozma Connect issues presigned object URLs, so storage-backup and cameras upload directly under their own egress lease; the inline form stays for small objects. Needs an Ozma Connect API change.",
       "resolution": "A4.4 streamed rpc (revision 4 row 10): `connect.upload_storage_object` takes the object as a streamed request body (`streamed: optional`) and `connect.download_storage_object` answers with a streamed result (`response_stream: optional`), so objects larger than 32 KiB travel as `stream` data frames under the call's window and deadline; `data_b64` stays for small objects and 1.0 callers. Presigned URLs (`connect.storage_presign`) are no longer needed for correctness and remain an optional optimisation once Ozma Connect issues them. Callers: storage-backup (cloud drive, SB-CLOUD-DRIVE-BYTES) and cameras (footage, CAM-FOOTAGE-UPLOAD)."
+    },
+    {
+      "id": "MC-ENROLL-BEARER",
+      "text": "`POST /api/v1/mesh/ca/enroll` reads the one-time mesh enrollment token from `Authorization: Bearer` (`api.py:4372`), which the core strips on an `auth: none` route. Proposal: nodes send the token in the JSON body (`enrollment_token`, beside `csr`), node change N-mesh-enroll; the legacy worker accepts both until the cutover. The token is single-use and bound to node ID and CSR key, so moving it to the body does not weaken it.",
+      "resolution": "A4.5 route `credential` (revision 5 *Credential routes*): `mesh.ca.enroll.public` declares `{kind: mesh_enrollment, sources: [authorization (Bearer)]}` and is listed in local policy `credential_routes`. The edge removes the header, forwards the token only as `context.credential` and never logs it, so nodes keep sending it as today; the body-token proposal (node change N-mesh-enroll) is dropped."
     }
-  ]
+  ],
+  "events": {
+    "publish": {
+      "org.ozma.controller.mesh-connect.peer.linked": {
+        "legacy": "peer.linked",
+        "consumers": [],
+        "schema": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "peer"
+          ],
+          "properties": {
+            "peer": {
+              "type": "object",
+              "description": "`SharingManager` peer `to_dict()`"
+            }
+          }
+        }
+      },
+      "org.ozma.controller.mesh-connect.peer.unlinked": {
+        "legacy": "peer.unlinked",
+        "consumers": [],
+        "schema": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "controller_id"
+          ],
+          "properties": {
+            "controller_id": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  }
 }

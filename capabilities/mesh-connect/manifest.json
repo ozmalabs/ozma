@@ -5,7 +5,7 @@
     "version": "0.1.0",
     "contract": {
       "major": 1,
-      "minor": 1
+      "minor": 2
     },
     "implementation": "python-process",
     "origin": {
@@ -162,7 +162,17 @@
           "POST"
         ],
         "auth": "none",
-        "kind": "http"
+        "kind": "http",
+        "credential": {
+          "kind": "mesh_enrollment",
+          "sources": [
+            {
+              "in": "header",
+              "name": "authorization",
+              "scheme": "bearer"
+            }
+          ]
+        }
       },
       {
         "id": "mesh.ca.enrollment-token.admin",
@@ -517,6 +527,14 @@
     ],
     "events": {
       "publish": [
+        {
+          "topic": "org.ozma.controller.mesh-connect.peer.linked",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.mesh-connect.peer.unlinked",
+          "major": 1
+        },
         {
           "topic": "org.ozma.controller.mesh-connect.tunnel.created",
           "major": 1

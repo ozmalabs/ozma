@@ -126,6 +126,7 @@
     "core": {
       "methods": [
         "focus.active",
+        "focus.route_current",
         "nodes.get",
         "nodes.list",
         "secrets.seal",
@@ -133,7 +134,7 @@
         "settings.get",
         "settings.set"
       ],
-      "reason": "`focus.active` for `state.get_active_node` (hid.py:314, macros.py:128, paste_typing.py:216, main.py:445, 448), `nodes.get`/`nodes.list` for `state.nodes` and clipboard-sync ownership (api.py:13131), `sessions.get` and `secrets.seal` for encrypted HID (hid.py:371-376, IN-HID-SESSION), `settings.get`/`settings.set` for edge-crossing and paste-typing configuration. `identity.sign` from the transport import is not called by input."
+      "reason": "`focus.active` for `state.get_active_node` (hid.py:314, macros.py:128, paste_typing.py:216, main.py:445, 448), `nodes.get`/`nodes.list` for `state.nodes` and clipboard-sync ownership (api.py:13131), `sessions.get` and `secrets.seal` for encrypted HID (hid.py:371-376, IN-HID-SESSION), `settings.get`/`settings.set` for edge-crossing and paste-typing configuration. `identity.sign` from the transport import is not called by input. `focus.route_current` (K-core.4, from R-input) gives the current input route and its epoch when the capability attaches or restarts, before the next `route_changed` delivery."
     }
   },
   "manifest": {

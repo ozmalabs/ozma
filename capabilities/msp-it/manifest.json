@@ -5,7 +5,7 @@
     "version": "0.1.0",
     "contract": {
       "major": 1,
-      "minor": 1
+      "minor": 2
     },
     "implementation": "python-process",
     "origin": {
@@ -505,41 +505,62 @@
         "kind": "http"
       },
       {
-        "id": "node-components.nodes.node_id.artifacts.release_id.read",
+        "id": "node-components.nodes.node_id.artifacts.release_id.public",
         "path": "/api/v1/node-components/nodes/{node_id}/artifacts/{release_id}",
         "methods": [
           "GET"
         ],
-        "scope": "read",
+        "auth": "none",
         "kind": "http",
         "timeout_ms": 300000,
-        "principals": [
-          "node"
-        ]
+        "credential": {
+          "kind": "component_update",
+          "sources": [
+            {
+              "in": "header",
+              "name": "authorization",
+              "scheme": "bearer"
+            }
+          ]
+        }
       },
       {
-        "id": "node-components.nodes.node_id.catalog.read",
+        "id": "node-components.nodes.node_id.catalog.public",
         "path": "/api/v1/node-components/nodes/{node_id}/catalog",
         "methods": [
           "GET"
         ],
-        "scope": "read",
+        "auth": "none",
         "kind": "http",
-        "principals": [
-          "node"
-        ]
+        "credential": {
+          "kind": "component_update",
+          "sources": [
+            {
+              "in": "header",
+              "name": "authorization",
+              "scheme": "bearer"
+            }
+          ]
+        }
       },
       {
-        "id": "node-components.nodes.node_id.status.write",
+        "id": "node-components.nodes.node_id.status.public",
         "path": "/api/v1/node-components/nodes/{node_id}/status",
         "methods": [
           "POST"
         ],
-        "scope": "write",
+        "auth": "none",
         "kind": "http",
-        "principals": [
-          "node"
-        ]
+        "credential": {
+          "kind": "component_update",
+          "sources": [
+            {
+              "in": "header",
+              "name": "authorization",
+              "scheme": "bearer"
+            }
+          ]
+        }
       },
       {
         "id": "node-components.releases.admin",

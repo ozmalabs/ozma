@@ -24,8 +24,9 @@
       {
         "contract": "org.ozma.controller.core",
         "major": 1,
-        "min_minor": 0,
+        "min_minor": 3,
         "methods": [
+          "controller.info",
           "identity.public_keys",
           "nodes.get",
           "nodes.list",
@@ -97,7 +98,8 @@
           "GET"
         ],
         "scope": "read",
-        "kind": "http"
+        "kind": "http",
+        "timeout_ms": 10000
       },
       {
         "id": "reconciled_nodes.read",
@@ -129,23 +131,20 @@
           "major": 1
         },
         {
-          "topic": "org.ozma.controller.discovery.peer.linked",
-          "major": 1
-        },
-        {
           "topic": "org.ozma.controller.discovery.peer.offline",
           "major": 1
         },
         {
           "topic": "org.ozma.controller.discovery.peer.online",
           "major": 1
-        },
-        {
-          "topic": "org.ozma.controller.discovery.peer.unlinked",
-          "major": 1
         }
       ],
-      "subscribe": []
+      "subscribe": [
+        {
+          "topic": "org.ozma.controller.core.node.*",
+          "major": 1
+        }
+      ]
     },
     "resources": [
       {

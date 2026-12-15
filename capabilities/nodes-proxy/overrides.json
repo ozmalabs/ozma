@@ -5,7 +5,8 @@
     "Node calls. JSON control routes (apps, bluetooth, connect, current, display, display/select, hardware, pd, power, proxy/input, proxy/webrtc, rgb, rpa except screenshot, self, sensors, serial except stream, storage, thermal, ui, usb, wallpaper, buses) use `nodes.http`, which injects the node token in the core; their bodies are bounded (for example `connect/rotate` at 1024 bytes, `api.py:6414`) and fit the 32 KiB inline limit. A node answer over 32 KiB returns `resource_exhausted` from `nodes.http`, which the route maps to 502 as legacy maps node errors.",
     "Streams and media bytes (K-core.2 edge forward). `GET /api/v1/nodes/{node_id}/video` (MJPEG or encoded video, `api.py:9350`), `GET .../display/mjpeg` (`api.py:9445`), `GET .../rpa/screenshot` and `POST .../rpa/screenshot` (JPEG, `api.py:10489`) and `GET .../serial/stream` (unbounded SSE, `api.py:9275`) validate the request, then call `nodes.credential.open` with `for_request` set to the forwarded request, the single node path and method, `max_uses: 1` and a TTL of 10 s, and answer with `ozma-node-forward` and `ozma-node-path`; the edge streams the node's response to the client. No stream or image byte crosses capability IPC, and no node token reaches nodes-proxy. The 300000 ms route timeout does not bound these streams, because after the forward answer the exchange is the edge's.",
     "Mid-path `{node_id:path}` on `POST /api/v1/nodes/{node_id}/proxy/input/key`, `/input/mouse`, `/input/type` and `/proxy/webrtc/bitrate` (`api.py:8498-8516`): node IDs are mDNS instance names (`<name>._ozma._udp.local.`, dots and no `/`, `discovery.py:210-255`) or registration IDs validated by `POST /api/v1/nodes/register`. Proposed template `/api/v1/nodes/{node_id}/proxy/...` with one segment, as generated; a node ID containing `/` would have to be sent percent-encoded. Every other nodes-proxy route already uses a one-segment `{node_id}`, so this aligns the four outliers.",
-    "Caller identity: `POST /api/v1/remote-control` requires a user JWT (`ctx.auth_method != \"jwt\"` answers 403, `api.py:4745`) and fails closed when controller auth is disabled. Under A4 the capability sees `context.principal.kind`: it requires `user` and refuses `node` and `service`. The fail-closed 503 when controller auth is disabled reads `controller.info.auth_enabled`."
+    "Caller identity: `POST /api/v1/remote-control` requires a user JWT (`ctx.auth_method != \"jwt\"` answers 403, `api.py:4745`) and fails closed when controller auth is disabled. Under A4 the capability sees `context.principal.kind`: it requires `user` and refuses `node` and `service`. The fail-closed 503 when controller auth is disabled reads `controller.info.auth_enabled`.",
+    "GEN-5 (A4.5, ABI 1.2), from R-nodes-proxy (`ozma-nodes-proxy/README.md`, *Differences*): the four edge-forwarded routes declare route `forward` (contract minor 2), the slow node calls declare route `timeout_ms` (Bluetooth pair 45000, scan and connect 35000, RPA `wait_for_text`, `wait_for_any_text` and `enter_bios` 70000, `script` 90000: the legacy node timeout plus 5 s), `display/select` updates the cached display outputs through core `nodes.update_display_outputs`, and `remote-control` reads `nodeView.last_seen_age_ms`; both need core minor 3. Still different from legacy: request and node bodies over 32 KiB on a 1.0 or 1.1 connection without streamed `nodes.http`, empty tail segments (edge 404), and the typed error documents below (NP-FORWARD-TYPED)."
   ],
   "requires_methods": {
     "core": {
@@ -14,9 +15,10 @@
         "nodes.credential.open",
         "nodes.get",
         "nodes.http",
-        "nodes.list"
+        "nodes.list",
+        "nodes.update_display_outputs"
       ],
-      "reason": "`nodes.get` for `state.nodes.get` in every handler and `_session_node` owner and share checks (`api.py:5853`); `nodes.http` replaces `_node_headers`/`_proxy_to_node`/`_proxy_node_response` (`api.py:8480`); `nodes.credential.open` for the edge-forwarded stream and image routes (`api.py:9275`, `9350`, `9445`, `10489`); `nodes.list` for the visible-node summary of `remote-control` and parent-machine lookups in `check_node_permission` (`api.py:4768`); `controller.info` for its uptime (`state._start_time`, `api.py:4803`) and the fail-closed auth check (`api.py:4733`)."
+      "reason": "`nodes.get` for `state.nodes.get` in every handler and `_session_node` owner and share checks (`api.py:5853`); `nodes.http` replaces `_node_headers`/`_proxy_to_node`/`_proxy_node_response` (`api.py:8480`); `nodes.credential.open` for the edge-forwarded stream and image routes (`api.py:9275`, `9350`, `9445`, `10489`); `nodes.list` for the visible-node summary of `remote-control` and parent-machine lookups in `check_node_permission` (`api.py:4768`); `controller.info` for its uptime (`state._start_time`, `api.py:4803`) and the fail-closed auth check (`api.py:4733`). `nodes.update_display_outputs` (K-core.4) replaces `node.display_outputs = payload[\"display_outputs\"]` after a successful `display/select` (`api.py:6614-6616`); `nodeView.last_seen_age_ms` (minor 3) gives `remote-control` its `online` flag."
     }
   },
   "manifest": {
@@ -48,5 +50,105 @@
         "issue": "NODE-ID-SEGMENT"
       }
     }
-  }
+  },
+  "routes": {
+    "POST /api/v1/nodes/{node_id}/bluetooth/pair": {
+      "timeout_ms": 45000,
+      "reason": "`node_bluetooth_pair` calls the node with `timeout=40.0` (`api.py:8981`). Route deadline 45000 ms: the legacy node timeout plus 5 s for the `nodes.get` lookup, both IPC hops and the reply margin, so a slow node still answers 502 `Node unreachable` from the capability instead of the edge's 504 at the default 30000 ms. A4.5 rpc deadlines bound the `nodes.http` call by this request's remaining time."
+    },
+    "POST /api/v1/nodes/{node_id}/bluetooth/scan": {
+      "timeout_ms": 35000,
+      "reason": "`node_bluetooth_scan` calls the node with `timeout=30.0` (`api.py:8970`). Route deadline 35000 ms: the legacy node timeout plus 5 s for the `nodes.get` lookup, both IPC hops and the reply margin, so a slow node still answers 502 `Node unreachable` from the capability instead of the edge's 504 at the default 30000 ms. A4.5 rpc deadlines bound the `nodes.http` call by this request's remaining time."
+    },
+    "POST /api/v1/nodes/{node_id}/bluetooth/connect": {
+      "timeout_ms": 35000,
+      "reason": "`node_bluetooth_connect` calls the node with `timeout=30.0` (`api.py:8992`). Route deadline 35000 ms: the legacy node timeout plus 5 s for the `nodes.get` lookup, both IPC hops and the reply margin, so a slow node still answers 502 `Node unreachable` from the capability instead of the edge's 504 at the default 30000 ms. A4.5 rpc deadlines bound the `nodes.http` call by this request's remaining time."
+    },
+    "POST /api/v1/nodes/{node_id}/rpa/wait_for_text": {
+      "timeout_ms": 70000,
+      "reason": "`node_rpa_wait_for_text` calls the node with `timeout=65.0` (`api.py:10718`). Route deadline 70000 ms: the legacy node timeout plus 5 s for the `nodes.get` lookup, both IPC hops and the reply margin, so a slow node still answers 502 `Node unreachable` from the capability instead of the edge's 504 at the default 30000 ms. A4.5 rpc deadlines bound the `nodes.http` call by this request's remaining time."
+    },
+    "POST /api/v1/nodes/{node_id}/rpa/wait_for_any_text": {
+      "timeout_ms": 70000,
+      "reason": "`node_rpa_wait_for_any_text` calls the node with `timeout=65.0` (`api.py:10726`). Route deadline 70000 ms: the legacy node timeout plus 5 s for the `nodes.get` lookup, both IPC hops and the reply margin, so a slow node still answers 502 `Node unreachable` from the capability instead of the edge's 504 at the default 30000 ms. A4.5 rpc deadlines bound the `nodes.http` call by this request's remaining time."
+    },
+    "POST /api/v1/nodes/{node_id}/rpa/script": {
+      "timeout_ms": 90000,
+      "reason": "`node_rpa_script` calls the node with `timeout=85.0` (`api.py:10733`). Route deadline 90000 ms: the legacy node timeout plus 5 s for the `nodes.get` lookup, both IPC hops and the reply margin, so a slow node still answers 502 `Node unreachable` from the capability instead of the edge's 504 at the default 30000 ms. A4.5 rpc deadlines bound the `nodes.http` call by this request's remaining time."
+    },
+    "POST /api/v1/nodes/{node_id}/rpa/enter_bios": {
+      "timeout_ms": 70000,
+      "reason": "`node_rpa_enter_bios` calls the node with `timeout=65.0` (`api.py:10738`). Route deadline 70000 ms: the legacy node timeout plus 5 s for the `nodes.get` lookup, both IPC hops and the reply margin, so a slow node still answers 502 `Node unreachable` from the capability instead of the edge's 504 at the default 30000 ms. A4.5 rpc deadlines bound the `nodes.http` call by this request's remaining time."
+    },
+    "GET /api/v1/nodes/{node_id}/video": {
+      "forward": {
+        "errors": "map",
+        "headers": {
+          "keep": [
+            "content-type",
+            "cache-control",
+            "pragma",
+            "x-accel-buffering",
+            "x-ozma-codec",
+            "x-ozma-fps",
+            "x-ozma-quality"
+          ]
+        }
+      },
+      "reason": "Edge forward (`nodes.credential.open`). Headers as `node_video_stream` (`api.py:9419-9438`): the node's `cache-control`, `pragma`, `x-accel-buffering`, `x-ozma-codec`, `x-ozma-fps` and `x-ozma-quality`, and its complete `content-type` (the MJPEG multipart boundary). Legacy defaulted a missing content-type to `application/octet-stream`; the edge sends none. Errors `map` (A4.5): an unreachable node is 502 `Node unreachable`, a node 401/403 502 `node_credential_rejected` (legacy: the token 502), a node error whose JSON has `detail` keeps its status, any other node error 502 `Node returned HTTP <status>`. Legacy also kept ozma-node's typed error documents (`{code, error}`, `supported: false`) with their status; `map` turns them into 502 (NP-FORWARD-TYPED)."
+    },
+    "GET /api/v1/nodes/{node_id}/display/mjpeg": {
+      "forward": {
+        "errors": "map",
+        "headers": {
+          "keep": [
+            "content-type"
+          ]
+        }
+      },
+      "reason": "Edge forward. `node_display_mjpeg` (`api.py:9496`) sets only `Content-Type` from the node (default `multipart/x-mixed-replace`, which the edge cannot supply). Errors `map` (A4.5): an unreachable node is 502 `Node unreachable`, a node 401/403 502 `node_credential_rejected` (legacy: the token 502), a node error whose JSON has `detail` keeps its status, any other node error 502 `Node returned HTTP <status>`. Legacy also kept ozma-node's typed error documents (`{code, error}`, `supported: false`) with their status; `map` turns them into 502 (NP-FORWARD-TYPED)."
+    },
+    "GET /api/v1/nodes/{node_id}/serial/stream": {
+      "forward": {
+        "errors": "map",
+        "headers": {
+          "keep": [
+            "content-type"
+          ],
+          "add": {
+            "cache-control": "no-store"
+          }
+        }
+      },
+      "reason": "Edge forward. `node_serial_stream` (`api.py:9331-9347`) answers with the node's media type and adds `Cache-Control: no-store`. Legacy dropped content-type parameters and defaulted to `text/event-stream`; the edge keeps the node's value as is. Legacy also used a typed serial error's `error` text as the 502 detail. Errors `map` (A4.5): an unreachable node is 502 `Node unreachable`, a node 401/403 502 `node_credential_rejected` (legacy: the token 502), a node error whose JSON has `detail` keeps its status, any other node error 502 `Node returned HTTP <status>`. Legacy also kept ozma-node's typed error documents (`{code, error}`, `supported: false`) with their status; `map` turns them into 502 (NP-FORWARD-TYPED)."
+    },
+    "GET /api/v1/nodes/{node_id}/rpa/screenshot": {
+      "forward": {
+        "errors": "map",
+        "headers": {
+          "keep": [
+            "content-type"
+          ]
+        }
+      },
+      "reason": "Edge forward. `node_rpa_screenshot` (`api.py:10487-10517`) returns the node's content type (default `image/jpeg`). Legacy dropped content-type parameters and used a node error's `error` text as the 502 detail. Errors `map` (A4.5): an unreachable node is 502 `Node unreachable`, a node 401/403 502 `node_credential_rejected` (legacy: the token 502), a node error whose JSON has `detail` keeps its status, any other node error 502 `Node returned HTTP <status>`. Legacy also kept ozma-node's typed error documents (`{code, error}`, `supported: false`) with their status; `map` turns them into 502 (NP-FORWARD-TYPED)."
+    },
+    "POST /api/v1/nodes/{node_id}/rpa/screenshot": {
+      "forward": {
+        "errors": "map",
+        "headers": {
+          "keep": [
+            "content-type"
+          ]
+        }
+      },
+      "reason": "Edge forward. `node_rpa_screenshot` (`api.py:10487-10517`) returns the node's content type (default `image/jpeg`). Legacy dropped content-type parameters and used a node error's `error` text as the 502 detail. Errors `map` (A4.5): an unreachable node is 502 `Node unreachable`, a node 401/403 502 `node_credential_rejected` (legacy: the token 502), a node error whose JSON has `detail` keeps its status, any other node error 502 `Node returned HTTP <status>`. Legacy also kept ozma-node's typed error documents (`{code, error}`, `supported: false`) with their status; `map` turns them into 502 (NP-FORWARD-TYPED)."
+    }
+  },
+  "open_issues": [
+    {
+      "id": "NP-FORWARD-TYPED",
+      "text": "A4.5 `forward` `errors: map` keeps a node error's status only when its JSON body has a `detail` member; ozma-node answers typed errors as `{code, error}` (`video.*`, `display.*`, `serial.*`) or `{supported: false, capability}`, which the legacy handlers passed through with their status (`api.py:9406-9417`, `9488-9493`, `9318-9324`, `10510-10512`) and `map` turns into 502 `Node returned HTTP <status>`; `relay` would keep them but also relay untyped node errors that legacy mapped to 502. Affects the four nodes-proxy edge-forward routes and video-streams' node snapshot and HLS. Proposal: A4.6 adds a `typed` matcher to `forward` (for example `errors: {\"keep_json_members\": [\"code\", \"supported\"]}`), or ozma-node wraps typed errors in `{detail: {...}}`; until then the dashboard sees 502 for these cases."
+    }
+  ]
 }

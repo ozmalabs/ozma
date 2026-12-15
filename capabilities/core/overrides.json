@@ -7,6 +7,7 @@
     "Node principal at the edge (NODE-PRINCIPAL): route `principals` (A4.4), see the decision of that ID. Node-facing routes that legacy authenticates with a node bearer token are not `auth: none`, because the core strips credential headers there; they keep their ordinary scope and list `node` in `principals`.",
     "Revision K-core.2, contract minor 1 (additive to K-core.1, A4.3 `87ddfe8`). From the K-x agents: `nodes.credential.open` and `nodes.credential.revoke` (scoped node-credential handle, gateway and edge forward), node principal at the edge (NODE-PRINCIPAL), client certificates at the edge (EDGE-CLIENT-CERT), WebSocket credentials at the edge (EDGE-WS-AUTH), extension point `session.node_trust`, `extensions.register` accepting dotted method names, `controller.info`, `stream_port` and `stream_path` in `nodeView`, the UI relay of capability topics, and the `nodes.http` fault list. GEN-3 pass: extension points `auth.browser_session` and `edge.host_route`, decisions EDGE-BROWSER-SESSION, EDGE-SET-COOKIE, CTX-AUTH-METHOD (pending A4.4), OIDC-DISCOVERY-FALLBACK, NODE-ID-SEGMENT and EDGE-HOST-ROUTE, and the A4.4 notes. From C3 (focus): `focus.set_scenario`, `focus.activate` clearing the scenario when `scenario_id` is left out with faults `invalid_request` and `unavailable`, `focus.changed` on re-activation and scenario-only changes, and the persistence note. Nothing was removed or renamed. Operations and extension points carry the minor that gave them their current form; a capability that requires one of minor 1 gets `min_minor: 1`, so it is not admitted against a K-core.1 core.",
     "Revision K-core.3, contract minor 2 (GEN-4, A4.4 `3a38e61`): adopts the A4.4 wire for the interim rules of K-core.2. Decisions NODE-PRINCIPAL (route `principals`), EDGE-CLIENT-CERT (route `client_cert`, `context.client_cert`), EDGE-WS-AUTH, CTX-AUTH-METHOD (the wire `auth_method`), EDGE-BROWSER-SESSION and EDGE-SET-COOKIE (revision 4 *Cookies* and *Response headers*), EDGE-HOST-ROUTE, and NODES-HTTP-STREAMED (`nodes.http` accepts streamed request bodies and streamed results). The core serves capability ABI 1.1. Nothing was removed or renamed; `nodes.http` keeps its inline form, so its callers get `min_minor: 2` only because its current form is minor 2.",
+    "Revision K-core.4, contract minor 3 (GEN-5, A4.5 `6e56c97`, ABI 1.2), additive. From R-nodes-proxy: `nodes.update_display_outputs` and `nodeView.last_seen_age_ms`. From C4: `secrets.close`. From R-input: `focus.route_current` (`nodeView.owner_id` was already present). From R-discovery: `nodeView.registration_source`, `controller.info` `api_port` and `public_origin`, decisions NODE-LIVENESS and DISC-MDNS-CORE (a proposal; `mdns.browse` and `mdns.service_changed` are not part of minor 3). From R-observability: decisions SETTINGS-KEY-NAMESPACE and SEALED-SECRET-FORMAT (`settings.changed` already exists). A4.5 adoption: route `credential` on `shares.verify.public`, local policy `credential_routes`, `set_cookie_insecure` and `egress_profiles` (deployment-defined). Nothing was removed or renamed; capabilities that need a minor-3 method get `min_minor: 3`.",
     "Client certificates at the edge (EDGE-CLIENT-CERT): route `client_cert` and `context.client_cert` (A4.4), see the decision of that ID.",
     "Capability events and the UI. The core relays every capability publish it delivers to the UI event stream (`GET /api/v1/events`, GraphQL subscriptions in `controller/gql/`) by topic, filtered by the subscriber's scopes, as it does for core topics; the core does not subscribe as a capability. This replaces the A2 edges where `gql/dispatcher.py` reads `alert.*`, automation and audio topics from the shared queue.",
     "WebSocket credentials at the edge (EDGE-WS-AUTH): the `token` query parameter on WebSocket upgrades (A4.4), see the decision of that ID. The legacy handlers read a JWT from `token` or trust a WireGuard source address (`_ws_auth_context`, `api.py:4144-4168`); the capability never sees the JWT."
@@ -156,6 +157,48 @@
         "properties": {
           "removed": {
             "type": "boolean"
+          }
+        }
+      }
+    },
+    "nodes.update_display_outputs": {
+      "group": "node registry",
+      "minor": 3,
+      "callers": "nodes-proxy (allow-list, A4-GRANT)",
+      "description": "Replace the controller's cached `display_outputs` of one node (K-core.4, for nodes-proxy `POST /api/v1/nodes/{node_id}/display/select`). Legacy `node_display_select` assigned `node.display_outputs = payload[\"display_outputs\"]` after a successful node answer (`api.py:6614-6616`); nodes-proxy now calls this with the node's list instead. Only `display_outputs` changes; every other node field stays owned by registration, heartbeat and `nodes.upsert`. Publishes `node.updated` with `fields: [\"display_outputs\"]` when the value changed (legacy published nothing; readers such as screens and video-streams cache `nodeView`). Faults: `not_found` (unknown node), `invalid_request` (not a list of objects, more than 64 entries or more than 64 KiB encoded).",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "node_id",
+          "display_outputs"
+        ],
+        "properties": {
+          "node_id": {
+            "$ref": "#/$defs/nodeId"
+          },
+          "display_outputs": {
+            "type": "array",
+            "maxItems": 64,
+            "items": {
+              "type": "object"
+            }
+          }
+        }
+      },
+      "response": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "changed",
+          "node"
+        ],
+        "properties": {
+          "changed": {
+            "type": "boolean"
+          },
+          "node": {
+            "$ref": "#/$defs/nodeView"
           }
         }
       }
@@ -391,6 +434,79 @@
             "type": [
               "string",
               "null"
+            ]
+          }
+        }
+      }
+    },
+    "focus.route_current": {
+      "group": "focus",
+      "minor": 3,
+      "callers": "input (allow-list, A4-GRANT)",
+      "description": "The current input route and its epoch (K-core.4, from R-input): what the C3 `InputRouting::route_changed` hook last delivered, so an input capability that attaches or restarts after focus was set knows where reports go before the next switch. `target` is the active node's transport address (`InputTarget`: `node_id`, `host`, `port`, and `vnc` for VNC-driven nodes), or null when no node is active (input is dropped, `no_active_node`). `epoch` is the delivery counter of `route_changed`; the caller keeps the larger of this epoch and any delivery it receives, so a switch that races the call is never undone. Reading it has no effect and reaches no USB or gadget state.",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "response": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "epoch",
+          "target"
+        ],
+        "properties": {
+          "epoch": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "target": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "node_id",
+                  "host",
+                  "port"
+                ],
+                "properties": {
+                  "node_id": {
+                    "$ref": "#/$defs/nodeId"
+                  },
+                  "host": {
+                    "type": "string"
+                  },
+                  "port": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 65535
+                  },
+                  "vnc": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "host",
+                      "port"
+                    ],
+                    "properties": {
+                      "host": {
+                        "type": "string"
+                      },
+                      "port": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 65535
+                      }
+                    },
+                    "description": "C3 serialises `InputTarget.vnc` as a `[host, port]` pair; the contract form is this object."
+                  }
+                }
+              }
             ]
           }
         }
@@ -704,6 +820,35 @@
         "properties": {
           "plaintext_b64": {
             "type": "string"
+          }
+        }
+      }
+    },
+    "secrets.close": {
+      "group": "secrets",
+      "minor": 3,
+      "description": "Close a handle from `secrets.open` or `secrets.derive` before it expires (K-core.4, from C4 `ozma-controller-keystore`). Idempotent: an unknown, expired or foreign handle answers `{closed: false}`, as `nodes.credential.revoke` does, so a caller cannot probe another capability's handles. A closed handle counts no longer against the 64-handle limit.",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "handle"
+        ],
+        "properties": {
+          "handle": {
+            "$ref": "#/$defs/secretHandle"
+          }
+        }
+      },
+      "response": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "closed"
+        ],
+        "properties": {
+          "closed": {
+            "type": "boolean"
           }
         }
       }
@@ -1222,7 +1367,7 @@
     "controller.info": {
       "group": "capability registry",
       "legacy": [],
-      "description": "Controller identity and run state: controller ID (the `key_id` of the controller identity key), version, start time and whether controller auth is enabled. Replaces capabilities reading `state._start_time` (nodes-proxy `remote-control`, `api.py:4803`) and `_auth.enabled` (fail-closed checks).",
+      "description": "Controller identity and run state: controller ID (the `key_id` of the controller identity key), version, start time and whether controller auth is enabled. Replaces capabilities reading `state._start_time` (nodes-proxy `remote-control`, `api.py:4803`) and `_auth.enabled` (fail-closed checks). From minor 3 also `api_port` and `public_origin` (R-discovery reads them instead of settings).",
       "request": {
         "type": "object",
         "additionalProperties": false,
@@ -1250,6 +1395,18 @@
           },
           "auth_enabled": {
             "type": "boolean"
+          },
+          "api_port": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535,
+            "x-ozma-minor": 3,
+            "description": "Port of the controller HTTP API (legacy `Config.api_port`, default 7380), for discovery's `_ozma-ctrl._tcp` announcement (K-core.4, from R-discovery). From minor 3."
+          },
+          "public_origin": {
+            "type": "string",
+            "x-ozma-minor": 3,
+            "description": "Externally reachable origin of the controller API (`scheme://host[:port]`) when configured (legacy `OZMA_API_PUBLIC_ORIGIN`, `controller/api_origin.py`); absent otherwise. From minor 3."
           }
         }
       },
@@ -1851,7 +2008,7 @@
     },
     "nodeView": {
       "type": "object",
-      "description": "NodeInfo.to_dict() (controller/state.py) plus hid_active, stream_port and stream_path (legacy to_dict folds the last two into stream_url; the core view sends both). Never includes api_token. `last_seen` is legacy time.monotonic() seconds, meaningful only inside one controller process.",
+      "description": "NodeInfo.to_dict() (controller/state.py) plus hid_active, stream_port and stream_path (legacy to_dict folds the last two into stream_url; the core view sends both). Never includes api_token. `last_seen` is legacy time.monotonic() seconds, meaningful only inside one controller process. `last_seen_age_ms` (minor 3) is the portable heartbeat age.",
       "required": [
         "id",
         "host",
@@ -1911,6 +2068,22 @@
         },
         "last_seen": {
           "type": "number"
+        },
+        "last_seen_age_ms": {
+          "type": "integer",
+          "minimum": 0,
+          "x-ozma-minor": 3,
+          "description": "Milliseconds since the node's last registration or heartbeat, measured by the core when it builds the view (K-core.4). Unlike `last_seen` it is meaningful outside the core process; nodes-proxy's `remote-control` `online` flag reads it. Sent by cores from minor 3; a caller that needs it requires a minor-3 method or `min_minor` 3."
+        },
+        "registration_source": {
+          "enum": [
+            "direct",
+            "mdns",
+            "auto_configure",
+            "phone"
+          ],
+          "x-ozma-minor": 3,
+          "description": "How the node entered the registry (K-core.4, from R-discovery; legacy `NodeInfo.direct_registered` is `direct`): `direct` by `POST /api/v1/nodes/register`, `mdns` and `auto_configure` by discovery's `nodes.upsert` (sources `mdns`, `reconciler`, `auto-configure`), `phone` by mesh-connect mobile enrollment. The core owns eviction by source (NODE-LIVENESS). Sent by cores from minor 3."
         },
         "owner_user_id": {
           "type": "string",
@@ -2322,6 +2495,36 @@
       "text": [
         "`nodes.http` bodies are no longer limited to 32 KiB (revision 4 row 10, streamed rpc). A call with `streamed: true` sends the request body as `stream` data frames instead of `body_b64`; a call with `response_stream: true` may be answered `{streamed: true, status, headers}` followed by the node's response body as data frames. Inline `body_b64` stays for small bodies and on 1.0 connections, where a node body over 32 KiB is still `resource_exhausted`. `nodes.credential.open` stays: media and long-lived transfers (HLS, MJPEG, snapshots answered by edge forward) must not cross the capability socket at all, and the gateway serves callers whose own HTTP client (ffmpeg) talks to the node."
       ]
+    },
+    {
+      "id": "SETTINGS-KEY-NAMESPACE",
+      "minor": 3,
+      "text": [
+        "Settings keys under a `setting` lease are `<lease name>.<name>`, where the lease name is the capability ID for a capability's own settings (proposed by R-observability; grid already uses `grid.name` and `grid.port`). Examples: `observability.notifications`, `observability.supervisor`. `settings.get` and `settings.set` answer `denied` for a key outside the namespace of a lease the caller holds; `settings.changed` carries the key and revision, never the value, so a capability can cache settings and refetch on change. Keys stay within `$defs/settingsKey`."
+      ]
+    },
+    {
+      "id": "SEALED-SECRET-FORMAT",
+      "minor": 3,
+      "text": [
+        "A secret a capability stores inside its settings or state (a destination URL with a token, an SMTP password) is the object `{\"envelope_b64\": <secrets.seal envelope>}` sealed under one of its own `secret` leases, with AAD `org.ozma.controller.<cap>/<kind>/<id>/<field>` (for example `org.ozma.controller.observability/destination/<id>/url`), so an envelope copied to another field, record or capability does not open. The plaintext is opened with `secrets.open` and `secrets.unseal` for the one call that needs it, never logged, never returned by a read route (a listing shows `<sealed>`), and the handle is released with `secrets.close`. Proposed by R-observability (`ozma-observability` README, *Configuration*)."
+      ]
+    },
+    {
+      "id": "NODE-LIVENESS",
+      "minor": 3,
+      "text": [
+        "The core decides node liveness and evicts stale nodes itself, by `registration_source` (K-core.4, from R-discovery): `mdns` and `auto_configure` nodes when the feeding capability has not refreshed them (`nodes.upsert`) for two requery intervals (legacy `_requery_all`, `discovery.py:468-484`: 2 x `mdns_requery_interval`, 30 s by default) or calls `nodes.remove` on a goodbye; `direct` nodes after six requery intervals (90 s) without a heartbeat or re-registration, as legacy; `phone` nodes as `direct`. Discovery no longer evicts nodes it did not register, so auto-configured cameras that legacy treated as direct are covered. Each eviction publishes `node.removed` with `reason: evicted`.",
+        "Registry events cover the reconciler's needs: `node.registered` (new and re-registration, with the `nodeView`), `node.updated` (controller-side fields, with `fields`), `node.removed` (with `reason`) and `node.heartbeat` (coalesced per node and interval). Subscribing to `org.ozma.controller.core.node.*` replaces the 5 s `nodes.list` poll in `node_reconciler.py:140`; a capability reads `nodes.list` once at start and then follows the events."
+      ]
+    },
+    {
+      "id": "DISC-MDNS-CORE",
+      "minor": 3,
+      "text": [
+        "K-core proposal, not part of minor 3 (from R-discovery, `ozma-discovery/README.md`, *mDNS*): the mDNS endpoint (the one UDP 5353 socket per host, the record cache and the responder), the `_ozma._udp` node feed into the registry and the controller's `_ozma-ctrl._tcp` announcement move into the core, next to the node registry. The announcement is signed with the controller identity (`identity.sign`, which discovery may not call). Peer verification, the peer table, the `peer.*` topics and `GET /api/v1/peers/discover` stay in a capability (discovery, or mesh-connect) on top of a core browse interface.",
+        "Proposed interface, for a later core minor: method `mdns.browse` `{service_type, timeout_ms?}` -> `{services: [{instance, host, port, addresses, txt}]}` (a one-shot browse with resolve; `peers/discover` uses it with 5 s browse plus 3 s resolve), and topic `org.ozma.controller.core.mdns.service_changed` `{service_type, instance, change: added|updated|removed, service?}` for continuous browsing of a service type the subscriber lists in an `mdns` setting or lease. Until a core serves them, discovery keeps its own engine on the shared `mdns` port lease (`SO_REUSEPORT`)."
+      ]
     }
   ],
   "local_policy": {
@@ -2364,6 +2567,22 @@
       "shape": "{\"<cap>\": [host or *.suffix]}",
       "per": "deployment",
       "description": "Host names a capability may claim, through `edge.host_route` or manifest `host_routes` (A4.4 *Host claims*, EDGE-HOST-ROUTE)."
+    },
+    "credential_routes": {
+      "shape": "{\"<cap>\": [route id]}",
+      "per": "route field",
+      "auth": "any",
+      "description": "Routes that declare an ABI 1.2 route `credential` (A4.5 *Credential routes*); a set is admitted only when each is listed. Generated from the manifests. Replaces C1's core-local `capability_credential_routes` class and its `authorization` carrier."
+    },
+    "set_cookie_insecure": {
+      "shape": "{\"<cap>\": [route id]}",
+      "auth": "any",
+      "description": "`set_cookie` routes that may set a cookie without `Secure` when the edge received the request over plain http (A4.5 *Cookies on plain http and deletions*). `HttpOnly`, `SameSite` `Lax` or `Strict`, an allowed name and no `Domain` stay required; over TLS `Secure` is always required. Deletions (`Max-Age` 0 or an expired date) are forwarded on any `set_cookie` route without this listing."
+    },
+    "egress_profiles": {
+      "shape": "{\"<profile>\": [destination]}",
+      "per": "deployment",
+      "description": "Destinations of named egress profiles (A4.5 *Egress ranges*): a host form or a range. Not generated: once a deployment defines this key, every profile a manifest names must be defined (the set is rejected otherwise), and the profiles here are operator-configured URLs, node API ports and the core node gateway, known only per deployment. A manifest below minor 2 whose profile resolves to a range is rejected."
     }
   },
   "fallback_routes": [
@@ -2486,6 +2705,76 @@
     "GET /api/v1/events": {
       "max_message_bytes": 4194304,
       "reason": "The connect snapshot (`api.py:4185`, `state.snapshot()`) is one text message holding every node's `to_dict()` (about 1 to 4 KB each with display outputs and PCI devices), so it passes 32 KiB at a few dozen nodes (B3). 4 MiB covers about a thousand nodes; event messages after the snapshot are small."
+    },
+    "POST /api/v1/shares/verify": {
+      "credential": {
+        "kind": "share_grant",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-ozma-grant-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "scheme": "bearer"
+          }
+        ]
+      },
+      "reason": "`verify_share_token` (`api.py:3794-3806`) reads the peer-controller grant token from `x-ozma-grant-token`, then from `Authorization: Bearer`, and answers 401 `Grant token required` without one. The route stays `auth: none` (middleware `_AUTH_EXEMPT`) and declares the token as an A4.5 route credential, so the edge removes both headers from logs and forwards the first present one as `context.credential` (kind `share_grant`). Differences: legacy matched `Bearer ` case-sensitively (the edge is case-insensitive) and fell back to the bearer when `x-ozma-grant-token` was present but blank (the edge forwards the blank header value, which the handler answers 401). The core serves this route itself; it is not in `credential_routes`, which lists capability routes."
     }
-  }
+  },
+  "a4_5": [
+    {
+      "id": "A45-CREDENTIAL",
+      "status": "resolved",
+      "issues": [
+        "MC-ENROLL-BEARER",
+        "MSP-NODE-CREDENTIAL"
+      ],
+      "text": "A route class for handlers that verify a token of their own (found by C1): mesh-CA enrollment one-time tokens, share verification, node-component pull and status tokens, app-host publication tokens. C1 carried `authorization` to the capability through a core-local class.",
+      "revision_5": "Route `credential` `{kind, sources}` (ABI 1.2), `context.credential`, local policy `credential_routes`, value never logged. Applied: core `shares.verify.public` (`share_grant`), mesh-connect `mesh.ca.enroll.public` (`mesh_enrollment`), msp-it component catalog, artifacts and status (`component_update`, now `auth: none`), screens app-host publication (`app_host_publisher`, now `auth: none`)."
+    },
+    {
+      "id": "A45-FORWARD",
+      "status": "resolved",
+      "issues": [
+        "VS-MEDIA-ROUTES"
+      ],
+      "text": "Edge-forward rendering: the legacy handlers mapped node errors (typed documents kept, 401/403 to a 502, others to `502 Node returned HTTP n`) and chose response headers per route; the edge relayed the node answer as is (R-nodes-proxy, 15 fixture steps).",
+      "revision_5": "Route `forward` `{errors, headers: {keep, add}}` (ABI 1.2); node 401/403 never relayed. Applied to nodes-proxy video, display MJPEG, serial stream and RPA screenshot and to video-streams HLS, node snapshot and remote screenshot. Remaining difference: `map` keeps a node error only when its JSON has `detail`; ozma-node's typed `{code, error}` and `supported: false` documents become 502 (see nodes-proxy NP-FORWARD-TYPED). VS-MEDIA-ROUTES stays open for bytes video-streams produces itself."
+    },
+    {
+      "id": "A45-EGRESS-RANGE",
+      "status": "resolved",
+      "issues": [],
+      "text": "Grid desk health polls go to any registered desk address and port, which neither one host destination nor a deployment profile describes (P1).",
+      "revision_5": "Egress ranges `{protocol, cidr, ports}` (ABI 1.2) with an `enforcement` report per grant. Applied: grid `desk-health` is `tcp 0.0.0.0/0` ports 1-65535 (grid contract minor 2)."
+    },
+    {
+      "id": "A45-COOKIE-PLAIN-HTTP",
+      "status": "resolved",
+      "issues": [
+        "IDS-SECURE-COOKIE"
+      ],
+      "text": "A4.4 forwarded `set-cookie` only with `Secure`, so login on a plain-http controller and the legacy logout `delete_cookie` (no flags) would be dropped.",
+      "revision_5": "Local policy `set_cookie_insecure` for plain-http requests; deletions forwarded whatever their flags. Applied: identity-services `auth.login.public` and `auth.logout.read` are listed."
+    },
+    {
+      "id": "A45-LARGE-MESSAGES",
+      "status": "resolved",
+      "issues": [
+        "RA-TERMINAL-SCROLLBACK"
+      ],
+      "text": "A terminal attach sends up to about 40 MiB of scrollback as one WebSocket message, above the 16 MiB `max_message_bytes` cap.",
+      "revision_5": "The cap stays 16 MiB; an application splits larger messages under its own protocol. Recorded for S-remote-access: the scrollback is sent as several binary messages."
+    },
+    {
+      "id": "A45-RPC-DEADLINES",
+      "status": "resolved",
+      "issues": [],
+      "text": "Calls to the core and between capabilities had no stated deadline outside a request (B2.5).",
+      "revision_5": "Every `rpc` carries `timeout_ms`, default 30000 ms, bounded by the handled request; the core ends an `on_behalf_of` call no later than the named request. Slow node calls therefore need route `timeout_ms` (nodes-proxy Bluetooth pair, RPA waits, RPA script)."
+    }
+  ]
 }

@@ -6,7 +6,8 @@
     "Reverse edges removed. Legacy `main.py` wires producers into the notifier: msp-it (`license_manager.alert`, `main.py:635`), security-filtering (`email_security.alert`, `main.py:616`) and rpa-vision (`ocr.trigger`, `main.py:472`) call `notifier.on_event` directly, and `AlertManager` pings KDE Connect phones through home-iot's private `kdeconnect._devices` and `ping` (`alerts.py:292-297`). A2 recorded the first three as observability subscriptions and the last as an observability -> home-iot call, both of which would invert the A3 layering (all four producers depend on observability). Under this contract the producers call `notifications.on_event` (they already require observability), and home-iot subscribes to `org.ozma.controller.observability.alert.created` and pings phones itself.",
     "`notifications.send` is a legacy defect: `AgentEngine._notify` (`agent_engine.py:255`) and `RemoteDesktopManager` (`remote_desktop.py:502`) call `notifier.send(message)`, which `NotificationManager` does not define; the `AttributeError` is swallowed, so those notifications never went out. They map to `notifications.on_event` with event types `agent.notification` and `remote_desktop.consent_request`.",
     "Mid-path `{scope:path}` (`GET /api/v1/network/inventory/{scope}/explain`): scopes are provider-assigned names such as `fixture:linux` and `fixture:routeros` (`network_ir/integration.py:32-37`); none contains `/`. Proposed template `/api/v1/network/inventory/{scope}/explain`: a scope with `/` is sent percent-encoded (`%2F` stays in one raw segment) and the capability decodes it.",
-    "Route ownership: the `/api/v1/monitoring/*` handlers read the routing measurement store, journal and trend alerts (`api.py:7219-7300`), which video-streams owns (RES-11), and the `/api/v1/network/inventory*` handlers read `state.network_inventory` (`api.py:6857-6910`), which network-services owns. See OBS-ROUTE-OWNERSHIP."
+    "Route ownership: the `/api/v1/monitoring/*` handlers read the routing measurement store, journal and trend alerts (`api.py:7219-7300`), which video-streams owns (RES-11), and the `/api/v1/network/inventory*` handlers read `state.network_inventory` (`api.py:6857-6910`), which network-services owns. See OBS-ROUTE-OWNERSHIP.",
+    "Consumer-facing changes of the Rust port (R-observability, `ozma-observability/README.md`), recorded for consumers (GEN-5): (1) every alert topic carries `{alert}` (the `observability.alert` object), not the legacy `{type, **alert}` flat event, so subscribers read `data.alert.id`, `data.alert.kind` and so on, and the topic replaces `type`; (2) empty `camera` and `person` fields are omitted from the alert instead of sent as `\"\"`; (3) `notifications.send_to_destinations` and `notifications.on_event` are fire and forget: `sent` lists the destinations a delivery was started for, not ones that succeeded, and delivery failures are only logged. Settings keys follow core SETTINGS-KEY-NAMESPACE (`observability.notifications`, `observability.supervisor`), and sealed values follow SEALED-SECRET-FORMAT."
   ],
   "open_issues": [
     {
@@ -319,7 +320,7 @@
         "notifications._send",
         "notifications._destinations"
       ],
-      "description": "Send one event to named destinations, bypassing rules. Replaces itsm's direct read of `_destinations` and call of `_send` (`itsm.py:944-950`).",
+      "description": "Send one event to named destinations, bypassing rules. Replaces itsm's direct read of `_destinations` and call of `_send` (`itsm.py:944-950`). Fire and forget (R-observability): `sent` lists the destinations a delivery was started for; failures are logged, not returned.",
       "request": {
         "type": "object",
         "additionalProperties": false,
@@ -588,10 +589,12 @@
         "nodes.get",
         "nodes.http",
         "nodes.list",
+        "secrets.close",
         "secrets.open",
+        "secrets.unseal",
         "settings.get"
       ],
-      "reason": "`nodes.list` for `state.nodes` (device_metrics.py:314, network_health.py:89, main.py:452-453, `/metrics` api.py:3447), `nodes.get` for `state.nodes.get` (network_health.py:109), `nodes.http` for node agent metrics (device_metrics.py:346, 371; node_auth import device_metrics.py:61), `secrets.open` for exporter and messaging credentials, `settings.get` for the settings lease. `state.events` becomes the declared publish topics."
+      "reason": "`nodes.list` for `state.nodes` (device_metrics.py:314, network_health.py:89, main.py:452-453, `/metrics` api.py:3447), `nodes.get` for `state.nodes.get` (network_health.py:109), `nodes.http` for node agent metrics (device_metrics.py:346, 371; node_auth import device_metrics.py:61), `secrets.open` for exporter and messaging credentials, `settings.get` for the settings lease. `state.events` becomes the declared publish topics. `secrets.unseal` opens the sealed destination URLs, SMTP passwords and supervisor token in its settings (`{\"envelope_b64\"}`, core SEALED-SECRET-FORMAT) for the one call that needs them; without it a sealed credential cannot be used (R-observability). `secrets.close` releases the handle afterwards (K-core.4)."
     }
   },
   "manifest": {
@@ -663,6 +666,26 @@
         "egress": {
           "profile": "ozma-telemetry"
         }
+      },
+      {
+        "id": "supervisor-status",
+        "kind": "network",
+        "name": "supervisor status document",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "observability-supervisor"
+        }
+      },
+      {
+        "id": "camera-snapshots",
+        "kind": "network",
+        "name": "alert camera snapshot URLs",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "camera-snapshots"
+        }
       }
     ]
   },
@@ -671,7 +694,9 @@
     "`credentials`: Datadog API key (`metrics_export.py:154`), Slack/Discord signing secrets and messaging channel tokens (`notifications.py:301-330`); opened with `secrets.open`, never stored in settings.",
     "`prometheus-exporter`: `PrometheusExporter(port=9090)` (`metrics_export.py:110`), only when that exporter is configured. The core's own `GET /metrics` route (`metrics.read.b4bbca`) stays on the edge.",
     "`node-probe`: `NetworkHealthMonitor._probe_node` opens a TCP connection to `api_port` or `port` (`network_health.py:107-120`); a reachability probe without credentials, so it does not use `nodes.http`. Agent metrics from nodes (`device_metrics.py:342-371`) use `nodes.http`.",
-    "Egress profiles `notification-destinations`, `metrics-exporters` and `ozma-telemetry` are operator-configured URLs, defined by local policy."
+    "Egress profiles `notification-destinations`, `metrics-exporters` and `ozma-telemetry` are operator-configured URLs, defined by local policy.",
+    "`supervisor-status`: `_fetch_supervisor_document` (`api.py:6700`) reads the status document from `OZMA_SUPERVISOR_STATUS_URL` (now settings key `observability.supervisor`, `status_url`), an operator-configured URL; egress profile `observability-supervisor`, defined by local policy (GEN-5, from R-observability).",
+    "`camera-snapshots`: `GET /api/v1/alerts/{alert_id}/snapshot` and `GET /api/v1/doorbell/{session_id}/snapshot` fetch the alert's `snapshot_url` (Frigate or a camera, 5 s, `api.py:13884-13915`); egress profile `camera-snapshots`, defined by local policy with the deployment's camera and Frigate hosts. The bytes still cross capability IPC (OBS-SNAPSHOT-PROXY stays open); the lease only declares the connection."
   ],
   "reviewed": {
     "mid_path": {

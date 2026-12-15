@@ -24,12 +24,14 @@
       {
         "contract": "org.ozma.controller.core",
         "major": 1,
-        "min_minor": 2,
+        "min_minor": 3,
         "methods": [
           "nodes.get",
           "nodes.http",
           "nodes.list",
+          "secrets.close",
           "secrets.open",
+          "secrets.unseal",
           "settings.get"
         ]
       }
@@ -431,6 +433,26 @@
         "access": "read-write",
         "egress": {
           "profile": "ozma-telemetry"
+        }
+      },
+      {
+        "id": "supervisor-status",
+        "kind": "network",
+        "name": "supervisor status document",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "observability-supervisor"
+        }
+      },
+      {
+        "id": "camera-snapshots",
+        "kind": "network",
+        "name": "alert camera snapshot URLs",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "camera-snapshots"
         }
       }
     ],

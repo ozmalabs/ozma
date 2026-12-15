@@ -5,7 +5,7 @@
     "version": "0.1.0",
     "contract": {
       "major": 1,
-      "minor": 0
+      "minor": 2
     },
     "implementation": "python-process",
     "origin": {
@@ -233,7 +233,16 @@
           "GET"
         ],
         "scope": "read",
-        "kind": "http"
+        "kind": "http",
+        "forward": {
+          "errors": "map",
+          "headers": {
+            "add": {
+              "content-type": "image/jpeg"
+            },
+            "keep": []
+          }
+        }
       },
       {
         "id": "routes.read",
@@ -449,7 +458,15 @@
           "GET"
         ],
         "scope": "read",
-        "kind": "http"
+        "kind": "http",
+        "forward": {
+          "errors": "map",
+          "headers": {
+            "keep": [
+              "content-type"
+            ]
+          }
+        }
       },
       {
         "id": "streams.node_id.mjpeg.read",
@@ -467,7 +484,16 @@
           "GET"
         ],
         "scope": "read",
-        "kind": "http"
+        "kind": "http",
+        "forward": {
+          "errors": "map",
+          "headers": {
+            "add": {
+              "content-type": "image/jpeg"
+            },
+            "keep": []
+          }
+        }
       },
       {
         "id": "streams.node_id.stats.read",

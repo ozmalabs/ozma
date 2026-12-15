@@ -5,7 +5,7 @@
     "version": "0.1.0",
     "contract": {
       "major": 1,
-      "minor": 0
+      "minor": 2
     },
     "implementation": "python-process",
     "origin": {
@@ -63,23 +63,43 @@
     ],
     "routes": [
       {
-        "id": "app-host.instances.write",
+        "id": "app-host.instances.public",
         "path": "/api/v1/app-host/instances",
         "methods": [
           "POST"
         ],
-        "scope": "write",
-        "kind": "http"
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "app_host_publisher",
+          "sources": [
+            {
+              "in": "header",
+              "name": "authorization",
+              "scheme": "bearer"
+            }
+          ]
+        }
       },
       {
-        "id": "app-host.instances.instance_id.write",
+        "id": "app-host.instances.instance_id.public",
         "path": "/api/v1/app-host/instances/{instance_id}",
         "methods": [
           "PUT",
           "DELETE"
         ],
-        "scope": "write",
-        "kind": "http"
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "app_host_publisher",
+          "sources": [
+            {
+              "in": "header",
+              "name": "authorization",
+              "scheme": "bearer"
+            }
+          ]
+        }
       },
       {
         "id": "apps.read",
