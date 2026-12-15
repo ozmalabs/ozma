@@ -11,7 +11,9 @@
 //!    and, for `keys.backup_blob.*`, `on_behalf_of` with scope `admin`
 //!    (`denied` otherwise);
 //! 3. checks the arguments against `rpc.<method>.request` of the embedded
-//!    contract schema (`invalid_request`);
+//!    contract schema (`invalid_request`); a streamed `secrets.seal` or
+//!    `secrets.unseal` (C4.2) against `rpc-stream.<method>.request` of the
+//!    proposed delta C42-STREAMED-SEAL;
 //! 4. serves it within the call's deadline (the host bounds it by the
 //!    caller's `timeout_ms` and an `on_behalf_of` request's deadline, A4.5);
 //! 5. records it on the audit target `ozma_controller::audit` (capability,
@@ -20,7 +22,7 @@
 //! | Operations | Served by |
 //! |---|---|
 //! | `settings.get`, `settings.set` (+ `settings.changed`) | [`crate::core_settings`] |
-//! | `secrets.*`, `identity.*`, `keys.backup_blob.*` | the key store (C4, C4.1, `ozma-controller-keystore`) |
+//! | `secrets.*`, `identity.*`, `keys.backup_blob.*` | the key store (C4, C4.1, `ozma-controller-keystore`); streamed `secrets.seal`/`unseal` (C4.2) too |
 //! | `users.*`, `sessions.create` | C1 (`ozma-controller-auth`) |
 //! | `nodes.list/get/upsert/remove`, `focus.activate/active/set_scenario` | the registry and focus owner (C2, C3) |
 //! | `nodes.update_display_outputs`, `nodes.update_audio_ports` | the registry, publishing `node.updated` |
@@ -355,8 +357,9 @@ impl ControllerCore {
         Err(FaultError::new(fault, message))
     }
 
-    /// Steps 1 to 3 of the module docs.
-    fn admit(&self, call: &CoreCall) -> Result<(), FaultError> {
+    /// Steps 1 to 3 of the module docs. A call with a streamed body is
+    /// checked against its streamed request form (C42-STREAMED-SEAL).
+    fn admit(&self, call: &CoreCall, streamed: bool) -> Result<(), FaultError> {
         if call.contract != CORE_CONTRACT || call.major != 1 {
             return Err(FaultError::new(Fault::Unsupported, format!("{}/{}", call.contract, call.major)));
         }
@@ -378,11 +381,18 @@ impl ControllerCore {
                 return Err(FaultError::new(Fault::Denied, format!("{} needs on_behalf_of a request with scope admin", call.method)));
             }
         }
+        if streamed {
+            return contract::schema().check_streamed_request(&call.method, &call.args);
+        }
         contract::schema().check_request(&call.method, &call.args)
     }
 
     async fn serve(&self, call: CoreCall, body: Option<ChunkStream>, response_stream: bool) -> Result<CoreReply, FaultError> {
         if body.is_some() && call.method != "nodes.http" {
+            // Streamed seal and unseal (C4.2) are the key store's.
+            if contract::STREAMED_DELTA_METHODS.contains(&call.method.as_str()) {
+                return self.services.keys.call_streamed(call, body, response_stream).await;
+            }
             return Err(FaultError::new(Fault::Unsupported, format!("{} takes no streamed body", call.method)));
         }
         let caller = call.caller.capability.clone();
@@ -486,7 +496,7 @@ impl ControllerCore {
         let caller = call.caller.capability.clone();
         let generation = call.caller.generation;
         let method = call.method.clone();
-        let r = match self.admit(&call) {
+        let r = match self.admit(&call, body.is_some()) {
             Ok(()) => self.serve(call, body, response_stream).await,
             Err(e) => Err(e),
         };
