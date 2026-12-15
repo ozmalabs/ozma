@@ -9,7 +9,9 @@
 //!    tunnels and the core-only control paths);
 //! 3. for a reserved core route (auth, users, nodes, tokens, focus), hands
 //!    the request to the core's router with the peer address
-//!    ([`PeerAddr`], `ConnectInfo<SocketAddr>`); the core authenticates;
+//!    ([`PeerAddr`], `ConnectInfo<SocketAddr>`); the core authenticates.
+//!    As for split-out capabilities (A4.4), `HEAD` on a GET-only core route
+//!    is implicit and the core-local CORS policy applies to the answer;
 //! 4. for every other route, [`ozma_controller_auth::edge::CoreEdge::prepare`]
 //!    (C1) authenticates for the route's class, answers 401/403 itself,
 //!    forwards principal, scopes and `auth_method`, and picks a tunnel
@@ -187,10 +189,46 @@ impl ControllerEdge {
                 return self.dispatch_split(split, kind, conn, req).await;
             }
         }
+        // Core routes (A4.4 at the edge, as for split-out capabilities):
+        // implicit HEAD on a GET-only core route, and the core-local CORS
+        // policy on every answer. Preflights still reach the legacy tail,
+        // which answers them as main.py did.
+        let path = req.uri().path().to_string();
+        let method = Method::parse(req.method().as_str());
+        let host = &self.edge.host;
+        let core_head = method == Some(Method::Head) && !host.is_core_route(Method::Head, &path) && host.is_core_route(Method::Get, &path);
+        if core_head || method.is_some_and(|m| host.is_core_route(m, &path)) {
+            return self.dispatch_core(conn, req, core_head).await;
+        }
         match self.prepare(conn, req) {
             Ok(req) => self.edge.dispatch(req).await,
             Err(response) => *response,
         }
+    }
+
+    /// A reserved core route: served by the core's router.
+    async fn dispatch_core(&self, conn: ConnInfo, mut req: Request, head: bool) -> Response {
+        let request_headers = req.headers().clone();
+        if head {
+            *req.method_mut() = axum::http::Method::GET;
+            req.headers_mut().remove("idempotency-key");
+        }
+        let mut response = match self.prepare(conn, req) {
+            Ok(req) => self.edge.dispatch(req).await,
+            Err(response) => *response,
+        };
+        if head {
+            use axum::body::HttpBody;
+            let exact = response.body().size_hint().exact();
+            if let (Some(n), false) = (exact, response.headers().contains_key(axum::http::header::CONTENT_LENGTH)) {
+                response.headers_mut().insert(axum::http::header::CONTENT_LENGTH, HeaderValue::from(n));
+            }
+            *response.body_mut() = axum::body::Body::empty();
+        }
+        if let Some(split) = &self.split {
+            split.cors.apply(&request_headers, &mut response);
+        }
+        response
     }
 
     async fn dispatch_split(&self, split: &SplitEdge, kind: SplitKind, conn: ConnInfo, mut req: Request) -> Response {

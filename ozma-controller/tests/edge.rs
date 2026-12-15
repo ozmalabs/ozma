@@ -129,6 +129,14 @@ async fn http_through_the_edge() {
     assert_eq!(r.json::<Value>().await.unwrap()["detail"], "Not Found");
     let r = c.get(format!("{base}/ui")).send().await.unwrap();
     assert_eq!(r.status(), 307);
+    // HEAD on a legacy route: the app's answer without a body (the SDK's
+    // A4.5 HEAD rule with the launcher dropping content-length for the A4.4
+    // host), not a 502.
+    // (FastAPI answers 405 for HEAD on a GET-only route, as uvicorn would.)
+    let r = c.head(format!("{base}/echo")).send().await.unwrap();
+    assert_eq!(r.status(), 405);
+    assert!(r.bytes().await.unwrap().is_empty());
+    assert_eq!(c.head(format!("{base}/nope")).send().await.unwrap().status(), 404);
     // The tunnel paths are the core's.
     assert_eq!(c.get(format!("{base}/_ozma/legacy/http")).send().await.unwrap().status(), 404);
 
