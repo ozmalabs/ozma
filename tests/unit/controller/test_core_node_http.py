@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from core_node_http import request
+from agent_engine import AgentEngine
 from mesh_intelligence import MeshIntelligence
 from rgb_outputs import RGBOutputManager, RGBZone
 
@@ -128,3 +129,18 @@ async def test_rgb_node_output_uses_core_gateway_in_capability_mode():
     assert kwargs["headers"] == {"Content-Type": "application/json"}
     assert json.loads(kwargs["body"]) == {"color": [1, 2, 3], "effect": "solid"}
     assert kwargs["timeout"] == 3.0
+
+
+async def test_agent_hints_use_core_gateway_for_declared_api_port():
+    calls = []
+
+    async def node_http(node_id, method, path, **kwargs):
+        calls.append((node_id, method, path, kwargs))
+        return SimpleNamespace(status_code=200, content=b'{"windows":[]}')
+
+    engine = AgentEngine.__new__(AgentEngine)
+    engine._state = SimpleNamespace(core_node_http=node_http)
+    node = SimpleNamespace(id="node-1", host="192.0.2.1", api_port=7381)
+
+    assert await engine._query_agent_hints(node, level=3) == {"windows": []}
+    assert calls == [("node-1", "GET", "/ui/hints?level=3", {"timeout": 2.0})]

@@ -25,6 +25,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import io
+import json
 import logging
 import secrets
 import socket
@@ -619,9 +620,17 @@ class AgentEngine:
         Returns the hints dict, or None if agent is unavailable.
         """
         api_port = getattr(node, 'api_port', None) or 7390
-        url = f"http://{node.host}:{api_port}/ui/hints?level={level}"
-        headers = node_api_headers_for_state(node, self._state)
+        path = f"/ui/hints?level={level}"
         try:
+            core_request = getattr(self._state, 'core_node_http', None)
+            if core_request is not None and getattr(node, 'api_port', None):
+                response = await core_request(node.id, 'GET', path, timeout=2.0)
+                if response.status_code == 200:
+                    return json.loads(response.content)
+                return None
+
+            url = f"http://{node.host}:{api_port}{path}"
+            headers = node_api_headers_for_state(node, self._state)
             import aiohttp
             async with aiohttp.ClientSession() as session:
                 async with session.get(
