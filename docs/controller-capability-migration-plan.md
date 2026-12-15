@@ -636,6 +636,10 @@ Default paths per tier:
   node-proxy suite passes (420 tests), including direct-Python streaming
   rollback and core-forward marker coverage. C6.1 remains open for the
   remaining caller audit, token mirror/snapshot removal and full C6 gate.
+  The C6.1 branch now includes the B1.2 ABI 1.4 host series (`ce83eaa8f`…
+  `0361e2029`) and request-bound serial/video/MJPEG edge forwarding
+  (`771ca387e`). The capability host vectors, B5 suites, revision 4–7 tests,
+  C7 conformance, legacy manifest tests and 420 node-proxy tests pass there.
 - C8 core mDNS gate **passed** on `controller-migration/c8-core-mdns`
   (`1cb2b0852` records the result; implementation `b8885e87a`). Private
   loopback multicast verified one signed core announcement, node feed,
