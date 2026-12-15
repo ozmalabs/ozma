@@ -22,6 +22,7 @@ pub mod capability;
 pub mod client;
 pub mod context;
 pub mod edge;
+pub mod edge_rules;
 pub mod fault;
 pub mod host;
 pub mod leases;

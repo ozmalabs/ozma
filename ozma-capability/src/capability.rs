@@ -133,6 +133,22 @@ impl Cx {
     pub(crate) fn effect_signal(&self) -> Arc<EffectSignal> {
         self.effect.clone()
     }
+
+    /// The `timeout_ms` of a call made while handling this request
+    /// (revision 5): the caller's bound (default 30000 ms), at most this
+    /// request's remaining time less the reply margin; `uncertain` with no
+    /// time left.
+    pub fn call_timeout_ms(&self, requested_ms: Option<u64>) -> Result<u64, FaultError> {
+        let remaining = self.deadline.saturating_duration_since(Instant::now()).as_millis() as u64;
+        crate::wire::call_timeout_ms(requested_ms, Some((0, remaining)), 0)
+    }
+
+    /// Call a required contract while handling this request, bounded by the
+    /// request's remaining time.
+    pub async fn call(&self, contract: &str, major: u32, method: &str, args: serde_json::Value) -> Result<serde_json::Value, FaultError> {
+        let options = crate::client::CallOptions { timeout_ms: Some(self.call_timeout_ms(None)?), ..Default::default() };
+        self.core.call_with(contract, major, method, args, options).await.map(|(v, _)| v)
+    }
 }
 
 impl std::fmt::Debug for Cx {

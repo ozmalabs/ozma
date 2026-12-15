@@ -639,7 +639,7 @@ mod unix_socket {
         let hello: Value = serde_json::from_slice(&b).unwrap();
         let mut both = frame(json!({"protocol_version": 1, "request_id": hello["request_id"], "result": {"Ok": {
             "contract": hello["payload"]["contract"], "capability": "echo", "generation": 4,
-            "max_frame_bytes": 65536, "receipt_ttl_ms": 600000, "stream_window": 8}}}));
+            "max_frame_bytes": 65536, "receipt_ttl_ms": 600000, "stream_window": 8, "core_receipts": "kept"}}}));
         both.extend(frame(json!({"protocol_version": 1, "request_id": "r-1", "operation": "lifecycle",
             "payload": {"phase": "register", "generation": 4, "timeout_ms": 1000}})));
         s.write_all(&both).await.unwrap();

@@ -145,6 +145,70 @@ pub struct HttpContext {
     pub auth_method: Option<AuthMethod>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub client_cert: Option<ClientCert>,
+    /// ABI 1.2: the credential of a credential route, from the source the
+    /// route declares. Its value is a secret ([`Credential`] never shows it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credential: Option<Credential>,
+    /// ABI 1.4, only on a `browser_session: optional` route: the request
+    /// carried an `ozma_session` naming no valid session. Always `true`
+    /// when present, never beside a principal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auth_failed: Option<bool>,
+}
+
+/// `context.credential` (ABI 1.2): `{kind, in, name, value}`. The value is
+/// a secret: `Debug` shows it redacted, and nothing logs it.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Credential {
+    pub kind: String,
+    #[serde(rename = "in")]
+    pub in_: crate::manifest::CredentialIn,
+    pub name: String,
+    pub value: String,
+}
+
+/// What logs show instead of a credential value.
+pub const REDACTED: &str = "<redacted>";
+
+impl std::fmt::Debug for Credential {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Credential")
+            .field("kind", &self.kind)
+            .field("in", &self.in_)
+            .field("name", &self.name)
+            .field("value", &REDACTED)
+            .finish()
+    }
+}
+
+impl Credential {
+    /// The schema: kind `[a-z0-9][a-z0-9_-]{0,63}`, name
+    /// `[A-Za-z0-9._~-]{1,64}`, value 1 to 4096 characters.
+    pub fn well_formed(&self) -> bool {
+        let k = self.kind.as_bytes();
+        let n = self.name.as_bytes();
+        !k.is_empty()
+            && k.len() <= 64
+            && (k[0].is_ascii_lowercase() || k[0].is_ascii_digit())
+            && k.iter().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'_' || *b == b'-')
+            && !n.is_empty()
+            && n.len() <= 64
+            && n.iter().all(|b| b.is_ascii_alphanumeric() || b"._~-".contains(b))
+            && (1..=4096).contains(&self.value.chars().count())
+    }
+}
+
+/// A frame as a log may show it: `payload.context.credential.value`
+/// replaced by [`REDACTED`]; `kind`, `in` and `name` stay.
+pub fn log_view(frame: &serde_json::Value) -> serde_json::Value {
+    let mut v = frame.clone();
+    if let Some(c) = v.pointer_mut("/payload/context/credential").and_then(serde_json::Value::as_object_mut) {
+        if c.contains_key("value") {
+            c.insert("value".into(), serde_json::Value::String(REDACTED.into()));
+        }
+    }
+    v
 }
 
 impl HttpContext {
@@ -169,13 +233,25 @@ impl HttpContext {
             && (self.session.is_none() || self.principal.is_some())
             && (self.auth_method.is_none() || self.principal.is_some())
             && self.client_cert.as_ref().is_none_or(ClientCert::well_formed)
+            && self.credential.as_ref().is_none_or(Credential::well_formed)
+            && self.auth_failed.is_none_or(|f| {
+                f && self.principal.is_none() && self.scopes.is_none() && self.session.is_none() && self.auth_method.is_none()
+            })
     }
 
-    /// The same context without the ABI 1.1 fields, for a 1.0 connection.
+    /// The same context without the fields of a newer minor: the ABI 1.1
+    /// fields on a 1.0 connection, `credential` below 1.2, `auth_failed`
+    /// below 1.4.
     pub fn for_minor(mut self, minor: u32) -> Self {
         if minor < 1 {
             self.auth_method = None;
             self.client_cert = None;
+        }
+        if minor < 2 {
+            self.credential = None;
+        }
+        if minor < 4 {
+            self.auth_failed = None;
         }
         self
     }

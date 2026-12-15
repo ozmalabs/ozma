@@ -69,10 +69,17 @@ pub const HOP_BY_HOP: [&str; 7] = ["connection", "keep-alive", "proxy-connection
 /// hop-by-hop headers and every name starting with `ozma-` are removed on
 /// every route; names are lowercased.
 pub fn edge_request_headers(headers: impl IntoIterator<Item = (String, String)>) -> Vec<(String, String)> {
+    let headers: Vec<(String, String)> = headers.into_iter().map(|(n, v)| (n.to_ascii_lowercase(), v)).collect();
+    // Revision 5: every header the `connection` header names is hop-by-hop too.
+    let listed = crate::edge_rules::connection_listed(&headers);
     headers
         .into_iter()
-        .map(|(n, v)| (n.to_ascii_lowercase(), v))
-        .filter(|(n, _)| !STRIPPED_HEADERS.contains(&n.as_str()) && !HOP_BY_HOP.contains(&n.as_str()) && !n.starts_with("ozma-"))
+        .filter(|(n, _)| {
+            !STRIPPED_HEADERS.contains(&n.as_str())
+                && !HOP_BY_HOP.contains(&n.as_str())
+                && !listed.contains(n)
+                && !n.starts_with("ozma-")
+        })
         .collect()
 }
 
@@ -123,17 +130,39 @@ pub fn edge_response_headers(
     headers: Vec<(String, String)>,
     policy: &RoutePolicy,
 ) -> Vec<(String, String)> {
+    edge_response_headers_at(capability, route_id, headers, policy, false, unix_now())
+}
+
+/// Seconds since the Unix epoch (cookie expiry).
+pub fn unix_now() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
+}
+
+/// [`edge_response_headers`] for a request received over plain http or
+/// TLS (revision 5): headers the `connection` header names are removed
+/// too; a `set_cookie_insecure` route may set cookies without `Secure`
+/// over plain http, and a deletion passes whatever its flags.
+pub fn edge_response_headers_at(
+    capability: &str,
+    route_id: &str,
+    headers: Vec<(String, String)>,
+    policy: &RoutePolicy,
+    plain_http: bool,
+    now_s: i64,
+) -> Vec<(String, String)> {
     let listed = policy.set_cookie.get(capability).is_some_and(|r| r.iter().any(|r| r == route_id));
+    let insecure = policy.set_cookie_insecure.get(capability).is_some_and(|r| r.iter().any(|r| r == route_id));
     let names = policy.set_cookie_names.get(capability).map(Vec::as_slice).unwrap_or(&[]);
+    let hop = crate::edge_rules::connection_listed(&headers);
     headers
         .into_iter()
         .filter(|(n, v)| {
             let n = n.to_ascii_lowercase();
-            if HOP_BY_HOP.contains(&n.as_str()) || n.starts_with("ozma-") || n == "content-length" {
+            if HOP_BY_HOP.contains(&n.as_str()) || hop.contains(&n) || n.starts_with("ozma-") || n == "content-length" {
                 return false;
             }
             if n == "set-cookie" {
-                let ok = listed && set_cookie_allowed(v, names);
+                let ok = listed && crate::edge_rules::set_cookie_allowed_at(v, names, plain_http, insecure, now_s);
                 if !ok {
                     debug!(capability, route = route_id, "set-cookie dropped at the edge");
                 }
@@ -160,10 +189,10 @@ pub fn browser_session_origin(method: Method, headers: &[(String, String)], orig
     (!ok).then_some(403)
 }
 
-/// What the core does with a connection whose `hello` it refused. A4.5
-/// defines whether a worker may send another hello; until then the core
-/// closes the connection ([`HelloRefusal::Close`]). `Retry` keeps it open
-/// for up to `attempts` refused hellos (the reference checker's model).
+/// What the core does with a connection whose `hello` it refused. Revision
+/// 5: the connection stays open and unbound for another hello, up to four
+/// refused hellos ([`HelloRefusal::Retry`], the default); `Close` is the
+/// revision 4 behaviour.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HelloRefusal {
     Close,
@@ -263,19 +292,7 @@ impl TableLeases {
                         g.handle = Some(format!("lease-{}", crate::session::random_token(12)));
                     }
                     LeaseKind::Network => {
-                        g.egress = Some(
-                            l.egress
-                                .as_ref()
-                                .and_then(|e| {
-                                    Some(crate::wire::EgressDestination {
-                                        protocol: e.protocol?,
-                                        host: e.host.clone()?,
-                                        port: e.port?,
-                                    })
-                                })
-                                .into_iter()
-                                .collect(),
-                        );
+                        g.egress = Some(l.egress.as_ref().and_then(crate::wire::EgressDestination::from_egress).into_iter().collect());
                     }
                 }
                 Ok((key, g))
@@ -328,7 +345,7 @@ pub struct HostConfig {
     pub connect_timeout: Duration,
     /// Peer UIDs allowed on the Unix socket. `None`: the core's own UID.
     pub allowed_uids: Option<Vec<u32>>,
-    /// What happens after a refused `hello` (default: close).
+    /// What happens after a refused `hello` (default: retry, up to 4).
     pub hello_refusal: HelloRefusal,
     pub liveness: LivenessConfig,
     /// Lease grants and their delivery in `register` (ABI 1.1).
@@ -349,32 +366,56 @@ pub struct HostConfig {
     /// controller's login and event socket read them. Core-local, not a
     /// contract feature.
     pub legacy_passthrough: std::collections::BTreeSet<String>,
-    /// The core's edge forward of `ozma-node-forward` answers (core
-    /// contract `nodes.credential.open`); without it the headers are
-    /// removed like every other `ozma-*` response header.
-    pub node_forward: Option<Arc<dyn NodeForward>>,
+    /// The edge receives requests over plain http (no TLS listener), so a
+    /// `set_cookie_insecure` route may set cookies without `Secure`
+    /// (revision 5). Core-local.
+    pub plain_http: bool,
+    /// The core's browser-session store, for `browser_session: optional`
+    /// routes (ABI 1.4). Without one such a request that carries the
+    /// cookie gets `auth_failed`.
+    pub session_store: Option<Arc<dyn crate::edge_rules::SessionStore>>,
+    /// Fetches node paths for `ozma-node-forward` answers (ABI 1.2 edge
+    /// forward). Without one every such answer is 502 `Node unreachable`.
+    pub node_forwarder: Option<Arc<dyn NodeForwarder>>,
+    /// What the core reports in network grants' `enforcement` (ABI 1.2):
+    /// `cooperative` on a conventional host.
+    pub egress_enforcement: crate::wire::Enforcement,
 }
 
-/// An `http` answer that asked the edge to fetch a node path.
+/// A node fetch for an edge forward (the core's `nodes.credential.open`
+/// handle, revision 5): the edge streams the node's response to the
+/// client, so node bytes never cross the capability socket.
 #[derive(Debug, Clone)]
 pub struct NodeForwardRequest {
+    /// The capability that answered with the handle; a handle is valid
+    /// only for its owner.
     pub capability: String,
     pub generation: u64,
-    /// The request the capability answered.
+    /// The `http` request the answer is for (`for_request`).
     pub request_id: String,
-    /// The client's method (the node is fetched with it).
-    pub method: Method,
-    /// `ozma-node-forward`: the node-credential handle.
     pub handle: String,
-    /// `ozma-node-path`: the node path and query.
+    /// `ozma-node-path`.
     pub path: String,
+    pub method: Method,
+    /// Client headers the edge passes to the node (`range`, validators).
+    pub headers: Vec<(String, String)>,
+    pub timeout_ms: u64,
 }
 
-/// Serves edge forwards: checks the handle against the request and streams
-/// the node's answer.
+/// The node's answer to an edge forward.
+pub enum NodeFetch {
+    Unreachable,
+    Response {
+        status: u16,
+        headers: Vec<(String, String)>,
+        body: mpsc::Receiver<Result<Bytes, ()>>,
+    },
+}
+
+/// Performs edge-forward node fetches (wired to the core's node handles).
 #[async_trait]
-pub trait NodeForward: Send + Sync + 'static {
-    async fn forward(&self, request: NodeForwardRequest) -> HttpOutcome;
+pub trait NodeForwarder: Send + Sync + 'static {
+    async fn fetch(&self, request: NodeForwardRequest) -> NodeFetch;
 }
 
 impl HostConfig {
@@ -388,7 +429,7 @@ impl HostConfig {
             event_queue: 256,
             connect_timeout: Duration::from_secs(10),
             allowed_uids: None,
-            hello_refusal: HelloRefusal::Close,
+            hello_refusal: HelloRefusal::Retry { attempts: crate::protocol::MAX_HELLO_ATTEMPTS },
             liveness: LivenessConfig::default(),
             leases: Arc::new(TableLeases::placeholder(
                 crate::leases::LeaseTable::new(),
@@ -397,7 +438,10 @@ impl HostConfig {
             readmission_window: Duration::ZERO,
             core_receipts: CoreReceipts::Lost,
             legacy_passthrough: Default::default(),
-            node_forward: None,
+            plain_http: false,
+            session_store: None,
+            node_forwarder: None,
+            egress_enforcement: crate::wire::Enforcement::Cooperative,
         }
     }
 
@@ -609,6 +653,20 @@ struct HostInner {
     readmission_open: AtomicBool,
     /// Signalled when a generation starts serving.
     serving_changed: Notify,
+    /// Lifecycle state changes of generations ([`Host::state_changes`]).
+    state_changes: tokio::sync::broadcast::Sender<StateChange>,
+}
+
+/// A generation's lifecycle state changed (core topic
+/// `capability.state_changed`, `lifecycleState`): `registered` after
+/// `register`, `healthy` after `health`, `serving`, `draining`,
+/// `unregistered`, and `failed` when an activation fails (before its
+/// rollback unregisters it).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StateChange {
+    pub capability: String,
+    pub generation: u64,
+    pub state: &'static str,
 }
 
 /// Authenticated caller, as the edge's auth layer established it.
@@ -698,6 +756,19 @@ pub enum HttpOutcome {
     /// with `transfer-encoding`): 400 before dispatch.
     BadRequest,
     Fault(Fault),
+    /// A fault with its ABI 1.3 code, which the edge adds to the error
+    /// body as `"code"` under either error profile.
+    Coded(Fault, String),
+}
+
+impl HttpOutcome {
+    /// The fault of a [`HttpOutcome::Fault`] or [`HttpOutcome::Coded`].
+    pub fn fault(&self) -> Option<Fault> {
+        match self {
+            HttpOutcome::Fault(f) | HttpOutcome::Coded(f, _) => Some(*f),
+            _ => None,
+        }
+    }
 }
 
 /// A core-local event subscription.
@@ -770,6 +841,15 @@ impl Drop for RegistrationHold {
     }
 }
 
+/// No session store: every cookie names no valid session.
+struct NoSessions;
+
+impl crate::edge_rules::SessionStore for NoSessions {
+    fn lookup(&self, _: &str) -> Option<crate::edge_rules::SessionRecord> {
+        None
+    }
+}
+
 /// The host's view of the reconnect rules (see [`HelloGate`]).
 struct HostGate<'a> {
     inner: &'a HostInner,
@@ -808,6 +888,22 @@ impl HelloGate for HostGate<'_> {
     fn core_receipts(&self) -> CoreReceipts {
         self.inner.config.core_receipts
     }
+
+    /// A generation this core process launched still has every receipt it
+    /// kept for it (`kept`); one admitted from the backend's record after a
+    /// restart has what the core persisted ([`HostConfig::core_receipts`]).
+    fn plain_core_receipts(&self, b: &Binding) -> CoreReceipts {
+        let recorded = lock(&self.inner.state)
+            .capabilities
+            .get(&b.capability)
+            .and_then(|c| c.generations.get(&b.generation))
+            .is_some_and(|g| g.recorded);
+        if recorded {
+            self.inner.config.core_receipts
+        } else {
+            CoreReceipts::Kept
+        }
+    }
 }
 
 impl Host {
@@ -826,6 +922,7 @@ impl Host {
                 handles_changed: Notify::new(),
                 readmission_open: AtomicBool::new(true),
                 serving_changed: Notify::new(),
+                state_changes: tokio::sync::broadcast::channel(256).0,
             }),
         }
     }
@@ -1070,8 +1167,18 @@ impl Host {
         ticket: &Ticket,
         capability: Arc<dyn Capability>,
     ) -> Result<crate::client::Connection, FaultError> {
+        self.connect_in_process_at(ticket, capability, self.inner.config.abi().minor).await
+    }
+
+    /// [`Host::connect_in_process`] offering at most contract minor `minor`.
+    pub async fn connect_in_process_at(
+        &self,
+        ticket: &Ticket,
+        capability: Arc<dyn Capability>,
+        minor: u32,
+    ) -> Result<crate::client::Connection, FaultError> {
         let runtime = CapabilityRuntime::with_rules(ticket.manifest.clone(), capability, self.inner.config.rules.clone());
-        runtime.set_offer_minor(self.inner.config.abi().minor);
+        runtime.set_offer_minor(minor.min(self.inner.config.abi().minor));
         let (core_end, cap_end) = crate::transport::in_process();
         let host = self.clone();
         crate::spawn_named(&format!("ozma-capability-host-{}", ticket.capability), async move {
@@ -1184,9 +1291,11 @@ impl Host {
         let writer = Writer::new(tx);
         let mut proto = CoreConnection::new(config.abi(), config.receipt_ttl_ms, config.stream_window);
         let mut refused = 0u32;
-        // Hello (again after a refusal only under `HelloRefusal::Retry`).
+        // The hello deadline counts from the connection, not from each hello.
+        let hello_deadline = tokio::time::Instant::now() + config.connect_timeout;
+        // Hello (again after a refusal under `HelloRefusal::Retry`, revision 5).
         let accepted = loop {
-            let first = match tokio::time::timeout(config.connect_timeout, rx.recv()).await {
+            let first = match tokio::time::timeout_at(hello_deadline, rx.recv()).await {
                 Ok(Some(Ok(body))) => body,
                 _ => return,
             };
@@ -1195,11 +1304,11 @@ impl Host {
             match decided {
                 Ok(Received::Hello(h)) => break h,
                 Err(ReceiveError::Refuse(r)) => {
-                    let _ = writer.respond(&r.request_id, &Err(r.fault.fault)).await;
+                    let _ = writer.respond(&r.request_id, &Err(r.fault.fault.into())).await;
                     debug!(fault = %r.fault, "hello refused");
                     refused += 1;
                     match config.hello_refusal {
-                        HelloRefusal::Retry { attempts } if refused < attempts => continue,
+                        HelloRefusal::Retry { attempts } if refused < attempts.min(crate::protocol::MAX_HELLO_ATTEMPTS) && !proto.closed => continue,
                         // A refused hello leaves the connection unbound; close it.
                         _ => {
                             writer.close();
@@ -1220,6 +1329,7 @@ impl Host {
             return;
         };
         let minor = proto.minor;
+        writer.set_minor(minor);
         let (closed_tx, _) = watch::channel(false);
         let conn = Arc::new(Conn {
             closed_tx,
@@ -1258,7 +1368,7 @@ impl Host {
         };
         let Some((connected, resumed)) = bound else {
             // One connection per generation.
-            let _ = conn.writer.respond(&accepted.request_id, &Err(Fault::Conflict)).await;
+            let _ = conn.writer.respond(&accepted.request_id, &Err(Fault::Conflict.into())).await;
             conn.close();
             return;
         };
@@ -1293,7 +1403,7 @@ impl Host {
                     break;
                 }
                 Err(ReceiveError::Refuse(r)) => {
-                    let _ = conn.writer.respond(&r.request_id, &Err(r.fault.fault)).await;
+                    let _ = conn.writer.respond(&r.request_id, &Err(r.fault.fault.into())).await;
                 }
                 Ok(Received::Discard) | Ok(Received::Hello(_)) => {}
                 Ok(Received::Response { request_id, result, .. }) => {
@@ -1320,6 +1430,7 @@ impl Host {
             && self.lifecycle(&conn, Phase::Serve, health_ms).await.is_ok();
         if ok {
             self.set_phase(&b.capability, b.generation, GenerationPhase::Serving);
+            self.state_changed(&b.capability, b.generation, "serving");
             self.inner.serving_changed.notify_waiters();
             info!(capability = %b.capability, generation = b.generation, "readmitted generation serving again");
         } else {
@@ -1475,7 +1586,7 @@ impl Host {
                 if body.is_some() {
                     conn.drop_feed(&env.request_id);
                 }
-                let _ = conn.writer.respond(&env.request_id, &Err(f.fault)).await;
+                let _ = conn.writer.respond(&env.request_id, &Err(f.fault.into())).await;
                 return;
             }
         };
@@ -1500,7 +1611,7 @@ impl Host {
             }
             Begin::Run => {
                 let (result, relay) = self.execute(&caller, &env, plan, deadline, body).await;
-                if result == Err(Fault::Uncertain) {
+                if result == Err(Fault::Uncertain.into()) {
                     // The forwarded outcome is unknown. Keep no receipt here,
                     // so a retry re-forwards with the same forwarded ID and
                     // the provider's receipt decides.
@@ -1555,7 +1666,7 @@ impl Host {
             Some((_, provider)) => {
                 // ABI gating toward the provider: unsupported before dispatch.
                 crate::protocol::forwarded_rpc(p.clone(), provider.minor)?;
-                Ok(Plan::Forward(provider, delegated))
+                Ok(Plan::Forward(provider, delegated, obo_deadline))
             }
             None => Err(FaultError::new(
                 Fault::Unavailable,
@@ -1600,8 +1711,8 @@ impl Host {
                 let streams = body.is_some() || p.accepts_stream();
                 if !streams {
                     let r = match tokio::time::timeout_at(until, self.inner.core_service.call(call)).await {
-                        Ok(r) => r.map_err(|e| e.fault),
-                        Err(_) => Err(Fault::Uncertain),
+                        Ok(r) => r.map_err(Into::into),
+                        Err(_) => Err(Fault::Uncertain.into()),
                     };
                     return (r, None);
                 }
@@ -1619,11 +1730,16 @@ impl Host {
                             ack_timeout_ms,
                         }),
                     ),
-                    Ok(Err(e)) => (Err(e.fault), None),
-                    Err(_) => (Err(Fault::Uncertain), None),
+                    Ok(Err(e)) => (Err(e.into()), None),
+                    Err(_) => (Err(Fault::Uncertain.into()), None),
                 }
             }
-            (Request::Rpc(p), Plan::Forward(provider, delegated)) => {
+            (Request::Rpc(p), Plan::Forward(provider, delegated, obo_deadline)) => {
+                // Revision 5: a call never outlives the request it acts for.
+                let deadline = match obo_deadline {
+                    Some(d) => deadline.min(Instant::now() + Duration::from_millis(d.saturating_sub(now_ms()))),
+                    None => deadline,
+                };
                 let forwarded = forwarded_id(&caller.capability, &env.request_id);
                 let context = RpcContext {
                     caller: caller.clone(),
@@ -1665,7 +1781,7 @@ impl Host {
                 };
                 let payload = match crate::protocol::forwarded_rpc(payload, provider.minor) {
                     Ok(p) => p,
-                    Err(f) => return (Err(f.fault), None),
+                    Err(f) => return (Err(f.fault.into()), None),
                 };
                 let accepts_stream = payload.accepts_stream();
                 let out = RequestEnvelope::new(forwarded.clone(), Request::Rpc(payload));
@@ -1683,21 +1799,24 @@ impl Host {
                         provider.waiters.insert(&forwarded, sent, Waiter::Result(tx));
                         if provider.writer.request(&out).await.is_err() {
                             provider.forget(&forwarded);
-                            Err(Fault::Unavailable)
+                            Err(Fault::Unavailable.into())
                         } else {
                             let pump_conn = provider.clone();
                             let stream = forwarded.clone();
+                            let (answered_tx, answered_rx) = watch::channel(None::<u16>);
                             crate::spawn_named("ozma-capability-rpc-body", async move {
-                                relay_body(pump_conn, stream, body, timeout_ms).await;
+                                relay_body(pump_conn, stream, body, timeout_ms, answered_rx).await;
                             });
-                            match tokio::time::timeout(Duration::from_millis(timeout_ms), rx).await {
+                            let r = match tokio::time::timeout(Duration::from_millis(timeout_ms), rx).await {
                                 Ok(Ok(r)) => r,
-                                Ok(Err(_)) => Err(Fault::Uncertain),
+                                Ok(Err(_)) => Err(Fault::Uncertain.into()),
                                 Err(_) => {
                                     provider.forget(&forwarded);
-                                    Err(Fault::Uncertain)
+                                    Err(Fault::Uncertain.into())
                                 }
-                            }
+                            };
+                            let _ = answered_tx.send(Some(crate::wire::answered_body_close(&r)));
+                            r
                         }
                     }
                 };
@@ -1719,7 +1838,7 @@ impl Host {
                 };
                 (r, relay)
             }
-            _ => (Err(Fault::InvalidRequest), None),
+            _ => (Err(Fault::InvalidRequest.into()), None),
         }
     }
 
@@ -1762,6 +1881,7 @@ impl Host {
             }
             Err(e) => {
                 warn!(capability = %ticket.capability, generation = ticket.generation, %e, "activation failed; rolling back");
+                self.state_changed(&ticket.capability, ticket.generation, "failed");
                 self.unregister_generation(&ticket.capability, ticket.generation).await;
                 self.forget_if_empty(&ticket.capability);
                 Err(e)
@@ -1819,6 +1939,7 @@ impl Host {
                     }
                 }
             }
+            self.state_changed(&ticket.capability, old, "draining");
             window_start = Some(std::time::Instant::now());
             info!(capability = %ticket.capability, from = old, to = ticket.generation, "lease hand-off: N stopped");
             self.retire(&ticket.capability, old).await;
@@ -1841,6 +1962,7 @@ impl Host {
                 minor: conn.minor,
             };
             let grants = self.inner.config.leases.grant(&holder, previous.is_some() && !handoff)?;
+            let grants = self.complete_grants(&ticket.manifest, grants, conn.minor);
             let leases = (conn.minor >= 1 && !ticket.manifest.resources.is_empty()).then_some(grants);
             self.lifecycle_with(&conn, Phase::Register, health_ms, leases).await?;
         }
@@ -1851,7 +1973,9 @@ impl Host {
                 g.registered_record = true;
             }
         }
+        self.state_changed(&ticket.capability, ticket.generation, "registered");
         self.lifecycle(&conn, Phase::Health, health_ms).await?;
+        self.state_changed(&ticket.capability, ticket.generation, "healthy");
         self.lifecycle(&conn, Phase::Serve, health_ms).await?;
         // Atomic swap of the route table, providers and subscriptions.
         let replaced = {
@@ -1864,8 +1988,14 @@ impl Host {
             if let Some(g) = entry.generations.get_mut(&ticket.generation) {
                 g.phase = GenerationPhase::Serving;
             }
+            let mut drained = None;
             if let Some(g) = old.and_then(|o| entry.generations.get_mut(&o)) {
                 g.phase = GenerationPhase::Draining;
+                drained = old;
+            }
+            self.state_changed(&ticket.capability, ticket.generation, "serving");
+            if let Some(o) = drained {
+                self.state_changed(&ticket.capability, o, "draining");
             }
             old.or(previous.as_ref().map(|(a, _)| *a))
         };
@@ -1896,7 +2026,7 @@ impl Host {
         let env = RequestEnvelope::new(self.inner.ids.next(), Request::Lifecycle(payload));
         conn.call(env, Sent::Lifecycle(phase), timeout_ms)
             .await
-            .map_err(|f| FaultError::new(f, format!("lifecycle {phase:?} failed")))
+            .map_err(|f| FaultError::new(f.fault, format!("lifecycle {phase:?} failed")))
     }
 
     /// Drain then unregister a generation that left the route table.
@@ -1939,6 +2069,9 @@ impl Host {
                     g.conn = None;
                     g.handle.clone()
                 });
+            if handle.is_some() {
+                self.state_changed(capability, generation, "unregistered");
+            }
             if let Some(h) = &handle {
                 state.handles.remove(h);
             }
@@ -1980,6 +2113,7 @@ impl Host {
                 if let Some(a) = entry.active.take() {
                     if let Some(g) = entry.generations.get_mut(&a) {
                         g.phase = GenerationPhase::Draining;
+                        self.state_changed(capability, a, "draining");
                     }
                 }
             }
@@ -2139,7 +2273,11 @@ impl Host {
         let env = RequestEnvelope::new(self.inner.ids.next(), Request::Rpc(payload));
         conn.call(env, Sent::Rpc, timeout_ms)
             .await
-            .map_err(|f| FaultError::new(f, format!("{capability} {method}")))
+            .map_err(|f| {
+                let mut e = FaultError::new(f.fault, format!("{capability} {method}"));
+                e.code = f.code;
+                e
+            })
     }
 
     /// Phase of a generation.
@@ -2209,6 +2347,16 @@ impl Host {
         if let Ok(g) = self.generation_mut(&mut lock(&self.inner.state), capability, generation) {
             g.phase = phase;
         }
+    }
+
+    /// Lifecycle state changes from now on. A receiver that falls more
+    /// than 256 changes behind loses the oldest (`Lagged`).
+    pub fn state_changes(&self) -> tokio::sync::broadcast::Receiver<StateChange> {
+        self.inner.state_changes.subscribe()
+    }
+
+    fn state_changed(&self, capability: &str, generation: u64, state: &'static str) {
+        let _ = self.inner.state_changes.send(StateChange { capability: capability.to_string(), generation, state });
     }
 
     fn conn_of(&self, capability: &str, generation: u64) -> Result<Arc<Conn>, FaultError> {
@@ -2398,6 +2546,11 @@ impl Host {
             return HttpOutcome::Unauthenticated;
         }
         let mut context = match (&call.auth, route.is_unauthenticated()) {
+            // ABI 1.4: the optional browser session, never an edge status.
+            (_, true) if route.optional_session() && conn.minor >= 4 => match &self.inner.config.session_store {
+                Some(store) => crate::edge_rules::edge_optional_session(&route, &call.headers, &**store),
+                None => crate::edge_rules::edge_optional_session(&route, &call.headers, &NoSessions),
+            },
             (_, true) => HttpContext::anonymous(),
             (None, false) => return HttpOutcome::Unauthenticated,
             // A credential of a kind the route does not list is 401.
@@ -2409,7 +2562,17 @@ impl Host {
             }
         };
         context.client_cert = client_cert;
-        // A 1.0 connection never carries a 1.1 field.
+        // ABI 1.2 credential route: the declared sources are removed from
+        // the forwarded headers and query; the first present one becomes
+        // context.credential. Never logged.
+        let mut call = call;
+        if route.credential.is_some() {
+            let (credential, headers, query) = crate::edge_rules::edge_credential(&route, &call.headers, &call.query);
+            call.headers = headers;
+            call.query = query;
+            context.credential = credential;
+        }
+        // A connection never carries a field of a newer minor.
         let context = context.for_minor(conn.minor);
         // The same check the capability end repeats (scope hierarchy).
         if let Err(f) = crate::protocol::check_context(&route, &context, rules.scopes) {
@@ -2436,6 +2599,13 @@ impl Host {
         request_id: String,
         call: HttpCall,
     ) -> HttpOutcome {
+        // Client headers an edge forward passes to the node.
+        let node_headers: Vec<(String, String)> = call
+            .headers
+            .iter()
+            .filter(|(n, _)| matches!(n.as_str(), "range" | "if-none-match" | "if-modified-since" | "if-range" | "accept"))
+            .cloned()
+            .collect();
         let mut headers = edge_request_headers(call.headers);
         let (body_b64, stream_body) = match call.body {
             CallBody::Empty => (None, None),
@@ -2498,7 +2668,7 @@ impl Host {
             let limit = if conn.minor >= 1 { route.max_message_bytes() } else { crate::wire::WEBSOCKET_MESSAGE_BYTES };
             lock(&conn.assemblers).insert(request_id.clone(), MessageAssembler::new(limit));
         }
-        let sent = Sent::Http(route.kind);
+        let sent = if call.method == Method::Head { Sent::HttpHead } else { Sent::Http(route.kind) };
         let (tx, rx) = oneshot::channel();
         lock(&conn.proto).outstanding.insert(request_id.clone(), sent.clone());
         conn.waiters.insert(&request_id, sent, Waiter::Result(tx));
@@ -2507,22 +2677,25 @@ impl Host {
             conn.close_feed(&request_id);
             return HttpOutcome::Fault(Fault::Unavailable);
         }
+        let (answered_tx, answered_rx) = watch::channel(None::<u16>);
         if let Some(body) = stream_body {
             let conn = conn.clone();
             let stream = request_id.clone();
             let limit = route.max_body_bytes;
             crate::spawn_named("ozma-capability-request-body", async move {
-                pump_request_body(conn, stream, body, limit, timeout_ms).await;
+                pump_request_body(conn, stream, body, limit, timeout_ms, answered_rx).await;
             });
         }
         let result = match tokio::time::timeout(Duration::from_millis(timeout_ms), rx).await {
             Ok(Ok(r)) => r,
-            Ok(Err(_)) => Err(Fault::Uncertain),
+            Ok(Err(_)) => Err(Fault::Uncertain.into()),
             Err(_) => {
                 conn.forget(&request_id);
-                Err(Fault::Uncertain)
+                Err(Fault::Uncertain.into())
             }
         };
+        // A body still being sent ends now (a finished pump ignores this).
+        let _ = answered_tx.send(Some(crate::wire::answered_body_close(&result)));
         let upgraded = matches!(&result, Ok(v) if v.get("status") == Some(&Value::from(101)));
         if upgraded {
             // The socket's authority stays nameable until its first close.
@@ -2536,7 +2709,10 @@ impl Host {
             Ok(v) => v,
             Err(f) => {
                 conn.close_feed(&request_id);
-                return HttpOutcome::Fault(f);
+                return match f.code {
+                    Some(code) => HttpOutcome::Coded(f.fault, code),
+                    None => HttpOutcome::Fault(f.fault),
+                };
             }
         };
         let Ok(result) = serde_json::from_value::<HttpResult>(value) else {
@@ -2544,29 +2720,51 @@ impl Host {
             return HttpOutcome::Fault(Fault::BackendUnavailable);
         };
         let mut result = result;
+        // Revision 5: a result to a forwarded HEAD has no body; its one
+        // content-length is the length a GET would return.
+        let head_length = if call.method == Method::Head {
+            if result.streamed == Some(true) || result.body_b64.as_deref().is_some_and(|b| !b.is_empty()) {
+                conn.close_feed(&request_id);
+                return HttpOutcome::Fault(Fault::BackendUnavailable);
+            }
+            match crate::wire::check_body_headers(&result.headers, None, false) {
+                Ok(_) | Err(_) => result
+                    .headers
+                    .iter()
+                    .filter(|(n, _)| n.eq_ignore_ascii_case("content-length"))
+                    .map(|(_, v)| v.clone())
+                    .next()
+                    .filter(|v| crate::wire::parse_content_length(v).is_some()),
+            }
+        } else {
+            None
+        };
+        // ABI 1.2 edge forward: the answer names a node handle and path.
+        let forward = (result.status != 101)
+            .then(|| {
+                let get = |name: &str| result.headers.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, v)| v.clone());
+                Some((get("ozma-node-forward")?, get("ozma-node-path")?))
+            })
+            .flatten();
+        if let Some((handle, node_path)) = forward {
+            conn.close_feed(&request_id);
+            lock(&conn.assemblers).remove(&request_id);
+            let request = NodeForwardRequest {
+                capability: conn.binding.capability.clone(),
+                generation,
+                request_id: request_id.clone(),
+                handle,
+                path: node_path,
+                method: call.method,
+                headers: node_headers,
+                timeout_ms,
+            };
+            return self.edge_forward(&route, request).await;
+        }
         if result.status != 101 {
             // What the edge forwards to the client (revision 4 item 16).
             let capability = &conn.binding.capability;
             let raw = std::mem::take(&mut result.headers);
-            // Edge forward (core contract `nodes.credential.open`): the
-            // answer names a node-credential handle and a node path; the
-            // core fetches the node and streams it to the client itself.
-            let named = |h: &str| raw.iter().find(|(n, _)| n.eq_ignore_ascii_case(h)).map(|(_, v)| v.clone());
-            if let (Some(forward), Some(handle)) = (self.inner.config.node_forward.clone(), named("ozma-node-forward")) {
-                conn.close_feed(&request_id);
-                lock(&conn.assemblers).remove(&request_id);
-                let path = named("ozma-node-path").unwrap_or_default();
-                return forward
-                    .forward(NodeForwardRequest {
-                        capability: capability.clone(),
-                        generation,
-                        request_id: request_id.clone(),
-                        method: call.method,
-                        handle,
-                        path,
-                    })
-                    .await;
-            }
             // The edge sets its own content-length: from the body when it
             // is inline, from the (checked) declared length when streamed,
             // which the stream must then deliver exactly.
@@ -2578,13 +2776,23 @@ impl Host {
             } else {
                 Vec::new()
             };
-            result.headers = edge_response_headers(capability, &route.id, raw, &self.inner.config.route_policy);
+            result.headers = edge_response_headers_at(
+                capability,
+                &route.id,
+                raw,
+                &self.inner.config.route_policy,
+                self.inner.config.plain_http,
+                unix_now(),
+            );
             if !cookies.is_empty() {
                 result.headers.retain(|(n, _)| !n.eq_ignore_ascii_case("set-cookie"));
                 result.headers.extend(cookies);
             }
             if let Some(n) = declared {
                 result.headers.push(("content-length".into(), n.to_string()));
+            }
+            if let Some(n) = head_length {
+                result.headers.push(("content-length".into(), n));
             }
         }
         if result.status == 101 {
@@ -2626,6 +2834,95 @@ impl Host {
     }
 }
 
+impl Host {
+    /// Network grants as `register` carries them at `minor` (revision 5):
+    /// a profile's destinations from local policy when the provider gave
+    /// none, `enforcement` on every network grant at 1.2, and below 1.2
+    /// neither `enforcement` nor a range.
+    fn complete_grants(&self, manifest: &Manifest, grants: Vec<LeaseGrant>, minor: u32) -> Vec<LeaseGrant> {
+        let policy = &self.inner.config.route_policy;
+        grants
+            .into_iter()
+            .map(|mut g| {
+                if g.kind == crate::manifest::LeaseKind::Network {
+                    if g.egress.as_ref().is_none_or(Vec::is_empty) {
+                        if let Some(lease) = manifest.resources.iter().find(|l| l.id == g.id) {
+                            if let Ok(ds) = crate::set::resolve_egress(manifest, lease, policy) {
+                                g.egress = Some(ds.iter().filter_map(crate::wire::EgressDestination::from_egress).collect());
+                            }
+                        }
+                    }
+                    g.enforcement = Some(self.inner.config.egress_enforcement);
+                }
+                g.for_minor(minor)
+            })
+            .collect()
+    }
+
+    /// Fetch and render an edge forward (ABI 1.2 `forward`, revision 6
+    /// `pass_typed`): node errors are read up to 64 KiB to decide; the
+    /// node's bytes otherwise stream to the client unchanged.
+    async fn edge_forward(&self, route: &Route, request: NodeForwardRequest) -> HttpOutcome {
+        use crate::edge_rules::{edge_forward, ForwardRendered, NodeAnswer, FORWARD_INSPECT_BYTES};
+        let timeout_ms = request.timeout_ms;
+        let fetched = match &self.inner.config.node_forwarder {
+            Some(f) => match tokio::time::timeout(Duration::from_millis(timeout_ms), f.fetch(request)).await {
+                Ok(r) => r,
+                Err(_) => NodeFetch::Unreachable,
+            },
+            None => NodeFetch::Unreachable,
+        };
+        let (answer, prefix, rest) = match fetched {
+            NodeFetch::Unreachable => (NodeAnswer::Unreachable, Vec::new(), None),
+            NodeFetch::Response { status, headers, mut body } => {
+                let mut prefix = Vec::new();
+                let inspect = status >= 400 && status != 401 && status != 403;
+                if inspect {
+                    // Stop at the limit (one byte more tells an over-long body).
+                    while prefix.len() <= FORWARD_INSPECT_BYTES {
+                        match body.recv().await {
+                            Some(Ok(b)) => prefix.extend_from_slice(&b),
+                            Some(Err(())) => break,
+                            None => break,
+                        }
+                    }
+                }
+                let answer = NodeAnswer::Response { status, headers, body: inspect.then(|| prefix.clone()) };
+                (answer, prefix, Some(body))
+            }
+        };
+        match edge_forward(route, &answer) {
+            ForwardRendered::Edge { status, body } => HttpOutcome::Response {
+                status,
+                headers: vec![("content-type".into(), "application/json".into())],
+                body: ReplyBody::Bytes(Bytes::from(serde_json::to_vec(&body).unwrap_or_default())),
+            },
+            ForwardRendered::Node { status, headers } => {
+                let Some(mut rest) = rest else { return HttpOutcome::Fault(Fault::BackendUnavailable) };
+                let (tx, stream) = ChunkStream::channel(4);
+                let ack = || crate::session::Ack::new(|| {});
+                crate::spawn_named("ozma-capability-edge-forward", async move {
+                    if !prefix.is_empty() && tx.send((Chunk::Data(Bytes::from(prefix)), ack())).await.is_err() {
+                        return;
+                    }
+                    loop {
+                        let chunk = match rest.recv().await {
+                            Some(Ok(b)) => Chunk::Data(b),
+                            Some(Err(())) => Chunk::Close(Some(CLOSE_ABORTED)),
+                            None => Chunk::Close(None),
+                        };
+                        let last = matches!(chunk, Chunk::Close(_));
+                        if tx.send((chunk, ack())).await.is_err() || last {
+                            return;
+                        }
+                    }
+                });
+                HttpOutcome::Response { status, headers, body: ReplyBody::Stream(stream) }
+            }
+        }
+    }
+}
+
 fn entry_generations(state: &State, capability: &str) -> Vec<u64> {
     state
         .capabilities
@@ -2651,7 +2948,8 @@ fn forwarded_id(caller: &str, request_id: &str) -> String {
 enum Plan {
     /// A core contract; the `on_behalf_of` request's deadline (now_ms clock).
     Core(Option<Delegated>, Option<u64>),
-    Forward(Arc<Conn>, Option<Delegated>),
+    /// A provider; the `on_behalf_of` request's deadline caps the call.
+    Forward(Arc<Conn>, Option<Delegated>, Option<u64>),
     Publish,
 }
 
@@ -2714,10 +3012,32 @@ impl Relay {
 }
 
 /// Relay a streamed call's body from the caller to the provider, per hop.
-async fn relay_body(provider: Arc<Conn>, stream: String, mut body: ChunkStream, ack_timeout_ms: u64) {
+async fn relay_body(
+    provider: Arc<Conn>,
+    stream: String,
+    mut body: ChunkStream,
+    ack_timeout_ms: u64,
+    mut answered: watch::Receiver<Option<u16>>,
+) {
     let out = StreamOut::new(&stream, provider.window, ack_timeout_ms);
     loop {
-        match body.recv().await {
+        let next = tokio::select! {
+            next = body.recv() => next,
+            _ = answered.changed() => {
+                // Revision 5: answered early (resource_exhausted, an error):
+                // close the provider's stream, then acknowledge and drop the
+                // caller's frames until its close.
+                let code = answered.borrow().unwrap_or(crate::streams::CLOSE_NORMAL);
+                let _ = out.finish(&*provider, Some(code)).await;
+                while let Some(chunk) = body.recv().await {
+                    if matches!(chunk, Chunk::Close(_)) {
+                        break;
+                    }
+                }
+                return;
+            }
+        };
+        match next {
             Some(Chunk::Data(b)) => {
                 if out.send(&*provider, Chunk::Data(b)).await.is_err() {
                     return;
@@ -2741,11 +3061,23 @@ async fn pump_request_body(
     mut body: mpsc::Receiver<Result<Bytes, ()>>,
     limit: Option<u64>,
     ack_timeout_ms: u64,
+    mut answered: watch::Receiver<Option<u16>>,
 ) {
     let out = StreamOut::new(&stream, conn.window, ack_timeout_ms);
     let mut sent: u64 = 0;
     loop {
-        match body.recv().await {
+        let next = tokio::select! {
+            next = body.recv() => next,
+            _ = answered.changed() => {
+                // Revision 5: the request was answered while its body was
+                // still being sent: stop, and close with 1000 (1009 after
+                // the body-limit 413). The answer stands.
+                let code = answered.borrow().unwrap_or(crate::streams::CLOSE_NORMAL);
+                let _ = out.finish(&*conn, Some(code)).await;
+                return;
+            }
+        };
+        match next {
             Some(Ok(bytes)) => {
                 for chunk in bytes.chunks(INLINE_BODY_BYTES) {
                     sent += chunk.len() as u64;
@@ -2993,8 +3325,11 @@ pub struct RouteOwner {
     pub connected: bool,
 }
 
-/// [`Host::route_owner`]'s answer.
+/// [`Host::route_owner`]'s answer. (A route is large since ABI 1.2's
+/// `forward`; the lookup is per request and short-lived, so it stays
+/// unboxed and the API unchanged.)
 #[derive(Debug, Clone)]
+#[allow(clippy::large_enum_variant)]
 pub enum RouteLookup {
     Core { route: Option<String> },
     Capability(RouteOwner),
@@ -3060,14 +3395,14 @@ impl Conn {
         self.waiters.insert(&env.request_id, sent, Waiter::Result(tx));
         if self.writer.request(&env).await.is_err() {
             self.forget(&env.request_id);
-            return Err(Fault::Unavailable);
+            return Err(Fault::Unavailable.into());
         }
         match tokio::time::timeout(Duration::from_millis(timeout_ms), rx).await {
             Ok(Ok(r)) => r,
-            Ok(Err(_)) => Err(Fault::Uncertain),
+            Ok(Err(_)) => Err(Fault::Uncertain.into()),
             Err(_) => {
                 self.forget(&env.request_id);
-                Err(Fault::Uncertain)
+                Err(Fault::Uncertain.into())
             }
         }
     }
@@ -3113,14 +3448,14 @@ impl Conn {
                     let data = match p.data_b64.as_deref().map(crate::wire::b64_decode).transpose() {
                         Ok(d) => d.unwrap_or_default(),
                         Err(f) => {
-                            self.writer.respond_soon(request_id, Err(f.fault));
+                            self.writer.respond_soon(request_id, Err(f.fault.into()));
                             return;
                         }
                     };
                     match a.feed(p.chunk, &data, p.continues()) {
                         Ok(r) => Some(r),
                         Err(f) => {
-                            self.writer.respond_soon(request_id, Err(f.fault));
+                            self.writer.respond_soon(request_id, Err(f.fault.into()));
                             return;
                         }
                     }
@@ -3132,7 +3467,7 @@ impl Conn {
             None => match Chunk::from_payload(p) {
                 Ok(c) => c,
                 Err(f) => {
-                    self.writer.respond_soon(request_id, Err(f.fault));
+                    self.writer.respond_soon(request_id, Err(f.fault.into()));
                     return;
                 }
             },
@@ -3145,7 +3480,7 @@ impl Conn {
             Some(Assembled::Message(ChunkKind::Text, bytes)) => match String::from_utf8(bytes.to_vec()) {
                 Ok(t) => Chunk::Text(t),
                 Err(_) => {
-                    self.writer.respond_soon(request_id, Err(Fault::InvalidRequest));
+                    self.writer.respond_soon(request_id, Err(Fault::InvalidRequest.into()));
                     return;
                 }
             },

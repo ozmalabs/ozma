@@ -3,7 +3,7 @@
 //! `capability-wire-v1.json`) through the crate.
 //!
 //! The vectors are read from `$OZMA_CAPABILITY_VECTORS` or, by default, the
-//! A4 worktree next to this one (`../../sdk-a44/conformance/golden`). When
+//! A4 worktree next to this one (`../../sdk-a47/conformance/golden`). When
 //! neither exists the tests print why and pass without running.
 
 mod common;
@@ -712,7 +712,7 @@ fn receipt_steps(spec: &Value) {
                 let r = &step["result"];
                 let result: WireResult = match (r.get("Ok"), r.get("Err")) {
                     (Some(v), _) => Ok(v.clone()),
-                    (_, Some(e)) => Err(parse_fault(e.as_str().unwrap()).unwrap()),
+                    (_, Some(e)) => Err(parse_fault(e.as_str().unwrap()).unwrap().into()),
                     _ => unreachable!(),
                 };
                 receipts.commit(&scope, &env.request_id, env.digest(), result, at);

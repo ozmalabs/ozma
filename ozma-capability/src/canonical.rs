@@ -79,6 +79,27 @@ pub fn exact_number(token: &str) -> String {
     }
 }
 
+/// A number's value in one normalised form, whatever its token class
+/// (`1`, `1.0` and `10e-1` are all `1e0`): two numbers are equal by value
+/// exactly when their forms are equal.
+pub fn number_value_form(n: &serde_json::Number) -> String {
+    let t = n.to_string();
+    if t.contains(['.', 'e', 'E']) {
+        exact_number(&t)
+    } else {
+        exact_number(&format!("{t}.0"))
+    }
+}
+
+/// Whether a number has a zero fractional part (JSON Schema `integer`:
+/// `1.0` is one).
+pub fn number_is_integral(n: &serde_json::Number) -> bool {
+    let form = number_value_form(n);
+    let Some((mantissa, exp)) = form.split_once('e') else { return true };
+    let frac = mantissa.split_once('.').map_or(0, |(_, f)| f.len() as i64);
+    exp.parse::<i64>().is_ok_and(|e| e >= frac)
+}
+
 /// Whether RFC 8785 writes every number in `value` exactly as received:
 /// only integer tokens within ±(2^53 - 1). A receipt recorded under digest
 /// v1 replays only a retry for which this holds.

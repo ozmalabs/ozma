@@ -404,13 +404,94 @@ impl LifecyclePayload {
     }
 }
 
-/// One resolved egress destination of a `network` lease grant.
+/// One resolved egress destination of a `network` lease grant: a host
+/// `{protocol, host, port}` or (ABI 1.2) a range `{protocol, cidr, ports}`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EgressDestination {
     pub protocol: crate::manifest::EgressProtocol,
-    pub host: String,
-    pub port: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub port: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cidr: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ports: Option<Vec<crate::manifest::PortSpec>>,
+}
+
+impl EgressDestination {
+    /// A host destination.
+    pub fn host(protocol: crate::manifest::EgressProtocol, host: impl Into<String>, port: u32) -> Self {
+        Self { protocol, host: Some(host.into()), port: Some(port), cidr: None, ports: None }
+    }
+
+    /// The destination of a manifest or policy egress (not a profile).
+    pub fn from_egress(e: &crate::manifest::Egress) -> Option<Self> {
+        Some(Self { protocol: e.protocol?, host: e.host.clone(), port: e.port, cidr: e.cidr.clone(), ports: e.ports.clone() })
+    }
+
+    pub fn is_range(&self) -> bool {
+        self.cidr.is_some()
+    }
+
+    fn well_formed(&self) -> bool {
+        match (&self.host, self.port, &self.cidr, &self.ports) {
+            (Some(h), Some(p), None, None) => !h.is_empty() && h.len() <= 253 && (1..=65535).contains(&p),
+            (None, None, Some(c), Some(ports)) => {
+                (4..=49).contains(&c.len())
+                    && (1..=16).contains(&ports.len())
+                    && ports.iter().all(|p| match *p {
+                        crate::manifest::PortSpec::One(v) => (1..=65535).contains(&v),
+                        crate::manifest::PortSpec::Range(r) => (1..=65535).contains(&r.from) && (1..=65535).contains(&r.to),
+                    })
+            }
+            _ => false,
+        }
+    }
+}
+
+/// Whether a granted `network` lease allows a connection: a host
+/// destination by exact name or address and port, a range when `host` is
+/// an IP address in the network and the port is listed. For a DNS name the
+/// range applies to each address it resolves to at connect time.
+pub fn egress_allows(grant: &LeaseGrant, protocol: crate::manifest::EgressProtocol, host: &str, port: u32) -> bool {
+    let address: Option<std::net::IpAddr> = host.trim_start_matches('[').trim_end_matches(']').parse().ok();
+    grant.egress.iter().flatten().any(|d| {
+        if d.protocol != protocol {
+            return false;
+        }
+        if d.host.as_deref() == Some(host) && d.port == Some(port) {
+            return true;
+        }
+        match (&d.cidr, address) {
+            (Some(c), Some(a)) => {
+                crate::manifest::Cidr::parse(c).is_ok_and(|n| n.contains(a))
+                    && d.ports.iter().flatten().any(|p| p.contains(port))
+            }
+            _ => false,
+        }
+    })
+}
+
+/// How a network grant's egress is enforced (ABI 1.2 `enforcement`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Enforcement {
+    /// A provider blocks every other destination (`ozmad` on OzmaOS).
+    Enforced,
+    /// Nothing does: the capability checks each connection itself.
+    Cooperative,
+}
+
+/// The enforcement a provider reports: `enforced` for `ozmad`,
+/// `cooperative` on a conventional host.
+pub fn network_enforcement(provider: &str) -> Enforcement {
+    if provider == "ozmad" {
+        Enforcement::Enforced
+    } else {
+        Enforcement::Cooperative
+    }
 }
 
 /// A granted lease (ABI 1.1 `leaseGrant`): `{id, kind}` with the field of
@@ -432,6 +513,9 @@ pub struct LeaseGrant {
     pub address: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub egress: Option<Vec<EgressDestination>>,
+    /// ABI 1.2, network grants: how egress is enforced.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enforcement: Option<Enforcement>,
 }
 
 impl LeaseGrant {
@@ -446,6 +530,7 @@ impl LeaseGrant {
             handle: None,
             address: None,
             egress: None,
+            enforcement: None,
         }
     }
 
@@ -488,9 +573,19 @@ impl LeaseGrant {
             && self.name.as_deref().is_none_or(valid_text)
             && self.handle.as_deref().is_none_or(naming::valid_launch_handle)
             && self.address.as_ref().is_none_or(|a| !a.is_empty() && a.chars().count() <= 256)
-            && self.egress.as_ref().is_none_or(|e| {
-                e.len() <= 256 && e.iter().all(|d| !d.host.is_empty() && d.host.len() <= 253 && (1..=65535).contains(&d.port))
-            })
+            && self.egress.as_ref().is_none_or(|e| e.len() <= 256 && e.iter().all(EgressDestination::well_formed))
+    }
+
+    /// The grant as sent on a connection at `minor`: below 1.2 no
+    /// `enforcement` and no range destination.
+    pub fn for_minor(mut self, minor: u32) -> Self {
+        if minor < 2 {
+            self.enforcement = None;
+            if let Some(e) = &mut self.egress {
+                e.retain(|d| !d.is_range());
+            }
+        }
+        self
     }
 }
 
@@ -499,6 +594,46 @@ impl LeaseGrant {
 /// with that kind's field and no other, and an epoch exactly on exclusive
 /// leases. `invalid_request` otherwise, before the register handler runs.
 pub fn check_lease_grants(manifest: &crate::manifest::Manifest, leases: &[LeaseGrant]) -> Result<(), FaultError> {
+    check_lease_grants_at(manifest, Some(leases), 1)
+}
+
+/// [`check_lease_grants`] at the negotiated minor (revision 5): a 1.1+
+/// `register` without `leases` for a manifest with resources is
+/// `invalid_request`; at 1.2 every network grant reports `enforcement`,
+/// and below 1.2 neither `enforcement` nor an egress range appears.
+pub fn check_lease_grants_at(
+    manifest: &crate::manifest::Manifest,
+    leases: Option<&[LeaseGrant]>,
+    minor: u32,
+) -> Result<(), FaultError> {
+    let Some(leases) = leases else {
+        if manifest.resources.is_empty() {
+            return Ok(());
+        }
+        let want: Vec<&str> = manifest.resources.iter().map(|r| r.id.as_str()).collect();
+        return Err(invalid(format!("register without leases; the manifest requests {want:?}")));
+    };
+    check_grant_set(manifest, leases)?;
+    for grant in leases {
+        let network = grant.kind == crate::manifest::LeaseKind::Network;
+        if network && minor >= 2 && grant.enforcement.is_none() {
+            return Err(invalid(format!("lease {}: an ABI 1.2 network grant reports enforcement", grant.id)));
+        }
+        if grant.enforcement.is_some() && (!network || minor < 2) {
+            return Err(invalid(format!("lease {}: enforcement is for ABI 1.2 network grants", grant.id)));
+        }
+        for d in grant.egress.iter().flatten().filter(|d| d.is_range()) {
+            if minor < 2 {
+                return Err(invalid(format!("lease {}: an egress range needs ABI 1.2", grant.id)));
+            }
+            let e = crate::manifest::Egress { cidr: d.cidr.clone(), ports: d.ports.clone(), ..Default::default() };
+            crate::manifest::check_egress_range(&format!("lease {}", grant.id), &e).map_err(|m| invalid(m.to_string()))?;
+        }
+    }
+    Ok(())
+}
+
+fn check_grant_set(manifest: &crate::manifest::Manifest, leases: &[LeaseGrant]) -> Result<(), FaultError> {
     let mut want: Vec<&str> = manifest.resources.iter().map(|r| r.id.as_str()).collect();
     let mut have: Vec<&str> = leases.iter().map(|g| g.id.as_str()).collect();
     want.sort_unstable();
@@ -558,8 +693,22 @@ impl HelloResult {
     pub fn well_formed(&self) -> bool {
         matches!(
             (self.readmitted, self.phase, self.core_receipts),
-            (None, None, None) | (Some(true), Some(ReadmitPhase::Registered), Some(_))
+            (None, None, _) | (Some(true), Some(ReadmitPhase::Registered), Some(_))
         )
+    }
+
+    /// The capability's check at the negotiated minor (revision 5): from
+    /// ABI 1.2 every result carries `core_receipts`; below it only with
+    /// `readmitted`. A violation is an invalid response.
+    pub fn check_at(&self, minor: u32) -> bool {
+        self.well_formed()
+            && if minor >= 2 { self.core_receipts.is_some() } else { self.core_receipts.is_none() || self.readmitted.is_some() }
+    }
+
+    /// What a reconnected worker assumes about the core's receipts: the
+    /// result's `core_receipts`, or `lost` without one (a 1.1 plain hello).
+    pub fn reconnect_core_receipts(&self) -> CoreReceipts {
+        self.core_receipts.unwrap_or(CoreReceipts::Lost)
     }
 }
 
@@ -683,13 +832,79 @@ impl RequestEnvelope {
     }
 }
 
-/// A result as it travels: `Ok(value)` or `Err(fault)`.
-pub type WireResult = Result<Value, Fault>;
+/// The fault side of a result: the fault and, from ABI 1.3, an optional
+/// code (`{"Err": "conflict", "code": "scenario_node_offline"}`). serde's
+/// own `Result` encoding is externally tagged with exactly one member, so
+/// it cannot carry `code`; this type and [`result_value`] do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WireFault {
+    pub fault: Fault,
+    /// `[a-z0-9_.]{1,64}`, never user text. Kept in receipts; removed on a
+    /// connection below 1.3 ([`result_at`]).
+    pub code: Option<String>,
+}
+
+impl WireFault {
+    /// A fault with a code; a code that breaks the grammar is dropped.
+    pub fn coded(fault: Fault, code: impl Into<String>) -> Self {
+        let code = code.into();
+        Self { fault, code: valid_fault_code(&code).then_some(code) }
+    }
+}
+
+impl From<Fault> for WireFault {
+    fn from(fault: Fault) -> Self {
+        Self { fault, code: None }
+    }
+}
+
+impl PartialEq<Fault> for WireFault {
+    fn eq(&self, other: &Fault) -> bool {
+        self.fault == *other
+    }
+}
+
+/// A result as it travels: `Ok(value)` or `Err(fault and code)`.
+pub type WireResult = Result<Value, WireFault>;
+
+/// The ABI 1.3 fault code grammar, `[a-z0-9_.]{1,64}` and nothing else.
+pub fn valid_fault_code(code: &str) -> bool {
+    (1..=64).contains(&code.len()) && code.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'.')
+}
+
+/// The minor from which a fault may carry a code.
+pub const FAULT_CODE_MINOR: u32 = 3;
 
 pub fn result_value(result: &WireResult) -> Value {
     match result {
         Ok(v) => json!({ "Ok": v }),
-        Err(f) => json!({ "Err": fault_name(*f) }),
+        Err(WireFault { fault, code: Some(c) }) => json!({ "Err": fault_name(*fault), "code": c }),
+        Err(WireFault { fault, code: None }) => json!({ "Err": fault_name(*fault) }),
+    }
+}
+
+/// A result as it is sent on a connection that negotiated `minor`: the
+/// code stays at 1.3 and is removed below it; the fault never changes.
+pub fn result_at(result: &WireResult, minor: u32) -> WireResult {
+    match result {
+        Err(f) if minor < FAULT_CODE_MINOR && f.code.is_some() => Err(f.fault.into()),
+        other => other.clone(),
+    }
+}
+
+/// The result a sender writes for a fault and a code: the code only at
+/// 1.3 and only when it fits the grammar (an SDK logs a dropped code's
+/// length, never its value).
+pub fn fault_result(fault: Fault, code: Option<&str>, minor: u32) -> WireResult {
+    match code {
+        Some(c) if minor >= FAULT_CODE_MINOR && valid_fault_code(c) => Err(WireFault { fault, code: Some(c.into()) }),
+        Some(c) => {
+            if minor >= FAULT_CODE_MINOR {
+                tracing::debug!(length = c.len(), "dropped a fault code that breaks the grammar");
+            }
+            Err(fault.into())
+        }
+        None => Err(fault.into()),
     }
 }
 
@@ -708,6 +923,20 @@ pub struct ResponseEnvelope {
     pub protocol_version: Value,
     pub request_id: String,
     pub result: RawResult,
+    /// `code` beside `Err` (ABI 1.3), unchecked. Below 1.3 a result with a
+    /// code is not an envelope ([`ResponseEnvelope::check_minor`]).
+    pub code: Option<Value>,
+}
+
+impl ResponseEnvelope {
+    /// Below ABI 1.3 a result with `code` is not an envelope and closes
+    /// the connection, like any other extra member.
+    pub fn check_minor(&self, minor: u32) -> Result<(), FrameError> {
+        if self.code.is_some() && minor < FAULT_CODE_MINOR {
+            return Err(close("result is not Ok or Err"));
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -776,6 +1005,9 @@ pub fn envelope_kind(value: Value) -> Result<Envelope, FrameError> {
     let Some(Value::Object(mut result)) = map.remove("result") else {
         return Err(close("result is not Ok or Err"));
     };
+    // `{"Ok": v}`, `{"Err": f}` or (ABI 1.3, checked against the
+    // connection's minor by the receiver) `{"Err": f, "code": c}`.
+    let code = if result.len() == 2 && result.contains_key("Err") { result.remove("code") } else { None };
     if result.len() != 1 {
         return Err(close("result is not Ok or Err"));
     }
@@ -790,6 +1022,7 @@ pub fn envelope_kind(value: Value) -> Result<Envelope, FrameError> {
         protocol_version: version,
         request_id,
         result,
+        code,
     }))
 }
 
@@ -1002,7 +1235,7 @@ pub enum Sent {
 /// response fails the request with `backend_unavailable`; use
 /// [`checked_response`] to tell it from a typed `backend_unavailable`.
 pub fn check_response(response: &ResponseEnvelope, sent: &Sent) -> WireResult {
-    checked_response(response, sent).unwrap_or(Err(Fault::BackendUnavailable))
+    checked_response(response, sent).unwrap_or(Err(Fault::BackendUnavailable.into()))
 }
 
 /// `None` for a response that is invalid for the request it answers.
@@ -1011,7 +1244,15 @@ pub fn checked_response(response: &ResponseEnvelope, sent: &Sent) -> Option<Wire
         return None;
     }
     match &response.result {
-        RawResult::Err(v) => v.as_str().and_then(parse_fault).map(Err),
+        RawResult::Err(v) => {
+            let fault = v.as_str().and_then(parse_fault)?;
+            match &response.code {
+                None => Some(Err(fault.into())),
+                // A code that breaks the grammar makes the response invalid.
+                Some(Value::String(c)) if valid_fault_code(c) => Some(Err(WireFault { fault, code: Some(c.clone()) })),
+                Some(_) => None,
+            }
+        }
         RawResult::Ok(v) => {
             let ok = match sent {
                 Sent::Hello => de::<HelloResult>(v).is_ok_and(|h| {
@@ -1101,14 +1342,44 @@ pub fn abi_features(request: &Request) -> Vec<&'static str> {
 /// `invalid_request` for an ABI 1.1 field on a connection that negotiated
 /// minor 0.
 pub fn check_abi(request: &Request, minor: u32) -> Result<(), FaultError> {
-    if minor >= 1 {
-        return Ok(());
+    let as_strings = |v: Vec<&'static str>| v.into_iter().map(String::from).collect::<Vec<_>>();
+    for (needs, used) in
+        [(1, as_strings(abi_features(request))), (2, abi12_features(request)), (4, as_strings(abi14_features(request)))]
+    {
+        if minor < needs && !used.is_empty() {
+            return Err(invalid(format!("{} needs contract ABI 1.{needs}", used.join(", "))));
+        }
     }
-    let used = abi_features(request);
-    if used.is_empty() {
-        Ok(())
-    } else {
-        Err(invalid(format!("{} needs contract ABI 1.1", used.join(", "))))
+    Ok(())
+}
+
+/// The ABI 1.2 fields a request uses: an `http` context `credential`, and
+/// in `register` leases an egress range or an `enforcement` report.
+pub fn abi12_features(request: &Request) -> Vec<String> {
+    let mut used = Vec::new();
+    match request {
+        Request::Http(p) if p.context.credential.is_some() => used.push("http context credential".to_string()),
+        Request::Lifecycle(p) => {
+            for g in p.leases.iter().flatten() {
+                if g.enforcement.is_some() {
+                    used.push(format!("lease {} enforcement", g.id));
+                }
+                if g.egress.iter().flatten().any(EgressDestination::is_range) {
+                    used.push(format!("lease {} egress range", g.id));
+                }
+            }
+        }
+        _ => {}
+    }
+    used
+}
+
+/// The ABI 1.4 fields a request uses: an `http` context `auth_failed`.
+/// (The 1.3 field, a fault code, is in responses: [`ResponseEnvelope::check_minor`].)
+pub fn abi14_features(request: &Request) -> Vec<&'static str> {
+    match request {
+        Request::Http(p) if p.context.auth_failed.is_some() => vec!["http context auth_failed"],
+        _ => Vec::new(),
     }
 }
 
@@ -1118,6 +1389,25 @@ pub fn check_abi(request: &Request, minor: u32) -> Result<(), FaultError> {
 /// fields or a list) or not 1 to 16 ASCII digits is refused; an inline
 /// body must have exactly the declared length; a non-zero length needs an
 /// inline or a streamed body. Returns the declared length.
+/// [`check_body_headers`] for a result to a request of `method`
+/// (revision 5): a `HEAD` result has no body (an empty inline body counts
+/// as none) and its one well-formed `content-length` is the length a `GET`
+/// would return, not compared with a body.
+pub fn check_result_headers(
+    method: &str,
+    headers: &[(String, String)],
+    body_b64: Option<&str>,
+    streamed: bool,
+) -> Result<Option<u64>, FaultError> {
+    if method != "HEAD" {
+        return check_body_headers(headers, body_b64, streamed);
+    }
+    if streamed || body_b64.is_some_and(|b| !b.is_empty()) {
+        return Err(invalid("a HEAD result has no body"));
+    }
+    check_body_headers(headers, None, true)
+}
+
 pub fn check_body_headers(
     headers: &[(String, String)],
     body_b64: Option<&str>,
@@ -1356,8 +1646,8 @@ pub fn body_limit_result(received_bytes: u64, max_body_bytes: Option<u64>) -> Op
 pub fn handler_error_result(operation: Operation) -> WireResult {
     match operation {
         Operation::Http => Ok(json!({"status": 500, "headers": []})),
-        Operation::Lifecycle => Err(Fault::Unavailable),
-        _ => Err(Fault::BackendUnavailable),
+        Operation::Lifecycle => Err(Fault::Unavailable.into()),
+        _ => Err(Fault::BackendUnavailable.into()),
     }
 }
 
@@ -1424,3 +1714,74 @@ pub fn late_work(request: &Request, received_ms: u64, now_ms: u64, drain_timeout
         LateWork::Cancel
     }
 }
+
+/// Default `timeout_ms` of a call made outside a request (revision 5).
+pub const RPC_TIMEOUT_MS: u64 = 30_000;
+
+/// The `timeout_ms` an SDK sends on an `rpc` (revision 5): the caller's own
+/// bound (default 30000 ms), and for a call made while handling a request
+/// (`handling`: received at, timeout) no more than that request's remaining
+/// time less the reply margin. With no time left the call is refused with
+/// `uncertain` before it is sent.
+pub fn call_timeout_ms(requested_ms: Option<u64>, handling: Option<(u64, u64)>, now_ms: u64) -> Result<u64, FaultError> {
+    let bound = requested_ms.unwrap_or(RPC_TIMEOUT_MS);
+    match handling {
+        None => Ok(bound),
+        Some((received_at, timeout_ms)) => {
+            let end = received_at + timeout_ms;
+            let remaining = end.saturating_sub(REPLY_MARGIN_MS).saturating_sub(now_ms);
+            if remaining == 0 || end < REPLY_MARGIN_MS + now_ms {
+                return Err(FaultError::new(Fault::Uncertain, "the request being handled has no time left for a call"));
+            }
+            Ok(bound.min(remaining))
+        }
+    }
+}
+
+/// The deadline the core applies to an `rpc` from a capability, to its own
+/// handler or the forwarded call: the frame's `timeout_ms`, and with
+/// `on_behalf_of` (dispatched at, timeout) no later than that request's own
+/// deadline.
+pub fn core_call_deadline_ms(timeout_ms: u64, received_at_ms: u64, on_behalf_of: Option<(u64, u64)>) -> u64 {
+    let end = received_at_ms + timeout_ms;
+    match on_behalf_of {
+        Some((dispatched_at, t)) => end.min(dispatched_at + t),
+        None => end,
+    }
+}
+
+/// A provider's limit on a streamed `rpc` request body (its own, not a
+/// manifest field): past it the answer is `resource_exhausted` at once, no
+/// receipt, and the frames that still arrive are acknowledged and dropped.
+pub fn rpc_body_limit(received_bytes: u64, limit: Option<u64>) -> Option<WireResult> {
+    match limit {
+        Some(l) if received_bytes > l => Some(Err(Fault::ResourceExhausted.into())),
+        _ => None,
+    }
+}
+
+/// The close the sender of a request body sends once the request was
+/// answered before the body ended: 1009 after the body-limit 413, else
+/// 1000. The answer stands.
+pub fn answered_body_close(answer: &WireResult) -> u16 {
+    match answer {
+        Ok(v) if v.get("status").and_then(Value::as_u64) == Some(413) => crate::streams::CLOSE_TOO_BIG,
+        _ => crate::streams::CLOSE_NORMAL,
+    }
+}
+
+/// Reconnect delays (revision 5): doubling from `initial_ms`, at most
+/// `max_ms` each, while the next attempt starts before `give_up_ms`.
+pub fn reconnect_delays(initial_ms: u64, max_ms: u64, give_up_ms: u64) -> Vec<u64> {
+    let (mut out, mut spent, mut delay) = (Vec::new(), 0, initial_ms);
+    while spent + delay < give_up_ms {
+        out.push(delay);
+        spent += delay;
+        delay = (delay * 2).min(max_ms);
+    }
+    out
+}
+
+pub const RECONNECT_INITIAL_MS: u64 = 50;
+pub const RECONNECT_MAX_DELAY_MS: u64 = 2_000;
+pub const RECONNECT_GIVE_UP_MS: u64 = 60_000;
