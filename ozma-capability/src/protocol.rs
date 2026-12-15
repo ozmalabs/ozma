@@ -344,7 +344,7 @@ impl CoreConnection {
     pub fn stream_id_open(&self, id: &str) -> bool {
         self.streams.is_open(id)
             || self.streams.kind(id).is_some()
-            || matches!(self.outstanding.get(id), Some(Sent::Http(_) | Sent::Rpc | Sent::RpcStream))
+            || matches!(self.outstanding.get(id), Some(Sent::Http(_) | Sent::HttpHead | Sent::Rpc | Sent::RpcStream))
     }
 
     /// Classify one frame body.

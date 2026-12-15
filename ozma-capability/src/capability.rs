@@ -354,13 +354,16 @@ impl HttpResponse {
 }
 
 /// A routed `rpc` call.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct RpcRequest {
     pub contract: String,
     pub major: u32,
     pub method: String,
     pub args: Map<String, Value>,
     pub context: RpcContext,
+    /// A streamed request body (ABI 1.1 `streamed`), bounded by
+    /// [`Capability::rpc_body_limit`].
+    pub body: Option<Body>,
 }
 
 /// An event delivery.
@@ -391,6 +394,15 @@ pub trait Capability: Send + Sync + 'static {
     async fn rpc(&self, request: RpcRequest, cx: Cx) -> Result<Value, HandlerError> {
         let _ = (request, cx);
         Err(Fault::Unsupported.into())
+    }
+
+    /// This provider's own limit on a streamed `rpc` request body (not a
+    /// manifest field; revision 5). Past it the runtime answers
+    /// `resource_exhausted` at once, keeps no receipt, and acknowledges and
+    /// drops the frames that still arrive. `None`: unbounded.
+    fn rpc_body_limit(&self, contract: &str, method: &str) -> Option<u64> {
+        let _ = (contract, method);
+        None
     }
 
     async fn event(&self, event: EventDelivery, cx: Cx) -> Result<(), HandlerError> {

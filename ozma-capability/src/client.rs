@@ -337,6 +337,24 @@ pub struct CallOptions {
     pub on_behalf_of: Option<String>,
 }
 
+/// The streamed parts of a [`CoreClient::call_stream`].
+#[derive(Debug, Default)]
+pub struct StreamCall {
+    /// The request body, sent as `stream` data frames.
+    pub body: Option<mpsc::Receiver<Bytes>>,
+    /// Accept a streamed result.
+    pub response_stream: bool,
+    pub options: CallOptions,
+}
+
+/// The answer to a [`CoreClient::call_stream`].
+#[derive(Debug)]
+pub enum RpcReply {
+    Value(Value),
+    /// `{streamed: true, ...}` and the body's chunks until `close`.
+    Streamed { head: Value, body: ChunkStream },
+}
+
 impl CoreClient {
     /// Call a method of a required contract. A missing reply by the
     /// deadline is `uncertain`; retry with the same `request_id` to learn
@@ -386,6 +404,116 @@ impl CoreClient {
         );
         let value = self.inner.request(env, Sent::Rpc, timeout_ms).await?;
         Ok((value, request_id))
+    }
+
+    /// A streamed call (ABI 1.1 `streamed` / `response_stream`, revision
+    /// 5): the request body goes as `stream` data frames on the call's
+    /// request ID, and with `response_stream` the provider may answer
+    /// `{streamed: true, ...}` followed by its body as data frames, which
+    /// [`RpcReply::Streamed`] hands over. When the call is answered before
+    /// its body is sent, the rest of the body is not sent and the stream
+    /// ends with `close` 1000 (1009 after a 413).
+    pub async fn call_stream(
+        &self,
+        contract: &str,
+        major: u32,
+        method: &str,
+        args: Value,
+        call: StreamCall,
+    ) -> Result<RpcReply, FaultError> {
+        let inner = &self.inner;
+        if inner.minor.load(Ordering::Relaxed) < 1 {
+            return Err(FaultError::new(Fault::Unsupported, "streamed rpc needs contract ABI 1.1"));
+        }
+        let manifest = &inner.runtime.manifest;
+        check_call(manifest, contract, major, method)?;
+        if let Some(obo) = &call.options.on_behalf_of {
+            if !lock(&inner.inflight).contains_key(obo) && !lock(&inner.open_websockets).contains(obo) {
+                return Err(FaultError::new(Fault::Denied, format!("{obo} is not in flight")));
+            }
+        }
+        let Value::Object(args) = args else {
+            return Err(FaultError::new(Fault::InvalidRequest, "args must be an object"));
+        };
+        let timeout_ms = call.options.timeout_ms.unwrap_or(DEFAULT_CALL_TIMEOUT_MS);
+        let request_id = call.options.request_id.clone().unwrap_or_else(|| inner.runtime.ids.next());
+        // The response stream must be open before the answer can arrive.
+        let response = call.response_stream.then(|| {
+            let (tx, stream) = ChunkStream::channel(inner.window());
+            let mut streams = lock(&inner.streams);
+            streams.open(&request_id);
+            streams.set_kind(&request_id, crate::streams::StreamKind::Rpc);
+            drop(streams);
+            lock(&inner.feeds).insert(request_id.clone(), Feed { tx, limit: None, declared: None, received: 0, end: None });
+            stream
+        });
+        let env = RequestEnvelope::new(
+            request_id.clone(),
+            Request::Rpc(RpcPayload {
+                contract: contract.into(),
+                major,
+                method: method.into(),
+                args,
+                timeout_ms,
+                on_behalf_of: call.options.on_behalf_of.clone(),
+                context: None,
+                streamed: call.body.as_ref().map(|_| true),
+                response_stream: call.response_stream.then_some(true),
+            }),
+        );
+        let sent = if call.response_stream { Sent::RpcStream } else { Sent::Rpc };
+        let (answered_tx, answered_rx) = watch::channel(None::<u16>);
+        let pump = call.body.map(|mut body| {
+            let out = StreamOut::new(&request_id, inner.window(), timeout_ms);
+            let port = inner.clone();
+            let mut answered = answered_rx.clone();
+            crate::spawn_named("ozma-capability-call-body", async move {
+                loop {
+                    tokio::select! {
+                        next = body.recv() => match next {
+                            Some(b) => {
+                                if out.send(&*port, Chunk::Data(b)).await.is_err() {
+                                    return;
+                                }
+                            }
+                            None => {
+                                let _ = out.finish(&*port, None).await;
+                                return;
+                            }
+                        },
+                        changed = answered.changed() => {
+                            // Answered before the body ended (revision 5).
+                            let code = if changed.is_ok() { *answered.borrow() } else { None };
+                            let _ = out.finish(&*port, Some(code.unwrap_or(crate::streams::CLOSE_NORMAL))).await;
+                            return;
+                        }
+                    }
+                }
+            })
+        });
+        let result = inner.request(env, sent, timeout_ms).await;
+        if let Some(pump) = &pump {
+            if !pump.is_finished() {
+                let code = match &result {
+                    Ok(v) => crate::wire::answered_body_close(&Ok(v.clone())),
+                    Err(_) => crate::streams::CLOSE_NORMAL,
+                };
+                let _ = answered_tx.send(Some(code));
+            }
+        }
+        match (result, response) {
+            (Ok(v), Some(stream)) if v.get("streamed") == Some(&Value::Bool(true)) => {
+                Ok(RpcReply::Streamed { head: v, body: stream })
+            }
+            (other, response) => {
+                if response.is_some() {
+                    lock(&inner.feeds).remove(&request_id);
+                    let mut streams = lock(&inner.streams);
+                    streams.drop_stream(&request_id);
+                }
+                other.map(RpcReply::Value)
+            }
+        }
     }
 
     /// Publish on a topic declared in `events.publish`.
@@ -719,14 +847,6 @@ impl Inner {
                     me.on_lifecycle(env, p).await;
                 });
             }
-            Request::Rpc(p) if p.is_streamed() => {
-                // A streamed request body: no Rust handler takes one yet.
-                self.drop_body(&env.request_id);
-                let _ = self
-                    .writer
-                    .respond(&env.request_id, &Err(Fault::Unsupported.into()))
-                    .await;
-            }
             Request::Http(_) | Request::Rpc(_) | Request::Event(_) => self.on_call(env).await,
             Request::Hello(_) => {}
         }
@@ -987,6 +1107,21 @@ impl Inner {
                     Some(big_rx),
                 )
             }
+            Request::Rpc(p) if p.is_streamed() => {
+                // A streamed rpc body, bounded by the provider's own limit.
+                let limit = runtime.capability.rpc_body_limit(&p.contract, &p.method);
+                let (tx, stream) = ChunkStream::channel(self.window());
+                let (big_tx, big_rx) = oneshot::channel();
+                lock(&self.streams).open(&env.request_id);
+                lock(&self.feeds).insert(
+                    env.request_id.clone(),
+                    Feed { tx, limit, declared: None, received: 0, end: Some(big_tx) },
+                );
+                (
+                    Some(Body::Stream(BodyStream { inner: stream, limit, received: 0, declared: None, done: false })),
+                    Some(big_rx),
+                )
+            }
             _ => (None, None),
         };
         let cx = Cx::new(env.request_id.clone(), deadline, CoreClient { inner: self.clone() });
@@ -1025,7 +1160,13 @@ impl Inner {
             }
             let (result, streamer) = result;
             if let Some((scope, digest)) = &receipt_for_task {
-                lock(&me.runtime.receipts).commit(scope, &request_id, *digest, result.clone(), now);
+                if streamer.as_ref().is_some_and(Streamer::is_no_receipt) {
+                    // Revision 5: past the provider's body limit nothing ran,
+                    // so no receipt is kept and a retry runs.
+                    lock(&me.runtime.receipts).cancel(scope, &request_id, *digest, false, now);
+                } else {
+                    lock(&me.runtime.receipts).commit(scope, &request_id, *digest, result.clone(), now);
+                }
             }
             if Instant::now() < deadline {
                 let _ = me.writer.respond(&request_id, &result).await;
@@ -1074,18 +1215,29 @@ impl Inner {
                     session: None,
                     auth_method: None,
                 });
-                let r = capability
-                    .rpc(
-                        RpcRequest {
-                            contract: p.contract,
-                            major: p.major,
-                            method: p.method,
-                            args: p.args,
-                            context,
-                        },
-                        cx,
-                    )
-                    .await;
+                let handled = capability.rpc(
+                    RpcRequest { contract: p.contract, major: p.major, method: p.method, args: p.args, context, body },
+                    cx,
+                );
+                let r = match too_large {
+                    Some(mut over) => {
+                        tokio::pin!(handled);
+                        // The limit signal comes before the body stream ends,
+                        // so it is checked first.
+                        tokio::select! {
+                            biased;
+                            end = &mut over => match end {
+                                // resource_exhausted at once, no receipt.
+                                Ok(BodyEnd::TooLarge) => {
+                                    return (crate::wire::rpc_body_limit(1, Some(0)).unwrap_or(Err(Fault::ResourceExhausted.into())), Some(Streamer::NoReceipt));
+                                }
+                                _ => handled.await,
+                            },
+                            r = &mut handled => r,
+                        }
+                    }
+                    None => handled.await,
+                };
                 (r.or_else(|e| handler_result(Operation::Rpc, e)), None)
             }
             Request::Event(p) => {
@@ -1226,6 +1378,19 @@ impl Inner {
                 (Ok(head(json!({}))), Some(Streamer::WebSocket(stream.to_string(), inbound, run, p.timeout_ms, limit)))
             }
             _ if status == 101 => (crate::wire::handler_error_result(Operation::Http), None),
+            // Revision 5: a result to a forwarded HEAD has no body; its one
+            // content-length is the length a GET would return (the full
+            // body's, unless the handler set one).
+            body if p.method == crate::manifest::Method::Head => {
+                let mut v = head(json!({}));
+                let has_length = headers.iter().any(|(n, _)| n == "content-length");
+                if let (ResponseBody::Full(bytes), false) = (&body, has_length) {
+                    if let Some(h) = v["headers"].as_array_mut() {
+                        h.push(json!(["content-length", bytes.len().to_string()]));
+                    }
+                }
+                (Ok(v), None)
+            }
             ResponseBody::Full(bytes) if bytes.len() <= INLINE_BODY_BYTES => {
                 (Ok(head(json!({"body_b64": crate::wire::b64_encode(&bytes)}))), None)
             }
@@ -1253,12 +1418,20 @@ enum Streamer {
     /// Stream, inbound messages, handler, acknowledgement deadline, and the
     /// route's `max_message_bytes`.
     WebSocket(String, ChunkStream, crate::capability::WsHandler, u64, u64),
+    /// Nothing to stream; the answer keeps no receipt (an rpc body past
+    /// the provider's limit).
+    NoReceipt,
 }
 
 impl Streamer {
+    fn is_no_receipt(&self) -> bool {
+        matches!(self, Streamer::NoReceipt)
+    }
+
     async fn run(self, inner: Arc<Inner>) {
         let window = inner.window();
         match self {
+            Streamer::NoReceipt => {}
             Streamer::Bytes(stream, bytes, ack_ms) => {
                 let out = StreamOut::new(&stream, window, ack_ms);
                 for chunk in bytes.chunks(INLINE_BODY_BYTES) {
