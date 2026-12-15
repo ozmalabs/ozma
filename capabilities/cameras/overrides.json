@@ -36,11 +36,14 @@
       "methods": [
         "nodes.get",
         "nodes.list",
+        "secrets.close",
         "secrets.derive",
+        "secrets.open",
         "secrets.seal",
+        "secrets.unseal",
         "settings.get"
       ],
-      "reason": "`nodes.list` for `state.nodes` scans (`camera_connect.py:207`, `camera_recording.py:733,799`, `doorbell.py:284,441`); `nodes.get` for `state.nodes.get` (`camera_connect.py:158,285`, `camera_recording.py:808`); `focus.active` is not needed: doorbell reads `state.active_node_id` only to tag alerts (`doorbell.py:337,376,412`) and gets it from `nodes.list`'s active node. `secrets.derive` replaces `key_store.derive_subkey(\"footage\")` (`camera_recording.py:1057`) and `secrets.seal` the local AES-GCM sealing of footage with the derived key (`_seal_segment`), since the derived key is a handle; `settings.get` for the `settings` lease"
+      "reason": "`nodes.list` for `state.nodes` scans (`camera_connect.py:207`, `camera_recording.py:733,799`, `doorbell.py:284,441`); `nodes.get` for `state.nodes.get` (`camera_connect.py:158,285`, `camera_recording.py:808`); `focus.active` is not needed: doorbell reads `state.active_node_id` only to tag alerts (`doorbell.py:337,376,412`) and gets it from `nodes.list`'s active node. `secrets.derive` replaces `key_store.derive_subkey(\"footage\")` (`camera_recording.py:1057`) and `secrets.seal` the local AES-GCM sealing of footage with the derived key (`_seal_segment`), since the derived key is a handle; `settings.get` for the `settings` lease; `secrets.open`/`secrets.unseal` for the `recording-backend-credentials` lease (S3 and share credentials sealed at rest, opened and unsealed when a backend connects) and `secrets.close` to release every handle after use (from R-cameras, handle hygiene; CAM-SECRETS-METHODS)."
     },
     "mesh-connect": {
       "methods": [
@@ -175,6 +178,13 @@
         "egress": {
           "profile": "ai-model-endpoints"
         }
+      },
+      {
+        "id": "media-dataplane",
+        "kind": "port",
+        "name": "tcp:cameras-dataplane (snapshot and HLS references)",
+        "use": "exclusive",
+        "access": "read-write"
       }
     ]
   },
@@ -183,13 +193,14 @@
     "`cameras-state`: `cameras.json` (camera registry with RTSP URLs and credentials), `guest_tokens.json`, `push_webhooks.json` and the access log. `camera-connect-state`: legacy `controller/camera_connect_data` (`camera_registrations.json`). `recording-state`: legacy `controller/recording_data` (`policies.json`, local footage). `hls-output`: legacy `controller/static/cameras` (`main.py:334`), today served by the core's static mount (CAM-STATIC).",
     "`footage-key`: `secrets.derive` of purpose `footage` replaces the raw 32-byte HKDF subkey (`camera_recording.py:31,1057`); footage is sealed with `secrets.seal`. `recording-backend-credentials`: S3 and share credentials of recording backends (legacy comment: stored encrypted by key_store, `camera_recording.py:244`). Camera RTSP passwords in `cameras.json` should also become handles.",
     "`gpu-encode`: ffmpeg transcodes through `codec_manager.get_ffmpeg_args`, shared with video-streams.",
-    "`whip-media` and `doorbell-vban`: WebRTC media from phones arrives on aiortc's ephemeral UDP ports; the doorbell bridge sends and receives VBAN UDP. Media data planes, never capability IPC.",
+    "`whip-media` and `doorbell-vban`: WebRTC media from phones arrives on aiortc's ephemeral UDP ports (ICE and RTP, `whip-media`); the doorbell bridge binds UDP 6982 for VBAN from the node and sends VBAN to the node's port 6980 (`doorbell-vban`). Media data planes, never capability IPC (R-cameras uses both as declared).",
+    "`media-dataplane`: the cameras data-plane TCP listener (from R-cameras): single-use snapshot URLs (30 s) that `GET /api/v1/cameras/{camera_id}/snapshot` answers with a `307`, and the HLS files at the legacy `/cameras/<id>/...` paths, served only while the camera is active and not disabled. The host maps `/cameras/<id>/...` and the snapshot URL base to it, or publishes its base URL (CAM-MEDIA-ROUTES, CAM-STATIC).",
     "Egress profiles: camera addresses, Frigate, recording backends, push-webhook URLs and the advisor endpoint are all configured at run time, so each lease names a profile local policy defines."
   ],
   "open_issues": [
     {
       "id": "CAM-MEDIA-ROUTES",
-      "text": "Media bytes on HTTP routes: `GET /api/v1/cameras/{camera_id}/snapshot` returns a JPEG; `POST /api/v1/nodes/{node_id}/phone-video` and `.../phone-video-downlink` carry base64 frames in JSON (`frame_base64`), and the two `.../latest` routes return image bytes (`mobile_enrollment.py:3135-3160`). Forwarding them through the core puts media on capability IPC. Proposal, consistent with video-streams VS-MEDIA-ROUTES: phones send frames over ozma-transport or WHIP (already used by `cameras.whip`), the snapshot route answers with a short-lived reference to a cameras data-plane listener, and the frame routes are retired after a deprecation window. Decide with video-streams before S-cameras."
+      "text": "Media bytes on HTTP routes: `GET /api/v1/cameras/{camera_id}/snapshot` returns a JPEG; `POST /api/v1/nodes/{node_id}/phone-video` and `.../phone-video-downlink` carry base64 frames in JSON (`frame_base64`), and the two `.../latest` routes return image bytes (`mobile_enrollment.py:3135-3160`). Forwarding them through the core puts media on capability IPC. Proposal, consistent with video-streams VS-MEDIA-ROUTES: phones send frames over ozma-transport or WHIP (already used by `cameras.whip`), the snapshot route answers with a short-lived reference to a cameras data-plane listener, and the frame routes are retired after a deprecation window. Decide with video-streams before S-cameras. GEN-8: R-cameras' manifest sets `max_body_bytes: 0` on `nodes.node_id.phone-video.write` and `nodes.node_id.phone-video-downlink.write` so the edge refuses the frame bodies (413). Not adopted here: this manifest still describes the legacy worker, which takes the frames until the routes are retired; the limit belongs to the Rust implementation's manifest only."
     },
     {
       "id": "CAM-ALERT-CALLBACK",
@@ -197,7 +208,7 @@
     },
     {
       "id": "CAM-STATIC",
-      "text": "Mobile-camera HLS is written to `controller/static/cameras` and served by the core's root StaticFiles mount, like video-streams' VS-STATIC. The core must not serve capability output; cameras needs its own data-plane listener or hands the stream to video-streams."
+      "text": "Mobile-camera HLS is written to `controller/static/cameras` and served by the core's root StaticFiles mount, like video-streams' VS-STATIC. The core must not serve capability output; cameras needs its own data-plane listener or hands the stream to video-streams. GEN-8: the listener is declared as the `media-dataplane` port lease (R-cameras serves HLS there); open until the edge mapping of `/cameras/<id>/...` to it (or a published base URL) is decided with video-streams' VS-STATIC."
     },
     {
       "id": "CAM-RECORDING-TRIGGERS",
@@ -237,6 +248,16 @@
       "id": "CAM-FOOTAGE-UPLOAD",
       "text": "Footage segments go to Connect storage with `connect.upload_storage_object` (the legacy `connect.upload_footage` does not exist on `OzmaConnect`, so the Connect recording backend fails today). Sealed segments are bulk data and exceed the 32 KiB inline RPC limit; mesh-connect MC-BLOB proposes presigned upload URLs, which cameras would then use through a `network` lease to Connect storage (egress profile to be named by mesh-connect). Decide with mesh-connect.",
       "resolution": "A4.4 streamed rpc (revision 4 row 10, mesh-connect MC-BLOB resolved): the Connect recording backend uploads each sealed segment with `connect.upload_storage_object` as a streamed request body (`size`, `sha256`, key under `footage/`), so segments over 32 KiB need no presigned URL and no extra egress profile. Sealed segments are recorded, encrypted files uploaded in the background, not live media, so they may cross the capability socket like msp-it artifacts; the live camera streams stay on the data plane (CAM-MEDIA-ROUTES). The legacy `connect.upload_footage` call, which does not exist, is replaced by this method at S-cameras. The manifest declares contract ABI 1.1 so the worker can send streamed calls."
+    },
+    {
+      "id": "CAM-SECRETS-METHODS",
+      "text": "R-cameras calls core `secrets.open`, `secrets.unseal` and `secrets.close` (recording-backend credentials and handle hygiene), which the contract's core `methods` did not list (R-cameras README, *Manifest* and *Needs*; manifest delta).",
+      "resolution": "GEN-8: added to `requires_methods.core`; the core requirement stays `min_minor` 4 (`secrets.open`/`unseal` are minor 4 under C4-WIRE-NAMES)."
+    },
+    {
+      "id": "CAM-DATAPLANE-LEASE",
+      "text": "R-cameras serves snapshots and HLS from its own data-plane TCP listener, which needs a port lease the contract did not list (R-cameras README, *Manifest* and *Needs*; manifest delta).",
+      "resolution": "GEN-8: lease `media-dataplane` (port, exclusive) added, identical to the port's; `whip-media` and `doorbell-vban` were already declared and match. CAM-MEDIA-ROUTES and CAM-STATIC stay open for the edge mapping and the client changes."
     }
   ],
   "abi_1_1": {
@@ -271,5 +292,10 @@
       "shadowed_by": "GET /api/v1/cameras/{camera_id}",
       "issue": "CAM-PRECEDENCE"
     }
+  },
+  "port": {
+    "branch": "controller-migration/r-cameras",
+    "commit": "aaa51281b",
+    "status": "impl"
   }
 }

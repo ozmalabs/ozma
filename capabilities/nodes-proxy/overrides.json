@@ -336,5 +336,10 @@
       "text": "A4.5 `forward` `errors: map` keeps a node error's status only when its JSON body has a `detail` member; ozma-node answers typed errors as `{code, error}` (`video.*`, `display.*`, `serial.*`) or `{supported: false, capability}`, which the legacy handlers passed through with their status (`api.py:9406-9417`, `9488-9493`, `9318-9324`, `10510-10512`) and `map` turns into 502 `Node returned HTTP <status>`; `relay` would keep them but also relay untyped node errors that legacy mapped to 502. Affects the four nodes-proxy edge-forward routes and video-streams' node snapshot and HLS. Proposal: A4.6 adds a `typed` matcher to `forward` (for example `errors: {\"keep_json_members\": [\"code\", \"supported\"]}`), or ozma-node wraps typed errors in `{detail: {...}}`; until then the dashboard sees 502 for these cases.",
       "resolution": "A4.6 (SDK `a7e1155`, revision 6) route `forward.pass_typed`, ABI 1.3, applied by GEN-6. Matchers per route as legacy tested them: `video` passes `{code, error}` with a `video.` code, `display/mjpeg` a `code` starting `display.` or `video.`, `serial/stream` `{code, error}` with a `serial.` code, each at 400-499, 501 and 503, and all five operations pass `{supported: false, capability}` at 501 (`rpa/screenshot` only that one, as legacy). The manifest declares contract minor 3. The prefixes legacy used on other surfaces (`usb.`/`usb-`, `backup.`, `storage.`/`apps.`/`self.`/`thermal.`, `desktop.`/`wallpaper.`, `bluetooth`, `mesh`, bus errors) belong to routes that call the node through `nodes.http`, where nodes-proxy renders the node's typed document itself with its status, so they need no `pass_typed`. Deliberate differences, recorded: (1) the edge passes the node's bytes where legacy re-serialised them; (2) a typed node 403, which legacy's video, serial and display handlers passed as 403, is now 502 `node_credential_rejected`, because the edge never passes a node 401 or 403 (revision 6, *Evaluation* step 2); (3) a typed document at 500, 502 or 504 becomes 502 `Node returned HTTP <status>`, where legacy kept its status."
     }
-  ]
+  ],
+  "port": {
+    "branch": "controller-migration/r-nodes-proxy",
+    "commit": "e5af47c06",
+    "status": "impl"
+  }
 }

@@ -80,11 +80,12 @@
     },
     "mesh-connect": {
       "methods": [
+        "connect.authenticated",
         "connect.fetch_connect_app",
         "connect.list_connect_apps",
         "connect.publish_app"
       ],
-      "reason": "`connect.<reference>` resolved from `ozma_apps.py`: `connect_client.fetch_connect_app`, `list_connect_apps`, `publish_app`."
+      "reason": "`connect.<reference>` resolved from `ozma_apps.py`: `connect_client.fetch_connect_app`, `list_connect_apps`, `publish_app`. `connect.authenticated` because `ozma_apps.py` checks the Connect login before it lists, fetches or publishes Connect apps (from R-screens, SCR-CONNECT-AUTH)."
     }
   },
   "manifest": {
@@ -158,5 +159,22 @@
     "`screen-ws`: `SCREEN_WS_PORT = 7391` (`screen_server.py:55`), the WebSocket that display clients connect to directly (not an edge route).",
     "`display-serial`: serial, UDP and HID drivers for LED matrices and 7-segment displays (`screen_drivers.py:369`, `408`). `display-devices`: WLED UDP (`spatial_runtime.py:152`, port 21324) and UDP drivers, configured per device.",
     "`wallpaper-providers`: `https://api.unsplash.com`, `https://api.pexels.com`, `https://www.bing.com` (`wallpaper_sources.py:137-204`); a profile because three hosts. API keys are `wallpaper-keys`."
-  ]
+  ],
+  "resolved_issues": [
+    {
+      "id": "SCR-CONNECT-AUTH",
+      "text": "R-screens checks the Ozma Connect login (`connect.authenticated`) before listing, fetching or publishing Connect apps, as `ozma_apps.py` does, and the contract's mesh-connect requirement did not list it (R-screens README, *Manifest*).",
+      "resolution": "GEN-8: mesh-connect already provides `connect.authenticated`; screens now requires it and mesh-connect lists screens as a consumer."
+    },
+    {
+      "id": "SCR-CONTROL-ARGS",
+      "text": "`controls.execute_action` took only `action`, `target` and `value`, but the screens widget and remote-display action paths pass legacy's keyword arguments `session`, `selector`, `destination_id` and `channel_map` (`ozma_apps.py:1747-1820`; R-screens README, *Differences*).",
+      "resolution": "GEN-8: control-surfaces' `rpc.controls.execute_action.request` gains the four optional members with legacy's bounds (`controls.py:69-100`, `ozma_apps.py:140-158`); see control-surfaces' contract. R-control-surfaces still rejects them as unknown arguments until it adopts the schema."
+    }
+  ],
+  "port": {
+    "branch": "controller-migration/r-screens",
+    "commit": "4a840333b",
+    "status": "impl"
+  }
 }

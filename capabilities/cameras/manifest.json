@@ -28,8 +28,11 @@
         "methods": [
           "nodes.get",
           "nodes.list",
+          "secrets.close",
           "secrets.derive",
+          "secrets.open",
           "secrets.seal",
+          "secrets.unseal",
           "settings.get"
         ]
       },
@@ -553,6 +556,13 @@
         "egress": {
           "profile": "ai-model-endpoints"
         }
+      },
+      {
+        "id": "media-dataplane",
+        "kind": "port",
+        "name": "tcp:cameras-dataplane (snapshot and HLS references)",
+        "use": "exclusive",
+        "access": "read-write"
       }
     ],
     "dispatch": {

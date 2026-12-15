@@ -173,5 +173,63 @@
       "shadowed_by": "GET /api/v1/tests/{test_id}",
       "issue": "RV-PRECEDENCE"
     }
+  },
+  "port": {
+    "branch": "controller-migration/r-rpa-vision",
+    "commit": "89237e361",
+    "status": "in-progress"
+  },
+  "events": {
+    "publish": {
+      "org.ozma.controller.rpa-vision.ocr.trigger": {
+        "legacy": "ocr.trigger",
+        "consumers": [
+          "home-iot"
+        ],
+        "schema": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "pattern_id",
+            "severity",
+            "category",
+            "description",
+            "match_text",
+            "source_id",
+            "timestamp"
+          ],
+          "properties": {
+            "pattern_id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "`TriggerPattern.id`; home-iot sets the system alert layer `ocr-<pattern_id>`."
+            },
+            "severity": {
+              "type": "string",
+              "description": "`info`, `warning`, `error` or `critical` (`ocr_triggers.py:48`)."
+            },
+            "category": {
+              "type": "string",
+              "description": "`kernel`, `bios`, `windows`, `application`, `custom` or empty."
+            },
+            "description": {
+              "type": "string"
+            },
+            "match_text": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "source_id": {
+              "type": "string"
+            },
+            "timestamp": {
+              "type": "number",
+              "description": "Unix time in seconds."
+            }
+          },
+          "description": "Payload `OCRTriggerManager._scan_source` builds (`ocr_triggers.py:258-271`), published by `main.py:466-470` as `{type: \"ocr.trigger\", **data}` (from R-home-iot: the schema declared no properties)."
+        }
+      }
+    }
   }
 }

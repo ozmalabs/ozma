@@ -29,7 +29,16 @@
           "nodes.get",
           "nodes.http",
           "nodes.list",
-          "settings.get"
+          "settings.get",
+          "settings.set"
+        ]
+      },
+      {
+        "contract": "org.ozma.controller.automation",
+        "major": 1,
+        "min_minor": 0,
+        "methods": [
+          "scenarios.list"
         ]
       }
     ],
@@ -68,6 +77,16 @@
           "POST"
         ],
         "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "esphome.grants.admin",
+        "path": "/api/v1/esphome/grants",
+        "methods": [
+          "GET",
+          "PUT"
+        ],
+        "scope": "admin",
         "kind": "http"
       },
       {
@@ -401,7 +420,7 @@
         "kind": "setting",
         "name": "home-iot",
         "use": "exclusive",
-        "access": "read"
+        "access": "read-write"
       },
       {
         "id": "iot-state",
@@ -509,6 +528,26 @@
         "name": "VLAN interface for the IoT network",
         "use": "exclusive",
         "access": "read-write"
+      },
+      {
+        "id": "rgb-outputs",
+        "kind": "network",
+        "name": "WLED, Art-Net and Ambilight (Adalight/DRGB) UDP destinations",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "rgb-outputs"
+        }
+      },
+      {
+        "id": "parity-nodes",
+        "kind": "network",
+        "name": "node API origins for the admin-only `node_url` form of the node RGB graph routes",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "parity-nodes"
+        }
       }
     ],
     "dispatch": {

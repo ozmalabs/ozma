@@ -15,7 +15,7 @@
       "consumers": [
         "screens"
       ],
-      "description": "Run one control action (`ControlManager._execute_action`, `controls.py:385`) such as `scenario.activate`, `audio.volume`, `motion.preset`, `power.on`. Faults: `invalid_request` for an unknown action.",
+      "description": "Run one control action (`ControlManager._execute_action`, `controls.py:385`) such as `scenario.activate`, `audio.volume`, `motion.preset`, `power.on`. Besides `action`, `target` and `value`, the caller may pass legacy's keyword arguments `session`, `selector`, `destination_id` and `channel_map` (`controls.py:385-394`), which the screens widget and remote-display action paths send (`ozma_apps.py:1747-1820`; from R-screens and R-control-surfaces, SCR-CONTROL-ARGS): absent means legacy's `None`. Callers follow legacy's binding rules (`session` only with `media.*`, `selector` with `audio.*`, `destination_id` only and always with `audio.route.output`, `channel_map` only and always with `audio.route.channel_map`). Faults: `invalid_request` for an unknown action or a request outside this schema.",
       "request": {
         "type": "object",
         "additionalProperties": false,
@@ -29,7 +29,36 @@
             "type": "string",
             "maxLength": 256
           },
-          "value": {}
+          "value": {},
+          "session": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024,
+            "description": "Media session selector (GSMTC) for `media.*` actions; legacy keyword `session` (`controls.py:69`, `ozma_apps.py:1747`, `api.py:13027`). Non-empty, no control characters."
+          },
+          "selector": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8192,
+            "description": "Explicit endpoint, stream or route selector for `audio.*` actions; legacy keyword `selector` (`controls.py:70`, `ozma_apps.py:1815`, `api.py:13027`). Non-empty, no control characters; route and mix-bus selectors at most 128 UTF-8 bytes."
+          },
+          "destination_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "Stable destination Plumb ID, only for `audio.route.output` (required there); legacy keyword `destination_id` (`controls.py:71-87`). At most 128 UTF-8 bytes, no control characters."
+          },
+          "channel_map": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 8,
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 7
+            },
+            "description": "Static channel map of source indices, only for `audio.route.channel_map` (required there); legacy keyword `channel_map` (`controls.py:72`, `88-100`)."
+          }
         },
         "required": [
           "action",
@@ -169,5 +198,10 @@
       "text": "`osc-listen` was the single port `udp:9000`; legacy lets each OSC surface choose `listen_port`, so other ports were refused (R-control-surfaces).",
       "resolution": "GEN-7: `osc-listen` is the port range `udp:9000-9015`, one port per configured surface; a `listen_port` outside the range is refused. A lease per surface was rejected because surfaces are configured at run time and the manifest is static."
     }
-  ]
+  ],
+  "port": {
+    "branch": "controller-migration/r-control-surfaces",
+    "commit": "3df345f0e",
+    "status": "impl"
+  }
 }

@@ -9,7 +9,7 @@
   "open_issues": [
     {
       "id": "AU-PHONE-PCM",
-      "text": "`POST /api/v1/nodes/{node_id}/phone-audio`, `POST .../phone-audio-downlink` and `GET .../phone-audio-downlink/latest` carry PCM audio as base64 in JSON (`pcm_base64`, `mobile_enrollment.py:3119-3200`), so audio samples would cross capability IPC, and the handler state lives in mesh-connect's `MobileEnrollmentManager`. Proposal: phone audio moves to ozma-transport (the phone as a transport peer, RTP/Opus) and these routes become control only (start, stop, status), served by audio; until then they stay in the legacy worker. A3 should also record the audio -> mesh-connect call (`manager.ingest_phone_audio`) or move the routes to mesh-connect. Until it is resolved, the three phone-audio routes stay on the legacy worker at cutover (R-audio refuses them: 413 with a body, else 501 `audio.phone_pcm_not_served`), so `R-audio.cut` must exclude them."
+      "text": "`POST /api/v1/nodes/{node_id}/phone-audio`, `POST .../phone-audio-downlink` and `GET .../phone-audio-downlink/latest` carry PCM audio as base64 in JSON (`pcm_base64`, `mobile_enrollment.py:3119-3200`), so audio samples would cross capability IPC, and the handler state lives in mesh-connect's `MobileEnrollmentManager`. Proposal: phone audio moves to ozma-transport (the phone as a transport peer, RTP/Opus) and these routes become control only (start, stop, status), served by audio; until then they stay in the legacy worker. A3 should also record the audio -> mesh-connect call (`manager.ingest_phone_audio`) or move the routes to mesh-connect. Until it is resolved, the three phone-audio routes stay on the legacy worker at cutover (R-audio refuses them: 413 with a body, else 501 `audio.phone_pcm_not_served`), so `R-audio.cut` must exclude them. GEN-8: R-audio's manifest sets `max_body_bytes: 0` on `nodes.node_id.phone-audio.write` and `nodes.node_id.phone-audio-downlink.write` so the edge refuses the PCM bodies (413). Not adopted here: this manifest still describes the legacy worker, which serves these routes with their bodies until the issue is resolved; the limit belongs to the Rust implementation's manifest only."
     }
   ],
   "routes": {
@@ -183,5 +183,10 @@
     "`state`: room correction profiles (`room_corrections/profiles.json`, `room_correction.py:57`, `856`) and `phone_mic_curves.json` (`room_correction.py:58`).",
     "`pipewire`: `pipewire_watcher` streams `pw-dump -m -N` and sets volume with `pw-cli` under `OZMA_PIPEWIRE_RUNTIME_DIR` (`pipewire_watcher.py:3-7`, `136`); shared with the host session.",
     "`vban-receive`: `vban.DEFAULT_PORT = 6980` (`vban.py:61`) and node-specific `audio_vban_port`/`mic_vban_port` from `nodeView`. `audio-outputs`: VBAN to `output.port or 6980` (`audio_outputs.py:435`) and discovered AirPlay/network sinks, known only at run time."
-  ]
+  ],
+  "port": {
+    "branch": "controller-migration/r-audio",
+    "commit": "8d3fff4c9",
+    "status": "impl"
+  }
 }

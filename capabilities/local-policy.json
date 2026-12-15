@@ -1,5 +1,5 @@
 {
-  "$comment": "Core-local policy entries the generated manifests need. Written by tools/controller_migration/manifest_gen.py from the manifests (auth none routes, host-provider leases, credential routes) and the route local_policy keys in each overrides.json; see core/contract.md, Core-local policy. A deployment's real policy is its own configuration; do not edit.",
+  "$comment": "Core-local policy entries the generated manifests need. Written by tools/controller_migration/manifest_gen.py from the manifests (auth none routes, host-provider leases, credential routes, optional browser session routes) and the route local_policy keys in each overrides.json; see core/contract.md, Core-local policy. A deployment's real policy is its own configuration; do not edit.",
   "schema": "ozma.controller-migration.local-policy/1",
   "unauthenticated": {
     "identity-services": {

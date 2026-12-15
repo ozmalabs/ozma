@@ -22,8 +22,8 @@ Inputs, all read-only:
   middleware, which is executed in an empty namespace)
   capabilities/<cap>/overrides.json (optional, handwritten, merged last)
 
-The contract is A4.6 (SDK commit a7e1155, revision 6 of
-org.ozma.controller-capability/1, ABI 1.3): route path templates (with the
+The contract is A4.7 (SDK commit 2586ada, revision 7 of
+org.ozma.controller-capability/1, ABI 1.4): route path templates (with the
 root, trailing slashes and HTTP and WebSocket routes on one template), auth
 none routes, route principals and client certificates, WebSocket message
 limits, the scope hierarchy, one dotted naming grammar, wildcard
@@ -32,10 +32,13 @@ overlap, streamed rpc, the A6 crypto suite and the ABI 1.2 manifest fields:
 route `credential` (a token the handler verifies itself), route `forward`
 (edge-forward response policy) and egress ranges in network leases, and the
 ABI 1.3 features: route `forward.pass_typed` (typed node errors) and fault
-`code`s beside `Err`. A manifest declares contract minor 3 when it uses
-`pass_typed` or provides a method whose fault list names a code, minor 2
-when it uses an ABI 1.2 field, minor 1 when it uses an ABI 1.1 feature, 1.0
-otherwise.
+`code`s beside `Err`, and the ABI 1.4 route field `browser_session:
+"optional"` (an optional browser session on a safe-method `auth: none` http
+route, listed in local policy `browser_session_optional`). A manifest
+declares contract minor 4 when a route uses `browser_session`, minor 3 when
+it uses `pass_typed` or provides a method whose fault list names a code,
+minor 2 when it uses an ABI 1.2 field, minor 1 when it uses an ABI 1.1
+feature, 1.0 otherwise.
 
 Standard library only. Output is deterministic; capabilities/index.json
 records the A3 inventory hash, the input digests and the output digests.
@@ -86,14 +89,14 @@ A3_FILES = {
     "openapi_working_tree": A3_DIR / "openapi-working-tree.json",
 }
 CAPS_DIR = REPO / "capabilities"
-DEFAULT_SDK = REPO.parent / "ozma-wt" / "sdk-a46"
+DEFAULT_SDK = REPO.parent / "ozma-wt" / "sdk-a47"
 SELF = Path(__file__).resolve()
 
 SCHEMA = "org.ozma.controller-capability/1"
 CONTRACT_PREFIX = "org.ozma.controller"
-ABI = {"major": 1, "minor": 0}            # capability contract ABI of a manifest without 1.1, 1.2 or 1.3 features
-ABI_SERVED = {"major": 1, "minor": 3}     # ABI the core serves (A4.6, revision 6: 1.3)
-CONTRACT_REVISION = "A4.6, SDK `a7e1155`, revision 6"
+ABI = {"major": 1, "minor": 0}            # capability contract ABI of a manifest without 1.1 to 1.4 features
+ABI_SERVED = {"major": 1, "minor": 4}     # ABI the core serves (A4.7, revision 7: 1.4)
+CONTRACT_REVISION = "A4.7, SDK `2586ada`, revision 7"
 CORE = "core"
 # Capabilities generated only as an inventory draft (manifest.draft.json), whose
 # directory is otherwise owned by someone else. Empty since K-media generates
@@ -112,7 +115,7 @@ LOCAL_POLICY_FILE = "local-policy.json"
 VERSION = "0.1.0"
 SKIP_PARTS = {"tests", "__pycache__", "node_modules"}   # same as capability_map.SKIP_PARTS
 
-# Patterns from the A4 schemas (controller-capability-v1 at a7e1155, revision 6).
+# Patterns from the A4 schemas (controller-capability-v1 at 2586ada, revision 7).
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
 SEGMENT = r"[a-z0-9][a-z0-9_-]*"
 NAME_RE = re.compile(rf"^(?=.{{1,128}}$){SEGMENT}(\.{SEGMENT})+$")          # contract and topic names
@@ -164,8 +167,8 @@ MIDDLEWARE_SHA256 = {
 # Contract revision batches recorded in core/overrides.json: (key, decision field, revision).
 CONTRACT_BATCHES = (("a4_4", "revision_4", "A4.4, SDK `3a38e61`, revision 4"),
                     ("a4_5", "revision_5", "A4.5, SDK `6e56c97`, revision 5"),
-                    ("a4_6", "revision_6", CONTRACT_REVISION),
-                    ("a4_7", "proposal", "A4.7, queued by GEN-7 without an SDK revision yet (its proposal column),"))
+                    ("a4_6", "revision_6", "A4.6, SDK `a7e1155`, revision 6"),
+                    ("a4_7", "revision_7", CONTRACT_REVISION))
 
 
 class GenError(Exception):
@@ -971,11 +974,18 @@ def cap_operations(inputs: Inputs, cap: str) -> list[dict]:
 NODE_CREDENTIAL_EXEMPT = ("per-node bearer token", "node component token", "node software inventory",
                           "node clipboard sync")
 ROUTE_OVERRIDE_KEYS = {"scope", "auth", "timeout_ms", "max_body_bytes", "reason", "local_policy",
-                       "principals", "client_cert", "max_message_bytes", "credential", "forward"}
+                       "principals", "client_cert", "max_message_bytes", "credential", "forward", "browser_session"}
 # Route fields of ABI 1.1 an override may set (revision 4); each makes the manifest minor 1.
 ROUTE_ABI11_FIELDS = ("principals", "client_cert", "max_message_bytes")
 # Route fields of ABI 1.2 an override may set (revision 5); each makes the manifest minor 2.
 ROUTE_ABI12_FIELDS = ("credential", "forward")
+# Route fields of ABI 1.4 an override may set (revision 7); each makes the manifest minor 4.
+ROUTE_ABI14_FIELDS = ("browser_session",)
+BROWSER_SESSION_MODES = ("optional",)
+# Local policy keys generated from a route field instead of route `local_policy`
+# listings: the field is the declaration, and the set check rejects a listing of a
+# route without it (revision 5 credential routes, revision 7 for 1.4 manifests).
+POLICY_FROM_FIELD = {"credential_routes": "credential", "browser_session_optional": "browser_session"}
 # Core-local route listings that a 1.1 manifest declares as route fields instead.
 POLICY_REPLACED_BY = {"node_credentials": "principals", "client_certificates": "client_cert"}
 
@@ -1011,6 +1021,25 @@ def check_credential(where: str, cred, auth: str, kind: str) -> str:
             raise GenError(f"{where}.credential: ?token= is a source only on an auth none websocket route")
         shown.append(f"{src['in']} `{name}`" + (" (Bearer)" if src.get("scheme") else ""))
     return f"credential `{cred['kind']}` from " + ", then ".join(shown)
+
+
+def check_browser_session(where: str, mode, auth: str, kind: str, methods) -> str:
+    """Validate a route `browser_session` override (revision 7, *Optional browser
+    session*), as tools/controller_capability.py check_optional_session: only
+    `optional`, only on an auth none http route whose methods are all safe (the
+    route has no Origin check, and a browser sends the cookie cross-site)."""
+    if mode not in BROWSER_SESSION_MODES:
+        raise GenError(f"{where}.browser_session must be \"optional\"")
+    if auth != "none":
+        raise GenError(f"{where}.browser_session needs auth none; an authenticated route uses local policy "
+                       "browser_session")
+    if kind != "http":
+        raise GenError(f"{where}.browser_session is for http routes")
+    if set(methods) - SAFE_METHODS:
+        raise GenError(f"{where}.browser_session allows only GET, HEAD and OPTIONS")
+    return ("browser_session optional (ABI 1.4): the edge validates `ozma_session` when present; a valid session "
+            "adds the user principal, `scopes`, `session` and `auth_method: browser_session`, an invalid one "
+            "`auth_failed: true`; never 401 or 403 from the edge")
 
 
 def check_forward(where: str, fwd, kind: str) -> str:
@@ -1299,7 +1328,7 @@ def moved_core_ops(inputs: Inputs, out_dir: Path) -> list[dict]:
 
 
 NEW_ROUTE_KEYS = {"scope", "auth", "reason", "local_policy", "credential", "timeout_ms", "max_body_bytes",
-                  "kind", "issue"}
+                  "kind", "issue", "browser_session"}
 
 
 def new_routes_of(inputs: Inputs, cap: str, spec, policy_defs: dict) -> list[dict]:
@@ -1333,13 +1362,16 @@ def new_routes_of(inputs: Inputs, cap: str, spec, policy_defs: dict) -> list[dic
         if "credential" in entry:
             basis.append(check_credential(where, entry["credential"], auth, kind)
                          + ": the edge forwards it only as `context.credential`")
+        if "browser_session" in entry:
+            basis.append(check_browser_session(where, entry["browser_session"], auth, kind, [method]))
         keys = entry.get("local_policy", [])
         if not isinstance(keys, list) or len(set(keys)) != len(keys):
             raise GenError(f"{where}.local_policy must be a list of distinct keys")
         for k in keys:
             if k not in policy_defs or k == "unauthenticated" or policy_defs[k].get("per", "route") != "route":
                 raise GenError(f"{where}.local_policy names {k!r}, not a route key of core local_policy")
-        override = {f: entry[f] for f in ("credential", "timeout_ms", "max_body_bytes") if f in entry}
+        override = {f: entry[f] for f in ("credential", "timeout_ms", "max_body_bytes", "browser_session")
+                    if f in entry}
         out.append({"key": key, "method": method, "path": path, "tpath": path, "kind": kind, "auth": auth,
                     "scope": entry.get("scope"), "basis": basis, "override": override, "local_policy": list(keys),
                     "issue": entry.get("issue")})
@@ -1459,6 +1491,9 @@ def analyze_routes(inputs: Inputs, cap: str, route_overrides: dict, issues: list
                                           op["kind"]) + ": the edge forwards it only as `context.credential`")
         if "forward" in ov_fields:
             basis.append(check_forward(f"{cap}: overrides.routes[{key!r}]", ov_fields["forward"], op["kind"]))
+        if "browser_session" in ov_fields:
+            basis.append(check_browser_session(f"{cap}: overrides.routes[{key!r}]", ov_fields["browser_session"],
+                                               auth, op["kind"], [op["method"]]))
         if op.get("moved_from"):
             basis.append(f"moved from {op['moved_from']} ({op['moved_decision']}): {op['moved_reason']}")
         if auth == "required" and scope is None:
@@ -1510,11 +1545,12 @@ def analyze_routes(inputs: Inputs, cap: str, route_overrides: dict, issues: list
         else:
             route["scope"] = None if cls == "unresolved" else cls
         route["kind"] = kind
-        for field in ("timeout_ms", "max_body_bytes") + ROUTE_ABI11_FIELDS + ROUTE_ABI12_FIELDS:
+        route_fields = ROUTE_ABI11_FIELDS + ROUTE_ABI12_FIELDS + ROUTE_ABI14_FIELDS
+        for field in ("timeout_ms", "max_body_bytes") + route_fields:
             vals = {json.dumps(d["override"][field], sort_keys=True) for d in ds if field in d["override"]}
             if len(vals) > 1:
                 raise GenError(f"{cap}: route {rid} has conflicting {field} overrides")
-            if field in ROUTE_ABI11_FIELDS + ROUTE_ABI12_FIELDS and vals and len([d for d in ds if field in d["override"]]) != len(ds):
+            if field in route_fields and vals and len([d for d in ds if field in d["override"]]) != len(ds):
                 raise GenError(f"{cap}: route {rid}: {field} must be set on every operation of the route "
                                f"({', '.join(d['method'] for d in ds)})")
             if vals:
@@ -1822,6 +1858,12 @@ def abi13_manifest_features(manifest: dict) -> list[str]:
 
 
 # Fault values of org.ozma.capability-wire/1 and the ABI 1.3 fault code grammar (revision 6, *Fault codes*).
+def abi14_manifest_features(manifest: dict) -> list[str]:
+    """The ABI 1.4 manifest fields a manifest uses (revision 7), as
+    tools/controller_capability.py abi14_manifest_features: route browser_session."""
+    return [f"route `{route['id']}` browser_session" for route in manifest["routes"] if "browser_session" in route]
+
+
 FAULTS = ("invalid_request", "denied", "not_found", "conflict", "resource_exhausted", "unsupported",
           "backend_unavailable", "unavailable", "uncertain")
 FAULT_CODE_RE = re.compile(r"[a-z0-9_.]{1,64}")
@@ -2105,13 +2147,39 @@ def fixture_rows(out_dir: Path, cap: str) -> tuple[dict | None, list[dict]]:
     return None, []
 
 
+def req_ov_keys(ov: dict) -> set:
+    return set(ov.get("requires_methods", {}))
+
+
+PORT_STATUSES = ("impl", "in-progress")
+PORT_BRANCH_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$")
+PORT_COMMIT_RE = re.compile(r"^[0-9a-f]{7,40}$")
+
+
+def check_port(cap: str, port) -> dict | None:
+    """Validate `port` (GEN-8): the R-x port's branch and head commit, recorded by
+    hand from the port's worktree (`git -C <worktree> log -1 --format=%h`), and its
+    state in the plan DAG: `impl` (R-x.impl delivered) or `in-progress`."""
+    if port is None:
+        return None
+    if not isinstance(port, dict) or set(port) != {"branch", "commit", "status"}:
+        raise GenError(f"{cap}/overrides.json: port must be exactly {{branch, commit, status}}")
+    if not isinstance(port["branch"], str) or not PORT_BRANCH_RE.match(port["branch"]):
+        raise GenError(f"{cap}/overrides.json: port.branch {port['branch']!r} is not a branch name")
+    if not isinstance(port["commit"], str) or not PORT_COMMIT_RE.match(port["commit"]):
+        raise GenError(f"{cap}/overrides.json: port.commit {port['commit']!r} is not an abbreviated commit")
+    if port["status"] not in PORT_STATUSES:
+        raise GenError(f"{cap}/overrides.json: port.status must be one of {list(PORT_STATUSES)}")
+    return dict(port)
+
+
 def build_capability(inputs: Inputs, cap: str, out_dir: Path) -> dict:
     ov, ov_sha = load_overrides(out_dir, cap)
     core_ov, _ = load_overrides(out_dir, CORE)
     known_keys = {"$comment", "manifest", "routes", "http", "rpc", "rpc_decisions", "events", "requires_remove",
                   "requires_methods", "defs", "notes", "resource_notes", "reasons", "sections", "open_issues",
                   "reviewed", "dead_routes", "abi_1_1", "overlap_reasons", "dropped_edges", "resolved_issues",
-                  "libraries", "precedence", "inventory", "core_routes", "new_routes"}
+                  "libraries", "precedence", "inventory", "core_routes", "new_routes", "port", "requires_add"}
     unknown = sorted(set(ov) - known_keys)
     if unknown:
         raise GenError(f"{cap}/overrides.json: unknown keys {unknown}")
@@ -2130,6 +2198,7 @@ def build_capability(inputs: Inputs, cap: str, out_dir: Path) -> dict:
     resolved_ids = [i["id"] for i in resolved]
     if len(resolved_ids) != len(set(resolved_ids)) or set(resolved_ids) & set(open_ids):
         raise GenError(f"{cap}/overrides.json: a resolved issue ID is repeated or also open")
+    port = check_port(cap, ov.get("port"))
     abi_ov = ov.get("abi_1_1")
     if abi_ov is not None and (not isinstance(abi_ov, dict) or set(abi_ov) != {"reason"}
                                or not str(abi_ov["reason"]).strip()):
@@ -2160,6 +2229,21 @@ def build_capability(inputs: Inputs, cap: str, out_dir: Path) -> dict:
         if dep not in deps:
             raise GenError(f"{cap}/overrides.json: requires_remove names {dep}, not in the A3 dependency table")
     req_deps = [CORE] + [d for d in sorted(deps) if d not in removed]
+    # requires_add (GEN-8): a requirement the A3 table lacks because legacy reached the
+    # provider's state without a recorded edge, with the reason (and requires_methods).
+    added = ov.get("requires_add", {})
+    if not isinstance(added, dict):
+        raise GenError(f"{cap}/overrides.json: requires_add must map capability IDs to reasons")
+    for dep, reason in sorted(added.items()):
+        if dep in (CORE, cap) or dep not in inputs.capabilities or dep in deps:
+            raise GenError(f"{cap}/overrides.json: requires_add names {dep!r}, which is not another A3 capability "
+                           "outside the A3 dependency table")
+        if not isinstance(reason, str) or not reason.strip():
+            raise GenError(f"{cap}/overrides.json: requires_add[{dep!r}] needs a reason")
+        if dep not in req_ov_keys(ov):
+            raise GenError(f"{cap}/overrides.json: requires_add[{dep!r}] needs requires_methods[{dep!r}] (an added "
+                           "requirement names the methods it calls)")
+    req_deps = [CORE] + sorted([d for d in req_deps if d != CORE] + list(added))
 
     # Library edges: an A3 dependency that a shared library record (any
     # capability's `libraries`) replaces is a build dependency, not a contract
@@ -2523,7 +2607,11 @@ def build_capability(inputs: Inputs, cap: str, out_dir: Path) -> dict:
                       + ("s " if sum("code" in f for f in r["faults"]) > 1 else " ")
                       + ", ".join(f"`{f['fault']}`/`{f['code']}`" for f in r["faults"] if "code" in f)
                       for r in rpc_rows if any("code" in f for f in r.get("faults", []))]
-    minor = 3 if abi13_reasons else (2 if abi12_reasons else (1 if abi_reasons else ABI["minor"]))
+    # Revision 7: minor 4 when a route uses browser_session (a principal or
+    # auth_failed on an auth none route is invalid_request below 1.4).
+    abi14_reasons = abi14_manifest_features(manifest)
+    minor = (4 if abi14_reasons else 3 if abi13_reasons else 2 if abi12_reasons else 1 if abi_reasons
+             else ABI["minor"])
     manifest["contract"] = {"major": ABI["major"], "minor": minor}
     for r in manifest["requires"]:
         if not NAME_RE.match(r["contract"]):
@@ -2585,10 +2673,10 @@ def build_capability(inputs: Inputs, cap: str, out_dir: Path) -> dict:
     md = render_contract_md(inputs, cap, manifest, details, shapes, rpc_rows, event_rows, sub_rows, requires_rows,
                             deps, removed, issues, ov, gate, decision_rows, req_notes, review.rows, dead,
                             local_policy, abi_reasons=abi_reasons, abi12_reasons=abi12_reasons,
-                            abi13_reasons=abi13_reasons,
+                            abi13_reasons=abi13_reasons, abi14_reasons=abi14_reasons,
                             libraries=libraries, library_rows=library_rows, library_edges=library_edges,
                             prec_pairs=prec_pairs, fixture_prov=fixture_prov, fixtures=fixtures, moved=core_moved,
-                            new_details=new_details)
+                            new_details=new_details, port=port)
     if cap in DRAFT_CAPS:
         files = {"manifest.draft.json": dump_json(doc)}
     else:
@@ -2609,6 +2697,8 @@ def build_capability(inputs: Inputs, cap: str, out_dir: Path) -> dict:
         index["new_routes"] = gate["new_routes"]
     if local_policy:
         index["local_policy"] = local_policy
+    if port:
+        index["port"] = port
     if libraries:
         index["libraries"] = {lib["name"]: {"owner": lib["owner"], "consumers": list(lib["consumers"]),
                                             "api_sha256": sha256_bytes(dump_json(library_rows[lib["name"]]).encode())}
@@ -2634,6 +2724,7 @@ def build_capability(inputs: Inputs, cap: str, out_dir: Path) -> dict:
         "resolved_issues": resolved,
         "libraries": libraries,
         "library_edges": library_edges,
+        "port": port,
     }
 
 
@@ -2708,10 +2799,11 @@ def render_libraries(w, cap, libraries, library_rows, library_edges):
 
 def render_contract_md(inputs, cap, manifest, details, shapes, rpc_rows, event_rows, sub_rows, requires_rows,
                        deps, removed, issues, ov, gate, decision_rows, req_notes, reviewed_rows=(), dead=None,
-                       local_policy=None, abi_reasons=(), abi12_reasons=(), abi13_reasons=(), libraries=(),
+                       local_policy=None, abi_reasons=(), abi12_reasons=(), abi13_reasons=(), abi14_reasons=(),
+                       libraries=(),
                        library_rows=None,
                        library_edges=(), prec_pairs=(), fixture_prov=None, fixtures=(), moved=None,
-                       new_details=()) -> str:
+                       new_details=(), port=None) -> str:
     L = []
     w = L.append
     w(f"# Capability contract: `{contract_name(cap)}` major 1")
@@ -2723,7 +2815,14 @@ def render_contract_md(inputs, cap, manifest, details, shapes, rpc_rows, event_r
     w(f"- Manifest: `manifest.json` (unsigned source; signed at build/release). Payload schemas: `contract.schema.json`.")
     w(f"- Implementation now: `{manifest['implementation']}`, entrypoint `{manifest['entrypoint']}` (legacy module).")
     abi = manifest["contract"]
-    if abi13_reasons:
+    if abi14_reasons:
+        w(f"- Contract ABI {abi['major']}.{abi['minor']} ({CONTRACT_REVISION}): uses ABI 1.4: "
+          + "; ".join(abi14_reasons) + "."
+          + (" Also ABI 1.3: " + "; ".join(abi13_reasons) + "." if abi13_reasons else "")
+          + (" Also ABI 1.2: " + "; ".join(abi12_reasons) + "." if abi12_reasons else "")
+          + (" Also ABI 1.1: " + "; ".join(abi_reasons) + "." if abi_reasons else "")
+          + " Loads only on a core serving 1.4.")
+    elif abi13_reasons:
         w(f"- Contract ABI {abi['major']}.{abi['minor']} ({CONTRACT_REVISION}): uses ABI 1.3: "
           + "; ".join(abi13_reasons) + "."
           + (" Also ABI 1.2: " + "; ".join(abi12_reasons) + "." if abi12_reasons else "")
@@ -2736,7 +2835,11 @@ def render_contract_md(inputs, cap, manifest, details, shapes, rpc_rows, event_r
     else:
         w(f"- Contract ABI {abi['major']}.{abi['minor']} ({CONTRACT_REVISION}): "
           + ("uses ABI 1.1: " + "; ".join(abi_reasons) + "." if abi_reasons
-             else "uses no ABI 1.1, 1.2 or 1.3 feature, so it stays 1.0 and loads on any core from 1.0."))
+             else "uses no ABI 1.1 to 1.4 feature, so it stays 1.0 and loads on any core from 1.0."))
+    if port:
+        w(f"- Port (R-{cap}): branch `{port['branch']}` at `{port['commit']}`, status "
+          + ("**impl** (R-" + cap + ".impl delivered)"
+             if port["status"] == "impl" else "**in progress** (R-" + cap + ".impl not delivered)") + ".")
     w(f"- Dispatch: template `{manifest['dispatch']['template']['id']}@{manifest['dispatch']['template']['revision']}`, "
       f"instance key `{manifest['dispatch']['instance_key']}`.")
     excl = gate.get("excluded_dead", [])
@@ -2764,7 +2867,8 @@ def render_contract_md(inputs, cap, manifest, details, shapes, rpc_rows, event_r
     w("")
     for r in manifest["requires"]:
         dep = r["contract"][len(CONTRACT_PREFIX) + 1:]
-        ev = "implicit for every capability" if dep == CORE else "; ".join(deps.get(dep, []))
+        ev = ("implicit for every capability" if dep == CORE else "; ".join(deps.get(dep, []))
+              or "not in the A3 table; added by overrides.json: " + ov.get("requires_add", {}).get(dep, "?"))
         w(f"- `{r['contract']}` {r['major']}.{r['min_minor']}+ ({ev}). "
           + (f"Methods: {', '.join('`' + m + '`' for m in r['methods'])}; " if "methods" in r else "")
           + req_notes.get(dep, "") + ".")
@@ -2807,6 +2911,8 @@ def render_contract_md(inputs, cap, manifest, details, shapes, rpc_rows, event_r
         if "forward" in r:
             extra += f", forward={r['forward'].get('errors', 'map')}" + (
                 "+pass_typed" if "pass_typed" in r["forward"] else "")
+        if "browser_session" in r:
+            extra += f", browser_session={r['browser_session']}"
         cls = "auth none" + (" (write)" if unauthenticated_write(r) else "") if r.get("auth") == "none" \
             else r["scope"]
         w(f"| `{r['id']}` | {', '.join(r['methods'])} | `{r['path']}` | {cls}{extra} | {r['kind']} |")
@@ -2860,6 +2966,24 @@ def render_contract_md(inputs, cap, manifest, details, shapes, rpc_rows, event_r
             srcs = ", ".join(f"{s['in']} `{s['name']}`" + (" (Bearer, scheme removed)" if s.get("scheme") else "")
                              for s in r["credential"]["sources"])
             w(f"| `{r['id']}` | `{r['credential']['kind']}` | {srcs} |")
+        w("")
+    bs_routes = [r for r in manifest["routes"] if "browser_session" in r]
+    if bs_routes:
+        w("Optional browser session routes (ABI 1.4, A4.7 *Optional browser session*): `auth: none` http routes "
+          "with safe methods only. The edge reads `ozma_session` from every `cookie` field, validates it against the "
+          "core's session store whether or not the request has `authorization`, and never forwards the cookie. A "
+          "valid session (one value, or several equal ones, whose user holds a scope) adds `principal` (kind "
+          "`user`), the user's current `scopes`, `session` and `auth_method: browser_session`; an unknown, expired, "
+          "revoked or conflicting value adds `auth_failed: true` and no principal; no cookie adds nothing. The edge "
+          "never answers 401 or 403 for the session and checks no scope; the handler decides. A route credential "
+          "on the same route is taken independently. Each is listed in local policy `browser_session_optional` "
+          "(and stays under `unauthenticated`); requests keep no receipt (read route).")
+        w("")
+        w("| Route ID | Methods | Also credential |")
+        w("|---|---|---|")
+        for r in bs_routes:
+            w(f"| `{r['id']}` | {', '.join(r['methods'])} | "
+              + (f"`{r['credential']['kind']}`" if "credential" in r else "no") + " |")
         w("")
     fwd_routes = [r for r in manifest["routes"] if "forward" in r]
     if fwd_routes:
@@ -3543,8 +3667,8 @@ def blockers_md(inputs: Inputs, results: dict, cross: list) -> str:
       "cross-capability findings, and the open issues each `overrides.json` records. Reviewed findings and their "
       "decisions are listed in each capability's `contract.md` (*Reviewed findings*), resolved issues under "
       "*Resolved issues*; neither is counted here. The local policy the manifests need (unauthenticated write "
-      "routes, host-provider leases, credential routes, browser-session, set-cookie and plain-http cookie "
-      "routes) is in "
+      "routes, host-provider leases, credential routes, browser-session and optional browser-session, set-cookie "
+      "and plain-http cookie routes) is in "
       f"`capabilities/{LOCAL_POLICY_FILE}`.")
     w("")
     w(f"- A3 inventory SHA-256: `{inputs.inventory_sha256}`")
@@ -3557,9 +3681,15 @@ def blockers_md(inputs: Inputs, results: dict, cross: list) -> str:
     n_resolved = sum(len(r.get("resolved_issues", [])) for r in results.values())
     w(f"- Unresolved: {sum(len(v) for v in per.values())} in {sum(1 for v in per.values() if v)} of {len(results)} "
       f"directories; reviewed findings not counted: {n_reviewed}; resolved issues not counted: {n_resolved}")
-    abi13 = sorted(c for c, r in results.items() if c != CORE and r["manifest"]["contract"]["minor"] >= 3)
+    abi14 = sorted(c for c, r in results.items() if c != CORE and r["manifest"]["contract"]["minor"] >= 4)
+    abi13 = sorted(c for c, r in results.items() if c != CORE and r["manifest"]["contract"]["minor"] == 3)
     abi12 = sorted(c for c, r in results.items() if c != CORE and r["manifest"]["contract"]["minor"] == 2)
     abi11 = sorted(c for c, r in results.items() if c != CORE and r["manifest"]["contract"]["minor"] == 1)
+    for status, label in (("impl", "R-x.impl delivered"), ("in-progress", "R-x.impl in progress")):
+        ports = sorted(c for c, r in results.items() if (r.get("port") or {}).get("status") == status)
+        w(f"- Ports, {label} ({len(ports)}): "
+          + (", ".join(f"`{c}` (`{results[c]['port']['commit']}`)" for c in ports) or "none"))
+    w(f"- Contract ABI 1.4 ({len(abi14)}): {', '.join('`' + c + '`' for c in abi14) or 'none'}")
     w(f"- Contract ABI 1.3 ({len(abi13)}): {', '.join('`' + c + '`' for c in abi13) or 'none'}")
     w(f"- Contract ABI 1.2 ({len(abi12)}): {', '.join('`' + c + '`' for c in abi12) or 'none'}")
     w(f"- Contract ABI 1.1 ({len(abi11)}): {', '.join('`' + c + '`' for c in abi11) or 'none'}; the others stay 1.0")
@@ -3715,13 +3845,14 @@ def host_lease_policy(docs) -> dict:
     return dict(sorted(out.items()))
 
 
-def credential_route_policy(docs) -> dict:
-    """Local policy `credential_routes` (revision 5): each capability's routes that
-    declare `credential`, which a set is admitted with only when listed."""
+def credential_route_policy(docs, field: str = "credential") -> dict:
+    """Local policy `credential_routes` (revision 5) or `browser_session_optional`
+    (revision 7): each capability's routes that declare `field`, which a set is
+    admitted with only when listed."""
     out = {}
     for doc in docs:
         m = doc["manifest"]
-        ids = sorted(r["id"] for r in m["routes"] if "credential" in r)
+        ids = sorted(r["id"] for r in m["routes"] if field in r)
         if ids:
             out[m["id"]] = ids
     return dict(sorted(out.items()))
@@ -3730,7 +3861,8 @@ def credential_route_policy(docs) -> dict:
 def local_policy(docs, entries: dict, keys) -> dict:
     """Core-local policy the given manifests need: `unauthenticated` from their
     auth none routes, `host_leases` from their host-provider leases,
-    `credential_routes` from their credential routes, and each other key from
+    `credential_routes` and `browser_session_optional` from the route fields
+    `credential` and `browser_session`, and each other key from
     the route `local_policy` entries recorded in index.json at generation."""
     out = route_policy(docs)
     ids = {d["manifest"]["id"] for d in docs}
@@ -3738,8 +3870,8 @@ def local_policy(docs, entries: dict, keys) -> dict:
         if k == "host_leases":
             out[k] = host_lease_policy(docs)
             continue
-        if k == "credential_routes":
-            out[k] = credential_route_policy(docs)
+        if k in POLICY_FROM_FIELD:
+            out[k] = credential_route_policy(docs, POLICY_FROM_FIELD[k])
             continue
         if k == "unauthenticated" or spec.get("per", "route") != "route":
             continue
@@ -3751,7 +3883,7 @@ def local_policy(docs, entries: dict, keys) -> dict:
 def local_policy_doc(policy: dict) -> dict:
     return {"$comment": ("Core-local policy entries the generated manifests need. Written by "
                          "tools/controller_migration/manifest_gen.py from the manifests (auth none routes, "
-                         "host-provider leases, credential routes) and the "
+                         "host-provider leases, credential routes, optional browser session routes) and the "
                          "route local_policy keys in each overrides.json; see core/contract.md, Core-local policy. "
                          "A deployment's real policy is its own configuration; do not edit."),
             "schema": "ozma.controller-migration.local-policy/1", **policy}

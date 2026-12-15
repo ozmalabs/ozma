@@ -962,7 +962,11 @@
           "compat.valid-mb-authorization-get-00",
           "compat.protected-wireguard-denied-00",
           "compat.wireguard-fallthrough-unsupported-preference",
+          "compat.cross-principal-user-query-x-emby-00",
+          "compat.cross-principal-user-query-authorization-00",
           "compat.unsupported-display-preference-controller-jwt",
+          "compat.shape-fallback-valid-x-emby-04",
+          "compat.shape-fallback-valid-authorization-04",
           "compat.display-preferences"
         ],
         "handler": "display_preferences",
@@ -993,6 +997,8 @@
           "compat.valid-mb-get-02",
           "compat.valid-mb-authorization-get-02",
           "compat.protected-wireguard-denied-02",
+          "compat.cross-principal-user-query-x-emby-04",
+          "compat.cross-principal-user-query-authorization-04",
           "compat.item-filters"
         ],
         "handler": "item_filters",
@@ -1008,6 +1014,8 @@
           "compat.valid-mb-get-03",
           "compat.valid-mb-authorization-get-03",
           "compat.protected-wireguard-denied-03",
+          "compat.cross-principal-user-query-x-emby-05",
+          "compat.cross-principal-user-query-authorization-05",
           "compat.item-filters2"
         ],
         "handler": "item_filters",
@@ -1023,6 +1031,8 @@
           "compat.valid-mb-get-04",
           "compat.valid-mb-authorization-get-04",
           "compat.protected-wireguard-denied-04",
+          "compat.cross-principal-user-query-x-emby-02",
+          "compat.cross-principal-user-query-authorization-02",
           "compat.latest-items"
         ],
         "handler": "latest_items",
@@ -1039,7 +1049,11 @@
           "compat.valid-mb-authorization-get-05",
           "compat.protected-wireguard-denied-05",
           "compat.wireguard-fallthrough-non-uuid-item",
+          "compat.cross-principal-user-query-x-emby-12",
+          "compat.cross-principal-user-query-authorization-12",
           "compat.non-uuid-item-id-controller-jwt",
+          "compat.shape-fallback-valid-x-emby-00",
+          "compat.shape-fallback-valid-authorization-00",
           "compat.item-detail"
         ],
         "handler": "user_item",
@@ -1055,6 +1069,8 @@
           "compat.valid-mb-get-06",
           "compat.valid-mb-authorization-get-06",
           "compat.protected-wireguard-denied-06",
+          "compat.cross-principal-user-query-x-emby-14",
+          "compat.cross-principal-user-query-authorization-14",
           "compat.item-ancestors"
         ],
         "handler": "item_ancestors",
@@ -1070,6 +1086,8 @@
           "compat.valid-mb-get-07",
           "compat.valid-mb-authorization-get-07",
           "compat.protected-wireguard-denied-07",
+          "compat.cross-principal-user-query-x-emby-20",
+          "compat.cross-principal-user-query-authorization-20",
           "compat.item-collections"
         ],
         "handler": "item_collections",
@@ -1087,6 +1105,8 @@
           "compat.protected-wireguard-denied-08",
           "compat.wireguard-fallthrough-unlisted-artwork",
           "compat.unlisted-artwork-type-controller-jwt",
+          "compat.shape-fallback-valid-x-emby-06",
+          "compat.shape-fallback-valid-authorization-06",
           "compat.item-artwork"
         ],
         "handler": "item_artwork",
@@ -1133,6 +1153,8 @@
           "compat.valid-mb-get-10",
           "compat.valid-mb-authorization-get-10",
           "compat.protected-wireguard-denied-10",
+          "compat.cross-principal-user-query-x-emby-18",
+          "compat.cross-principal-user-query-authorization-18",
           "compat.item-similar"
         ],
         "handler": "similar_items",
@@ -1148,6 +1170,8 @@
           "compat.valid-mb-get-11",
           "compat.valid-mb-authorization-get-11",
           "compat.protected-wireguard-denied-11",
+          "compat.cross-principal-user-query-x-emby-16",
+          "compat.cross-principal-user-query-authorization-16",
           "compat.item-theme-media"
         ],
         "handler": "item_theme_media",
@@ -1291,6 +1315,8 @@
           "compat.valid-mb-get-14",
           "compat.valid-mb-authorization-get-14",
           "compat.protected-wireguard-denied-14",
+          "compat.cross-principal-user-query-x-emby-10",
+          "compat.cross-principal-user-query-authorization-10",
           "compat.next-up"
         ],
         "handler": "next_up_items",
@@ -1381,6 +1407,8 @@
           "compat.valid-mb-get-19",
           "compat.valid-mb-authorization-get-19",
           "compat.protected-wireguard-denied-19",
+          "compat.cross-principal-user-query-x-emby-08",
+          "compat.cross-principal-user-query-authorization-08",
           "compat.resume-items"
         ],
         "handler": "resume_items",
@@ -1484,6 +1512,8 @@
           "compat.cross-principal-user-path-x-emby-00",
           "compat.cross-principal-user-path-authorization-00",
           "compat.non-uuid-user-id-controller-jwt",
+          "compat.shape-fallback-valid-x-emby-02",
+          "compat.shape-fallback-valid-authorization-02",
           "compat.get-user"
         ],
         "handler": "get_user",
@@ -1596,8 +1626,10 @@
           "compat.valid-mb-authorization-get-30",
           "compat.protected-wireguard-denied-30",
           "compat.direct-stream-range",
+          "compat.direct-stream-invalid-ticket-denied",
           "compat.direct-stream-invalid-ticket-header-fallback",
           "compat.authorization.direct-stream-range",
+          "compat.authorization.direct-stream-invalid-ticket-denied",
           "compat.authorization.direct-stream-invalid-ticket-header-fallback"
         ],
         "handler": "stream_video",
@@ -1627,7 +1659,11 @@
           "compat.valid-mb-authorization-get-31",
           "compat.protected-wireguard-denied-31",
           "compat.wireguard-fallthrough-unsupported-preference-emby",
+          "compat.cross-principal-user-query-x-emby-01",
+          "compat.cross-principal-user-query-authorization-01",
           "compat.emby-unsupported-display-preference-controller-jwt",
+          "compat.shape-fallback-valid-x-emby-05",
+          "compat.shape-fallback-valid-authorization-05",
           "compat.emby-display-preferences"
         ],
         "handler": "display_preferences",
@@ -1658,6 +1694,8 @@
           "compat.valid-mb-get-33",
           "compat.valid-mb-authorization-get-33",
           "compat.protected-wireguard-denied-33",
+          "compat.cross-principal-user-query-x-emby-06",
+          "compat.cross-principal-user-query-authorization-06",
           "compat.emby-item-filters"
         ],
         "handler": "item_filters",
@@ -1673,6 +1711,8 @@
           "compat.valid-mb-get-34",
           "compat.valid-mb-authorization-get-34",
           "compat.protected-wireguard-denied-34",
+          "compat.cross-principal-user-query-x-emby-07",
+          "compat.cross-principal-user-query-authorization-07",
           "compat.emby-item-filters2"
         ],
         "handler": "item_filters",
@@ -1688,6 +1728,8 @@
           "compat.valid-mb-get-35",
           "compat.valid-mb-authorization-get-35",
           "compat.protected-wireguard-denied-35",
+          "compat.cross-principal-user-query-x-emby-03",
+          "compat.cross-principal-user-query-authorization-03",
           "compat.emby-latest-items"
         ],
         "handler": "latest_items",
@@ -1704,7 +1746,11 @@
           "compat.valid-mb-authorization-get-36",
           "compat.protected-wireguard-denied-36",
           "compat.wireguard-fallthrough-non-uuid-item-emby",
+          "compat.cross-principal-user-query-x-emby-13",
+          "compat.cross-principal-user-query-authorization-13",
           "compat.emby-non-uuid-item-id-controller-jwt",
+          "compat.shape-fallback-valid-x-emby-01",
+          "compat.shape-fallback-valid-authorization-01",
           "compat.emby-item-detail"
         ],
         "handler": "user_item",
@@ -1720,6 +1766,8 @@
           "compat.valid-mb-get-37",
           "compat.valid-mb-authorization-get-37",
           "compat.protected-wireguard-denied-37",
+          "compat.cross-principal-user-query-x-emby-15",
+          "compat.cross-principal-user-query-authorization-15",
           "compat.emby-item-ancestors"
         ],
         "handler": "item_ancestors",
@@ -1735,6 +1783,8 @@
           "compat.valid-mb-get-38",
           "compat.valid-mb-authorization-get-38",
           "compat.protected-wireguard-denied-38",
+          "compat.cross-principal-user-query-x-emby-21",
+          "compat.cross-principal-user-query-authorization-21",
           "compat.emby-item-collections"
         ],
         "handler": "item_collections",
@@ -1752,6 +1802,8 @@
           "compat.protected-wireguard-denied-39",
           "compat.wireguard-fallthrough-unlisted-artwork-emby",
           "compat.emby-unlisted-artwork-type-controller-jwt",
+          "compat.shape-fallback-valid-x-emby-07",
+          "compat.shape-fallback-valid-authorization-07",
           "compat.emby-item-artwork"
         ],
         "handler": "item_artwork",
@@ -1798,6 +1850,8 @@
           "compat.valid-mb-get-41",
           "compat.valid-mb-authorization-get-41",
           "compat.protected-wireguard-denied-41",
+          "compat.cross-principal-user-query-x-emby-19",
+          "compat.cross-principal-user-query-authorization-19",
           "compat.emby-item-similar"
         ],
         "handler": "similar_items",
@@ -1813,6 +1867,8 @@
           "compat.valid-mb-get-42",
           "compat.valid-mb-authorization-get-42",
           "compat.protected-wireguard-denied-42",
+          "compat.cross-principal-user-query-x-emby-17",
+          "compat.cross-principal-user-query-authorization-17",
           "compat.emby-item-theme-media"
         ],
         "handler": "item_theme_media",
@@ -1955,6 +2011,8 @@
           "compat.valid-mb-get-45",
           "compat.valid-mb-authorization-get-45",
           "compat.protected-wireguard-denied-45",
+          "compat.cross-principal-user-query-x-emby-11",
+          "compat.cross-principal-user-query-authorization-11",
           "compat.emby-next-up"
         ],
         "handler": "next_up_items",
@@ -2043,6 +2101,8 @@
           "compat.valid-mb-get-50",
           "compat.valid-mb-authorization-get-50",
           "compat.protected-wireguard-denied-50",
+          "compat.cross-principal-user-query-x-emby-09",
+          "compat.cross-principal-user-query-authorization-09",
           "compat.emby-resume-items"
         ],
         "handler": "resume_items",
@@ -2146,6 +2206,8 @@
           "compat.cross-principal-user-path-x-emby-06",
           "compat.cross-principal-user-path-authorization-06",
           "compat.emby-non-uuid-user-id-controller-jwt",
+          "compat.shape-fallback-valid-x-emby-03",
+          "compat.shape-fallback-valid-authorization-03",
           "compat.emby-get-user"
         ],
         "handler": "get_user",
@@ -2258,8 +2320,10 @@
           "compat.valid-mb-authorization-get-61",
           "compat.protected-wireguard-denied-61",
           "compat.emby.direct-stream-range",
+          "compat.emby.direct-stream-invalid-ticket-denied",
           "compat.emby.direct-stream-invalid-ticket-header-fallback",
           "compat.emby.authorization.direct-stream-range",
+          "compat.emby.authorization.direct-stream-invalid-ticket-denied",
           "compat.emby.authorization.direct-stream-invalid-ticket-header-fallback"
         ],
         "handler": "stream_video",

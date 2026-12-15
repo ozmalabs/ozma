@@ -78,7 +78,10 @@
       },
       "response": {
         "type": "boolean"
-      }
+      },
+      "consumers": [
+        "screens"
+      ]
     },
     "connect.tier": {
       "description": "Connect subscription tier (property, `connect.py:74`).",
@@ -931,5 +934,10 @@
         }
       }
     }
+  },
+  "port": {
+    "branch": "controller-migration/r-mesh-connect",
+    "commit": "4929e3b60",
+    "status": "impl"
   }
 }

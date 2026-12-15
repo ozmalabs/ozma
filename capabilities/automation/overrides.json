@@ -577,5 +577,10 @@
         "A scenario with no bound node is activated without moving focus (core `focus.set_scenario`, C3)."
       ]
     }
+  },
+  "port": {
+    "branch": "controller-migration/r-automation",
+    "commit": "07ca5a121",
+    "status": "impl"
   }
 }

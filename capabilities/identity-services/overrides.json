@@ -113,7 +113,7 @@
       "title": "Unauthenticated, credential and browser-session routes",
       "body": [
         "Every route except the three Vaultwarden routes is `auth: none`, exempted by the middleware (`_AUTH_EXEMPT` for `/auth/token`, `/auth/userinfo`; `_AUTH_EXEMPT_PREFIXES` for `/.well-known/`, `/auth/login/`, `/auth/callback/`; `/auth/authorize` is new). Local policy must list identity-services and its unauthenticated write route `auth.token.public`. `POST /auth/login`, `POST /auth/logout` and `GET /auth/jwks` are core routes since GEN-7 (IDS-SESSION-OWNER).",
-        "| Route ID | Methods | Caller check | Contract |\n|---|---|---|---|\n| `well-known.openid-configuration.public` | GET | none | auth none |\n| `auth.login.public` | GET | none (login page; the form posts to the core's `POST /auth/login`) | auth none |\n| `auth.login.provider.public` | GET | none | auth none |\n| `auth.callback.provider.public` | GET | OAuth `state` | auth none; `set_cookie`, `set_cookie_insecure` (federated login sets `ozma_session` from `sessions.create`) |\n| `auth.authorize.public` | GET | browser session, optional | auth none (new); `browser_session_optional` |\n| `auth.token.public` | POST | client authentication | auth none; credential `oauth_client` from `authorization` (`client_secret_basic`) |\n| `auth.userinfo.public` | GET | OIDC access token or browser session | auth none; credential `oidc_access_token` (Bearer); `browser_session_optional` |"
+        "| Route ID | Methods | Caller check | Contract |\n|---|---|---|---|\n| `well-known.openid-configuration.public` | GET | none | auth none |\n| `auth.login.public` | GET | none (login page; the form posts to the core's `POST /auth/login`) | auth none |\n| `auth.login.provider.public` | GET | none | auth none |\n| `auth.callback.provider.public` | GET | OAuth `state` | auth none; `set_cookie`, `set_cookie_insecure` (federated login sets `ozma_session` from `sessions.create`) |\n| `auth.authorize.public` | GET | browser session, optional | auth none (new); `browser_session: optional` (ABI 1.4), listed in `browser_session_optional` |\n| `auth.token.public` | POST | client authentication | auth none; credential `oauth_client` from `authorization` (`client_secret_basic`) |\n| `auth.userinfo.public` | GET | OIDC access token or browser session | auth none; credential `oidc_access_token` (Bearer); `browser_session: optional` (ABI 1.4), listed in `browser_session_optional` |"
       ]
     }
   ],
@@ -125,10 +125,6 @@
     {
       "id": "VAULT-BACKUP-PATHS",
       "text": "`GET /api/v1/vault/backup-paths` returns host paths (`db.sqlite3`, `attachments`, `rsa_key.pem`, ...) for the backup schedule. Under leases storage-backup cannot read identity-services' storage by path. Proposal: storage-backup asks each capability for a backup snapshot handle (a storage-backup extension point or RPC), or the `vault-data` storage lease is shared read-only with storage-backup by local policy. `rsa_key.pem` is key material and should then be sealed with `secrets.seal` before it leaves the capability."
-    },
-    {
-      "id": "IDS-OPTIONAL-SESSION",
-      "text": "`GET /auth/authorize` and the browser half of `GET /auth/userinfo` need the optional browser session on an `auth: none` route (core EDGE-BROWSER-SESSION-OPTIONAL). A4.6 `check_context` refuses a principal there, so until A4.7 (A47-OPTIONAL-SESSION) adopts the rule the edge forwards none: `/auth/authorize` would send every browser to the login page (and back), so keep `oidc_clients` unset (the code flow is opt in), and `/auth/userinfo` answers OIDC access tokens only, not the cookie that legacy accepted. Needed before R-identity-services.cut if any browser calls `/auth/userinfo`."
     }
   ],
   "events": {
@@ -141,9 +137,6 @@
   },
   "routes": {
     "GET /auth/userinfo": {
-      "local_policy": [
-        "browser_session_optional"
-      ],
       "credential": {
         "kind": "oidc_access_token",
         "sources": [
@@ -154,7 +147,8 @@
           }
         ]
       },
-      "reason": "OIDC userinfo (`idp.py:446-459`): relying parties send the opaque access token from `/auth/token` as `Authorization: Bearer`, declared as the route credential `oidc_access_token` (A4.5), and browsers send `ozma_session`, which the edge resolves on this `auth: none` route through local policy `browser_session_optional` (core EDGE-BROWSER-SESSION-OPTIONAL, pending A4.7). `auth: none` as legacy (middleware `_AUTH_EXEMPT`); `authorization` is a credential source only on such a route. A controller JWT is no longer accepted (GEN-6 accepted it through `browser_session`; legacy did not)."
+      "reason": "OIDC userinfo (`idp.py:446-459`): relying parties send the opaque access token from `/auth/token` as `Authorization: Bearer`, declared as the route credential `oidc_access_token` (A4.5), and browsers send `ozma_session`, which the edge validates on this `auth: none` route through the ABI 1.4 route field `browser_session: optional` (A4.7, core EDGE-BROWSER-SESSION-OPTIONAL; listed in local policy `browser_session_optional`). The edge takes both independently, so the context may hold the credential, the browser-session principal, `auth_failed: true` or nothing; the handler uses the access token when present, otherwise the session, and answers `{\"error\":\"unauthenticated\"}` without either. `auth: none` as legacy (middleware `_AUTH_EXEMPT`); `authorization` is a credential source only on such a route. A controller JWT is not accepted (legacy did not).",
+      "browser_session": "optional"
     },
     "POST /auth/token": {
       "credential": {
@@ -193,11 +187,8 @@
   "new_routes": {
     "GET /auth/authorize": {
       "auth": "none",
-      "local_policy": [
-        "browser_session_optional"
-      ],
-      "issue": "IDS-OPTIONAL-SESSION",
-      "reason": "OIDC authorization endpoint, advertised by legacy discovery as `{issuer}/auth/authorize` but never served (legacy answered 401 from the middleware). The port's code flow (opt in with `oidc_clients`): `response_type=code`, exact redirect URIs, PKCE `S256` for public clients, `state` and `iss` returned; a signed-in browser gets a code, a signed-out one 303 to `/auth/login?redirect_to=...` (`login_required` with `prompt=none`). `auth: none` with an optional browser session (local policy `browser_session_optional`, core EDGE-BROWSER-SESSION-OPTIONAL): only a `browser_session` principal counts as signed in."
+      "reason": "OIDC authorization endpoint, advertised by legacy discovery as `{issuer}/auth/authorize` but never served (legacy answered 401 from the middleware). The port's code flow (opt in with `oidc_clients`): `response_type=code`, exact redirect URIs, PKCE `S256` for public clients, `state` and `iss` returned; a signed-in browser gets a code, a signed-out one 303 to `/auth/login?redirect_to=...` (`login_required` with `prompt=none`). `auth: none` with the ABI 1.4 route field `browser_session: optional` (A4.7, core EDGE-BROWSER-SESSION-OPTIONAL; listed in local policy `browser_session_optional`): only a `browser_session` principal counts as signed in; `auth_failed` (an invalid or expired cookie) is treated as signed out.",
+      "browser_session": "optional"
     }
   },
   "resolved_issues": [
@@ -215,6 +206,16 @@
       "id": "IDS-SESSION-STORE",
       "text": "C1 overlap (R-identity-services README, *Needs* 8): C1 `ozma-controller-auth` `local_login_router` serves `POST /auth/login`, `POST /auth/logout`, `GET /auth/userinfo` and `GET /auth/jwks` on the core's own `SessionStore`, while the contract gave these routes to identity-services and made it the `auth.browser_session` authority. Only one session store can exist.",
       "resolution": "Core IDS-SESSION-OWNER (GEN-7, core minor 5): the core owns login, logout, JWKS and the store (`core_routes`), validates the cookie itself and creates sessions for federated logins (`sessions.create`); `GET /auth/userinfo` stays here, so C1 drops it from `local_login_router`. Sessions are revoked when the core deletes their user."
+    },
+    {
+      "id": "IDS-OPTIONAL-SESSION",
+      "text": "`GET /auth/authorize` and the browser half of `GET /auth/userinfo` need the optional browser session on an `auth: none` route (core EDGE-BROWSER-SESSION-OPTIONAL). A4.6 `check_context` refuses a principal there, so until A4.7 (A47-OPTIONAL-SESSION) adopts the rule the edge forwards none: `/auth/authorize` would send every browser to the login page (and back), so keep `oidc_clients` unset (the code flow is opt in), and `/auth/userinfo` answers OIDC access tokens only, not the cookie that legacy accepted. Needed before R-identity-services.cut if any browser calls `/auth/userinfo`.",
+      "resolution": "A4.7 (revision 7, ABI 1.4; core A47-OPTIONAL-SESSION and EDGE-BROWSER-SESSION-OPTIONAL): `auth.authorize.public` and `auth.userinfo.public` declare `browser_session: optional`, so the manifest is contract minor 4 and both routes are listed in local policy `browser_session_optional` (generated from the field). A valid session reaches the handler as the user principal with `session` and `auth_method: browser_session`, an invalid one as `auth_failed: true`; the edge validates the cookie beside the `oidc_access_token` credential on `/auth/userinfo`. The code flow can be enabled (`oidc_clients`) once the core and host implement A4.7 (B2.8 for the Python SDK)."
     }
-  ]
+  ],
+  "port": {
+    "branch": "controller-migration/r-identity-services",
+    "commit": "62882cde7",
+    "status": "impl"
+  }
 }

@@ -16,7 +16,11 @@
     },
     {
       "id": "RA-SNAPSHOT",
-      "text": "`GET /api/v1/remote/{node_id}/view` and clipboard OCR (`api.py:12618`, `12804`, `12966`) and the terminal bridge fallback (`terminal_bridge.py:527`) read a JPEG from `StreamManager.get_snapshot`; video-streams now returns a data-plane reference instead (VS-SNAPSHOT), which nothing serves yet. Proposal: remote-access fetches the reference from video-streams' media listener under a `network` lease (profile `video-streams-media`), and the view route answers with that reference (307) rather than the bytes."
+      "text": "`GET /api/v1/remote/{node_id}/view` and clipboard OCR (`api.py:12618`, `12804`, `12966`), the terminal bridge fallback (`terminal_bridge.py:527`) and the bastion snapshot (`ssh_bastion.py:385`) read a JPEG from `StreamManager.get_snapshot`; video-streams now returns a data-plane reference instead (VS-SNAPSHOT), which nothing serves yet. Decided (GEN-8, from R-remote-access): remote-access fetches the reference from video-streams' media listener under the `snapshot-media` network lease (profile `video-streams-media`, declared); the 307 alternative does not fit, because the view, the bridge and the bastion decode the frame in remote-access. Open until video-streams serves snapshot references; until then the frame paths stay in the legacy worker."
+    },
+    {
+      "id": "RA-TERMINAL-MESSAGE-LIMIT",
+      "text": "Route `terminal.session_id.ws` (`GET /api/v1/terminal/{session_id}/ws`) keeps `max_message_bytes` 16 MiB because the legacy worker still sends the attach scrollback as one message (RA-TERMINAL-SCROLLBACK). R-remote-access already splits it into messages of at most 1 MiB (`ws.rs` `terminal_scrollback_over_one_mib_is_split`). When the split ships (R-remote-access.cut, the legacy terminal no longer served), lower the route's `max_message_bytes` to 1048576 in this file and regenerate; until then both the port and the contract declare 16 MiB."
     }
   ],
   "rpc_decisions": {
@@ -35,11 +39,15 @@
         "nodes.get",
         "nodes.http",
         "nodes.list",
+        "secrets.close",
+        "secrets.open",
+        "secrets.seal",
+        "secrets.unseal",
         "settings.get",
         "users.authenticate",
         "users.find"
       ],
-      "reason": "`nodes.get`/`nodes.list` for `state.get_node`, `state.node_ids` and `state.nodes` (main.py:598, api.py:12534, 12618, remote_desktop.py:427, serial_console.py:349, terminal_bridge.py:491), `focus.active` for the active-node default of remote view, `nodes.http` and `nodes.credential.open`/`revoke` for node serial and snapshot calls (node_auth imports serial_console.py:57, terminal_bridge.py:32), `users.find`/`users.authenticate` for `users.get_by_username`, `verify_password` and `auth.<reference>` in the SSH bastion (ssh_bastion.py:156-159, 455), `settings.get` for bastion and Guacamole settings."
+      "reason": "`nodes.get`/`nodes.list` for `state.get_node`, `state.node_ids` and `state.nodes` (main.py:598, api.py:12534, 12618, remote_desktop.py:427, serial_console.py:349, terminal_bridge.py:491), `focus.active` for the active-node default of remote view, `nodes.http` and `nodes.credential.open`/`revoke` for node serial and snapshot calls (node_auth imports serial_console.py:57, terminal_bridge.py:32), `users.find`/`users.authenticate` for `users.get_by_username`, `verify_password` and `auth.<reference>` in the SSH bastion (ssh_bastion.py:156-159, 455), `settings.get` for bastion and Guacamole settings. `secrets.open`/`seal`/`unseal`/`close` for the `bastion-host-key` secret lease (open the handle, seal a new host key, unseal it at start, close the handle; from R-remote-access, RA-SECRETS-METHODS); with C4-WIRE-NAMES these need core minor 4."
     },
     "input": {
       "methods": [
@@ -124,6 +132,16 @@
         "egress": {
           "profile": "guacamole"
         }
+      },
+      {
+        "id": "snapshot-media",
+        "kind": "network",
+        "name": "video-streams snapshot references (media listener)",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "video-streams-media"
+        }
       }
     ]
   },
@@ -131,7 +149,8 @@
     "`state`: `guacamole_config.json` (guacamole), terminal and remote-desktop session records.",
     "`ssh-bastion`: `ssh_bastion_port`, default 2222 (`config.py:159`, `235`). `bastion-host-key`: the bastion's SSH host key, opened with `secrets.open`.",
     "`serial-ports`: local serial consoles (`serial_console.py:4-37`, for example `/dev/ttyUSB0`); node-attached serial goes through the node API. `pty`: `terminal` spawns controller shells.",
-    "`guacamole`: the Guacamole server the capability deploys or reports (`guacamole.py:9`), at an operator-configured address."
+    "`guacamole`: the Guacamole server the capability deploys or reports (`guacamole.py:9`), at an operator-configured address.",
+    "`snapshot-media`: the JPEG behind a video-streams `stream.get_snapshot` reference (`{available, content_type, url}`, VS-SNAPSHOT) is fetched from video-streams' media listener; remote view, clipboard OCR, the terminal bridge fallback and the bastion decode the frame here, so they need the bytes rather than a 307 (from R-remote-access, RA-SNAPSHOT-LEASE). Egress profile `video-streams-media` (local policy `egress_profiles`, per deployment)."
   ],
   "routes": {
     "GET /api/v1/terminal/{session_id}/ws": {
@@ -152,6 +171,21 @@
       "id": "RA-TERMINAL-SCROLLBACK",
       "text": "`terminal_ws` sends the whole scrollback as one WebSocket message on attach (`terminal.py:241-245`): up to 10000 PTY reads of up to 4096 bytes, about 40 MiB in the worst case, above the A4.4 maximum `max_message_bytes` of 16 MiB, so a client attaching to a session with a very large scrollback would be closed with 1009 instead of receiving it. Proposal for S-remote-access: send the scrollback as several binary messages of at most 1 MiB (xterm.js writes them in order, so the result is the same), then lower the route's `max_message_bytes` to 1 MiB.",
       "resolution": "A4.5 (revision 5 *Large application messages*): `max_message_bytes` stays at most 16 MiB and the application splits a larger message under its own protocol. Decision for S-remote-access: `terminal_ws` sends the attach scrollback as consecutive binary messages of at most 1 MiB (xterm.js writes them in order, so the client sees the same terminal), and the route's `max_message_bytes` then drops from 16 MiB to 1 MiB. The legacy worker keeps the single message until then; a scrollback above 16 MiB closes with 1009 as A4.4 already specified."
+    },
+    {
+      "id": "RA-SECRETS-METHODS",
+      "text": "The contract's core `methods` lacked `secrets.open`, `secrets.seal`, `secrets.unseal` and `secrets.close`, which the `bastion-host-key` secret lease needs (R-remote-access README, *Findings*; manifest delta 1).",
+      "resolution": "GEN-8: added to `requires_methods.core`; the generated requirement is core `min_minor` 4 (C4-WIRE-NAMES), as the port's manifest declares."
+    },
+    {
+      "id": "RA-SNAPSHOT-LEASE",
+      "text": "Fetching a video-streams snapshot reference needs a network lease the contract did not list (R-remote-access README, *Findings*; manifest delta 2).",
+      "resolution": "GEN-8: lease `snapshot-media` (network, exclusive, egress profile `video-streams-media`) added to the manifest, identical to the port's. RA-SNAPSHOT stays open for video-streams serving the references."
     }
-  ]
+  ],
+  "port": {
+    "branch": "controller-migration/r-remote-access",
+    "commit": "239f8301b",
+    "status": "impl"
+  }
 }

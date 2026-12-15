@@ -128,5 +128,10 @@
       "timeout_ms": 10000,
       "reason": "`discover_peers` (`api.py:3863`) browses `_ozma-ctrl._tcp` for 5 s and resolves each controller for up to 3 s (R-discovery), 8 s in all, above nothing but close to the default; 10000 ms leaves 2 s for the reply. A4.5 rpc deadlines bound any core call made while answering by the remaining time."
     }
+  },
+  "port": {
+    "branch": "controller-migration/r-discovery",
+    "commit": "a4f028cb7",
+    "status": "impl"
   }
 }

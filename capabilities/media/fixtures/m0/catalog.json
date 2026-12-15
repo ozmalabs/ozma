@@ -11343,6 +11343,934 @@
       "route": "GET /emby/Users/{user_id}/Views"
     },
     {
+      "id": "compat.cross-principal-user-query-x-emby-00",
+      "principal": "media-browser-viewer-cross-principal",
+      "request": {
+        "expected": "valid token for another viewer receives no media data",
+        "headers": {
+          "X-Emby-Token": "<media-browser-token>"
+        },
+        "query": {
+          "client": "emby",
+          "userId": "{other_user_id}"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "User not found"
+        },
+        "json_text_key_order": "{\"detail\":\"User not found\"}",
+        "status": 404
+      },
+      "route": "GET /DisplayPreferences/{preference_id}"
+    },
+    {
+      "id": "compat.cross-principal-user-query-x-emby-01",
+      "principal": "media-browser-viewer-cross-principal",
+      "request": {
+        "expected": "valid token for another viewer receives no media data",
+        "headers": {
+          "X-Emby-Token": "<media-browser-token>"
+        },
+        "query": {
+          "client": "emby",
+          "userId": "{other_user_id}"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "User not found"
+        },
+        "json_text_key_order": "{\"detail\":\"User not found\"}",
+        "status": 404
+      },
+      "route": "GET /emby/DisplayPreferences/{preference_id}"
+    },
+    {
+      "id": "compat.cross-principal-user-query-x-emby-02",
+      "principal": "media-browser-viewer-cross-principal",
+      "request": {
+        "expected": "valid token for another viewer receives no media data",
+        "headers": {
+          "X-Emby-Token": "<media-browser-token>"
+        },
+        "query": {
+          "userId": "{other_user_id}"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "User not found"
+        },
+        "json_text_key_order": "{\"detail\":\"User not found\"}",
+        "status": 404
+      },
+      "route": "GET /Items/Latest"
+    },
+    {
+      "id": "compat.cross-principal-user-query-x-emby-03",
+      "principal": "media-browser-viewer-cross-principal",
+      "request": {
+        "expected": "valid token for another viewer receives no media data",
+        "headers": {
+          "X-Emby-Token": "<media-browser-token>"
+        },
+        "query": {
+          "userId": "{other_user_id}"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "User not found"
+        },
+        "json_text_key_order": "{\"detail\":\"User not found\"}",
+        "status": 404
+      },
+      "route": "GET /emby/Items/Latest"
+    },
+    {
+      "id": "compat.cross-principal-user-query-x-emby-04",
+      "principal": "media-browser-viewer-cross-principal",
+      "request": {
+        "expected": "valid token for another viewer receives no media data",
+        "headers": {
+          "X-Emby-Token": "<media-browser-token>"
+        },
+        "query": {
+          "userId": "{other_user_id}"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "User not found"
+        },
+        "json_text_key_order": "{\"detail\":\"User not found\"}",
+        "status": 404
+      },
+      "route": "GET /Items/Filters"
+    },
+    {
+      "id": "compat.cross-principal-user-query-x-emby-05",
+      "principal": "media-browser-viewer-cross-principal",
+      "request": {
+        "expected": "valid token for another viewer receives no media data",
+        "headers": {
+          "X-Emby-Token": "<media-browser-token>"
+        },
+        "query": {
+          "userId": "{other_user_id}"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "User not found"
+        },
+        "json_text_key_order": "{\"detail\":\"User not found\"}",
+        "status": 404
+      },
+      "route": "GET /Items/Filters2"
+    },
+    {
+      "id": "compat.cross-principal-user-query-x-emby-06",
+      "principal": "media-browser-viewer-cross-principal",
+      "request": {
+        "expected": "valid token for another viewer receives no media data",
+        "headers": {
+          "X-Emby-Token": "<media-browser-token>"
+        },
+        "query": {
+          "userId": "{other_user_id}"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "User not found"
+        },
+        "json_text_key_order": "{\"detail\":\"User not found\"}",
+        "status": 404
+      },
+      "route": "GET /emby/Items/Filters"
+    },
+    {
+      "id": "compat.cross-principal-user-query-x-emby-07",
+      "principal": "media-browser-viewer-cross-principal",
+      "request": {
+        "expected": "valid token for another viewer receives no media data",
+        "headers": {
+          "X-Emby-Token": "<media-browser-token>"
+        },
+        "query": {
+          "userId": "{other_user_id}"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "User not found"
+        },
+        "json_text_key_order": "{\"detail\":\"User not found\"}",
+        "status": 404
+      },
+      "route": "GET /emby/Items/Filters2"
+    },
+    {
+      "id": "compat.cross-principal-user-query-x-emby-08",
+      "principal": "media-browser-viewer-cross-principal",
+      "request": {
+        "expected": "valid token for another viewer receives no media data",
+        "headers": {
+          "X-Emby-Token": "<media-browser-token>"
+        },
+        "query": {
+          "userId": "{other_user_id}"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "User not found"
+        },
+        "json_text_key_order": "{\"detail\":\"User not found\"}",
+        "status": 404
+      },
+      "route": "GET /UserItems/Resume"
+    },
+    {
+      "id": "compat.cross-principal-user-query-x-emby-09",
+      "principal": "media-browser-viewer-cross-principal",
+      "request": {
+        "expected": "valid token for another viewer receives no media data",
+        "headers": {
+          "X-Emby-Token": "<media-browser-token>"
+        },
+        "query": {
+          "userId": "{other_user_id}"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "User not found"
+        },
+        "json_text_key_order": "{\"detail\":\"User not found\"}",
+        "status": 404
+      },
+      "route": "GET /emby/UserItems/Resume"
+    },
+    {
+      "id": "compat.cross-principal-user-query-x-emby-10",
+      "principal": "media-browser-viewer-cross-principal",
+      "request": {
+        "expected": "valid token for another viewer receives no media data",
+        "headers": {
+          "X-Emby-Token": "<media-browser-token>"
+        },
+        "query": {
+          "userId": "{other_user_id}"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "User not found"
+        },
+        "json_text_key_order": "{\"detail\":\"User not found\"}",
+        "status": 404
+      },
+      "route": "GET /Shows/NextUp"
+    },
+    {
+      "id": "compat.cross-principal-user-query-x-emby-11",
+      "principal": "media-browser-viewer-cross-principal",
+      "request": {
+        "expected": "valid token for another viewer receives no media data",
+        "headers": {
+          "X-Emby-Token": "<media-browser-token>"
+        },
+        "query": {
+          "userId": "{other_user_id}"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "User not found"
+        },
+        "json_text_key_order": "{\"detail\":\"User not found\"}",
+        "status": 404
+      },
+      "route": "GET /emby/Shows/NextUp"
+    },
+    {
+      "id": "compat.cross-principal-user-query-x-emby-12",
+      "principal": "media-browser-viewer-cross-principal",
+      "request": {
+        "expected": "valid token for another viewer receives no media data",
+        "headers": {
+          "X-Emby-Token": "<media-browser-token>"
+        },
+        "query": {
+          "UserId": "{other_user_id}"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "User not found"
+        },
+        "json_text_key_order": "{\"detail\":\"User not found\"}",
+        "status": 404
+      },
+      "route": "GET /Items/{item_id}"
+    },
+    {
+      "id": "compat.cross-principal-user-query-x-emby-13",
+      "principal": "media-browser-viewer-cross-principal",
+      "request": {
+        "expected": "valid token for another viewer receives no media data",
+        "headers": {
+          "X-Emby-Token": "<media-browser-token>"
+        },
+        "query": {
+          "UserId": "{other_user_id}"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "User not found"
+        },
+        "json_text_key_order": "{\"detail\":\"User not found\"}",
+        "status": 404
+      },
+      "route": "GET /emby/Items/{item_id}"
+    },
+    {
+      "id": "compat.cross-principal-user-query-x-emby-14",
+      "principal": "media-browser-viewer-cross-principal",
+      "request": {
+        "expected": "valid token for another viewer receives no media data",
+        "headers": {
+          "X-Emby-Token": "<media-browser-token>"
+        },
+        "query": {
+          "userId": "{other_user_id}"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "User not found"
+        },
+        "json_text_key_order": "{\"detail\":\"User not found\"}",
+        "status": 404
+      },
+      "route": "GET /Items/{item_id}/Ancestors"
+    },
+    {
+      "id": "compat.cross-principal-user-query-x-emby-15",
+      "principal": "media-browser-viewer-cross-principal",
+      "request": {
+        "expected": "valid token for another viewer receives no media data",
+        "headers": {
+          "X-Emby-Token": "<media-browser-token>"
+        },
+        "query": {
+          "userId": "{other_user_id}"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "User not found"
+        },
+        "json_text_key_order": "{\"detail\":\"User not found\"}",
+        "status": 404
+      },
+      "route": "GET /emby/Items/{item_id}/Ancestors"
+    },
+    {
+      "id": "compat.cross-principal-user-query-x-emby-16",
+      "principal": "media-browser-viewer-cross-principal",
+      "request": {
+        "expected": "valid token for another viewer receives no media data",
+        "headers": {
+          "X-Emby-Token": "<media-browser-token>"
+        },
+        "query": {
+          "userId": "{other_user_id}"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "User not found"
+        },
+        "json_text_key_order": "{\"detail\":\"User not found\"}",
+        "status": 404
+      },
+      "route": "GET /Items/{item_id}/ThemeMedia"
+    },
+    {
+      "id": "compat.cross-principal-user-query-x-emby-17",
+      "principal": "media-browser-viewer-cross-principal",
+      "request": {
+        "expected": "valid token for another viewer receives no media data",
+        "headers": {
+          "X-Emby-Token": "<media-browser-token>"
+        },
+        "query": {
+          "userId": "{other_user_id}"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "User not found"
+        },
+        "json_text_key_order": "{\"detail\":\"User not found\"}",
+        "status": 404
+      },
+      "route": "GET /emby/Items/{item_id}/ThemeMedia"
+    },
+    {
+      "id": "compat.cross-principal-user-query-x-emby-18",
+      "principal": "media-browser-viewer-cross-principal",
+      "request": {
+        "expected": "valid token for another viewer receives no media data",
+        "headers": {
+          "X-Emby-Token": "<media-browser-token>"
+        },
+        "query": {
+          "userId": "{other_user_id}"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "User not found"
+        },
+        "json_text_key_order": "{\"detail\":\"User not found\"}",
+        "status": 404
+      },
+      "route": "GET /Items/{item_id}/Similar"
+    },
+    {
+      "id": "compat.cross-principal-user-query-x-emby-19",
+      "principal": "media-browser-viewer-cross-principal",
+      "request": {
+        "expected": "valid token for another viewer receives no media data",
+        "headers": {
+          "X-Emby-Token": "<media-browser-token>"
+        },
+        "query": {
+          "userId": "{other_user_id}"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "User not found"
+        },
+        "json_text_key_order": "{\"detail\":\"User not found\"}",
+        "status": 404
+      },
+      "route": "GET /emby/Items/{item_id}/Similar"
+    },
+    {
+      "id": "compat.cross-principal-user-query-x-emby-20",
+      "principal": "media-browser-viewer-cross-principal",
+      "request": {
+        "expected": "valid token for another viewer receives no media data",
+        "headers": {
+          "X-Emby-Token": "<media-browser-token>"
+        },
+        "query": {
+          "userId": "{other_user_id}"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "User not found"
+        },
+        "json_text_key_order": "{\"detail\":\"User not found\"}",
+        "status": 404
+      },
+      "route": "GET /Items/{item_id}/Collections"
+    },
+    {
+      "id": "compat.cross-principal-user-query-x-emby-21",
+      "principal": "media-browser-viewer-cross-principal",
+      "request": {
+        "expected": "valid token for another viewer receives no media data",
+        "headers": {
+          "X-Emby-Token": "<media-browser-token>"
+        },
+        "query": {
+          "userId": "{other_user_id}"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "User not found"
+        },
+        "json_text_key_order": "{\"detail\":\"User not found\"}",
+        "status": 404
+      },
+      "route": "GET /emby/Items/{item_id}/Collections"
+    },
+    {
+      "id": "compat.cross-principal-user-query-authorization-00",
+      "principal": "media-browser-viewer-cross-principal",
+      "request": {
+        "expected": "valid token for another viewer receives no media data",
+        "headers": {
+          "Authorization": "MediaBrowser Client=\"Ozma\", Device=\"Ozma Controller\", DeviceId=\"ozma-controller\", Version=\"1.0.0\", Token=\"<media-browser-token>\""
+        },
+        "query": {
+          "client": "emby",
+          "userId": "{other_user_id}"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "User not found"
+        },
+        "json_text_key_order": "{\"detail\":\"User not found\"}",
+        "status": 404
+      },
+      "route": "GET /DisplayPreferences/{preference_id}"
+    },
+    {
+      "id": "compat.cross-principal-user-query-authorization-01",
+      "principal": "media-browser-viewer-cross-principal",
+      "request": {
+        "expected": "valid token for another viewer receives no media data",
+        "headers": {
+          "Authorization": "MediaBrowser Client=\"Ozma\", Device=\"Ozma Controller\", DeviceId=\"ozma-controller\", Version=\"1.0.0\", Token=\"<media-browser-token>\""
+        },
+        "query": {
+          "client": "emby",
+          "userId": "{other_user_id}"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "User not found"
+        },
+        "json_text_key_order": "{\"detail\":\"User not found\"}",
+        "status": 404
+      },
+      "route": "GET /emby/DisplayPreferences/{preference_id}"
+    },
+    {
+      "id": "compat.cross-principal-user-query-authorization-02",
+      "principal": "media-browser-viewer-cross-principal",
+      "request": {
+        "expected": "valid token for another viewer receives no media data",
+        "headers": {
+          "Authorization": "MediaBrowser Client=\"Ozma\", Device=\"Ozma Controller\", DeviceId=\"ozma-controller\", Version=\"1.0.0\", Token=\"<media-browser-token>\""
+        },
+        "query": {
+          "userId": "{other_user_id}"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "User not found"
+        },
+        "json_text_key_order": "{\"detail\":\"User not found\"}",
+        "status": 404
+      },
+      "route": "GET /Items/Latest"
+    },
+    {
+      "id": "compat.cross-principal-user-query-authorization-03",
+      "principal": "media-browser-viewer-cross-principal",
+      "request": {
+        "expected": "valid token for another viewer receives no media data",
+        "headers": {
+          "Authorization": "MediaBrowser Client=\"Ozma\", Device=\"Ozma Controller\", DeviceId=\"ozma-controller\", Version=\"1.0.0\", Token=\"<media-browser-token>\""
+        },
+        "query": {
+          "userId": "{other_user_id}"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "User not found"
+        },
+        "json_text_key_order": "{\"detail\":\"User not found\"}",
+        "status": 404
+      },
+      "route": "GET /emby/Items/Latest"
+    },
+    {
+      "id": "compat.cross-principal-user-query-authorization-04",
+      "principal": "media-browser-viewer-cross-principal",
+      "request": {
+        "expected": "valid token for another viewer receives no media data",
+        "headers": {
+          "Authorization": "MediaBrowser Client=\"Ozma\", Device=\"Ozma Controller\", DeviceId=\"ozma-controller\", Version=\"1.0.0\", Token=\"<media-browser-token>\""
+        },
+        "query": {
+          "userId": "{other_user_id}"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "User not found"
+        },
+        "json_text_key_order": "{\"detail\":\"User not found\"}",
+        "status": 404
+      },
+      "route": "GET /Items/Filters"
+    },
+    {
+      "id": "compat.cross-principal-user-query-authorization-05",
+      "principal": "media-browser-viewer-cross-principal",
+      "request": {
+        "expected": "valid token for another viewer receives no media data",
+        "headers": {
+          "Authorization": "MediaBrowser Client=\"Ozma\", Device=\"Ozma Controller\", DeviceId=\"ozma-controller\", Version=\"1.0.0\", Token=\"<media-browser-token>\""
+        },
+        "query": {
+          "userId": "{other_user_id}"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "User not found"
+        },
+        "json_text_key_order": "{\"detail\":\"User not found\"}",
+        "status": 404
+      },
+      "route": "GET /Items/Filters2"
+    },
+    {
+      "id": "compat.cross-principal-user-query-authorization-06",
+      "principal": "media-browser-viewer-cross-principal",
+      "request": {
+        "expected": "valid token for another viewer receives no media data",
+        "headers": {
+          "Authorization": "MediaBrowser Client=\"Ozma\", Device=\"Ozma Controller\", DeviceId=\"ozma-controller\", Version=\"1.0.0\", Token=\"<media-browser-token>\""
+        },
+        "query": {
+          "userId": "{other_user_id}"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "User not found"
+        },
+        "json_text_key_order": "{\"detail\":\"User not found\"}",
+        "status": 404
+      },
+      "route": "GET /emby/Items/Filters"
+    },
+    {
+      "id": "compat.cross-principal-user-query-authorization-07",
+      "principal": "media-browser-viewer-cross-principal",
+      "request": {
+        "expected": "valid token for another viewer receives no media data",
+        "headers": {
+          "Authorization": "MediaBrowser Client=\"Ozma\", Device=\"Ozma Controller\", DeviceId=\"ozma-controller\", Version=\"1.0.0\", Token=\"<media-browser-token>\""
+        },
+        "query": {
+          "userId": "{other_user_id}"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "User not found"
+        },
+        "json_text_key_order": "{\"detail\":\"User not found\"}",
+        "status": 404
+      },
+      "route": "GET /emby/Items/Filters2"
+    },
+    {
+      "id": "compat.cross-principal-user-query-authorization-08",
+      "principal": "media-browser-viewer-cross-principal",
+      "request": {
+        "expected": "valid token for another viewer receives no media data",
+        "headers": {
+          "Authorization": "MediaBrowser Client=\"Ozma\", Device=\"Ozma Controller\", DeviceId=\"ozma-controller\", Version=\"1.0.0\", Token=\"<media-browser-token>\""
+        },
+        "query": {
+          "userId": "{other_user_id}"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "User not found"
+        },
+        "json_text_key_order": "{\"detail\":\"User not found\"}",
+        "status": 404
+      },
+      "route": "GET /UserItems/Resume"
+    },
+    {
+      "id": "compat.cross-principal-user-query-authorization-09",
+      "principal": "media-browser-viewer-cross-principal",
+      "request": {
+        "expected": "valid token for another viewer receives no media data",
+        "headers": {
+          "Authorization": "MediaBrowser Client=\"Ozma\", Device=\"Ozma Controller\", DeviceId=\"ozma-controller\", Version=\"1.0.0\", Token=\"<media-browser-token>\""
+        },
+        "query": {
+          "userId": "{other_user_id}"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "User not found"
+        },
+        "json_text_key_order": "{\"detail\":\"User not found\"}",
+        "status": 404
+      },
+      "route": "GET /emby/UserItems/Resume"
+    },
+    {
+      "id": "compat.cross-principal-user-query-authorization-10",
+      "principal": "media-browser-viewer-cross-principal",
+      "request": {
+        "expected": "valid token for another viewer receives no media data",
+        "headers": {
+          "Authorization": "MediaBrowser Client=\"Ozma\", Device=\"Ozma Controller\", DeviceId=\"ozma-controller\", Version=\"1.0.0\", Token=\"<media-browser-token>\""
+        },
+        "query": {
+          "userId": "{other_user_id}"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "User not found"
+        },
+        "json_text_key_order": "{\"detail\":\"User not found\"}",
+        "status": 404
+      },
+      "route": "GET /Shows/NextUp"
+    },
+    {
+      "id": "compat.cross-principal-user-query-authorization-11",
+      "principal": "media-browser-viewer-cross-principal",
+      "request": {
+        "expected": "valid token for another viewer receives no media data",
+        "headers": {
+          "Authorization": "MediaBrowser Client=\"Ozma\", Device=\"Ozma Controller\", DeviceId=\"ozma-controller\", Version=\"1.0.0\", Token=\"<media-browser-token>\""
+        },
+        "query": {
+          "userId": "{other_user_id}"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "User not found"
+        },
+        "json_text_key_order": "{\"detail\":\"User not found\"}",
+        "status": 404
+      },
+      "route": "GET /emby/Shows/NextUp"
+    },
+    {
+      "id": "compat.cross-principal-user-query-authorization-12",
+      "principal": "media-browser-viewer-cross-principal",
+      "request": {
+        "expected": "valid token for another viewer receives no media data",
+        "headers": {
+          "Authorization": "MediaBrowser Client=\"Ozma\", Device=\"Ozma Controller\", DeviceId=\"ozma-controller\", Version=\"1.0.0\", Token=\"<media-browser-token>\""
+        },
+        "query": {
+          "UserId": "{other_user_id}"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "User not found"
+        },
+        "json_text_key_order": "{\"detail\":\"User not found\"}",
+        "status": 404
+      },
+      "route": "GET /Items/{item_id}"
+    },
+    {
+      "id": "compat.cross-principal-user-query-authorization-13",
+      "principal": "media-browser-viewer-cross-principal",
+      "request": {
+        "expected": "valid token for another viewer receives no media data",
+        "headers": {
+          "Authorization": "MediaBrowser Client=\"Ozma\", Device=\"Ozma Controller\", DeviceId=\"ozma-controller\", Version=\"1.0.0\", Token=\"<media-browser-token>\""
+        },
+        "query": {
+          "UserId": "{other_user_id}"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "User not found"
+        },
+        "json_text_key_order": "{\"detail\":\"User not found\"}",
+        "status": 404
+      },
+      "route": "GET /emby/Items/{item_id}"
+    },
+    {
+      "id": "compat.cross-principal-user-query-authorization-14",
+      "principal": "media-browser-viewer-cross-principal",
+      "request": {
+        "expected": "valid token for another viewer receives no media data",
+        "headers": {
+          "Authorization": "MediaBrowser Client=\"Ozma\", Device=\"Ozma Controller\", DeviceId=\"ozma-controller\", Version=\"1.0.0\", Token=\"<media-browser-token>\""
+        },
+        "query": {
+          "userId": "{other_user_id}"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "User not found"
+        },
+        "json_text_key_order": "{\"detail\":\"User not found\"}",
+        "status": 404
+      },
+      "route": "GET /Items/{item_id}/Ancestors"
+    },
+    {
+      "id": "compat.cross-principal-user-query-authorization-15",
+      "principal": "media-browser-viewer-cross-principal",
+      "request": {
+        "expected": "valid token for another viewer receives no media data",
+        "headers": {
+          "Authorization": "MediaBrowser Client=\"Ozma\", Device=\"Ozma Controller\", DeviceId=\"ozma-controller\", Version=\"1.0.0\", Token=\"<media-browser-token>\""
+        },
+        "query": {
+          "userId": "{other_user_id}"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "User not found"
+        },
+        "json_text_key_order": "{\"detail\":\"User not found\"}",
+        "status": 404
+      },
+      "route": "GET /emby/Items/{item_id}/Ancestors"
+    },
+    {
+      "id": "compat.cross-principal-user-query-authorization-16",
+      "principal": "media-browser-viewer-cross-principal",
+      "request": {
+        "expected": "valid token for another viewer receives no media data",
+        "headers": {
+          "Authorization": "MediaBrowser Client=\"Ozma\", Device=\"Ozma Controller\", DeviceId=\"ozma-controller\", Version=\"1.0.0\", Token=\"<media-browser-token>\""
+        },
+        "query": {
+          "userId": "{other_user_id}"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "User not found"
+        },
+        "json_text_key_order": "{\"detail\":\"User not found\"}",
+        "status": 404
+      },
+      "route": "GET /Items/{item_id}/ThemeMedia"
+    },
+    {
+      "id": "compat.cross-principal-user-query-authorization-17",
+      "principal": "media-browser-viewer-cross-principal",
+      "request": {
+        "expected": "valid token for another viewer receives no media data",
+        "headers": {
+          "Authorization": "MediaBrowser Client=\"Ozma\", Device=\"Ozma Controller\", DeviceId=\"ozma-controller\", Version=\"1.0.0\", Token=\"<media-browser-token>\""
+        },
+        "query": {
+          "userId": "{other_user_id}"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "User not found"
+        },
+        "json_text_key_order": "{\"detail\":\"User not found\"}",
+        "status": 404
+      },
+      "route": "GET /emby/Items/{item_id}/ThemeMedia"
+    },
+    {
+      "id": "compat.cross-principal-user-query-authorization-18",
+      "principal": "media-browser-viewer-cross-principal",
+      "request": {
+        "expected": "valid token for another viewer receives no media data",
+        "headers": {
+          "Authorization": "MediaBrowser Client=\"Ozma\", Device=\"Ozma Controller\", DeviceId=\"ozma-controller\", Version=\"1.0.0\", Token=\"<media-browser-token>\""
+        },
+        "query": {
+          "userId": "{other_user_id}"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "User not found"
+        },
+        "json_text_key_order": "{\"detail\":\"User not found\"}",
+        "status": 404
+      },
+      "route": "GET /Items/{item_id}/Similar"
+    },
+    {
+      "id": "compat.cross-principal-user-query-authorization-19",
+      "principal": "media-browser-viewer-cross-principal",
+      "request": {
+        "expected": "valid token for another viewer receives no media data",
+        "headers": {
+          "Authorization": "MediaBrowser Client=\"Ozma\", Device=\"Ozma Controller\", DeviceId=\"ozma-controller\", Version=\"1.0.0\", Token=\"<media-browser-token>\""
+        },
+        "query": {
+          "userId": "{other_user_id}"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "User not found"
+        },
+        "json_text_key_order": "{\"detail\":\"User not found\"}",
+        "status": 404
+      },
+      "route": "GET /emby/Items/{item_id}/Similar"
+    },
+    {
+      "id": "compat.cross-principal-user-query-authorization-20",
+      "principal": "media-browser-viewer-cross-principal",
+      "request": {
+        "expected": "valid token for another viewer receives no media data",
+        "headers": {
+          "Authorization": "MediaBrowser Client=\"Ozma\", Device=\"Ozma Controller\", DeviceId=\"ozma-controller\", Version=\"1.0.0\", Token=\"<media-browser-token>\""
+        },
+        "query": {
+          "userId": "{other_user_id}"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "User not found"
+        },
+        "json_text_key_order": "{\"detail\":\"User not found\"}",
+        "status": 404
+      },
+      "route": "GET /Items/{item_id}/Collections"
+    },
+    {
+      "id": "compat.cross-principal-user-query-authorization-21",
+      "principal": "media-browser-viewer-cross-principal",
+      "request": {
+        "expected": "valid token for another viewer receives no media data",
+        "headers": {
+          "Authorization": "MediaBrowser Client=\"Ozma\", Device=\"Ozma Controller\", DeviceId=\"ozma-controller\", Version=\"1.0.0\", Token=\"<media-browser-token>\""
+        },
+        "query": {
+          "userId": "{other_user_id}"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "User not found"
+        },
+        "json_text_key_order": "{\"detail\":\"User not found\"}",
+        "status": 404
+      },
+      "route": "GET /emby/Items/{item_id}/Collections"
+    },
+    {
       "id": "compat.non-uuid-item-id-controller-jwt",
       "principal": "controller-jwt-fallback",
       "request": {
@@ -11497,6 +12425,338 @@
         },
         "json_text_key_order": "{\"detail\":\"Artwork is unavailable\"}",
         "status": 404
+      },
+      "route": "GET /emby/Items/{item_id}/Images/{image_type}"
+    },
+    {
+      "id": "compat.shape-fallback-valid-x-emby-00",
+      "principal": "media-browser-viewer-fallback",
+      "request": {
+        "expected": "valid MediaBrowser token receives no useful result for shape-ambiguous route",
+        "headers": {
+          "X-Emby-Token": "<media-browser-token>"
+        },
+        "query": null
+      },
+      "response": {
+        "json": {
+          "auth_enabled": true,
+          "error": "Authentication required"
+        },
+        "json_text_key_order": "{\"error\":\"Authentication required\",\"auth_enabled\":true}",
+        "status": 401
+      },
+      "route": "GET /Items/{item_id}"
+    },
+    {
+      "id": "compat.shape-fallback-valid-x-emby-01",
+      "principal": "media-browser-viewer-fallback",
+      "request": {
+        "expected": "valid MediaBrowser token receives no useful result for shape-ambiguous route",
+        "headers": {
+          "X-Emby-Token": "<media-browser-token>"
+        },
+        "query": null
+      },
+      "response": {
+        "json": {
+          "auth_enabled": true,
+          "error": "Authentication required"
+        },
+        "json_text_key_order": "{\"error\":\"Authentication required\",\"auth_enabled\":true}",
+        "status": 401
+      },
+      "route": "GET /emby/Items/{item_id}"
+    },
+    {
+      "id": "compat.shape-fallback-valid-x-emby-02",
+      "principal": "media-browser-viewer-fallback",
+      "request": {
+        "expected": "valid MediaBrowser token receives no useful result for shape-ambiguous route",
+        "headers": {
+          "X-Emby-Token": "<media-browser-token>"
+        },
+        "query": null
+      },
+      "response": {
+        "json": {
+          "auth_enabled": true,
+          "error": "Authentication required"
+        },
+        "json_text_key_order": "{\"error\":\"Authentication required\",\"auth_enabled\":true}",
+        "status": 401
+      },
+      "route": "GET /Users/{user_id}"
+    },
+    {
+      "id": "compat.shape-fallback-valid-x-emby-03",
+      "principal": "media-browser-viewer-fallback",
+      "request": {
+        "expected": "valid MediaBrowser token receives no useful result for shape-ambiguous route",
+        "headers": {
+          "X-Emby-Token": "<media-browser-token>"
+        },
+        "query": null
+      },
+      "response": {
+        "json": {
+          "auth_enabled": true,
+          "error": "Authentication required"
+        },
+        "json_text_key_order": "{\"error\":\"Authentication required\",\"auth_enabled\":true}",
+        "status": 401
+      },
+      "route": "GET /emby/Users/{user_id}"
+    },
+    {
+      "id": "compat.shape-fallback-valid-x-emby-04",
+      "principal": "media-browser-viewer-fallback",
+      "request": {
+        "expected": "valid MediaBrowser token receives no useful result for shape-ambiguous route",
+        "headers": {
+          "X-Emby-Token": "<media-browser-token>"
+        },
+        "query": {
+          "client": "emby",
+          "userId": "<viewer-id>"
+        }
+      },
+      "response": {
+        "json": {
+          "auth_enabled": true,
+          "error": "Authentication required"
+        },
+        "json_text_key_order": "{\"error\":\"Authentication required\",\"auth_enabled\":true}",
+        "status": 401
+      },
+      "route": "GET /DisplayPreferences/{preference_id}"
+    },
+    {
+      "id": "compat.shape-fallback-valid-x-emby-05",
+      "principal": "media-browser-viewer-fallback",
+      "request": {
+        "expected": "valid MediaBrowser token receives no useful result for shape-ambiguous route",
+        "headers": {
+          "X-Emby-Token": "<media-browser-token>"
+        },
+        "query": {
+          "client": "emby",
+          "userId": "<viewer-id>"
+        }
+      },
+      "response": {
+        "json": {
+          "auth_enabled": true,
+          "error": "Authentication required"
+        },
+        "json_text_key_order": "{\"error\":\"Authentication required\",\"auth_enabled\":true}",
+        "status": 401
+      },
+      "route": "GET /emby/DisplayPreferences/{preference_id}"
+    },
+    {
+      "id": "compat.shape-fallback-valid-x-emby-06",
+      "principal": "media-browser-viewer-fallback",
+      "request": {
+        "expected": "valid MediaBrowser token receives no useful result for shape-ambiguous route",
+        "headers": {
+          "X-Emby-Token": "<media-browser-token>"
+        },
+        "query": null
+      },
+      "response": {
+        "json": {
+          "auth_enabled": true,
+          "error": "Authentication required"
+        },
+        "json_text_key_order": "{\"error\":\"Authentication required\",\"auth_enabled\":true}",
+        "status": 401
+      },
+      "route": "GET /Items/{item_id}/Images/{image_type}"
+    },
+    {
+      "id": "compat.shape-fallback-valid-x-emby-07",
+      "principal": "media-browser-viewer-fallback",
+      "request": {
+        "expected": "valid MediaBrowser token receives no useful result for shape-ambiguous route",
+        "headers": {
+          "X-Emby-Token": "<media-browser-token>"
+        },
+        "query": null
+      },
+      "response": {
+        "json": {
+          "auth_enabled": true,
+          "error": "Authentication required"
+        },
+        "json_text_key_order": "{\"error\":\"Authentication required\",\"auth_enabled\":true}",
+        "status": 401
+      },
+      "route": "GET /emby/Items/{item_id}/Images/{image_type}"
+    },
+    {
+      "id": "compat.shape-fallback-valid-authorization-00",
+      "principal": "media-browser-viewer-fallback",
+      "request": {
+        "expected": "valid MediaBrowser token receives no useful result for shape-ambiguous route",
+        "headers": {
+          "Authorization": "MediaBrowser Client=\"Ozma\", Device=\"Ozma Controller\", DeviceId=\"ozma-controller\", Version=\"1.0.0\", Token=\"<media-browser-token>\""
+        },
+        "query": null
+      },
+      "response": {
+        "json": {
+          "auth_enabled": true,
+          "error": "Authentication required"
+        },
+        "json_text_key_order": "{\"error\":\"Authentication required\",\"auth_enabled\":true}",
+        "status": 401
+      },
+      "route": "GET /Items/{item_id}"
+    },
+    {
+      "id": "compat.shape-fallback-valid-authorization-01",
+      "principal": "media-browser-viewer-fallback",
+      "request": {
+        "expected": "valid MediaBrowser token receives no useful result for shape-ambiguous route",
+        "headers": {
+          "Authorization": "MediaBrowser Client=\"Ozma\", Device=\"Ozma Controller\", DeviceId=\"ozma-controller\", Version=\"1.0.0\", Token=\"<media-browser-token>\""
+        },
+        "query": null
+      },
+      "response": {
+        "json": {
+          "auth_enabled": true,
+          "error": "Authentication required"
+        },
+        "json_text_key_order": "{\"error\":\"Authentication required\",\"auth_enabled\":true}",
+        "status": 401
+      },
+      "route": "GET /emby/Items/{item_id}"
+    },
+    {
+      "id": "compat.shape-fallback-valid-authorization-02",
+      "principal": "media-browser-viewer-fallback",
+      "request": {
+        "expected": "valid MediaBrowser token receives no useful result for shape-ambiguous route",
+        "headers": {
+          "Authorization": "MediaBrowser Client=\"Ozma\", Device=\"Ozma Controller\", DeviceId=\"ozma-controller\", Version=\"1.0.0\", Token=\"<media-browser-token>\""
+        },
+        "query": null
+      },
+      "response": {
+        "json": {
+          "auth_enabled": true,
+          "error": "Authentication required"
+        },
+        "json_text_key_order": "{\"error\":\"Authentication required\",\"auth_enabled\":true}",
+        "status": 401
+      },
+      "route": "GET /Users/{user_id}"
+    },
+    {
+      "id": "compat.shape-fallback-valid-authorization-03",
+      "principal": "media-browser-viewer-fallback",
+      "request": {
+        "expected": "valid MediaBrowser token receives no useful result for shape-ambiguous route",
+        "headers": {
+          "Authorization": "MediaBrowser Client=\"Ozma\", Device=\"Ozma Controller\", DeviceId=\"ozma-controller\", Version=\"1.0.0\", Token=\"<media-browser-token>\""
+        },
+        "query": null
+      },
+      "response": {
+        "json": {
+          "auth_enabled": true,
+          "error": "Authentication required"
+        },
+        "json_text_key_order": "{\"error\":\"Authentication required\",\"auth_enabled\":true}",
+        "status": 401
+      },
+      "route": "GET /emby/Users/{user_id}"
+    },
+    {
+      "id": "compat.shape-fallback-valid-authorization-04",
+      "principal": "media-browser-viewer-fallback",
+      "request": {
+        "expected": "valid MediaBrowser token receives no useful result for shape-ambiguous route",
+        "headers": {
+          "Authorization": "MediaBrowser Client=\"Ozma\", Device=\"Ozma Controller\", DeviceId=\"ozma-controller\", Version=\"1.0.0\", Token=\"<media-browser-token>\""
+        },
+        "query": {
+          "client": "emby",
+          "userId": "<viewer-id>"
+        }
+      },
+      "response": {
+        "json": {
+          "auth_enabled": true,
+          "error": "Authentication required"
+        },
+        "json_text_key_order": "{\"error\":\"Authentication required\",\"auth_enabled\":true}",
+        "status": 401
+      },
+      "route": "GET /DisplayPreferences/{preference_id}"
+    },
+    {
+      "id": "compat.shape-fallback-valid-authorization-05",
+      "principal": "media-browser-viewer-fallback",
+      "request": {
+        "expected": "valid MediaBrowser token receives no useful result for shape-ambiguous route",
+        "headers": {
+          "Authorization": "MediaBrowser Client=\"Ozma\", Device=\"Ozma Controller\", DeviceId=\"ozma-controller\", Version=\"1.0.0\", Token=\"<media-browser-token>\""
+        },
+        "query": {
+          "client": "emby",
+          "userId": "<viewer-id>"
+        }
+      },
+      "response": {
+        "json": {
+          "auth_enabled": true,
+          "error": "Authentication required"
+        },
+        "json_text_key_order": "{\"error\":\"Authentication required\",\"auth_enabled\":true}",
+        "status": 401
+      },
+      "route": "GET /emby/DisplayPreferences/{preference_id}"
+    },
+    {
+      "id": "compat.shape-fallback-valid-authorization-06",
+      "principal": "media-browser-viewer-fallback",
+      "request": {
+        "expected": "valid MediaBrowser token receives no useful result for shape-ambiguous route",
+        "headers": {
+          "Authorization": "MediaBrowser Client=\"Ozma\", Device=\"Ozma Controller\", DeviceId=\"ozma-controller\", Version=\"1.0.0\", Token=\"<media-browser-token>\""
+        },
+        "query": null
+      },
+      "response": {
+        "json": {
+          "auth_enabled": true,
+          "error": "Authentication required"
+        },
+        "json_text_key_order": "{\"error\":\"Authentication required\",\"auth_enabled\":true}",
+        "status": 401
+      },
+      "route": "GET /Items/{item_id}/Images/{image_type}"
+    },
+    {
+      "id": "compat.shape-fallback-valid-authorization-07",
+      "principal": "media-browser-viewer-fallback",
+      "request": {
+        "expected": "valid MediaBrowser token receives no useful result for shape-ambiguous route",
+        "headers": {
+          "Authorization": "MediaBrowser Client=\"Ozma\", Device=\"Ozma Controller\", DeviceId=\"ozma-controller\", Version=\"1.0.0\", Token=\"<media-browser-token>\""
+        },
+        "query": null
+      },
+      "response": {
+        "json": {
+          "auth_enabled": true,
+          "error": "Authentication required"
+        },
+        "json_text_key_order": "{\"error\":\"Authentication required\",\"auth_enabled\":true}",
+        "status": 401
       },
       "route": "GET /emby/Items/{item_id}/Images/{image_type}"
     },
@@ -13445,6 +14705,28 @@
       "route": "GET /Videos/{item_id}/stream"
     },
     {
+      "id": "compat.direct-stream-invalid-ticket-denied",
+      "principal": "media-browser-viewer",
+      "request": {
+        "expected": "401 authentication error without a media representation",
+        "headers": {
+          "Range": "bytes=5-15"
+        },
+        "query": {
+          "PlaySessionId": "{play_session_id}",
+          "api_key": "<invalid-ticket>"
+        }
+      },
+      "response": {
+        "json": {
+          "error": "Authentication required"
+        },
+        "json_text_key_order": "{\"error\":\"Authentication required\"}",
+        "status": 401
+      },
+      "route": "GET /Videos/{item_id}/stream"
+    },
+    {
       "id": "compat.direct-stream-invalid-ticket-header-fallback",
       "principal": "media-browser-viewer",
       "request": {
@@ -13701,6 +14983,28 @@
           "size_bytes": 11
         },
         "status": 206
+      },
+      "route": "GET /Videos/{item_id}/stream"
+    },
+    {
+      "id": "compat.authorization.direct-stream-invalid-ticket-denied",
+      "principal": "media-browser-viewer",
+      "request": {
+        "expected": "401 authentication error without a media representation",
+        "headers": {
+          "Range": "bytes=5-15"
+        },
+        "query": {
+          "PlaySessionId": "{play_session_id}",
+          "api_key": "<invalid-ticket>"
+        }
+      },
+      "response": {
+        "json": {
+          "error": "Authentication required"
+        },
+        "json_text_key_order": "{\"error\":\"Authentication required\"}",
+        "status": 401
       },
       "route": "GET /Videos/{item_id}/stream"
     },
@@ -13965,6 +15269,28 @@
       "route": "GET /emby/Videos/{item_id}/stream"
     },
     {
+      "id": "compat.emby.direct-stream-invalid-ticket-denied",
+      "principal": "media-browser-viewer",
+      "request": {
+        "expected": "401 authentication error without a media representation",
+        "headers": {
+          "Range": "bytes=5-15"
+        },
+        "query": {
+          "PlaySessionId": "{play_session_id}",
+          "api_key": "<invalid-ticket>"
+        }
+      },
+      "response": {
+        "json": {
+          "error": "Authentication required"
+        },
+        "json_text_key_order": "{\"error\":\"Authentication required\"}",
+        "status": 401
+      },
+      "route": "GET /emby/Videos/{item_id}/stream"
+    },
+    {
       "id": "compat.emby.direct-stream-invalid-ticket-header-fallback",
       "principal": "media-browser-viewer",
       "request": {
@@ -14221,6 +15547,28 @@
           "size_bytes": 11
         },
         "status": 206
+      },
+      "route": "GET /emby/Videos/{item_id}/stream"
+    },
+    {
+      "id": "compat.emby.authorization.direct-stream-invalid-ticket-denied",
+      "principal": "media-browser-viewer",
+      "request": {
+        "expected": "401 authentication error without a media representation",
+        "headers": {
+          "Range": "bytes=5-15"
+        },
+        "query": {
+          "PlaySessionId": "{play_session_id}",
+          "api_key": "<invalid-ticket>"
+        }
+      },
+      "response": {
+        "json": {
+          "error": "Authentication required"
+        },
+        "json_text_key_order": "{\"error\":\"Authentication required\"}",
+        "status": 401
       },
       "route": "GET /emby/Videos/{item_id}/stream"
     },

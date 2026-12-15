@@ -24,7 +24,7 @@
       {
         "contract": "org.ozma.controller.core",
         "major": 1,
-        "min_minor": 2,
+        "min_minor": 4,
         "methods": [
           "focus.active",
           "nodes.credential.open",
@@ -32,6 +32,10 @@
           "nodes.get",
           "nodes.http",
           "nodes.list",
+          "secrets.close",
+          "secrets.open",
+          "secrets.seal",
+          "secrets.unseal",
           "settings.get",
           "users.authenticate",
           "users.find"
@@ -357,6 +361,16 @@
         "access": "read-write",
         "egress": {
           "profile": "guacamole"
+        }
+      },
+      {
+        "id": "snapshot-media",
+        "kind": "network",
+        "name": "video-streams snapshot references (media listener)",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "video-streams-media"
         }
       }
     ],

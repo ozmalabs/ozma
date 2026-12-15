@@ -4,9 +4,9 @@
  "source": "docs/media-migration/m0/fixtures",
  "capture": {
   "path": "docs/media-migration/m0/capture.py",
-  "sha256": "658e80622f441c1a3a6074ad9c7a52df6891d98ff772dd54cf9fb35a01de3d42",
+  "sha256": "7afb4d95e8b5e33eba51ac735178b0eb9a43bb3320fb19faa2830e21261b43f0",
   "readme": "docs/media-migration/m0/README.md",
-  "readme_sha256": "98b2fba6695e09173dc202d2929c6c0f58303b13d75c8aab699db528d6af5dd6",
+  "readme_sha256": "abeb05764c90a9e326e3a72f38edc3b2184084dc76d0e78f577a9f24281c8c0b",
   "check": "python3 docs/media-migration/m0/capture.py --check"
  },
  "controller_inventory_sha256": "434842ecd7e31b1377083fffac277ab279d7cead4c13f18cc2cafc60fc6dd1bc",
@@ -21,14 +21,14 @@
   {
    "copy": "m0/catalog.json",
    "source": "docs/media-migration/m0/fixtures/catalog.json",
-   "sha256": "8f83192ff48bf6f10d0f50c90b2bc962c67f61ee21d41d08ce831ff2189ce02b",
-   "bytes": 521966
+   "sha256": "02b5fcc1d134cef60700d7b88d3dc2a11813ede2c289c9fa0099f82b33bc4124",
+   "bytes": 566174
   },
   {
    "copy": "m0/coverage.json",
    "source": "docs/media-migration/m0/fixtures/coverage.json",
-   "sha256": "d08694ef9667cacf030e90a7fc7fc86748f81d100151eaa7ef9ba3f08771fb44",
-   "bytes": 76257
+   "sha256": "bc509f0434a104afee25a9bb8ed4ce8e30b13ab31fd18e6538fb4c07f4cb2e83",
+   "bytes": 80053
   },
   {
    "copy": "m0/decisions.json",

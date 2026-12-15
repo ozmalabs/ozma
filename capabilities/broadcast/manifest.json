@@ -5,7 +5,7 @@
     "version": "0.1.0",
     "contract": {
       "major": 1,
-      "minor": 0
+      "minor": 1
     },
     "implementation": "python-process",
     "origin": {
@@ -24,10 +24,15 @@
       {
         "contract": "org.ozma.controller.core",
         "major": 1,
-        "min_minor": 0,
+        "min_minor": 4,
         "methods": [
+          "focus.active",
           "nodes.get",
           "nodes.list",
+          "secrets.close",
+          "secrets.open",
+          "secrets.seal",
+          "secrets.unseal",
           "settings.get"
         ]
       },
@@ -402,9 +407,16 @@
         "access": "read-write"
       },
       {
+        "id": "obs-password",
+        "kind": "secret",
+        "name": "broadcast.obs-password",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
         "id": "moonlight-rtsp",
         "kind": "port",
-        "name": "tcp:48010",
+        "name": "tcp:47996",
         "use": "exclusive",
         "access": "read-write"
       },
@@ -437,9 +449,7 @@
         "use": "exclusive",
         "access": "read-write",
         "egress": {
-          "protocol": "tcp",
-          "host": "127.0.0.1",
-          "port": 4455
+          "profile": "obs-websocket"
         }
       },
       {
@@ -451,6 +461,21 @@
         "egress": {
           "profile": "mesh-node-api"
         }
+      },
+      {
+        "id": "recordings-dataplane",
+        "kind": "port",
+        "name": "tcp:broadcast-dataplane (session recordings by reference)",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "gpu-probe",
+        "kind": "device",
+        "name": "/dev/dri/renderD*",
+        "use": "shared",
+        "share_within": "mesh",
+        "access": "read"
       }
     ],
     "dispatch": {

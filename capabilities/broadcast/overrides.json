@@ -12,11 +12,16 @@
   "requires_methods": {
     "core": {
       "methods": [
+        "focus.active",
         "nodes.get",
         "nodes.list",
+        "secrets.close",
+        "secrets.open",
+        "secrets.seal",
+        "secrets.unseal",
         "settings.get"
       ],
-      "reason": "`nodes.get` for `MoonlightAppMapper` VNC lookups (`gaming/moonlight_app_mapping.py:177`); `nodes.list` for `ScreenBroadcast.lock_all_screens` (`broadcast.py:86`, dormant); `settings.get` for the `settings` lease. `state.<reference>` at `main.py:762` is `SunshineManager(state=state)`, stored and never read"
+      "reason": "`nodes.get` for `MoonlightAppMapper` VNC lookups (`gaming/moonlight_app_mapping.py:177`); `nodes.list` for `ScreenBroadcast.lock_all_screens` (`broadcast.py:86`, dormant); `settings.get` for the `settings` lease. `state.<reference>` at `main.py:762` is `SunshineManager(state=state)`, stored and never read; from R-broadcast: `focus.active` for the active scenario of the session-recording route (C3; legacy `scenarios.active_id`), and `secrets.open`/`seal`/`unseal`/`close` for the Moonlight server key under `moonlight-pairing-key` and the OBS password under `obs-password` (one handle per call, always closed; minor 4 under C4-WIRE-NAMES)."
     }
   },
   "manifest": {
@@ -65,9 +70,16 @@
         "access": "read-write"
       },
       {
+        "id": "obs-password",
+        "kind": "secret",
+        "name": "broadcast.obs-password",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
         "id": "moonlight-rtsp",
         "kind": "port",
-        "name": "tcp:48010",
+        "name": "tcp:47996",
         "use": "exclusive",
         "access": "read-write"
       },
@@ -100,9 +112,7 @@
         "use": "exclusive",
         "access": "read-write",
         "egress": {
-          "protocol": "tcp",
-          "host": "127.0.0.1",
-          "port": 4455
+          "profile": "obs-websocket"
         }
       },
       {
@@ -114,22 +124,38 @@
         "egress": {
           "profile": "mesh-node-api"
         }
+      },
+      {
+        "id": "recordings-dataplane",
+        "kind": "port",
+        "name": "tcp:broadcast-dataplane (session recordings by reference)",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "gpu-probe",
+        "kind": "device",
+        "name": "/dev/dri/renderD*",
+        "use": "shared",
+        "share_within": "mesh",
+        "access": "read"
       }
     ]
   },
   "resource_notes": [
-    "`settings`: Sunshine, Moonlight and OBS keys (host, port, password) read from `Config`. Read only.",
+    "`settings`: Sunshine and Moonlight keys read from `Config`, and `broadcast.obs` (object form, SETTINGS-KEY-NAMESPACE) `{host, port, password_sealed}`: the OBS endpoint (default `127.0.0.1:4455`, legacy's fixed value) and the password as a SEALED-SECRET-FORMAT object under `obs-password` (AAD `org.ozma.controller.broadcast/setting/obs/password`; from R-broadcast). Read only.",
     "`sunshine-state`: legacy `controller/sunshine_data` (`sunshine_state.json`, per-node credentials, `main.py:761`). `moonlight-state`: legacy `controller/moonlight_data` (pairing database, certificates, `main.py:768`). `obs-scenes`: `obs_scenes.json`. `recordings`: legacy `controller/static/recordings`, today served by the core's static mount (BC-STATIC).",
-    "`moonlight-pairing-key`: the Moonlight server certificate and key and paired client certificates, today files in `moonlight_data`.",
-    "Ports: `MoonlightRTSPServer` binds `0.0.0.0:48010` (`gaming/moonlight_rtsp.py:107`); `MoonlightProtocol` uses the 47984-47990 base ports and per-session ephemeral UDP (`_find_free_port`). These are media data planes and stay off capability IPC.",
+    "`moonlight-pairing-key`: the Moonlight server private key, sealed by the core (`server.key.sealed` in `moonlight-state`, AAD `org.ozma.controller.broadcast/moonlight-server-identity/server/key`); the certificate and paired client certificates are files in `moonlight-state`. `obs-password`: the OBS websocket password, sealed into `broadcast.obs` (from R-broadcast).",
+    "Ports: `moonlight-rtsp` is tcp:47996, the RTSP port legacy's `MoonlightProtocol` binds; `MoonlightRTSPServer` (`gaming/moonlight_rtsp.py:107`, `0.0.0.0:48010`) is never constructed (BC-RTSP-PORT, from R-broadcast). `moonlight-http` covers the 47984-47990 base ports (pairing only when enabled), `moonlight-stream` the UDP video, control and audio ports and per-session ephemeral UDP for the capture child (`_find_free_port`). These are media data planes and stay off capability IPC. `recordings-dataplane`: broadcast's data-plane TCP listener serving finished recordings, `GET|HEAD /recordings/<file>.mkv`, from the `recordings` lease (BC-STATIC); the host maps `/recordings/...` to it or publishes its base URL.",
     "`capture-card`: `CaptureToMoonlightManager` opens `DisplaySource.card.path` itself (`gaming/capture_to_moonlight.py:209-212`) while video-streams holds the same device (VS-CAPTURE-DEVICE in video-streams' contract).",
-    "`obs-websocket`: default `127.0.0.1:4455`; the host and port are settings, so a deployment pointing OBS elsewhere needs a profile instead of the fixed egress.",
+    "`gpu-probe` (BC-GPU-PROBE, from R-broadcast): read access to the DRM render nodes for the encoder probes (`nvidia-smi`, VAAPI); encoding itself runs in the ffmpeg and Sunshine children.",
+    "`obs-websocket`: egress profile `obs-websocket` (per deployment), because the host and port are the setting `broadcast.obs` (default `127.0.0.1:4455`); a fixed egress would refuse a deployment that points OBS elsewhere.",
     "`node-sunshine`: Sunshine on nodes is reached at the node's announced `sunshine_port`; `SessionRecorder` reads node HLS through the controller's static mirror. Same egress profile name as video-streams (`mesh-node-api`)."
   ],
   "open_issues": [
     {
       "id": "BC-STATIC",
-      "text": "Session recordings are written to `controller/static/recordings` and served by the core's root StaticFiles mount; `SessionRecorder.start_recording` reads the node's HLS manifest from `controller/static/<hls_path>` (video-streams' output, `session_recording.py:82`), and `replay_buffer` reads `static/captures/<id>/seg_*.ts`. Under leases broadcast cannot read video-streams' storage, and the core must not serve capability output (VS-STATIC). Proposal: video-streams hands broadcast a stream or segment reference (data plane, not IPC), and broadcast serves its recordings from its own data-plane listener."
+      "text": "Session recordings are written to `controller/static/recordings` and served by the core's root StaticFiles mount; `SessionRecorder.start_recording` reads the node's HLS manifest from `controller/static/<hls_path>` (video-streams' output, `session_recording.py:82`), and `replay_buffer` reads `static/captures/<id>/seg_*.ts`. Under leases broadcast cannot read video-streams' storage, and the core must not serve capability output (VS-STATIC). Proposal: video-streams hands broadcast a stream or segment reference (data plane, not IPC), and broadcast serves its recordings from its own data-plane listener. Direction (GEN-8, from R-broadcast): recordings are served by broadcast's data plane (`recordings-dataplane`) at the same `/recordings/<file>` URLs, so clients keep their links, and the core's static mount of `static/recordings` is removed once the edge maps `/recordings/...` to it. Open for the HLS source of session recording (a video-streams reference instead of `controller/static/<hls_path>`) and the replay buffer's segment reads, decided with video-streams (VS-STATIC)."
     },
     {
       "id": "BC-CAPTURE-DEVICE",
@@ -183,5 +209,30 @@
         }
       }
     }
-  }
+  },
+  "port": {
+    "branch": "controller-migration/r-broadcast",
+    "commit": "ed7ec2d09",
+    "status": "impl"
+  },
+  "abi_1_1": {
+    "reason": "lease delivery at register (ABI 1.1 `register` grants): R-broadcast takes its storage, secret, port and device lease records from the core instead of fixed paths (from R-broadcast)"
+  },
+  "resolved_issues": [
+    {
+      "id": "BC-RTSP-PORT",
+      "text": "The `moonlight-rtsp` lease named tcp:48010, the port of `MoonlightRTSPServer`, which legacy never constructs; the RTSP listener legacy runs binds tcp:47996 (R-broadcast README, *Manifest*).",
+      "resolution": "GEN-8: the lease is named `tcp:47996`, as the port's manifest."
+    },
+    {
+      "id": "BC-GPU-PROBE",
+      "text": "The encoder probes read `/dev/dri`, which no lease declared (R-broadcast README, *Needs*).",
+      "resolution": "GEN-8: device lease `gpu-probe` (`/dev/dri/renderD*`, shared within mesh, read), the same device name cameras and video-streams lease for encoding."
+    },
+    {
+      "id": "BC-SECRETS-METHODS",
+      "text": "R-broadcast seals the Moonlight server key and the OBS password with core `secrets.*` and reads the active scenario with `focus.active`; the contract required none of these and declared no `obs-password` lease (R-broadcast README, *Manifest*).",
+      "resolution": "GEN-8: core `focus.active`, `secrets.open`, `secrets.seal`, `secrets.unseal`, `secrets.close` required (min_minor 4), secret lease `obs-password` and setting `broadcast.obs` declared; contract minor 1 for lease delivery (`abi_1_1`)."
+    }
+  ]
 }

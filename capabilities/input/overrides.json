@@ -185,5 +185,10 @@
     "`input-devices`: evdev keyboards and mice grabbed by `HIDForwarder` (`hid.py:69`, `evdev.list_devices`); exclusive because a grab takes the device from other readers. video-streams' `input-devices` lease is shared and read-only (classification only).",
     "`hidraw`: VIA keyboard commands (`keyboard_manager.py:240-248`).",
     "`node-hid`: UDP to each node's `host:port` (`hid.py:378`, `paste_typing.py:277`, `macros.py:133`); destinations are the registered nodes, so local policy defines the `mesh-node-hid` profile."
-  ]
+  ],
+  "port": {
+    "branch": "controller-migration/r-input",
+    "commit": "08ba68cbe",
+    "status": "impl"
+  }
 }

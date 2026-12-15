@@ -47,6 +47,7 @@
         "major": 1,
         "min_minor": 0,
         "methods": [
+          "connect.authenticated",
           "connect.fetch_connect_app",
           "connect.list_connect_apps",
           "connect.publish_app"
