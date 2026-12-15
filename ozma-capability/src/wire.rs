@@ -32,6 +32,8 @@ pub const ENV_SOCKET: &str = "OZMA_CAPABILITY_SOCKET";
 pub const ENV_LAUNCH_HANDLE: &str = "OZMA_CAPABILITY_LAUNCH_HANDLE";
 /// The contract ABI this crate implements (revision 4).
 pub const ABI_1_1: Abi = Abi { major: 1, minor: 1 };
+/// The contract ABI this crate implements (revision 7).
+pub const ABI: Abi = Abi { major: 1, minor: 4 };
 /// Liveness probe defaults (ABI 1.1, `lifecycle.ping_interval_ms` and
 /// `ping_timeout_ms`), and how many consecutive misses make a connection hung.
 pub const PING_INTERVAL_MS: u64 = 10_000;

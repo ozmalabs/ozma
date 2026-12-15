@@ -115,11 +115,11 @@ pub fn inputs() -> Option<Arc<Inputs>> {
                 .and_then(|s| serde_json::from_str::<Value>(&s).ok())
                 .and_then(|v| v["contract"]["minor"].as_u64())
                 .unwrap_or(0);
-            if core_minor > u64::from(ozma_capability::wire::ABI_1_1.minor) {
+            if core_minor > u64::from(ozma_capability::wire::ABI.minor) {
                 eprintln!(
-                    "SKIP: B5 inputs under {} are written against contract minor {core_minor}; this host serves {} (set OZMA_B5_REPO to a capability set at contract minor 1 or lower)",
+                    "SKIP: B5 inputs under {} are written against contract minor {core_minor}; this host serves {} (set OZMA_B5_REPO to a capability set this host serves)",
                     repo.display(),
-                    ozma_capability::wire::ABI_1_1
+                    ozma_capability::wire::ABI
                 );
                 return None;
             }
@@ -647,14 +647,31 @@ fn sample_string(s: &Map<String, Value>) -> String {
         }
         out
     };
-    let candidates = [
+    let mut candidates = vec![
         pad("b5"),
         pad("/b5"),
         pad("b5.x"),
         "aaaaaaaaaaaaaaaa".to_string(),
         pad("b5-x_1"),
         pad("a"),
+        // 32 hex digits (Jellyfin item IDs).
+        "0123456789abcdef0123456789abcdef".to_string(),
+        "2024".to_string(),
+        String::new(),
     ];
+    // Literal alternatives of a `^(a|b|...)$` pattern.
+    if let Some(body) = s
+        .get("pattern")
+        .and_then(Value::as_str)
+        .and_then(|p| p.strip_prefix("^("))
+        .and_then(|p| p.strip_suffix(")$"))
+    {
+        candidates.extend(
+            body.split('|')
+                .filter(|a| !a.is_empty() && a.chars().all(|c| c.is_ascii_alphanumeric() || "_-:".contains(c)))
+                .map(str::to_string),
+        );
+    }
     let mut check = Map::new();
     check.insert("type".into(), json!("string"));
     for k in ["pattern", "minLength", "maxLength"] {
