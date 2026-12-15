@@ -349,6 +349,32 @@ pub struct HostConfig {
     /// controller's login and event socket read them. Core-local, not a
     /// contract feature.
     pub legacy_passthrough: std::collections::BTreeSet<String>,
+    /// The core's edge forward of `ozma-node-forward` answers (core
+    /// contract `nodes.credential.open`); without it the headers are
+    /// removed like every other `ozma-*` response header.
+    pub node_forward: Option<Arc<dyn NodeForward>>,
+}
+
+/// An `http` answer that asked the edge to fetch a node path.
+#[derive(Debug, Clone)]
+pub struct NodeForwardRequest {
+    pub capability: String,
+    pub generation: u64,
+    /// The request the capability answered.
+    pub request_id: String,
+    /// The client's method (the node is fetched with it).
+    pub method: Method,
+    /// `ozma-node-forward`: the node-credential handle.
+    pub handle: String,
+    /// `ozma-node-path`: the node path and query.
+    pub path: String,
+}
+
+/// Serves edge forwards: checks the handle against the request and streams
+/// the node's answer.
+#[async_trait]
+pub trait NodeForward: Send + Sync + 'static {
+    async fn forward(&self, request: NodeForwardRequest) -> HttpOutcome;
 }
 
 impl HostConfig {
@@ -371,6 +397,7 @@ impl HostConfig {
             readmission_window: Duration::ZERO,
             core_receipts: CoreReceipts::Lost,
             legacy_passthrough: Default::default(),
+            node_forward: None,
         }
     }
 
@@ -393,10 +420,32 @@ pub struct CoreCall {
     pub timeout_ms: u64,
 }
 
+/// How long a core method's streamed result may run past the call's
+/// deadline (as late work of a provider's stream).
+const CORE_STREAM_GRACE_MS: u64 = 30_000;
+
+/// A core method's answer when the call may stream (ABI 1.1 streamed rpc).
+pub enum CoreReply {
+    Value(Value),
+    /// `result` (with `streamed: true`) goes first, then `body` as data
+    /// frames under the call's stream, ended by its `close`.
+    Streamed { result: Value, body: ChunkStream },
+}
+
 /// The core's own contracts (`org.ozma.controller.core` and similar).
 #[async_trait]
 pub trait CoreService: Send + Sync + 'static {
     async fn call(&self, call: CoreCall) -> Result<Value, FaultError>;
+
+    /// A call with a streamed request body (`streamed: true`) or one that
+    /// accepts a streamed result (`response_stream: true`). By default no
+    /// core method takes a body and every answer is inline.
+    async fn call_streamed(&self, call: CoreCall, body: Option<ChunkStream>, _response_stream: bool) -> Result<CoreReply, FaultError> {
+        if body.is_some() {
+            return Err(FaultError::new(Fault::Unsupported, format!("{}.{} takes no streamed body", call.contract, call.method)));
+        }
+        self.call(call).await.map(CoreReply::Value)
+    }
 }
 
 /// A core with no contract methods: every call is `unsupported`.
@@ -444,6 +493,28 @@ pub struct Ticket {
     pub generation: u64,
     /// Secret. Deliver via `OZMA_CAPABILITY_LAUNCH_HANDLE`, never argv.
     pub launch_handle: String,
+    pub manifest: Arc<Manifest>,
+}
+
+/// A call from the core to a capability's provided contract
+/// ([`Host::call_provided`]).
+#[derive(Debug, Clone)]
+pub struct ProvidedCall<'a> {
+    pub capability: &'a str,
+    pub generation: u64,
+    pub contract: &'a str,
+    pub major: u32,
+    pub method: &'a str,
+    pub args: Map<String, Value>,
+    pub timeout_ms: u64,
+}
+
+/// One capability of [`Host::registry`].
+#[derive(Debug, Clone)]
+pub struct RegistryEntry {
+    pub id: String,
+    pub generation: u64,
+    pub phase: GenerationPhase,
     pub manifest: Arc<Manifest>,
 }
 
@@ -1471,10 +1542,8 @@ impl Host {
             .iter()
             .any(|c| c.contract == p.contract && c.major == p.major)
         {
-            if p.is_streamed() {
-                // No core method takes a request body.
-                return Err(FaultError::new(Fault::Unsupported, format!("{}.{} takes no streamed body", p.contract, p.method)));
-            }
+            // Whether a core method takes a streamed body is the core
+            // service's to answer (`CoreService::call_streamed`).
             return Ok(Plan::Core(delegated, obo_deadline));
         }
         let state = lock(&self.inner.state);
@@ -1528,11 +1597,31 @@ impl Host {
                     delegated,
                     timeout_ms: until.saturating_duration_since(Instant::now()).as_millis().max(1) as u64,
                 };
-                let r = match tokio::time::timeout_at(until, self.inner.core_service.call(call)).await {
-                    Ok(r) => r.map_err(|e| e.fault),
-                    Err(_) => Err(Fault::Uncertain),
-                };
-                (r, None)
+                let streams = body.is_some() || p.accepts_stream();
+                if !streams {
+                    let r = match tokio::time::timeout_at(until, self.inner.core_service.call(call)).await {
+                        Ok(r) => r.map_err(|e| e.fault),
+                        Err(_) => Err(Fault::Uncertain),
+                    };
+                    return (r, None);
+                }
+                let ack_timeout_ms = call.timeout_ms;
+                let reply = self.inner.core_service.call_streamed(call, body, p.accepts_stream());
+                match tokio::time::timeout_at(until, reply).await {
+                    Ok(Ok(CoreReply::Value(v))) => (Ok(v), None),
+                    Ok(Ok(CoreReply::Streamed { result, body })) => (
+                        Ok(result),
+                        Some(Relay {
+                            provider: None,
+                            stream: String::new(),
+                            chunks: body,
+                            until: until + Duration::from_millis(CORE_STREAM_GRACE_MS),
+                            ack_timeout_ms,
+                        }),
+                    ),
+                    Ok(Err(e)) => (Err(e.fault), None),
+                    Err(_) => (Err(Fault::Uncertain), None),
+                }
             }
             (Request::Rpc(p), Plan::Forward(provider, delegated)) => {
                 let forwarded = forwarded_id(&caller.capability, &env.request_id);
@@ -1616,7 +1705,7 @@ impl Host {
                 let streamed = matches!(&r, Ok(v) if v.get("streamed") == Some(&Value::Bool(true)));
                 let relay = match (response, streamed) {
                     (Some(chunks), true) => Some(Relay {
-                        provider: provider.clone(),
+                        provider: Some(provider.clone()),
                         stream: forwarded.clone(),
                         chunks,
                         until: deadline + Duration::from_millis(provider.manifest.drain_timeout_ms()),
@@ -1952,6 +2041,105 @@ impl Host {
         let state = lock(&self.inner.state);
         let (g, _, m) = state.capabilities.get(capability)?.active_conn()?;
         (g == generation).then_some(m)
+    }
+
+    /// The capability registry (core contract `capabilities.list`): every
+    /// loaded capability with its current generation (the serving one, else
+    /// the newest staged), lifecycle phase, implementation, provided
+    /// contracts and route path templates.
+    pub fn registry(&self) -> Vec<RegistryEntry> {
+        let state = lock(&self.inner.state);
+        state
+            .capabilities
+            .iter()
+            .filter_map(|(id, c)| {
+                let (generation, g) = match c.active.and_then(|a| c.generations.get(&a).map(|g| (a, g))) {
+                    Some(x) => x,
+                    None => c
+                        .generations
+                        .iter()
+                        .rev()
+                        .find(|(_, g)| g.phase != GenerationPhase::Unregistered)
+                        .map(|(n, g)| (*n, g))?,
+                };
+                Some(RegistryEntry {
+                    id: id.clone(),
+                    generation,
+                    phase: g.phase,
+                    manifest: g.manifest.clone(),
+                })
+            })
+            .collect()
+    }
+
+    /// Whether `request_id` is an `http` request the core has in flight to
+    /// this generation and not yet answered (`nodes.credential.open`
+    /// `for_request`).
+    pub fn request_in_flight(&self, capability: &str, generation: u64, request_id: &str) -> bool {
+        let state = lock(&self.inner.state);
+        let Some((g, conn, _)) = state.capabilities.get(capability).and_then(|c| c.active_conn()) else {
+            return false;
+        };
+        g == generation
+            && lock(&conn.authority)
+                .get(request_id)
+                .is_some_and(|a| a.operation == Operation::Http && !a.answered && a.generation == generation)
+    }
+
+    /// The core calls a method of a contract a capability provides (core
+    /// extension points: the core sends `rpc` to the registering
+    /// capability's own contract). The caller in the context is the core
+    /// (`{capability: "core", generation: 1}`); no principal. Bounded by
+    /// `timeout_ms`; only the generation named may answer.
+    pub async fn call_provided(&self, c: ProvidedCall<'_>) -> Result<Value, FaultError> {
+        let ProvidedCall {
+            capability,
+            generation,
+            contract,
+            major,
+            method,
+            args,
+            timeout_ms,
+        } = c;
+        let conn = {
+            let state = lock(&self.inner.state);
+            let Some((g, conn, m)) = state.capabilities.get(capability).and_then(|c| c.active_conn()) else {
+                return Err(FaultError::new(Fault::Unavailable, format!("{capability} is not serving")));
+            };
+            if g != generation {
+                return Err(FaultError::new(Fault::Unavailable, format!("{capability} generation {generation} is not serving")));
+            }
+            if !m.provides_contract(contract, major) {
+                return Err(FaultError::new(Fault::Unsupported, format!("{capability} does not provide {contract}/{major}")));
+            }
+            conn
+        };
+        let timeout_ms = timeout_ms.clamp(1, MAX_TIMEOUT_MS);
+        let payload = RpcPayload {
+            contract: contract.into(),
+            major,
+            method: method.into(),
+            args,
+            timeout_ms,
+            on_behalf_of: None,
+            context: Some(RpcContext {
+                caller: Caller {
+                    capability: "core".into(),
+                    generation: 1,
+                },
+                principal: None,
+                scopes: None,
+                session: None,
+                auth_method: None,
+            }),
+            streamed: None,
+            response_stream: None,
+        };
+        let payload = crate::protocol::forwarded_rpc(payload, conn.minor)?;
+        let env = RequestEnvelope::new(self.inner.ids.next(), Request::Rpc(payload));
+        conn.call(env, Sent::Rpc, timeout_ms)
+            .await
+            .map_err(|f| FaultError::new(f, format!("{capability} {method}")))
     }
 
     /// Phase of a generation.
@@ -2360,6 +2548,25 @@ impl Host {
             // What the edge forwards to the client (revision 4 item 16).
             let capability = &conn.binding.capability;
             let raw = std::mem::take(&mut result.headers);
+            // Edge forward (core contract `nodes.credential.open`): the
+            // answer names a node-credential handle and a node path; the
+            // core fetches the node and streams it to the client itself.
+            let named = |h: &str| raw.iter().find(|(n, _)| n.eq_ignore_ascii_case(h)).map(|(_, v)| v.clone());
+            if let (Some(forward), Some(handle)) = (self.inner.config.node_forward.clone(), named("ozma-node-forward")) {
+                conn.close_feed(&request_id);
+                lock(&conn.assemblers).remove(&request_id);
+                let path = named("ozma-node-path").unwrap_or_default();
+                return forward
+                    .forward(NodeForwardRequest {
+                        capability: capability.clone(),
+                        generation,
+                        request_id: request_id.clone(),
+                        method: call.method,
+                        handle,
+                        path,
+                    })
+                    .await;
+            }
             // The edge sets its own content-length: from the body when it
             // is inline, from the (checked) declared length when streamed,
             // which the stream must then deliver exactly.
@@ -2455,7 +2662,9 @@ enum Plan {
 /// by the call's deadline plus the provider's `drain_timeout_ms`, then both
 /// sides get `close` 1011.
 struct Relay {
-    provider: Arc<Conn>,
+    /// The provider whose stream is relayed; `None` for a core method's
+    /// own streamed result.
+    provider: Option<Arc<Conn>>,
     stream: String,
     chunks: ChunkStream,
     until: Instant,
@@ -2471,7 +2680,7 @@ impl Relay {
                 Ok(Some(Chunk::Data(b))) => {
                     if out.send(&*caller, Chunk::Data(b)).await.is_err() {
                         // The caller abandoned: stop the provider's stream.
-                        self.provider.close_feed(&self.stream);
+                        self.close_provider();
                         return;
                     }
                 }
@@ -2485,7 +2694,7 @@ impl Relay {
                 }
                 Err(_) => {
                     warn!(stream = %stream, "streamed rpc result passed its late-work limit; aborted");
-                    self.provider.close_feed(&self.stream);
+                    self.close_provider();
                     let _ = out.finish(&*caller, Some(CLOSE_ABORTED)).await;
                     return;
                 }
@@ -2493,8 +2702,14 @@ impl Relay {
         }
     }
 
+    fn close_provider(&self) {
+        if let Some(p) = &self.provider {
+            p.close_feed(&self.stream);
+        }
+    }
+
     fn abort(self) {
-        self.provider.close_feed(&self.stream);
+        self.close_provider();
     }
 }
 
