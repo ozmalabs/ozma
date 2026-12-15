@@ -228,6 +228,34 @@ class ControlManager:
         log.info("Control surface registered: %s (%d controls, %d displays)",
                  surface.id, len(surface.controls), len(surface.displays))
 
+    async def _core_node_json(
+        self,
+        node: Any,
+        method: str,
+        path: str,
+        payload: dict[str, Any] | None = None,
+        *,
+        timeout: float = 10.0,
+        response_limit: int = 64 * 1024,
+    ) -> tuple[int, dict[str, Any]] | None:
+        """Use the core gateway in capability mode; None selects rollback HTTP."""
+        core_request = getattr(self._state, "core_node_http", None)
+        if core_request is None:
+            return None
+        body = json.dumps(payload).encode("utf-8") if payload is not None else None
+        headers = {"Content-Type": "application/json"} if body is not None else None
+        response = await core_request(
+            node.id, method, path, headers=headers, body=body, timeout=timeout
+        )
+        raw = response.content
+        if len(raw) > response_limit:
+            return response.status_code, {"_oversized": True}
+        try:
+            decoded = json.loads(raw) if raw else {}
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            decoded = {}
+        return response.status_code, decoded if isinstance(decoded, dict) else {}
+
     async def start(self) -> None:
         for surface in self._surfaces.values():
             await surface.start()
@@ -651,10 +679,19 @@ class ControlManager:
                     decoded = {}
                 return response.code, decoded if isinstance(decoded, dict) else {}
 
+        async def request_node(method: str, url_path: str, payload: dict[str, Any] | None = None):
+            result = await self._core_node_json(
+                node, method, url_path, payload, response_limit=256 * 1024
+            )
+            if result is not None:
+                return result
+            return await asyncio.get_running_loop().run_in_executor(
+                None, request_json, method, url_path, payload
+            )
+
         try:
-            loop = asyncio.get_running_loop()
             if action == "audio.route.toggle_mute":
-                status, current = await loop.run_in_executor(None, request_json, "GET", path)
+                status, current = await request_node("GET", path)
                 document = current.get("document") if isinstance(current, dict) else None
                 routes = document.get("routes") if isinstance(document, dict) else None
                 if current.get("_oversized") is True:
@@ -663,7 +700,7 @@ class ControlManager:
                 if status != 200 or current.get("ok") is not True or len(matches) != 1 or not isinstance(matches[0].get("muted"), bool):
                     return {"ok": False, "status_code": status if 400 <= status <= 599 else 409, "code": str(current.get("code") or "audio-route-stale"), "detail": "saved route is missing, ambiguous, or unreadable"}
                 body = {"muted": not matches[0]["muted"]}
-            status, result = await loop.run_in_executor(None, request_json, "POST", route_path, body)
+            status, result = await request_node("POST", route_path, body)
         except Exception as error:
             log.warning("%s → %s request failed (%s)", action, node.id, type(error).__name__)
             return {"ok": False, "status_code": 502, "code": "audio-route-control-request-failed", "detail": "saved route control request failed"}
@@ -743,7 +780,11 @@ class ControlManager:
 
         try:
             loop = asyncio.get_running_loop()
-            status, result = await loop.run_in_executor(None, request_json)
+            core_result = await self._core_node_json(node, "POST", bus_path, body)
+            if core_result is None:
+                status, result = await loop.run_in_executor(None, request_json)
+            else:
+                status, result = core_result
         except Exception as error:
             log.warning("%s → %s request failed (%s)", action, node.id, type(error).__name__)
             return {"ok": False, "status_code": 502, "code": "audio-mix-bus-control-request-failed", "detail": "mix-bus control request failed"}

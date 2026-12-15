@@ -165,3 +165,52 @@ async def test_control_power_uses_core_gateway_in_capability_mode():
     assert (node_id, method, path) == ("node-1", "POST", "/power/suspend")
     assert kwargs["headers"] == {"Content-Type": "application/json"}
     assert kwargs["body"] == b"{}"
+
+
+async def test_saved_audio_route_control_uses_core_gateway():
+    calls = []
+
+    async def node_http(node_id, method, path, **kwargs):
+        calls.append((node_id, method, path, kwargs))
+        return SimpleNamespace(status_code=200, content=b'{"ok":true,"accepted":true}')
+
+    node = SimpleNamespace(id="node-1", api_port=7381, host="192.0.2.1")
+    manager = ControlManager.__new__(ControlManager)
+    manager._state = SimpleNamespace(nodes={"node-1": node}, core_node_http=node_http)
+
+    result = await manager._proxy_saved_route_control(
+        "node-1", "route-1", "audio.route.enable", True
+    )
+
+    assert result["ok"] is True
+    assert len(calls) == 1
+    node_id, method, path, kwargs = calls[0]
+    assert (node_id, method, path) == (
+        "node-1", "POST", "/audio/routing-intent/route-1/controls"
+    )
+    assert json.loads(kwargs["body"]) == {"enabled": True}
+    assert "Authorization" not in kwargs["headers"]
+
+
+async def test_saved_audio_mix_bus_control_uses_core_gateway():
+    calls = []
+
+    async def node_http(node_id, method, path, **kwargs):
+        calls.append((node_id, method, path, kwargs))
+        return SimpleNamespace(status_code=200, content=b'{"ok":true}')
+
+    node = SimpleNamespace(id="node-1", api_port=7381, host="192.0.2.1")
+    manager = ControlManager.__new__(ControlManager)
+    manager._state = SimpleNamespace(nodes={"node-1": node}, core_node_http=node_http)
+
+    result = await manager._proxy_saved_mix_bus_control(
+        "node-1", "bus-1", "audio.mix_bus.master_gain", 0.5
+    )
+
+    assert result["ok"] is True
+    assert len(calls) == 1
+    node_id, method, path, kwargs = calls[0]
+    assert (node_id, method, path) == (
+        "node-1", "POST", "/audio/routing-intent/mix-buses/bus-1/controls"
+    )
+    assert json.loads(kwargs["body"]) == {"master_gain_millidb": -24000}
