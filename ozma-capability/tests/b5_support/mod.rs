@@ -723,6 +723,10 @@ pub struct EventSeen {
 #[derive(Default)]
 pub struct Recorder {
     pub rpc: Mutex<Vec<RpcSeen>>,
+    /// Calls the core itself made to a capability (a real core's extension
+    /// callbacks, C7/INT-2, e.g. `edge.host_route` claims asked at
+    /// registration). Kept apart: they are not a capability's call.
+    pub core_callbacks: Mutex<Vec<RpcSeen>>,
     pub events: Mutex<Vec<EventSeen>>,
     pub notify: tokio::sync::Notify,
 }
@@ -856,7 +860,8 @@ impl Capability for Stub {
         let defs_cap = self.id.as_str();
         let args = Value::Object(request.args.clone());
         let args_valid = self.schemas.check(defs_cap, &format!("rpc.{}.request", request.method), &args);
-        self.rec.rpc.lock().unwrap().push(RpcSeen {
+        let from_core = request.context.caller.capability == "core";
+        let seen = RpcSeen {
             provider: self.id.clone(),
             tag: self.tag.clone(),
             caller: request.context.caller.capability.clone(),
@@ -868,9 +873,15 @@ impl Capability for Stub {
             principal: request.context.principal.as_ref().map(|p| p.id.as_wire().to_string()),
             scopes: request.context.scopes.clone(),
             session: request.context.session.as_ref().map(|s| s.as_wire().to_string()),
-        });
+        };
+        if from_core {
+            // A real core's own callback: answer the sample, run no plan.
+            self.rec.core_callbacks.lock().unwrap().push(seen);
+        } else {
+            self.rec.rpc.lock().unwrap().push(seen);
+        }
         self.rec.notify.notify_waiters();
-        let plan = self.rpc_plan.lock().unwrap().clone();
+        let plan = if from_core { Vec::new() } else { self.rpc_plan.lock().unwrap().clone() };
         for (i, spec) in plan.iter().enumerate() {
             self.run(&format!("rpc#{i}"), spec, &cx.request_id, &cx.core).await;
         }

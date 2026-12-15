@@ -433,13 +433,15 @@ impl<'a> Model<'a> {
 /// (`identity.public_keys`, `users.authenticate`) its requires methods do
 /// not list. Both are capability-set findings, not host behaviour; the
 /// host denies such a call at run time.
-const KNOWN_NOT_EXPRESSIBLE: [(&str, &str, &str); 7] = [
+///
+/// INT-2 (live set regenerated 2026-12-15 20:41, core contract minor 5):
+/// media now requires video-streams and identity-services lists
+/// `identity.public_keys`, so five of those findings are gone. The
+/// identity-services `users.authenticate` edge stays: minor 5 moved
+/// `users.authenticate` to remote-access and media (IDS-SESSION-OWNER),
+/// identity-services creates sessions with `sessions.create` instead.
+const KNOWN_NOT_EXPRESSIBLE: [(&str, &str, &str); 2] = [
     ("cameras", "core", "event_queue=state.events"),
-    ("video-streams", "media", "probe_local_file"),
-    ("video-streams", "media", "SubtitleFormat,VideoFormat"),
-    ("video-streams", "media", "FfmpegBuildInventory,discover_ffmpeg_build"),
-    ("video-streams", "media", "ProbeError,probe_local_file,run_bounded_output"),
-    ("core", "identity-services", "auth.public_key"),
     ("core", "identity-services", "users.authenticate"),
 ];
 
