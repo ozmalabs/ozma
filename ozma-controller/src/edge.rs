@@ -193,14 +193,17 @@ impl ControllerEdge {
         // implicit HEAD on a GET-only core route, and the core-local CORS
         // policy on every answer. Preflights still reach the legacy tail,
         // which answers them as main.py did.
+        // One route lookup per request here (the host's lookup resolves the
+        // whole route set); HEAD looks up the GET route once more.
         let path = req.uri().path().to_string();
         let method = Method::parse(req.method().as_str());
         let host = &self.edge.host;
-        let core_head = method == Some(Method::Head) && !host.is_core_route(Method::Head, &path) && host.is_core_route(Method::Get, &path);
-        if core_head || method.is_some_and(|m| host.is_core_route(m, &path)) {
+        let core = method.is_some_and(|m| host.is_core_route(m, &path));
+        let core_head = !core && method == Some(Method::Head) && host.is_core_route(Method::Get, &path);
+        if core || core_head {
             return self.dispatch_core(conn, req, core_head).await;
         }
-        match self.prepare(conn, req) {
+        match self.prepare_routed(conn, req, false) {
             Ok(req) => self.edge.dispatch(req).await,
             Err(response) => *response,
         }
@@ -213,7 +216,7 @@ impl ControllerEdge {
             *req.method_mut() = axum::http::Method::GET;
             req.headers_mut().remove("idempotency-key");
         }
-        let mut response = match self.prepare(conn, req) {
+        let mut response = match self.prepare_routed(conn, req, true) {
             Ok(req) => self.edge.dispatch(req).await,
             Err(response) => *response,
         };
@@ -327,8 +330,16 @@ impl ControllerEdge {
         Ok(req)
     }
 
-    /// Apply steps 1 to 5 of the module docs.
-    pub fn prepare(&self, conn: ConnInfo, mut req: Request) -> Result<Request, Box<Response>> {
+    /// Apply steps 1 to 6 of the module docs.
+    pub fn prepare(&self, conn: ConnInfo, req: Request) -> Result<Request, Box<Response>> {
+        let core_route =
+            Method::parse(req.method().as_str()).is_some_and(|m| self.edge.host.is_core_route(m, req.uri().path()));
+        self.prepare_routed(conn, req, core_route)
+    }
+
+    /// [`Self::prepare`] when the caller already knows whether the request
+    /// is for a reserved core route.
+    fn prepare_routed(&self, conn: ConnInfo, mut req: Request, core_route: bool) -> Result<Request, Box<Response>> {
         let path = req.uri().path().to_string();
         let query = req.uri().query().map(str::to_string);
         if path.starts_with(TUNNEL_PREFIX) {
@@ -338,7 +349,6 @@ impl ControllerEdge {
             return Err(detail(StatusCode::URI_TOO_LONG, "query too long"));
         }
         strip_carriers(req.headers_mut());
-        let core_route = Method::parse(req.method().as_str()).is_some_and(|m| self.edge.host.is_core_route(m, &path));
         let mut req = if core_route {
             req.extensions_mut().insert(PeerAddr(conn.peer.ip()));
             req.extensions_mut().insert(ConnectInfo(conn.peer));
