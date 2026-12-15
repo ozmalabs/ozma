@@ -315,6 +315,14 @@ def compare_entry(edge, direct_b, direct_a):
     return 'body bytes differ'
 
 
+
+# Legacy event types and the core topics that replace them (C0 A1).
+CORE_TOPICS = {
+    'node.online': 'org.ozma.controller.core.node.registered',
+    'node.offline': 'org.ozma.controller.core.node.removed',
+    'node.switched': 'org.ozma.controller.core.focus.changed',
+}
+
 def compare(args):
     d1 = json.loads(Path(args.direct_a).read_text())
     e = json.loads(Path(args.edge).read_text())
@@ -363,13 +371,25 @@ def compare(args):
     ws_e, ws_d = e['websocket'], d3['websocket']
     ws_ok = ws_e.get('first_type') == ws_d.get('first_type') and ws_e.get('probe_event') == ws_d.get('probe_event') \
         and ws_e.get('handshake_status') == ws_d.get('handshake_status')
-    ok &= ws_ok
-    lines.append(f'- event WebSocket: edge {ws_e} / direct {ws_d}: {"same" if ws_ok else "DIFFERENT"}')
+    # Since INT-1 the core owns the node registry and publishes its events
+    # under the core topic names (C0 allowed difference A1).
+    ws_a1 = not ws_ok and ws_e.get('first_type') == ws_d.get('first_type') \
+        and ws_e.get('handshake_status') == ws_d.get('handshake_status') \
+        and CORE_TOPICS.get(ws_d.get('probe_event')) == ws_e.get('probe_event')
+    ok &= ws_ok or ws_a1
+    verdict = 'same' if ws_ok else 'same up to the core topic name (A1)' if ws_a1 else 'DIFFERENT'
+    lines.append(f'- event WebSocket: edge {ws_e} / direct {ws_d}: {verdict}')
     if 'websocket_unauthenticated' in e:
         same = e['websocket_unauthenticated'] == d3['websocket_unauthenticated']
-        ok &= same
+        # Core auth refuses an unauthenticated upgrade with 401 (EDGE-WS-AUTH,
+        # C1); uvicorn turns main.py's close-before-accept into 403. C0 A7:
+        # only acceptance is compared.
+        ws_a7 = not same and e['websocket_unauthenticated'] == {'handshake_status': 401} \
+            and d3['websocket_unauthenticated'] == {'handshake_status': 403}
+        ok &= same or ws_a7
         lines.append(f'- event WebSocket without token: edge {e["websocket_unauthenticated"]} / direct '
-                     f'{d3["websocket_unauthenticated"]}')
+                     f'{d3["websocket_unauthenticated"]}'
+                     + ('' if same else ': refused both ways (A7, EDGE-WS-AUTH)' if ws_a7 else ': DIFFERENT'))
     if 'latency' in e and 'latency' in d3:
         le, ld = e['latency'], d3['latency']
         lines.append('')
