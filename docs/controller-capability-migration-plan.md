@@ -603,33 +603,24 @@ Default paths per tier:
   `871841ccd`, `a9b580702`, `f9d39ce1f`, `a89950204`, `b68ac3b74`,
   `a8344ef25`, `742045301`, `410fa01e9`, `f67875975`, `e016f5cee`,
   `db4104cd6`, `ff15a81ad`, `bebb5a94a`, `98271854d`, `fc419d968`,
-  `d0c062b61`, `1836c37cd`, `a0fd54f12`, `1ebd43882`,
-  `46798522a`, `5f08d9828`, `6fce034ea`, `9eb668f73`, `d2cb0ba4e`, `4540b6b89`, `b7c7236f1`, `5abc64438`, `4cfd17ba9`, `a7eb93182`, `a0d82ee99`). The
-  Python adapter and the `device_metrics`, `mesh_intelligence`,
-  `backup_status`, `rgb_outputs`, power, saved audio-route/mix-bus and
-  audio-media controls, declared-port agent UI hints, shared node API proxies,
-  seat reports, KVM JSON input, USB status, Bluetooth pair-key delivery,
-  session initialization, remote codec queries, soft-node stream controls and
-  audio JSON proxies now use `nodes.http` in capability mode. Soft-node stream frames use
-  one-use scoped gateway handles. WebRTC signaling uses a one-use scoped gateway handle for
-  requests and responses that exceed inline limits; stream snapshots use
-  scoped `/display/snapshot` handles for stream and remote screenshots. Large audio
-  artwork uploads use a scoped gateway POST. RPA screenshots, serial reads
-  and terminal
-  snapshots use one-use handles scoped to `/serial/read`, `/serial/buffer`,
-  and `/display/snapshot`, revoked after the response. The
-  legacy manifest declares `nodes.http` and `nodes.credential.open/revoke`
-  at core minor 4. Direct Python rollback clients remain. The UI hint path
-  still has its legacy default port 7390 fallback when no API port is
-  declared. Checks pass (420 proxy tests, 26 adapter/backup tests, 49
-  controls tests, 8 snapshot/serial/direct rollback tests, 9 direct-mode
-  audio proxy regressions, 5 core API/gateway tests, 4 serial/gateway checks,
-  3 power-related tests, and the legacy manifest Rust test).
+  `d0c062b61`, `1836c37cd`, `a0fd54f12`, `1ebd43882`, `46798522a`,
+  `5f08d9828`, `6fce034ea`, `9eb668f73`, `d2cb0ba4e`, `4540b6b89`,
+  `b7c7236f1`, `5abc64438`, `4cfd17ba9`, `a7eb93182`, `a0d82ee99`,
+  `ffae33946`). The Python adapter, bounded controller and subsystem calls,
+  soft-node stream controls and session initialization use `nodes.http` in
+  capability mode. Large or streamed payloads use scoped gateway handles,
+  including audio artwork, WebRTC signaling, screenshots, serial reads and
+  soft-node stream frames. Direct Python whole-product rollback clients remain.
+  The declared-port UI hints path still has the legacy 7390 fallback when no
+  API port is declared. `pytest -q tests/unit/controller/test_core_node_http.py
+  tests/unit/controller/test_node_api_token_direct.py
+  tests/unit/controller/test_node_api_token_proxy.py` passes (462 tests),
+  covering core gateway use and direct Python rollback behavior.
   The caller inventory and remaining streaming/edge-forward work are in
   `ozma-controller/gate/C6.1-NODE-HTTP-INVENTORY.md`. C6.1 remains open until
-  all authenticated direct-node callers move, token mirrors and the
-  transitional node snapshot are removed, and the full C6 gate passes before
-  G-core.
+  all authenticated direct-node callers move off the capability path, token
+  mirrors and the transitional node snapshot are removed, and the full C6 gate
+  passes before G-core.
 - C8 core mDNS gate **passed** on `controller-migration/c8-core-mdns`
   (`1cb2b0852` records the result; implementation `b8885e87a`). Private
   loopback multicast verified one signed core announcement, node feed,
