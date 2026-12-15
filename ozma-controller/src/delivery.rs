@@ -168,7 +168,11 @@ impl LeaseProvider for ControllerLeases {
             withheld.push(g);
         }
         let epochs: BTreeMap<ResourceKey, u64> = plan.leases.iter().map(|l| (l.key.clone(), self.table.epoch(&l.key))).collect();
-        let (records, unexpressible) = register_leases(&plan.leases, &epochs);
+        // Ranges only for a capability that declares ABI 1.2 (a 1.0 or 1.1
+        // manifest's code expects host destinations, whatever minor its SDK
+        // negotiates); its other rules keep the environment delivery.
+        let ranges = h.minor >= 2 && h.manifest.contract.minor >= 2;
+        let (records, unexpressible) = register_leases(&plan.leases, &epochs, ranges);
         if !unexpressible.is_empty() {
             tracing::warn!(capability = h.capability, ?unexpressible, "egress rules with no A4.4 record form are not delivered");
         }
@@ -264,13 +268,11 @@ pub fn plan(manifest: &Manifest, settings: &CapabilitySettings, storage: &BTreeM
                     .unwrap_or_default();
                 // Without a profile in policy: every destination, as the
                 // legacy controller (no egress policy) does.
-                // The core node gateway (C7) is the core's own loopback
-                // listener, whatever the deployment's policy names.
-                let gateway = (profile == crate::node_gateway::GATEWAY_PROFILE)
-                    .then(crate::node_gateway::gateway_addr)
-                    .flatten()
-                    .map(|a| vec![format!("{}/32:{}", a.ip(), a.port())]);
-                let allow = gateway.or_else(|| settings.egress.get(&profile).cloned()).unwrap_or_else(|| vec!["0.0.0.0/0:*".into(), "::/0:*".into()]);
+                let allow = settings
+                    .egress
+                    .get(&profile)
+                    .cloned()
+                    .unwrap_or_else(|| vec!["0.0.0.0/0:*".into(), "::/0:*".into()]);
                 (
                     ResourceKey::new(r.kind, format!("{}/{}", manifest.id, r.id)),
                     LeaseValue::Egress(EgressGrant { profile, allow }),
@@ -317,10 +319,17 @@ pub fn env_grant(capability: &str, leases: &[PlannedLease]) -> EnvGrant {
 
 /// The A4.4 `register` `leases` for `leases` at `epochs` (exclusive
 /// resources → current epoch). Returns the records and the egress rules
-/// A4.4 cannot express: its `egress` lists resolved `{protocol, host,
-/// port}` destinations, so a CIDR wider than one address or a wildcard
-/// port in a local egress profile has no record form.
-pub fn register_leases(leases: &[PlannedLease], epochs: &BTreeMap<ResourceKey, u64>) -> (Vec<LeaseRecord>, Vec<String>) {
+/// the records cannot express. Without `ranges` (a connection below ABI
+/// 1.2) `egress` lists resolved `{protocol, host, port}` destinations, so a
+/// CIDR wider than one address or a wildcard port has no record form; with
+/// `ranges` (ABI 1.2) a CIDR is a range `{protocol, cidr, ports}` (a
+/// wildcard port is every port), and only a DNS name with a wildcard port
+/// has none.
+pub fn register_leases(
+    leases: &[PlannedLease],
+    epochs: &BTreeMap<ResourceKey, u64>,
+    ranges: bool,
+) -> (Vec<LeaseRecord>, Vec<String>) {
     let mut records = Vec::new();
     let mut unexpressible = Vec::new();
     for l in leases {
@@ -343,6 +352,12 @@ pub fn register_leases(leases: &[PlannedLease], epochs: &BTreeMap<ResourceKey, u
             LeaseValue::Egress(e) => {
                 let mut dests = Vec::new();
                 for rule in &e.allow {
+                    if ranges {
+                        if let Some(d) = range_record(rule) {
+                            dests.push(d);
+                            continue;
+                        }
+                    }
                     let parsed = rule.rsplit_once(':').and_then(|(dest, port)| {
                         let port: u16 = port.parse().ok()?;
                         let host = match dest.split_once('/') {
@@ -365,6 +380,19 @@ pub fn register_leases(leases: &[PlannedLease], epochs: &BTreeMap<ResourceKey, u
         records.push(r);
     }
     (records, unexpressible)
+}
+
+/// An allow rule `cidr:port` or `cidr:*` as an ABI 1.2 range record, if it
+/// is one (a network with host bits zero).
+fn range_record(rule: &str) -> Option<Value> {
+    let (dest, port) = rule.rsplit_once(':')?;
+    let (_, _) = dest.split_once('/')?;
+    ozma_capability::manifest::Cidr::parse(dest).ok()?;
+    let ports = match port {
+        "*" => json!([{"from": 1, "to": 65535}]),
+        p => json!([p.parse::<u16>().ok().filter(|p| *p >= 1)?]),
+    };
+    Some(json!({"protocol": "tcp", "cidr": dest, "ports": ports}))
 }
 
 #[cfg(test)]
@@ -392,12 +420,20 @@ mod tests {
         let g = env_grant("grid", &planned);
         assert!(!g.ports.contains_key("mdns"));
         let epochs = BTreeMap::from([(planned[0].key.clone(), 7)]);
-        let (records, rest) = register_leases(&planned, &epochs);
+        let (records, rest) = register_leases(&planned, &epochs, false);
         let v = serde_json::to_value(&records).unwrap();
         assert_eq!(v[0], json!({"id": "state", "kind": "storage", "epoch": 7, "path": "/x"}));
         assert_eq!(v[1], json!({"id": "settings", "kind": "setting", "epoch": 0, "name": "grid"}));
         assert_eq!(v[2]["egress"], json!([{"protocol": "tcp", "host": "192.0.2.10", "port": 7380}]));
         assert_eq!(rest, vec!["desk-health: 192.0.2.0/24:7380".to_string()]);
+        // ABI 1.2: the range has a record form.
+        let (records, rest) = register_leases(&planned, &epochs, true);
+        let v = serde_json::to_value(&records).unwrap();
+        assert_eq!(
+            v[2]["egress"],
+            json!([{"protocol": "tcp", "cidr": "192.0.2.10/32", "ports": [7380]}, {"protocol": "tcp", "cidr": "192.0.2.0/24", "ports": [7380]}])
+        );
+        assert!(rest.is_empty());
     }
 
     #[test]
