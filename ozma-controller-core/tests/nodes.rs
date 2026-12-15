@@ -15,6 +15,7 @@ use axum::http::{Request, StatusCode};
 use http_body_util::BodyExt;
 use ozma_capability::manifest::TopicRef;
 use ozma_capability::set::CoreDescriptor;
+use ozma_controller_core::focus::{FocusOwner, NoRouting};
 use ozma_controller_core::nodes::events::{self, PUBLISHED_TOPICS};
 use ozma_controller_core::nodes::http::ROUTES;
 use ozma_controller_core::nodes::*;
@@ -241,7 +242,9 @@ async fn d4_registry_focus_and_tokens_survive_reopen() {
     let (last_seen, token) = {
         let f = fixture_with(true, Some(StateFile::in_state_dir(dir.path())), FallbackToken::Disabled);
         let (_, body) = call(&f.app, "POST", "/api/v1/nodes/register", None, Some(without(wire("hardware"), "api_token"))).await;
-        f.registry.activate("hw-1._ozma._udp.local.", ScenarioChange::Set(Some("work".into()))).unwrap();
+        FocusOwner::new(f.registry.clone(), Arc::new(NoRouting))
+            .activate("hw-1._ozma._udp.local.", Some("work"))
+            .unwrap();
         f.registry.heartbeat("hw-1._ozma._udp.local.").unwrap();
         f.registry.flush().unwrap();
         (
@@ -305,7 +308,9 @@ async fn d8_token_routes_work_for_absent_nodes() {
 async fn d9_removing_the_active_node_publishes_focus_changed() {
     let f = fixture(false);
     call(&f.app, "POST", "/api/v1/nodes/register", None, Some(wire("hardware"))).await;
-    f.registry.activate("hw-1._ozma._udp.local.", ScenarioChange::Keep).unwrap();
+    FocusOwner::new(f.registry.clone(), Arc::new(NoRouting))
+        .activate("hw-1._ozma._udp.local.", None)
+        .unwrap();
     f.events.take();
     assert!(f.registry.remove("hw-1._ozma._udp.local.", true).unwrap());
     let evs = f.events.take();

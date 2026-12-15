@@ -13,7 +13,7 @@
 //! | D4 | registry and focus lost on restart | registry, focus (with the scenario that set it) and tokens live in one fsync'd state file ([`store`]) |
 //! | D7 | 500 on malformed `display_outputs`, `camera_streams`, `pci_devices`, non-string heartbeat `node_id` | 400 / 422 ([`registration`]) |
 //! | D8 | token routes 404 for a stored token whose node is absent | token routes act on stored tokens and tombstones regardless of presence |
-//! | D9 | removing the active node publishes no focus event | `focus.changed` is published |
+//! | D9 | removing the active node publishes no focus event | `focus.changed` is published ([`crate::focus`]) |
 //! | D10 | merged capabilities in hash-seed order | stable order: incoming order, then earlier-only entries |
 //!
 //! With auth disabled there is no credential to protect, so registration
@@ -41,7 +41,7 @@ pub use protocol::{negotiate_protocol, PROTOCOL_MAJOR, PROTOCOL_MINOR};
 pub use registration::{NodeRegistration, RegisterRequest};
 pub use registry::{
     FallbackToken, Focus, NodeBearer, NodeError, NodeRegistry, RegisterOutcome, RegistryConfig,
-    RotateOutcome, ScenarioChange,
+    RotateOutcome,
 };
 pub use store::{PythonLayout, StateFile};
 pub use tokens::{TokenMetadata, TokenSource, TokenStore};

@@ -28,13 +28,24 @@ use super::tokens::TokenStore;
 pub const STATE_VERSION: u32 = 1;
 pub const STATE_FILE: &str = "nodes.json";
 
-/// Focus as the core owns it: the active node and the scenario (if any) that
-/// activated it (`focus.active`).
+/// Focus as the core owns it (`focus.active`): the active node and the
+/// active scenario. Written only by [`crate::focus`].
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Focus {
     pub active_node_id: Option<String>,
+    /// The scenario automation activated last, by ID only (definitions stay
+    /// in automation). Cleared by a direct node activation (D5).
     #[serde(default)]
     pub scenario_id: Option<String>,
+    /// The scenario was bound to the active node (it set focus), so it is
+    /// cleared with focus when that node leaves. False for a scenario with
+    /// no bound node.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub scenario_bound: bool,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 /// Per-node metadata that outlives the node (`nodes_meta.json`).

@@ -9,9 +9,11 @@
 //! | `GET /health` | core status (C1/B3 edge) | `{"status": "ok"}` |
 //! | `POST /api/v1/auth/token`, `POST /api/v1/users`, `GET /api/v1/users/me` | C1 | opaque bearer tokens, Argon2id users, role scopes as `api.create_token` |
 //! | `GET /api/v1/events` | core event bus (B5) | snapshot frame then every published event as `{"type": topic, ...}` |
-//! | `GET /api/v1/status` | core status + automation section | node snapshot, `focus.scenario_id`, the automation constants Python reports |
-//! | `POST /api/v1/nodes/{id}/activate` | focus (C3) | `NodeRegistry::activate` |
-//! | `/api/v1/scenarios*` | automation | create, list, activate through `NodeRegistry::activate` |
+//! | `GET /api/v1/status` | core status + automation section | node snapshot, `focus.active` scenario, the automation constants Python reports |
+//! | `/api/v1/scenarios*` | automation | create, list; activate as the automation capability will: resolve the bound node, call core `focus.activate {node_id, scenario_id}` (or `set_unbound_scenario` for an unbound scenario), and publish `scenario.transitioning` / `scenario.activated` only on success |
+//!
+//! `POST /api/v1/nodes/{id}/activate` is the core focus route (C3,
+//! `ozma_controller_core::focus::http`), not a stand-in.
 //! | `GET /api/v1/turn/credentials`, `GET /api/v1/mesh/ca/revocations` | mesh-connect | node-bearer check through `NodeRegistry::node_bearer_identity`, then "not configured" |
 //!
 //! None of this is part of the library.
@@ -31,13 +33,13 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use ozma_controller_core::focus::{FocusError, FocusOwner};
 use ozma_controller_core::nodes::clock::wall_seconds;
 use ozma_controller_core::nodes::http::error_response;
 use ozma_controller_core::nodes::store::atomic_write;
 use ozma_controller_core::nodes::tokens::generate_token;
 use ozma_controller_core::nodes::{
-    Authenticator, BroadcastSink, CoreEvent, CoreEventSink, NodeError, NodeRegistry, NodesHttp, Principal,
-    ScenarioChange, Scope,
+    Authenticator, BroadcastSink, CoreEvent, CoreEventSink, NodeError, NodeRegistry, NodesHttp, Principal, Scope,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -242,6 +244,7 @@ impl Authenticator for Scaffold {
 pub struct App {
     pub nodes: NodesHttp,
     pub registry: Arc<NodeRegistry>,
+    pub focus: Arc<FocusOwner>,
     pub scaffold: Arc<Scaffold>,
     pub bus: BroadcastSink,
 }
@@ -271,7 +274,6 @@ pub fn routes(app: App) -> Router {
         .route("/api/v1/users/me", get(me))
         .route("/api/v1/status", get(status))
         .route("/api/v1/events", get(events_ws))
-        .route("/api/v1/nodes/:node_id/activate", post(activate))
         .route("/api/v1/scenarios", get(list_scenarios).post(create_scenario))
         .route("/api/v1/scenarios/:scenario_id/activate", post(activate_scenario))
         .route("/api/v1/turn/credentials", get(turn_credentials))
@@ -386,7 +388,7 @@ async fn me(State(app): State<App>, h: HeaderMap, ci: Option<ConnectInfo<SocketA
 async fn status(State(app): State<App>, h: HeaderMap, ci: Option<ConnectInfo<SocketAddr>>) -> Response {
     auth!(app, h, ci, Scope::Read);
     let mut v = app.registry.snapshot();
-    v["active_scenario_id"] = json!(app.registry.focus().scenario_id);
+    v["active_scenario_id"] = json!(app.focus.active().scenario_id);
     // Constants Python reports from automation and the supervisor settings.
     v["capabilities"] = json!(["automation.workflow"]);
     v["meeting_detect"] = json!({"configured": false, "status_url": "/api/v1/meeting/status"});
@@ -445,19 +447,6 @@ async fn pump(mut socket: WebSocket, mut rx: tokio::sync::broadcast::Receiver<Co
     }
 }
 
-async fn activate(
-    State(app): State<App>,
-    h: HeaderMap,
-    ci: Option<ConnectInfo<SocketAddr>>,
-    Path(node_id): Path<String>,
-) -> Response {
-    auth!(app, h, ci, Scope::Write);
-    match app.registry.activate(&node_id, ScenarioChange::Keep) {
-        Ok(()) => ok(json!({"ok": true, "active_node_id": node_id})),
-        Err(e) => error_response(&e),
-    }
-}
-
 #[derive(Deserialize)]
 struct ScenarioQuery {
     scenario_id: String,
@@ -500,7 +489,7 @@ async fn create_scenario(
 async fn list_scenarios(State(app): State<App>, h: HeaderMap, ci: Option<ConnectInfo<SocketAddr>>) -> Response {
     auth!(app, h, ci, Scope::Read);
     let scenarios = app.scaffold.lock().scenarios.clone();
-    ok(json!({"scenarios": scenarios, "active_id": app.registry.focus().scenario_id}))
+    ok(json!({"scenarios": scenarios, "active_id": app.focus.active().scenario_id}))
 }
 
 fn hex_rgb(c: &str) -> Value {
@@ -520,23 +509,39 @@ async fn activate_scenario(
     let Some(scenario) = scenario else {
         return error_response(&NodeError::detail(404, "Scenario not found"));
     };
-    let previous = app.registry.focus().scenario_id;
+    let previous = app.focus.active().scenario_id;
     let prev_color = previous
         .as_ref()
         .and_then(|p| app.scaffold.lock().scenarios.iter().find(|s| s["id"] == p.as_str()).cloned())
         .and_then(|s| s["color"].as_str().map(str::to_string))
         .unwrap_or_else(|| "#888888".into());
     let bound = scenario["node_id"].as_str().map(str::to_string);
-    let result = match &bound {
-        Some(node) if app.registry.get(node).is_some() => {
-            app.registry.activate(node, ScenarioChange::Set(Some(scenario_id.clone())))
+    let focus = app.focus.clone();
+    let id = scenario_id.clone();
+    // Automation -> core: focus.activate {node_id, scenario_id}, or record an
+    // unbound scenario. The core knows the scenario by ID only.
+    let result = tokio::task::spawn_blocking(move || match bound {
+        Some(node) => focus.activate(&node, Some(&id)).map(|_| ()).map_err(|e| (e, Some(node))),
+        None => focus.set_unbound_scenario(&id).map(|_| ()).map_err(|e| (e, None)),
+    })
+    .await
+    .unwrap_or_else(|e| std::panic::resume_unwind(e.into_panic()));
+    match result {
+        Ok(()) => {}
+        // D5: the bound node is not registered. Focus and the active
+        // scenario are unchanged and nothing is announced.
+        Err((FocusError::NotFound(_), Some(node))) => {
+            return error_response(&NodeError {
+                status: 409,
+                body: json!({"detail": {
+                    "code": "scenario_node_offline",
+                    "message": format!("scenario '{scenario_id}' is bound to node '{node}', which is not online"),
+                    "scenario_id": scenario_id,
+                    "node_id": node,
+                }}),
+            });
         }
-        // Unbound, or bound to an absent node: Python records the scenario
-        // without moving focus (D5, owned by C3).
-        _ => app.registry.set_focus_scenario(Some(scenario_id.clone())),
-    };
-    if let Err(e) = result {
-        return error_response(&e);
+        Err((e, _)) => return error_response(&e.to_node_error()),
     }
     let color = scenario["color"].as_str().unwrap_or("#888888").to_string();
     app.scaffold.publish(

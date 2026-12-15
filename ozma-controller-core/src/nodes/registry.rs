@@ -7,9 +7,14 @@
 //! still under the lock, so subscribers see them in state order.
 //! Heartbeats only move `last_seen`; they mark the state dirty instead of
 //! writing, and the next write or [`NodeRegistry::flush`] stores it.
+//!
+//! Focus lives in the same state and is written only by [`crate::focus`]
+//! (through [`NodeRegistry::commit`]). After a commit that changes the input
+//! route, the attached [`InputRouting`] hook gets the new route, still under
+//! the lock, so deliveries follow commit order.
 
 use std::io;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use serde_json::{json, Map, Value};
 
@@ -20,6 +25,7 @@ use super::info::{int_set, str_set, NodeInfo, MACHINE_CLASSES};
 use super::registration::{NodeRegistration, ValidationIssue};
 use super::store::{NodeMeta, PersistedState, PythonLayout, StateFile, STATE_VERSION};
 use super::tokens::{ct_eq, generate_token, TokenMetadata, TokenSource};
+use crate::focus::routing::{route_of, InputRouting};
 
 pub use super::store::Focus;
 
@@ -48,14 +54,6 @@ pub enum NodeBearer {
     Node(String),
     /// The controller-wide fallback token.
     Controller,
-}
-
-/// How a focus change treats the scenario that activated focus.
-#[derive(Debug, Clone, PartialEq)]
-pub enum ScenarioChange {
-    /// Leave it (direct `POST /nodes/{id}/activate`, as Python does).
-    Keep,
-    Set(Option<String>),
 }
 
 /// A typed failure with the HTTP status and the body Python returns.
@@ -88,7 +86,7 @@ impl NodeError {
         }
     }
 
-    fn persist(err: io::Error) -> Self {
+    pub(crate) fn persist(err: io::Error) -> Self {
         tracing::error!(error = %err, "node registry state not persisted");
         Self::coded(500, "state_not_persisted", "the node registry could not persist the change")
     }
@@ -113,6 +111,8 @@ pub struct RotateOutcome {
 struct Inner {
     state: PersistedState,
     dirty: bool,
+    /// Input-route deliveries so far.
+    route_epoch: u64,
 }
 
 pub struct NodeRegistry {
@@ -120,6 +120,7 @@ pub struct NodeRegistry {
     config: RegistryConfig,
     sink: Arc<dyn CoreEventSink>,
     file: Option<StateFile>,
+    routing: OnceLock<Arc<dyn InputRouting>>,
 }
 
 const PERMISSION_LEVELS: &[&str] = &["use", "manage", "admin", "owner"];
@@ -309,10 +310,15 @@ impl NodeRegistry {
             ..Default::default()
         });
         Ok(NodeRegistry {
-            inner: Mutex::new(Inner { state, dirty: false }),
+            inner: Mutex::new(Inner {
+                state,
+                dirty: false,
+                route_epoch: 0,
+            }),
             config,
             sink,
             file,
+            routing: OnceLock::new(),
         })
     }
 
@@ -329,25 +335,56 @@ impl NodeRegistry {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    fn mutate<R>(
+    /// Attach the input path (once, at startup). It receives the current
+    /// route at once (the persisted focus, D4), then every change.
+    pub fn set_input_routing(&self, routing: Arc<dyn InputRouting>) -> Result<(), Arc<dyn InputRouting>> {
+        let mut g = self.lock();
+        self.routing.set(routing)?;
+        g.route_epoch += 1;
+        if let Some(r) = self.routing.get() {
+            r.route_changed(g.route_epoch, route_of(&g.state).as_ref());
+        }
+        Ok(())
+    }
+
+    /// Run `f` on a copy of the state; persist the copy, install it, publish
+    /// the events `f` queued and deliver a changed input route. An error
+    /// from `f` or from persisting leaves the state untouched and publishes
+    /// nothing.
+    pub(crate) fn commit<R, E>(
         &self,
-        f: impl FnOnce(&mut PersistedState, &mut Vec<CoreEvent>) -> Result<R, NodeError>,
-    ) -> Result<R, NodeError> {
+        f: impl FnOnce(&mut PersistedState, &mut Vec<CoreEvent>) -> Result<R, E>,
+        persist_error: impl FnOnce(io::Error) -> E,
+    ) -> Result<R, E> {
         let mut g = self.lock();
         let mut next = g.state.clone();
         let mut out = Vec::new();
         let r = f(&mut next, &mut out)?;
         if next != g.state || g.dirty {
             if let Some(file) = &self.file {
-                file.save(&next).map_err(NodeError::persist)?;
+                file.save(&next).map_err(persist_error)?;
             }
             g.dirty = false;
         }
+        let route = self.routing.get().map(|r| (r, route_of(&g.state), route_of(&next)));
         g.state = next;
         for e in &out {
             self.sink.publish(e);
         }
+        if let Some((routing, old, new)) = route {
+            if old != new {
+                g.route_epoch += 1;
+                routing.route_changed(g.route_epoch, new.as_ref());
+            }
+        }
         Ok(r)
+    }
+
+    fn mutate<R>(
+        &self,
+        f: impl FnOnce(&mut PersistedState, &mut Vec<CoreEvent>) -> Result<R, NodeError>,
+    ) -> Result<R, NodeError> {
+        self.commit(f, NodeError::persist)
     }
 
     /// Write a pending heartbeat-only change.
@@ -579,13 +616,8 @@ impl NodeRegistry {
                 st.nodes.remove(i);
                 out.push(event(events::NODE_REMOVED, json!({"node_id": node_id, "reason": "removed"})));
             }
-            if st.focus.active_node_id.as_deref() == Some(node_id) {
-                st.focus.active_node_id = None;
-                out.push(event(
-                    events::FOCUS_CHANGED,
-                    json!({"active_node_id": null, "previous_node_id": node_id, "scenario_id": st.focus.scenario_id}),
-                ));
-            }
+            // D9: clearing focus publishes focus.changed.
+            out.extend(crate::focus::state::node_removed(st, node_id));
             if forget_token && st.tokens.forget(node_id) {
                 st.layout.node_tokens_written = true;
                 out.push(token_event(node_id, "forgotten", "cleanup"));
@@ -655,36 +687,6 @@ impl NodeRegistry {
                 out.push(token_event(node_id, "cleared", "operator"));
             }
             Ok((cleared, st.tokens.metadata(node_id)))
-        })
-    }
-
-    // ── Focus (minimal; C3 owns focus switching) ────────────────────────────
-
-    /// Switch focus to a registered node. Publishes `focus.changed`, also
-    /// when the node was already active (Python publishes `node.switched`).
-    pub fn activate(&self, node_id: &str, scenario: ScenarioChange) -> Result<(), NodeError> {
-        self.mutate(|st, out| {
-            if !st.nodes.iter().any(|n| n.id == node_id) {
-                return Err(NodeError::not_found());
-            }
-            let previous = st.focus.active_node_id.replace(node_id.to_string());
-            if let ScenarioChange::Set(s) = scenario {
-                st.focus.scenario_id = s;
-            }
-            out.push(event(
-                events::FOCUS_CHANGED,
-                json!({"active_node_id": node_id, "previous_node_id": previous, "scenario_id": st.focus.scenario_id}),
-            ));
-            Ok(())
-        })
-    }
-
-    /// Record the scenario without moving focus (a scenario with no bound
-    /// node, or one bound to an absent node, as Python does).
-    pub fn set_focus_scenario(&self, scenario_id: Option<String>) -> Result<(), NodeError> {
-        self.mutate(|st, _| {
-            st.focus.scenario_id = scenario_id;
-            Ok(())
         })
     }
 

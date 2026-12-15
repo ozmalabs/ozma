@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! `ozma-core-nodes-testserver`: the C2 node registry behind its core node
-//! routes, plus the stand-ins in [`scaffold`], for the C0 replay harness
+//! `ozma-core-nodes-testserver`: the C2 node registry and the C3 focus owner
+//! behind their core routes, plus the stand-ins in [`scaffold`], for the C0 replay harness
 //! (`tools/controller_migration/core_replay.py --target-config`).
 //!
 //! ```text
@@ -28,6 +28,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use axum::{Json, Router};
 use clap::{Parser, Subcommand};
+use ozma_controller_core::focus::{self, FocusOwner, InputRouting, RecordingRouting};
 use ozma_controller_core::nodes::store::atomic_write;
 use ozma_controller_core::nodes::tokens::generate_token;
 use ozma_controller_core::nodes::{
@@ -65,7 +66,8 @@ enum Cmd {
         #[arg(long)]
         events_token: Option<String>,
     },
-    /// Run one internal op read from stdin (`nodes_remove`).
+    /// Run one internal op read from stdin (`nodes_remove`, `input_route`,
+    /// `focus_latency`).
     Internal {
         #[arg(long)]
         state_dir: PathBuf,
@@ -82,6 +84,8 @@ const CONTROL_FILE: &str = "testserver.json";
 #[derive(Clone)]
 struct Internal {
     registry: Arc<NodeRegistry>,
+    focus: Arc<FocusOwner>,
+    routing: Arc<RecordingRouting>,
     scaffold: Arc<scaffold::Scaffold>,
     secret: String,
 }
@@ -126,6 +130,13 @@ async fn internal(State(st): State<Internal>, headers: HeaderMap, body: Bytes) -
                 Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
             }
         }
+        // The input route the focus owner delivered last (the HID path's
+        // destination), and how many deliveries there were.
+        Some("input_route") => {
+            let (epoch, target) = st.routing.current();
+            Json(json!({"epoch": epoch, "target": target, "deliveries": st.routing.deliveries().len()})).into_response()
+        }
+        Some("focus_latency") => Json(json!(st.focus.latency())).into_response(),
         Some("export") => Json(export_entries(&st.registry, &st.scaffold)).into_response(),
         _ => (StatusCode::BAD_REQUEST, "unknown op").into_response(),
     }
@@ -166,17 +177,27 @@ async fn serve(
     let node_http = Arc::new(ReqwestNodeHttp::new().map_err(std::io::Error::other)?);
     let authn: Arc<dyn Authenticator> = scaffold.clone();
     let nodes = NodesHttp::new(registry.clone(), authn, node_http);
+    let routing = Arc::new(RecordingRouting::default());
+    let hook: Arc<dyn InputRouting> = routing.clone();
+    let focus_owner = Arc::new(FocusOwner::new(registry.clone(), hook));
     let secret = generate_token();
     let internal_state = Internal {
         registry: registry.clone(),
+        focus: focus_owner.clone(),
+        routing,
         scaffold: scaffold.clone(),
         secret: secret.clone(),
     };
     let app = Router::new()
         .merge(router(nodes.clone()))
+        .merge(focus::http::router(focus::http::FocusHttp {
+            focus: focus_owner.clone(),
+            nodes: nodes.clone(),
+        }))
         .merge(scaffold::routes(scaffold::App {
             nodes,
             registry: registry.clone(),
+            focus: focus_owner,
             scaffold,
             bus,
         }))
