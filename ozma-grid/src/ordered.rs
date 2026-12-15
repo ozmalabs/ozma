@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! JSON output in Python's key order.
 //!
-//! FastAPI renders `dict`s in insertion order; `serde_json::Map` sorts keys
-//! (the workspace does not enable `preserve_order`, and enabling it would
-//! change every crate that shares the build). Responses and the state file
+//! FastAPI renders `dict`s in insertion order. Responses and the state file
 //! are built from [`J`], which keeps the order of `to_dict()`. Values that
-//! came from a request body are [`serde_json::Value`]s, so an object a
-//! client sent inside a field comes back with sorted keys.
+//! came from a request body are [`serde_json::Value`]s; the workspace
+//! builds serde_json with `preserve_order` and `arbitrary_precision`
+//! (capability contract revision 4, JSON fidelity), so an object a client
+//! sent inside a field comes back in the client's order with its integers
+//! exact.
 
 use serde::ser::{SerializeMap, SerializeSeq};
 use serde::{Serialize, Serializer};
@@ -133,7 +134,10 @@ mod tests {
     #[test]
     fn keeps_order() {
         let j = J::obj(vec![("z", json!(1).into()), ("a", J::A(vec![json!({"b": 2, "a": 1}).into()]))]);
-        assert_eq!(String::from_utf8(j.to_bytes()).unwrap(), r#"{"z":1,"a":[{"a":1,"b":2}]}"#);
+        assert_eq!(String::from_utf8(j.to_bytes()).unwrap(), r#"{"z":1,"a":[{"b":2,"a":1}]}"#);
+        // Request values keep their member order and exact integers.
+        let v: Value = serde_json::from_str(r#"{"z":{"y":1,"b":2},"n":123456789012345678901234567890}"#).unwrap();
+        assert_eq!(J::from(v).to_bytes(), br#"{"z":{"y":1,"b":2},"n":123456789012345678901234567890}"#);
         let doc: StateDoc = serde_json::from_str(r#"{"desks": {"z": {}, "a": {}, "z": {"x": 1}}, "feeds": []}"#).unwrap();
         let desks = doc.desks.unwrap().0.unwrap();
         assert_eq!(desks.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>(), ["z", "a"]);
