@@ -10,6 +10,8 @@
 //! | `secrets.unseal` | `{handle, sealed, aad_b64?}` | `{plaintext_b64}` |
 //! | `secrets.mac` | `{handle, key, aad_b64?, data_b64, algorithm: "hmac-sha1"\|"hmac-sha256"}` | `{mac_b64, algorithm, key_id}` |
 //! | `secrets.close` | `{handle}` | `{closed}` (proposed contract addition) |
+//! | `secrets.seal`, streamed (C4.2) | `{handle, content_length, aad_b64?, usage?: "data"}` and the plaintext as data frames | `{streamed: true, algorithm, key_id, sealed_format, sealed_length}` and the sealed bytes as data frames (with `response_stream`), else inline `{sealed, algorithm, key_id}` up to 16 KiB |
+//! | `secrets.unseal`, streamed (C4.2) | `{handle, content_length, aad_b64?}` and the sealed bytes as data frames | `{streamed: true, plaintext_length}` and the plaintext as data frames, only after the tag verified (with `response_stream`), else inline `{plaintext_b64}` up to 16 KiB |
 //! | `identity.sign` | `{handle, domain: "scoped", label, payload_b64}`, `{handle, domain: "mesh-node-certificate-v1", node_id, public_key_b64, capabilities, not_after}`, `{handle, domain: "mesh-x509-tbs-v1", key_id, tbs_der_b64}` or `{handle, domain: "mesh-revocation-feed-v1", key_id, payload_b64}` | `{signature_b64, key_id, algorithm, domain}` |
 //! | `identity.public_keys` | `{}` | `{keys: [{purpose, algorithm, key_id, public_key_b64, current, verify_until?, certificate_der_b64?, not_after?, overlap_until?, can_sign?}]}` |
 //! | `identity.rotate_mesh_ca` | `{overlap_seconds}` | `{key_id, previous_key_id, overlap_until}` |
@@ -31,6 +33,10 @@
 //! sealed key can be stored by the capability and used through
 //! `secrets.mac`, but never opened again. HMAC-SHA-1 or HMAC-SHA-256 over
 //! `data_b64` with the key bytes, as `turn_credentials.credential_for`.
+//!
+//! Streamed seal and unseal (C4.2, proposed delta C42-STREAMED-SEAL) carry
+//! payloads over the 16 KiB single-shot limit as ABI 1.1 streamed rpc with
+//! the single-shot envelope byte for byte; see [`crate::stream`].
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -39,13 +45,15 @@ use async_trait::async_trait;
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
 use ozma_capability::fault::{Fault, FaultError};
-use ozma_capability::host::{CoreCall, CoreService};
+use ozma_capability::host::{CoreCall, CoreReply, CoreService};
+use ozma_capability::session::ChunkStream;
 use ozma_capability::manifest::{Lease, LeaseKind};
 use serde_json::{json, Map, Value};
 
 use crate::error::KeyError;
 use crate::handles::{Handle, HandleError, HandleTable, Op, Target, DEFAULT_TTL};
-use crate::secrets::MAX_SEAL_BYTES;
+use crate::secrets::{Profile, MAX_SEAL_BYTES};
+use crate::stream::{answer_stream, tag_eq, B64Decoder, B64Encoder, Body, SealedFormat, Spool, StreamLimiter, FRAME_BYTES, MAX_STREAM_BYTES, MAX_STREAM_SEALED_BYTES};
 use crate::signing::{CoreKey, SignDomain};
 use crate::store::KeyStore;
 
@@ -104,6 +112,9 @@ pub struct KeystoreService {
     /// The issuer an `oidc-id-token-v1` token must name (`iss`): the
     /// controller's configured OIDC issuer. `None`: the domain is refused.
     oidc_issuer: std::sync::RwLock<Option<String>>,
+    /// Where streamed seals and unseals spool ciphertext (C4.2).
+    spool_dir: std::path::PathBuf,
+    streams: StreamLimiter,
 }
 
 /// Longest lifetime of an `oidc-id-token-v1` token (`exp - iat`).
@@ -175,6 +186,18 @@ fn ops_arg(args: &Map<String, Value>) -> Result<Vec<Op>, FaultError> {
     Ok(ops)
 }
 
+/// `content_length` of a streamed body: required, at most `max`.
+fn content_length(args: &Map<String, Value>, max: u64) -> Result<u64, FaultError> {
+    let n = args
+        .get("content_length")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| bad("content_length must be the streamed body's length in bytes"))?;
+    if n > max {
+        return Err(FaultError::new(Fault::ResourceExhausted, format!("streamed body over {max} bytes")));
+    }
+    Ok(n)
+}
+
 fn ttl_arg(args: &Map<String, Value>) -> Result<Duration, FaultError> {
     match args.get("ttl_ms") {
         None => Ok(DEFAULT_TTL),
@@ -185,11 +208,24 @@ fn ttl_arg(args: &Map<String, Value>) -> Result<Duration, FaultError> {
 impl KeystoreService {
     pub fn new(store: Arc<KeyStore>, leases: Arc<dyn LeaseSource>) -> Self {
         Self {
+            spool_dir: crate::stream::default_spool_dir(&store.paths().state_dir),
             store,
             handles: HandleTable::new(),
             leases,
             oidc_issuer: std::sync::RwLock::new(None),
+            streams: StreamLimiter::default(),
         }
+    }
+
+    /// Spool streamed seals and unseals in `dir` (default
+    /// `<state>/keystore-spool`); it only ever holds ciphertext.
+    pub fn set_spool_dir(&mut self, dir: std::path::PathBuf) {
+        self.spool_dir = dir;
+    }
+
+    /// Streamed seals and unseals in progress.
+    pub fn streams_in_progress(&self) -> usize {
+        self.streams.in_progress()
     }
 
     /// Set the issuer `oidc-id-token-v1` tokens must carry.
@@ -411,6 +447,247 @@ impl KeystoreService {
         Ok(json!({"plaintext_b64": B64.encode(&*pt)}))
     }
 
+    /// Streamed `secrets.seal` (C4.2): encrypt the body frame by frame into
+    /// the ciphertext spool, then answer with the single-shot envelope's
+    /// bytes. Nothing is answered before the body's `close` (the ABI ends a
+    /// body once its call is answered).
+    async fn seal_streamed(&self, call: CoreCall, body: ChunkStream, response_stream: bool) -> Result<CoreReply, FaultError> {
+        only(&call.args, &["handle", "aad_b64", "usage", "content_length"])?;
+        match call.args.get("usage").map(|u| u.as_str()) {
+            None | Some(Some("data")) => {}
+            Some(Some("mac-key")) => return Err(bad("a MAC key is sealed inline (at most 1 KiB), not streamed")),
+            _ => return Err(bad("usage: data or mac-key")),
+        }
+        let declared = content_length(&call.args, MAX_STREAM_BYTES)?;
+        let h = self.handle(&call, Op::Seal)?;
+        let aad = b64_arg(&call.args, "aad_b64", false, 4096)?;
+        let slot = self.streams.acquire()?;
+        let k = self.lease_key(&h)?;
+        k.stream_alg().map_err(|e| FaultError::new(Fault::Unsupported, e.to_string()))?;
+        let nonce = k.stream_nonce().map_err(key_fault)?;
+        let mut aead = k.stream_aead(k.algorithm(), &nonce, &aad).map_err(key_fault)?;
+        let format = k.stream_format(&nonce);
+        let (algorithm, key_id) = (k.algorithm().to_string(), k.key_id.clone());
+        drop(k);
+        let mut spool = Spool::create(&self.spool_dir)?;
+        let mut body = Body::new(body, call.timeout_ms, declared);
+        while let Some(b) = body.next().await? {
+            let mut buf = b.to_vec();
+            aead.encrypt(&mut buf);
+            spool.write(&buf)?;
+        }
+        // The handle must still be open (not closed, expired or revoked).
+        self.handle(&call, Op::Seal)?;
+        let tag = aead.tag();
+        let ct_len = spool.len();
+        let sealed_length = match &format {
+            SealedFormat::NonceCt => nonce.len() as u64 + ct_len + 16,
+            SealedFormat::JsonV1 { prefix, suffix } => (prefix.len() + suffix.len()) as u64 + (ct_len + 16).div_ceil(3) * 4,
+        };
+        if !response_stream {
+            if ct_len > MAX_SEAL_BYTES as u64 {
+                return Err(FaultError::new(Fault::ResourceExhausted, "sealed value over 16 KiB; call with response_stream"));
+            }
+            let mut ct = vec![0u8; ct_len as usize];
+            spool.read_at(0, &mut ct)?;
+            ct.extend_from_slice(&tag);
+            let sealed = match &format {
+                SealedFormat::NonceCt => B64.encode([nonce.as_slice(), &ct].concat()),
+                SealedFormat::JsonV1 { prefix, suffix } => format!("{prefix}{}{suffix}", B64.encode(&ct)),
+            };
+            return Ok(CoreReply::Value(json!({"sealed": sealed, "algorithm": algorithm, "key_id": key_id})));
+        }
+        let result = json!({"streamed": true, "algorithm": algorithm, "key_id": key_id, "sealed_format": format.name(), "sealed_length": sealed_length});
+        let mut pos = 0u64;
+        let mut started = false;
+        let mut enc = Some(B64Encoder::default());
+        let mut buf = vec![0u8; FRAME_BYTES];
+        let produce = move |out: &mut Vec<bytes::Bytes>| -> Result<bool, String> {
+            let _slot = &slot;
+            if !started {
+                started = true;
+                out.push(match &format {
+                    SealedFormat::NonceCt => bytes::Bytes::from(nonce.clone()),
+                    SealedFormat::JsonV1 { prefix, .. } => bytes::Bytes::from(prefix.clone().into_bytes()),
+                });
+                return Ok(true);
+            }
+            if pos < ct_len {
+                let n = ((ct_len - pos) as usize).min(FRAME_BYTES);
+                spool.read_at(pos, &mut buf[..n]).map_err(|e| e.to_string())?;
+                pos += n as u64;
+                out.push(match (&format, enc.as_mut()) {
+                    (SealedFormat::JsonV1 { .. }, Some(e)) => bytes::Bytes::from(e.push(&buf[..n]).into_bytes()),
+                    _ => bytes::Bytes::copy_from_slice(&buf[..n]),
+                });
+                return Ok(true);
+            }
+            out.push(match (&format, enc.take()) {
+                (SealedFormat::JsonV1 { suffix, .. }, Some(mut e)) => {
+                    let mut t = e.push(&tag);
+                    t.push_str(&e.finish());
+                    t.push_str(suffix);
+                    bytes::Bytes::from(t.into_bytes())
+                }
+                _ => bytes::Bytes::copy_from_slice(&tag),
+            });
+            Ok(false)
+        };
+        Ok(CoreReply::Streamed { result, body: answer_stream(produce) })
+    }
+
+    /// Streamed `secrets.unseal` (C4.2): spool the ciphertext, verify the
+    /// tag over all of it, and only then answer and stream the plaintext.
+    /// A truncated, reordered or tampered body is a fault, with no frame of
+    /// plaintext produced.
+    async fn unseal_streamed(&self, call: CoreCall, body: ChunkStream, response_stream: bool) -> Result<CoreReply, FaultError> {
+        only(&call.args, &["handle", "aad_b64", "content_length"])?;
+        let declared = content_length(&call.args, MAX_STREAM_SEALED_BYTES)?;
+        let h = self.handle(&call, Op::Unseal)?;
+        let aad = b64_arg(&call.args, "aad_b64", false, 4096)?;
+        let slot = self.streams.acquire()?;
+        let k = self.lease_key(&h)?;
+        k.stream_alg().map_err(|e| FaultError::new(Fault::Unsupported, e.to_string()))?;
+        let camera = k.profile == Profile::CameraSegmentV2;
+        let fail = || key_fault(KeyError::Decrypt("sealed data does not open under this secret (wrong secret, aad or tampered)".into()));
+        let mut spool = Spool::create(&self.spool_dir)?;
+        let mut body = Body::new(body, call.timeout_ms, declared);
+        // Camera: the first 12 bytes are the nonce. JSON: the members
+        // around `ct` (bounded), `ct` base64-decoded into the spool.
+        let mut nonce = Vec::new();
+        let (mut head, mut tail) = (Vec::<u8>::new(), Vec::<u8>::new());
+        let mut in_ct = false;
+        let mut ct_done = false;
+        let mut dec = B64Decoder::default();
+        let mut raw = Vec::new();
+        const CT_KEY: &[u8] = b"\"ct\":\"";
+        let members_limit = crate::stream::MAX_JSON_MEMBERS;
+        while let Some(b) = body.next().await? {
+            let mut b: &[u8] = &b;
+            if camera {
+                let n = (12 - nonce.len()).min(b.len());
+                nonce.extend_from_slice(&b[..n]);
+                spool.write(&b[n..])?;
+                continue;
+            }
+            if !in_ct && !ct_done {
+                head.extend_from_slice(b);
+                match head.windows(CT_KEY.len()).position(|w| w == CT_KEY) {
+                    Some(i) if i + CT_KEY.len() > members_limit => return Err(fail()),
+                    Some(i) => {
+                        let rest = head.split_off(i + CT_KEY.len());
+                        in_ct = true;
+                        tail = rest;
+                        b = &[];
+                    }
+                    None if head.len() > members_limit => return Err(fail()),
+                    None => continue,
+                }
+            }
+            // `tail` holds text read past the `ct` key, still to classify.
+            let pending = std::mem::take(&mut tail);
+            for piece in [pending.as_slice(), b] {
+                if ct_done {
+                    tail.extend_from_slice(piece);
+                    continue;
+                }
+                match piece.iter().position(|c| *c == b'"') {
+                    Some(q) => {
+                        raw.clear();
+                        dec.push(&piece[..q], &mut raw).map_err(|_| fail())?;
+                        spool.write(&raw)?;
+                        ct_done = true;
+                        in_ct = false;
+                        tail.extend_from_slice(&piece[q..]);
+                    }
+                    None => {
+                        raw.clear();
+                        dec.push(piece, &mut raw).map_err(|_| fail())?;
+                        spool.write(&raw)?;
+                    }
+                }
+            }
+            if tail.len() > members_limit {
+                return Err(fail());
+            }
+        }
+        self.handle(&call, Op::Unseal)?;
+        let alg = if camera {
+            if nonce.len() != 12 {
+                return Err(fail());
+            }
+            k.algorithm().to_string()
+        } else {
+            if !ct_done {
+                return Err(fail());
+            }
+            dec.finish().map_err(|_| fail())?;
+            let mut members = head;
+            members.extend_from_slice(&tail);
+            let members = String::from_utf8(members).map_err(|_| fail())?;
+            let (alg, n) = k.stream_envelope(&members).map_err(|e| match e {
+                KeyError::Invalid(m) => FaultError::new(Fault::Unsupported, m),
+                other => key_fault(other),
+            })?;
+            nonce = n;
+            alg
+        };
+        if spool.len() < 16 {
+            return Err(fail());
+        }
+        let ct_len = spool.len() - 16;
+        let mut expected = [0u8; 16];
+        spool.read_at(ct_len, &mut expected)?;
+        // Verify the whole message before any plaintext exists.
+        let mut verify = k.stream_aead(&alg, &nonce, &aad).map_err(key_fault)?;
+        spool.for_each(0, ct_len, FRAME_BYTES, |b| {
+            verify.mac_ct(b);
+            Ok(())
+        })?;
+        if !tag_eq(&verify.tag(), &expected) {
+            return Err(fail());
+        }
+        let mut aead = k.stream_aead(&alg, &nonce, &aad).map_err(key_fault)?;
+        drop(k);
+        if !response_stream {
+            if ct_len > MAX_SEAL_BYTES as u64 {
+                return Err(FaultError::new(Fault::ResourceExhausted, "plaintext over 16 KiB; call with response_stream"));
+            }
+            let mut pt = zeroize::Zeroizing::new(vec![0u8; ct_len as usize]);
+            spool.read_at(0, &mut pt)?;
+            aead.decrypt(&mut pt);
+            if !tag_eq(&aead.tag(), &expected) {
+                return Err(fail());
+            }
+            return Ok(CoreReply::Value(json!({"plaintext_b64": B64.encode(&*pt)})));
+        }
+        let result = json!({"streamed": true, "plaintext_length": ct_len});
+        let mut pos = 0u64;
+        let mut aead = Some(aead);
+        let mut buf = zeroize::Zeroizing::new(vec![0u8; FRAME_BYTES]);
+        let produce = move |out: &mut Vec<bytes::Bytes>| -> Result<bool, String> {
+            let _slot = &slot;
+            let Some(a) = aead.as_mut() else { return Ok(false) };
+            if pos < ct_len {
+                let n = ((ct_len - pos) as usize).min(FRAME_BYTES);
+                spool.read_at(pos, &mut buf[..n]).map_err(|e| e.to_string())?;
+                a.decrypt(&mut buf[..n]);
+                pos += n as u64;
+                out.push(bytes::Bytes::copy_from_slice(&buf[..n]));
+                return Ok(true);
+            }
+            // Recomputed over what was read back: a spool changed after
+            // the verification cuts the stream (close 1011).
+            let a = aead.take().expect("present");
+            if tag_eq(&a.tag(), &expected) {
+                Ok(false)
+            } else {
+                Err("the ciphertext spool changed after verification".into())
+            }
+        };
+        Ok(CoreReply::Streamed { result, body: answer_stream(produce) })
+    }
+
     fn sign(&self, call: &CoreCall) -> Result<Value, FaultError> {
         let h = self.handle(call, Op::Sign)?;
         let Target::Key(key) = h.target else {
@@ -616,7 +893,27 @@ impl CoreService for KeystoreService {
             other => Err(FaultError::new(Fault::Unsupported, format!("{CORE_CONTRACT}.{other} is not implemented by the key store"))),
         }
     }
+
+    /// `secrets.seal` and `secrets.unseal` take a streamed body (C4.2);
+    /// every other method answers inline.
+    async fn call_streamed(&self, call: CoreCall, body: Option<ChunkStream>, response_stream: bool) -> Result<CoreReply, FaultError> {
+        let Some(body) = body else {
+            return self.call(call).await.map(CoreReply::Value);
+        };
+        if call.contract != CORE_CONTRACT || call.major != 1 {
+            return Err(FaultError::new(Fault::Unsupported, format!("{}/{} is not served", call.contract, call.major)));
+        }
+        match call.method.as_str() {
+            "secrets.seal" => self.seal_streamed(call, body, response_stream).await,
+            "secrets.unseal" => self.unseal_streamed(call, body, response_stream).await,
+            other => Err(FaultError::new(Fault::Unsupported, format!("{CORE_CONTRACT}.{other} takes no streamed body"))),
+        }
+    }
 }
+
+#[cfg(test)]
+#[path = "service_stream_tests.rs"]
+mod stream_tests;
 
 #[cfg(test)]
 mod tests {
@@ -640,14 +937,14 @@ mod tests {
         }
     }
 
-    struct Fx {
+    pub(super) struct Fx {
         _dir: tempfile::TempDir,
-        svc: KeystoreService,
+        pub(super) svc: KeystoreService,
         leases: Arc<StaticLeases>,
-        paths: KeyPaths,
+        pub(super) paths: KeyPaths,
     }
 
-    fn fx() -> Fx {
+    pub(super) fn fx() -> Fx {
         let dir = tempfile::tempdir().unwrap();
         let ctl = dir.path().join("ctl");
         let paths = KeyPaths::for_controller(&ctl);
@@ -672,7 +969,7 @@ mod tests {
         }
     }
 
-    async fn call(svc: &KeystoreService, cap: &str, generation: u64, method: &str, args: Value) -> Result<Value, FaultError> {
+    pub(super) async fn call(svc: &KeystoreService, cap: &str, generation: u64, method: &str, args: Value) -> Result<Value, FaultError> {
         svc.call(CoreCall {
             caller: Caller { capability: cap.into(), generation },
             contract: CORE_CONTRACT.into(),

@@ -92,6 +92,8 @@ use.
 | `secrets.derive` | `{lease, purpose, operations, ttl_ms?}` → handle |
 | `secrets.seal` | `{handle, plaintext_b64 (≤16 KiB), aad_b64?}` → `{sealed, algorithm, key_id}` |
 | `secrets.unseal` | `{handle, sealed, aad_b64?}` → `{plaintext_b64}` |
+| `secrets.seal`, streamed (C4.2) | `streamed: true`, `{handle, content_length (≤1 GiB), aad_b64?}` and the plaintext as data frames → with `response_stream` `{streamed: true, algorithm, key_id, sealed_format: nonce-ct \| json-v1, sealed_length}` and the sealed bytes as data frames; without, inline `{sealed, …}` up to 16 KiB |
+| `secrets.unseal`, streamed (C4.2) | `streamed: true`, `{handle, content_length, aad_b64?}` and the sealed bytes as data frames → `{streamed: true, plaintext_length}` and the plaintext, only after the tag verified; without `response_stream`, inline up to 16 KiB |
 | `secrets.mac` | `{handle, key, aad_b64?, data_b64 (≤4 KiB), algorithm: hmac-sha1 \| hmac-sha256}` → `{mac_b64, algorithm, key_id}` (C4.1; `key` from `secrets.seal {usage: "mac-key"}`) |
 | `secrets.close` | `{handle}` → `{closed}` (proposed contract addition) |
 | `identity.sign` | `{handle, domain: "scoped", label, payload_b64}`, `{handle, domain: "mesh-node-certificate-v1", node_id, public_key_b64, capabilities, not_after}`, `{handle, domain: "mesh-x509-tbs-v1", key_id, tbs_der_b64}` or `{handle, domain: "mesh-revocation-feed-v1", key_id, payload_b64}` → `{signature_b64, key_id, algorithm, domain}` |
@@ -111,6 +113,21 @@ mesh-connect). `cameras.footage` with purpose `footage` is `key_store.py`'s
 footage subkey (only while that store is unlocked; `unavailable` otherwise),
 sealed as `camera_recording.py` seals (ChaCha20-Poly1305, 12-byte nonce,
 caller AAD, `nonce ‖ ct`) with `camera_recording._key_id` as `key_id`.
+
+Streamed seal and unseal (C4.2, `stream`): the single-shot envelope
+byte for byte (one AEAD message, one nonce), computed incrementally with
+the `chacha20` and `poly1305` crates. `nonce-ct` (camera profile) streams
+the raw `nonce ‖ ct ‖ tag` whose base64 is the single-shot `sealed`;
+`json-v1` (policy profile) streams the single-shot `sealed` text itself.
+The core answers only after the request body's `close` (the ABI ends a
+body once its call is answered), so both directions go through a spool:
+an unnamed 0600 file in `<state>/keystore-spool` holding only ciphertext.
+Unseal verifies the tag over the whole spool before the first plaintext
+frame and recomputes it while streaming (a changed spool ends with close
+1011). Body length must equal `content_length`; an aborted, lost,
+truncated, reordered or tampered body is `invalid_request` with no
+plaintext. At most 8 streams at once (`resource_exhausted`). Results:
+`ozma-controller/gate/C42-RESULTS.md`.
 
 Signing domains (`signing`):
 
@@ -324,7 +341,7 @@ reader (C6), or write both forms behind a flag during the transition.
   `unavailable`.
 * `camera_recording`, `workflow_host`: `secrets.derive`/`secrets.seal`
   instead of `derive_subkey`. A recording segment is larger than one
-  16 KiB seal; segment sealing needs a streamed or in-process path (open).
+  16 KiB seal; segments use the streamed seal (C4.2).
 * `cloud_backup`, `camera_recording` credential keys
   (`recording_credentials.key`, cloud backup keys): capability-owned files
   today; they move to `secrets.open` on the capabilities' secret leases.
@@ -352,6 +369,12 @@ reader (C6), or write both forms behind a flag during the transition.
   against `mesh_ca.py`, `mesh_revocations.py` and `key_at_rest.py`.
   Fixtures: `tests/fixtures/mesh_pki.json` (the port's Python-generated
   `crypto.json` sections `turn.vectors`, `mesh_ca`, `interop`, unchanged).
+* C4.2: `stream::tests` (incremental equals one-shot for both AEADs, any
+  chunking), `service::stream_tests` (envelope identity with single-shot,
+  inline answers, fail closed, limits, no key material), `tests/stream_wire.rs`
+  (over a host connection; Python v2 segments both ways with
+  `gate/segment_v2.py`) and `tests/stream_rss.rs` (peak RSS, 128 MiB with
+  `--release`).
 
 Results: `gate/RESULTS.md`.
 
@@ -368,7 +391,9 @@ Results: `gate/RESULTS.md`.
   a second layer over the copied policy.
 
 * `secrets.close` is not in the core contract yet; propose it (A-lane).
-* Segment-sized sealing for cameras (stream frames or in-process).
+* Streamed seal and unseal (C4.2) are a proposed contract delta
+  (C42-STREAMED-SEAL, `ozma-controller/capabilities/core-delta/`) until the
+  core contract adopts them.
 * Ported but not wired to routes: `key_store.py` unlock and status (C6).
 * The default policy ranks XChaCha20-Poly1305 first; a policy change
   changes new seals only (old ones still open while the policy allows them).
