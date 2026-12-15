@@ -1,0 +1,2733 @@
+{
+  "$comment": "Handwritten refinements for K-media (joint work: Kiro generates, media Codex signs off; see SIGNOFF.md). Every entry was checked against the controller code at the A3 inventory hash (media modules of capability-map.json; media handlers in controller/api.py; controller/jellyfin_compat.py) and against media Codex's decisions in docs/media-fulfilment-plan.md (K-media contract-method decision, K-video-streams media-consumption review, K-media event and resource inventory input).",
+  "notes": [
+    "Media owns the controller's media application: the scoped catalog and identity (`media_index`, `media_catalog_runtime`, `media_identity`, `jellyfin_catalog`), delivery offers, grants, byte-range content and HLS packaging (`delivery_offers`, `media_delivery`, `media_hls`), playback through receivers (`media_router`: Kodi JSON-RPC, Home Assistant TV power), acquisition through Seerr and Radarr (`voice_seerr`, `media_acquisition*`), optimization, placement and workflow jobs, and the Jellyfin compatibility facade (`jellyfin_compat`, `jellyfin_auth`). Python is the reference implementation; the Rust port (`R-media.impl`) is media Codex's.",
+    "**Control only.** Media bytes (file content, HLS playlists and segments, artwork, the bitrate test) never cross capability IPC. The routes that answer with bytes today are declared so the route set matches A3; their cutover form is MEDIA-BYTES. RPC results are bounded and normalized; no raw provider body, provider credential, node token or caller-supplied file path crosses IPC.",
+    "**Route inventory.** 38 A3 media-owned paths (43 operations, all working-tree-only, absent from the pinned OpenAPI) and 87 Jellyfin-compatible handlers absent from both OpenAPI documents (71 GET, 16 POST, including the `/emby` aliases and the lowercase `/users/public`) give 130 operations in 128 routes. media Codex's count of 43 A3 media operations matches. `inventory.json` is the A3 snapshot in media Codex's format, generated with this contract.",
+    "**Auth model.** The `/api/v1/media/*` routes keep the scope the code enforces (Ozma principal, edge authenticated). The Jellyfin compatibility routes are `auth: none`: Jellyfin clients authenticate with MediaBrowser tokens and stream tickets that media issues and verifies itself, never with an Ozma credential, so each declares an A4.5 route `credential` and the handler checks it (see *Jellyfin compatibility authentication*). Every compatibility write route is therefore an unauthenticated write route listed in local policy `unauthenticated`, and every credential route in `credential_routes`.",
+    "**Library edge, not a contract edge.** Media's A3 dependency on video-streams is only library code (probe, presentation formats, FFmpeg build inventory). It is replaced by the shared library `ozma-media-probe`, which media owns and video-streams may consume (see *Libraries*). Media therefore requires no video-streams contract, and **`R-media.cut` no longer needs video-streams served** (`L-video-streams`, `S-video-streams` or `R-video-streams.cut`): it needs the `ozma-media-probe` port qualified against the M0 `probe.json` fixture and linked into the media capability. Until media Codex signs SIGNOFF.md, the plan's existing gate stays as written."
+  ],
+  "sections": [
+    {
+      "title": "Jellyfin compatibility authentication",
+      "body": [
+        "Legacy (`api.py:850-891`): when the compatibility runtime is enabled, `auth_middleware` handles every path `JellyfinCompatibilityRuntime.is_public_path` or `is_protected_path` matches (`jellyfin_compat.py:592-631`, case-insensitive, `/emby` prefix stripped) before any Ozma authentication, and answers 401 for an invalid MediaBrowser token instead of falling through to WireGuard or dashboard auth. The runtime requires Ozma auth enabled and a named-user manager (`api.py:531-534`).",
+        "| Class | Routes | Manifest | Legacy |\n|---|---|---|---|\n| Pre-login | `/System/Info/Public`, `/Users/Public` (and `/users/public`), `/QuickConnect/Enabled`, `/Branding/Configuration`, `POST /Users/AuthenticateByName` and `/Users/authenticatebyname`, each with its `/emby` alias (13 operations) | `auth: none`, no credential | `is_public_path`: forwarded with no user |\n| HLS asset | `GET /Videos/{item_id}/hls/{play_session_id}/{hls_session_id}/{asset_path:path}` and `/emby` | `auth: none`, credential `jellyfin_stream` from query `api_key` | scoped playback ticket only (`authorize_stream_ticket`) |\n| Direct stream | `GET /Videos/{item_id}/stream` and `/emby` | `auth: none`, credential `jellyfin_stream` from query `api_key`, then header `x-emby-token`, then header `authorization` | ticket first, else MediaBrowser token |\n| Token | the other 70 operations | `auth: none`, credential `jellyfin_token` from header `x-emby-token`, then header `authorization` (`MediaBrowser ..., Token=\"...\"`, whole value) | `token_from_request` then `authorize` |",
+        "The handler resolves the token or ticket against media's compatibility store (hashed tokens, `OZMA_JELLYFIN_COMPAT_DB`) and reads the user through core `users.get`; `AuthenticateByName` checks the password through core `users.authenticate` and issues the token. Other Jellyfin headers (`x-emby-device-id`, `x-emby-device-name`, `x-emby-client`) are ordinary headers and are forwarded. Differences from legacy: MEDIA-JF-STREAM-CRED and MEDIA-JF-OZMA-FALLBACK."
+      ]
+    },
+    {
+      "title": "Provider adapters",
+      "body": [
+        "From media Codex's provider categories (`docs/media-fulfilment-plan.md`, K-media contract-method decision) and `media_contracts.default_provider_contracts` (`media_contracts.py:162-212`). Credentials are `secret` leases opened with `secrets.open`/`secrets.unseal`; destinations are `network` leases with deployment-defined egress profiles.",
+        "| Provider | Operations (legacy) | Credential | Egress | M0 fixture | State |\n|---|---|---|---|---|---|\n| Jellyfin | viewer-scoped catalog sync, search, artwork, PlaybackInfo, direct/HLS delivery, watch progress, library access (`jellyfin_catalog`, `media_router.search_jellyfin`, `voice_jellyfin`); share grant lifecycle (jellyfin-share plugin) | `jellyfin-api-key`; `jellyfin-admin-api-key` for grants | `jellyfin` | `jellyfin-sync.json`, `catalog.json` | supported (catalog read-only); grants deferred |\n| Seerr | search, status, request, request feed (`voice_seerr.Seerr`) | `seerr-api-key` | `seerr` | `recovery.json`, `seerr-feed.json`, `acquisition.json` | supported |\n| Radarr | queue observation (`voice_seerr.download_status`) | `radarr-api-key` | `radarr` | `radarr.json` | limited |\n| Kodi and receivers | launch, control, session readback (`media_router` JSON-RPC) | `kodi-credentials` | `kodi` | `decisions.json` | delegated/limited |\n| Home Assistant | TV power entity for playback (`media_router`, `OZMA_HA_URL`, `OZMA_TV_ENTITY`) | `home-assistant-token` | `home-assistant` | none | limited; needs media Codex review |\n| FFmpeg/ffprobe | probe, build inventory, bounded HLS/optimization transforms (`ozma-media-probe`, `media_hls`) | none | none (local) | `probe.json`, `hls.json` | limited |\n| Synthetic tuner/workflow | provider capture definition (`media_tuner`, `media_workflow`) | none | none | `catalog.json` workflow cases | declared, unintegrated |\n| Plex, Emby, music, audiobooks, generic streaming | none | - | - | - | placeholder, unintegrated or deferred (out of K-media scope) |"
+      ]
+    },
+    {
+      "title": "Cutover dependency",
+      "body": [
+        "`R-media.cut` gates on: `R-media.impl`, G-core, P1 (passed) and, in place of *video-streams served*, the `ozma-media-probe` library qualified (the M0 `probe.json` cases, including the hyphenated `libaom-av1` listing fix) and linked into media. Video-streams serving is not a media cutover dependency once media Codex signs the library edge in SIGNOFF.md; voice and plugins keep requiring `org.ozma.controller.media`."
+      ]
+    }
+  ],
+  "requires_methods": {
+    "core": {
+      "methods": [
+        "secrets.close",
+        "secrets.open",
+        "secrets.unseal",
+        "settings.get",
+        "users.authenticate",
+        "users.get"
+      ],
+      "reason": "`users.authenticate` and `users.get` from the A2 edges (`JellyfinCompatibilityRuntime` is built with the user manager, `main.py:575`): compatibility login and token-to-user resolution. `settings.get` for the `settings` lease (the `OZMA_MEDIA_*`, `OZMA_JELLYFIN_*`, `OZMA_KODI_*` configuration). `secrets.open`, `secrets.unseal` and `secrets.close` for the provider credentials, used for the one outbound call that needs them, as observability does"
+    }
+  },
+  "routes": {
+    "GET /Branding/Configuration": {
+      "auth": "none",
+      "reason": "Jellyfin compatibility pre-login route (`branding_configuration`, `controller/jellyfin_compat.py:1084`): legacy `auth_middleware` lets it through with no credential when `JellyfinCompatibilityRuntime.is_public_path` matches (`jellyfin_compat.py:592-597`, `api.py:852-860`). Jellyfin clients call it before they hold a token. Read only, no user data."
+    },
+    "GET /DisplayPreferences/{preference_id}": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`display_preferences`, `controller/jellyfin_compat.py:1148`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK."
+    },
+    "GET /Items": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`user_items`, `controller/jellyfin_compat.py:1244`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK."
+    },
+    "GET /Items/Filters": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`item_filters`, `controller/jellyfin_compat.py:1364`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK."
+    },
+    "GET /Items/Filters2": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`item_filters`, `controller/jellyfin_compat.py:1364`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK."
+    },
+    "GET /Items/Latest": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`latest_items`, `controller/jellyfin_compat.py:1352`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK."
+    },
+    "GET /Items/{item_id}": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`user_item`, `controller/jellyfin_compat.py:1401`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK."
+    },
+    "GET /Items/{item_id}/Ancestors": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`item_ancestors`, `controller/jellyfin_compat.py:1442`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK."
+    },
+    "GET /Items/{item_id}/Collections": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`item_collections`, `controller/jellyfin_compat.py:1464`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK."
+    },
+    "GET /Items/{item_id}/Images/{image_type}": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`item_artwork`, `controller/jellyfin_compat.py:2055`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK. Answers with bytes: MEDIA-BYTES."
+    },
+    "GET /Items/{item_id}/Images/{image_type}/{image_index}": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`item_artwork`, `controller/jellyfin_compat.py:2055`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK. Answers with bytes: MEDIA-BYTES."
+    },
+    "POST /Items/{item_id}/PlaybackInfo": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`playback_info`, `controller/jellyfin_compat.py:1489`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK. PlaybackInfo probes the file and can package HLS in the request (`jellyfin_compat.py:1512-1580`, `package_hls_vod` up to 1800 s): timeout 300000 ms, the A4 maximum (MEDIA-HLS-PACKAGING).",
+      "timeout_ms": 300000
+    },
+    "GET /Items/{item_id}/Similar": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`similar_items`, `controller/jellyfin_compat.py:1458`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK."
+    },
+    "GET /Items/{item_id}/ThemeMedia": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`item_theme_media`, `controller/jellyfin_compat.py:1451`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK."
+    },
+    "GET /Playback/BitrateTest": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`playback_bitrate_test`, `controller/jellyfin_compat.py:1178`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK. Answers with bytes: MEDIA-BYTES."
+    },
+    "GET /QuickConnect/Enabled": {
+      "auth": "none",
+      "reason": "Jellyfin compatibility pre-login route (`quick_connect_enabled`, `controller/jellyfin_compat.py:1079`): legacy `auth_middleware` lets it through with no credential when `JellyfinCompatibilityRuntime.is_public_path` matches (`jellyfin_compat.py:592-597`, `api.py:852-860`). Jellyfin clients call it before they hold a token. Read only, no user data."
+    },
+    "GET /Sessions": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`get_sessions`, `controller/jellyfin_compat.py:1952`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK."
+    },
+    "POST /Sessions/Capabilities/Full": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`session_capabilities`, `controller/jellyfin_compat.py:1138`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK."
+    },
+    "POST /Sessions/Logout": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`logout`, `controller/jellyfin_compat.py:2123`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK."
+    },
+    "POST /Sessions/Playing": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`session_playing`, `controller/jellyfin_compat.py:1996`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK."
+    },
+    "POST /Sessions/Playing/Progress": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`session_progress`, `controller/jellyfin_compat.py:2009`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK."
+    },
+    "POST /Sessions/Playing/Stopped": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`session_stopped`, `controller/jellyfin_compat.py:2022`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK."
+    },
+    "GET /Shows/NextUp": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`next_up_items`, `controller/jellyfin_compat.py:1344`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK."
+    },
+    "GET /Studios": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`studios`, `controller/jellyfin_compat.py:1383`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK."
+    },
+    "GET /SyncPlay/List": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`syncplay_groups`, `controller/jellyfin_compat.py:1234`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK."
+    },
+    "GET /System/Endpoint": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`system_endpoint`, `controller/jellyfin_compat.py:1170`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK."
+    },
+    "GET /System/Info": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`system_info`, `controller/jellyfin_compat.py:1089`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK."
+    },
+    "GET /System/Info/Public": {
+      "auth": "none",
+      "reason": "Jellyfin compatibility pre-login route (`public_server_info`, `controller/jellyfin_compat.py:1054`): legacy `auth_middleware` lets it through with no credential when `JellyfinCompatibilityRuntime.is_public_path` matches (`jellyfin_compat.py:592-597`, `api.py:852-860`). Jellyfin clients call it before they hold a token. Read only, no user data."
+    },
+    "GET /UserItems/Resume": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`resume_items`, `controller/jellyfin_compat.py:1319`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK."
+    },
+    "GET /UserItems/{item_id}/UserData": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`item_user_data`, `controller/jellyfin_compat.py:1472`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK."
+    },
+    "GET /UserViews": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`all_user_views`, `controller/jellyfin_compat.py:1225`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK."
+    },
+    "POST /Users/AuthenticateByName": {
+      "auth": "none",
+      "reason": "Jellyfin compatibility pre-login route (`authenticate_by_name`, `controller/jellyfin_compat.py:1099`): legacy `auth_middleware` lets it through with no credential when `JellyfinCompatibilityRuntime.is_public_path` matches (`jellyfin_compat.py:592-597`, `api.py:852-860`). Jellyfin clients call it before they hold a token. Login: the body carries `Username`/`Pw`, checked through core `users.authenticate`; the answer issues a MediaBrowser token. Unauthenticated write route (local policy `unauthenticated`)."
+    },
+    "GET /Users/Me": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`current_user`, `controller/jellyfin_compat.py:1129`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK."
+    },
+    "GET /Users/Public": {
+      "auth": "none",
+      "reason": "Jellyfin compatibility pre-login route (`public_users`, `controller/jellyfin_compat.py:1072`): legacy `auth_middleware` lets it through with no credential when `JellyfinCompatibilityRuntime.is_public_path` matches (`jellyfin_compat.py:592-597`, `api.py:852-860`). Jellyfin clients call it before they hold a token. Read only, no user data."
+    },
+    "POST /Users/authenticatebyname": {
+      "auth": "none",
+      "reason": "Jellyfin compatibility pre-login route (`authenticate_by_name`, `controller/jellyfin_compat.py:1099`): legacy `auth_middleware` lets it through with no credential when `JellyfinCompatibilityRuntime.is_public_path` matches (`jellyfin_compat.py:592-597`, `api.py:852-860`). Jellyfin clients call it before they hold a token. Login: the body carries `Username`/`Pw`, checked through core `users.authenticate`; the answer issues a MediaBrowser token. Unauthenticated write route (local policy `unauthenticated`)."
+    },
+    "GET /Users/{user_id}": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`get_user`, `controller/jellyfin_compat.py:1195`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK."
+    },
+    "GET /Users/{user_id}/Items": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`user_items`, `controller/jellyfin_compat.py:1244`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK."
+    },
+    "GET /Users/{user_id}/Items/{item_id}": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`user_item`, `controller/jellyfin_compat.py:1401`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK."
+    },
+    "GET /Users/{user_id}/Items/{item_id}/Intros": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`item_intros`, `controller/jellyfin_compat.py:1420`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK."
+    },
+    "GET /Users/{user_id}/Items/{item_id}/UserData": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`item_user_data`, `controller/jellyfin_compat.py:1472`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK."
+    },
+    "GET /Users/{user_id}/Views": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`user_views`, `controller/jellyfin_compat.py:1206`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK."
+    },
+    "GET /Videos/{item_id}/hls/{play_session_id}/{hls_session_id}/{asset_path}": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_stream",
+        "sources": [
+          {
+            "in": "query",
+            "name": "api_key"
+          }
+        ]
+      },
+      "timeout_ms": 300000,
+      "reason": "Jellyfin compatibility HLS asset (`stream_hls_asset`, `controller/jellyfin_compat.py:1808`). Legacy accepts only a scoped playback ticket in `?api_key=` (`authorize_stream_ticket`, `api.py:864-879`) and the handler answers 401 without one (`jellyfin_compat.py:1812-1815`), so the route is `auth: none` with credential `jellyfin_stream` from query `api_key` only. The edge never sees a Jellyfin token as an Ozma principal. Media bytes: MEDIA-BYTES."
+    },
+    "GET /Videos/{item_id}/stream": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_stream",
+        "sources": [
+          {
+            "in": "query",
+            "name": "api_key"
+          },
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "timeout_ms": 300000,
+      "reason": "Jellyfin compatibility direct stream (`stream_video`, `controller/jellyfin_compat.py:1727`). Legacy first tries a playback ticket in `?api_key=`, then the MediaBrowser token (`api.py:864-887`), and the handler accepts either (`jellyfin_compat.py:1728-1743`). Credential `jellyfin_stream`: query `api_key`, then header `x-emby-token`, then header `authorization` (`MediaBrowser ... Token=\"...\"`); the handler tells the two apart by `context.credential.in`. Difference: MEDIA-JF-STREAM-CRED. Media bytes: MEDIA-BYTES."
+    },
+    "GET /emby/Branding/Configuration": {
+      "auth": "none",
+      "reason": "Jellyfin compatibility pre-login route (`branding_configuration`, `controller/jellyfin_compat.py:1084`): legacy `auth_middleware` lets it through with no credential when `JellyfinCompatibilityRuntime.is_public_path` matches (`jellyfin_compat.py:592-597`, `api.py:852-860`). Jellyfin clients call it before they hold a token. Read only, no user data."
+    },
+    "GET /emby/DisplayPreferences/{preference_id}": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`display_preferences`, `controller/jellyfin_compat.py:1148`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK."
+    },
+    "GET /emby/Items": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`user_items`, `controller/jellyfin_compat.py:1244`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK."
+    },
+    "GET /emby/Items/Filters": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`item_filters`, `controller/jellyfin_compat.py:1364`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK."
+    },
+    "GET /emby/Items/Filters2": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`item_filters`, `controller/jellyfin_compat.py:1364`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK."
+    },
+    "GET /emby/Items/Latest": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`latest_items`, `controller/jellyfin_compat.py:1352`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK."
+    },
+    "GET /emby/Items/{item_id}": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`user_item`, `controller/jellyfin_compat.py:1401`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK."
+    },
+    "GET /emby/Items/{item_id}/Ancestors": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`item_ancestors`, `controller/jellyfin_compat.py:1442`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK."
+    },
+    "GET /emby/Items/{item_id}/Collections": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`item_collections`, `controller/jellyfin_compat.py:1464`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK."
+    },
+    "GET /emby/Items/{item_id}/Images/{image_type}": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`item_artwork`, `controller/jellyfin_compat.py:2055`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK. Answers with bytes: MEDIA-BYTES."
+    },
+    "GET /emby/Items/{item_id}/Images/{image_type}/{image_index}": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`item_artwork`, `controller/jellyfin_compat.py:2055`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK. Answers with bytes: MEDIA-BYTES."
+    },
+    "POST /emby/Items/{item_id}/PlaybackInfo": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`playback_info`, `controller/jellyfin_compat.py:1489`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK. PlaybackInfo probes the file and can package HLS in the request (`jellyfin_compat.py:1512-1580`, `package_hls_vod` up to 1800 s): timeout 300000 ms, the A4 maximum (MEDIA-HLS-PACKAGING).",
+      "timeout_ms": 300000
+    },
+    "GET /emby/Items/{item_id}/Similar": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`similar_items`, `controller/jellyfin_compat.py:1458`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK."
+    },
+    "GET /emby/Items/{item_id}/ThemeMedia": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`item_theme_media`, `controller/jellyfin_compat.py:1451`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK."
+    },
+    "GET /emby/Playback/BitrateTest": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`playback_bitrate_test`, `controller/jellyfin_compat.py:1178`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK. Answers with bytes: MEDIA-BYTES."
+    },
+    "GET /emby/QuickConnect/Enabled": {
+      "auth": "none",
+      "reason": "Jellyfin compatibility pre-login route (`quick_connect_enabled`, `controller/jellyfin_compat.py:1079`): legacy `auth_middleware` lets it through with no credential when `JellyfinCompatibilityRuntime.is_public_path` matches (`jellyfin_compat.py:592-597`, `api.py:852-860`). Jellyfin clients call it before they hold a token. Read only, no user data."
+    },
+    "GET /emby/Sessions": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`get_sessions`, `controller/jellyfin_compat.py:1952`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK."
+    },
+    "POST /emby/Sessions/Capabilities/Full": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`session_capabilities`, `controller/jellyfin_compat.py:1138`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK."
+    },
+    "POST /emby/Sessions/Logout": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`logout`, `controller/jellyfin_compat.py:2123`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK."
+    },
+    "POST /emby/Sessions/Playing": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`session_playing`, `controller/jellyfin_compat.py:1996`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK."
+    },
+    "POST /emby/Sessions/Playing/Progress": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`session_progress`, `controller/jellyfin_compat.py:2009`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK."
+    },
+    "POST /emby/Sessions/Playing/Stopped": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`session_stopped`, `controller/jellyfin_compat.py:2022`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK."
+    },
+    "GET /emby/Shows/NextUp": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`next_up_items`, `controller/jellyfin_compat.py:1344`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK."
+    },
+    "GET /emby/Studios": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`studios`, `controller/jellyfin_compat.py:1383`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK."
+    },
+    "GET /emby/SyncPlay/List": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`syncplay_groups`, `controller/jellyfin_compat.py:1234`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK."
+    },
+    "GET /emby/System/Endpoint": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`system_endpoint`, `controller/jellyfin_compat.py:1170`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK."
+    },
+    "GET /emby/System/Info": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`system_info`, `controller/jellyfin_compat.py:1089`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK."
+    },
+    "GET /emby/System/Info/Public": {
+      "auth": "none",
+      "reason": "Jellyfin compatibility pre-login route (`public_server_info`, `controller/jellyfin_compat.py:1054`): legacy `auth_middleware` lets it through with no credential when `JellyfinCompatibilityRuntime.is_public_path` matches (`jellyfin_compat.py:592-597`, `api.py:852-860`). Jellyfin clients call it before they hold a token. Read only, no user data."
+    },
+    "GET /emby/UserItems/Resume": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`resume_items`, `controller/jellyfin_compat.py:1319`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK."
+    },
+    "GET /emby/UserItems/{item_id}/UserData": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`item_user_data`, `controller/jellyfin_compat.py:1472`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK."
+    },
+    "GET /emby/UserViews": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`all_user_views`, `controller/jellyfin_compat.py:1225`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK."
+    },
+    "POST /emby/Users/AuthenticateByName": {
+      "auth": "none",
+      "reason": "Jellyfin compatibility pre-login route (`authenticate_by_name`, `controller/jellyfin_compat.py:1099`): legacy `auth_middleware` lets it through with no credential when `JellyfinCompatibilityRuntime.is_public_path` matches (`jellyfin_compat.py:592-597`, `api.py:852-860`). Jellyfin clients call it before they hold a token. Login: the body carries `Username`/`Pw`, checked through core `users.authenticate`; the answer issues a MediaBrowser token. Unauthenticated write route (local policy `unauthenticated`)."
+    },
+    "GET /emby/Users/Me": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`current_user`, `controller/jellyfin_compat.py:1129`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK."
+    },
+    "GET /emby/Users/Public": {
+      "auth": "none",
+      "reason": "Jellyfin compatibility pre-login route (`public_users`, `controller/jellyfin_compat.py:1072`): legacy `auth_middleware` lets it through with no credential when `JellyfinCompatibilityRuntime.is_public_path` matches (`jellyfin_compat.py:592-597`, `api.py:852-860`). Jellyfin clients call it before they hold a token. Read only, no user data."
+    },
+    "POST /emby/Users/authenticatebyname": {
+      "auth": "none",
+      "reason": "Jellyfin compatibility pre-login route (`authenticate_by_name`, `controller/jellyfin_compat.py:1099`): legacy `auth_middleware` lets it through with no credential when `JellyfinCompatibilityRuntime.is_public_path` matches (`jellyfin_compat.py:592-597`, `api.py:852-860`). Jellyfin clients call it before they hold a token. Login: the body carries `Username`/`Pw`, checked through core `users.authenticate`; the answer issues a MediaBrowser token. Unauthenticated write route (local policy `unauthenticated`)."
+    },
+    "GET /emby/Users/{user_id}": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`get_user`, `controller/jellyfin_compat.py:1195`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK."
+    },
+    "GET /emby/Users/{user_id}/Items": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`user_items`, `controller/jellyfin_compat.py:1244`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK."
+    },
+    "GET /emby/Users/{user_id}/Items/{item_id}": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`user_item`, `controller/jellyfin_compat.py:1401`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK."
+    },
+    "GET /emby/Users/{user_id}/Items/{item_id}/Intros": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`item_intros`, `controller/jellyfin_compat.py:1420`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK."
+    },
+    "GET /emby/Users/{user_id}/Items/{item_id}/UserData": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`item_user_data`, `controller/jellyfin_compat.py:1472`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK."
+    },
+    "GET /emby/Users/{user_id}/Views": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_token",
+        "sources": [
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "reason": "Jellyfin compatibility route (`user_views`, `controller/jellyfin_compat.py:1206`), authenticated by a MediaBrowser token that media issued, not by an Ozma credential: legacy `auth_middleware` reads it with `token_from_request` (header `X-Emby-Token`, else `Authorization: MediaBrowser ..., Token=\"...\"`, `jellyfin_compat.py:578-586`), resolves the user with `authorize` (compat token store plus core `users.get`) and answers 401 for an invalid token (`api.py:880-891`). Under A4 the route is `auth: none` with credential `jellyfin_token` from those two headers in that order; the handler verifies the token itself. See MEDIA-JF-OZMA-FALLBACK."
+    },
+    "GET /emby/Videos/{item_id}/hls/{play_session_id}/{hls_session_id}/{asset_path}": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_stream",
+        "sources": [
+          {
+            "in": "query",
+            "name": "api_key"
+          }
+        ]
+      },
+      "timeout_ms": 300000,
+      "reason": "Jellyfin compatibility HLS asset (`stream_hls_asset`, `controller/jellyfin_compat.py:1808`). Legacy accepts only a scoped playback ticket in `?api_key=` (`authorize_stream_ticket`, `api.py:864-879`) and the handler answers 401 without one (`jellyfin_compat.py:1812-1815`), so the route is `auth: none` with credential `jellyfin_stream` from query `api_key` only. The edge never sees a Jellyfin token as an Ozma principal. Media bytes: MEDIA-BYTES."
+    },
+    "GET /emby/Videos/{item_id}/stream": {
+      "auth": "none",
+      "credential": {
+        "kind": "jellyfin_stream",
+        "sources": [
+          {
+            "in": "query",
+            "name": "api_key"
+          },
+          {
+            "in": "header",
+            "name": "x-emby-token"
+          },
+          {
+            "in": "header",
+            "name": "authorization"
+          }
+        ]
+      },
+      "timeout_ms": 300000,
+      "reason": "Jellyfin compatibility direct stream (`stream_video`, `controller/jellyfin_compat.py:1727`). Legacy first tries a playback ticket in `?api_key=`, then the MediaBrowser token (`api.py:864-887`), and the handler accepts either (`jellyfin_compat.py:1728-1743`). Credential `jellyfin_stream`: query `api_key`, then header `x-emby-token`, then header `authorization` (`MediaBrowser ... Token=\"...\"`); the handler tells the two apart by `context.credential.in`. Difference: MEDIA-JF-STREAM-CRED. Media bytes: MEDIA-BYTES."
+    },
+    "GET /users/public": {
+      "auth": "none",
+      "reason": "Jellyfin compatibility pre-login route (`public_users`, `controller/jellyfin_compat.py:1072`): legacy `auth_middleware` lets it through with no credential when `JellyfinCompatibilityRuntime.is_public_path` matches (`jellyfin_compat.py:592-597`, `api.py:852-860`). Jellyfin clients call it before they hold a token. Read only, no user data."
+    },
+    "POST /api/v1/media/offers/{offer_id}/content-ticket": {
+      "scope": "read",
+      "local_policy": [
+        "set_cookie",
+        "set_cookie_insecure"
+      ],
+      "reason": "The middleware lowers this POST to `read` for JWT callers (`api.py:1021-1026`), which `_required_scope` does not show, and the handler requires `read` (`api.py:2221`). It sets the path-scoped `ozma_media_content` cookie (`HttpOnly`, `SameSite=Strict`, `Secure` only over https, `api.py:2252-2255`): local policy `set_cookie`, and `set_cookie_insecure` for the plain-http case. The cookie's use on the content route is MEDIA-CONTENT-COOKIE."
+    },
+    "GET /api/v1/media/offers/{offer_id}/content": {
+      "timeout_ms": 300000,
+      "reason": "Byte-range delivery of a granted media file (`deliver_media_offer`, `api.py:2333`); long reads. Bearer callers keep scope read; the `ozma_media_content` cookie path is MEDIA-CONTENT-COOKIE; the bytes are MEDIA-BYTES."
+    },
+    "HEAD /api/v1/media/offers/{offer_id}/content": {
+      "timeout_ms": 300000,
+      "reason": "Byte-range delivery of a granted media file (`deliver_media_offer`, `api.py:2333`); long reads. Bearer callers keep scope read; the `ozma_media_content` cookie path is MEDIA-CONTENT-COOKIE; the bytes are MEDIA-BYTES."
+    },
+    "POST /api/v1/media/offers/{offer_id}/hls": {
+      "timeout_ms": 300000,
+      "reason": "Packages an HLS VOD in the request (`asyncio.to_thread(package_hls_vod, ...)`, `api.py:2940-2947`; packager timeout up to 1800 s): 300000 ms, the A4 maximum, until MEDIA-HLS-PACKAGING makes it a job."
+    },
+    "GET /api/v1/media/hls/{session_id}/{asset_path}": {
+      "timeout_ms": 300000,
+      "reason": "HLS playlist and segment bytes of a media-owned package: MEDIA-BYTES."
+    }
+  },
+  "rpc": {
+    "media.acquisitions.list": {
+      "legacy": [
+        "media_index.list_acquisitions"
+      ],
+      "consumers": [
+        "voice"
+      ],
+      "location": "controller/media_index.py:2344",
+      "description": "`MediaIndex.list_acquisitions(principal_scope, *, work_id=None, limit=100)`. The principal scope is never in the payload: it is the `on_behalf_of` principal of a live request, or for voice's background movie-watch poller the movie-watch principal media is configured with (MEDIA-VOICE-PRINCIPAL). Newest first (`updated_at` desc, then `acquisition_id`). Faults: `invalid_request` for a bad limit or empty work ID, `internal` for a malformed stored record (CatalogError). Read only.",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "work_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "default": 100
+          }
+        }
+      },
+      "response": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/media.acquisition_record"
+        },
+        "maxItems": 1000
+      }
+    },
+    "media.acquisitions.begin": {
+      "legacy": [
+        "media_index.begin_acquisition"
+      ],
+      "consumers": [
+        "voice"
+      ],
+      "location": "controller/media_index.py:2237",
+      "description": "`MediaIndex.begin_acquisition(record) -> (record, created)`: persists the request intent before the provider write, idempotent on (principal scope, `idempotency_key`). A repeat returns the stored record with `created: false`; a key bound to another acquisition, work or provider is `conflict`. The record must start in `submitting`. The principal scope is the caller's, as for `media.acquisitions.list`. Effectful; a lost reply is reconciled by repeating the call with the same key.",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "acquisition_id",
+          "idempotency_key",
+          "work_id",
+          "provider",
+          "state",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "acquisition_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "idempotency_key": {
+            "type": "string",
+            "minLength": 1
+          },
+          "work_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "provider": {
+            "type": "string",
+            "minLength": 1
+          },
+          "state": {
+            "const": "submitting"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "ISO 8601 with a UTC offset"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "ISO 8601 with a UTC offset"
+          },
+          "provider_request_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "evidence": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "response": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "record",
+          "created"
+        ],
+        "properties": {
+          "record": {
+            "$ref": "#/$defs/media.acquisition_record"
+          },
+          "created": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "media.acquisitions.transition": {
+      "legacy": [
+        "media_index.transition_acquisition"
+      ],
+      "consumers": [
+        "voice"
+      ],
+      "location": "controller/media_index.py:2274",
+      "description": "`MediaIndex.transition_acquisition(acquisition_id, principal_scope, state, *, provider_request_id=None, evidence=None, at=None)`. Only the legal transitions of `media_index.py:2290-2308` (submitting -> accepted|unknown|rejected; accepted -> accepted|queued|imported|playable; queued -> queued|imported|playable|unknown; imported -> imported|playable; playable -> playable; unknown -> any but submitting; rejected is final), with a monotonic observation time `at` (default now, must carry an offset). Faults: `not_found` outside the caller's scope, `conflict` for an illegal transition, `invalid_request` for oversized evidence or a bad provider request ID. Effectful; on an ambiguous reply read the record with `media.acquisitions.list`.",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "acquisition_id",
+          "state"
+        ],
+        "properties": {
+          "acquisition_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "state": {
+            "$ref": "#/$defs/media.acquisition_state"
+          },
+          "provider_request_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "evidence": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "description": "ISO 8601 with a UTC offset"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "response": {
+        "$ref": "#/$defs/media.acquisition_record"
+      }
+    },
+    "media.jellyfin.search": {
+      "legacy": [
+        "media_router.search_jellyfin"
+      ],
+      "consumers": [
+        "voice"
+      ],
+      "location": "controller/media_router.py:434",
+      "description": "`MediaRouter.search_jellyfin(query, kind='auto', limit=10, *, descriptions=False)`: a viewer-scoped `GET /Items` with media's Jellyfin key and configured user. Returns normalized items, never the raw Jellyfin body (`MediaItem.raw` is replaced by the bounded fields of `media.jellyfin_item`). Fault `unavailable` when Jellyfin is not configured or unreachable (MediaRouterError). Read only.",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "query"
+        ],
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "kind": {
+            "enum": [
+              "auto",
+              "movie",
+              "series",
+              "episode"
+            ],
+            "default": "auto"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 10
+          },
+          "descriptions": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
+      "response": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "$ref": "#/$defs/media.jellyfin_item"
+            }
+          }
+        }
+      }
+    },
+    "media.jellyfin.playback_info": {
+      "legacy": [
+        "media_router.jellyfin_get"
+      ],
+      "consumers": [
+        "voice"
+      ],
+      "location": "controller/voice_jellyfin.py:116",
+      "description": "Replaces the raw `MediaRouter._jellyfin('/Items/{id}/PlaybackInfo', {'UserId': ...})` GET of voice (`voice_jellyfin.py:116`); split from the proposed generic `media_router.jellyfin_get` (no arbitrary path is accepted). The Jellyfin user is media's configured viewer, not a payload field. Returns the media sources voice selects a variant from (`voice_jellyfin.py:117-125`): source ID, bitrate and the first video stream. Faults `not_found`, `unavailable`. Read only; no media bytes.",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "item_id"
+        ],
+        "properties": {
+          "item_id": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F-]{32,36}$"
+          }
+        }
+      },
+      "response": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "media_sources"
+        ],
+        "properties": {
+          "media_sources": {
+            "type": "array",
+            "maxItems": 32,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "bitrate": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "video": {
+                  "anyOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "codec": {
+                          "type": "string"
+                        },
+                        "width": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "height": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "media.jellyfin.list_episodes": {
+      "legacy": [
+        "media_router.jellyfin_get"
+      ],
+      "consumers": [
+        "voice"
+      ],
+      "location": "controller/voice_sequences.py:101",
+      "description": "Replaces the raw `MediaRouter._jellyfin('/Shows/{id}/Episodes', {UserId, Fields: PremiereDate, EnableUserData})` GET of voice sequences (`voice_sequences.py:99-121`); split from the proposed generic `media_router.jellyfin_get`. Bounded pagination (`start_index`, `limit`) where legacy read the whole series; the Jellyfin user is media's configured viewer. Faults `not_found`, `unavailable`. Read only.",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "series_id"
+        ],
+        "properties": {
+          "series_id": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F-]{32,36}$"
+          },
+          "start_index": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 0
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500,
+            "default": 500
+          }
+        }
+      },
+      "response": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "episodes",
+          "total"
+        ],
+        "properties": {
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "episodes": {
+            "type": "array",
+            "maxItems": 500,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "season": {
+                  "anyOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "ParentIndexNumber"
+                },
+                "episode": {
+                  "anyOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "IndexNumber"
+                },
+                "premiere_date": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "user_data": {
+                  "$ref": "#/$defs/media.jellyfin_user_data"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "media.seerr.find": {
+      "legacy": [
+        "voice_seerr.find"
+      ],
+      "consumers": [
+        "voice"
+      ],
+      "location": "controller/voice_seerr.py:105",
+      "description": "`Seerr.find(query) -> list[Movie]`: exact normalized title match, optional trailing year (`split_title`), movies only, deduplicated by TMDB ID. The Seerr key and user stay in media. Fault `unavailable` (SeerrError). Read only.",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "query"
+        ],
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        }
+      },
+      "response": {
+        "type": "array",
+        "maxItems": 100,
+        "items": {
+          "$ref": "#/$defs/media.seerr_movie"
+        }
+      }
+    },
+    "media.seerr.status": {
+      "legacy": [
+        "voice_seerr.status"
+      ],
+      "consumers": [
+        "voice"
+      ],
+      "location": "controller/voice_seerr.py:169",
+      "description": "`Seerr.status(movie) -> (status, existing)`: Seerr media status 1-5 or null, and whether a new request must be avoided (available, partially available, processing, pending, or a non-declined regular-quality request). `request_id` is the newest matching request of media's Seerr user (legacy `Seerr.last_request_id` side effect), for acquisition evidence. Fault `unavailable` for a failed or malformed read. Read only.",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "movie"
+        ],
+        "properties": {
+          "movie": {
+            "$ref": "#/$defs/media.seerr_movie"
+          }
+        }
+      },
+      "response": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "existing",
+          "request_id"
+        ],
+        "properties": {
+          "status": {
+            "anyOf": [
+              {
+                "enum": [
+                  1,
+                  2,
+                  3,
+                  4,
+                  5
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "existing": {
+            "type": "boolean"
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "media.seerr.request": {
+      "legacy": [
+        "voice_seerr.request"
+      ],
+      "consumers": [
+        "voice"
+      ],
+      "location": "controller/voice_seerr.py:220",
+      "description": "`Seerr.request(movie)`: reads status first and returns `already_exists` without a POST; otherwise one `POST /request` (regular quality, media's Seerr user and request target). A definite 400/401/403/404/422 is fault `rejected` (SeerrRequestRejected). A timeout or 5xx reads status once: `now_exists` if Seerr then reports it, otherwise fault `outcome_unknown`; the POST is never repeated. `idempotency_key` binds the call to the caller's acquisition record (`media.acquisitions.begin`), so a lost reply is reconciled by `media.seerr.status` and the record, not by calling again. Effectful.",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "movie",
+          "idempotency_key"
+        ],
+        "properties": {
+          "movie": {
+            "$ref": "#/$defs/media.seerr_movie"
+          },
+          "idempotency_key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        }
+      },
+      "response": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "outcome",
+          "message",
+          "request_id"
+        ],
+        "properties": {
+          "outcome": {
+            "enum": [
+              "requested",
+              "already_exists",
+              "now_exists"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "description": "legacy operator text"
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "media.seerr.requested_movies": {
+      "legacy": [
+        "voice_seerr.requested_movies",
+        "voice_seerr.newest_request_id"
+      ],
+      "consumers": [
+        "voice"
+      ],
+      "location": "controller/voice_seerr.py:118",
+      "description": "`Seerr.requested_movies(after_id) -> (cursor, [(request_id, movie, created_ts)])`. With `after_id` null it bootstraps: returns the newest request ID and no items (this replaces the former `newest_request_id`, removed from the Python reference; `seerr-feed.json`). With a cursor it returns only media's Seerr user's regular-quality movie requests with status 1 or 2 newer than it, oldest first, within a 500-entry lookback (fault `unavailable` past it). Read only.",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "after_id"
+        ],
+        "properties": {
+          "after_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "response": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "cursor",
+          "movies"
+        ],
+        "properties": {
+          "cursor": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "movies": {
+            "type": "array",
+            "maxItems": 500,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "request_id",
+                "movie",
+                "requested_at"
+              ],
+              "properties": {
+                "request_id": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "movie": {
+                  "$ref": "#/$defs/media.seerr_movie"
+                },
+                "requested_at": {
+                  "type": "number",
+                  "description": "Unix seconds (createdAt)"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "media.radarr.download_status": {
+      "legacy": [
+        "voice_seerr.download_status"
+      ],
+      "consumers": [
+        "voice"
+      ],
+      "location": "controller/voice_seerr.py:256",
+      "description": "Proposed by Kiro, not in media Codex's method table (MEDIA-RADARR-METHOD). `download_status(origin, key, tmdb_id)`: bounded Radarr queue read (100 per page, five pages) for one movie. `state` is `eta:<minutes>` (5-minute buckets), `downloading`, `queued`, `blocked`, `incomplete` (queue changed or partial read: absence not established) or `not_found` (complete read); null when Radarr is unconfigured, unreachable or malformed. Voice calls it today with its own `OZMA_RADARR_API_KEY` (`voice_terminal.py:578-581`); as a media method the Radarr key stays in media. Read only.",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "tmdb_id"
+        ],
+        "properties": {
+          "tmdb_id": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      },
+      "response": {
+        "anyOf": [
+          {
+            "type": "null"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "state",
+              "message"
+            ],
+            "properties": {
+              "state": {
+                "type": "string",
+                "pattern": "^(eta:[0-9]+|downloading|queued|blocked|incomplete|not_found)$"
+              },
+              "message": {
+                "type": "string"
+              }
+            }
+          }
+        ]
+      }
+    },
+    "media.jellyfin.grant_access": {
+      "legacy": [
+        "jellyfin.grant_access"
+      ],
+      "consumers": [
+        "plugins"
+      ],
+      "location": "controller/plugins/jellyfin-share/plugin.py:143",
+      "description": "Deferred with the dormant jellyfin-share plugin (PLUG-DORMANT): declared so the plugins requirement resolves, not part of the active voice contract. Legacy `JellyfinShareFilter.setup_backend_access`: `POST /Users/New`, `POST /Users/{id}/Policy` (no admin, library access from the grant), `POST /Users/AuthenticateByName` with media's Jellyfin admin key. Idempotent on `grant_id`: a repeat returns the existing account. The Jellyfin access token is not returned (legacy returned `jf_token`): the response carries a secret handle name media holds, so the share filter never sees the token (MEDIA-SHARE-TOKEN). Effectful.",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "grant_id",
+          "grantee_user_id",
+          "resource_type",
+          "resource_id",
+          "permissions"
+        ],
+        "properties": {
+          "grant_id": {
+            "type": "string",
+            "minLength": 8
+          },
+          "grantee_user_id": {
+            "type": "string",
+            "minLength": 8,
+            "x-ozma-todo": "A4-QREF: legacy unqualified identity"
+          },
+          "resource_type": {
+            "enum": [
+              "jellyfin_library",
+              "jellyfin_item"
+            ]
+          },
+          "resource_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 16
+          }
+        }
+      },
+      "response": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "grant_id",
+          "jellyfin_user_id",
+          "username",
+          "created"
+        ],
+        "properties": {
+          "grant_id": {
+            "type": "string"
+          },
+          "jellyfin_user_id": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
+          },
+          "created": {
+            "type": "boolean"
+          },
+          "token_handle": {
+            "type": "string",
+            "description": "media-held handle; never the token"
+          }
+        }
+      }
+    },
+    "media.jellyfin.revoke_access": {
+      "legacy": [
+        "jellyfin.revoke_access"
+      ],
+      "consumers": [
+        "plugins"
+      ],
+      "location": "controller/plugins/jellyfin-share/plugin.py:247",
+      "description": "Deferred with the dormant jellyfin-share plugin (PLUG-DORMANT). Legacy `teardown_backend_access`: `DELETE /Users/{id}` with the admin key. Idempotent: an absent account is `absent`; a failed or lost delete is `unknown` and stays recorded for reconciliation (legacy only logged it). Effectful.",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "grant_id"
+        ],
+        "properties": {
+          "grant_id": {
+            "type": "string",
+            "minLength": 8
+          }
+        }
+      },
+      "response": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "grant_id",
+          "outcome"
+        ],
+        "properties": {
+          "grant_id": {
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "deleted",
+              "absent",
+              "unknown"
+            ]
+          }
+        }
+      }
+    }
+  },
+  "defs": {
+    "media.acquisition_state": {
+      "enum": [
+        "submitting",
+        "accepted",
+        "queued",
+        "imported",
+        "playable",
+        "unknown",
+        "rejected"
+      ],
+      "description": "media_acquisition.AcquisitionState"
+    },
+    "media.acquisition_record": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "media_acquisition.AcquisitionRecord.to_dict() (controller/media_acquisition.py:22-59)",
+      "required": [
+        "acquisition_id",
+        "idempotency_key",
+        "principal_scope",
+        "work_id",
+        "provider",
+        "state",
+        "created_at",
+        "updated_at",
+        "provider_request_id",
+        "evidence"
+      ],
+      "properties": {
+        "acquisition_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "idempotency_key": {
+          "type": "string",
+          "minLength": 1
+        },
+        "principal_scope": {
+          "type": "string",
+          "minLength": 1,
+          "x-ozma-todo": "A4-QREF: legacy `user:<id>` scope string; becomes {mesh, id}"
+        },
+        "work_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "provider": {
+          "type": "string",
+          "minLength": 1
+        },
+        "state": {
+          "$ref": "#/$defs/media.acquisition_state"
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "ISO 8601 with a UTC offset"
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "ISO 8601 with a UTC offset"
+        },
+        "provider_request_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "evidence": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 1000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "media.seerr_movie": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "title",
+        "year"
+      ],
+      "description": "voice_seerr.Movie (controller/voice_seerr.py:28-36): TMDB ID, title, release year or ''",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "title": {
+          "type": "string"
+        },
+        "year": {
+          "type": "string",
+          "pattern": "^([0-9]{4})?$"
+        }
+      }
+    },
+    "media.jellyfin_user_data": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "played": {
+          "type": "boolean"
+        },
+        "play_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "playback_position_ticks": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "media.jellyfin_item": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "title",
+        "year",
+        "kind",
+        "source"
+      ],
+      "description": "Normalized media_router.MediaItem (controller/media_router.py:104-118) without `raw`: only the Jellyfin fields voice reads today (`ProviderIds`, `Overview`, `Tags`, `Genres`, `UserData`, voice_jellyfin.py:33-94, voice_sequences.py:86-121).",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "year": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "kind": {
+          "enum": [
+            "movie",
+            "series"
+          ],
+          "description": "legacy maps every non-Series type to movie"
+        },
+        "source": {
+          "const": "jellyfin"
+        },
+        "provider_ids": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "maxProperties": 16
+        },
+        "overview": {
+          "type": "string",
+          "maxLength": 600,
+          "description": "only with descriptions"
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 12
+        },
+        "genres": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 8
+        },
+        "user_data": {
+          "$ref": "#/$defs/media.jellyfin_user_data"
+        }
+      }
+    }
+  },
+  "precedence": {
+    "reason": "media Codex listed 10 literal/parameter ambiguities in the A4 media report (`Filters`, `Filters2`, `Latest`, `Me`, `Public`, each with its `/emby` alias). All are in `jellyfin_compat.build_router`, where the literal handlers are defined before `/Items/{item_id}` and `/Users/{user_id}`, so FastAPI already dispatches them as A4.2 precedence does. None is a conflict: the templates have different shapes. `/users/public` is a separate static template (`users` is not `Users`; matching is exact)."
+  },
+  "inventory": {
+    "captured_utc_date": "2026-12-15",
+    "dependency_capabilities": [
+      {
+        "capability": "video-streams",
+        "prefix": "video_streams",
+        "modules_key": "video_stream_modules"
+      }
+    ]
+  },
+  "libraries": [
+    {
+      "name": "ozma-media-probe",
+      "kind": "Rust crate (standalone shared library)",
+      "consumers": [
+        "media",
+        "video-streams"
+      ],
+      "python_source": {
+        "owner": "video-streams",
+        "modules": [
+          "routing.probe",
+          "routing.ffmpeg_provider",
+          "routing.formats"
+        ]
+      },
+      "api": {
+        "routing.probe": [
+          "ProbeError",
+          "run_bounded_output",
+          "probe_av1_rfc6381_codec",
+          "probe_local_file"
+        ],
+        "routing.ffmpeg_provider": [
+          "FfmpegDiscoveryError",
+          "FfmpegBuildInventory",
+          "discover_ffmpeg_build"
+        ],
+        "routing.formats": [
+          "EvidenceBasis",
+          "EvidenceFreshness",
+          "PropertyEvidence",
+          "VideoFormat",
+          "AudioFormat",
+          "SubtitleFormat",
+          "MediaPresentationFormat"
+        ]
+      },
+      "replaces": [
+        {
+          "consumer": "media",
+          "provider": "video-streams",
+          "reason": "media uses only in-process library code of `routing/` (A2 imports in `media_hls.py` and `jellyfin_compat.py`, the A1 edge of `GET /api/v1/media/offers/{offer_id}/tracks`); it calls no video-streams route, RPC or event and shares no state (media Codex review, accepted 2026-12-15)."
+        }
+      ],
+      "must_not_depend_on": [
+        "ozma-media",
+        "ozma-encode"
+      ],
+      "notes": [
+        "Accepted by media Codex (K-video-streams media-consumption review): a standalone package with no dependency on `ozma-media` or `ozma-encode`, so the existing `ozma-encode` -> `ozma-media` edge is not reversed; media writes and qualifies the Rust port, video-streams may consume it and reviews the API. It is not versioned with the SDK and does not sit beside `ozma-encode`.",
+        "The API is the set the video-streams contract lists under *Consumed by media* (`probe_local_file`, `probe_av1_rfc6381_codec`, `run_bounded_output`, `ProbeError`, `discover_ffmpeg_build`, `FfmpegBuildInventory`, `MediaPresentationFormat`, `VideoFormat`, `AudioFormat`, `SubtitleFormat`, `PropertyEvidence`) plus the types they need to be complete (`FfmpegDiscoveryError`, `EvidenceBasis`, `EvidenceFreshness`). `routing.formats` also imports `routing.model.MediaType` for the routing-graph `Format`, which is not part of the library.",
+        "Contract the port keeps: operations over caller-authorized local paths only (media resolves and authorizes the file first); explicit binary selection (`OZMA_FFMPEG`, `OZMA_FFPROBE` or argument), timeouts and output limits; no shell; the error kinds above; the `to_dict()` field names media persists; `FfmpegBuildInventory.revision` and `execution_instance_id` fingerprints; listing names with hyphens (`libaom-av1`, M0 `probe.json`). It never becomes an RPC and never moves paths or bytes over capability IPC."
+      ]
+    }
+  ],
+  "manifest": {
+    "resources": [
+      {
+        "id": "settings",
+        "kind": "setting",
+        "name": "media",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "media-index",
+        "kind": "storage",
+        "name": "media/index",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "jellyfin-compat-state",
+        "kind": "storage",
+        "name": "media/jellyfin-compat",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "hls-packages",
+        "kind": "storage",
+        "name": "media/hls",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "artwork",
+        "kind": "storage",
+        "name": "media/artwork",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "library-sources",
+        "kind": "storage",
+        "name": "media/library-sources",
+        "use": "shared",
+        "share_within": "mesh",
+        "access": "read"
+      },
+      {
+        "id": "placement-sources",
+        "kind": "storage",
+        "name": "media/placement-sources",
+        "use": "shared",
+        "share_within": "mesh",
+        "access": "read"
+      },
+      {
+        "id": "placement-staging",
+        "kind": "storage",
+        "name": "media/placement-staging",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "placement-destination",
+        "kind": "storage",
+        "name": "media/placement-destination",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "nvenc",
+        "kind": "device",
+        "name": "/dev/nvidia* (nvidia0..N, nvidiactl, nvidia-uvm)",
+        "use": "shared",
+        "share_within": "mesh",
+        "access": "read-write"
+      },
+      {
+        "id": "jellyfin-api-key",
+        "kind": "secret",
+        "name": "media.jellyfin-api-key",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "jellyfin-admin-api-key",
+        "kind": "secret",
+        "name": "media.jellyfin-admin-api-key",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "seerr-api-key",
+        "kind": "secret",
+        "name": "media.seerr-api-key",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "radarr-api-key",
+        "kind": "secret",
+        "name": "media.radarr-api-key",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "kodi-credentials",
+        "kind": "secret",
+        "name": "media.kodi-credentials",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "home-assistant-token",
+        "kind": "secret",
+        "name": "media.home-assistant-token",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "content-ticket-key",
+        "kind": "secret",
+        "name": "media.content-ticket-key",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "jellyfin",
+        "kind": "network",
+        "name": "Jellyfin server API (catalog, search, PlaybackInfo, admin)",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "media-jellyfin"
+        }
+      },
+      {
+        "id": "seerr",
+        "kind": "network",
+        "name": "Seerr API",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "media-seerr"
+        }
+      },
+      {
+        "id": "radarr",
+        "kind": "network",
+        "name": "Radarr queue API (GET only)",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "media-radarr"
+        }
+      },
+      {
+        "id": "kodi",
+        "kind": "network",
+        "name": "Kodi receivers (JSON-RPC)",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "media-kodi"
+        }
+      },
+      {
+        "id": "home-assistant",
+        "kind": "network",
+        "name": "Home Assistant API (TV power entity)",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "media-home-assistant"
+        }
+      }
+    ]
+  },
+  "resource_notes": [
+    "`settings`: `OZMA_MEDIA_PRINCIPAL_SCOPE`, `OZMA_MEDIA_PRINCIPAL_USER_ID`, `OZMA_MOVIE_WATCH_PRINCIPAL_USER_ID`, `OZMA_MEDIA_ROUTER`, `OZMA_MEDIA_ROUTER_PRINCIPAL_USER_ID`, `OZMA_MEDIA_TARGET_DEFAULT`, `OZMA_MEDIA_RECEIVER_CONTENT_ORIGIN`, `OZMA_TV_ENTITY`, `OZMA_JELLYFIN_URL`, `OZMA_JELLYFIN_USER_ID`, `OZMA_JELLYFIN_PAGE_SIZE`, `OZMA_JELLYFIN_PATH_MAPPINGS`, `OZMA_JELLYFIN_COMPAT`, `OZMA_JELLYFIN_COMPAT_SERVER_NAME`, the Seerr origin, user ID and request target (read from the voice config today, MEDIA-SEERR-CONFIG), `OZMA_KODI_URL`, `OZMA_KODI_TIMEOUT`, `OZMA_MEDIA_HLS_VIDEO_ENCODER`, `OZMA_MEDIA_HLS_GPU_INDEX`, `OZMA_MEDIA_PLACEMENT_CAPACITY_BYTES`, `OZMA_MEDIA_PLACEMENT_MINIMUM_FREE_BYTES`, `OZMA_FFMPEG`, `OZMA_FFPROBE` (`media_catalog_runtime.py`, `media_router.py:58-92`, `media_hls.py:207-238`, `main.py:569-578`, `950-954`). Read only.",
+    "`media-index`: the catalog SQLite (`OZMA_MEDIA_INDEX_PATH`, `media_index.MediaIndex`): catalog rows, sync cursors and watermarks, offers and grants, playback progress, acquisition records, HLS session snapshots, placement, optimization and workflow jobs and the capacity ledger. One fenced exclusive owner (default overlap forbid: stop-then-start hand-off with a new epoch). M0 `durability.json`, `acquisition.json` and `hls.json` cover reopen of selected tables; lease delivery and fencing are MEDIA-STORAGE-LEASES.",
+    "`jellyfin-compat-state`: the compatibility SQLite (`OZMA_JELLYFIN_COMPAT_DB`, `main.py:572`): server ID, hashed MediaBrowser tokens, stream tickets, playback and HLS session bindings. Separate fenced exclusive lease; reopen and hand-off have no fixture yet (MEDIA-STORAGE-LEASES).",
+    "`hls-packages`: private HLS package root (`OZMA_MEDIA_HLS_ROOT`, mode 0700, `media_hls.py:207-221`) of manifests, variants and segments referenced by durable HLS sessions. `artwork`: content-addressed imported artwork (`OZMA_MEDIA_ARTWORK_ROOT`, `api.py:1756`), written by the migration import and read by the catalog routes.",
+    "`library-sources`: media files under `OZMA_MEDIA_SOURCE_ROOTS` and the Jellyfin path mappings, read for native indexing, probe and delivery; shared because Jellyfin reads the same roots. `placement-sources`, `placement-staging`, `placement-destination`: `OZMA_MEDIA_PLACEMENT_SOURCE_ROOTS`, `..._STAGING_ROOT`, `..._DESTINATION_ROOT` (`media_catalog_runtime.py:124-134`). A lease is a configured root, never a caller-supplied path; file paths and bytes stay outside capability IPC.",
+    "`nvenc`: the HLS packager defaults to `h264_nvenc` on GPU `OZMA_MEDIA_HLS_GPU_INDEX` (default 0, `media_hls.py:224-238`); `libx264` needs no device. Media uses no VAAPI or QSV encoder, so no `/dev/dri` lease. Shared within the mesh: video-streams leases the render nodes for its own encodes.",
+    "Secrets: `OZMA_JELLYFIN_API_KEY` (`media_catalog_runtime.py:68`, `media_router`), `OZMA_JELLYFIN_ADMIN_API_KEY` (migration and share grants; the jellyfin-share plugin's `service._admin_api_key` moves here), `OZMA_SEERR_API_KEY` (`api.py:3300`, voice terminal), `OZMA_RADARR_API_KEY` (read by voice today, `voice_terminal.py:580`; moves to media with `media.radarr.download_status`), `OZMA_KODI_USER`/`OZMA_KODI_PASSWORD`, `OZMA_HA_TOKEN`. Opened as handles, never stored in settings or logged. `content-ticket-key` is a proposal for MEDIA-CONTENT-COOKIE: legacy signs content tickets with the controller's JWT key (`api.py:2246`, `2305`), which a capability cannot hold.",
+    "Network egress goes to operator-configured origins, so every lease names an egress profile defined by local policy `egress_profiles`: `media-jellyfin`, `media-seerr`, `media-radarr`, `media-kodi`, `media-home-assistant`. Legacy accepts plain http only to loopback for Seerr and Radarr (`voice_seerr.py:47-50`, `262-266`).",
+    "Not leased: migration export, import and restore (`media_migration_runtime`, `OZMA_MEDIA_MIGRATION_*`) run as offline scripts, not in the controller; tuner and recording resources are deferred (live TV is streamed by the existing service). The generated hints `users.json` (the migration script's user export) and `vmaf.json` (a temporary VMAF report inside the optimization worker's scratch directory) are not leases."
+  ],
+  "open_issues": [
+    {
+      "id": "MEDIA-SIGNOFF",
+      "text": "K-media inventory awaits media Codex sign-off: route inventory, provider list, method list, events, resources, library API and these open issues, item by item in `capabilities/media/SIGNOFF.md`. Until it is signed the manifest is Kiro's generated proposal and the plan's `R-media.cut` gate stays as written."
+    },
+    {
+      "id": "MEDIA-BYTES",
+      "text": "Media-bearing routes answer with bytes: `GET|HEAD /api/v1/media/offers/{offer_id}/content` (byte ranges), `GET /api/v1/media/hls/{session_id}/{asset_path:path}`, `GET /api/v1/media/catalog/artwork/...`, and the compatibility `Videos/{item_id}/stream`, `Videos/.../hls/...`, `Items/{item_id}/Images/...` and `Playback/BitrateTest` (with `/emby`). Through the core edge they would travel as `stream` frames over capability IPC, which the plan forbids. Proposal, as VS-MEDIA-ROUTES: a media data-plane listener on ozma-transport (`port` lease) and a short-lived ticketed reference the route returns (307), decided by media Codex before `R-media.cut`. Timeouts are 300000 ms (the A4 maximum) meanwhile."
+    },
+    {
+      "id": "MEDIA-CONTENT-COOKIE",
+      "text": "`GET|HEAD /api/v1/media/offers/{offer_id}/content` also accepts the path-scoped `ozma_media_content` cookie (audience `ozma-media-content`, `api.py:1032-1052`), set by the content-ticket route and passed to Kodi as `|Cookie=` (`media_router.py:369`). The edge removes cookies and A4 has no cookie credential source, and the ticket is a JWT signed with the controller key (`api.py:2246`, `2305`). Proposal: the content ticket becomes a data-plane ticket checked by media's listener (MEDIA-BYTES) and signed with media's own `content-ticket-key`."
+    },
+    {
+      "id": "MEDIA-JF-STREAM-CRED",
+      "text": "`GET /Videos/{item_id}/stream` (and `/emby`): legacy checks `?api_key=` as a playback ticket and, when it is not one, falls back to the MediaBrowser token in the headers (`api.py:864-887`). The edge forwards only the first present credential source, so a request with an invalid `api_key` and a valid header token is 401 where legacy served it. Decide: accept, or treat a non-ticket `api_key` as a MediaBrowser token in the handler (broader than legacy)."
+    },
+    {
+      "id": "MEDIA-JF-OZMA-FALLBACK",
+      "text": "A compatibility path that `is_protected_path` does not match (a non-UUID `{item_id}` or `{user_id}`, an unlisted image type, `DisplayPreferences/{preference_id}` other than `usersettings`) falls through to Ozma auth in legacy (JWT, WireGuard bypass), so an Ozma principal reaches the handler. As `auth: none` credential routes an Ozma credential never authenticates them and the handler answers 401/404. The handlers already require the compatibility user for every useful answer; confirm the stricter behaviour."
+    },
+    {
+      "id": "MEDIA-HLS-PACKAGING",
+      "text": "`POST /api/v1/media/offers/{offer_id}/hls` and compatibility `PlaybackInfo` (both aliases) run `package_hls_vod` inside the request (`api.py:2940`, `jellyfin_compat.py:1569`; packager timeout up to 1800 s), beyond the A4 route maximum of 300 s. Proposal: package as a media job and answer with the session in `preparing` state, which the clients poll."
+    },
+    {
+      "id": "MEDIA-VOICE-PRINCIPAL",
+      "text": "Voice's movie-watch poller calls `media.acquisitions.*` and `media.seerr.*` in the background, with no live request, so no `on_behalf_of` principal (B1: delegation is scoped to a live request). Legacy uses `OZMA_MOVIE_WATCH_PRINCIPAL_USER_ID` as the scope. Proposal: without `on_behalf_of`, media accepts these calls only from voice and applies its own configured movie-watch principal binding (settings), never a scope from the payload."
+    },
+    {
+      "id": "MEDIA-RADARR-METHOD",
+      "text": "`media.radarr.download_status` is Kiro's addition from the A2 import `voice_seerr.download_status` (`voice_terminal.py:42`, `578-581`); it is not in media Codex's method table. Without it voice keeps the Radarr key and calls Radarr itself. Confirm or drop."
+    },
+    {
+      "id": "MEDIA-SHARE-TOKEN",
+      "text": "`media.jellyfin.grant_access` returns a media-held token handle instead of the scoped user's Jellyfin token (legacy `jf_token`), but jellyfin-share's request filter injects that token into proxied requests (`plugin.py:110-135`). The share filter's replacement (PLUG-DORMANT, network-services proxy hook) must ask media to authorize the proxied request, or the token must be released to it as a secret handle. Deferred with the dormant plugin."
+    },
+    {
+      "id": "MEDIA-STORAGE-LEASES",
+      "text": "`media-index` and `jellyfin-compat-state` need fenced exclusive storage (epoch, stop-then-start hand-off) and lease delivery to the worker (B1 `CoreClient::leases()` at `ozma-b11` `0c6256e7`, not yet the formal handoff). Compatibility-store reopen and hand-off have no M0 fixture; HLS package files and sessions need a restart rule (which survive, which are closed)."
+    },
+    {
+      "id": "MEDIA-SEERR-CONFIG",
+      "text": "`GET /api/v1/media/discovery/seerr` reads the Seerr origin and user from voice's movie-watch config through `_movie_watch_runtime` (`api.py:3288`, `media_watch_runtime`, voice-owned), with voice's JWT-only principal rule (VOICE-AUTH-METHOD); the Seerr key comes from `OZMA_SEERR_API_KEY`. A3 records no media -> voice edge for it, and voice requires media, so reading voice's config would be a cycle. Proposal: the Seerr origin, user ID and request target become media settings (`settings` lease) next to `seerr-api-key`, and voice keeps only its watch timing."
+    },
+    {
+      "id": "MEDIA-TIMEOUTS",
+      "text": "Receiver and workflow routes (`POST /api/v1/media/play`, `/control`, `/offers/{offer_id}/play`, `/workflows/jobs/{job_id}/dispatch`, `/resume`) wait on Kodi and provider calls; measure the legacy durations against the 30 s default and set `timeout_ms`, or make them jobs."
+    }
+  ]
+}

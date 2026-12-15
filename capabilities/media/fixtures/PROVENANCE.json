@@ -1,0 +1,94 @@
+{
+ "schema": "ozma.controller-migration.fixture-provenance/1",
+ "description": "Byte-for-byte copies of media Codex's M0 Python parity capture (sanitized; no credentials, provider origins or machine paths). The source stays authoritative: rerun the capture there and recopy, never edit the copies. `scenarios.json` beside this file is media Codex's earlier scenario index, not a capture.",
+ "source": "docs/media-migration/m0/fixtures",
+ "capture": {
+  "path": "docs/media-migration/m0/capture.py",
+  "sha256": "e61ef7d1dcc17e2e8aefefbb750f764b93602f6aa1d6c1a4195403044ac4d41d",
+  "readme": "docs/media-migration/m0/README.md",
+  "readme_sha256": "29a5845e0e415fb6771341c1767ea33a0d1fbb556d1b1c89842523f134542f6c",
+  "check": "python3 docs/media-migration/m0/capture.py --check"
+ },
+ "controller_inventory_sha256": "2932c913ff9460e96d1dd2b89c0c07f12aab123d5afd4218c192e8e4d1179395",
+ "copied_utc_date": "2026-12-15",
+ "files": [
+  {
+   "copy": "m0/acquisition.json",
+   "source": "docs/media-migration/m0/fixtures/acquisition.json",
+   "sha256": "b0379984da95986b3cc6d4b76d7dcdad8cbc86f19f6ebd2e6da23db9813f6121",
+   "bytes": 2016
+  },
+  {
+   "copy": "m0/catalog.json",
+   "source": "docs/media-migration/m0/fixtures/catalog.json",
+   "sha256": "c6517d90b5a9a384fb305469e25c8b8d4c33ed9ddc57ec8fd05bcc5361b00cea",
+   "bytes": 183647
+  },
+  {
+   "copy": "m0/coverage.json",
+   "source": "docs/media-migration/m0/fixtures/coverage.json",
+   "sha256": "40d3d5e24db093745b932a6d94acc470b96bcc4e002f63a8022853bec08ba960",
+   "bytes": 36154
+  },
+  {
+   "copy": "m0/decisions.json",
+   "source": "docs/media-migration/m0/fixtures/decisions.json",
+   "sha256": "ac126b994b44cd56e1def1c9a307991a96dec1c3ca38b2ebed9b04945cdd7d71",
+   "bytes": 3297
+  },
+  {
+   "copy": "m0/durability.json",
+   "source": "docs/media-migration/m0/fixtures/durability.json",
+   "sha256": "6f7f908eb876757142ec12dce29e4d888f7304f77f56e5968c34bb2c926801bb",
+   "bytes": 3206
+  },
+  {
+   "copy": "m0/hls.json",
+   "source": "docs/media-migration/m0/fixtures/hls.json",
+   "sha256": "c64f86e94422f5132fd1a6404fc7b000cd5c4aabb6038765deb64155ee96b69d",
+   "bytes": 1809
+  },
+  {
+   "copy": "m0/inventory.json",
+   "source": "docs/media-migration/m0/fixtures/inventory.json",
+   "sha256": "6ca1e800dd36e0abe338e3e20caed95e83e02ed3bc021533e11ae41d8067dd5e",
+   "bytes": 22574
+  },
+  {
+   "copy": "m0/jellyfin-sync.json",
+   "source": "docs/media-migration/m0/fixtures/jellyfin-sync.json",
+   "sha256": "d9e290732e26bdd1c17c5ef303fc1a76c95a8aa54042b4624a05db608f88230f",
+   "bytes": 10982
+  },
+  {
+   "copy": "m0/probe.json",
+   "source": "docs/media-migration/m0/fixtures/probe.json",
+   "sha256": "49be6e9aaa1e47c18012d3c003bc1720e8c2141059ab4f3963d11aa2b86f1fb0",
+   "bytes": 12722
+  },
+  {
+   "copy": "m0/radarr.json",
+   "source": "docs/media-migration/m0/fixtures/radarr.json",
+   "sha256": "c04998a5276bc1b24bd3a1c83f4d74d55298610a29ae726cd540f624bca8ec6e",
+   "bytes": 10613
+  },
+  {
+   "copy": "m0/recovery.json",
+   "source": "docs/media-migration/m0/fixtures/recovery.json",
+   "sha256": "e66574cb1cbeee5bd7c7a1b15ab6306748961c9c7731d988952acc470720a369",
+   "bytes": 2301
+  },
+  {
+   "copy": "m0/rust-wire-parity.json",
+   "source": "docs/media-migration/m0/fixtures/rust-wire-parity.json",
+   "sha256": "5771328c04e682f7a024d27b96f734d80368e40d8b28aec977f508afe8a78907",
+   "bytes": 2081
+  },
+  {
+   "copy": "m0/seerr-feed.json",
+   "source": "docs/media-migration/m0/fixtures/seerr-feed.json",
+   "sha256": "bb2a6d6db2e96a13fe6c310144cb9cc13460c7295515a7a9a2652aff6e61c7a5",
+   "bytes": 1516
+  }
+ ]
+}

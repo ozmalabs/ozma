@@ -1,0 +1,60 @@
+{
+  "after_acceptance_restart": [
+    {
+      "acquisition_id": "acquisition-fixture-42",
+      "created_at": "2026-12-15T13:00:00+00:00",
+      "evidence": "Seerr status readback confirms the request.",
+      "idempotency_key": "fixture-work-tmdb-45745",
+      "principal_scope": "viewer:fixture",
+      "provider": "seerr",
+      "provider_request_id": "seerr-request-42",
+      "state": "accepted",
+      "updated_at": "2026-12-15T13:00:01+00:00",
+      "work_id": "movie:tmdb:45745"
+    }
+  ],
+  "after_completion_restart": [
+    {
+      "acquisition_id": "acquisition-fixture-42",
+      "created_at": "2026-12-15T13:00:00+00:00",
+      "evidence": "Receiver readback confirmed advancing playback.",
+      "idempotency_key": "fixture-work-tmdb-45745",
+      "principal_scope": "viewer:fixture",
+      "provider": "seerr",
+      "provider_request_id": "seerr-request-42",
+      "state": "playable",
+      "updated_at": "2026-12-15T13:00:04+00:00",
+      "work_id": "movie:tmdb:45745"
+    }
+  ],
+  "after_queue_restart": {
+    "acquisition_id": "acquisition-fixture-42",
+    "created_at": "2026-12-15T13:00:00+00:00",
+    "evidence": "Radarr returned one matching queue row.",
+    "idempotency_key": "fixture-work-tmdb-45745",
+    "principal_scope": "viewer:fixture",
+    "provider": "seerr",
+    "provider_request_id": "seerr-request-42",
+    "state": "queued",
+    "updated_at": "2026-12-15T13:00:02+00:00",
+    "work_id": "movie:tmdb:45745"
+  },
+  "controller_inventory_sha256": "2932c913ff9460e96d1dd2b89c0c07f12aab123d5afd4218c192e8e4d1179395",
+  "fixture_set": "durable-acquisition-recovery",
+  "intermediate_states": [
+    "accepted",
+    "queued",
+    "imported",
+    "playable"
+  ],
+  "other_scope_record_count": 0,
+  "schema": "org.ozma.controller-migration.media-m0-fixtures/1",
+  "state_survived_restarts": true,
+  "submission": {
+    "created": true,
+    "duplicate_created": false,
+    "duplicate_state": "accepted",
+    "provider_request_id": "seerr-request-42",
+    "provider_write_count": 1
+  }
+}

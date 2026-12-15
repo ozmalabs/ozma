@@ -1,5 +1,5 @@
 {
-  "$comment": "Handwritten refinements for K-voice. Checked against the movie-watch handlers in controller/api.py (3216-3253, 3385-3400, 4116-4126), the transcription handlers (13737-13771), controller/live_transcription.py, controller/media_watch_runtime.py, controller/voice_terminal.py, controller/voice_jellyfin.py and controller/voice_sequences.py. The media contract (K-media) is joint work with media Codex and not written yet: the `media` methods below are the calls voice makes into media modules today, named by the legacy module and member, for the K-media inventory.",
+  "$comment": "Handwritten refinements for K-voice. Checked against the movie-watch handlers in controller/api.py (3216-3253, 3385-3400, 4116-4126), the transcription handlers (13737-13771), controller/live_transcription.py, controller/media_watch_runtime.py, controller/voice_terminal.py, controller/voice_jellyfin.py and controller/voice_sequences.py. The `media` methods below are those K-media provides for the calls voice makes into media modules today (method table agreed with media Codex; media sign-off in capabilities/media/SIGNOFF.md).",
   "notes": [
     "Inside the controller, voice serves two things: live transcription (`LiveTranscriptionManager`, built only when `config.transcription_enabled`, `main.py:935-938`; the four `/api/v1/transcription/*` routes exist only then) and the movie-watch API (`/api/v1/media/movie-watches`), bound to one configured user by `media_watch_runtime.configured_runtime` (`OZMA_VOICE_CONFIG_PATH`, `OZMA_MOVIE_WATCH_PRINCIPAL_USER_ID`). The rest of the voice modules (`voice_terminal`, `voice_jellyfin`, `voice_sequences`, `voice_speech`, `cognition`, ...) run in the voice terminal process (`voice_terminal.py::main`), not in the controller; they are listed because they make the remaining media calls and move with voice.",
     "Legacy behaviour to reproduce or consciously change:\n\n1. The movie-watch routes answer 403 unless the caller authenticated with a JWT (`ctx.auth_method == \"jwt\"`) whose user is the configured principal (`api.py:3216-3224`). A4's context carries a principal and scopes but no authentication method (VOICE-AUTH-METHOD).\n2. `GET /api/v1/media/movie-watches` reads the configured voice config, runs `pending.watching(recover=True)` (which may mutate the watch store) and joins media's acquisition records for `user:<user_id>`.\n3. `POST /api/v1/transcription/start` accepts any PipeWire source name and spawns `pw-record --target <source>` (or `parec`) plus whisper.cpp; the source is not validated against audio's routing.\n4. `GET /api/v1/transcription/{session_id}` raises 500 for a non-numeric `since`.\n5. `LiveTranscriptionManager(connect=...)` stores the Connect client and never uses it (`live_transcription.py:106-107`)."
@@ -19,18 +19,19 @@
     },
     "media": {
       "methods": [
-        "media_index.begin_acquisition",
-        "media_index.list_acquisitions",
-        "media_index.transition_acquisition",
-        "media_router.jellyfin_get",
-        "media_router.search_jellyfin",
-        "voice_seerr.find",
-        "voice_seerr.newest_request_id",
-        "voice_seerr.request",
-        "voice_seerr.requested_movies",
-        "voice_seerr.status"
+        "media.acquisitions.begin",
+        "media.acquisitions.list",
+        "media.acquisitions.transition",
+        "media.jellyfin.list_episodes",
+        "media.jellyfin.playback_info",
+        "media.jellyfin.search",
+        "media.radarr.download_status",
+        "media.seerr.find",
+        "media.seerr.request",
+        "media.seerr.requested_movies",
+        "media.seerr.status"
       ],
-      "reason": "Proposed for K-media (media Codex), named by legacy module and member; A2 records these as imports only. In the controller: `MediaIndex.list_acquisitions(principal_scope, work_id, limit)` in `GET /api/v1/media/movie-watches` (`api.py:3239`). In the voice terminal: `MediaIndex.begin_acquisition` / `transition_acquisition` / `list_acquisitions` (`voice_terminal.py:591-1030`, through `media_acquisition_runtime.configured_runtime`), `MediaRouter.search_jellyfin` (`voice_jellyfin.py:30,70,82`, `voice_sequences.py:84`), `MediaRouter._jellyfin` raw Jellyfin GETs for `/Items/{id}/PlaybackInfo` and `/Shows/{id}/Episodes` (`voice_jellyfin.py:116`, `voice_sequences.py:101`; proposed as `media_router.jellyfin_get` or, better, two specific methods), and the Seerr client `voice_seerr.Seerr.find|status|request|newest_request_id|requested_movies` (`voice_terminal.py:544-566, 896-974`). `jellyfin_auth.jellyfin_authorization_header` and the `MediaRouterConfig`, `AcquisitionRecord`, `AcquisitionState`, `Movie` and error types are pure helpers and value types: SDK or shared-library candidates, not methods"
+      "reason": "The methods `org.ozma.controller.media` provides (K-media, method table agreed with media Codex in `docs/media-fulfilment-plan.md`), for the calls voice makes into media modules today (A2 records them as imports). In the controller: `MediaIndex.list_acquisitions` in `GET /api/v1/media/movie-watches` (`api.py:3239`) -> `media.acquisitions.list`. In the voice terminal: `MediaIndex.begin_acquisition` / `transition_acquisition` / `list_acquisitions` (`voice_terminal.py:591-1030`) -> `media.acquisitions.begin` / `.transition` / `.list`; `MediaRouter.search_jellyfin` (`voice_jellyfin.py:30,70,82`, `voice_sequences.py:84`) -> `media.jellyfin.search`; the raw `MediaRouter._jellyfin` GETs for `/Items/{id}/PlaybackInfo` (`voice_jellyfin.py:116`) and `/Shows/{id}/Episodes` (`voice_sequences.py:101`), formerly proposed as `media_router.jellyfin_get`, -> `media.jellyfin.playback_info` and `media.jellyfin.list_episodes`; `voice_seerr.Seerr.find|status|request|requested_movies` (`voice_terminal.py:544-566, 896-974`) -> `media.seerr.*`, where `requested_movies` with no cursor replaces the removed `newest_request_id`; `voice_seerr.download_status` (Radarr, `voice_terminal.py:578-581`) -> `media.radarr.download_status` (Kiro's proposal, media MEDIA-RADARR-METHOD). `jellyfin_auth.jellyfin_authorization_header` and the `MediaRouterConfig`, `AcquisitionRecord`, `AcquisitionState`, `Movie` and error types are value types and pure helpers, not methods"
     }
   },
   "manifest": {
@@ -99,10 +100,6 @@
   ],
   "open_issues": [
     {
-      "id": "VOICE-MEDIA-CONTRACT",
-      "text": "The `org.ozma.controller.media` method list is a proposal from the legacy calls (see Requires); K-media (joint with media Codex) has not defined these methods. Until it does, `--verify --all` cannot check that media provides them, and the names may change. Media should also decide whether Seerr and raw Jellyfin GETs become media operations (keeping the Seerr key and Jellyfin token in media) or stay a voice-side client."
-    },
-    {
       "id": "VOICE-PIPEWIRE",
       "text": "Transcription captures from PipeWire directly with a caller-chosen source name, bypassing audio's routing and consent. Proposal: audio offers a capture tap (an RPC returning a PipeWire node reference voice may record from), and voice validates `source` against it; until then the `pipewire` device lease is shared with audio and must be admitted by local policy."
     }
@@ -113,6 +110,11 @@
       "id": "VOICE-AUTH-METHOD",
       "text": "`_movie_watch_runtime` requires `ctx.auth_method == \"jwt\"` and `ctx.user_id == <configured principal>` (`api.py:3222`). A4's `httpContext` has `principal` and `scopes` only; the core does not say how the caller authenticated, so the JWT-only rule cannot be checked. Proposal: drop the JWT-only rule and compare `context.principal` with the configured principal (qualified `{mesh, id}` once A4-QREF settles), or K-core adds the authentication method to the context. Decide before S-voice. K-core.2 adds `auth_method` to the context (core CTX-AUTH-METHOD; values include `jwt`, `wireguard` and `browser_session`), pending A4.4 (A44-AUTH-METHOD); voice keeps the JWT-only rule by checking `auth_method == \"jwt\"` and treats a missing value as a denial.",
       "resolution": "A4.4 `auth_method` (revision 4 row 14, core CTX-AUTH-METHOD): on a 1.1 connection the core sends `auth_method` with every principal in `httpContext` and `rpcContext`. voice keeps the legacy JWT-only rule by requiring `context.auth_method == \"jwt\"` and `context.principal` equal to the configured principal; a missing value (a 1.0 connection) is a denial. The manifest declares contract ABI 1.1 (`abi_1_1`), so the worker must negotiate 1.1 and always receives the field. Comparing qualified principals waits for A44-QREF (pending), as for every capability."
+    },
+    {
+      "id": "VOICE-MEDIA-CONTRACT",
+      "text": "The `org.ozma.controller.media` method list is a proposal from the legacy calls (see Requires); K-media (joint with media Codex) has not defined these methods. Until it does, `--verify --all` cannot check that media provides them, and the names may change. Media should also decide whether Seerr and raw Jellyfin GETs become media operations (keeping the Seerr key and Jellyfin token in media) or stay a voice-side client.",
+      "resolution": "K-media generated `org.ozma.controller.media` (`capabilities/media/contract.md`) with the method table media Codex agreed: Seerr and Jellyfin calls are media operations, so the Seerr key, Jellyfin token and Radarr key stay in media. Voice requires the media names listed under Requires; `--verify --all` now checks them against media's declared methods. The voice-side `seerr-api-key` and `jellyfin-token` leases are no longer needed once voice calls these methods (R-voice). Media Codex's sign-off is tracked in media's MEDIA-SIGNOFF."
     }
   ],
   "abi_1_1": {

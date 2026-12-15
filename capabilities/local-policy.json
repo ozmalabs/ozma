@@ -8,6 +8,26 @@
         "auth.token.public"
       ]
     },
+    "media": {
+      "write_routes": [
+        "emby.items.item_id.playbackinfo.public",
+        "emby.sessions.capabilities.full.public",
+        "emby.sessions.logout.public",
+        "emby.sessions.playing.progress.public",
+        "emby.sessions.playing.public",
+        "emby.sessions.playing.stopped.public",
+        "emby.users.authenticatebyname.public.f2d44d",
+        "emby.users.authenticatebyname.public.ffde80",
+        "items.item_id.playbackinfo.public",
+        "sessions.capabilities.full.public",
+        "sessions.logout.public",
+        "sessions.playing.progress.public",
+        "sessions.playing.public",
+        "sessions.playing.stopped.public",
+        "users.authenticatebyname.public.b3d2ad",
+        "users.authenticatebyname.public.b5213d"
+      ]
+    },
     "mesh-connect": {
       "write_routes": [
         "mesh.ca.enroll.public",
@@ -69,9 +89,88 @@
     "identity-services": [
       "auth.login.public",
       "auth.logout.read"
+    ],
+    "media": [
+      "media.offers.offer_id.content-ticket.read"
     ]
   },
   "credential_routes": {
+    "media": [
+      "displaypreferences.preference_id.public",
+      "emby.displaypreferences.preference_id.public",
+      "emby.items.filters.public",
+      "emby.items.filters2.public",
+      "emby.items.item_id.ancestors.public",
+      "emby.items.item_id.collections.public",
+      "emby.items.item_id.images.image_type.image_index.public",
+      "emby.items.item_id.images.image_type.public",
+      "emby.items.item_id.playbackinfo.public",
+      "emby.items.item_id.public",
+      "emby.items.item_id.similar.public",
+      "emby.items.item_id.thememedia.public",
+      "emby.items.latest.public",
+      "emby.items.public",
+      "emby.playback.bitratetest.public",
+      "emby.sessions.capabilities.full.public",
+      "emby.sessions.logout.public",
+      "emby.sessions.playing.progress.public",
+      "emby.sessions.playing.public",
+      "emby.sessions.playing.stopped.public",
+      "emby.sessions.public",
+      "emby.shows.nextup.public",
+      "emby.studios.public",
+      "emby.syncplay.list.public",
+      "emby.system.endpoint.public",
+      "emby.system.info.public",
+      "emby.useritems.item_id.userdata.public",
+      "emby.useritems.resume.public",
+      "emby.users.me.public",
+      "emby.users.user_id.items.item_id.intros.public",
+      "emby.users.user_id.items.item_id.public",
+      "emby.users.user_id.items.item_id.userdata.public",
+      "emby.users.user_id.items.public",
+      "emby.users.user_id.public",
+      "emby.users.user_id.views.public",
+      "emby.userviews.public",
+      "emby.videos.item_id.hls.play_session_id.hls_session_id..6c5a2ffc",
+      "emby.videos.item_id.stream.public",
+      "items.filters.public",
+      "items.filters2.public",
+      "items.item_id.ancestors.public",
+      "items.item_id.collections.public",
+      "items.item_id.images.image_type.image_index.public",
+      "items.item_id.images.image_type.public",
+      "items.item_id.playbackinfo.public",
+      "items.item_id.public",
+      "items.item_id.similar.public",
+      "items.item_id.thememedia.public",
+      "items.latest.public",
+      "items.public",
+      "playback.bitratetest.public",
+      "sessions.capabilities.full.public",
+      "sessions.logout.public",
+      "sessions.playing.progress.public",
+      "sessions.playing.public",
+      "sessions.playing.stopped.public",
+      "sessions.public",
+      "shows.nextup.public",
+      "studios.public",
+      "syncplay.list.public",
+      "system.endpoint.public",
+      "system.info.public",
+      "useritems.item_id.userdata.public",
+      "useritems.resume.public",
+      "users.me.public",
+      "users.user_id.items.item_id.intros.public",
+      "users.user_id.items.item_id.public",
+      "users.user_id.items.item_id.userdata.public",
+      "users.user_id.items.public",
+      "users.user_id.public",
+      "users.user_id.views.public",
+      "userviews.public",
+      "videos.item_id.hls.play_session_id.hls_session_id.asset.7c5c61c9",
+      "videos.item_id.stream.public"
+    ],
     "mesh-connect": [
       "mesh.ca.enroll.public"
     ],
@@ -89,6 +188,9 @@
     "identity-services": [
       "auth.login.public",
       "auth.logout.read"
+    ],
+    "media": [
+      "media.offers.offer_id.content-ticket.read"
     ]
   }
 }

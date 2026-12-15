@@ -35,9 +35,12 @@ capabilities/
     manifest.json           generated: {"schema", "manifest"}, unsigned
     contract.md             generated: provides, requires, routes, HTTP/RPC operations, events, resources, open issues
     contract.schema.json    generated: JSON Schemas for HTTP bodies, RPC payloads and event data
-    fixtures/               P1 fixtures (pilot only so far): capture script plus captured JSON
+    fixtures/               P1 fixtures (grid: capture script plus captured JSON) or copied fixtures with
+                            fixtures/PROVENANCE.json (media: media Codex's M0 capture, checked by digest)
   media/
-    manifest.draft.json     generated inventory draft only; the rest of media/ belongs to K-media (joint with media Codex)
+    inventory.json          generated: the A3 route snapshot in media Codex's format (media-inventory/1)
+    SIGNOFF.md              handwritten: what media Codex confirms for K-media (joint with media Codex)
+    manifest.draft.json     superseded by manifest.json (K-media); no longer written or read
   core/
     overrides.json          the designed core contract (operations, topics, extension points, decisions)
     core.json               generated: the A4 `core` object (ABI, contracts, topics, reserved_routes) plus the core route table
@@ -173,8 +176,8 @@ python3 tools/controller_migration/manifest_gen.py --check             # every d
 python3 tools/controller_migration/manifest_gen.py --check --cap grid
 ```
 
-`--all` writes every A3 capability except `media` in full, `media` as
-`media/manifest.draft.json` only, `index.json` and `local-policy.json`. Each
+`--all` writes every A3 capability in full (media also gets `inventory.json`),
+`index.json` and `local-policy.json`; with `--blockers FILE` also BLOCKERS.md. Each
 run prints the route scopes that changed against the previous output and the
 route overrides that equal the derived scope.
 
@@ -233,6 +236,9 @@ errors, so stale overrides cannot linger.
 | `open_issues` | `[{"id", "text"}]`: reviewed blockers, listed under *Open issues* and counted like generated ones. IDs are unique across all capabilities; core `a4_4` entries reference them |
 | `resolved_issues` | `[{"id", "text", "resolution"}]`: former open issues with their resolution, rendered under *Resolved issues* and not counted. Their IDs stay unique and referable (core `a4_4`, `reviewed[].issue`) |
 | `reviewed` | `{"<kind>": {"<key>": {"decision", "issue"?, ...}}}`: marks a generated finding as reviewed; it is rendered under *Reviewed findings* with the decision and not counted. Kinds: `mid_path` (key `METHOD /path`, `template` must equal the generated template), `published_pattern` (key the legacy pattern, `topics` the concrete published topics that replace it), `node_credential` (key `METHOD /path`, an `auth: none` route whose legacy code authenticates a node or the caller). `issue` links an open issue here or a core decision or todo ID; a linked open issue still counts. An entry that matches no finding is an error |
+| `libraries` | `[{"name", "kind", "consumers", "python_source": {"owner", "modules"}, "api": {"<module>": [symbols]}, "replaces": [{"consumer", "provider", "reason"}], "must_not_depend_on", "notes"}]`: a shared library the declaring capability owns (media's `ozma-media-probe`). The API table in `contract.md` is read from the Python source, so a missing symbol is an error. A `replaces` entry turns the A3 contract dependency consumer -> provider into a library edge: the requirement is dropped only when every A3 reason for it (A2 edges, A1 route edges through the handler's own imports) is a use of the listed API, otherwise each gap is an issue and the requirement stays. Rendered under *Libraries* for the owner and every consumer, and under *Library edges* in BLOCKERS.md |
+| `precedence` | `{"reason"}`: list the capability's literal/parameter template pairs under *Literal and parameter templates*, with whether FastAPI's registration order agrees with A4 precedence; a disagreeing or undetermined pair is an issue (media: the `Filters`, `Filters2`, `Latest`, `Me`, `Public` pairs) |
+| `inventory` | `{"captured_utc_date", "dependency_capabilities": [{"capability", "prefix", "modules_key"}]}`: for capabilities in `INVENTORY_CAPS` (media), the fields of the generated `inventory.json` |
 | `dead_routes` | `{"METHOD /path": {"reason", "shadowed_by"?, "issue"?}}`: a legacy handler that is unreachable today, excluded from the routes and the route gate. With `shadowed_by` the generator checks that the live operation has the same method and path shape and is registered earlier in the same function and file (FastAPI serves the first registered route). Used for msp-it MSP-OFFBOARDING |
 
 `core/overrides.json` additionally has `operations` (with `minor`), `topics`
@@ -313,7 +319,7 @@ python3 tools/controller_migration/manifest_gen.py --verify [--cap grid] [--sdk 
 ```
 
 Without `--cap` (or with `--all`) the set is every manifest in `index.json`,
-the media draft included. With `--cap X` the set is X plus its closure: the
+media included. With `--cap X` the set is X plus its closure: the
 providers of its requirements and the publishers of its exact subscriptions,
 transitively, from the generated manifests. If the closure cannot be
 completed (no generated manifest provides a contract or topic), the members

@@ -1,0 +1,44 @@
+{
+  "implementation_notes": [
+    "These are acceptance vectors, not evidence that the Rust media worker currently passes.",
+    "Replay them through the capability edge and the media handler after B1, K-media, and dependency contracts unblock R-media.impl.",
+    "Retain raw wire strings in evidence so key order, integer spelling, and rejection are observable."
+  ],
+  "schema": "org.ozma.media.rust-wire-parity/1",
+  "source": {
+    "gate": "P1 grid pilot",
+    "purpose": "Carry observed cross-language wire requirements into R-media parity review.",
+    "report": "/applications/data/projects/ozma-wt/ozma-p1/ozma-controller/gate/P1-RESULTS.md"
+  },
+  "status": "acceptance-vectors-pending-rust-implementation",
+  "vectors": [
+    {
+      "expected_wire_json": "{\"marks\":{\"z\":1,\"a\":2}}",
+      "id": "json-object-key-order",
+      "p1_observation": "Rust serialized the nested keys as a then z; Python preserved z then a.",
+      "requirement": "Preserve the received JSON object key order through decode, handling, and encode.",
+      "serde_json_features": [
+        "preserve_order"
+      ],
+      "wire_json": "{\"marks\":{\"z\":1,\"a\":2}}"
+    },
+    {
+      "expected_wire_json": "{\"priority\":1180591620717411303424}",
+      "id": "integer-beyond-u64",
+      "p1_observation": "Rust emitted 1.1805916207174113e+21 while Python retained the exact integer.",
+      "requirement": "Preserve an integer larger than 64 bits exactly; do not coerce it to floating point or exponent notation.",
+      "serde_json_features": [
+        "arbitrary_precision"
+      ],
+      "wire_json": "{\"priority\":1180591620717411303424}"
+    },
+    {
+      "expected": "reject-before-handler-with-protocol-error",
+      "id": "nan-rejected-on-wire",
+      "p1_observation": "Python's permissive JSON parser accepted NaN; Rust rejected it. The media contract adopts rejection by design.",
+      "requirement": "Reject NaN at the wire boundary; NaN is not a JSON number in the capability protocol.",
+      "serde_json_features": [],
+      "wire_json": "{\"priority\":NaN}"
+    }
+  ]
+}

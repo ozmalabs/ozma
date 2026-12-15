@@ -1,0 +1,120 @@
+{
+  "cases": [
+    {
+      "id": "playback.duplicate-edition-ambiguous",
+      "receiver_open_calls": [],
+      "result": {
+        "ambiguous": true,
+        "candidates": [
+          {
+            "episode": null,
+            "evidence": {
+              "identity": {
+                "level": "provider_reported",
+                "provider": "kodi",
+                "provider_item_id": "edition-a"
+              }
+            },
+            "id": "edition-a",
+            "kind": "movie",
+            "season": null,
+            "show_title": null,
+            "source": "kodi",
+            "title": "Solaris",
+            "year": 1972
+          },
+          {
+            "episode": null,
+            "evidence": {
+              "identity": {
+                "level": "provider_reported",
+                "provider": "kodi",
+                "provider_item_id": "edition-b"
+              }
+            },
+            "id": "edition-b",
+            "kind": "movie",
+            "season": null,
+            "show_title": null,
+            "source": "kodi",
+            "title": "Solaris",
+            "year": 1972
+          }
+        ],
+        "intent": "media.play",
+        "ok": false,
+        "reply": "I found more than one match for Solaris. Please specify the movie or show.",
+        "search_complete": true,
+        "unavailable_providers": []
+      }
+    },
+    {
+      "id": "provider.failure-not-no-match",
+      "result": {
+        "intent": "media.play",
+        "ok": false,
+        "reply": "I couldn't complete the library search because a media provider is unavailable. Check provider health and try again.",
+        "search_complete": false,
+        "status": "search_incomplete",
+        "unavailable_providers": [
+          "jellyfin"
+        ]
+      }
+    },
+    {
+      "id": "receiver.matching-readback",
+      "result": {
+        "criteria": [
+          "provider_item_id",
+          "media_type"
+        ],
+        "level": "provider_readback",
+        "media_type": "movie",
+        "method": "Player.GetItem",
+        "player_id": 1,
+        "provider": "kodi",
+        "provider_item_id": "23",
+        "title": "Solaris"
+      }
+    },
+    {
+      "id": "receiver.mismatched-readback",
+      "result": {
+        "error": "Kodi did not confirm playback of the selected movie; check the active item and receiver before retrying",
+        "status": "unknown"
+      }
+    },
+    {
+      "id": "receiver.lost-open-reply",
+      "result": {
+        "error": "Kodi may have started playback, but its reply was lost. Check the player before retrying.",
+        "status": "unknown"
+      },
+      "rpc_calls": [
+        {
+          "method": "VideoLibrary.GetMovieDetails",
+          "params": {
+            "movieid": 42,
+            "properties": [
+              "resume"
+            ]
+          }
+        },
+        {
+          "method": "Player.Open",
+          "params": {
+            "item": {
+              "movieid": 42
+            },
+            "options": {
+              "resume": true
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "controller_inventory_sha256": "2932c913ff9460e96d1dd2b89c0c07f12aab123d5afd4218c192e8e4d1179395",
+  "fixture_set": "playback-provider-recovery-receiver",
+  "schema": "org.ozma.controller-migration.media-m0-fixtures/1"
+}

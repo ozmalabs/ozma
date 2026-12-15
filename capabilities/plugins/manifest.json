@@ -35,8 +35,8 @@
         "major": 1,
         "min_minor": 0,
         "methods": [
-          "jellyfin.grant_access",
-          "jellyfin.revoke_access"
+          "media.jellyfin.grant_access",
+          "media.jellyfin.revoke_access"
         ]
       }
     ],

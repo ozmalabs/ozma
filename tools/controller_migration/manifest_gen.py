@@ -93,8 +93,18 @@ ABI_SERVED = {"major": 1, "minor": 2}     # ABI the core serves (A4.5, revision 
 CONTRACT_REVISION = "A4.5, SDK `6e56c97`, revision 5"
 CORE = "core"
 # Capabilities generated only as an inventory draft (manifest.draft.json), whose
-# directory is otherwise owned by someone else.
-DRAFT_CAPS = {"media": "K-media is joint work with media Codex; this is the generator's inventory draft only"}
+# directory is otherwise owned by someone else. Empty since K-media generates
+# media's manifest; kept for a future joint capability.
+DRAFT_CAPS: dict[str, str] = {}
+# Capabilities whose generated files include `inventory.json`, an A3 route
+# snapshot in the format the capability's reviewer defined (media Codex,
+# org.ozma.controller-migration.media-inventory/1).
+INVENTORY_CAPS = {"media": "org.ozma.controller-migration.media-inventory/1"}
+# A shared library record (`libraries` in the owner's overrides.json): a build
+# dependency that replaces a contract dependency of the A3 table.
+LIBRARY_KEYS = {"name", "kind", "consumers", "python_source", "api", "replaces", "must_not_depend_on", "notes"}
+# Fixture provenance written beside copied fixtures (<cap>/fixtures/PROVENANCE.json).
+FIXTURE_PROVENANCE = "PROVENANCE.json"
 LOCAL_POLICY_FILE = "local-policy.json"
 VERSION = "0.1.0"
 SKIP_PARTS = {"tests", "__pycache__", "node_modules"}   # same as capability_map.SKIP_PARTS
@@ -1604,12 +1614,236 @@ def stream_modes(out_dir: Path, dep: str, core_ov: dict) -> dict:
             for m, spec in specs.items() if "streamed" in spec or "response_stream" in spec}
 
 
+# ---------------------------------------------------------------------------
+# Shared libraries, route precedence, inventory snapshots and fixtures
+# ---------------------------------------------------------------------------
+
+def all_libraries(inputs: Inputs, out_dir: Path) -> list[dict]:
+    """Every `libraries` record of every capability's overrides.json, with its
+    owner (the declaring capability) set. Validated here, once per run."""
+    cache = inputs.__dict__.setdefault("_libraries", {})
+    if out_dir in cache:
+        return cache[out_dir]
+    out, names = [], set()
+    for owner in sorted(inputs.capabilities):
+        for lib in load_overrides(out_dir, owner)[0].get("libraries", []):
+            where = f"{owner}/overrides.json: libraries[{lib.get('name')!r}]"
+            if not isinstance(lib, dict) or set(lib) - LIBRARY_KEYS or not {"name", "consumers", "api"} <= set(lib):
+                raise GenError(f"{where}: keys are {sorted(LIBRARY_KEYS)}; name, consumers and api are required")
+            if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", lib["name"]) or lib["name"] in names:
+                raise GenError(f"{where}: name must be a unique crate-style name")
+            names.add(lib["name"])
+            consumers = lib["consumers"]
+            if (not isinstance(consumers, list) or owner not in consumers or len(set(consumers)) != len(consumers)
+                    or any(c not in inputs.capabilities for c in consumers)):
+                raise GenError(f"{where}: consumers must be distinct A3 capabilities and include the owner {owner}")
+            api = lib["api"]
+            if not isinstance(api, dict) or not api or any(not isinstance(v, list) or not v for v in api.values()):
+                raise GenError(f"{where}: api maps each Python module to the symbols the library keeps")
+            for e in lib.get("replaces", []):
+                if (not isinstance(e, dict) or set(e) != {"consumer", "provider", "reason"}
+                        or e["consumer"] not in consumers or e["provider"] not in consumers
+                        or not str(e["reason"]).strip()):
+                    raise GenError(f"{where}: replaces entries are {{consumer, provider, reason}} between consumers")
+            out.append(dict(lib, owner=owner))
+    cache[out_dir] = out
+    return out
+
+
+def _module_path(module: str) -> Path | None:
+    for p in (CONTROLLER / (module.replace(".", "/") + ".py"), CONTROLLER / module.replace(".", "/") / "__init__.py"):
+        if p.exists():
+            return p
+    return None
+
+
+def library_api(inputs: Inputs, lib: dict) -> list[dict]:
+    """The Python API surface a library keeps, read from the source (AST): one
+    row per symbol with its signature, class fields and methods. A symbol that
+    no longer exists is an error, so the record cannot drift from the code."""
+    rows = []
+    for module, symbols in sorted(lib["api"].items()):
+        path = _module_path(module)
+        if path is None:
+            raise GenError(f"libraries[{lib['name']!r}]: module {module} not found under controller/")
+        _, tree = inputs.parse(path)
+        defs = {n.name: n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))}
+        for name in symbols:
+            node = defs.get(name)
+            if node is None:
+                raise GenError(f"libraries[{lib['name']!r}]: {module}.{name} is not a top-level definition")
+            loc = f"{rel(path)}:{node.lineno}"
+            if isinstance(node, ast.ClassDef):
+                bases = ", ".join(ast.unparse(b) for b in node.bases)
+                decos = "".join(f"@{ast.unparse(d)} " for d in node.decorator_list)
+                fields = [f"{ast.unparse(m.target)}: {ast.unparse(m.annotation)}" for m in node.body
+                          if isinstance(m, ast.AnnAssign)]
+                members = [m.targets[0].id for m in node.body if isinstance(m, ast.Assign)
+                           and len(m.targets) == 1 and isinstance(m.targets[0], ast.Name)]
+                methods = [m.name for m in node.body if isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef))
+                           and not (m.name.startswith("_") and m.name != "__post_init__")]
+                sig = f"{decos}class {name}" + (f"({bases})" if bases else "")
+                detail = "; ".join(x for x in (
+                    ("fields " + ", ".join(fields)) if fields else "",
+                    ("members " + ", ".join(members)) if members else "",
+                    ("methods " + ", ".join(methods)) if methods else "") if x)
+            else:
+                prefix = "async def" if isinstance(node, ast.AsyncFunctionDef) else "def"
+                sig = f"{prefix} {name}({ast.unparse(node.args)})" + (
+                    f" -> {ast.unparse(node.returns)}" if node.returns is not None else "")
+                detail = ""
+            rows.append({"module": module, "name": name, "signature": sig, "detail": detail, "location": loc})
+    return rows
+
+
+def _handler_imports(inputs: Inputs, file: str, line: int, name: str) -> list[tuple[str, list[str], int]]:
+    """(module, names, line) of `from X import ...` statements inside one handler."""
+    h = Handler(inputs, file, line, name)
+    if not h.found:
+        return []
+    _, tree = inputs.parse(REPO / file)
+    fn, _ = Handler._find(tree, line, name.rsplit(":", 1)[-1].rsplit(".", 1)[-1])
+    out = []
+    for n in ast.walk(fn):
+        if isinstance(n, ast.ImportFrom) and n.module:
+            out.append((n.module.removeprefix("controller."), [a.name for a in n.names], n.lineno))
+    return out
+
+
+def library_edge_evidence(inputs: Inputs, cap: str, dep: str, lib: dict, consumed: list) -> tuple[list, list]:
+    """Check that every A3 reason for `cap` -> `dep` is a use of the library's API.
+    Returns (evidence rows, issues). A2 edges must be imports of listed symbols;
+    A1 route edges are resolved through the handler's own imports."""
+    api = {m: set(s) for m, s in lib["api"].items()}
+    rows, issues = [], []
+    for e in sorted(consumed, key=lambda e: e["source"]):
+        if e["producer"] != dep:
+            continue
+        syms = edge_symbol(e).split(",")
+        module = e.get("producer_module") or ""
+        ok = e["kind"] == "import" and module in api and set(syms) <= api[module]
+        rows.append((f"A2 {e['kind']}", e["source"], f"{module}: {', '.join(syms)}", ok))
+        if not ok:
+            issues.append(f"library `{lib['name']}` replaces `{cap}` -> `{dep}`, but A2 edge {e['kind']} "
+                          f"`{module}.{edge_symbol(e)}` ({e['source']}) is not an import of its API")
+    dep_modules = set(inputs.capmap["modules_by_capability"].get(dep, []))
+    for op in cap_operations(inputs, cap):
+        if op["source"] not in ("pinned", "working-tree-only", "working-tree"):
+            continue
+        entry = inputs.ownership["paths"].get(op["path"], {})
+        mods = {m for o in entry.get("operations", []) if o["method"].upper() == op["method"]
+                for m in o.get("modules", []) if m in dep_modules}
+        if not mods:
+            continue
+        imports = [(m, names, ln) for m, names, ln in _handler_imports(inputs, op["file"], op["line"], op["handler"])
+                   if m.lstrip(".") in api or any(m.lstrip(".").startswith(x + ".") or m.lstrip(".") == x
+                                                  for x in mods)]
+        used = [(m.lstrip("."), names, ln) for m, names, ln in imports]
+        ok = bool(used) and all(m in api and set(names) <= api[m] for m, names, _ in used)
+        what = "; ".join(f"{m}: {', '.join(names)} (line {ln})" for m, names, ln in used) or "no import found"
+        rows.append(("A1 route", f"{op['method']} {op['path']} ({op['file']}:{op['line']})",
+                     f"module {', '.join(sorted(mods))} -> {what}", ok))
+        if not ok:
+            issues.append(f"library `{lib['name']}` replaces `{cap}` -> `{dep}`, but route `{op['method']} "
+                          f"{op['path']}` reaches {', '.join(sorted(mods))} outside the library API ({what})")
+    return rows, issues
+
+
+PRECEDENCE_RANK = {"static": 2, "param": 1, "tail": 0}
+
+
+def precedence_pairs(details) -> list[dict]:
+    """Templates of one capability that match a common path with different shapes
+    (a static segment against a parameter, or either against a tail), for one
+    method and kind. A4 dispatches by precedence; FastAPI by registration order.
+    Within one module, registration order is definition order."""
+    out = []
+    for a in details:
+        for b in details:
+            if a is b or a["method"] != b["method"] or a["kind"] != b["kind"] or shape(a["tpath"]) == shape(b["tpath"]):
+                continue
+            if not overlaps(a["tpath"], b["tpath"]):
+                continue
+            ta, tb = template(a["tpath"]), template(b["tpath"])
+            k = next((i for i, (x, y) in enumerate(zip(ta, tb)) if x != y and (x[0] != y[0] or x[0] == "static")),
+                     None)
+            if k is None or PRECEDENCE_RANK[ta[k][0]] <= PRECEDENCE_RANK[tb[k][0]]:
+                continue
+            if a["file"] != b["file"]:
+                legacy = "undetermined"
+            elif a["line"] == b["line"] and a["handler"] == b["handler"]:
+                legacy = "same handler"
+            else:
+                legacy = "agrees" if a["line"] < b["line"] else "disagrees"
+            out.append({"method": a["method"], "winner": a, "loser": b, "segment": k + 1, "legacy": legacy})
+    return sorted(out, key=lambda p: (p["winner"]["tpath"], p["loser"]["tpath"], p["method"]))
+
+
+def inventory_doc(inputs: Inputs, cap: str, ov: dict) -> dict:
+    """The A3 route snapshot of `cap` in its reviewer's format (media Codex's
+    media-inventory/1): owned paths, compatibility handlers in neither OpenAPI
+    document, the paths of the capabilities it depended on and module lists."""
+    spec = ov.get("inventory", {})
+    date = spec.get("captured_utc_date")
+    if not isinstance(date, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date):
+        raise GenError(f"{cap}/overrides.json: inventory.captured_utc_date (YYYY-MM-DD) is required")
+    deps = spec.get("dependency_capabilities", [])
+    for d in deps:
+        if not isinstance(d, dict) or set(d) != {"capability", "prefix", "modules_key"} \
+                or d["capability"] not in inputs.capabilities:
+            raise GenError(f"{cap}/overrides.json: inventory.dependency_capabilities entries are "
+                           "{capability, prefix, modules_key}")
+    def paths(owner):
+        return [{"path": p, **{k: e[k] for k in ("methods", "spec", "location", "handler", "modules")}}
+                for p, e in sorted(inputs.ownership["paths"].items()) if e["owner"] == owner]
+
+    handlers = [{k: h[k] for k in ("path", "method", "handler", "location")}
+                for h in inputs.ownership.get("handlers_not_in_openapi", []) if h["owner"] == cap]
+    doc = {
+        "schema": INVENTORY_CAPS[cap],
+        "captured_utc_date": date,
+        "source": "docs/controller-migration/ownership-map.json; generated by A3 working-tree inventory",
+        "a3_controller_inventory_sha256": inputs.inventory_sha256,
+        "a3_openapi_working_tree_sha256": inputs.capmap["inventory"]["openapi_working_tree_sha256"],
+        f"{cap}_owned_path_count": len(paths(cap)),
+        f"{cap}_owned_paths": paths(cap),
+        "jellyfin_compat_handlers_missing_from_both_openapi_specs": handlers,
+        "jellyfin_compat_missing_handler_count": len(handlers),
+    }
+    for dep in deps:
+        doc[f"{dep['prefix']}_dependency_path_count"] = len(paths(dep["capability"]))
+        doc[f"{dep['prefix']}_dependency_paths"] = paths(dep["capability"])
+    doc[f"{cap}_modules"] = list(inputs.capmap["modules_by_capability"].get(cap, []))
+    for dep in deps:
+        doc[dep["modules_key"]] = list(inputs.capmap["modules_by_capability"].get(dep["capability"], []))
+    doc["snapshot_sha256"] = sha256_bytes(json.dumps(doc, sort_keys=True, separators=(",", ":")).encode())
+    return doc
+
+
+def fixture_rows(out_dir: Path, cap: str) -> tuple[dict | None, list[dict]]:
+    """Copied fixtures recorded in <cap>/fixtures/PROVENANCE.json; each copy must
+    still have its recorded digest."""
+    for base in (out_dir, CAPS_DIR):
+        p = base / cap / "fixtures" / FIXTURE_PROVENANCE
+        if p.exists():
+            prov = json.loads(p.read_text())
+            rows = []
+            for f in prov.get("files", []):
+                copy_path = p.parent / f["copy"]
+                if not copy_path.exists() or sha256_file(copy_path) != f["sha256"]:
+                    raise GenError(f"{cap}/fixtures/{f['copy']}: missing or differs from {FIXTURE_PROVENANCE}")
+                rows.append(f)
+            return prov, rows
+    return None, []
+
+
 def build_capability(inputs: Inputs, cap: str, out_dir: Path) -> dict:
     ov, ov_sha = load_overrides(out_dir, cap)
     core_ov, _ = load_overrides(out_dir, CORE)
     known_keys = {"$comment", "manifest", "routes", "http", "rpc", "rpc_decisions", "events", "requires_remove",
                   "requires_methods", "defs", "notes", "resource_notes", "reasons", "sections", "open_issues",
-                  "reviewed", "dead_routes", "abi_1_1", "overlap_reasons", "dropped_edges", "resolved_issues"}
+                  "reviewed", "dead_routes", "abi_1_1", "overlap_reasons", "dropped_edges", "resolved_issues",
+                  "libraries", "precedence", "inventory"}
     unknown = sorted(set(ov) - known_keys)
     if unknown:
         raise GenError(f"{cap}/overrides.json: unknown keys {unknown}")
@@ -1652,8 +1886,46 @@ def build_capability(inputs: Inputs, cap: str, out_dir: Path) -> dict:
             raise GenError(f"{cap}/overrides.json: requires_remove names {dep}, not in the A3 dependency table")
     req_deps = [CORE] + [d for d in sorted(deps) if d not in removed]
 
-    # events and RPCs from the A2 callback graph.
+    # Library edges: an A3 dependency that a shared library record (any
+    # capability's `libraries`) replaces is a build dependency, not a contract
+    # requirement, once every A3 reason for it is a use of the library's API.
     produced, consumed = graph_edges(inputs, cap)
+    libraries = [lib for lib in all_libraries(inputs, out_dir) if cap in lib["consumers"]]
+    library_edges = []
+    for lib in libraries:
+        for e in lib.get("replaces", []):
+            if e["consumer"] != cap:
+                continue
+            dep = e["provider"]
+            if dep not in deps:
+                raise GenError(f"libraries[{lib['name']!r}] replaces {cap} -> {dep}, not in the A3 dependency table")
+            if dep in removed:
+                raise GenError(f"{cap}/overrides.json: {dep} is both in requires_remove and replaced by library "
+                               f"{lib['name']}")
+            rows, lib_issues = library_edge_evidence(inputs, cap, dep, lib, consumed)
+            issues += lib_issues
+            library_edges.append({"library": lib["name"], "provider": dep, "reason": e["reason"],
+                                  "evidence": rows, "a3": deps.get(dep, [])})
+            if not lib_issues:
+                req_deps.remove(dep)
+    library_rows = {lib["name"]: library_api(inputs, lib) for lib in libraries}
+
+    # Precedence of literal and parameter templates (opt-in, reviewed): A4
+    # dispatches by precedence, FastAPI by registration order.
+    prec_ov = ov.get("precedence")
+    prec_pairs = []
+    if prec_ov is not None:
+        if not isinstance(prec_ov, dict) or set(prec_ov) != {"reason"} or not str(prec_ov["reason"]).strip():
+            raise GenError(f"{cap}/overrides.json: precedence must be {{\"reason\": \"...\"}}")
+        prec_pairs = precedence_pairs(details)
+        for p in prec_pairs:
+            if p["legacy"] in ("disagrees", "undetermined"):
+                issues.append(
+                    f"`{p['method']} {p['winner']['path']}`: A4 precedence dispatches it to `{p['winner']['handler']}` "
+                    f"over `{p['loser']['path']}`, but legacy registration order {p['legacy']} "
+                    f"({p['winner']['file']}:{p['winner']['line']} vs {p['loser']['file']}:{p['loser']['line']})")
+
+    # events and RPCs from the A2 callback graph.
     topic_core = core_topic_map(core_ov)
     publish, event_rows = [], []
     pattern_reviews = []
@@ -2013,13 +2285,18 @@ def build_capability(inputs: Inputs, cap: str, out_dir: Path) -> dict:
 
     schema_doc = contract_schema(cap, inputs, defs)
     doc = {"schema": SCHEMA, "manifest": manifest}
+    fixture_prov, fixtures = fixture_rows(out_dir, cap)
     md = render_contract_md(inputs, cap, manifest, details, shapes, rpc_rows, event_rows, sub_rows, requires_rows,
                             deps, removed, issues, ov, gate, decision_rows, req_notes, review.rows, dead,
-                            local_policy, abi_reasons=abi_reasons, abi12_reasons=abi12_reasons)
+                            local_policy, abi_reasons=abi_reasons, abi12_reasons=abi12_reasons,
+                            libraries=libraries, library_rows=library_rows, library_edges=library_edges,
+                            prec_pairs=prec_pairs, fixture_prov=fixture_prov, fixtures=fixtures)
     if cap in DRAFT_CAPS:
         files = {"manifest.draft.json": dump_json(doc)}
     else:
         files = {"manifest.json": dump_json(doc), "contract.md": md, "contract.schema.json": dump_json(schema_doc)}
+    if cap in INVENTORY_CAPS:
+        files["inventory.json"] = json.dumps(inventory_doc(inputs, cap, ov), indent=2) + "\n"
     index = {"overrides_sha256": ov_sha, "contract_minor": manifest["contract"]["minor"],
              "routes": len(manifest["routes"]),
              "operations": gate["a3_operations"], "route_set_equal": gate["route_set_equal"],
@@ -2030,6 +2307,16 @@ def build_capability(inputs: Inputs, cap: str, out_dir: Path) -> dict:
         index["excluded_dead"] = gate["excluded_dead"]
     if local_policy:
         index["local_policy"] = local_policy
+    if libraries:
+        index["libraries"] = {lib["name"]: {"owner": lib["owner"], "consumers": list(lib["consumers"]),
+                                            "api_sha256": sha256_bytes(dump_json(library_rows[lib["name"]]).encode())}
+                              for lib in libraries}
+    if library_edges:
+        index["library_edges"] = [{"library": e["library"], "replaces_requirement": e["provider"],
+                                   "contract_requirement_dropped": e["provider"] not in req_deps}
+                                  for e in library_edges]
+    if fixtures:
+        index["fixtures"] = {f["copy"]: f["sha256"] for f in fixtures}
     if cap in DRAFT_CAPS:
         index["draft"] = DRAFT_CAPS[cap]
     return {
@@ -2043,6 +2330,8 @@ def build_capability(inputs: Inputs, cap: str, out_dir: Path) -> dict:
         "details": details,
         "open_issues": ov.get("open_issues", []),
         "resolved_issues": resolved,
+        "libraries": libraries,
+        "library_edges": library_edges,
     }
 
 
@@ -2071,9 +2360,54 @@ def render_sections(w, sections):
             w("")
 
 
+def render_libraries(w, cap, libraries, library_rows, library_edges):
+    w("## Libraries")
+    w("")
+    w("Shared libraries this capability owns or links (`libraries` in the owner's `overrides.json`). A library "
+      "is a build dependency: no route, RPC, event or lease crosses it, it runs in the linking capability's "
+      "process with that capability's resources, and it orders nothing at load or cutover.")
+    w("")
+    for lib in libraries:
+        role = "owner" if lib["owner"] == cap else "consumer"
+        src = lib.get("python_source", {})
+        w(f"### `{lib['name']}` ({lib.get('kind', 'library')}; this capability: {role})")
+        w("")
+        w(f"- Owner (writes and qualifies the port): `{lib['owner']}`. Consumers: "
+          + ", ".join(f"`{c}`" for c in lib["consumers"]) + ".")
+        if src:
+            w(f"- Python reference today: {', '.join('`' + m + '`' for m in src.get('modules', []))}, which A3 assigns "
+              f"to `{src.get('owner', '?')}`; the legacy worker keeps importing them until the port replaces them.")
+        if lib.get("must_not_depend_on"):
+            w("- Must not depend on: " + ", ".join(f"`{d}`" for d in lib["must_not_depend_on"]) + ".")
+        for e in lib.get("replaces", []):
+            w(f"- Replaces the A3 contract dependency `{e['consumer']}` -> `{e['provider']}`: {e['reason']}")
+        for n in lib.get("notes", []):
+            w(f"- {n}")
+        w("")
+        w("API surface kept by the library, read from the Python source:")
+        w("")
+        w("| Module | Symbol | Signature | Fields and methods | Defined at |")
+        w("|---|---|---|---|---|")
+        for r in library_rows.get(lib["name"], []):
+            sig = r["signature"].replace("|", "\\|")
+            detail = (r["detail"] or "-").replace("|", "\\|")
+            w(f"| `{r['module']}` | `{r['name']}` | `{sig}` | {detail} | `{r['location']}` |")
+        w("")
+        for e in [e for e in library_edges if e["library"] == lib["name"]]:
+            w(f"Evidence that every A3 reason for `{cap}` -> `{e['provider']}` ({'; '.join(e['a3'])}) is a use of this "
+              "API:")
+            w("")
+            w("| Edge | Site | Uses | In the API |")
+            w("|---|---|---|---|")
+            for kind, site, uses, ok in e["evidence"]:
+                w(f"| {kind} | `{site}` | {uses} | {'yes' if ok else '**no**'} |")
+            w("")
+
+
 def render_contract_md(inputs, cap, manifest, details, shapes, rpc_rows, event_rows, sub_rows, requires_rows,
                        deps, removed, issues, ov, gate, decision_rows, req_notes, reviewed_rows=(), dead=None,
-                       local_policy=None, abi_reasons=(), abi12_reasons=()) -> str:
+                       local_policy=None, abi_reasons=(), abi12_reasons=(), libraries=(), library_rows=None,
+                       library_edges=(), prec_pairs=(), fixture_prov=None, fixtures=()) -> str:
     L = []
     w = L.append
     w(f"# Capability contract: `{contract_name(cap)}` major 1")
@@ -2121,7 +2455,17 @@ def render_contract_md(inputs, cap, manifest, details, shapes, rpc_rows, event_r
           + req_notes.get(dep, "") + ".")
     for dep, reason in sorted(removed.items()):
         w(f"- Not required: `{contract_name(dep)}` (A3 table: {'; '.join(deps.get(dep, []))}). {reason}")
+    required = {r["contract"] for r in manifest["requires"]}
+    for e in library_edges:
+        if contract_name(e["provider"]) in required:
+            w(f"- Still required: `{contract_name(e['provider'])}`: library `{e['library']}` would replace it, but "
+              "not every A3 reason is a use of the library API (see *Libraries* and *Open issues*).")
+        else:
+            w(f"- Not required: `{contract_name(e['provider'])}` (A3 table: {'; '.join(e['a3'])}). Replaced by the "
+              f"library edge `{e['library']}` (see *Libraries*): {e['reason']}")
     w("")
+    if libraries:
+        render_libraries(w, cap, libraries, library_rows or {}, library_edges)
     if requires_rows:
         w("Calls, reads and imports this capability makes into others today (A2 edges, consumer = this capability):")
         w("")
@@ -2196,6 +2540,30 @@ def render_contract_md(inputs, cap, manifest, details, shapes, rpc_rows, event_r
         w("")
         for k, ids in local_policy.items():
             w(f"- `{k}`: {', '.join('`' + i + '`' for i in ids)}")
+        w("")
+    if ov.get("precedence") is not None:
+        w("### Literal and parameter templates")
+        w("")
+        w("Templates of this capability that match a common path with different shapes. A4 dispatches by "
+          "precedence (compared segment by segment from the left, a static segment beats a parameter and a "
+          "parameter beats a tail); FastAPI dispatches by registration order, which within one module is definition "
+          "order. `agrees`: the more specific handler is registered first, so legacy and A4 dispatch every path the "
+          "same way; `disagrees` or `undetermined` is an open issue. " + ov["precedence"]["reason"])
+        w("")
+        if prec_pairs:
+            w("| Method | Wins (A4) | Handler | Over | Handler | Segment | Legacy order |")
+            w("|---|---|---|---|---|---|---|")
+            for p in prec_pairs:
+                a, b = p["winner"], p["loser"]
+                w(f"| {p['method']} | `{a['tpath']}` | `{a['handler']}` (`{a['file']}:{a['line']}`) | `{b['tpath']}` | "
+                  f"`{b['handler']}` (`{b['file']}:{b['line']}`) | {p['segment']} | {p['legacy']} |")
+            counts = defaultdict(int)
+            for p in prec_pairs:
+                counts[p["legacy"]] += 1
+            w("")
+            w(f"{len(prec_pairs)} pairs: " + ", ".join(f"{n} {k}" for k, n in sorted(counts.items())) + ".")
+        else:
+            w("None.")
         w("")
     w("## HTTP operations")
     w("")
@@ -2298,6 +2666,27 @@ def render_contract_md(inputs, cap, manifest, details, shapes, rpc_rows, event_r
         for h in hints:
             w(f"- {h}")
     w("")
+    if fixture_prov is not None:
+        w("## Fixtures")
+        w("")
+        w(f"Copied into `fixtures/` with provenance in `fixtures/{FIXTURE_PROVENANCE}`; the generator checks each "
+          "copy against its recorded digest. " + str(fixture_prov.get("description", "")))
+        w("")
+        cap_src = fixture_prov.get("capture", {})
+        if cap_src:
+            w(f"- Source: `{fixture_prov.get('source', '?')}`, capture `{cap_src.get('path', '?')}` (SHA-256 "
+              f"`{cap_src.get('sha256', '?')}`), reproduce with `{cap_src.get('check', '?')}`.")
+        if fixture_prov.get("controller_inventory_sha256"):
+            same = fixture_prov["controller_inventory_sha256"] == inputs.inventory_sha256
+            w(f"- Captured at controller inventory `{fixture_prov['controller_inventory_sha256']}` "
+              f"({'the current A3 inventory' if same else 'NOT the current A3 inventory ' + inputs.inventory_sha256})."
+              )
+        w("")
+        w("| Copy | Bytes | SHA-256 | Source |")
+        w("|---|---|---|---|")
+        for f in fixtures:
+            w(f"| `fixtures/{f['copy']}` | {f['bytes']} | `{f['sha256']}` | `{f['source']}` |")
+        w("")
     w("## Reviewed findings")
     w("")
     if reviewed_rows:
@@ -2789,6 +3178,35 @@ def blockers_md(inputs: Inputs, results: dict, cross: list) -> str:
         w(f"| `{cap}` | {results[cap]['index']['routes']} | " + " | ".join(str(counts[k] or "") for k, _ in kinds)
           + f" | {len(per.get(cap, []))} | {len(results[cap].get('reviewed', [])) or ''} |")
     w("")
+    libs = {}
+    for cap in order:
+        for lib in results[cap].get("libraries", []):
+            libs.setdefault(lib["name"], lib)
+    if libs:
+        w("## Library edges")
+        w("")
+        w("Shared libraries declared in `overrides.json` (`libraries`). A library edge is a build dependency: it is "
+          "not a contract requirement, needs no provider loaded or served, and is not part of the load order. A "
+          "replaced A3 contract dependency is dropped only when every A3 reason for it is a use of the library API "
+          "(evidence in the consumer's `contract.md`, *Libraries*).")
+        w("")
+        w("| Library | Owner | Consumers | Python reference (A3 owner) | Replaced contract dependency | Dropped |")
+        w("|---|---|---|---|---|---|")
+        for name, lib in sorted(libs.items()):
+            src = lib.get("python_source", {})
+            edges = [(c, e) for c in order for e in results[c].get("library_edges", []) if e["library"] == name]
+            replaced = ", ".join(f"`{c}` -> `{e['provider']}`" for c, e in edges) or "none"
+            dropped = ", ".join(
+                ("yes" if contract_name(e["provider"]) not in {r["contract"] for r in results[c]["manifest"]["requires"]}
+                 else "**no**") for c, e in edges) or "-"
+            w(f"| `{name}` | `{lib['owner']}` | {', '.join('`' + c + '`' for c in lib['consumers'])} | "
+              f"{', '.join('`' + m + '`' for m in src.get('modules', [])) or '-'} (`{src.get('owner', '-')}`) | "
+              f"{replaced} | {dropped} |")
+        w("")
+        for name, lib in sorted(libs.items()):
+            others = [c for c in lib["consumers"] if c != lib["owner"]]
+            w(f"- `{lib['owner']}` → `{name}`" + "".join(f" ← `{c}`" for c in others))
+        w("")
     for cap in order:
         items = per.get(cap, [])
         if not items:

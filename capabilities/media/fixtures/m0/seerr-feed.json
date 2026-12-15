@@ -1,0 +1,76 @@
+{
+  "cases": [
+    {
+      "id": "seerr.bootstrap-at-newest",
+      "input": {
+        "cursor": null
+      },
+      "request": [
+        {
+          "method": "GET",
+          "path": "/request",
+          "query": {
+            "skip": [
+              "0"
+            ],
+            "sort": [
+              "added"
+            ],
+            "take": [
+              "1"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "cursor": 41,
+        "items": []
+      }
+    },
+    {
+      "id": "seerr.viewer-eligible-feed",
+      "input": {
+        "cursor": 41
+      },
+      "request": [
+        {
+          "method": "GET",
+          "path": "/request",
+          "query": {
+            "skip": [
+              "0"
+            ],
+            "sort": [
+              "added"
+            ],
+            "take": [
+              "50"
+            ]
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/movie/2002",
+          "query": {}
+        }
+      ],
+      "result": {
+        "cursor": 45,
+        "items": [
+          {
+            "created_at": 1767312000.0,
+            "movie": {
+              "id": 2002,
+              "title": "Example Film",
+              "year": "2020"
+            },
+            "request_id": 42
+          }
+        ]
+      }
+    }
+  ],
+  "controller_inventory_sha256": "2932c913ff9460e96d1dd2b89c0c07f12aab123d5afd4218c192e8e4d1179395",
+  "fixture_set": "seerr-request-feed",
+  "schema": "org.ozma.controller-migration.media-m0-fixtures/1"
+}

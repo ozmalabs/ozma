@@ -34,16 +34,17 @@
         "major": 1,
         "min_minor": 0,
         "methods": [
-          "media_index.begin_acquisition",
-          "media_index.list_acquisitions",
-          "media_index.transition_acquisition",
-          "media_router.jellyfin_get",
-          "media_router.search_jellyfin",
-          "voice_seerr.find",
-          "voice_seerr.newest_request_id",
-          "voice_seerr.request",
-          "voice_seerr.requested_movies",
-          "voice_seerr.status"
+          "media.acquisitions.begin",
+          "media.acquisitions.list",
+          "media.acquisitions.transition",
+          "media.jellyfin.list_episodes",
+          "media.jellyfin.playback_info",
+          "media.jellyfin.search",
+          "media.radarr.download_status",
+          "media.seerr.find",
+          "media.seerr.request",
+          "media.seerr.requested_movies",
+          "media.seerr.status"
         ]
       }
     ],

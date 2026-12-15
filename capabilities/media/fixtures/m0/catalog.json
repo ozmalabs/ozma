@@ -1,0 +1,4726 @@
+{
+  "cases": [
+    {
+      "id": "catalog.matching-principal",
+      "principal": "alice",
+      "request": {
+        "query": {
+          "q": "Example"
+        }
+      },
+      "response": {
+        "json": {
+          "items": [
+            {
+              "freshness": "fresh",
+              "media_identity": {
+                "edition_id": "jellyfin:item-example-1",
+                "identity_namespace": "tmdb",
+                "identity_value": "123",
+                "work_id": "movie:tmdb:123"
+              },
+              "media_type": "movie",
+              "metadata": {
+                "Name": "Example Movie",
+                "RunTimeTicks": 100000000,
+                "UserData": {
+                  "PlaybackPositionTicks": 0,
+                  "Played": false
+                }
+              },
+              "metadata_overrides": {},
+              "observed_at": "<timestamp>",
+              "principal_scope": "viewer:alice",
+              "provider": "jellyfin",
+              "provider_ids": {
+                "Tmdb": "123"
+              },
+              "provider_item_id": "item-example-1",
+              "raw_reference": {
+                "Name": "Example Movie",
+                "RunTimeTicks": 100000000,
+                "UserData": {
+                  "PlaybackPositionTicks": 0,
+                  "Played": false
+                }
+              },
+              "release_year": null,
+              "reviewed_identity": null,
+              "source_revision": "rev-1",
+              "title": "Example Movie"
+            }
+          ],
+          "next_cursor": null,
+          "principal_scope": "viewer:alice",
+          "snapshot_revision": 3
+        },
+        "json_text_key_order": "{\"items\":[{\"provider\":\"jellyfin\",\"provider_item_id\":\"item-example-1\",\"principal_scope\":\"viewer:alice\",\"title\":\"Example Movie\",\"media_type\":\"movie\",\"release_year\":null,\"provider_ids\":{\"Tmdb\":\"123\"},\"raw_reference\":{\"Name\":\"Example Movie\",\"RunTimeTicks\":100000000,\"UserData\":{\"PlaybackPositionTicks\":0,\"Played\":false}},\"metadata_overrides\":{},\"metadata\":{\"Name\":\"Example Movie\",\"RunTimeTicks\":100000000,\"UserData\":{\"PlaybackPositionTicks\":0,\"Played\":false}},\"source_revision\":\"rev-1\",\"observed_at\":\"<timestamp>\",\"freshness\":\"fresh\",\"reviewed_identity\":null,\"media_identity\":{\"work_id\":\"movie:tmdb:123\",\"edition_id\":\"jellyfin:item-example-1\",\"identity_namespace\":\"tmdb\",\"identity_value\":\"123\"}}],\"next_cursor\":null,\"snapshot_revision\":3,\"principal_scope\":\"viewer:alice\"}",
+        "status": 200
+      },
+      "route": "GET /api/v1/media/catalog/search"
+    },
+    {
+      "id": "catalog.other-principal-denied",
+      "principal": "bob",
+      "request": {
+        "query": {
+          "q": "Example"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "Catalog is not bound to this authenticated user"
+        },
+        "json_text_key_order": "{\"detail\":\"Catalog is not bound to this authenticated user\"}",
+        "status": 403
+      },
+      "route": "GET /api/v1/media/catalog/search"
+    },
+    {
+      "id": "catalog.browse",
+      "principal": "viewer:alice",
+      "request": {
+        "query": {
+          "limit": 10
+        }
+      },
+      "response": {
+        "json": {
+          "items": [
+            {
+              "freshness": "fresh",
+              "media_identity": {
+                "edition_id": "jellyfin:item-example-1",
+                "identity_namespace": "tmdb",
+                "identity_value": "123",
+                "work_id": "movie:tmdb:123"
+              },
+              "media_type": "movie",
+              "metadata": {
+                "Name": "Example Movie",
+                "RunTimeTicks": 100000000,
+                "UserData": {
+                  "PlaybackPositionTicks": 0,
+                  "Played": false
+                }
+              },
+              "metadata_overrides": {},
+              "observed_at": "<timestamp>",
+              "principal_scope": "viewer:alice",
+              "provider": "jellyfin",
+              "provider_ids": {
+                "Tmdb": "123"
+              },
+              "provider_item_id": "item-example-1",
+              "raw_reference": {
+                "Name": "Example Movie",
+                "RunTimeTicks": 100000000,
+                "UserData": {
+                  "PlaybackPositionTicks": 0,
+                  "Played": false
+                }
+              },
+              "release_year": null,
+              "reviewed_identity": null,
+              "source_revision": "rev-1",
+              "title": "Example Movie"
+            },
+            {
+              "freshness": "fresh",
+              "media_identity": {
+                "edition_id": "jellyfin:item-hls-3",
+                "identity_namespace": "tmdb",
+                "identity_value": "789",
+                "work_id": "movie:tmdb:789"
+              },
+              "media_type": "movie",
+              "metadata": {
+                "Name": "HLS Fixture"
+              },
+              "metadata_overrides": {},
+              "observed_at": "<timestamp>",
+              "principal_scope": "viewer:alice",
+              "provider": "jellyfin",
+              "provider_ids": {
+                "Tmdb": "789"
+              },
+              "provider_item_id": "item-hls-3",
+              "raw_reference": {
+                "Name": "HLS Fixture"
+              },
+              "release_year": null,
+              "reviewed_identity": null,
+              "source_revision": "hls-rev-1",
+              "title": "HLS Fixture"
+            },
+            {
+              "freshness": "fresh",
+              "media_identity": {
+                "edition_id": "ozma-local:native-item-3",
+                "identity_namespace": "ozma-asset",
+                "identity_value": "native-item-3",
+                "work_id": "asset:ozma-local:native-item-3"
+              },
+              "media_type": "movie",
+              "metadata": {
+                "Name": "Native Sample"
+              },
+              "metadata_overrides": {},
+              "observed_at": "<timestamp>",
+              "principal_scope": "viewer:alice",
+              "provider": "ozma-local",
+              "provider_ids": {},
+              "provider_item_id": "native-item-3",
+              "raw_reference": {
+                "Name": "Native Sample"
+              },
+              "release_year": null,
+              "reviewed_identity": null,
+              "source_revision": "sha256-native-r1",
+              "title": "Native Sample"
+            },
+            {
+              "freshness": "fresh",
+              "media_identity": {
+                "edition_id": "jellyfin:item-private-2",
+                "identity_namespace": "tmdb",
+                "identity_value": "456",
+                "work_id": "movie:tmdb:456"
+              },
+              "media_type": "movie",
+              "metadata": {
+                "Name": "Private Sample"
+              },
+              "metadata_overrides": {},
+              "observed_at": "<timestamp>",
+              "principal_scope": "viewer:alice",
+              "provider": "jellyfin",
+              "provider_ids": {
+                "Tmdb": "456"
+              },
+              "provider_item_id": "item-private-2",
+              "raw_reference": {},
+              "release_year": null,
+              "reviewed_identity": null,
+              "source_revision": "rev-1",
+              "title": "Private Sample"
+            }
+          ],
+          "next_cursor": null,
+          "principal_scope": "viewer:alice",
+          "snapshot_revision": 3
+        },
+        "json_text_key_order": "{\"items\":[{\"provider\":\"jellyfin\",\"provider_item_id\":\"item-example-1\",\"principal_scope\":\"viewer:alice\",\"title\":\"Example Movie\",\"media_type\":\"movie\",\"release_year\":null,\"provider_ids\":{\"Tmdb\":\"123\"},\"raw_reference\":{\"Name\":\"Example Movie\",\"RunTimeTicks\":100000000,\"UserData\":{\"PlaybackPositionTicks\":0,\"Played\":false}},\"metadata_overrides\":{},\"metadata\":{\"Name\":\"Example Movie\",\"RunTimeTicks\":100000000,\"UserData\":{\"PlaybackPositionTicks\":0,\"Played\":false}},\"source_revision\":\"rev-1\",\"observed_at\":\"<timestamp>\",\"freshness\":\"fresh\",\"reviewed_identity\":null,\"media_identity\":{\"work_id\":\"movie:tmdb:123\",\"edition_id\":\"jellyfin:item-example-1\",\"identity_namespace\":\"tmdb\",\"identity_value\":\"123\"}},{\"provider\":\"jellyfin\",\"provider_item_id\":\"item-hls-3\",\"principal_scope\":\"viewer:alice\",\"title\":\"HLS Fixture\",\"media_type\":\"movie\",\"release_year\":null,\"provider_ids\":{\"Tmdb\":\"789\"},\"raw_reference\":{\"Name\":\"HLS Fixture\"},\"metadata_overrides\":{},\"metadata\":{\"Name\":\"HLS Fixture\"},\"source_revision\":\"hls-rev-1\",\"observed_at\":\"<timestamp>\",\"freshness\":\"fresh\",\"reviewed_identity\":null,\"media_identity\":{\"work_id\":\"movie:tmdb:789\",\"edition_id\":\"jellyfin:item-hls-3\",\"identity_namespace\":\"tmdb\",\"identity_value\":\"789\"}},{\"provider\":\"ozma-local\",\"provider_item_id\":\"native-item-3\",\"principal_scope\":\"viewer:alice\",\"title\":\"Native Sample\",\"media_type\":\"movie\",\"release_year\":null,\"provider_ids\":{},\"raw_reference\":{\"Name\":\"Native Sample\"},\"metadata_overrides\":{},\"metadata\":{\"Name\":\"Native Sample\"},\"source_revision\":\"sha256-native-r1\",\"observed_at\":\"<timestamp>\",\"freshness\":\"fresh\",\"reviewed_identity\":null,\"media_identity\":{\"work_id\":\"asset:ozma-local:native-item-3\",\"edition_id\":\"ozma-local:native-item-3\",\"identity_namespace\":\"ozma-asset\",\"identity_value\":\"native-item-3\"}},{\"provider\":\"jellyfin\",\"provider_item_id\":\"item-private-2\",\"principal_scope\":\"viewer:alice\",\"title\":\"Private Sample\",\"media_type\":\"movie\",\"release_year\":null,\"provider_ids\":{\"Tmdb\":\"456\"},\"raw_reference\":{},\"metadata_overrides\":{},\"metadata\":{\"Name\":\"Private Sample\"},\"source_revision\":\"rev-1\",\"observed_at\":\"<timestamp>\",\"freshness\":\"fresh\",\"reviewed_identity\":null,\"media_identity\":{\"work_id\":\"movie:tmdb:456\",\"edition_id\":\"jellyfin:item-private-2\",\"identity_namespace\":\"tmdb\",\"identity_value\":\"456\"}}],\"next_cursor\":null,\"snapshot_revision\":3,\"principal_scope\":\"viewer:alice\"}",
+        "status": 200
+      },
+      "route": "GET /api/v1/media/catalog/browse"
+    },
+    {
+      "id": "catalog.collections",
+      "principal": "viewer:alice",
+      "request": {
+        "query": {
+          "limit": 10
+        }
+      },
+      "response": {
+        "json": {
+          "collections": [],
+          "principal_scope": "viewer:alice"
+        },
+        "json_text_key_order": "{\"collections\":[],\"principal_scope\":\"viewer:alice\"}",
+        "status": 200
+      },
+      "route": "GET /api/v1/media/catalog/collections"
+    },
+    {
+      "id": "catalog.missing-collection-page",
+      "principal": "viewer:alice",
+      "request": {
+        "query": {
+          "limit": 10,
+          "offset": 0
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "Collection is unavailable"
+        },
+        "json_text_key_order": "{\"detail\":\"Collection is unavailable\"}",
+        "status": 404
+      },
+      "route": "GET /api/v1/media/catalog/collections/{collection_id}/members"
+    },
+    {
+      "id": "catalog.identity-candidates",
+      "principal": "viewer:alice",
+      "request": {},
+      "response": {
+        "json": {
+          "items": [
+            {
+              "freshness": "fresh",
+              "media_identity": {
+                "edition_id": "jellyfin:item-example-1",
+                "identity_namespace": "tmdb",
+                "identity_value": "123",
+                "work_id": "movie:tmdb:123"
+              },
+              "media_type": "movie",
+              "provider": "jellyfin",
+              "provider_item_id": "item-example-1",
+              "release_year": null,
+              "reviewed_identity": null,
+              "source_revision": "rev-1",
+              "title": "Example Movie"
+            }
+          ],
+          "principal_scope": "viewer:alice",
+          "truncated": false
+        },
+        "json_text_key_order": "{\"items\":[{\"title\":\"Example Movie\",\"media_type\":\"movie\",\"release_year\":null,\"provider\":\"jellyfin\",\"provider_item_id\":\"item-example-1\",\"freshness\":\"fresh\",\"source_revision\":\"rev-1\",\"media_identity\":{\"work_id\":\"movie:tmdb:123\",\"edition_id\":\"jellyfin:item-example-1\",\"identity_namespace\":\"tmdb\",\"identity_value\":\"123\"},\"reviewed_identity\":null}],\"truncated\":false,\"principal_scope\":\"viewer:alice\"}",
+        "status": 200
+      },
+      "route": "GET /api/v1/media/catalog/identity-candidates/{media_type}/{namespace}/{external_id}"
+    },
+    {
+      "id": "catalog.item-detail",
+      "principal": "viewer:alice",
+      "request": {},
+      "response": {
+        "json": {
+          "item": {
+            "freshness": "fresh",
+            "media_identity": {
+              "edition_id": "jellyfin:item-example-1",
+              "identity_namespace": "tmdb",
+              "identity_value": "123",
+              "work_id": "movie:tmdb:123"
+            },
+            "media_type": "movie",
+            "metadata": {
+              "Name": "Example Movie",
+              "RunTimeTicks": 100000000,
+              "UserData": {
+                "PlaybackPositionTicks": 0,
+                "Played": false
+              }
+            },
+            "metadata_overrides": {},
+            "observed_at": "<timestamp>",
+            "principal_scope": "viewer:alice",
+            "provider": "jellyfin",
+            "provider_ids": {
+              "Tmdb": "123"
+            },
+            "provider_item_id": "item-example-1",
+            "raw_reference": {
+              "Name": "Example Movie",
+              "RunTimeTicks": 100000000,
+              "UserData": {
+                "PlaybackPositionTicks": 0,
+                "Played": false
+              }
+            },
+            "release_year": null,
+            "reviewed_identity": null,
+            "source_revision": "rev-1",
+            "title": "Example Movie"
+          },
+          "principal_scope": "viewer:alice"
+        },
+        "json_text_key_order": "{\"item\":{\"provider\":\"jellyfin\",\"provider_item_id\":\"item-example-1\",\"principal_scope\":\"viewer:alice\",\"title\":\"Example Movie\",\"media_type\":\"movie\",\"release_year\":null,\"provider_ids\":{\"Tmdb\":\"123\"},\"raw_reference\":{\"Name\":\"Example Movie\",\"RunTimeTicks\":100000000,\"UserData\":{\"PlaybackPositionTicks\":0,\"Played\":false}},\"metadata_overrides\":{},\"metadata\":{\"Name\":\"Example Movie\",\"RunTimeTicks\":100000000,\"UserData\":{\"PlaybackPositionTicks\":0,\"Played\":false}},\"source_revision\":\"rev-1\",\"observed_at\":\"<timestamp>\",\"freshness\":\"fresh\",\"reviewed_identity\":null,\"media_identity\":{\"work_id\":\"movie:tmdb:123\",\"edition_id\":\"jellyfin:item-example-1\",\"identity_namespace\":\"tmdb\",\"identity_value\":\"123\"}},\"principal_scope\":\"viewer:alice\"}",
+        "status": 200
+      },
+      "route": "GET /api/v1/media/catalog/items/{provider}/{provider_item_id}"
+    },
+    {
+      "id": "catalog.artwork",
+      "principal": "viewer:alice",
+      "request": {},
+      "response": {
+        "binary": {
+          "content_type": "image/jpeg",
+          "sha256": "8eba424d5bae7f7f4b995232c674847c77a1ccf6ac19d4c45607fd6e90a0f958",
+          "size_bytes": 22
+        },
+        "status": 200
+      },
+      "route": "GET /api/v1/media/catalog/artwork/{entity_type}/{entity_id}/{image_type}/{image_index}"
+    },
+    {
+      "id": "catalog.browse.other-principal-denied",
+      "principal": "user:bob",
+      "request": {
+        "query": {
+          "limit": 10
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "Catalog is not bound to this authenticated user"
+        },
+        "json_text_key_order": "{\"detail\":\"Catalog is not bound to this authenticated user\"}",
+        "status": 403
+      },
+      "route": "GET /api/v1/media/catalog/browse"
+    },
+    {
+      "id": "catalog.collections.other-principal-denied",
+      "principal": "user:bob",
+      "request": {
+        "query": {
+          "limit": 10
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "Catalog is not bound to this authenticated user"
+        },
+        "json_text_key_order": "{\"detail\":\"Catalog is not bound to this authenticated user\"}",
+        "status": 403
+      },
+      "route": "GET /api/v1/media/catalog/collections"
+    },
+    {
+      "id": "catalog.missing-collection-page.other-principal-denied",
+      "principal": "user:bob",
+      "request": {
+        "query": {
+          "limit": 10,
+          "offset": 0
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "Catalog is not bound to this authenticated user"
+        },
+        "json_text_key_order": "{\"detail\":\"Catalog is not bound to this authenticated user\"}",
+        "status": 403
+      },
+      "route": "GET /api/v1/media/catalog/collections/{collection_id}/members"
+    },
+    {
+      "id": "catalog.identity-candidates.other-principal-denied",
+      "principal": "user:bob",
+      "request": {},
+      "response": {
+        "json": {
+          "detail": "Catalog is not bound to this authenticated user"
+        },
+        "json_text_key_order": "{\"detail\":\"Catalog is not bound to this authenticated user\"}",
+        "status": 403
+      },
+      "route": "GET /api/v1/media/catalog/identity-candidates/{media_type}/{namespace}/{external_id}"
+    },
+    {
+      "id": "catalog.item-detail.other-principal-denied",
+      "principal": "user:bob",
+      "request": {},
+      "response": {
+        "json": {
+          "detail": "Catalog is not bound to this authenticated user"
+        },
+        "json_text_key_order": "{\"detail\":\"Catalog is not bound to this authenticated user\"}",
+        "status": 403
+      },
+      "route": "GET /api/v1/media/catalog/items/{provider}/{provider_item_id}"
+    },
+    {
+      "id": "catalog.artwork.other-principal-denied",
+      "principal": "user:bob",
+      "request": {},
+      "response": {
+        "json": {
+          "detail": "Catalog is not bound to this authenticated user"
+        },
+        "json_text_key_order": "{\"detail\":\"Catalog is not bound to this authenticated user\"}",
+        "status": 403
+      },
+      "route": "GET /api/v1/media/catalog/artwork/{entity_type}/{entity_id}/{image_type}/{image_index}"
+    },
+    {
+      "id": "catalog.metadata-update",
+      "principal": "viewer:alice",
+      "request": {
+        "json": {
+          "expected_source_revision": "rev-1",
+          "overrides": {
+            "Overview": "Sanitized local synopsis",
+            "Tags": [
+              "fixture"
+            ]
+          }
+        },
+        "path": {
+          "provider": "jellyfin",
+          "provider_item_id": "item-example-1"
+        }
+      },
+      "response": {
+        "json": {
+          "item": {
+            "freshness": "fresh",
+            "media_identity": {
+              "edition_id": "jellyfin:item-example-1",
+              "identity_namespace": "tmdb",
+              "identity_value": "123",
+              "work_id": "movie:tmdb:123"
+            },
+            "media_type": "movie",
+            "metadata": {
+              "Name": "Example Movie",
+              "Overview": "Sanitized local synopsis",
+              "RunTimeTicks": 100000000,
+              "Tags": [
+                "fixture"
+              ],
+              "UserData": {
+                "PlaybackPositionTicks": 0,
+                "Played": false
+              }
+            },
+            "metadata_overrides": {
+              "Overview": "Sanitized local synopsis",
+              "Tags": [
+                "fixture"
+              ]
+            },
+            "observed_at": "<timestamp>",
+            "principal_scope": "viewer:alice",
+            "provider": "jellyfin",
+            "provider_ids": {
+              "Tmdb": "123"
+            },
+            "provider_item_id": "item-example-1",
+            "raw_reference": {
+              "Name": "Example Movie",
+              "RunTimeTicks": 100000000,
+              "UserData": {
+                "PlaybackPositionTicks": 0,
+                "Played": false
+              }
+            },
+            "release_year": null,
+            "reviewed_identity": null,
+            "source_revision": "rev-1",
+            "title": "Example Movie"
+          },
+          "principal_scope": "viewer:alice"
+        },
+        "json_text_key_order": "{\"item\":{\"provider\":\"jellyfin\",\"provider_item_id\":\"item-example-1\",\"principal_scope\":\"viewer:alice\",\"title\":\"Example Movie\",\"media_type\":\"movie\",\"release_year\":null,\"provider_ids\":{\"Tmdb\":\"123\"},\"raw_reference\":{\"Name\":\"Example Movie\",\"RunTimeTicks\":100000000,\"UserData\":{\"PlaybackPositionTicks\":0,\"Played\":false}},\"metadata_overrides\":{\"Overview\":\"Sanitized local synopsis\",\"Tags\":[\"fixture\"]},\"metadata\":{\"Name\":\"Example Movie\",\"RunTimeTicks\":100000000,\"UserData\":{\"PlaybackPositionTicks\":0,\"Played\":false},\"Overview\":\"Sanitized local synopsis\",\"Tags\":[\"fixture\"]},\"source_revision\":\"rev-1\",\"observed_at\":\"<timestamp>\",\"freshness\":\"fresh\",\"reviewed_identity\":null,\"media_identity\":{\"work_id\":\"movie:tmdb:123\",\"edition_id\":\"jellyfin:item-example-1\",\"identity_namespace\":\"tmdb\",\"identity_value\":\"123\"}},\"principal_scope\":\"viewer:alice\"}",
+        "status": 200
+      },
+      "route": "PUT /api/v1/media/catalog/items/{provider}/{provider_item_id}/metadata"
+    },
+    {
+      "id": "catalog.metadata-update-other-principal-denied",
+      "principal": "user:bob",
+      "request": {
+        "json": {
+          "expected_source_revision": "rev-1",
+          "overrides": {
+            "Overview": "Sanitized local synopsis",
+            "Tags": [
+              "fixture"
+            ]
+          }
+        },
+        "path": {
+          "provider": "jellyfin",
+          "provider_item_id": "item-example-1"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "Catalog is not bound to this authenticated user"
+        },
+        "json_text_key_order": "{\"detail\":\"Catalog is not bound to this authenticated user\"}",
+        "status": 403
+      },
+      "route": "PUT /api/v1/media/catalog/items/{provider}/{provider_item_id}/metadata"
+    },
+    {
+      "id": "catalog.identity-review",
+      "principal": "viewer:alice",
+      "request": {
+        "json": {
+          "expected_source_revision": "sha256-native-r1",
+          "external_id": "789",
+          "namespace": "tmdb"
+        },
+        "path": {
+          "provider": "ozma-local",
+          "provider_item_id": "native-item-3"
+        }
+      },
+      "response": {
+        "json": {
+          "item": {
+            "freshness": "fresh",
+            "media_identity": {
+              "edition_id": "ozma-local:native-item-3",
+              "identity_namespace": "tmdb",
+              "identity_source": "reviewed",
+              "identity_value": "789",
+              "work_id": "movie:tmdb:789"
+            },
+            "media_type": "movie",
+            "metadata": {
+              "Name": "Native Sample"
+            },
+            "metadata_overrides": {},
+            "observed_at": "<timestamp>",
+            "principal_scope": "viewer:alice",
+            "provider": "ozma-local",
+            "provider_ids": {},
+            "provider_item_id": "native-item-3",
+            "raw_reference": {
+              "Name": "Native Sample"
+            },
+            "release_year": null,
+            "reviewed_identity": {
+              "external_id": "789",
+              "namespace": "tmdb",
+              "reviewed_at": "<timestamp>",
+              "reviewed_by": "<opaque-id>",
+              "source_revision": "sha256-native-r1"
+            },
+            "source_revision": "sha256-native-r1",
+            "title": "Native Sample"
+          },
+          "principal_scope": "viewer:alice"
+        },
+        "json_text_key_order": "{\"item\":{\"provider\":\"ozma-local\",\"provider_item_id\":\"native-item-3\",\"principal_scope\":\"viewer:alice\",\"title\":\"Native Sample\",\"media_type\":\"movie\",\"release_year\":null,\"provider_ids\":{},\"raw_reference\":{\"Name\":\"Native Sample\"},\"metadata_overrides\":{},\"metadata\":{\"Name\":\"Native Sample\"},\"source_revision\":\"sha256-native-r1\",\"observed_at\":\"<timestamp>\",\"freshness\":\"fresh\",\"reviewed_identity\":{\"namespace\":\"tmdb\",\"external_id\":\"789\",\"source_revision\":\"sha256-native-r1\",\"reviewed_by\":\"<opaque-id>\",\"reviewed_at\":\"<timestamp>\"},\"media_identity\":{\"work_id\":\"movie:tmdb:789\",\"edition_id\":\"ozma-local:native-item-3\",\"identity_namespace\":\"tmdb\",\"identity_value\":\"789\",\"identity_source\":\"reviewed\"}},\"principal_scope\":\"viewer:alice\"}",
+        "status": 200
+      },
+      "route": "PUT /api/v1/media/catalog/items/{provider}/{provider_item_id}/identity"
+    },
+    {
+      "id": "catalog.identity-review-other-principal-denied",
+      "principal": "user:bob",
+      "request": {
+        "json": {
+          "expected_source_revision": "sha256-native-r1",
+          "external_id": "789",
+          "namespace": "tmdb"
+        },
+        "path": {
+          "provider": "ozma-local",
+          "provider_item_id": "native-item-3"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "Catalog identity is not bound to this authenticated user"
+        },
+        "json_text_key_order": "{\"detail\":\"Catalog identity is not bound to this authenticated user\"}",
+        "status": 403
+      },
+      "route": "PUT /api/v1/media/catalog/items/{provider}/{provider_item_id}/identity"
+    },
+    {
+      "id": "media.catalog-library-access",
+      "principal": "viewer:alice",
+      "request": {},
+      "response": {
+        "json": {
+          "detail": "Imported library access is unavailable"
+        },
+        "json_text_key_order": "{\"detail\":\"Imported library access is unavailable\"}",
+        "status": 404
+      },
+      "route": "GET /api/v1/media/catalog/library-access"
+    },
+    {
+      "id": "media.acquisitions",
+      "principal": "viewer:alice",
+      "request": {
+        "query": {
+          "work_id": "movie:tmdb:123"
+        }
+      },
+      "response": {
+        "json": {
+          "acquisitions": []
+        },
+        "json_text_key_order": "{\"acquisitions\":[]}",
+        "status": 200
+      },
+      "route": "GET /api/v1/media/acquisitions"
+    },
+    {
+      "id": "media.offer-selection",
+      "principal": "viewer:alice",
+      "request": {
+        "query": {
+          "work_id": "movie:tmdb:123"
+        }
+      },
+      "response": {
+        "json": {
+          "content_url": "/api/v1/media/offers/m0-offer/content",
+          "expected_wait_ms": 0,
+          "offer": {
+            "activation_estimate_evidence": null,
+            "activation_time_ms": null,
+            "audio_track_ids": [],
+            "edition_id": "jellyfin:item-example-1",
+            "height": 360,
+            "observed_at": "<timestamp>",
+            "offer_id": "m0-offer",
+            "principal_scope": "viewer:alice",
+            "provider": "jellyfin",
+            "provider_item_id": "item-example-1",
+            "readiness": "ready",
+            "rendition_id": "source",
+            "source_revision": "rev-1",
+            "subtitle_track_ids": [],
+            "verified_readiness_evidence": {
+              "content_sha256": "e11360251d1173650cdcd20f111d8f1ca2e412f572e8b36a4dc067121c1799b8",
+              "destination_path_sha256": "<path-digest>",
+              "estimate_ms": null,
+              "height": null,
+              "kind": "destination_readback",
+              "location_id": null,
+              "observed_at": "<timestamp>",
+              "provider_item_id": "item-example-1",
+              "reference": "sanitized-m0-source",
+              "source_revision": "rev-1",
+              "video_codec": null,
+              "width": null
+            },
+            "video_codec": "h264",
+            "width": 640,
+            "work_id": "movie:tmdb:123"
+          },
+          "readiness": "ready"
+        },
+        "json_text_key_order": "{\"offer\":{\"offer_id\":\"m0-offer\",\"work_id\":\"movie:tmdb:123\",\"edition_id\":\"jellyfin:item-example-1\",\"rendition_id\":\"source\",\"provider\":\"jellyfin\",\"provider_item_id\":\"item-example-1\",\"principal_scope\":\"viewer:alice\",\"source_revision\":\"rev-1\",\"readiness\":\"ready\",\"observed_at\":\"<timestamp>\",\"width\":640,\"height\":360,\"video_codec\":\"h264\",\"audio_track_ids\":[],\"subtitle_track_ids\":[],\"verified_readiness_evidence\":{\"kind\":\"destination_readback\",\"source_revision\":\"rev-1\",\"observed_at\":\"<timestamp>\",\"reference\":\"sanitized-m0-source\",\"location_id\":null,\"estimate_ms\":null,\"provider_item_id\":\"item-example-1\",\"content_sha256\":\"e11360251d1173650cdcd20f111d8f1ca2e412f572e8b36a4dc067121c1799b8\",\"destination_path_sha256\":\"<path-digest>\",\"video_codec\":null,\"width\":null,\"height\":null},\"activation_time_ms\":null,\"activation_estimate_evidence\":null},\"content_url\":\"/api/v1/media/offers/m0-offer/content\",\"readiness\":\"ready\",\"expected_wait_ms\":0}",
+        "status": 200
+      },
+      "route": "GET /api/v1/media/offers/select"
+    },
+    {
+      "id": "media.offer-tracks",
+      "principal": "viewer:alice",
+      "request": {},
+      "response": {
+        "json": {
+          "audio_tracks": [
+            {
+              "channel_layout": null,
+              "channels": 2,
+              "codec": "aac",
+              "codec_string": null,
+              "default": true,
+              "language": null,
+              "stream_index": 1
+            }
+          ],
+          "container": "mp4",
+          "offer_id": "m0-offer",
+          "source_revision": "rev-1",
+          "subtitle_tracks": [],
+          "video_codec": "h264",
+          "video_codec_string": null
+        },
+        "json_text_key_order": "{\"offer_id\":\"m0-offer\",\"source_revision\":\"rev-1\",\"container\":\"mp4\",\"video_codec\":\"h264\",\"video_codec_string\":null,\"audio_tracks\":[{\"stream_index\":1,\"codec\":\"aac\",\"codec_string\":null,\"language\":null,\"channels\":2,\"channel_layout\":null,\"default\":true}],\"subtitle_tracks\":[]}",
+        "status": 200
+      },
+      "route": "GET /api/v1/media/offers/{offer_id}/tracks"
+    },
+    {
+      "id": "media.progress-read",
+      "principal": "viewer:alice",
+      "request": {
+        "query": {
+          "edition_id": "jellyfin:item-example-1",
+          "provider_item_id": "item-example-1",
+          "work_id": "movie:tmdb:123"
+        }
+      },
+      "response": {
+        "json": {
+          "progress": null,
+          "provider_progress": null
+        },
+        "json_text_key_order": "{\"progress\":null,\"provider_progress\":null}",
+        "status": 200
+      },
+      "route": "GET /api/v1/media/progress"
+    },
+    {
+      "id": "media.placement-jobs",
+      "principal": "viewer:alice",
+      "request": {
+        "query": {
+          "limit": 10
+        }
+      },
+      "response": {
+        "json": {
+          "jobs": [],
+          "limit": 10,
+          "offset": 0,
+          "principal_scope": "viewer:alice"
+        },
+        "json_text_key_order": "{\"jobs\":[],\"principal_scope\":\"viewer:alice\",\"limit\":10,\"offset\":0}",
+        "status": 200
+      },
+      "route": "GET /api/v1/media/placement-jobs"
+    },
+    {
+      "id": "media.placement-policies",
+      "principal": "viewer:alice",
+      "request": {},
+      "response": {
+        "json": {
+          "policies": [],
+          "principal_scope": "viewer:alice"
+        },
+        "json_text_key_order": "{\"policies\":[],\"principal_scope\":\"viewer:alice\"}",
+        "status": 200
+      },
+      "route": "GET /api/v1/media/placement-policies"
+    },
+    {
+      "id": "media.optimization-policies",
+      "principal": "viewer:alice",
+      "request": {},
+      "response": {
+        "json": {
+          "policies": [],
+          "principal_scope": "viewer:alice"
+        },
+        "json_text_key_order": "{\"policies\":[],\"principal_scope\":\"viewer:alice\"}",
+        "status": 200
+      },
+      "route": "GET /api/v1/media/optimization-policies"
+    },
+    {
+      "id": "media.workflow-jobs",
+      "principal": "viewer:alice",
+      "request": {
+        "query": {
+          "limit": 10
+        }
+      },
+      "response": {
+        "json": {
+          "jobs": [],
+          "limit": 10
+        },
+        "json_text_key_order": "{\"jobs\":[],\"limit\":10}",
+        "status": 200
+      },
+      "route": "GET /api/v1/media/workflows/jobs"
+    },
+    {
+      "id": "media.workflow-job-missing",
+      "principal": "viewer:alice",
+      "request": {},
+      "response": {
+        "json": {
+          "detail": "Media workflow job not found"
+        },
+        "json_text_key_order": "{\"detail\":\"Media workflow job not found\"}",
+        "status": 404
+      },
+      "route": "GET /api/v1/media/workflows/jobs/{job_id}"
+    },
+    {
+      "id": "media.router-search",
+      "principal": "viewer:alice",
+      "request": {
+        "query": {
+          "kind": "movie",
+          "query": "Solaris"
+        }
+      },
+      "response": {
+        "json": {
+          "complete": false,
+          "items": [
+            {
+              "episode": null,
+              "evidence": {
+                "identity": {
+                  "level": "provider_reported",
+                  "provider": "jellyfin",
+                  "provider_item_id": "provider-item"
+                }
+              },
+              "id": "provider-item",
+              "kind": "movie",
+              "season": null,
+              "show_title": null,
+              "source": "jellyfin",
+              "title": "Solaris",
+              "year": 1972
+            }
+          ],
+          "kind": "movie",
+          "query": "Solaris",
+          "unavailable_providers": [
+            "kodi"
+          ]
+        },
+        "json_text_key_order": "{\"items\":[{\"id\":\"provider-item\",\"title\":\"Solaris\",\"year\":1972,\"kind\":\"movie\",\"source\":\"jellyfin\",\"show_title\":null,\"season\":null,\"episode\":null,\"evidence\":{\"identity\":{\"level\":\"provider_reported\",\"provider\":\"jellyfin\",\"provider_item_id\":\"provider-item\"}}}],\"query\":\"Solaris\",\"kind\":\"movie\",\"complete\":false,\"unavailable_providers\":[\"kodi\"]}",
+        "status": 200
+      },
+      "route": "GET /api/v1/media/search"
+    },
+    {
+      "id": "media.router-health",
+      "principal": "administrator",
+      "request": {},
+      "response": {
+        "json": {
+          "enabled": true,
+          "jellyfin": {
+            "ok": true
+          },
+          "jellyfin_enabled": true,
+          "kodi": {
+            "ok": false
+          },
+          "kodi_enabled": true
+        },
+        "json_text_key_order": "{\"enabled\":true,\"kodi_enabled\":true,\"jellyfin_enabled\":true,\"kodi\":{\"ok\":false},\"jellyfin\":{\"ok\":true}}",
+        "status": 200
+      },
+      "route": "GET /api/v1/media/health"
+    },
+    {
+      "id": "media.control-confirmed-by-fake-provider",
+      "principal": "viewer:alice",
+      "request": {
+        "json": {
+          "action": "pause",
+          "target": "fixture-kodi"
+        },
+        "provider": "synthetic-kodi"
+      },
+      "response": {
+        "json": {
+          "action": "pause",
+          "confirmation": "synthetic-provider",
+          "ok": true,
+          "position_seconds": null,
+          "target": "fixture-kodi"
+        },
+        "json_text_key_order": "{\"ok\":true,\"action\":\"pause\",\"target\":\"fixture-kodi\",\"position_seconds\":null,\"confirmation\":\"synthetic-provider\"}",
+        "status": 200
+      },
+      "route": "POST /api/v1/media/control"
+    },
+    {
+      "id": "media.control-other-principal-denied",
+      "principal": "user:bob",
+      "request": {
+        "json": {
+          "action": "pause",
+          "target": "fixture-kodi"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "Media router is not bound to this authenticated user"
+        },
+        "json_text_key_order": "{\"detail\":\"Media router is not bound to this authenticated user\"}",
+        "status": 403
+      },
+      "route": "POST /api/v1/media/control"
+    },
+    {
+      "id": "media.optimization-policy-write",
+      "principal": "viewer:alice",
+      "request": {
+        "json": {
+          "enabled": false,
+          "max_jobs_per_run": 2,
+          "minimum_mean_vmaf": 90,
+          "minimum_savings_fraction": 0.2
+        },
+        "path": {
+          "policy_id": "fixture-optimization"
+        }
+      },
+      "response": {
+        "json": {
+          "policy": {
+            "enabled": false,
+            "max_jobs_per_run": 2,
+            "minimum_free_bytes": 0,
+            "minimum_mean_vmaf": 90.0,
+            "minimum_savings_fraction": 0.2,
+            "policy_id": "fixture-optimization",
+            "principal_scope": "viewer:alice",
+            "source_height": 1080,
+            "source_video_codec": "h264",
+            "source_width": 1920,
+            "target_video_codec": "av1"
+          },
+          "principal_scope": "viewer:alice",
+          "revision": 1
+        },
+        "json_text_key_order": "{\"policy\":{\"policy_id\":\"fixture-optimization\",\"principal_scope\":\"viewer:alice\",\"minimum_free_bytes\":0,\"source_video_codec\":\"h264\",\"source_width\":1920,\"source_height\":1080,\"target_video_codec\":\"av1\",\"minimum_savings_fraction\":0.2,\"minimum_mean_vmaf\":90.0,\"max_jobs_per_run\":2,\"enabled\":false},\"revision\":1,\"principal_scope\":\"viewer:alice\"}",
+        "status": 200
+      },
+      "route": "PUT /api/v1/media/optimization-policies/{policy_id}"
+    },
+    {
+      "id": "media.optimization-policy-other-principal-denied",
+      "principal": "user:bob",
+      "request": {
+        "json": {
+          "enabled": false,
+          "max_jobs_per_run": 2,
+          "minimum_mean_vmaf": 90,
+          "minimum_savings_fraction": 0.2
+        },
+        "path": {
+          "policy_id": "fixture-optimization"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "Optimization policies are not bound to this authenticated user"
+        },
+        "json_text_key_order": "{\"detail\":\"Optimization policies are not bound to this authenticated user\"}",
+        "status": 403
+      },
+      "route": "PUT /api/v1/media/optimization-policies/{policy_id}"
+    },
+    {
+      "id": "media.placement-policy-write",
+      "principal": "viewer:alice",
+      "request": {
+        "json": {
+          "enabled": false,
+          "max_bytes_per_item": 500000,
+          "max_height": 720,
+          "minimum_free_bytes": 1024,
+          "pinned_movie_work_ids": [
+            "movie:tmdb:123"
+          ],
+          "selected_series_provider_item_id": "fixture-series"
+        },
+        "path": {
+          "policy_id": "fixture-placement"
+        }
+      },
+      "response": {
+        "json": {
+          "policy": {
+            "enabled": false,
+            "evict_out_of_policy": false,
+            "max_bytes_per_item": 500000,
+            "max_height": 720,
+            "minimum_free_bytes": 1024,
+            "pinned_movie_work_ids": [
+              "movie:tmdb:123"
+            ],
+            "policy_id": "fixture-placement",
+            "principal_scope": "viewer:alice",
+            "required_audio_track_ids": [],
+            "required_subtitle_track_ids": [],
+            "selected_series_provider_item_id": "fixture-series"
+          },
+          "principal_scope": "viewer:alice",
+          "revision": 1
+        },
+        "json_text_key_order": "{\"policy\":{\"policy_id\":\"fixture-placement\",\"principal_scope\":\"viewer:alice\",\"selected_series_provider_item_id\":\"fixture-series\",\"pinned_movie_work_ids\":[\"movie:tmdb:123\"],\"max_height\":720,\"required_audio_track_ids\":[],\"required_subtitle_track_ids\":[],\"max_bytes_per_item\":500000,\"minimum_free_bytes\":1024,\"enabled\":false,\"evict_out_of_policy\":false},\"revision\":1,\"principal_scope\":\"viewer:alice\"}",
+        "status": 200
+      },
+      "route": "PUT /api/v1/media/placement-policies/{policy_id}"
+    },
+    {
+      "id": "media.placement-policy-other-principal-denied",
+      "principal": "user:bob",
+      "request": {
+        "json": {
+          "enabled": false,
+          "max_bytes_per_item": 500000,
+          "max_height": 720,
+          "minimum_free_bytes": 1024,
+          "pinned_movie_work_ids": [
+            "movie:tmdb:123"
+          ],
+          "selected_series_provider_item_id": "fixture-series"
+        },
+        "path": {
+          "policy_id": "fixture-placement"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "Placement policies are not bound to this authenticated user"
+        },
+        "json_text_key_order": "{\"detail\":\"Placement policies are not bound to this authenticated user\"}",
+        "status": 403
+      },
+      "route": "PUT /api/v1/media/placement-policies/{policy_id}"
+    },
+    {
+      "id": "media.placement-job-cancel-missing",
+      "principal": "viewer:alice",
+      "request": {
+        "path": {
+          "job_id": "<opaque-id>"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "Placement job is unavailable"
+        },
+        "json_text_key_order": "{\"detail\":\"Placement job is unavailable\"}",
+        "status": 404
+      },
+      "route": "POST /api/v1/media/placement-jobs/{job_id}/cancel"
+    },
+    {
+      "id": "media.hls-asset-missing-session",
+      "principal": "viewer:alice",
+      "request": {
+        "path": {
+          "asset_path": "master.m3u8",
+          "session_id": "<opaque-id>"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "HLS session is unavailable"
+        },
+        "json_text_key_order": "{\"detail\":\"HLS session is unavailable\"}",
+        "status": 404
+      },
+      "route": "GET /api/v1/media/hls/{session_id}/{asset_path}"
+    },
+    {
+      "id": "media.hls-close-missing-session",
+      "principal": "viewer:alice",
+      "request": {
+        "path": {
+          "session_id": "<opaque-id>"
+        }
+      },
+      "response": {
+        "status": 204
+      },
+      "route": "DELETE /api/v1/media/hls/{session_id}"
+    },
+    {
+      "id": "media.hls-create-missing-offer",
+      "principal": "viewer:alice",
+      "request": {
+        "path": {
+          "offer_id": "missing-fixture-offer"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "Ready media offer is unavailable"
+        },
+        "json_text_key_order": "{\"detail\":\"Ready media offer is unavailable\"}",
+        "status": 404
+      },
+      "route": "POST /api/v1/media/offers/{offer_id}/hls"
+    },
+    {
+      "id": "media.hls-create-authorized-session",
+      "principal": "viewer:alice",
+      "request": {
+        "path": {
+          "offer_id": "m0-hls-offer"
+        }
+      },
+      "response": {
+        "json": {
+          "audio_language": "und",
+          "audio_stream_index": 1,
+          "expires_at": "<timestamp>",
+          "master_url": "/api/v1/media/hls/<opaque-id>/master.m3u8",
+          "session_id": "<opaque-id>",
+          "source_revision": "hls-rev-1",
+          "subtitle_kind": null,
+          "subtitle_language": null,
+          "subtitle_stream_index": null,
+          "variants": [
+            {
+              "audio_bitrate": 64000,
+              "height": 240,
+              "name": "240p",
+              "playlist_url": "/api/v1/media/hls/<opaque-id>/240p/index.m3u8",
+              "segment_count": 1,
+              "video_bitrate": 400000
+            }
+          ]
+        },
+        "json_text_key_order": "{\"session_id\":\"<opaque-id>\",\"master_url\":\"/api/v1/media/hls/<opaque-id>/master.m3u8\",\"expires_at\":\"<timestamp>\",\"source_revision\":\"hls-rev-1\",\"audio_stream_index\":1,\"audio_language\":\"und\",\"subtitle_stream_index\":null,\"subtitle_language\":null,\"subtitle_kind\":null,\"variants\":[{\"name\":\"240p\",\"height\":240,\"video_bitrate\":400000,\"audio_bitrate\":64000,\"playlist_url\":\"/api/v1/media/hls/<opaque-id>/240p/index.m3u8\",\"segment_count\":1}]}",
+        "status": 201
+      },
+      "route": "POST /api/v1/media/offers/{offer_id}/hls"
+    },
+    {
+      "id": "media.hls-master-authorized",
+      "principal": "viewer:alice",
+      "request": {
+        "path": {
+          "asset_path": "master.m3u8",
+          "session_id": "<opaque-id>"
+        }
+      },
+      "response": {
+        "binary": {
+          "content_type": "application/vnd.apple.mpegurl",
+          "sha256": "e01ef26b7477610907c0193b0cc4a382661b62fa278dfe7214930a4204ac1545",
+          "size_bytes": 127
+        },
+        "status": 200
+      },
+      "route": "GET /api/v1/media/hls/{session_id}/{asset_path}"
+    },
+    {
+      "id": "media.hls-variant-authorized",
+      "principal": "viewer:alice",
+      "request": {
+        "path": {
+          "asset_path": "240p/index.m3u8",
+          "session_id": "<opaque-id>"
+        }
+      },
+      "response": {
+        "binary": {
+          "content_type": "application/vnd.apple.mpegurl",
+          "sha256": "e818abd21a2df2a303f4610ad08b8c36010401cf3715f3691e0df9a8a08ec2cc",
+          "size_bytes": 176
+        },
+        "status": 200
+      },
+      "route": "GET /api/v1/media/hls/{session_id}/{asset_path}"
+    },
+    {
+      "id": "media.hls-segment-authorized",
+      "principal": "viewer:alice",
+      "request": {
+        "path": {
+          "asset_path": "240p/segment_00000.ts",
+          "session_id": "<opaque-id>"
+        }
+      },
+      "response": {
+        "binary": {
+          "content_type": "video/mp2t",
+          "sha256": "6b215e0d571ec3dbb08a39c51e05e81e1724ae18e6cacec815be9b7365e61392",
+          "size_bytes": 59972
+        },
+        "status": 200
+      },
+      "route": "GET /api/v1/media/hls/{session_id}/{asset_path}"
+    },
+    {
+      "id": "media.hls-segment-other-principal-denied",
+      "principal": "user:bob",
+      "request": {
+        "path": {
+          "asset_path": "240p/segment_00000.ts",
+          "session_id": "<opaque-id>"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "HLS session is not bound to this authenticated user"
+        },
+        "json_text_key_order": "{\"detail\":\"HLS session is not bound to this authenticated user\"}",
+        "status": 403
+      },
+      "route": "GET /api/v1/media/hls/{session_id}/{asset_path}"
+    },
+    {
+      "id": "media.hls-close-authorized-session",
+      "principal": "viewer:alice",
+      "request": {
+        "path": {
+          "session_id": "<opaque-id>"
+        }
+      },
+      "response": {
+        "status": 204
+      },
+      "route": "DELETE /api/v1/media/hls/{session_id}"
+    },
+    {
+      "id": "media.hls-segment-denied-after-close",
+      "principal": "viewer:alice",
+      "request": {
+        "path": {
+          "asset_path": "240p/segment_00000.ts",
+          "session_id": "<opaque-id>"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "HLS session is unavailable"
+        },
+        "json_text_key_order": "{\"detail\":\"HLS session is unavailable\"}",
+        "status": 404
+      },
+      "route": "GET /api/v1/media/hls/{session_id}/{asset_path}"
+    },
+    {
+      "id": "media.offer-play-missing-offer",
+      "principal": "viewer:alice",
+      "request": {
+        "json": {},
+        "path": {
+          "offer_id": "missing-fixture-offer"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "Ready media offer is unavailable"
+        },
+        "json_text_key_order": "{\"detail\":\"Ready media offer is unavailable\"}",
+        "status": 404
+      },
+      "route": "POST /api/v1/media/offers/{offer_id}/play"
+    },
+    {
+      "id": "media.workflow-job-create",
+      "principal": "viewer:alice",
+      "request": {
+        "json": {
+          "trigger_key": "fixture:provider-request",
+          "workflow": {
+            "bindings": [
+              {
+                "binding_id": "provider",
+                "credential_ref": null,
+                "provider": "seerr",
+                "resource_id": "provider:seerr",
+                "scopes": [
+                  "media:request"
+                ]
+              },
+              {
+                "binding_id": "worker",
+                "credential_ref": null,
+                "provider": "ffmpeg",
+                "resource_id": "worker:fixture",
+                "scopes": [
+                  "media:process"
+                ]
+              }
+            ],
+            "capture_kind": "provider_capture",
+            "principal_scope": "user:<opaque-id>",
+            "revision": "rev-1",
+            "steps": [
+              {
+                "action": "request_media",
+                "binding_id": "provider",
+                "config": {},
+                "input_step_ids": [],
+                "kind": "capture",
+                "max_input_bytes": 0,
+                "max_output_bytes": 1024,
+                "max_runtime_seconds": 30,
+                "required_scopes": [
+                  "media:request"
+                ],
+                "sharing_policy_ref": null,
+                "step_id": "capture"
+              },
+              {
+                "action": "remux",
+                "binding_id": "worker",
+                "config": {},
+                "input_step_ids": [
+                  "capture"
+                ],
+                "kind": "process",
+                "max_input_bytes": 1024,
+                "max_output_bytes": 1024,
+                "max_runtime_seconds": 30,
+                "required_scopes": [
+                  "media:process"
+                ],
+                "sharing_policy_ref": null,
+                "step_id": "process"
+              },
+              {
+                "action": "publish_asset",
+                "binding_id": null,
+                "config": {},
+                "input_step_ids": [
+                  "process"
+                ],
+                "kind": "index",
+                "max_input_bytes": 0,
+                "max_output_bytes": 0,
+                "max_runtime_seconds": 0,
+                "required_scopes": [],
+                "sharing_policy_ref": null,
+                "step_id": "index"
+              },
+              {
+                "action": "evaluate_policy",
+                "binding_id": null,
+                "config": {},
+                "input_step_ids": [
+                  "index"
+                ],
+                "kind": "sharing",
+                "max_input_bytes": 0,
+                "max_output_bytes": 0,
+                "max_runtime_seconds": 0,
+                "required_scopes": [],
+                "sharing_policy_ref": "policy://fixture/media",
+                "step_id": "share"
+              },
+              {
+                "action": "publish_offer",
+                "binding_id": null,
+                "config": {},
+                "input_step_ids": [
+                  "share"
+                ],
+                "kind": "serve",
+                "max_input_bytes": 0,
+                "max_output_bytes": 0,
+                "max_runtime_seconds": 0,
+                "required_scopes": [],
+                "sharing_policy_ref": null,
+                "step_id": "serve"
+              }
+            ],
+            "version": 1,
+            "workflow_id": "fixture-provider-capture"
+          }
+        }
+      },
+      "response": {
+        "json": {
+          "job": {
+            "cancel_requested": false,
+            "checkpoints": [],
+            "created_at": "<timestamp>",
+            "error": null,
+            "idempotency_key": "<opaque-id>",
+            "job_id": "<opaque-id>",
+            "next_step": 0,
+            "principal_scope": "user:<opaque-id>",
+            "revision": 0,
+            "state": "planned",
+            "trigger_key": "fixture:provider-request",
+            "updated_at": "<timestamp>",
+            "workflow": {
+              "bindings": [
+                {
+                  "binding_id": "provider",
+                  "credential_ref": null,
+                  "provider": "seerr",
+                  "resource_id": "provider:seerr",
+                  "scopes": [
+                    "media:request"
+                  ]
+                },
+                {
+                  "binding_id": "worker",
+                  "credential_ref": null,
+                  "provider": "ffmpeg",
+                  "resource_id": "worker:fixture",
+                  "scopes": [
+                    "media:process"
+                  ]
+                }
+              ],
+              "capture_kind": "provider_capture",
+              "principal_scope": "user:<opaque-id>",
+              "revision": "rev-1",
+              "steps": [
+                {
+                  "action": "request_media",
+                  "binding_id": "provider",
+                  "config": {},
+                  "input_step_ids": [],
+                  "kind": "capture",
+                  "max_input_bytes": 0,
+                  "max_output_bytes": 1024,
+                  "max_runtime_seconds": 30,
+                  "required_scopes": [
+                    "media:request"
+                  ],
+                  "sharing_policy_ref": null,
+                  "step_id": "capture"
+                },
+                {
+                  "action": "remux",
+                  "binding_id": "worker",
+                  "config": {},
+                  "input_step_ids": [
+                    "capture"
+                  ],
+                  "kind": "process",
+                  "max_input_bytes": 1024,
+                  "max_output_bytes": 1024,
+                  "max_runtime_seconds": 30,
+                  "required_scopes": [
+                    "media:process"
+                  ],
+                  "sharing_policy_ref": null,
+                  "step_id": "process"
+                },
+                {
+                  "action": "publish_asset",
+                  "binding_id": null,
+                  "config": {},
+                  "input_step_ids": [
+                    "process"
+                  ],
+                  "kind": "index",
+                  "max_input_bytes": 0,
+                  "max_output_bytes": 0,
+                  "max_runtime_seconds": 0,
+                  "required_scopes": [],
+                  "sharing_policy_ref": null,
+                  "step_id": "index"
+                },
+                {
+                  "action": "evaluate_policy",
+                  "binding_id": null,
+                  "config": {},
+                  "input_step_ids": [
+                    "index"
+                  ],
+                  "kind": "sharing",
+                  "max_input_bytes": 0,
+                  "max_output_bytes": 0,
+                  "max_runtime_seconds": 0,
+                  "required_scopes": [],
+                  "sharing_policy_ref": "policy://fixture/media",
+                  "step_id": "share"
+                },
+                {
+                  "action": "publish_offer",
+                  "binding_id": null,
+                  "config": {},
+                  "input_step_ids": [
+                    "share"
+                  ],
+                  "kind": "serve",
+                  "max_input_bytes": 0,
+                  "max_output_bytes": 0,
+                  "max_runtime_seconds": 0,
+                  "required_scopes": [],
+                  "sharing_policy_ref": null,
+                  "step_id": "serve"
+                }
+              ],
+              "version": 1,
+              "workflow_id": "fixture-provider-capture"
+            }
+          },
+          "reservation": null
+        },
+        "json_text_key_order": "{\"job\":{\"job_id\":\"<opaque-id>\",\"idempotency_key\":\"<opaque-id>\",\"principal_scope\":\"user:<opaque-id>\",\"workflow\":{\"version\":1,\"workflow_id\":\"fixture-provider-capture\",\"revision\":\"rev-1\",\"principal_scope\":\"user:<opaque-id>\",\"capture_kind\":\"provider_capture\",\"bindings\":[{\"binding_id\":\"provider\",\"provider\":\"seerr\",\"resource_id\":\"provider:seerr\",\"scopes\":[\"media:request\"],\"credential_ref\":null},{\"binding_id\":\"worker\",\"provider\":\"ffmpeg\",\"resource_id\":\"worker:fixture\",\"scopes\":[\"media:process\"],\"credential_ref\":null}],\"steps\":[{\"step_id\":\"capture\",\"kind\":\"capture\",\"action\":\"request_media\",\"input_step_ids\":[],\"binding_id\":\"provider\",\"required_scopes\":[\"media:request\"],\"max_input_bytes\":0,\"max_output_bytes\":1024,\"max_runtime_seconds\":30,\"config\":{},\"sharing_policy_ref\":null},{\"step_id\":\"process\",\"kind\":\"process\",\"action\":\"remux\",\"input_step_ids\":[\"capture\"],\"binding_id\":\"worker\",\"required_scopes\":[\"media:process\"],\"max_input_bytes\":1024,\"max_output_bytes\":1024,\"max_runtime_seconds\":30,\"config\":{},\"sharing_policy_ref\":null},{\"step_id\":\"index\",\"kind\":\"index\",\"action\":\"publish_asset\",\"input_step_ids\":[\"process\"],\"binding_id\":null,\"required_scopes\":[],\"max_input_bytes\":0,\"max_output_bytes\":0,\"max_runtime_seconds\":0,\"config\":{},\"sharing_policy_ref\":null},{\"step_id\":\"share\",\"kind\":\"sharing\",\"action\":\"evaluate_policy\",\"input_step_ids\":[\"index\"],\"binding_id\":null,\"required_scopes\":[],\"max_input_bytes\":0,\"max_output_bytes\":0,\"max_runtime_seconds\":0,\"config\":{},\"sharing_policy_ref\":\"policy://fixture/media\"},{\"step_id\":\"serve\",\"kind\":\"serve\",\"action\":\"publish_offer\",\"input_step_ids\":[\"share\"],\"binding_id\":null,\"required_scopes\":[],\"max_input_bytes\":0,\"max_output_bytes\":0,\"max_runtime_seconds\":0,\"config\":{},\"sharing_policy_ref\":null}]},\"trigger_key\":\"fixture:provider-request\",\"state\":\"planned\",\"next_step\":0,\"checkpoints\":[],\"cancel_requested\":false,\"revision\":0,\"error\":null,\"created_at\":\"<timestamp>\",\"updated_at\":\"<timestamp>\"},\"reservation\":null}",
+        "status": 202
+      },
+      "route": "POST /api/v1/media/workflows/jobs"
+    },
+    {
+      "id": "media.workflow-job-readback",
+      "principal": "viewer:alice",
+      "request": {
+        "path": {
+          "job_id": "<opaque-id>"
+        }
+      },
+      "response": {
+        "json": {
+          "job": {
+            "cancel_requested": false,
+            "checkpoints": [],
+            "created_at": "<timestamp>",
+            "error": null,
+            "idempotency_key": "<opaque-id>",
+            "job_id": "<opaque-id>",
+            "next_step": 0,
+            "principal_scope": "user:<opaque-id>",
+            "revision": 0,
+            "state": "planned",
+            "trigger_key": "fixture:provider-request",
+            "updated_at": "<timestamp>",
+            "workflow": {
+              "bindings": [
+                {
+                  "binding_id": "provider",
+                  "credential_ref": null,
+                  "provider": "seerr",
+                  "resource_id": "provider:seerr",
+                  "scopes": [
+                    "media:request"
+                  ]
+                },
+                {
+                  "binding_id": "worker",
+                  "credential_ref": null,
+                  "provider": "ffmpeg",
+                  "resource_id": "worker:fixture",
+                  "scopes": [
+                    "media:process"
+                  ]
+                }
+              ],
+              "capture_kind": "provider_capture",
+              "principal_scope": "user:<opaque-id>",
+              "revision": "rev-1",
+              "steps": [
+                {
+                  "action": "request_media",
+                  "binding_id": "provider",
+                  "config": {},
+                  "input_step_ids": [],
+                  "kind": "capture",
+                  "max_input_bytes": 0,
+                  "max_output_bytes": 1024,
+                  "max_runtime_seconds": 30,
+                  "required_scopes": [
+                    "media:request"
+                  ],
+                  "sharing_policy_ref": null,
+                  "step_id": "capture"
+                },
+                {
+                  "action": "remux",
+                  "binding_id": "worker",
+                  "config": {},
+                  "input_step_ids": [
+                    "capture"
+                  ],
+                  "kind": "process",
+                  "max_input_bytes": 1024,
+                  "max_output_bytes": 1024,
+                  "max_runtime_seconds": 30,
+                  "required_scopes": [
+                    "media:process"
+                  ],
+                  "sharing_policy_ref": null,
+                  "step_id": "process"
+                },
+                {
+                  "action": "publish_asset",
+                  "binding_id": null,
+                  "config": {},
+                  "input_step_ids": [
+                    "process"
+                  ],
+                  "kind": "index",
+                  "max_input_bytes": 0,
+                  "max_output_bytes": 0,
+                  "max_runtime_seconds": 0,
+                  "required_scopes": [],
+                  "sharing_policy_ref": null,
+                  "step_id": "index"
+                },
+                {
+                  "action": "evaluate_policy",
+                  "binding_id": null,
+                  "config": {},
+                  "input_step_ids": [
+                    "index"
+                  ],
+                  "kind": "sharing",
+                  "max_input_bytes": 0,
+                  "max_output_bytes": 0,
+                  "max_runtime_seconds": 0,
+                  "required_scopes": [],
+                  "sharing_policy_ref": "policy://fixture/media",
+                  "step_id": "share"
+                },
+                {
+                  "action": "publish_offer",
+                  "binding_id": null,
+                  "config": {},
+                  "input_step_ids": [
+                    "share"
+                  ],
+                  "kind": "serve",
+                  "max_input_bytes": 0,
+                  "max_output_bytes": 0,
+                  "max_runtime_seconds": 0,
+                  "required_scopes": [],
+                  "sharing_policy_ref": null,
+                  "step_id": "serve"
+                }
+              ],
+              "version": 1,
+              "workflow_id": "fixture-provider-capture"
+            }
+          },
+          "reservation": null
+        },
+        "json_text_key_order": "{\"job\":{\"job_id\":\"<opaque-id>\",\"idempotency_key\":\"<opaque-id>\",\"principal_scope\":\"user:<opaque-id>\",\"workflow\":{\"version\":1,\"workflow_id\":\"fixture-provider-capture\",\"revision\":\"rev-1\",\"principal_scope\":\"user:<opaque-id>\",\"capture_kind\":\"provider_capture\",\"bindings\":[{\"binding_id\":\"provider\",\"provider\":\"seerr\",\"resource_id\":\"provider:seerr\",\"scopes\":[\"media:request\"],\"credential_ref\":null},{\"binding_id\":\"worker\",\"provider\":\"ffmpeg\",\"resource_id\":\"worker:fixture\",\"scopes\":[\"media:process\"],\"credential_ref\":null}],\"steps\":[{\"step_id\":\"capture\",\"kind\":\"capture\",\"action\":\"request_media\",\"input_step_ids\":[],\"binding_id\":\"provider\",\"required_scopes\":[\"media:request\"],\"max_input_bytes\":0,\"max_output_bytes\":1024,\"max_runtime_seconds\":30,\"config\":{},\"sharing_policy_ref\":null},{\"step_id\":\"process\",\"kind\":\"process\",\"action\":\"remux\",\"input_step_ids\":[\"capture\"],\"binding_id\":\"worker\",\"required_scopes\":[\"media:process\"],\"max_input_bytes\":1024,\"max_output_bytes\":1024,\"max_runtime_seconds\":30,\"config\":{},\"sharing_policy_ref\":null},{\"step_id\":\"index\",\"kind\":\"index\",\"action\":\"publish_asset\",\"input_step_ids\":[\"process\"],\"binding_id\":null,\"required_scopes\":[],\"max_input_bytes\":0,\"max_output_bytes\":0,\"max_runtime_seconds\":0,\"config\":{},\"sharing_policy_ref\":null},{\"step_id\":\"share\",\"kind\":\"sharing\",\"action\":\"evaluate_policy\",\"input_step_ids\":[\"index\"],\"binding_id\":null,\"required_scopes\":[],\"max_input_bytes\":0,\"max_output_bytes\":0,\"max_runtime_seconds\":0,\"config\":{},\"sharing_policy_ref\":\"policy://fixture/media\"},{\"step_id\":\"serve\",\"kind\":\"serve\",\"action\":\"publish_offer\",\"input_step_ids\":[\"share\"],\"binding_id\":null,\"required_scopes\":[],\"max_input_bytes\":0,\"max_output_bytes\":0,\"max_runtime_seconds\":0,\"config\":{},\"sharing_policy_ref\":null}]},\"trigger_key\":\"fixture:provider-request\",\"state\":\"planned\",\"next_step\":0,\"checkpoints\":[],\"cancel_requested\":false,\"revision\":0,\"error\":null,\"created_at\":\"<timestamp>\",\"updated_at\":\"<timestamp>\"},\"reservation\":null}",
+        "status": 200
+      },
+      "route": "GET /api/v1/media/workflows/jobs/{job_id}"
+    },
+    {
+      "id": "media.workflow-dispatch-unconfigured",
+      "principal": "viewer:alice",
+      "request": {
+        "path": {
+          "job_id": "<opaque-id>"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "Media workflow execution is not configured"
+        },
+        "json_text_key_order": "{\"detail\":\"Media workflow execution is not configured\"}",
+        "status": 503
+      },
+      "route": "POST /api/v1/media/workflows/jobs/{job_id}/dispatch"
+    },
+    {
+      "id": "media.workflow-resume-unconfigured",
+      "principal": "viewer:alice",
+      "request": {
+        "path": {
+          "job_id": "<opaque-id>"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "Media workflow execution is not configured"
+        },
+        "json_text_key_order": "{\"detail\":\"Media workflow execution is not configured\"}",
+        "status": 503
+      },
+      "route": "POST /api/v1/media/workflows/jobs/{job_id}/resume"
+    },
+    {
+      "id": "media.workflow-reconsider-non-tuner",
+      "principal": "viewer:alice",
+      "request": {
+        "json": {
+          "expected_revision": 0
+        },
+        "path": {
+          "job_id": "<opaque-id>"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "Tuner conflict unavailable or changed"
+        },
+        "json_text_key_order": "{\"detail\":\"Tuner conflict unavailable or changed\"}",
+        "status": 404
+      },
+      "route": "POST /api/v1/media/workflows/jobs/{job_id}/reconsider"
+    },
+    {
+      "id": "media.workflow-cancel-planned",
+      "principal": "viewer:alice",
+      "request": {
+        "path": {
+          "job_id": "<opaque-id>"
+        }
+      },
+      "response": {
+        "json": {
+          "job": {
+            "cancel_requested": true,
+            "checkpoints": [],
+            "created_at": "<timestamp>",
+            "error": null,
+            "idempotency_key": "<opaque-id>",
+            "job_id": "<opaque-id>",
+            "next_step": 0,
+            "principal_scope": "user:<opaque-id>",
+            "revision": 1,
+            "state": "cancelled",
+            "trigger_key": "fixture:provider-request",
+            "updated_at": "<timestamp>",
+            "workflow": {
+              "bindings": [
+                {
+                  "binding_id": "provider",
+                  "credential_ref": null,
+                  "provider": "seerr",
+                  "resource_id": "provider:seerr",
+                  "scopes": [
+                    "media:request"
+                  ]
+                },
+                {
+                  "binding_id": "worker",
+                  "credential_ref": null,
+                  "provider": "ffmpeg",
+                  "resource_id": "worker:fixture",
+                  "scopes": [
+                    "media:process"
+                  ]
+                }
+              ],
+              "capture_kind": "provider_capture",
+              "principal_scope": "user:<opaque-id>",
+              "revision": "rev-1",
+              "steps": [
+                {
+                  "action": "request_media",
+                  "binding_id": "provider",
+                  "config": {},
+                  "input_step_ids": [],
+                  "kind": "capture",
+                  "max_input_bytes": 0,
+                  "max_output_bytes": 1024,
+                  "max_runtime_seconds": 30,
+                  "required_scopes": [
+                    "media:request"
+                  ],
+                  "sharing_policy_ref": null,
+                  "step_id": "capture"
+                },
+                {
+                  "action": "remux",
+                  "binding_id": "worker",
+                  "config": {},
+                  "input_step_ids": [
+                    "capture"
+                  ],
+                  "kind": "process",
+                  "max_input_bytes": 1024,
+                  "max_output_bytes": 1024,
+                  "max_runtime_seconds": 30,
+                  "required_scopes": [
+                    "media:process"
+                  ],
+                  "sharing_policy_ref": null,
+                  "step_id": "process"
+                },
+                {
+                  "action": "publish_asset",
+                  "binding_id": null,
+                  "config": {},
+                  "input_step_ids": [
+                    "process"
+                  ],
+                  "kind": "index",
+                  "max_input_bytes": 0,
+                  "max_output_bytes": 0,
+                  "max_runtime_seconds": 0,
+                  "required_scopes": [],
+                  "sharing_policy_ref": null,
+                  "step_id": "index"
+                },
+                {
+                  "action": "evaluate_policy",
+                  "binding_id": null,
+                  "config": {},
+                  "input_step_ids": [
+                    "index"
+                  ],
+                  "kind": "sharing",
+                  "max_input_bytes": 0,
+                  "max_output_bytes": 0,
+                  "max_runtime_seconds": 0,
+                  "required_scopes": [],
+                  "sharing_policy_ref": "policy://fixture/media",
+                  "step_id": "share"
+                },
+                {
+                  "action": "publish_offer",
+                  "binding_id": null,
+                  "config": {},
+                  "input_step_ids": [
+                    "share"
+                  ],
+                  "kind": "serve",
+                  "max_input_bytes": 0,
+                  "max_output_bytes": 0,
+                  "max_runtime_seconds": 0,
+                  "required_scopes": [],
+                  "sharing_policy_ref": null,
+                  "step_id": "serve"
+                }
+              ],
+              "version": 1,
+              "workflow_id": "fixture-provider-capture"
+            }
+          }
+        },
+        "json_text_key_order": "{\"job\":{\"job_id\":\"<opaque-id>\",\"idempotency_key\":\"<opaque-id>\",\"principal_scope\":\"user:<opaque-id>\",\"workflow\":{\"version\":1,\"workflow_id\":\"fixture-provider-capture\",\"revision\":\"rev-1\",\"principal_scope\":\"user:<opaque-id>\",\"capture_kind\":\"provider_capture\",\"bindings\":[{\"binding_id\":\"provider\",\"provider\":\"seerr\",\"resource_id\":\"provider:seerr\",\"scopes\":[\"media:request\"],\"credential_ref\":null},{\"binding_id\":\"worker\",\"provider\":\"ffmpeg\",\"resource_id\":\"worker:fixture\",\"scopes\":[\"media:process\"],\"credential_ref\":null}],\"steps\":[{\"step_id\":\"capture\",\"kind\":\"capture\",\"action\":\"request_media\",\"input_step_ids\":[],\"binding_id\":\"provider\",\"required_scopes\":[\"media:request\"],\"max_input_bytes\":0,\"max_output_bytes\":1024,\"max_runtime_seconds\":30,\"config\":{},\"sharing_policy_ref\":null},{\"step_id\":\"process\",\"kind\":\"process\",\"action\":\"remux\",\"input_step_ids\":[\"capture\"],\"binding_id\":\"worker\",\"required_scopes\":[\"media:process\"],\"max_input_bytes\":1024,\"max_output_bytes\":1024,\"max_runtime_seconds\":30,\"config\":{},\"sharing_policy_ref\":null},{\"step_id\":\"index\",\"kind\":\"index\",\"action\":\"publish_asset\",\"input_step_ids\":[\"process\"],\"binding_id\":null,\"required_scopes\":[],\"max_input_bytes\":0,\"max_output_bytes\":0,\"max_runtime_seconds\":0,\"config\":{},\"sharing_policy_ref\":null},{\"step_id\":\"share\",\"kind\":\"sharing\",\"action\":\"evaluate_policy\",\"input_step_ids\":[\"index\"],\"binding_id\":null,\"required_scopes\":[],\"max_input_bytes\":0,\"max_output_bytes\":0,\"max_runtime_seconds\":0,\"config\":{},\"sharing_policy_ref\":\"policy://fixture/media\"},{\"step_id\":\"serve\",\"kind\":\"serve\",\"action\":\"publish_offer\",\"input_step_ids\":[\"share\"],\"binding_id\":null,\"required_scopes\":[],\"max_input_bytes\":0,\"max_output_bytes\":0,\"max_runtime_seconds\":0,\"config\":{},\"sharing_policy_ref\":null}]},\"trigger_key\":\"fixture:provider-request\",\"state\":\"cancelled\",\"next_step\":0,\"checkpoints\":[],\"cancel_requested\":true,\"revision\":1,\"error\":null,\"created_at\":\"<timestamp>\",\"updated_at\":\"<timestamp>\"}}",
+        "status": 200
+      },
+      "route": "POST /api/v1/media/workflows/jobs/{job_id}/cancel"
+    },
+    {
+      "id": "media.workflow-jobs-after-create",
+      "principal": "viewer:alice",
+      "request": {
+        "query": {
+          "limit": 10
+        }
+      },
+      "response": {
+        "json": {
+          "jobs": [
+            {
+              "job": {
+                "cancel_requested": true,
+                "checkpoints": [],
+                "created_at": "<timestamp>",
+                "error": null,
+                "idempotency_key": "<opaque-id>",
+                "job_id": "<opaque-id>",
+                "next_step": 0,
+                "principal_scope": "user:<opaque-id>",
+                "revision": 1,
+                "state": "cancelled",
+                "trigger_key": "fixture:provider-request",
+                "updated_at": "<timestamp>",
+                "workflow": {
+                  "bindings": [
+                    {
+                      "binding_id": "provider",
+                      "credential_ref": null,
+                      "provider": "seerr",
+                      "resource_id": "provider:seerr",
+                      "scopes": [
+                        "media:request"
+                      ]
+                    },
+                    {
+                      "binding_id": "worker",
+                      "credential_ref": null,
+                      "provider": "ffmpeg",
+                      "resource_id": "worker:fixture",
+                      "scopes": [
+                        "media:process"
+                      ]
+                    }
+                  ],
+                  "capture_kind": "provider_capture",
+                  "principal_scope": "user:<opaque-id>",
+                  "revision": "rev-1",
+                  "steps": [
+                    {
+                      "action": "request_media",
+                      "binding_id": "provider",
+                      "config": {},
+                      "input_step_ids": [],
+                      "kind": "capture",
+                      "max_input_bytes": 0,
+                      "max_output_bytes": 1024,
+                      "max_runtime_seconds": 30,
+                      "required_scopes": [
+                        "media:request"
+                      ],
+                      "sharing_policy_ref": null,
+                      "step_id": "capture"
+                    },
+                    {
+                      "action": "remux",
+                      "binding_id": "worker",
+                      "config": {},
+                      "input_step_ids": [
+                        "capture"
+                      ],
+                      "kind": "process",
+                      "max_input_bytes": 1024,
+                      "max_output_bytes": 1024,
+                      "max_runtime_seconds": 30,
+                      "required_scopes": [
+                        "media:process"
+                      ],
+                      "sharing_policy_ref": null,
+                      "step_id": "process"
+                    },
+                    {
+                      "action": "publish_asset",
+                      "binding_id": null,
+                      "config": {},
+                      "input_step_ids": [
+                        "process"
+                      ],
+                      "kind": "index",
+                      "max_input_bytes": 0,
+                      "max_output_bytes": 0,
+                      "max_runtime_seconds": 0,
+                      "required_scopes": [],
+                      "sharing_policy_ref": null,
+                      "step_id": "index"
+                    },
+                    {
+                      "action": "evaluate_policy",
+                      "binding_id": null,
+                      "config": {},
+                      "input_step_ids": [
+                        "index"
+                      ],
+                      "kind": "sharing",
+                      "max_input_bytes": 0,
+                      "max_output_bytes": 0,
+                      "max_runtime_seconds": 0,
+                      "required_scopes": [],
+                      "sharing_policy_ref": "policy://fixture/media",
+                      "step_id": "share"
+                    },
+                    {
+                      "action": "publish_offer",
+                      "binding_id": null,
+                      "config": {},
+                      "input_step_ids": [
+                        "share"
+                      ],
+                      "kind": "serve",
+                      "max_input_bytes": 0,
+                      "max_output_bytes": 0,
+                      "max_runtime_seconds": 0,
+                      "required_scopes": [],
+                      "sharing_policy_ref": null,
+                      "step_id": "serve"
+                    }
+                  ],
+                  "version": 1,
+                  "workflow_id": "fixture-provider-capture"
+                }
+              },
+              "reservation": null
+            }
+          ],
+          "limit": 10
+        },
+        "json_text_key_order": "{\"jobs\":[{\"job\":{\"job_id\":\"<opaque-id>\",\"idempotency_key\":\"<opaque-id>\",\"principal_scope\":\"user:<opaque-id>\",\"workflow\":{\"version\":1,\"workflow_id\":\"fixture-provider-capture\",\"revision\":\"rev-1\",\"principal_scope\":\"user:<opaque-id>\",\"capture_kind\":\"provider_capture\",\"bindings\":[{\"binding_id\":\"provider\",\"provider\":\"seerr\",\"resource_id\":\"provider:seerr\",\"scopes\":[\"media:request\"],\"credential_ref\":null},{\"binding_id\":\"worker\",\"provider\":\"ffmpeg\",\"resource_id\":\"worker:fixture\",\"scopes\":[\"media:process\"],\"credential_ref\":null}],\"steps\":[{\"step_id\":\"capture\",\"kind\":\"capture\",\"action\":\"request_media\",\"input_step_ids\":[],\"binding_id\":\"provider\",\"required_scopes\":[\"media:request\"],\"max_input_bytes\":0,\"max_output_bytes\":1024,\"max_runtime_seconds\":30,\"config\":{},\"sharing_policy_ref\":null},{\"step_id\":\"process\",\"kind\":\"process\",\"action\":\"remux\",\"input_step_ids\":[\"capture\"],\"binding_id\":\"worker\",\"required_scopes\":[\"media:process\"],\"max_input_bytes\":1024,\"max_output_bytes\":1024,\"max_runtime_seconds\":30,\"config\":{},\"sharing_policy_ref\":null},{\"step_id\":\"index\",\"kind\":\"index\",\"action\":\"publish_asset\",\"input_step_ids\":[\"process\"],\"binding_id\":null,\"required_scopes\":[],\"max_input_bytes\":0,\"max_output_bytes\":0,\"max_runtime_seconds\":0,\"config\":{},\"sharing_policy_ref\":null},{\"step_id\":\"share\",\"kind\":\"sharing\",\"action\":\"evaluate_policy\",\"input_step_ids\":[\"index\"],\"binding_id\":null,\"required_scopes\":[],\"max_input_bytes\":0,\"max_output_bytes\":0,\"max_runtime_seconds\":0,\"config\":{},\"sharing_policy_ref\":\"policy://fixture/media\"},{\"step_id\":\"serve\",\"kind\":\"serve\",\"action\":\"publish_offer\",\"input_step_ids\":[\"share\"],\"binding_id\":null,\"required_scopes\":[],\"max_input_bytes\":0,\"max_output_bytes\":0,\"max_runtime_seconds\":0,\"config\":{},\"sharing_policy_ref\":null}]},\"trigger_key\":\"fixture:provider-request\",\"state\":\"cancelled\",\"next_step\":0,\"checkpoints\":[],\"cancel_requested\":true,\"revision\":1,\"error\":null,\"created_at\":\"<timestamp>\",\"updated_at\":\"<timestamp>\"},\"reservation\":null}],\"limit\":10}",
+        "status": 200
+      },
+      "route": "GET /api/v1/media/workflows/jobs"
+    },
+    {
+      "id": "media.router-play-decision",
+      "principal": "viewer:alice",
+      "request": {
+        "json": {
+          "kind": "movie",
+          "query": "Solaris"
+        }
+      },
+      "response": {
+        "json": {
+          "ambiguous": true,
+          "candidates": [
+            {
+              "episode": null,
+              "evidence": {
+                "identity": {
+                  "level": "provider_reported",
+                  "provider": "kodi",
+                  "provider_item_id": "edition-a"
+                }
+              },
+              "id": "edition-a",
+              "kind": "movie",
+              "season": null,
+              "show_title": null,
+              "source": "kodi",
+              "title": "Solaris",
+              "year": 1972
+            },
+            {
+              "episode": null,
+              "evidence": {
+                "identity": {
+                  "level": "provider_reported",
+                  "provider": "kodi",
+                  "provider_item_id": "edition-b"
+                }
+              },
+              "id": "edition-b",
+              "kind": "movie",
+              "season": null,
+              "show_title": null,
+              "source": "kodi",
+              "title": "Solaris",
+              "year": 1972
+            }
+          ],
+          "intent": "media.play",
+          "ok": false,
+          "reply": "I found more than one match for Solaris. Please specify the movie or show."
+        },
+        "json_text_key_order": "{\"ok\":false,\"reply\":\"I found more than one match for Solaris. Please specify the movie or show.\",\"intent\":\"media.play\",\"ambiguous\":true,\"candidates\":[{\"id\":\"edition-a\",\"title\":\"Solaris\",\"year\":1972,\"kind\":\"movie\",\"source\":\"kodi\",\"show_title\":null,\"season\":null,\"episode\":null,\"evidence\":{\"identity\":{\"level\":\"provider_reported\",\"provider\":\"kodi\",\"provider_item_id\":\"edition-a\"}}},{\"id\":\"edition-b\",\"title\":\"Solaris\",\"year\":1972,\"kind\":\"movie\",\"source\":\"kodi\",\"show_title\":null,\"season\":null,\"episode\":null,\"evidence\":{\"identity\":{\"level\":\"provider_reported\",\"provider\":\"kodi\",\"provider_item_id\":\"edition-b\"}}}]}",
+        "status": 200
+      },
+      "route": "POST /api/v1/media/play"
+    },
+    {
+      "id": "media.seerr-discovery",
+      "principal": "viewer:alice",
+      "request": {
+        "provider": "synthetic-seerr",
+        "query": {
+          "q": "Arrival"
+        }
+      },
+      "response": {
+        "json": {
+          "catalog_projection": "joined",
+          "items": [
+            {
+              "availability": "not_checked",
+              "catalog_items": [],
+              "media_type": "movie",
+              "release_year": 2016,
+              "title": "Arrival",
+              "work_id": "movie:tmdb:329865"
+            }
+          ],
+          "observed_at": "<timestamp>",
+          "provider": "seerr"
+        },
+        "json_text_key_order": "{\"provider\":\"seerr\",\"observed_at\":\"<timestamp>\",\"catalog_projection\":\"joined\",\"items\":[{\"work_id\":\"movie:tmdb:329865\",\"title\":\"Arrival\",\"release_year\":2016,\"media_type\":\"movie\",\"availability\":\"not_checked\",\"catalog_items\":[]}]}",
+        "status": 200
+      },
+      "route": "GET /api/v1/media/discovery/seerr"
+    },
+    {
+      "id": "media.watchlist-add",
+      "principal": "viewer:alice",
+      "request": {
+        "json": {
+          "media_type": "movie",
+          "title": "Example Movie",
+          "work_id": "movie:tmdb:123"
+        }
+      },
+      "response": {
+        "json": {
+          "created": true,
+          "entry": {
+            "created_at": "<timestamp>",
+            "entry_id": "<opaque-id>",
+            "media_type": "movie",
+            "title": "Example Movie",
+            "work_id": "movie:tmdb:123"
+          }
+        },
+        "json_text_key_order": "{\"entry\":{\"entry_id\":\"<opaque-id>\",\"work_id\":\"movie:tmdb:123\",\"title\":\"Example Movie\",\"media_type\":\"movie\",\"created_at\":\"<timestamp>\"},\"created\":true}",
+        "status": 201
+      },
+      "route": "POST /api/v1/media/watchlist"
+    },
+    {
+      "id": "media.watchlist-list",
+      "principal": "viewer:alice",
+      "request": {},
+      "response": {
+        "json": {
+          "entries": [
+            {
+              "created_at": "<timestamp>",
+              "entry_id": "<opaque-id>",
+              "media_type": "movie",
+              "title": "Example Movie",
+              "work_id": "movie:tmdb:123"
+            }
+          ],
+          "limit": 100,
+          "offset": 0
+        },
+        "json_text_key_order": "{\"entries\":[{\"entry_id\":\"<opaque-id>\",\"work_id\":\"movie:tmdb:123\",\"title\":\"Example Movie\",\"media_type\":\"movie\",\"created_at\":\"<timestamp>\"}],\"limit\":100,\"offset\":0}",
+        "status": 200
+      },
+      "route": "GET /api/v1/media/watchlist"
+    },
+    {
+      "id": "media.watchlist-remove",
+      "principal": "viewer:alice",
+      "request": {
+        "query": {
+          "entry_id": "<opaque-id>"
+        }
+      },
+      "response": {
+        "json": {
+          "removed": true
+        },
+        "json_text_key_order": "{\"removed\":true}",
+        "status": 200
+      },
+      "route": "DELETE /api/v1/media/watchlist"
+    },
+    {
+      "id": "media.progress-write",
+      "principal": "viewer:alice",
+      "request": {
+        "json": {
+          "duration_ms": 10000,
+          "offer_id": "m0-offer",
+          "position_ms": 2000
+        }
+      },
+      "response": {
+        "json": {
+          "progress": {
+            "duration_ms": 10000,
+            "edition_id": "jellyfin:item-example-1",
+            "position_ms": 2000,
+            "principal_scope": "viewer:alice",
+            "updated_at": "<timestamp>",
+            "watched": false,
+            "work_id": "movie:tmdb:123"
+          }
+        },
+        "json_text_key_order": "{\"progress\":{\"principal_scope\":\"viewer:alice\",\"work_id\":\"movie:tmdb:123\",\"edition_id\":\"jellyfin:item-example-1\",\"position_ms\":2000,\"duration_ms\":10000,\"watched\":false,\"updated_at\":\"<timestamp>\"}}",
+        "status": 200
+      },
+      "route": "POST /api/v1/media/progress"
+    },
+    {
+      "id": "media.content-ticket",
+      "principal": "viewer:alice",
+      "request": {},
+      "response": {
+        "json": {
+          "content_url": "/api/v1/media/offers/m0-offer/content",
+          "expires_in": 300
+        },
+        "json_text_key_order": "{\"content_url\":\"/api/v1/media/offers/m0-offer/content\",\"expires_in\":300}",
+        "status": 200
+      },
+      "route": "POST /api/v1/media/offers/{offer_id}/content-ticket"
+    },
+    {
+      "id": "media.offer-content-range",
+      "principal": "viewer:alice",
+      "request": {
+        "cookie": "<scoped-ticket>",
+        "headers": {
+          "Range": "bytes=5-15"
+        }
+      },
+      "response": {
+        "binary": {
+          "content_type": "video/mp4",
+          "sha256": "d83dc7aec5027107cf92f4136353bec59d0b7723a548dae1e5010510e4303d58",
+          "size_bytes": 11
+        },
+        "status": 206
+      },
+      "route": "GET /api/v1/media/offers/{offer_id}/content"
+    },
+    {
+      "id": "media.offer-content-head",
+      "principal": "viewer:alice",
+      "request": {
+        "cookie": "<scoped-ticket>"
+      },
+      "response": {
+        "status": 200
+      },
+      "route": "HEAD /api/v1/media/offers/{offer_id}/content"
+    },
+    {
+      "id": "compat.login",
+      "principal": "anonymous",
+      "request": {
+        "json": {
+          "Pw": "<redacted>",
+          "Username": "fixture-viewer"
+        }
+      },
+      "response": {
+        "json": {
+          "ServerId": "<opaque-id>",
+          "SessionInfo": {
+            "Client": "",
+            "DeviceId": "",
+            "DeviceName": "",
+            "ServerId": "<opaque-id>",
+            "UserId": "<opaque-id>",
+            "UserName": "Fixture Viewer"
+          },
+          "User": {
+            "Configuration": {
+              "RememberAudioSelections": false,
+              "RememberSubtitleSelections": false
+            },
+            "HasConfiguredEasyPassword": false,
+            "HasConfiguredPassword": true,
+            "HasPassword": true,
+            "Id": "<opaque-id>",
+            "Name": "Fixture Viewer",
+            "Policy": {
+              "EnableAllDevices": true,
+              "EnableAllFolders": true,
+              "EnableAudioPlaybackTranscoding": true,
+              "EnableContentDeletion": false,
+              "EnableContentDownloading": true,
+              "EnableLiveTvAccess": false,
+              "EnableLiveTvManagement": false,
+              "EnableMediaConversion": true,
+              "EnableMediaPlayback": true,
+              "EnablePlaybackRemuxing": true,
+              "EnablePublicSharing": false,
+              "EnableRemoteAccess": true,
+              "EnableRemoteControlOfOtherUsers": false,
+              "EnableSharedDeviceControl": false,
+              "EnableSyncTranscoding": true,
+              "EnableVideoPlaybackTranscoding": true,
+              "EnabledDevices": [],
+              "EnabledFolders": [],
+              "ForceRemoteSourceTranscoding": false,
+              "IsAdministrator": true,
+              "IsDisabled": false,
+              "IsHidden": false
+            },
+            "ServerId": "<opaque-id>"
+          }
+        },
+        "json_text_key_order": "{\"User\":{\"Name\":\"Fixture Viewer\",\"ServerId\":\"<opaque-id>\",\"Id\":\"<opaque-id>\",\"HasPassword\":true,\"HasConfiguredPassword\":true,\"HasConfiguredEasyPassword\":false,\"Policy\":{\"IsAdministrator\":true,\"IsHidden\":false,\"IsDisabled\":false,\"EnableMediaPlayback\":true,\"EnableRemoteAccess\":true,\"EnableRemoteControlOfOtherUsers\":false,\"EnableSharedDeviceControl\":false,\"EnablePlaybackRemuxing\":true,\"ForceRemoteSourceTranscoding\":false,\"EnableContentDeletion\":false,\"EnableContentDownloading\":true,\"EnableSyncTranscoding\":true,\"EnableAudioPlaybackTranscoding\":true,\"EnableVideoPlaybackTranscoding\":true,\"EnableMediaConversion\":true,\"EnableLiveTvAccess\":false,\"EnableLiveTvManagement\":false,\"EnablePublicSharing\":false,\"EnableAllDevices\":true,\"EnabledDevices\":[],\"EnableAllFolders\":true,\"EnabledFolders\":[]},\"Configuration\":{\"RememberAudioSelections\":false,\"RememberSubtitleSelections\":false}},\"SessionInfo\":{\"UserId\":\"<opaque-id>\",\"UserName\":\"Fixture Viewer\",\"DeviceId\":\"\",\"DeviceName\":\"\",\"Client\":\"\",\"ServerId\":\"<opaque-id>\"},\"ServerId\":\"<opaque-id>\"}",
+        "status": 200
+      },
+      "route": "POST /Users/AuthenticateByName"
+    },
+    {
+      "id": "compat.login-lowercase",
+      "principal": "anonymous",
+      "request": {
+        "json": {
+          "Pw": "<redacted>",
+          "Username": "fixture-viewer"
+        }
+      },
+      "response": {
+        "json": {
+          "ServerId": "<opaque-id>",
+          "SessionInfo": {
+            "Client": "",
+            "DeviceId": "",
+            "DeviceName": "",
+            "ServerId": "<opaque-id>",
+            "UserId": "<opaque-id>",
+            "UserName": "Fixture Viewer"
+          },
+          "User": {
+            "Configuration": {
+              "RememberAudioSelections": false,
+              "RememberSubtitleSelections": false
+            },
+            "HasConfiguredEasyPassword": false,
+            "HasConfiguredPassword": true,
+            "HasPassword": true,
+            "Id": "<opaque-id>",
+            "Name": "Fixture Viewer",
+            "Policy": {
+              "EnableAllDevices": true,
+              "EnableAllFolders": true,
+              "EnableAudioPlaybackTranscoding": true,
+              "EnableContentDeletion": false,
+              "EnableContentDownloading": true,
+              "EnableLiveTvAccess": false,
+              "EnableLiveTvManagement": false,
+              "EnableMediaConversion": true,
+              "EnableMediaPlayback": true,
+              "EnablePlaybackRemuxing": true,
+              "EnablePublicSharing": false,
+              "EnableRemoteAccess": true,
+              "EnableRemoteControlOfOtherUsers": false,
+              "EnableSharedDeviceControl": false,
+              "EnableSyncTranscoding": true,
+              "EnableVideoPlaybackTranscoding": true,
+              "EnabledDevices": [],
+              "EnabledFolders": [],
+              "ForceRemoteSourceTranscoding": false,
+              "IsAdministrator": true,
+              "IsDisabled": false,
+              "IsHidden": false
+            },
+            "ServerId": "<opaque-id>"
+          }
+        },
+        "json_text_key_order": "{\"User\":{\"Name\":\"Fixture Viewer\",\"ServerId\":\"<opaque-id>\",\"Id\":\"<opaque-id>\",\"HasPassword\":true,\"HasConfiguredPassword\":true,\"HasConfiguredEasyPassword\":false,\"Policy\":{\"IsAdministrator\":true,\"IsHidden\":false,\"IsDisabled\":false,\"EnableMediaPlayback\":true,\"EnableRemoteAccess\":true,\"EnableRemoteControlOfOtherUsers\":false,\"EnableSharedDeviceControl\":false,\"EnablePlaybackRemuxing\":true,\"ForceRemoteSourceTranscoding\":false,\"EnableContentDeletion\":false,\"EnableContentDownloading\":true,\"EnableSyncTranscoding\":true,\"EnableAudioPlaybackTranscoding\":true,\"EnableVideoPlaybackTranscoding\":true,\"EnableMediaConversion\":true,\"EnableLiveTvAccess\":false,\"EnableLiveTvManagement\":false,\"EnablePublicSharing\":false,\"EnableAllDevices\":true,\"EnabledDevices\":[],\"EnableAllFolders\":true,\"EnabledFolders\":[]},\"Configuration\":{\"RememberAudioSelections\":false,\"RememberSubtitleSelections\":false}},\"SessionInfo\":{\"UserId\":\"<opaque-id>\",\"UserName\":\"Fixture Viewer\",\"DeviceId\":\"\",\"DeviceName\":\"\",\"Client\":\"\",\"ServerId\":\"<opaque-id>\"},\"ServerId\":\"<opaque-id>\"}",
+        "status": 200
+      },
+      "route": "POST /Users/authenticatebyname"
+    },
+    {
+      "id": "compat.login-emby",
+      "principal": "anonymous",
+      "request": {
+        "json": {
+          "Pw": "<redacted>",
+          "Username": "fixture-viewer"
+        }
+      },
+      "response": {
+        "json": {
+          "ServerId": "<opaque-id>",
+          "SessionInfo": {
+            "Client": "",
+            "DeviceId": "",
+            "DeviceName": "",
+            "ServerId": "<opaque-id>",
+            "UserId": "<opaque-id>",
+            "UserName": "Fixture Viewer"
+          },
+          "User": {
+            "Configuration": {
+              "RememberAudioSelections": false,
+              "RememberSubtitleSelections": false
+            },
+            "HasConfiguredEasyPassword": false,
+            "HasConfiguredPassword": true,
+            "HasPassword": true,
+            "Id": "<opaque-id>",
+            "Name": "Fixture Viewer",
+            "Policy": {
+              "EnableAllDevices": true,
+              "EnableAllFolders": true,
+              "EnableAudioPlaybackTranscoding": true,
+              "EnableContentDeletion": false,
+              "EnableContentDownloading": true,
+              "EnableLiveTvAccess": false,
+              "EnableLiveTvManagement": false,
+              "EnableMediaConversion": true,
+              "EnableMediaPlayback": true,
+              "EnablePlaybackRemuxing": true,
+              "EnablePublicSharing": false,
+              "EnableRemoteAccess": true,
+              "EnableRemoteControlOfOtherUsers": false,
+              "EnableSharedDeviceControl": false,
+              "EnableSyncTranscoding": true,
+              "EnableVideoPlaybackTranscoding": true,
+              "EnabledDevices": [],
+              "EnabledFolders": [],
+              "ForceRemoteSourceTranscoding": false,
+              "IsAdministrator": true,
+              "IsDisabled": false,
+              "IsHidden": false
+            },
+            "ServerId": "<opaque-id>"
+          }
+        },
+        "json_text_key_order": "{\"User\":{\"Name\":\"Fixture Viewer\",\"ServerId\":\"<opaque-id>\",\"Id\":\"<opaque-id>\",\"HasPassword\":true,\"HasConfiguredPassword\":true,\"HasConfiguredEasyPassword\":false,\"Policy\":{\"IsAdministrator\":true,\"IsHidden\":false,\"IsDisabled\":false,\"EnableMediaPlayback\":true,\"EnableRemoteAccess\":true,\"EnableRemoteControlOfOtherUsers\":false,\"EnableSharedDeviceControl\":false,\"EnablePlaybackRemuxing\":true,\"ForceRemoteSourceTranscoding\":false,\"EnableContentDeletion\":false,\"EnableContentDownloading\":true,\"EnableSyncTranscoding\":true,\"EnableAudioPlaybackTranscoding\":true,\"EnableVideoPlaybackTranscoding\":true,\"EnableMediaConversion\":true,\"EnableLiveTvAccess\":false,\"EnableLiveTvManagement\":false,\"EnablePublicSharing\":false,\"EnableAllDevices\":true,\"EnabledDevices\":[],\"EnableAllFolders\":true,\"EnabledFolders\":[]},\"Configuration\":{\"RememberAudioSelections\":false,\"RememberSubtitleSelections\":false}},\"SessionInfo\":{\"UserId\":\"<opaque-id>\",\"UserName\":\"Fixture Viewer\",\"DeviceId\":\"\",\"DeviceName\":\"\",\"Client\":\"\",\"ServerId\":\"<opaque-id>\"},\"ServerId\":\"<opaque-id>\"}",
+        "status": 200
+      },
+      "route": "POST /emby/Users/AuthenticateByName"
+    },
+    {
+      "id": "compat.public-info",
+      "principal": "anonymous",
+      "request": {},
+      "response": {
+        "json": {
+          "Id": "<opaque-id>",
+          "LocalAddress": "",
+          "OperatingSystem": "Linux",
+          "ProductName": "Ozma",
+          "ServerName": "Ozma",
+          "StartupWizardCompleted": true,
+          "SupportsLibraryMonitor": false,
+          "Version": "10.10.7"
+        },
+        "json_text_key_order": "{\"LocalAddress\":\"\",\"ServerName\":\"Ozma\",\"Version\":\"10.10.7\",\"ProductName\":\"Ozma\",\"OperatingSystem\":\"Linux\",\"Id\":\"<opaque-id>\",\"StartupWizardCompleted\":true,\"SupportsLibraryMonitor\":false}",
+        "status": 200
+      },
+      "route": "GET /System/Info/Public"
+    },
+    {
+      "id": "compat.emby-public-info",
+      "principal": "anonymous",
+      "request": {},
+      "response": {
+        "json": {
+          "Id": "<opaque-id>",
+          "LocalAddress": "",
+          "OperatingSystem": "Linux",
+          "ProductName": "Ozma",
+          "ServerName": "Ozma",
+          "StartupWizardCompleted": true,
+          "SupportsLibraryMonitor": false,
+          "Version": "10.10.7"
+        },
+        "json_text_key_order": "{\"LocalAddress\":\"\",\"ServerName\":\"Ozma\",\"Version\":\"10.10.7\",\"ProductName\":\"Ozma\",\"OperatingSystem\":\"Linux\",\"Id\":\"<opaque-id>\",\"StartupWizardCompleted\":true,\"SupportsLibraryMonitor\":false}",
+        "status": 200
+      },
+      "route": "GET /emby/System/Info/Public"
+    },
+    {
+      "id": "compat.public-users",
+      "principal": "anonymous",
+      "request": {},
+      "response": {
+        "json": [],
+        "json_text_key_order": "[]",
+        "status": 200
+      },
+      "route": "GET /users/public"
+    },
+    {
+      "id": "compat.capital-public-users",
+      "principal": "anonymous",
+      "request": {},
+      "response": {
+        "json": [],
+        "json_text_key_order": "[]",
+        "status": 200
+      },
+      "route": "GET /Users/Public"
+    },
+    {
+      "id": "compat.emby-public-users",
+      "principal": "anonymous",
+      "request": {},
+      "response": {
+        "json": [],
+        "json_text_key_order": "[]",
+        "status": 200
+      },
+      "route": "GET /emby/Users/Public"
+    },
+    {
+      "id": "compat.quick-connect",
+      "principal": "anonymous",
+      "request": {},
+      "response": {
+        "json": {
+          "Enabled": false
+        },
+        "json_text_key_order": "{\"Enabled\":false}",
+        "status": 200
+      },
+      "route": "GET /QuickConnect/Enabled"
+    },
+    {
+      "id": "compat.emby-quick-connect",
+      "principal": "anonymous",
+      "request": {},
+      "response": {
+        "json": {
+          "Enabled": false
+        },
+        "json_text_key_order": "{\"Enabled\":false}",
+        "status": 200
+      },
+      "route": "GET /emby/QuickConnect/Enabled"
+    },
+    {
+      "id": "compat.branding",
+      "principal": "anonymous",
+      "request": {},
+      "response": {
+        "json": {
+          "CustomCss": "",
+          "LoginDisclaimer": "",
+          "SplashscreenEnabled": false
+        },
+        "json_text_key_order": "{\"LoginDisclaimer\":\"\",\"CustomCss\":\"\",\"SplashscreenEnabled\":false}",
+        "status": 200
+      },
+      "route": "GET /Branding/Configuration"
+    },
+    {
+      "id": "compat.emby-branding",
+      "principal": "anonymous",
+      "request": {},
+      "response": {
+        "json": {
+          "CustomCss": "",
+          "LoginDisclaimer": "",
+          "SplashscreenEnabled": false
+        },
+        "json_text_key_order": "{\"LoginDisclaimer\":\"\",\"CustomCss\":\"\",\"SplashscreenEnabled\":false}",
+        "status": 200
+      },
+      "route": "GET /emby/Branding/Configuration"
+    },
+    {
+      "id": "compat.system-info",
+      "principal": "media-browser-viewer",
+      "request": {},
+      "response": {
+        "json": {
+          "Id": "<opaque-id>",
+          "LocalAddress": "",
+          "OperatingSystem": "Linux",
+          "ProductName": "Ozma",
+          "ServerName": "Ozma",
+          "StartupWizardCompleted": true,
+          "SupportsLibraryMonitor": false,
+          "Version": "10.10.7"
+        },
+        "json_text_key_order": "{\"LocalAddress\":\"\",\"ServerName\":\"Ozma\",\"Version\":\"10.10.7\",\"ProductName\":\"Ozma\",\"OperatingSystem\":\"Linux\",\"Id\":\"<opaque-id>\",\"StartupWizardCompleted\":true,\"SupportsLibraryMonitor\":false}",
+        "status": 200
+      },
+      "route": "GET /System/Info"
+    },
+    {
+      "id": "compat.emby-system-info",
+      "principal": "media-browser-viewer",
+      "request": {},
+      "response": {
+        "json": {
+          "Id": "<opaque-id>",
+          "LocalAddress": "",
+          "OperatingSystem": "Linux",
+          "ProductName": "Ozma",
+          "ServerName": "Ozma",
+          "StartupWizardCompleted": true,
+          "SupportsLibraryMonitor": false,
+          "Version": "10.10.7"
+        },
+        "json_text_key_order": "{\"LocalAddress\":\"\",\"ServerName\":\"Ozma\",\"Version\":\"10.10.7\",\"ProductName\":\"Ozma\",\"OperatingSystem\":\"Linux\",\"Id\":\"<opaque-id>\",\"StartupWizardCompleted\":true,\"SupportsLibraryMonitor\":false}",
+        "status": 200
+      },
+      "route": "GET /emby/System/Info"
+    },
+    {
+      "id": "compat.system-endpoint",
+      "principal": "media-browser-viewer",
+      "request": {},
+      "response": {
+        "json": {
+          "IsInNetwork": true,
+          "IsLocal": true
+        },
+        "json_text_key_order": "{\"IsLocal\":true,\"IsInNetwork\":true}",
+        "status": 200
+      },
+      "route": "GET /System/Endpoint"
+    },
+    {
+      "id": "compat.emby-system-endpoint",
+      "principal": "media-browser-viewer",
+      "request": {},
+      "response": {
+        "json": {
+          "IsInNetwork": true,
+          "IsLocal": true
+        },
+        "json_text_key_order": "{\"IsLocal\":true,\"IsInNetwork\":true}",
+        "status": 200
+      },
+      "route": "GET /emby/System/Endpoint"
+    },
+    {
+      "id": "compat.display-preferences",
+      "principal": "media-browser-viewer",
+      "request": {
+        "query": {
+          "client": "emby",
+          "userId": "<opaque-id>"
+        }
+      },
+      "response": {
+        "json": {
+          "CustomPrefs": {},
+          "Id": "usersettings",
+          "IndexBy": "SortName",
+          "PrimaryImageHeight": 250,
+          "PrimaryImageWidth": 250,
+          "RememberIndexing": false,
+          "SortBy": "SortName"
+        },
+        "json_text_key_order": "{\"Id\":\"usersettings\",\"SortBy\":\"SortName\",\"IndexBy\":\"SortName\",\"RememberIndexing\":false,\"PrimaryImageWidth\":250,\"PrimaryImageHeight\":250,\"CustomPrefs\":{}}",
+        "status": 200
+      },
+      "route": "GET /DisplayPreferences/{preference_id}"
+    },
+    {
+      "id": "compat.emby-display-preferences",
+      "principal": "media-browser-viewer",
+      "request": {
+        "query": {
+          "client": "emby",
+          "userId": "<opaque-id>"
+        }
+      },
+      "response": {
+        "json": {
+          "CustomPrefs": {},
+          "Id": "usersettings",
+          "IndexBy": "SortName",
+          "PrimaryImageHeight": 250,
+          "PrimaryImageWidth": 250,
+          "RememberIndexing": false,
+          "SortBy": "SortName"
+        },
+        "json_text_key_order": "{\"Id\":\"usersettings\",\"SortBy\":\"SortName\",\"IndexBy\":\"SortName\",\"RememberIndexing\":false,\"PrimaryImageWidth\":250,\"PrimaryImageHeight\":250,\"CustomPrefs\":{}}",
+        "status": 200
+      },
+      "route": "GET /emby/DisplayPreferences/{preference_id}"
+    },
+    {
+      "id": "compat.get-user",
+      "principal": "media-browser-viewer",
+      "request": {},
+      "response": {
+        "json": {
+          "Configuration": {
+            "RememberAudioSelections": false,
+            "RememberSubtitleSelections": false
+          },
+          "HasConfiguredEasyPassword": false,
+          "HasConfiguredPassword": true,
+          "HasPassword": true,
+          "Id": "<opaque-id>",
+          "Name": "Fixture Viewer",
+          "Policy": {
+            "EnableAllDevices": true,
+            "EnableAllFolders": true,
+            "EnableAudioPlaybackTranscoding": true,
+            "EnableContentDeletion": false,
+            "EnableContentDownloading": true,
+            "EnableLiveTvAccess": false,
+            "EnableLiveTvManagement": false,
+            "EnableMediaConversion": true,
+            "EnableMediaPlayback": true,
+            "EnablePlaybackRemuxing": true,
+            "EnablePublicSharing": false,
+            "EnableRemoteAccess": true,
+            "EnableRemoteControlOfOtherUsers": false,
+            "EnableSharedDeviceControl": false,
+            "EnableSyncTranscoding": true,
+            "EnableVideoPlaybackTranscoding": true,
+            "EnabledDevices": [],
+            "EnabledFolders": [],
+            "ForceRemoteSourceTranscoding": false,
+            "IsAdministrator": true,
+            "IsDisabled": false,
+            "IsHidden": false
+          },
+          "ServerId": "<opaque-id>"
+        },
+        "json_text_key_order": "{\"Name\":\"Fixture Viewer\",\"ServerId\":\"<opaque-id>\",\"Id\":\"<opaque-id>\",\"HasPassword\":true,\"HasConfiguredPassword\":true,\"HasConfiguredEasyPassword\":false,\"Policy\":{\"IsAdministrator\":true,\"IsHidden\":false,\"IsDisabled\":false,\"EnableMediaPlayback\":true,\"EnableRemoteAccess\":true,\"EnableRemoteControlOfOtherUsers\":false,\"EnableSharedDeviceControl\":false,\"EnablePlaybackRemuxing\":true,\"ForceRemoteSourceTranscoding\":false,\"EnableContentDeletion\":false,\"EnableContentDownloading\":true,\"EnableSyncTranscoding\":true,\"EnableAudioPlaybackTranscoding\":true,\"EnableVideoPlaybackTranscoding\":true,\"EnableMediaConversion\":true,\"EnableLiveTvAccess\":false,\"EnableLiveTvManagement\":false,\"EnablePublicSharing\":false,\"EnableAllDevices\":true,\"EnabledDevices\":[],\"EnableAllFolders\":true,\"EnabledFolders\":[]},\"Configuration\":{\"RememberAudioSelections\":false,\"RememberSubtitleSelections\":false}}",
+        "status": 200
+      },
+      "route": "GET /Users/{user_id}"
+    },
+    {
+      "id": "compat.emby-get-user",
+      "principal": "media-browser-viewer",
+      "request": {},
+      "response": {
+        "json": {
+          "Configuration": {
+            "RememberAudioSelections": false,
+            "RememberSubtitleSelections": false
+          },
+          "HasConfiguredEasyPassword": false,
+          "HasConfiguredPassword": true,
+          "HasPassword": true,
+          "Id": "<opaque-id>",
+          "Name": "Fixture Viewer",
+          "Policy": {
+            "EnableAllDevices": true,
+            "EnableAllFolders": true,
+            "EnableAudioPlaybackTranscoding": true,
+            "EnableContentDeletion": false,
+            "EnableContentDownloading": true,
+            "EnableLiveTvAccess": false,
+            "EnableLiveTvManagement": false,
+            "EnableMediaConversion": true,
+            "EnableMediaPlayback": true,
+            "EnablePlaybackRemuxing": true,
+            "EnablePublicSharing": false,
+            "EnableRemoteAccess": true,
+            "EnableRemoteControlOfOtherUsers": false,
+            "EnableSharedDeviceControl": false,
+            "EnableSyncTranscoding": true,
+            "EnableVideoPlaybackTranscoding": true,
+            "EnabledDevices": [],
+            "EnabledFolders": [],
+            "ForceRemoteSourceTranscoding": false,
+            "IsAdministrator": true,
+            "IsDisabled": false,
+            "IsHidden": false
+          },
+          "ServerId": "<opaque-id>"
+        },
+        "json_text_key_order": "{\"Name\":\"Fixture Viewer\",\"ServerId\":\"<opaque-id>\",\"Id\":\"<opaque-id>\",\"HasPassword\":true,\"HasConfiguredPassword\":true,\"HasConfiguredEasyPassword\":false,\"Policy\":{\"IsAdministrator\":true,\"IsHidden\":false,\"IsDisabled\":false,\"EnableMediaPlayback\":true,\"EnableRemoteAccess\":true,\"EnableRemoteControlOfOtherUsers\":false,\"EnableSharedDeviceControl\":false,\"EnablePlaybackRemuxing\":true,\"ForceRemoteSourceTranscoding\":false,\"EnableContentDeletion\":false,\"EnableContentDownloading\":true,\"EnableSyncTranscoding\":true,\"EnableAudioPlaybackTranscoding\":true,\"EnableVideoPlaybackTranscoding\":true,\"EnableMediaConversion\":true,\"EnableLiveTvAccess\":false,\"EnableLiveTvManagement\":false,\"EnablePublicSharing\":false,\"EnableAllDevices\":true,\"EnabledDevices\":[],\"EnableAllFolders\":true,\"EnabledFolders\":[]},\"Configuration\":{\"RememberAudioSelections\":false,\"RememberSubtitleSelections\":false}}",
+        "status": 200
+      },
+      "route": "GET /emby/Users/{user_id}"
+    },
+    {
+      "id": "compat.users-me",
+      "principal": "media-browser-viewer",
+      "request": {},
+      "response": {
+        "json": {
+          "Configuration": {
+            "RememberAudioSelections": false,
+            "RememberSubtitleSelections": false
+          },
+          "HasConfiguredEasyPassword": false,
+          "HasConfiguredPassword": true,
+          "HasPassword": true,
+          "Id": "<opaque-id>",
+          "Name": "Fixture Viewer",
+          "Policy": {
+            "EnableAllDevices": true,
+            "EnableAllFolders": true,
+            "EnableAudioPlaybackTranscoding": true,
+            "EnableContentDeletion": false,
+            "EnableContentDownloading": true,
+            "EnableLiveTvAccess": false,
+            "EnableLiveTvManagement": false,
+            "EnableMediaConversion": true,
+            "EnableMediaPlayback": true,
+            "EnablePlaybackRemuxing": true,
+            "EnablePublicSharing": false,
+            "EnableRemoteAccess": true,
+            "EnableRemoteControlOfOtherUsers": false,
+            "EnableSharedDeviceControl": false,
+            "EnableSyncTranscoding": true,
+            "EnableVideoPlaybackTranscoding": true,
+            "EnabledDevices": [],
+            "EnabledFolders": [],
+            "ForceRemoteSourceTranscoding": false,
+            "IsAdministrator": true,
+            "IsDisabled": false,
+            "IsHidden": false
+          },
+          "ServerId": "<opaque-id>"
+        },
+        "json_text_key_order": "{\"Name\":\"Fixture Viewer\",\"ServerId\":\"<opaque-id>\",\"Id\":\"<opaque-id>\",\"HasPassword\":true,\"HasConfiguredPassword\":true,\"HasConfiguredEasyPassword\":false,\"Policy\":{\"IsAdministrator\":true,\"IsHidden\":false,\"IsDisabled\":false,\"EnableMediaPlayback\":true,\"EnableRemoteAccess\":true,\"EnableRemoteControlOfOtherUsers\":false,\"EnableSharedDeviceControl\":false,\"EnablePlaybackRemuxing\":true,\"ForceRemoteSourceTranscoding\":false,\"EnableContentDeletion\":false,\"EnableContentDownloading\":true,\"EnableSyncTranscoding\":true,\"EnableAudioPlaybackTranscoding\":true,\"EnableVideoPlaybackTranscoding\":true,\"EnableMediaConversion\":true,\"EnableLiveTvAccess\":false,\"EnableLiveTvManagement\":false,\"EnablePublicSharing\":false,\"EnableAllDevices\":true,\"EnabledDevices\":[],\"EnableAllFolders\":true,\"EnabledFolders\":[]},\"Configuration\":{\"RememberAudioSelections\":false,\"RememberSubtitleSelections\":false}}",
+        "status": 200
+      },
+      "route": "GET /Users/Me"
+    },
+    {
+      "id": "compat.emby-users-me",
+      "principal": "media-browser-viewer",
+      "request": {},
+      "response": {
+        "json": {
+          "Configuration": {
+            "RememberAudioSelections": false,
+            "RememberSubtitleSelections": false
+          },
+          "HasConfiguredEasyPassword": false,
+          "HasConfiguredPassword": true,
+          "HasPassword": true,
+          "Id": "<opaque-id>",
+          "Name": "Fixture Viewer",
+          "Policy": {
+            "EnableAllDevices": true,
+            "EnableAllFolders": true,
+            "EnableAudioPlaybackTranscoding": true,
+            "EnableContentDeletion": false,
+            "EnableContentDownloading": true,
+            "EnableLiveTvAccess": false,
+            "EnableLiveTvManagement": false,
+            "EnableMediaConversion": true,
+            "EnableMediaPlayback": true,
+            "EnablePlaybackRemuxing": true,
+            "EnablePublicSharing": false,
+            "EnableRemoteAccess": true,
+            "EnableRemoteControlOfOtherUsers": false,
+            "EnableSharedDeviceControl": false,
+            "EnableSyncTranscoding": true,
+            "EnableVideoPlaybackTranscoding": true,
+            "EnabledDevices": [],
+            "EnabledFolders": [],
+            "ForceRemoteSourceTranscoding": false,
+            "IsAdministrator": true,
+            "IsDisabled": false,
+            "IsHidden": false
+          },
+          "ServerId": "<opaque-id>"
+        },
+        "json_text_key_order": "{\"Name\":\"Fixture Viewer\",\"ServerId\":\"<opaque-id>\",\"Id\":\"<opaque-id>\",\"HasPassword\":true,\"HasConfiguredPassword\":true,\"HasConfiguredEasyPassword\":false,\"Policy\":{\"IsAdministrator\":true,\"IsHidden\":false,\"IsDisabled\":false,\"EnableMediaPlayback\":true,\"EnableRemoteAccess\":true,\"EnableRemoteControlOfOtherUsers\":false,\"EnableSharedDeviceControl\":false,\"EnablePlaybackRemuxing\":true,\"ForceRemoteSourceTranscoding\":false,\"EnableContentDeletion\":false,\"EnableContentDownloading\":true,\"EnableSyncTranscoding\":true,\"EnableAudioPlaybackTranscoding\":true,\"EnableVideoPlaybackTranscoding\":true,\"EnableMediaConversion\":true,\"EnableLiveTvAccess\":false,\"EnableLiveTvManagement\":false,\"EnablePublicSharing\":false,\"EnableAllDevices\":true,\"EnabledDevices\":[],\"EnableAllFolders\":true,\"EnabledFolders\":[]},\"Configuration\":{\"RememberAudioSelections\":false,\"RememberSubtitleSelections\":false}}",
+        "status": 200
+      },
+      "route": "GET /emby/Users/Me"
+    },
+    {
+      "id": "compat.user-views",
+      "principal": "media-browser-viewer",
+      "request": {},
+      "response": {
+        "json": {
+          "Items": [
+            {
+              "ChildCount": 4,
+              "CollectionType": "movies",
+              "Id": "<opaque-id>",
+              "IsFolder": true,
+              "Name": "Movies",
+              "ServerId": "<opaque-id>",
+              "Type": "CollectionFolder"
+            },
+            {
+              "ChildCount": 0,
+              "CollectionType": "tvshows",
+              "Id": "<opaque-id>",
+              "IsFolder": true,
+              "Name": "Series",
+              "ServerId": "<opaque-id>",
+              "Type": "CollectionFolder"
+            }
+          ],
+          "TotalRecordCount": 2
+        },
+        "json_text_key_order": "{\"Items\":[{\"Name\":\"Movies\",\"Id\":\"<opaque-id>\",\"ServerId\":\"<opaque-id>\",\"Type\":\"CollectionFolder\",\"CollectionType\":\"movies\",\"IsFolder\":true,\"ChildCount\":4},{\"Name\":\"Series\",\"Id\":\"<opaque-id>\",\"ServerId\":\"<opaque-id>\",\"Type\":\"CollectionFolder\",\"CollectionType\":\"tvshows\",\"IsFolder\":true,\"ChildCount\":0}],\"TotalRecordCount\":2}",
+        "status": 200
+      },
+      "route": "GET /Users/{user_id}/Views"
+    },
+    {
+      "id": "compat.emby-user-views",
+      "principal": "media-browser-viewer",
+      "request": {},
+      "response": {
+        "json": {
+          "Items": [
+            {
+              "ChildCount": 4,
+              "CollectionType": "movies",
+              "Id": "<opaque-id>",
+              "IsFolder": true,
+              "Name": "Movies",
+              "ServerId": "<opaque-id>",
+              "Type": "CollectionFolder"
+            },
+            {
+              "ChildCount": 0,
+              "CollectionType": "tvshows",
+              "Id": "<opaque-id>",
+              "IsFolder": true,
+              "Name": "Series",
+              "ServerId": "<opaque-id>",
+              "Type": "CollectionFolder"
+            }
+          ],
+          "TotalRecordCount": 2
+        },
+        "json_text_key_order": "{\"Items\":[{\"Name\":\"Movies\",\"Id\":\"<opaque-id>\",\"ServerId\":\"<opaque-id>\",\"Type\":\"CollectionFolder\",\"CollectionType\":\"movies\",\"IsFolder\":true,\"ChildCount\":4},{\"Name\":\"Series\",\"Id\":\"<opaque-id>\",\"ServerId\":\"<opaque-id>\",\"Type\":\"CollectionFolder\",\"CollectionType\":\"tvshows\",\"IsFolder\":true,\"ChildCount\":0}],\"TotalRecordCount\":2}",
+        "status": 200
+      },
+      "route": "GET /emby/Users/{user_id}/Views"
+    },
+    {
+      "id": "compat.all-user-views",
+      "principal": "media-browser-viewer",
+      "request": {
+        "query": {
+          "userId": "<opaque-id>"
+        }
+      },
+      "response": {
+        "json": {
+          "Items": [
+            {
+              "ChildCount": 4,
+              "CollectionType": "movies",
+              "Id": "<opaque-id>",
+              "IsFolder": true,
+              "Name": "Movies",
+              "ServerId": "<opaque-id>",
+              "Type": "CollectionFolder"
+            },
+            {
+              "ChildCount": 0,
+              "CollectionType": "tvshows",
+              "Id": "<opaque-id>",
+              "IsFolder": true,
+              "Name": "Series",
+              "ServerId": "<opaque-id>",
+              "Type": "CollectionFolder"
+            }
+          ],
+          "TotalRecordCount": 2
+        },
+        "json_text_key_order": "{\"Items\":[{\"Name\":\"Movies\",\"Id\":\"<opaque-id>\",\"ServerId\":\"<opaque-id>\",\"Type\":\"CollectionFolder\",\"CollectionType\":\"movies\",\"IsFolder\":true,\"ChildCount\":4},{\"Name\":\"Series\",\"Id\":\"<opaque-id>\",\"ServerId\":\"<opaque-id>\",\"Type\":\"CollectionFolder\",\"CollectionType\":\"tvshows\",\"IsFolder\":true,\"ChildCount\":0}],\"TotalRecordCount\":2}",
+        "status": 200
+      },
+      "route": "GET /UserViews"
+    },
+    {
+      "id": "compat.emby-user-views",
+      "principal": "media-browser-viewer",
+      "request": {
+        "query": {
+          "userId": "<opaque-id>"
+        }
+      },
+      "response": {
+        "json": {
+          "Items": [
+            {
+              "ChildCount": 4,
+              "CollectionType": "movies",
+              "Id": "<opaque-id>",
+              "IsFolder": true,
+              "Name": "Movies",
+              "ServerId": "<opaque-id>",
+              "Type": "CollectionFolder"
+            },
+            {
+              "ChildCount": 0,
+              "CollectionType": "tvshows",
+              "Id": "<opaque-id>",
+              "IsFolder": true,
+              "Name": "Series",
+              "ServerId": "<opaque-id>",
+              "Type": "CollectionFolder"
+            }
+          ],
+          "TotalRecordCount": 2
+        },
+        "json_text_key_order": "{\"Items\":[{\"Name\":\"Movies\",\"Id\":\"<opaque-id>\",\"ServerId\":\"<opaque-id>\",\"Type\":\"CollectionFolder\",\"CollectionType\":\"movies\",\"IsFolder\":true,\"ChildCount\":4},{\"Name\":\"Series\",\"Id\":\"<opaque-id>\",\"ServerId\":\"<opaque-id>\",\"Type\":\"CollectionFolder\",\"CollectionType\":\"tvshows\",\"IsFolder\":true,\"ChildCount\":0}],\"TotalRecordCount\":2}",
+        "status": 200
+      },
+      "route": "GET /emby/UserViews"
+    },
+    {
+      "id": "compat.syncplay-list",
+      "principal": "media-browser-viewer",
+      "request": {},
+      "response": {
+        "json": [],
+        "json_text_key_order": "[]",
+        "status": 200
+      },
+      "route": "GET /SyncPlay/List"
+    },
+    {
+      "id": "compat.emby-syncplay-list",
+      "principal": "media-browser-viewer",
+      "request": {},
+      "response": {
+        "json": [],
+        "json_text_key_order": "[]",
+        "status": 200
+      },
+      "route": "GET /emby/SyncPlay/List"
+    },
+    {
+      "id": "compat.items",
+      "principal": "media-browser-viewer",
+      "request": {
+        "query": {
+          "Limit": 10,
+          "ParentId": "<opaque-id>"
+        }
+      },
+      "response": {
+        "json": {
+          "Items": [
+            {
+              "CanPlay": true,
+              "Id": "<opaque-id>",
+              "ImageTags": {
+                "Primary": "8eba424d5bae7f7f4b995232c674847c77a1ccf6ac19d4c45607fd6e90a0f958"
+              },
+              "IsFolder": false,
+              "MediaSourceCount": 1,
+              "MediaType": "Video",
+              "Name": "Example Movie",
+              "Overview": "Sanitized local synopsis",
+              "ProviderIds": {
+                "Tmdb": "123"
+              },
+              "RunTimeTicks": 100000000,
+              "ServerId": "<opaque-id>",
+              "Tags": [
+                "fixture"
+              ],
+              "Type": "Movie",
+              "UserData": {
+                "PlaybackPositionTicks": 0,
+                "Played": false
+              }
+            },
+            {
+              "CanPlay": true,
+              "Id": "<opaque-id>",
+              "IsFolder": false,
+              "MediaSourceCount": 1,
+              "MediaType": "Video",
+              "Name": "HLS Fixture",
+              "ProviderIds": {
+                "Tmdb": "789"
+              },
+              "ServerId": "<opaque-id>",
+              "Type": "Movie",
+              "UserData": {}
+            },
+            {
+              "CanPlay": false,
+              "Id": "<opaque-id>",
+              "IsFolder": false,
+              "MediaSourceCount": 0,
+              "MediaType": "Video",
+              "Name": "Native Sample",
+              "ProviderIds": {},
+              "ServerId": "<opaque-id>",
+              "Type": "Movie",
+              "UserData": {}
+            },
+            {
+              "CanPlay": false,
+              "Id": "<opaque-id>",
+              "IsFolder": false,
+              "MediaSourceCount": 0,
+              "MediaType": "Video",
+              "Name": "Private Sample",
+              "ProviderIds": {
+                "Tmdb": "456"
+              },
+              "ServerId": "<opaque-id>",
+              "Type": "Movie",
+              "UserData": {}
+            }
+          ],
+          "ServerId": "<opaque-id>",
+          "StartIndex": 0,
+          "TotalRecordCount": 4
+        },
+        "json_text_key_order": "{\"Items\":[{\"Id\":\"<opaque-id>\",\"Name\":\"Example Movie\",\"Type\":\"Movie\",\"MediaType\":\"Video\",\"IsFolder\":false,\"CanPlay\":true,\"MediaSourceCount\":1,\"ServerId\":\"<opaque-id>\",\"ProviderIds\":{\"Tmdb\":\"123\"},\"UserData\":{\"PlaybackPositionTicks\":0,\"Played\":false},\"Overview\":\"Sanitized local synopsis\",\"Tags\":[\"fixture\"],\"RunTimeTicks\":100000000,\"ImageTags\":{\"Primary\":\"8eba424d5bae7f7f4b995232c674847c77a1ccf6ac19d4c45607fd6e90a0f958\"}},{\"Id\":\"<opaque-id>\",\"Name\":\"HLS Fixture\",\"Type\":\"Movie\",\"MediaType\":\"Video\",\"IsFolder\":false,\"CanPlay\":true,\"MediaSourceCount\":1,\"ServerId\":\"<opaque-id>\",\"ProviderIds\":{\"Tmdb\":\"789\"},\"UserData\":{}},{\"Id\":\"<opaque-id>\",\"Name\":\"Native Sample\",\"Type\":\"Movie\",\"MediaType\":\"Video\",\"IsFolder\":false,\"CanPlay\":false,\"MediaSourceCount\":0,\"ServerId\":\"<opaque-id>\",\"ProviderIds\":{},\"UserData\":{}},{\"Id\":\"<opaque-id>\",\"Name\":\"Private Sample\",\"Type\":\"Movie\",\"MediaType\":\"Video\",\"IsFolder\":false,\"CanPlay\":false,\"MediaSourceCount\":0,\"ServerId\":\"<opaque-id>\",\"ProviderIds\":{\"Tmdb\":\"456\"},\"UserData\":{}}],\"TotalRecordCount\":4,\"StartIndex\":0,\"ServerId\":\"<opaque-id>\"}",
+        "status": 200
+      },
+      "route": "GET /Items"
+    },
+    {
+      "id": "compat.emby-items",
+      "principal": "media-browser-viewer",
+      "request": {
+        "query": {
+          "Limit": 10,
+          "ParentId": "<opaque-id>"
+        }
+      },
+      "response": {
+        "json": {
+          "Items": [
+            {
+              "CanPlay": true,
+              "Id": "<opaque-id>",
+              "ImageTags": {
+                "Primary": "8eba424d5bae7f7f4b995232c674847c77a1ccf6ac19d4c45607fd6e90a0f958"
+              },
+              "IsFolder": false,
+              "MediaSourceCount": 1,
+              "MediaType": "Video",
+              "Name": "Example Movie",
+              "Overview": "Sanitized local synopsis",
+              "ProviderIds": {
+                "Tmdb": "123"
+              },
+              "RunTimeTicks": 100000000,
+              "ServerId": "<opaque-id>",
+              "Tags": [
+                "fixture"
+              ],
+              "Type": "Movie",
+              "UserData": {
+                "PlaybackPositionTicks": 0,
+                "Played": false
+              }
+            },
+            {
+              "CanPlay": true,
+              "Id": "<opaque-id>",
+              "IsFolder": false,
+              "MediaSourceCount": 1,
+              "MediaType": "Video",
+              "Name": "HLS Fixture",
+              "ProviderIds": {
+                "Tmdb": "789"
+              },
+              "ServerId": "<opaque-id>",
+              "Type": "Movie",
+              "UserData": {}
+            },
+            {
+              "CanPlay": false,
+              "Id": "<opaque-id>",
+              "IsFolder": false,
+              "MediaSourceCount": 0,
+              "MediaType": "Video",
+              "Name": "Native Sample",
+              "ProviderIds": {},
+              "ServerId": "<opaque-id>",
+              "Type": "Movie",
+              "UserData": {}
+            },
+            {
+              "CanPlay": false,
+              "Id": "<opaque-id>",
+              "IsFolder": false,
+              "MediaSourceCount": 0,
+              "MediaType": "Video",
+              "Name": "Private Sample",
+              "ProviderIds": {
+                "Tmdb": "456"
+              },
+              "ServerId": "<opaque-id>",
+              "Type": "Movie",
+              "UserData": {}
+            }
+          ],
+          "ServerId": "<opaque-id>",
+          "StartIndex": 0,
+          "TotalRecordCount": 4
+        },
+        "json_text_key_order": "{\"Items\":[{\"Id\":\"<opaque-id>\",\"Name\":\"Example Movie\",\"Type\":\"Movie\",\"MediaType\":\"Video\",\"IsFolder\":false,\"CanPlay\":true,\"MediaSourceCount\":1,\"ServerId\":\"<opaque-id>\",\"ProviderIds\":{\"Tmdb\":\"123\"},\"UserData\":{\"PlaybackPositionTicks\":0,\"Played\":false},\"Overview\":\"Sanitized local synopsis\",\"Tags\":[\"fixture\"],\"RunTimeTicks\":100000000,\"ImageTags\":{\"Primary\":\"8eba424d5bae7f7f4b995232c674847c77a1ccf6ac19d4c45607fd6e90a0f958\"}},{\"Id\":\"<opaque-id>\",\"Name\":\"HLS Fixture\",\"Type\":\"Movie\",\"MediaType\":\"Video\",\"IsFolder\":false,\"CanPlay\":true,\"MediaSourceCount\":1,\"ServerId\":\"<opaque-id>\",\"ProviderIds\":{\"Tmdb\":\"789\"},\"UserData\":{}},{\"Id\":\"<opaque-id>\",\"Name\":\"Native Sample\",\"Type\":\"Movie\",\"MediaType\":\"Video\",\"IsFolder\":false,\"CanPlay\":false,\"MediaSourceCount\":0,\"ServerId\":\"<opaque-id>\",\"ProviderIds\":{},\"UserData\":{}},{\"Id\":\"<opaque-id>\",\"Name\":\"Private Sample\",\"Type\":\"Movie\",\"MediaType\":\"Video\",\"IsFolder\":false,\"CanPlay\":false,\"MediaSourceCount\":0,\"ServerId\":\"<opaque-id>\",\"ProviderIds\":{\"Tmdb\":\"456\"},\"UserData\":{}}],\"TotalRecordCount\":4,\"StartIndex\":0,\"ServerId\":\"<opaque-id>\"}",
+        "status": 200
+      },
+      "route": "GET /emby/Items"
+    },
+    {
+      "id": "compat.user-items",
+      "principal": "media-browser-viewer",
+      "request": {
+        "query": {
+          "Limit": 10,
+          "ParentId": "<opaque-id>"
+        }
+      },
+      "response": {
+        "json": {
+          "Items": [
+            {
+              "CanPlay": true,
+              "Id": "<opaque-id>",
+              "ImageTags": {
+                "Primary": "8eba424d5bae7f7f4b995232c674847c77a1ccf6ac19d4c45607fd6e90a0f958"
+              },
+              "IsFolder": false,
+              "MediaSourceCount": 1,
+              "MediaType": "Video",
+              "Name": "Example Movie",
+              "Overview": "Sanitized local synopsis",
+              "ProviderIds": {
+                "Tmdb": "123"
+              },
+              "RunTimeTicks": 100000000,
+              "ServerId": "<opaque-id>",
+              "Tags": [
+                "fixture"
+              ],
+              "Type": "Movie",
+              "UserData": {
+                "PlaybackPositionTicks": 0,
+                "Played": false
+              }
+            },
+            {
+              "CanPlay": true,
+              "Id": "<opaque-id>",
+              "IsFolder": false,
+              "MediaSourceCount": 1,
+              "MediaType": "Video",
+              "Name": "HLS Fixture",
+              "ProviderIds": {
+                "Tmdb": "789"
+              },
+              "ServerId": "<opaque-id>",
+              "Type": "Movie",
+              "UserData": {}
+            },
+            {
+              "CanPlay": false,
+              "Id": "<opaque-id>",
+              "IsFolder": false,
+              "MediaSourceCount": 0,
+              "MediaType": "Video",
+              "Name": "Native Sample",
+              "ProviderIds": {},
+              "ServerId": "<opaque-id>",
+              "Type": "Movie",
+              "UserData": {}
+            },
+            {
+              "CanPlay": false,
+              "Id": "<opaque-id>",
+              "IsFolder": false,
+              "MediaSourceCount": 0,
+              "MediaType": "Video",
+              "Name": "Private Sample",
+              "ProviderIds": {
+                "Tmdb": "456"
+              },
+              "ServerId": "<opaque-id>",
+              "Type": "Movie",
+              "UserData": {}
+            }
+          ],
+          "ServerId": "<opaque-id>",
+          "StartIndex": 0,
+          "TotalRecordCount": 4
+        },
+        "json_text_key_order": "{\"Items\":[{\"Id\":\"<opaque-id>\",\"Name\":\"Example Movie\",\"Type\":\"Movie\",\"MediaType\":\"Video\",\"IsFolder\":false,\"CanPlay\":true,\"MediaSourceCount\":1,\"ServerId\":\"<opaque-id>\",\"ProviderIds\":{\"Tmdb\":\"123\"},\"UserData\":{\"PlaybackPositionTicks\":0,\"Played\":false},\"Overview\":\"Sanitized local synopsis\",\"Tags\":[\"fixture\"],\"RunTimeTicks\":100000000,\"ImageTags\":{\"Primary\":\"8eba424d5bae7f7f4b995232c674847c77a1ccf6ac19d4c45607fd6e90a0f958\"}},{\"Id\":\"<opaque-id>\",\"Name\":\"HLS Fixture\",\"Type\":\"Movie\",\"MediaType\":\"Video\",\"IsFolder\":false,\"CanPlay\":true,\"MediaSourceCount\":1,\"ServerId\":\"<opaque-id>\",\"ProviderIds\":{\"Tmdb\":\"789\"},\"UserData\":{}},{\"Id\":\"<opaque-id>\",\"Name\":\"Native Sample\",\"Type\":\"Movie\",\"MediaType\":\"Video\",\"IsFolder\":false,\"CanPlay\":false,\"MediaSourceCount\":0,\"ServerId\":\"<opaque-id>\",\"ProviderIds\":{},\"UserData\":{}},{\"Id\":\"<opaque-id>\",\"Name\":\"Private Sample\",\"Type\":\"Movie\",\"MediaType\":\"Video\",\"IsFolder\":false,\"CanPlay\":false,\"MediaSourceCount\":0,\"ServerId\":\"<opaque-id>\",\"ProviderIds\":{\"Tmdb\":\"456\"},\"UserData\":{}}],\"TotalRecordCount\":4,\"StartIndex\":0,\"ServerId\":\"<opaque-id>\"}",
+        "status": 200
+      },
+      "route": "GET /Users/{user_id}/Items"
+    },
+    {
+      "id": "compat.emby-user-items",
+      "principal": "media-browser-viewer",
+      "request": {
+        "query": {
+          "Limit": 10,
+          "ParentId": "<opaque-id>"
+        }
+      },
+      "response": {
+        "json": {
+          "Items": [
+            {
+              "CanPlay": true,
+              "Id": "<opaque-id>",
+              "ImageTags": {
+                "Primary": "8eba424d5bae7f7f4b995232c674847c77a1ccf6ac19d4c45607fd6e90a0f958"
+              },
+              "IsFolder": false,
+              "MediaSourceCount": 1,
+              "MediaType": "Video",
+              "Name": "Example Movie",
+              "Overview": "Sanitized local synopsis",
+              "ProviderIds": {
+                "Tmdb": "123"
+              },
+              "RunTimeTicks": 100000000,
+              "ServerId": "<opaque-id>",
+              "Tags": [
+                "fixture"
+              ],
+              "Type": "Movie",
+              "UserData": {
+                "PlaybackPositionTicks": 0,
+                "Played": false
+              }
+            },
+            {
+              "CanPlay": true,
+              "Id": "<opaque-id>",
+              "IsFolder": false,
+              "MediaSourceCount": 1,
+              "MediaType": "Video",
+              "Name": "HLS Fixture",
+              "ProviderIds": {
+                "Tmdb": "789"
+              },
+              "ServerId": "<opaque-id>",
+              "Type": "Movie",
+              "UserData": {}
+            },
+            {
+              "CanPlay": false,
+              "Id": "<opaque-id>",
+              "IsFolder": false,
+              "MediaSourceCount": 0,
+              "MediaType": "Video",
+              "Name": "Native Sample",
+              "ProviderIds": {},
+              "ServerId": "<opaque-id>",
+              "Type": "Movie",
+              "UserData": {}
+            },
+            {
+              "CanPlay": false,
+              "Id": "<opaque-id>",
+              "IsFolder": false,
+              "MediaSourceCount": 0,
+              "MediaType": "Video",
+              "Name": "Private Sample",
+              "ProviderIds": {
+                "Tmdb": "456"
+              },
+              "ServerId": "<opaque-id>",
+              "Type": "Movie",
+              "UserData": {}
+            }
+          ],
+          "ServerId": "<opaque-id>",
+          "StartIndex": 0,
+          "TotalRecordCount": 4
+        },
+        "json_text_key_order": "{\"Items\":[{\"Id\":\"<opaque-id>\",\"Name\":\"Example Movie\",\"Type\":\"Movie\",\"MediaType\":\"Video\",\"IsFolder\":false,\"CanPlay\":true,\"MediaSourceCount\":1,\"ServerId\":\"<opaque-id>\",\"ProviderIds\":{\"Tmdb\":\"123\"},\"UserData\":{\"PlaybackPositionTicks\":0,\"Played\":false},\"Overview\":\"Sanitized local synopsis\",\"Tags\":[\"fixture\"],\"RunTimeTicks\":100000000,\"ImageTags\":{\"Primary\":\"8eba424d5bae7f7f4b995232c674847c77a1ccf6ac19d4c45607fd6e90a0f958\"}},{\"Id\":\"<opaque-id>\",\"Name\":\"HLS Fixture\",\"Type\":\"Movie\",\"MediaType\":\"Video\",\"IsFolder\":false,\"CanPlay\":true,\"MediaSourceCount\":1,\"ServerId\":\"<opaque-id>\",\"ProviderIds\":{\"Tmdb\":\"789\"},\"UserData\":{}},{\"Id\":\"<opaque-id>\",\"Name\":\"Native Sample\",\"Type\":\"Movie\",\"MediaType\":\"Video\",\"IsFolder\":false,\"CanPlay\":false,\"MediaSourceCount\":0,\"ServerId\":\"<opaque-id>\",\"ProviderIds\":{},\"UserData\":{}},{\"Id\":\"<opaque-id>\",\"Name\":\"Private Sample\",\"Type\":\"Movie\",\"MediaType\":\"Video\",\"IsFolder\":false,\"CanPlay\":false,\"MediaSourceCount\":0,\"ServerId\":\"<opaque-id>\",\"ProviderIds\":{\"Tmdb\":\"456\"},\"UserData\":{}}],\"TotalRecordCount\":4,\"StartIndex\":0,\"ServerId\":\"<opaque-id>\"}",
+        "status": 200
+      },
+      "route": "GET /emby/Users/{user_id}/Items"
+    },
+    {
+      "id": "compat.latest-items",
+      "principal": "media-browser-viewer",
+      "request": {
+        "query": {
+          "limit": 10,
+          "parentId": "<opaque-id>",
+          "userId": "<opaque-id>"
+        }
+      },
+      "response": {
+        "json": [
+          {
+            "CanPlay": true,
+            "Id": "<opaque-id>",
+            "ImageTags": {
+              "Primary": "8eba424d5bae7f7f4b995232c674847c77a1ccf6ac19d4c45607fd6e90a0f958"
+            },
+            "IsFolder": false,
+            "MediaSourceCount": 1,
+            "MediaType": "Video",
+            "Name": "Example Movie",
+            "Overview": "Sanitized local synopsis",
+            "ProviderIds": {
+              "Tmdb": "123"
+            },
+            "RunTimeTicks": 100000000,
+            "ServerId": "<opaque-id>",
+            "Tags": [
+              "fixture"
+            ],
+            "Type": "Movie",
+            "UserData": {
+              "PlaybackPositionTicks": 0,
+              "Played": false
+            }
+          },
+          {
+            "CanPlay": true,
+            "Id": "<opaque-id>",
+            "IsFolder": false,
+            "MediaSourceCount": 1,
+            "MediaType": "Video",
+            "Name": "HLS Fixture",
+            "ProviderIds": {
+              "Tmdb": "789"
+            },
+            "ServerId": "<opaque-id>",
+            "Type": "Movie",
+            "UserData": {}
+          },
+          {
+            "CanPlay": false,
+            "Id": "<opaque-id>",
+            "IsFolder": false,
+            "MediaSourceCount": 0,
+            "MediaType": "Video",
+            "Name": "Native Sample",
+            "ProviderIds": {},
+            "ServerId": "<opaque-id>",
+            "Type": "Movie",
+            "UserData": {}
+          },
+          {
+            "CanPlay": false,
+            "Id": "<opaque-id>",
+            "IsFolder": false,
+            "MediaSourceCount": 0,
+            "MediaType": "Video",
+            "Name": "Private Sample",
+            "ProviderIds": {
+              "Tmdb": "456"
+            },
+            "ServerId": "<opaque-id>",
+            "Type": "Movie",
+            "UserData": {}
+          }
+        ],
+        "json_text_key_order": "[{\"Id\":\"<opaque-id>\",\"Name\":\"Example Movie\",\"Type\":\"Movie\",\"MediaType\":\"Video\",\"IsFolder\":false,\"CanPlay\":true,\"MediaSourceCount\":1,\"ServerId\":\"<opaque-id>\",\"ProviderIds\":{\"Tmdb\":\"123\"},\"UserData\":{\"PlaybackPositionTicks\":0,\"Played\":false},\"Overview\":\"Sanitized local synopsis\",\"Tags\":[\"fixture\"],\"RunTimeTicks\":100000000,\"ImageTags\":{\"Primary\":\"8eba424d5bae7f7f4b995232c674847c77a1ccf6ac19d4c45607fd6e90a0f958\"}},{\"Id\":\"<opaque-id>\",\"Name\":\"HLS Fixture\",\"Type\":\"Movie\",\"MediaType\":\"Video\",\"IsFolder\":false,\"CanPlay\":true,\"MediaSourceCount\":1,\"ServerId\":\"<opaque-id>\",\"ProviderIds\":{\"Tmdb\":\"789\"},\"UserData\":{}},{\"Id\":\"<opaque-id>\",\"Name\":\"Native Sample\",\"Type\":\"Movie\",\"MediaType\":\"Video\",\"IsFolder\":false,\"CanPlay\":false,\"MediaSourceCount\":0,\"ServerId\":\"<opaque-id>\",\"ProviderIds\":{},\"UserData\":{}},{\"Id\":\"<opaque-id>\",\"Name\":\"Private Sample\",\"Type\":\"Movie\",\"MediaType\":\"Video\",\"IsFolder\":false,\"CanPlay\":false,\"MediaSourceCount\":0,\"ServerId\":\"<opaque-id>\",\"ProviderIds\":{\"Tmdb\":\"456\"},\"UserData\":{}}]",
+        "status": 200
+      },
+      "route": "GET /Items/Latest"
+    },
+    {
+      "id": "compat.emby-latest-items",
+      "principal": "media-browser-viewer",
+      "request": {
+        "query": {
+          "limit": 10,
+          "parentId": "<opaque-id>",
+          "userId": "<opaque-id>"
+        }
+      },
+      "response": {
+        "json": [
+          {
+            "CanPlay": true,
+            "Id": "<opaque-id>",
+            "ImageTags": {
+              "Primary": "8eba424d5bae7f7f4b995232c674847c77a1ccf6ac19d4c45607fd6e90a0f958"
+            },
+            "IsFolder": false,
+            "MediaSourceCount": 1,
+            "MediaType": "Video",
+            "Name": "Example Movie",
+            "Overview": "Sanitized local synopsis",
+            "ProviderIds": {
+              "Tmdb": "123"
+            },
+            "RunTimeTicks": 100000000,
+            "ServerId": "<opaque-id>",
+            "Tags": [
+              "fixture"
+            ],
+            "Type": "Movie",
+            "UserData": {
+              "PlaybackPositionTicks": 0,
+              "Played": false
+            }
+          },
+          {
+            "CanPlay": true,
+            "Id": "<opaque-id>",
+            "IsFolder": false,
+            "MediaSourceCount": 1,
+            "MediaType": "Video",
+            "Name": "HLS Fixture",
+            "ProviderIds": {
+              "Tmdb": "789"
+            },
+            "ServerId": "<opaque-id>",
+            "Type": "Movie",
+            "UserData": {}
+          },
+          {
+            "CanPlay": false,
+            "Id": "<opaque-id>",
+            "IsFolder": false,
+            "MediaSourceCount": 0,
+            "MediaType": "Video",
+            "Name": "Native Sample",
+            "ProviderIds": {},
+            "ServerId": "<opaque-id>",
+            "Type": "Movie",
+            "UserData": {}
+          },
+          {
+            "CanPlay": false,
+            "Id": "<opaque-id>",
+            "IsFolder": false,
+            "MediaSourceCount": 0,
+            "MediaType": "Video",
+            "Name": "Private Sample",
+            "ProviderIds": {
+              "Tmdb": "456"
+            },
+            "ServerId": "<opaque-id>",
+            "Type": "Movie",
+            "UserData": {}
+          }
+        ],
+        "json_text_key_order": "[{\"Id\":\"<opaque-id>\",\"Name\":\"Example Movie\",\"Type\":\"Movie\",\"MediaType\":\"Video\",\"IsFolder\":false,\"CanPlay\":true,\"MediaSourceCount\":1,\"ServerId\":\"<opaque-id>\",\"ProviderIds\":{\"Tmdb\":\"123\"},\"UserData\":{\"PlaybackPositionTicks\":0,\"Played\":false},\"Overview\":\"Sanitized local synopsis\",\"Tags\":[\"fixture\"],\"RunTimeTicks\":100000000,\"ImageTags\":{\"Primary\":\"8eba424d5bae7f7f4b995232c674847c77a1ccf6ac19d4c45607fd6e90a0f958\"}},{\"Id\":\"<opaque-id>\",\"Name\":\"HLS Fixture\",\"Type\":\"Movie\",\"MediaType\":\"Video\",\"IsFolder\":false,\"CanPlay\":true,\"MediaSourceCount\":1,\"ServerId\":\"<opaque-id>\",\"ProviderIds\":{\"Tmdb\":\"789\"},\"UserData\":{}},{\"Id\":\"<opaque-id>\",\"Name\":\"Native Sample\",\"Type\":\"Movie\",\"MediaType\":\"Video\",\"IsFolder\":false,\"CanPlay\":false,\"MediaSourceCount\":0,\"ServerId\":\"<opaque-id>\",\"ProviderIds\":{},\"UserData\":{}},{\"Id\":\"<opaque-id>\",\"Name\":\"Private Sample\",\"Type\":\"Movie\",\"MediaType\":\"Video\",\"IsFolder\":false,\"CanPlay\":false,\"MediaSourceCount\":0,\"ServerId\":\"<opaque-id>\",\"ProviderIds\":{\"Tmdb\":\"456\"},\"UserData\":{}}]",
+        "status": 200
+      },
+      "route": "GET /emby/Items/Latest"
+    },
+    {
+      "id": "compat.item-filters",
+      "principal": "media-browser-viewer",
+      "request": {
+        "query": {
+          "parentId": "<opaque-id>",
+          "userId": "<opaque-id>"
+        }
+      },
+      "response": {
+        "json": {
+          "Genres": [],
+          "OfficialRatings": [],
+          "PersonIds": [],
+          "PersonTypes": [],
+          "Persons": [],
+          "Studios": [],
+          "Tags": [],
+          "Years": []
+        },
+        "json_text_key_order": "{\"Genres\":[],\"Studios\":[],\"Tags\":[],\"OfficialRatings\":[],\"Years\":[],\"PersonTypes\":[],\"Persons\":[],\"PersonIds\":[]}",
+        "status": 200
+      },
+      "route": "GET /Items/Filters"
+    },
+    {
+      "id": "compat.item-filters2",
+      "principal": "media-browser-viewer",
+      "request": {
+        "query": {
+          "parentId": "<opaque-id>",
+          "userId": "<opaque-id>"
+        }
+      },
+      "response": {
+        "json": {
+          "Genres": [],
+          "OfficialRatings": [],
+          "PersonIds": [],
+          "PersonTypes": [],
+          "Persons": [],
+          "Studios": [],
+          "Tags": [],
+          "Years": []
+        },
+        "json_text_key_order": "{\"Genres\":[],\"Studios\":[],\"Tags\":[],\"OfficialRatings\":[],\"Years\":[],\"PersonTypes\":[],\"Persons\":[],\"PersonIds\":[]}",
+        "status": 200
+      },
+      "route": "GET /Items/Filters2"
+    },
+    {
+      "id": "compat.emby-item-filters2",
+      "principal": "media-browser-viewer",
+      "request": {
+        "query": {
+          "parentId": "<opaque-id>",
+          "userId": "<opaque-id>"
+        }
+      },
+      "response": {
+        "json": {
+          "Genres": [],
+          "OfficialRatings": [],
+          "PersonIds": [],
+          "PersonTypes": [],
+          "Persons": [],
+          "Studios": [],
+          "Tags": [],
+          "Years": []
+        },
+        "json_text_key_order": "{\"Genres\":[],\"Studios\":[],\"Tags\":[],\"OfficialRatings\":[],\"Years\":[],\"PersonTypes\":[],\"Persons\":[],\"PersonIds\":[]}",
+        "status": 200
+      },
+      "route": "GET /emby/Items/Filters2"
+    },
+    {
+      "id": "compat.emby-item-filters",
+      "principal": "media-browser-viewer",
+      "request": {
+        "query": {
+          "parentId": "<opaque-id>",
+          "userId": "<opaque-id>"
+        }
+      },
+      "response": {
+        "json": {
+          "Genres": [],
+          "OfficialRatings": [],
+          "PersonIds": [],
+          "PersonTypes": [],
+          "Persons": [],
+          "Studios": [],
+          "Tags": [],
+          "Years": []
+        },
+        "json_text_key_order": "{\"Genres\":[],\"Studios\":[],\"Tags\":[],\"OfficialRatings\":[],\"Years\":[],\"PersonTypes\":[],\"Persons\":[],\"PersonIds\":[]}",
+        "status": 200
+      },
+      "route": "GET /emby/Items/Filters"
+    },
+    {
+      "id": "compat.studios",
+      "principal": "media-browser-viewer",
+      "request": {
+        "query": {
+          "parentId": "<opaque-id>",
+          "userId": "<opaque-id>"
+        }
+      },
+      "response": {
+        "json": [],
+        "json_text_key_order": "[]",
+        "status": 200
+      },
+      "route": "GET /Studios"
+    },
+    {
+      "id": "compat.emby-studios",
+      "principal": "media-browser-viewer",
+      "request": {
+        "query": {
+          "parentId": "<opaque-id>",
+          "userId": "<opaque-id>"
+        }
+      },
+      "response": {
+        "json": [],
+        "json_text_key_order": "[]",
+        "status": 200
+      },
+      "route": "GET /emby/Studios"
+    },
+    {
+      "id": "compat.resume-items",
+      "principal": "media-browser-viewer",
+      "request": {
+        "query": {
+          "limit": 12,
+          "userId": "<opaque-id>"
+        }
+      },
+      "response": {
+        "json": [],
+        "json_text_key_order": "[]",
+        "status": 200
+      },
+      "route": "GET /UserItems/Resume"
+    },
+    {
+      "id": "compat.emby-resume-items",
+      "principal": "media-browser-viewer",
+      "request": {
+        "query": {
+          "limit": 12,
+          "userId": "<opaque-id>"
+        }
+      },
+      "response": {
+        "json": [],
+        "json_text_key_order": "[]",
+        "status": 200
+      },
+      "route": "GET /emby/UserItems/Resume"
+    },
+    {
+      "id": "compat.next-up",
+      "principal": "media-browser-viewer",
+      "request": {
+        "query": {
+          "userId": "<opaque-id>"
+        }
+      },
+      "response": {
+        "json": [],
+        "json_text_key_order": "[]",
+        "status": 200
+      },
+      "route": "GET /Shows/NextUp"
+    },
+    {
+      "id": "compat.emby-next-up",
+      "principal": "media-browser-viewer",
+      "request": {
+        "query": {
+          "userId": "<opaque-id>"
+        }
+      },
+      "response": {
+        "json": [],
+        "json_text_key_order": "[]",
+        "status": 200
+      },
+      "route": "GET /emby/Shows/NextUp"
+    },
+    {
+      "id": "compat.item-detail",
+      "principal": "media-browser-viewer",
+      "request": {},
+      "response": {
+        "json": {
+          "CanPlay": true,
+          "Id": "<opaque-id>",
+          "ImageTags": {
+            "Primary": "8eba424d5bae7f7f4b995232c674847c77a1ccf6ac19d4c45607fd6e90a0f958"
+          },
+          "IsFolder": false,
+          "MediaSourceCount": 1,
+          "MediaType": "Video",
+          "Name": "Example Movie",
+          "Overview": "Sanitized local synopsis",
+          "ProviderIds": {
+            "Tmdb": "123"
+          },
+          "RunTimeTicks": 100000000,
+          "ServerId": "<opaque-id>",
+          "Tags": [
+            "fixture"
+          ],
+          "Type": "Movie",
+          "UserData": {
+            "PlaybackPositionTicks": 0,
+            "Played": false
+          }
+        },
+        "json_text_key_order": "{\"Id\":\"<opaque-id>\",\"Name\":\"Example Movie\",\"Type\":\"Movie\",\"MediaType\":\"Video\",\"IsFolder\":false,\"CanPlay\":true,\"MediaSourceCount\":1,\"ServerId\":\"<opaque-id>\",\"ProviderIds\":{\"Tmdb\":\"123\"},\"UserData\":{\"PlaybackPositionTicks\":0,\"Played\":false},\"Overview\":\"Sanitized local synopsis\",\"Tags\":[\"fixture\"],\"RunTimeTicks\":100000000,\"ImageTags\":{\"Primary\":\"8eba424d5bae7f7f4b995232c674847c77a1ccf6ac19d4c45607fd6e90a0f958\"}}",
+        "status": 200
+      },
+      "route": "GET /Items/{item_id}"
+    },
+    {
+      "id": "compat.user-item-detail",
+      "principal": "media-browser-viewer",
+      "request": {},
+      "response": {
+        "json": {
+          "CanPlay": true,
+          "Id": "<opaque-id>",
+          "ImageTags": {
+            "Primary": "8eba424d5bae7f7f4b995232c674847c77a1ccf6ac19d4c45607fd6e90a0f958"
+          },
+          "IsFolder": false,
+          "MediaSourceCount": 1,
+          "MediaType": "Video",
+          "Name": "Example Movie",
+          "Overview": "Sanitized local synopsis",
+          "ProviderIds": {
+            "Tmdb": "123"
+          },
+          "RunTimeTicks": 100000000,
+          "ServerId": "<opaque-id>",
+          "Tags": [
+            "fixture"
+          ],
+          "Type": "Movie",
+          "UserData": {
+            "PlaybackPositionTicks": 0,
+            "Played": false
+          }
+        },
+        "json_text_key_order": "{\"Id\":\"<opaque-id>\",\"Name\":\"Example Movie\",\"Type\":\"Movie\",\"MediaType\":\"Video\",\"IsFolder\":false,\"CanPlay\":true,\"MediaSourceCount\":1,\"ServerId\":\"<opaque-id>\",\"ProviderIds\":{\"Tmdb\":\"123\"},\"UserData\":{\"PlaybackPositionTicks\":0,\"Played\":false},\"Overview\":\"Sanitized local synopsis\",\"Tags\":[\"fixture\"],\"RunTimeTicks\":100000000,\"ImageTags\":{\"Primary\":\"8eba424d5bae7f7f4b995232c674847c77a1ccf6ac19d4c45607fd6e90a0f958\"}}",
+        "status": 200
+      },
+      "route": "GET /Users/{user_id}/Items/{item_id}"
+    },
+    {
+      "id": "compat.item-intros",
+      "principal": "media-browser-viewer",
+      "request": {},
+      "response": {
+        "json": {
+          "Items": []
+        },
+        "json_text_key_order": "{\"Items\":[]}",
+        "status": 200
+      },
+      "route": "GET /Users/{user_id}/Items/{item_id}/Intros"
+    },
+    {
+      "id": "compat.item-ancestors",
+      "principal": "media-browser-viewer",
+      "request": {
+        "query": {
+          "userId": "<opaque-id>"
+        }
+      },
+      "response": {
+        "json": [
+          {
+            "ChildCount": 4,
+            "CollectionType": "movies",
+            "Id": "<opaque-id>",
+            "IsFolder": true,
+            "Name": "Movies",
+            "ServerId": "<opaque-id>",
+            "Type": "CollectionFolder"
+          }
+        ],
+        "json_text_key_order": "[{\"Name\":\"Movies\",\"Id\":\"<opaque-id>\",\"ServerId\":\"<opaque-id>\",\"Type\":\"CollectionFolder\",\"CollectionType\":\"movies\",\"IsFolder\":true,\"ChildCount\":4}]",
+        "status": 200
+      },
+      "route": "GET /Items/{item_id}/Ancestors"
+    },
+    {
+      "id": "compat.item-theme-media",
+      "principal": "media-browser-viewer",
+      "request": {
+        "query": {
+          "userId": "<opaque-id>"
+        }
+      },
+      "response": {
+        "json": {
+          "ThemeSongsResult": {
+            "Items": [],
+            "TotalRecordCount": 0
+          },
+          "ThemeVideosResult": {
+            "Items": [],
+            "TotalRecordCount": 0
+          }
+        },
+        "json_text_key_order": "{\"ThemeSongsResult\":{\"Items\":[],\"TotalRecordCount\":0},\"ThemeVideosResult\":{\"Items\":[],\"TotalRecordCount\":0}}",
+        "status": 200
+      },
+      "route": "GET /Items/{item_id}/ThemeMedia"
+    },
+    {
+      "id": "compat.item-similar",
+      "principal": "media-browser-viewer",
+      "request": {
+        "query": {
+          "userId": "<opaque-id>"
+        }
+      },
+      "response": {
+        "json": {
+          "Items": [],
+          "TotalRecordCount": 0
+        },
+        "json_text_key_order": "{\"Items\":[],\"TotalRecordCount\":0}",
+        "status": 200
+      },
+      "route": "GET /Items/{item_id}/Similar"
+    },
+    {
+      "id": "compat.item-collections",
+      "principal": "media-browser-viewer",
+      "request": {
+        "query": {
+          "userId": "<opaque-id>"
+        }
+      },
+      "response": {
+        "json": [],
+        "json_text_key_order": "[]",
+        "status": 200
+      },
+      "route": "GET /Items/{item_id}/Collections"
+    },
+    {
+      "id": "compat.item-user-data",
+      "principal": "media-browser-viewer",
+      "request": {
+        "query": {
+          "userId": "<opaque-id>"
+        }
+      },
+      "response": {
+        "json": {
+          "PlaybackPositionTicks": 0,
+          "Played": false
+        },
+        "json_text_key_order": "{\"PlaybackPositionTicks\":0,\"Played\":false}",
+        "status": 200
+      },
+      "route": "GET /UserItems/{item_id}/UserData"
+    },
+    {
+      "id": "compat.emby-item-detail",
+      "principal": "media-browser-viewer",
+      "request": {},
+      "response": {
+        "json": {
+          "CanPlay": true,
+          "Id": "<opaque-id>",
+          "ImageTags": {
+            "Primary": "8eba424d5bae7f7f4b995232c674847c77a1ccf6ac19d4c45607fd6e90a0f958"
+          },
+          "IsFolder": false,
+          "MediaSourceCount": 1,
+          "MediaType": "Video",
+          "Name": "Example Movie",
+          "Overview": "Sanitized local synopsis",
+          "ProviderIds": {
+            "Tmdb": "123"
+          },
+          "RunTimeTicks": 100000000,
+          "ServerId": "<opaque-id>",
+          "Tags": [
+            "fixture"
+          ],
+          "Type": "Movie",
+          "UserData": {
+            "PlaybackPositionTicks": 0,
+            "Played": false
+          }
+        },
+        "json_text_key_order": "{\"Id\":\"<opaque-id>\",\"Name\":\"Example Movie\",\"Type\":\"Movie\",\"MediaType\":\"Video\",\"IsFolder\":false,\"CanPlay\":true,\"MediaSourceCount\":1,\"ServerId\":\"<opaque-id>\",\"ProviderIds\":{\"Tmdb\":\"123\"},\"UserData\":{\"PlaybackPositionTicks\":0,\"Played\":false},\"Overview\":\"Sanitized local synopsis\",\"Tags\":[\"fixture\"],\"RunTimeTicks\":100000000,\"ImageTags\":{\"Primary\":\"8eba424d5bae7f7f4b995232c674847c77a1ccf6ac19d4c45607fd6e90a0f958\"}}",
+        "status": 200
+      },
+      "route": "GET /emby/Items/{item_id}"
+    },
+    {
+      "id": "compat.emby-user-item-detail",
+      "principal": "media-browser-viewer",
+      "request": {},
+      "response": {
+        "json": {
+          "CanPlay": true,
+          "Id": "<opaque-id>",
+          "ImageTags": {
+            "Primary": "8eba424d5bae7f7f4b995232c674847c77a1ccf6ac19d4c45607fd6e90a0f958"
+          },
+          "IsFolder": false,
+          "MediaSourceCount": 1,
+          "MediaType": "Video",
+          "Name": "Example Movie",
+          "Overview": "Sanitized local synopsis",
+          "ProviderIds": {
+            "Tmdb": "123"
+          },
+          "RunTimeTicks": 100000000,
+          "ServerId": "<opaque-id>",
+          "Tags": [
+            "fixture"
+          ],
+          "Type": "Movie",
+          "UserData": {
+            "PlaybackPositionTicks": 0,
+            "Played": false
+          }
+        },
+        "json_text_key_order": "{\"Id\":\"<opaque-id>\",\"Name\":\"Example Movie\",\"Type\":\"Movie\",\"MediaType\":\"Video\",\"IsFolder\":false,\"CanPlay\":true,\"MediaSourceCount\":1,\"ServerId\":\"<opaque-id>\",\"ProviderIds\":{\"Tmdb\":\"123\"},\"UserData\":{\"PlaybackPositionTicks\":0,\"Played\":false},\"Overview\":\"Sanitized local synopsis\",\"Tags\":[\"fixture\"],\"RunTimeTicks\":100000000,\"ImageTags\":{\"Primary\":\"8eba424d5bae7f7f4b995232c674847c77a1ccf6ac19d4c45607fd6e90a0f958\"}}",
+        "status": 200
+      },
+      "route": "GET /emby/Users/{user_id}/Items/{item_id}"
+    },
+    {
+      "id": "compat.emby-item-intros",
+      "principal": "media-browser-viewer",
+      "request": {},
+      "response": {
+        "json": {
+          "Items": []
+        },
+        "json_text_key_order": "{\"Items\":[]}",
+        "status": 200
+      },
+      "route": "GET /emby/Users/{user_id}/Items/{item_id}/Intros"
+    },
+    {
+      "id": "compat.emby-item-ancestors",
+      "principal": "media-browser-viewer",
+      "request": {
+        "query": {
+          "userId": "<opaque-id>"
+        }
+      },
+      "response": {
+        "json": [
+          {
+            "ChildCount": 4,
+            "CollectionType": "movies",
+            "Id": "<opaque-id>",
+            "IsFolder": true,
+            "Name": "Movies",
+            "ServerId": "<opaque-id>",
+            "Type": "CollectionFolder"
+          }
+        ],
+        "json_text_key_order": "[{\"Name\":\"Movies\",\"Id\":\"<opaque-id>\",\"ServerId\":\"<opaque-id>\",\"Type\":\"CollectionFolder\",\"CollectionType\":\"movies\",\"IsFolder\":true,\"ChildCount\":4}]",
+        "status": 200
+      },
+      "route": "GET /emby/Items/{item_id}/Ancestors"
+    },
+    {
+      "id": "compat.emby-item-theme-media",
+      "principal": "media-browser-viewer",
+      "request": {
+        "query": {
+          "userId": "<opaque-id>"
+        }
+      },
+      "response": {
+        "json": {
+          "ThemeSongsResult": {
+            "Items": [],
+            "TotalRecordCount": 0
+          },
+          "ThemeVideosResult": {
+            "Items": [],
+            "TotalRecordCount": 0
+          }
+        },
+        "json_text_key_order": "{\"ThemeSongsResult\":{\"Items\":[],\"TotalRecordCount\":0},\"ThemeVideosResult\":{\"Items\":[],\"TotalRecordCount\":0}}",
+        "status": 200
+      },
+      "route": "GET /emby/Items/{item_id}/ThemeMedia"
+    },
+    {
+      "id": "compat.emby-item-similar",
+      "principal": "media-browser-viewer",
+      "request": {
+        "query": {
+          "userId": "<opaque-id>"
+        }
+      },
+      "response": {
+        "json": {
+          "Items": [],
+          "TotalRecordCount": 0
+        },
+        "json_text_key_order": "{\"Items\":[],\"TotalRecordCount\":0}",
+        "status": 200
+      },
+      "route": "GET /emby/Items/{item_id}/Similar"
+    },
+    {
+      "id": "compat.emby-item-collections",
+      "principal": "media-browser-viewer",
+      "request": {
+        "query": {
+          "userId": "<opaque-id>"
+        }
+      },
+      "response": {
+        "json": [],
+        "json_text_key_order": "[]",
+        "status": 200
+      },
+      "route": "GET /emby/Items/{item_id}/Collections"
+    },
+    {
+      "id": "compat.emby-item-user-data",
+      "principal": "media-browser-viewer",
+      "request": {
+        "query": {
+          "userId": "<opaque-id>"
+        }
+      },
+      "response": {
+        "json": {
+          "PlaybackPositionTicks": 0,
+          "Played": false
+        },
+        "json_text_key_order": "{\"PlaybackPositionTicks\":0,\"Played\":false}",
+        "status": 200
+      },
+      "route": "GET /emby/UserItems/{item_id}/UserData"
+    },
+    {
+      "id": "compat.user-item-user-data",
+      "principal": "media-browser-viewer",
+      "request": {},
+      "response": {
+        "json": {
+          "PlaybackPositionTicks": 0,
+          "Played": false
+        },
+        "json_text_key_order": "{\"PlaybackPositionTicks\":0,\"Played\":false}",
+        "status": 200
+      },
+      "route": "GET /Users/{user_id}/Items/{item_id}/UserData"
+    },
+    {
+      "id": "compat.emby-user-item-user-data",
+      "principal": "media-browser-viewer",
+      "request": {},
+      "response": {
+        "json": {
+          "PlaybackPositionTicks": 0,
+          "Played": false
+        },
+        "json_text_key_order": "{\"PlaybackPositionTicks\":0,\"Played\":false}",
+        "status": 200
+      },
+      "route": "GET /emby/Users/{user_id}/Items/{item_id}/UserData"
+    },
+    {
+      "id": "compat.item-artwork",
+      "principal": "media-browser-viewer",
+      "request": {},
+      "response": {
+        "binary": {
+          "content_type": "image/jpeg",
+          "sha256": "8eba424d5bae7f7f4b995232c674847c77a1ccf6ac19d4c45607fd6e90a0f958",
+          "size_bytes": 22
+        },
+        "status": 200
+      },
+      "route": "GET /Items/{item_id}/Images/{image_type}"
+    },
+    {
+      "id": "compat.item-artwork-indexed",
+      "principal": "media-browser-viewer",
+      "request": {},
+      "response": {
+        "binary": {
+          "content_type": "image/jpeg",
+          "sha256": "8eba424d5bae7f7f4b995232c674847c77a1ccf6ac19d4c45607fd6e90a0f958",
+          "size_bytes": 22
+        },
+        "status": 200
+      },
+      "route": "GET /Items/{item_id}/Images/{image_type}/{image_index}"
+    },
+    {
+      "id": "compat.emby-item-artwork",
+      "principal": "media-browser-viewer",
+      "request": {},
+      "response": {
+        "binary": {
+          "content_type": "image/jpeg",
+          "sha256": "8eba424d5bae7f7f4b995232c674847c77a1ccf6ac19d4c45607fd6e90a0f958",
+          "size_bytes": 22
+        },
+        "status": 200
+      },
+      "route": "GET /emby/Items/{item_id}/Images/{image_type}"
+    },
+    {
+      "id": "compat.emby-item-artwork-indexed",
+      "principal": "media-browser-viewer",
+      "request": {},
+      "response": {
+        "binary": {
+          "content_type": "image/jpeg",
+          "sha256": "8eba424d5bae7f7f4b995232c674847c77a1ccf6ac19d4c45607fd6e90a0f958",
+          "size_bytes": 22
+        },
+        "status": 200
+      },
+      "route": "GET /emby/Items/{item_id}/Images/{image_type}/{image_index}"
+    },
+    {
+      "id": "compat.bitrate-sample",
+      "principal": "media-browser-viewer",
+      "request": {
+        "query": {
+          "Size": 4096
+        }
+      },
+      "response": {
+        "binary": {
+          "content_type": "application/octet-stream",
+          "sha256": "ad7facb2586fc6e966c004d7d1d16b024f5805ff7cb47c7a85dabd8b48892ca7",
+          "size_bytes": 4096
+        },
+        "status": 200
+      },
+      "route": "GET /Playback/BitrateTest"
+    },
+    {
+      "id": "compat.emby-bitrate-sample",
+      "principal": "media-browser-viewer",
+      "request": {
+        "query": {
+          "Size": 4096
+        }
+      },
+      "response": {
+        "binary": {
+          "content_type": "application/octet-stream",
+          "sha256": "ad7facb2586fc6e966c004d7d1d16b024f5805ff7cb47c7a85dabd8b48892ca7",
+          "size_bytes": 4096
+        },
+        "status": 200
+      },
+      "route": "GET /emby/Playback/BitrateTest"
+    },
+    {
+      "id": "compat.session-capabilities",
+      "principal": "media-browser-viewer",
+      "request": {
+        "json": {
+          "PlayableMediaTypes": "Video"
+        }
+      },
+      "response": {
+        "status": 204
+      },
+      "route": "POST /Sessions/Capabilities/Full"
+    },
+    {
+      "id": "compat.emby-session-capabilities",
+      "principal": "media-browser-viewer",
+      "request": {
+        "json": {
+          "PlayableMediaTypes": "Video"
+        }
+      },
+      "response": {
+        "status": 204
+      },
+      "route": "POST /emby/Sessions/Capabilities/Full"
+    },
+    {
+      "id": "compat.sessions-empty",
+      "principal": "media-browser-viewer",
+      "request": {},
+      "response": {
+        "json": [],
+        "json_text_key_order": "[]",
+        "status": 200
+      },
+      "route": "GET /Sessions"
+    },
+    {
+      "id": "compat.playback-info",
+      "principal": "media-browser-viewer",
+      "request": {
+        "json": {
+          "DeviceProfile": {
+            "DirectPlayProfiles": [
+              {
+                "AudioCodec": "aac",
+                "Container": "mp4",
+                "Type": "Video",
+                "VideoCodec": "h264"
+              }
+            ]
+          },
+          "UserId": "{user_id}"
+        }
+      },
+      "response": {
+        "json": {
+          "ErrorCode": null,
+          "MediaSources": [
+            {
+              "Container": "mp4",
+              "DirectStreamUrl": "/Videos/<opaque-id>/stream?Static=true&MediaSourceId=<opaque-id>&PlaySessionId=<opaque-id>&api_key=<ticket>",
+              "Id": "<opaque-id>",
+              "IsRemote": false,
+              "MediaStreams": [
+                {
+                  "Codec": "h264",
+                  "Height": 360,
+                  "Index": 0,
+                  "IsDefault": true,
+                  "Type": "Video",
+                  "Width": 640
+                },
+                {
+                  "Channels": 2,
+                  "Codec": "aac",
+                  "DisplayTitle": "aac",
+                  "Index": 1,
+                  "Language": null,
+                  "Type": "Audio"
+                }
+              ],
+              "Name": "Example Movie",
+              "Path": "http://testserver/Videos/<opaque-id>/stream?Static=true&MediaSourceId=<opaque-id>&PlaySessionId=<opaque-id>&api_key=<ticket>",
+              "Protocol": "Http",
+              "RequiredHttpHeaders": [],
+              "RequiresOpening": false,
+              "RunTimeTicks": 100000000,
+              "StreamUrl": "/Videos/<opaque-id>/stream?Static=true&MediaSourceId=<opaque-id>&PlaySessionId=<opaque-id>&api_key=<ticket>",
+              "SupportsDirectPlay": true,
+              "SupportsDirectStream": false,
+              "SupportsTranscoding": false,
+              "Type": "Default"
+            }
+          ],
+          "PlaySessionId": "<opaque-id>"
+        },
+        "json_text_key_order": "{\"MediaSources\":[{\"Id\":\"<opaque-id>\",\"Name\":\"Example Movie\",\"Container\":\"mp4\",\"Protocol\":\"Http\",\"RequiredHttpHeaders\":[],\"Path\":\"http://testserver/Videos/<opaque-id>/stream?Static=true&MediaSourceId=<opaque-id>&PlaySessionId=<opaque-id>&api_key=<ticket>\",\"Type\":\"Default\",\"IsRemote\":false,\"SupportsDirectPlay\":true,\"SupportsDirectStream\":false,\"SupportsTranscoding\":false,\"RequiresOpening\":false,\"MediaStreams\":[{\"Type\":\"Video\",\"Index\":0,\"Codec\":\"h264\",\"Width\":640,\"Height\":360,\"IsDefault\":true},{\"Type\":\"Audio\",\"Index\":1,\"Codec\":\"aac\",\"Language\":null,\"DisplayTitle\":\"aac\",\"Channels\":2}],\"RunTimeTicks\":100000000,\"StreamUrl\":\"/Videos/<opaque-id>/stream?Static=true&MediaSourceId=<opaque-id>&PlaySessionId=<opaque-id>&api_key=<ticket>\",\"DirectStreamUrl\":\"/Videos/<opaque-id>/stream?Static=true&MediaSourceId=<opaque-id>&PlaySessionId=<opaque-id>&api_key=<ticket>\"}],\"PlaySessionId\":\"<opaque-id>\",\"ErrorCode\":null}",
+        "status": 200
+      },
+      "route": "POST /Items/{item_id}/PlaybackInfo"
+    },
+    {
+      "id": "compat.direct-stream-range",
+      "principal": "media-browser-viewer",
+      "request": {
+        "headers": {
+          "Range": "bytes=5-15"
+        },
+        "query": {
+          "PlaySessionId": "{play_session_id}",
+          "api_key": "<ticket>"
+        }
+      },
+      "response": {
+        "binary": {
+          "content_type": "video/mp4",
+          "sha256": "d83dc7aec5027107cf92f4136353bec59d0b7723a548dae1e5010510e4303d58",
+          "size_bytes": 11
+        },
+        "status": 206
+      },
+      "route": "GET /Videos/{item_id}/stream"
+    },
+    {
+      "id": "compat.session-playing",
+      "principal": "media-browser-viewer",
+      "request": {
+        "json": {
+          "IsPaused": false,
+          "ItemId": "{item_id}",
+          "PlaySessionId": "{play_session_id}",
+          "PositionTicks": 1000000
+        }
+      },
+      "response": {
+        "status": 204
+      },
+      "route": "POST /Sessions/Playing"
+    },
+    {
+      "id": "compat.session-progress",
+      "principal": "media-browser-viewer",
+      "request": {
+        "json": {
+          "IsPaused": false,
+          "ItemId": "{item_id}",
+          "PlaySessionId": "{play_session_id}",
+          "PositionTicks": 2000000
+        }
+      },
+      "response": {
+        "status": 204
+      },
+      "route": "POST /Sessions/Playing/Progress"
+    },
+    {
+      "id": "compat.sessions-active",
+      "principal": "media-browser-viewer",
+      "request": {},
+      "response": {
+        "json": [
+          {
+            "DeviceId": "",
+            "DeviceName": "",
+            "Id": "<opaque-id>",
+            "NowPlayingItem": {
+              "CanPlay": true,
+              "Id": "<opaque-id>",
+              "ImageTags": {
+                "Primary": "8eba424d5bae7f7f4b995232c674847c77a1ccf6ac19d4c45607fd6e90a0f958"
+              },
+              "IsFolder": false,
+              "MediaSourceCount": 1,
+              "MediaType": "Video",
+              "Name": "Example Movie",
+              "Overview": "Sanitized local synopsis",
+              "ProviderIds": {
+                "Tmdb": "123"
+              },
+              "RunTimeTicks": 100000000,
+              "ServerId": "<opaque-id>",
+              "Tags": [
+                "fixture"
+              ],
+              "Type": "Movie",
+              "UserData": {
+                "PlaybackPositionTicks": 0,
+                "Played": false
+              }
+            },
+            "PlaySessionId": "<opaque-id>",
+            "PlayState": {
+              "CanSeek": true,
+              "IsPaused": false,
+              "PositionTicks": 2000000
+            },
+            "UserId": "<opaque-id>"
+          }
+        ],
+        "json_text_key_order": "[{\"Id\":\"<opaque-id>\",\"PlaySessionId\":\"<opaque-id>\",\"UserId\":\"<opaque-id>\",\"DeviceId\":\"\",\"DeviceName\":\"\",\"NowPlayingItem\":{\"Id\":\"<opaque-id>\",\"Name\":\"Example Movie\",\"Type\":\"Movie\",\"MediaType\":\"Video\",\"IsFolder\":false,\"CanPlay\":true,\"MediaSourceCount\":1,\"ServerId\":\"<opaque-id>\",\"ProviderIds\":{\"Tmdb\":\"123\"},\"UserData\":{\"PlaybackPositionTicks\":0,\"Played\":false},\"Overview\":\"Sanitized local synopsis\",\"Tags\":[\"fixture\"],\"RunTimeTicks\":100000000,\"ImageTags\":{\"Primary\":\"8eba424d5bae7f7f4b995232c674847c77a1ccf6ac19d4c45607fd6e90a0f958\"}},\"PlayState\":{\"PositionTicks\":2000000,\"IsPaused\":false,\"CanSeek\":true}}]",
+        "status": 200
+      },
+      "route": "GET /Sessions"
+    },
+    {
+      "id": "compat.session-stopped",
+      "principal": "media-browser-viewer",
+      "request": {
+        "json": {
+          "IsPaused": false,
+          "ItemId": "{item_id}",
+          "PlaySessionId": "{play_session_id}",
+          "PositionTicks": 1000000
+        }
+      },
+      "response": {
+        "status": 204
+      },
+      "route": "POST /Sessions/Playing/Stopped"
+    },
+    {
+      "id": "compat.hls-missing-session",
+      "principal": "media-browser-viewer",
+      "request": {
+        "expected": "no HLS package exists for the synthetic direct-play session",
+        "query": {
+          "PlaySessionId": "{play_session_id}",
+          "api_key": "<ticket>"
+        }
+      },
+      "response": {
+        "json": {
+          "auth_enabled": true,
+          "error": "Authentication required"
+        },
+        "json_text_key_order": "{\"error\":\"Authentication required\",\"auth_enabled\":true}",
+        "status": 401
+      },
+      "route": "GET /Videos/{item_id}/hls/{play_session_id}/{hls_session_id}/{asset_path}"
+    },
+    {
+      "id": "compat.emby.playback-info",
+      "principal": "media-browser-viewer",
+      "request": {
+        "json": {
+          "DeviceProfile": {
+            "DirectPlayProfiles": [
+              {
+                "AudioCodec": "aac",
+                "Container": "mp4",
+                "Type": "Video",
+                "VideoCodec": "h264"
+              }
+            ]
+          },
+          "UserId": "{user_id}"
+        }
+      },
+      "response": {
+        "json": {
+          "ErrorCode": null,
+          "MediaSources": [
+            {
+              "Container": "mp4",
+              "DirectStreamUrl": "/Videos/<opaque-id>/stream?Static=true&MediaSourceId=<opaque-id>&PlaySessionId=<opaque-id>&api_key=<ticket>",
+              "Id": "<opaque-id>",
+              "IsRemote": false,
+              "MediaStreams": [
+                {
+                  "Codec": "h264",
+                  "Height": 360,
+                  "Index": 0,
+                  "IsDefault": true,
+                  "Type": "Video",
+                  "Width": 640
+                },
+                {
+                  "Channels": 2,
+                  "Codec": "aac",
+                  "DisplayTitle": "aac",
+                  "Index": 1,
+                  "Language": null,
+                  "Type": "Audio"
+                }
+              ],
+              "Name": "Example Movie",
+              "Path": "http://testserver/Videos/<opaque-id>/stream?Static=true&MediaSourceId=<opaque-id>&PlaySessionId=<opaque-id>&api_key=<ticket>",
+              "Protocol": "Http",
+              "RequiredHttpHeaders": [],
+              "RequiresOpening": false,
+              "RunTimeTicks": 100000000,
+              "StreamUrl": "/Videos/<opaque-id>/stream?Static=true&MediaSourceId=<opaque-id>&PlaySessionId=<opaque-id>&api_key=<ticket>",
+              "SupportsDirectPlay": true,
+              "SupportsDirectStream": false,
+              "SupportsTranscoding": false,
+              "Type": "Default"
+            }
+          ],
+          "PlaySessionId": "<opaque-id>"
+        },
+        "json_text_key_order": "{\"MediaSources\":[{\"Id\":\"<opaque-id>\",\"Name\":\"Example Movie\",\"Container\":\"mp4\",\"Protocol\":\"Http\",\"RequiredHttpHeaders\":[],\"Path\":\"http://testserver/Videos/<opaque-id>/stream?Static=true&MediaSourceId=<opaque-id>&PlaySessionId=<opaque-id>&api_key=<ticket>\",\"Type\":\"Default\",\"IsRemote\":false,\"SupportsDirectPlay\":true,\"SupportsDirectStream\":false,\"SupportsTranscoding\":false,\"RequiresOpening\":false,\"MediaStreams\":[{\"Type\":\"Video\",\"Index\":0,\"Codec\":\"h264\",\"Width\":640,\"Height\":360,\"IsDefault\":true},{\"Type\":\"Audio\",\"Index\":1,\"Codec\":\"aac\",\"Language\":null,\"DisplayTitle\":\"aac\",\"Channels\":2}],\"RunTimeTicks\":100000000,\"StreamUrl\":\"/Videos/<opaque-id>/stream?Static=true&MediaSourceId=<opaque-id>&PlaySessionId=<opaque-id>&api_key=<ticket>\",\"DirectStreamUrl\":\"/Videos/<opaque-id>/stream?Static=true&MediaSourceId=<opaque-id>&PlaySessionId=<opaque-id>&api_key=<ticket>\"}],\"PlaySessionId\":\"<opaque-id>\",\"ErrorCode\":null}",
+        "status": 200
+      },
+      "route": "POST /emby/Items/{item_id}/PlaybackInfo"
+    },
+    {
+      "id": "compat.emby.direct-stream-range",
+      "principal": "media-browser-viewer",
+      "request": {
+        "headers": {
+          "Range": "bytes=5-15"
+        },
+        "query": {
+          "PlaySessionId": "{play_session_id}",
+          "api_key": "<ticket>"
+        }
+      },
+      "response": {
+        "binary": {
+          "content_type": "video/mp4",
+          "sha256": "d83dc7aec5027107cf92f4136353bec59d0b7723a548dae1e5010510e4303d58",
+          "size_bytes": 11
+        },
+        "status": 206
+      },
+      "route": "GET /emby/Videos/{item_id}/stream"
+    },
+    {
+      "id": "compat.emby.session-playing",
+      "principal": "media-browser-viewer",
+      "request": {
+        "json": {
+          "IsPaused": false,
+          "ItemId": "{item_id}",
+          "PlaySessionId": "{play_session_id}",
+          "PositionTicks": 1000000
+        }
+      },
+      "response": {
+        "status": 204
+      },
+      "route": "POST /emby/Sessions/Playing"
+    },
+    {
+      "id": "compat.emby.session-progress",
+      "principal": "media-browser-viewer",
+      "request": {
+        "json": {
+          "IsPaused": false,
+          "ItemId": "{item_id}",
+          "PlaySessionId": "{play_session_id}",
+          "PositionTicks": 2000000
+        }
+      },
+      "response": {
+        "status": 204
+      },
+      "route": "POST /emby/Sessions/Playing/Progress"
+    },
+    {
+      "id": "compat.emby.sessions-active",
+      "principal": "media-browser-viewer",
+      "request": {},
+      "response": {
+        "json": [
+          {
+            "DeviceId": "",
+            "DeviceName": "",
+            "Id": "<opaque-id>",
+            "NowPlayingItem": {
+              "CanPlay": true,
+              "Id": "<opaque-id>",
+              "ImageTags": {
+                "Primary": "8eba424d5bae7f7f4b995232c674847c77a1ccf6ac19d4c45607fd6e90a0f958"
+              },
+              "IsFolder": false,
+              "MediaSourceCount": 1,
+              "MediaType": "Video",
+              "Name": "Example Movie",
+              "Overview": "Sanitized local synopsis",
+              "ProviderIds": {
+                "Tmdb": "123"
+              },
+              "RunTimeTicks": 100000000,
+              "ServerId": "<opaque-id>",
+              "Tags": [
+                "fixture"
+              ],
+              "Type": "Movie",
+              "UserData": {
+                "PlaybackPositionTicks": 0,
+                "Played": false
+              }
+            },
+            "PlaySessionId": "<opaque-id>",
+            "PlayState": {
+              "CanSeek": true,
+              "IsPaused": false,
+              "PositionTicks": 2000000
+            },
+            "UserId": "<opaque-id>"
+          }
+        ],
+        "json_text_key_order": "[{\"Id\":\"<opaque-id>\",\"PlaySessionId\":\"<opaque-id>\",\"UserId\":\"<opaque-id>\",\"DeviceId\":\"\",\"DeviceName\":\"\",\"NowPlayingItem\":{\"Id\":\"<opaque-id>\",\"Name\":\"Example Movie\",\"Type\":\"Movie\",\"MediaType\":\"Video\",\"IsFolder\":false,\"CanPlay\":true,\"MediaSourceCount\":1,\"ServerId\":\"<opaque-id>\",\"ProviderIds\":{\"Tmdb\":\"123\"},\"UserData\":{\"PlaybackPositionTicks\":0,\"Played\":false},\"Overview\":\"Sanitized local synopsis\",\"Tags\":[\"fixture\"],\"RunTimeTicks\":100000000,\"ImageTags\":{\"Primary\":\"8eba424d5bae7f7f4b995232c674847c77a1ccf6ac19d4c45607fd6e90a0f958\"}},\"PlayState\":{\"PositionTicks\":2000000,\"IsPaused\":false,\"CanSeek\":true}}]",
+        "status": 200
+      },
+      "route": "GET /emby/Sessions"
+    },
+    {
+      "id": "compat.emby.session-stopped",
+      "principal": "media-browser-viewer",
+      "request": {
+        "json": {
+          "IsPaused": false,
+          "ItemId": "{item_id}",
+          "PlaySessionId": "{play_session_id}",
+          "PositionTicks": 1000000
+        }
+      },
+      "response": {
+        "status": 204
+      },
+      "route": "POST /emby/Sessions/Playing/Stopped"
+    },
+    {
+      "id": "compat.emby.hls-missing-session",
+      "principal": "media-browser-viewer",
+      "request": {
+        "expected": "no HLS package exists for the synthetic direct-play session",
+        "query": {
+          "PlaySessionId": "{play_session_id}",
+          "api_key": "<ticket>"
+        }
+      },
+      "response": {
+        "json": {
+          "auth_enabled": true,
+          "error": "Authentication required"
+        },
+        "json_text_key_order": "{\"error\":\"Authentication required\",\"auth_enabled\":true}",
+        "status": 401
+      },
+      "route": "GET /emby/Videos/{item_id}/hls/{play_session_id}/{hls_session_id}/{asset_path}"
+    },
+    {
+      "id": "compat.logout",
+      "principal": "media-browser-viewer",
+      "request": {},
+      "response": {
+        "status": 204
+      },
+      "route": "POST /Sessions/Logout"
+    },
+    {
+      "id": "compat.emby-login-lowercase",
+      "principal": "anonymous",
+      "request": {
+        "json": {
+          "Pw": "<redacted>",
+          "Username": "fixture-viewer"
+        }
+      },
+      "response": {
+        "json": {
+          "ServerId": "<opaque-id>",
+          "SessionInfo": {
+            "Client": "",
+            "DeviceId": "",
+            "DeviceName": "",
+            "ServerId": "<opaque-id>",
+            "UserId": "<opaque-id>",
+            "UserName": "Fixture Viewer"
+          },
+          "User": {
+            "Configuration": {
+              "RememberAudioSelections": false,
+              "RememberSubtitleSelections": false
+            },
+            "HasConfiguredEasyPassword": false,
+            "HasConfiguredPassword": true,
+            "HasPassword": true,
+            "Id": "<opaque-id>",
+            "Name": "Fixture Viewer",
+            "Policy": {
+              "EnableAllDevices": true,
+              "EnableAllFolders": true,
+              "EnableAudioPlaybackTranscoding": true,
+              "EnableContentDeletion": false,
+              "EnableContentDownloading": true,
+              "EnableLiveTvAccess": false,
+              "EnableLiveTvManagement": false,
+              "EnableMediaConversion": true,
+              "EnableMediaPlayback": true,
+              "EnablePlaybackRemuxing": true,
+              "EnablePublicSharing": false,
+              "EnableRemoteAccess": true,
+              "EnableRemoteControlOfOtherUsers": false,
+              "EnableSharedDeviceControl": false,
+              "EnableSyncTranscoding": true,
+              "EnableVideoPlaybackTranscoding": true,
+              "EnabledDevices": [],
+              "EnabledFolders": [],
+              "ForceRemoteSourceTranscoding": false,
+              "IsAdministrator": true,
+              "IsDisabled": false,
+              "IsHidden": false
+            },
+            "ServerId": "<opaque-id>"
+          }
+        },
+        "json_text_key_order": "{\"User\":{\"Name\":\"Fixture Viewer\",\"ServerId\":\"<opaque-id>\",\"Id\":\"<opaque-id>\",\"HasPassword\":true,\"HasConfiguredPassword\":true,\"HasConfiguredEasyPassword\":false,\"Policy\":{\"IsAdministrator\":true,\"IsHidden\":false,\"IsDisabled\":false,\"EnableMediaPlayback\":true,\"EnableRemoteAccess\":true,\"EnableRemoteControlOfOtherUsers\":false,\"EnableSharedDeviceControl\":false,\"EnablePlaybackRemuxing\":true,\"ForceRemoteSourceTranscoding\":false,\"EnableContentDeletion\":false,\"EnableContentDownloading\":true,\"EnableSyncTranscoding\":true,\"EnableAudioPlaybackTranscoding\":true,\"EnableVideoPlaybackTranscoding\":true,\"EnableMediaConversion\":true,\"EnableLiveTvAccess\":false,\"EnableLiveTvManagement\":false,\"EnablePublicSharing\":false,\"EnableAllDevices\":true,\"EnabledDevices\":[],\"EnableAllFolders\":true,\"EnabledFolders\":[]},\"Configuration\":{\"RememberAudioSelections\":false,\"RememberSubtitleSelections\":false}},\"SessionInfo\":{\"UserId\":\"<opaque-id>\",\"UserName\":\"Fixture Viewer\",\"DeviceId\":\"\",\"DeviceName\":\"\",\"Client\":\"\",\"ServerId\":\"<opaque-id>\"},\"ServerId\":\"<opaque-id>\"}",
+        "status": 200
+      },
+      "route": "POST /emby/Users/authenticatebyname"
+    },
+    {
+      "id": "compat.emby-logout",
+      "principal": "media-browser-viewer",
+      "request": {},
+      "response": {
+        "status": 204
+      },
+      "route": "POST /emby/Sessions/Logout"
+    }
+  ],
+  "controller_inventory_sha256": "2932c913ff9460e96d1dd2b89c0c07f12aab123d5afd4218c192e8e4d1179395",
+  "fixture_set": "catalog-scoped-read",
+  "schema": "org.ozma.controller-migration.media-m0-fixtures/1"
+}

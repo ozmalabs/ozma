@@ -1,0 +1,495 @@
+{
+  "cases": [
+    {
+      "id": "radarr.matching-queue-eta",
+      "input": {
+        "matching_tmdb_id": 20,
+        "status": "downloading",
+        "timeleft": "00:08:00"
+      },
+      "operation": "read_job",
+      "provider": "radarr",
+      "request": [
+        {
+          "method": "GET",
+          "path": "/api/v3/queue",
+          "query": {
+            "includeMovie": [
+              "true"
+            ],
+            "page": [
+              "1"
+            ],
+            "pageSize": [
+              "100"
+            ]
+          }
+        }
+      ],
+      "result": [
+        "eta:10",
+        "Radarr estimates the download will finish in about 10 minutes, plus time for Jellyfin to add it."
+      ]
+    },
+    {
+      "id": "radarr.complete-read-no-match",
+      "input": {
+        "complete_queue": true,
+        "matching_tmdb_id_present": false
+      },
+      "operation": "read_job",
+      "provider": "radarr",
+      "request": [
+        {
+          "method": "GET",
+          "path": "/api/v3/queue",
+          "query": {
+            "includeMovie": [
+              "true"
+            ],
+            "page": [
+              "1"
+            ],
+            "pageSize": [
+              "100"
+            ]
+          }
+        }
+      ],
+      "result": [
+        "not_found",
+        "A complete Radarr queue read did not contain this movie."
+      ]
+    },
+    {
+      "id": "radarr.paged-complete-read-no-match",
+      "input": {
+        "matching_tmdb_id_present": false,
+        "records_returned": 120,
+        "total_records": 120
+      },
+      "operation": "read_job",
+      "provider": "radarr",
+      "request": [
+        {
+          "method": "GET",
+          "path": "/api/v3/queue",
+          "query": {
+            "includeMovie": [
+              "true"
+            ],
+            "page": [
+              "1"
+            ],
+            "pageSize": [
+              "100"
+            ]
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/v3/queue",
+          "query": {
+            "includeMovie": [
+              "true"
+            ],
+            "page": [
+              "2"
+            ],
+            "pageSize": [
+              "100"
+            ]
+          }
+        }
+      ],
+      "result": [
+        "not_found",
+        "A complete Radarr queue read did not contain this movie."
+      ]
+    },
+    {
+      "id": "radarr.full-page-without-total-is-incomplete",
+      "input": {
+        "matching_tmdb_id_present": false,
+        "records_returned": 100,
+        "total_records": null
+      },
+      "operation": "read_job",
+      "provider": "radarr",
+      "request": [
+        {
+          "method": "GET",
+          "path": "/api/v3/queue",
+          "query": {
+            "includeMovie": [
+              "true"
+            ],
+            "page": [
+              "1"
+            ],
+            "pageSize": [
+              "100"
+            ]
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/v3/queue",
+          "query": {
+            "includeMovie": [
+              "true"
+            ],
+            "page": [
+              "2"
+            ],
+            "pageSize": [
+              "100"
+            ]
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/v3/queue",
+          "query": {
+            "includeMovie": [
+              "true"
+            ],
+            "page": [
+              "3"
+            ],
+            "pageSize": [
+              "100"
+            ]
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/v3/queue",
+          "query": {
+            "includeMovie": [
+              "true"
+            ],
+            "page": [
+              "4"
+            ],
+            "pageSize": [
+              "100"
+            ]
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/v3/queue",
+          "query": {
+            "includeMovie": [
+              "true"
+            ],
+            "page": [
+              "5"
+            ],
+            "pageSize": [
+              "100"
+            ]
+          }
+        }
+      ],
+      "result": [
+        "incomplete",
+        "Radarr returned a partial queue read; absence is not established."
+      ]
+    },
+    {
+      "id": "radarr.match-on-second-page",
+      "input": {
+        "matching_tmdb_id": 20,
+        "page": 2,
+        "total_records": 120
+      },
+      "operation": "read_job",
+      "provider": "radarr",
+      "request": [
+        {
+          "method": "GET",
+          "path": "/api/v3/queue",
+          "query": {
+            "includeMovie": [
+              "true"
+            ],
+            "page": [
+              "1"
+            ],
+            "pageSize": [
+              "100"
+            ]
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/v3/queue",
+          "query": {
+            "includeMovie": [
+              "true"
+            ],
+            "page": [
+              "2"
+            ],
+            "pageSize": [
+              "100"
+            ]
+          }
+        }
+      ],
+      "result": [
+        "eta:10",
+        "Radarr estimates the download will finish in about 10 minutes, plus time for Jellyfin to add it."
+      ]
+    },
+    {
+      "id": "radarr.pagination-page-bound",
+      "input": {
+        "matching_tmdb_id_present": false,
+        "max_pages": 5,
+        "total_records": 1000
+      },
+      "operation": "read_job",
+      "provider": "radarr",
+      "request": [
+        {
+          "method": "GET",
+          "path": "/api/v3/queue",
+          "query": {
+            "includeMovie": [
+              "true"
+            ],
+            "page": [
+              "1"
+            ],
+            "pageSize": [
+              "100"
+            ]
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/v3/queue",
+          "query": {
+            "includeMovie": [
+              "true"
+            ],
+            "page": [
+              "2"
+            ],
+            "pageSize": [
+              "100"
+            ]
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/v3/queue",
+          "query": {
+            "includeMovie": [
+              "true"
+            ],
+            "page": [
+              "3"
+            ],
+            "pageSize": [
+              "100"
+            ]
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/v3/queue",
+          "query": {
+            "includeMovie": [
+              "true"
+            ],
+            "page": [
+              "4"
+            ],
+            "pageSize": [
+              "100"
+            ]
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/v3/queue",
+          "query": {
+            "includeMovie": [
+              "true"
+            ],
+            "page": [
+              "5"
+            ],
+            "pageSize": [
+              "100"
+            ]
+          }
+        }
+      ],
+      "result": [
+        "incomplete",
+        "Radarr returned a partial queue read; absence is not established."
+      ]
+    },
+    {
+      "id": "radarr.queue-changed-between-pages",
+      "input": {
+        "total_records_page_1": 200,
+        "total_records_page_2": 250
+      },
+      "operation": "read_job",
+      "provider": "radarr",
+      "request": [
+        {
+          "method": "GET",
+          "path": "/api/v3/queue",
+          "query": {
+            "includeMovie": [
+              "true"
+            ],
+            "page": [
+              "1"
+            ],
+            "pageSize": [
+              "100"
+            ]
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/v3/queue",
+          "query": {
+            "includeMovie": [
+              "true"
+            ],
+            "page": [
+              "2"
+            ],
+            "pageSize": [
+              "100"
+            ]
+          }
+        }
+      ],
+      "result": [
+        "incomplete",
+        "Radarr's queue changed during a paginated read; absence is not established."
+      ]
+    },
+    {
+      "id": "radarr.matching-download-failed",
+      "input": {
+        "matching_tmdb_id": 20,
+        "tracked_download_state": "importFailed"
+      },
+      "operation": "read_job",
+      "provider": "radarr",
+      "request": [
+        {
+          "method": "GET",
+          "path": "/api/v3/queue",
+          "query": {
+            "includeMovie": [
+              "true"
+            ],
+            "page": [
+              "1"
+            ],
+            "pageSize": [
+              "100"
+            ]
+          }
+        }
+      ],
+      "result": [
+        "blocked",
+        "The download needs attention before it can be added to Jellyfin."
+      ]
+    },
+    {
+      "id": "radarr.authentication-rejected-unknown",
+      "input": {
+        "provider_response": "HTTP 401"
+      },
+      "operation": "read_job",
+      "provider": "radarr",
+      "request": [
+        {
+          "method": "GET",
+          "path": "/api/v3/queue",
+          "query": {
+            "includeMovie": [
+              "true"
+            ],
+            "page": [
+              "1"
+            ],
+            "pageSize": [
+              "100"
+            ]
+          }
+        }
+      ],
+      "result": null
+    },
+    {
+      "id": "radarr.malformed-response-unknown",
+      "input": {
+        "provider_response": "records is not an object"
+      },
+      "operation": "read_job",
+      "provider": "radarr",
+      "request": [
+        {
+          "method": "GET",
+          "path": "/api/v3/queue",
+          "query": {
+            "includeMovie": [
+              "true"
+            ],
+            "page": [
+              "1"
+            ],
+            "pageSize": [
+              "100"
+            ]
+          }
+        }
+      ],
+      "result": null
+    },
+    {
+      "id": "radarr.provider-timeout-unknown",
+      "input": {
+        "provider_response": "timeout"
+      },
+      "operation": "read_job",
+      "provider": "radarr",
+      "request": [
+        {
+          "method": "GET",
+          "path": "/api/v3/queue",
+          "query": {
+            "includeMovie": [
+              "true"
+            ],
+            "page": [
+              "1"
+            ],
+            "pageSize": [
+              "100"
+            ]
+          }
+        }
+      ],
+      "result": null
+    }
+  ],
+  "controller_inventory_sha256": "2932c913ff9460e96d1dd2b89c0c07f12aab123d5afd4218c192e8e4d1179395",
+  "fixture_set": "radarr-queue-observation",
+  "schema": "org.ozma.controller-migration.media-m0-fixtures/1"
+}
