@@ -214,3 +214,57 @@ async def test_saved_audio_mix_bus_control_uses_core_gateway():
         "node-1", "POST", "/audio/routing-intent/mix-buses/bus-1/controls"
     )
     assert json.loads(kwargs["body"]) == {"master_gain_millidb": -24000}
+
+
+async def test_audio_media_command_uses_core_gateway():
+    calls = []
+
+    async def node_http(node_id, method, path, **kwargs):
+        calls.append((node_id, method, path, kwargs))
+        return SimpleNamespace(status_code=200, content=b'{"ok":true}')
+
+    node = SimpleNamespace(id="node-1", audio_sink="sink-1", api_port=7381, host="192.0.2.1")
+    manager = ControlManager.__new__(ControlManager)
+    manager._state = SimpleNamespace(nodes={"node-1": node}, core_node_http=node_http)
+
+    result = await manager._proxy_media_command("node-1", "session-1", "play")
+
+    assert result["ok"] is True
+    assert len(calls) == 1
+    node_id, method, path, kwargs = calls[0]
+    assert (node_id, method, path) == ("node-1", "POST", "/audio/media/command")
+    assert json.loads(kwargs["body"]) == {"session_id": "session-1", "action": "play"}
+
+
+async def test_audio_media_seek_uses_core_gateway_for_lookup_and_effect():
+    calls = []
+
+    async def node_http(node_id, method, path, **kwargs):
+        calls.append((node_id, method, path, kwargs))
+        if method == "GET":
+            body = {
+                "ok": True,
+                "sessions": [{
+                    "id": "session-1",
+                    "capabilities": {"seek": True},
+                    "timeline": {"min_seek_ms": 0, "max_seek_ms": 1000},
+                }],
+            }
+        else:
+            body = {"ok": True, "result": {"accepted": True}}
+        return SimpleNamespace(status_code=200, content=json.dumps(body).encode())
+
+    node = SimpleNamespace(id="node-1", audio_sink="sink-1", api_port=7381, host="192.0.2.1")
+    manager = ControlManager.__new__(ControlManager)
+    manager._state = SimpleNamespace(nodes={"node-1": node}, core_node_http=node_http)
+
+    result = await manager._proxy_media_seek("node-1", "session-1", 0.5)
+
+    assert result["ok"] is True
+    assert [(call[1], call[2]) for call in calls] == [
+        ("GET", "/audio/media/sessions"),
+        ("POST", "/audio/media/seek"),
+    ]
+    assert json.loads(calls[1][3]["body"]) == {
+        "session_id": "session-1", "requested_position_ms": 500
+    }
