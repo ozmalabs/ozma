@@ -149,6 +149,23 @@ pub fn setup(controller_dir: &Path) -> anyhow::Result<Setup> {
     })
 }
 
+/// Mesh ID of this controller's qualified references (A4-QREF is pending;
+/// one local mesh until mesh identity moves into the core).
+pub const LOCAL_MESH: &str = "local";
+
+/// The core contract methods the core serves with `--core-auth`.
+pub fn core_service(setup: &Setup, controller_dir: &Path) -> ozma_controller_auth::rpc::AuthCoreService {
+    let paths = KeyPaths::from_env(controller_dir);
+    let identity = match keyfile::load_controller_identity(&controller_dir.join("mesh_registry.json"), &paths) {
+        Ok(k) => k.map(|k| k.public_key()),
+        Err(e) => {
+            warn!(%e, "controller identity key not loaded; identity.public_keys lists the JWT key only");
+            None
+        }
+    };
+    ozma_controller_auth::rpc::AuthCoreService::new(setup.auth.clone(), LOCAL_MESH, identity)
+}
+
 /// Core events on the capability host's bus.
 pub struct HostEvents(pub Host);
 

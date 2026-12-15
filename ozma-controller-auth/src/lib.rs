@@ -20,6 +20,8 @@
 //!   check (D11);
 //! * [`origin`]: externally advertised API origins;
 //! * [`audit`]: the v2 HMAC/SHA-256 audit chain;
+//! * [`rpc`]: `users.authenticate`, `users.find`, `users.get` and
+//!   `identity.public_keys` of the core contract;
 //! * [`legacy_policy`], [`edge`]: the route classes of the `legacy`
 //!   capability and the edge step that authenticates for it.
 //!
@@ -37,6 +39,7 @@ pub mod origin;
 pub mod password;
 pub mod permissions;
 pub mod pyjson;
+pub mod rpc;
 pub mod scopes;
 pub mod sessions;
 pub mod users;
