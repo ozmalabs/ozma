@@ -598,13 +598,16 @@ Default paths per tier:
   nine legacy test modules plus the C6 ownership suite: 489 pass, 46 expected
   core-state refusals, 39 replaced store/policy cases, zero unclassified
   failures. Details: `ozma-controller/gate/C6-RESULTS.md`. C7 removed
-  `legacy.node_tokens.get`; C6.1 is now on
-  `controller-migration/c6-1-node-gateway` (`96b75a892`) with the Python node
-  HTTP caller inventory and C7 gateway classification in
-  `ozma-controller/gate/C6.1-NODE-HTTP-INVENTORY.md`. Implementation remains:
-  migrate authenticated direct-node callers through `nodes.http`, scoped
-  streaming handles or core edge-forward, then remove token mirrors and the
-  transitional node snapshot before G-core.
+  `legacy.node_tokens.get`; C6.1 is on
+  `controller-migration/c6-1-node-gateway` (`96b75a892`, `e3de136e7`). The
+  Python adapter and the `device_metrics`/`mesh_intelligence` bounded callers
+  now use `nodes.http` in capability mode, with direct Python rollback clients
+  retained. Focused checks pass (10 Python tests; legacy manifest Rust test).
+  The caller inventory and remaining streaming/edge-forward work are in
+  `ozma-controller/gate/C6.1-NODE-HTTP-INVENTORY.md`. C6.1 remains open until
+  all authenticated direct-node callers move, token mirrors and the
+  transitional node snapshot are removed, and the full C6 gate passes before
+  G-core.
 - C8 core mDNS gate **passed** on `controller-migration/c8-core-mdns`
   (`1cb2b0852` records the result; implementation `b8885e87a`). Private
   loopback multicast verified one signed core announcement, node feed,
