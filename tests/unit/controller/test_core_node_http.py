@@ -52,6 +52,34 @@ async def test_node_http_encodes_request_and_decodes_response():
     assert response.json() == {"accepted": True}
 
 
+async def test_node_http_supports_the_agent_service_port():
+    seen = []
+
+    async def call(method, args):
+        seen.append((method, args))
+        return {
+            "status": 200,
+            "headers": [],
+            "body_b64": base64.b64encode(b'{"windows":[]}').decode("ascii"),
+        }
+
+    response = await request(call, "node-1", "GET", "/ui/hints", port="agent")
+
+    assert response.json() == {"windows": []}
+    assert seen == [
+        (
+            "nodes.http",
+            {
+                "node_id": "node-1",
+                "method": "GET",
+                "path": "/ui/hints",
+                "port": "agent",
+                "headers": [],
+            },
+        )
+    ]
+
+
 async def test_session_init_uses_core_gateway_without_node_credential():
     from main import _send_node_session_init
 
@@ -239,7 +267,31 @@ async def test_agent_hints_use_core_gateway_for_declared_api_port():
     node = SimpleNamespace(id="node-1", host="192.0.2.1", api_port=7381)
 
     assert await engine._query_agent_hints(node, level=3) == {"windows": []}
-    assert calls == [("node-1", "GET", "/ui/hints?level=3", {"timeout": 2.0})]
+    assert calls == [
+        ("node-1", "GET", "/ui/hints?level=3", {"port": "api", "timeout": 2.0})
+    ]
+
+
+async def test_agent_hints_use_core_agent_port_when_api_port_is_missing():
+    calls = []
+
+    async def node_http(node_id, method, path, **kwargs):
+        calls.append((node_id, method, path, kwargs))
+        return SimpleNamespace(status_code=200, content=b'{"windows":[]}')
+
+    engine = AgentEngine.__new__(AgentEngine)
+    engine._state = SimpleNamespace(core_node_http=node_http)
+    node = SimpleNamespace(id="node-1", host="192.0.2.1", api_port=None)
+
+    assert await engine._query_agent_hints(node, level=2) == {"windows": []}
+    assert calls == [
+        (
+            "node-1",
+            "GET",
+            "/ui/hints?level=2",
+            {"port": "agent", "timeout": 2.0},
+        )
+    ]
 
 
 async def test_control_power_uses_core_gateway_in_capability_mode():

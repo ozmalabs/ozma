@@ -38,8 +38,8 @@ async def request(call, node_id, method, path, *, port="api", headers=None,
         raise ValueError("unsupported node HTTP method")
     if not isinstance(path, str) or not path.startswith("/") or path.startswith("//"):
         raise ValueError("node HTTP path must be absolute-path form")
-    if port not in ("api", "stream"):
-        raise ValueError("node HTTP port must be api or stream")
+    if port not in ("api", "stream", "agent"):
+        raise ValueError("node HTTP port must be api, stream, or agent")
 
     pairs = []
     for name, value in (headers or {}).items():

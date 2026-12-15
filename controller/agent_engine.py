@@ -623,8 +623,11 @@ class AgentEngine:
         path = f"/ui/hints?level={level}"
         try:
             core_request = getattr(self._state, 'core_node_http', None)
-            if core_request is not None and getattr(node, 'api_port', None):
-                response = await core_request(node.id, 'GET', path, timeout=2.0)
+            if core_request is not None:
+                port = "api" if getattr(node, "api_port", None) else "agent"
+                response = await core_request(
+                    node.id, 'GET', path, port=port, timeout=2.0
+                )
                 if response.status_code == 200:
                     return json.loads(response.content)
                 return None
