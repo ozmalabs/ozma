@@ -1,0 +1,217 @@
+{
+  "schema": "org.ozma.controller-capability/1",
+  "manifest": {
+    "id": "grid",
+    "version": "0.1.0",
+    "contract": {
+      "major": 1,
+      "minor": 0
+    },
+    "implementation": "python-process",
+    "origin": {
+      "kind": "in-tree"
+    },
+    "entrypoint": "controller.grid:GridService",
+    "worker_group": "legacy",
+    "provides": [
+      {
+        "contract": "org.ozma.controller.grid",
+        "major": 1,
+        "minor": 0
+      }
+    ],
+    "requires": [
+      {
+        "contract": "org.ozma.controller.core",
+        "major": 1,
+        "min_minor": 0,
+        "methods": [
+          "settings.get"
+        ]
+      }
+    ],
+    "routes": [
+      {
+        "id": "grid.claims.read",
+        "path": "/api/v1/grid/claims",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "grid.claims.write",
+        "path": "/api/v1/grid/claims",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "grid.claims.mark_id.write",
+        "path": "/api/v1/grid/claims/{mark_id}",
+        "methods": [
+          "DELETE"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "grid.desks.read",
+        "path": "/api/v1/grid/desks",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "grid.desks.write",
+        "path": "/api/v1/grid/desks",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "grid.desks.desk_id.read",
+        "path": "/api/v1/grid/desks/{desk_id}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "grid.desks.desk_id.write",
+        "path": "/api/v1/grid/desks/{desk_id}",
+        "methods": [
+          "PUT",
+          "DELETE"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "grid.desks.desk_id.failover-candidates.read",
+        "path": "/api/v1/grid/desks/{desk_id}/failover-candidates",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "grid.feeds.read",
+        "path": "/api/v1/grid/feeds",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "grid.feeds.write",
+        "path": "/api/v1/grid/feeds",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "grid.feeds.feed_id.read",
+        "path": "/api/v1/grid/feeds/{feed_id}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "grid.feeds.feed_id.write",
+        "path": "/api/v1/grid/feeds/{feed_id}",
+        "methods": [
+          "DELETE"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "grid.feeds.feed_id.subscribe.write",
+        "path": "/api/v1/grid/feeds/{feed_id}/subscribe",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "grid.feeds.feed_id.unsubscribe.write",
+        "path": "/api/v1/grid/feeds/{feed_id}/unsubscribe",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "grid.state.read",
+        "path": "/api/v1/grid/state",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      }
+    ],
+    "events": {
+      "publish": [],
+      "subscribe": []
+    },
+    "resources": [
+      {
+        "id": "state",
+        "kind": "storage",
+        "name": "grid",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "settings",
+        "kind": "setting",
+        "name": "grid",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "mdns",
+        "kind": "port",
+        "name": "udp:5353",
+        "use": "shared",
+        "share_within": "mesh",
+        "access": "read-write"
+      },
+      {
+        "id": "desk-health",
+        "kind": "network",
+        "name": "grid desk health polls",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "grid-desks"
+        }
+      }
+    ],
+    "dispatch": {
+      "template": {
+        "id": "controller.grid",
+        "revision": "1"
+      },
+      "instance_key": "singleton"
+    }
+  }
+}

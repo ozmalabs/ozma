@@ -1,0 +1,1077 @@
+{
+  "schema": "ozma.controller-migration.http-fixtures/1",
+  "capability": "grid",
+  "source": {
+    "capture": "capabilities/grid/fixtures/capture.py",
+    "app": "controller/api.py build_app(AppState, ScenarioManager, auth_config=AuthConfig(enabled=True, wireguard_bypass_subnets=[]), jwt_keypair=<per-run>, grid=GridService(name='Fixture Grid', port=7381, data_dir=<tmp>))",
+    "a3_inventory_sha256": "5b504329d0912e4873310925a8513af1de88dab55656b89b7a00d068fad3839e",
+    "principals": {
+      "read": [
+        "read"
+      ],
+      "write": [
+        "read",
+        "write"
+      ],
+      "admin": [
+        "admin"
+      ]
+    },
+    "volatile": "JSON pointers whose value is time.monotonic(); recorded as 0, compare type only"
+  },
+  "stateful": true,
+  "steps": [
+    {
+      "id": "state-empty",
+      "route": "grid.state.read",
+      "principal": "read",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/grid/state"
+      },
+      "response": {
+        "status": 200,
+        "json": {
+          "grid_name": "Fixture Grid",
+          "desks": [],
+          "claims": [],
+          "feeds": []
+        }
+      }
+    },
+    {
+      "id": "desks-list-empty",
+      "route": "grid.desks.read",
+      "principal": "read",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/grid/desks"
+      },
+      "response": {
+        "status": 200,
+        "json": {
+          "desks": []
+        }
+      }
+    },
+    {
+      "id": "desk-register-a",
+      "route": "grid.desks.write",
+      "principal": "write",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/grid/desks",
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "json": {
+          "id": "desk-a",
+          "name": "Desk A",
+          "host": "192.0.2.10",
+          "port": 7380,
+          "marks": [
+            "mark-1"
+          ],
+          "failover_group": "zone-1",
+          "priority": 10
+        }
+      },
+      "response": {
+        "status": 200,
+        "json": {
+          "ok": true,
+          "desk_id": "desk-a"
+        }
+      }
+    },
+    {
+      "id": "desk-register-b-defaults",
+      "route": "grid.desks.write",
+      "principal": "write",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/grid/desks",
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "json": {
+          "id": "desk-b",
+          "host": "192.0.2.11",
+          "failover_group": "zone-1",
+          "priority": 5
+        }
+      },
+      "response": {
+        "status": 200,
+        "json": {
+          "ok": true,
+          "desk_id": "desk-b"
+        }
+      }
+    },
+    {
+      "id": "desk-register-missing-host",
+      "route": "grid.desks.write",
+      "principal": "write",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/grid/desks",
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "json": {
+          "id": "desk-x"
+        }
+      },
+      "response": {
+        "status": 500,
+        "text": "Internal Server Error"
+      }
+    },
+    {
+      "id": "desk-register-invalid-json",
+      "route": "grid.desks.write",
+      "principal": "write",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/grid/desks",
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "body": "{not json"
+      },
+      "response": {
+        "status": 500,
+        "text": "Internal Server Error"
+      }
+    },
+    {
+      "id": "desks-list",
+      "route": "grid.desks.read",
+      "principal": "read",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/grid/desks"
+      },
+      "response": {
+        "status": 200,
+        "json": {
+          "desks": [
+            {
+              "id": "desk-a",
+              "name": "Desk A",
+              "host": "192.0.2.10",
+              "port": 7380,
+              "marks": [
+                "mark-1"
+              ],
+              "failover_group": "zone-1",
+              "priority": 10,
+              "online": true,
+              "last_seen": 0
+            },
+            {
+              "id": "desk-b",
+              "name": "desk-b",
+              "host": "192.0.2.11",
+              "port": 7380,
+              "marks": [],
+              "failover_group": "zone-1",
+              "priority": 5,
+              "online": true,
+              "last_seen": 0
+            }
+          ]
+        }
+      },
+      "volatile": [
+        "/desks/0/last_seen",
+        "/desks/1/last_seen"
+      ]
+    },
+    {
+      "id": "desk-get",
+      "route": "grid.desks.desk_id.read",
+      "principal": "read",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/grid/desks/desk-a"
+      },
+      "response": {
+        "status": 200,
+        "json": {
+          "id": "desk-a",
+          "name": "Desk A",
+          "host": "192.0.2.10",
+          "port": 7380,
+          "marks": [
+            "mark-1"
+          ],
+          "failover_group": "zone-1",
+          "priority": 10,
+          "online": true,
+          "last_seen": 0
+        }
+      },
+      "volatile": [
+        "/last_seen"
+      ]
+    },
+    {
+      "id": "desk-get-missing",
+      "route": "grid.desks.desk_id.read",
+      "principal": "read",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/grid/desks/no-such-desk"
+      },
+      "response": {
+        "status": 404,
+        "json": {
+          "detail": "Desk no-such-desk not found"
+        }
+      }
+    },
+    {
+      "id": "desk-update",
+      "route": "grid.desks.desk_id.write",
+      "principal": "write",
+      "request": {
+        "method": "PUT",
+        "path": "/api/v1/grid/desks/desk-b",
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "json": {
+          "name": "Desk B",
+          "priority": 7,
+          "unknown": 1
+        }
+      },
+      "response": {
+        "status": 200,
+        "json": {
+          "id": "desk-b",
+          "name": "Desk B",
+          "host": "192.0.2.11",
+          "port": 7380,
+          "marks": [],
+          "failover_group": "zone-1",
+          "priority": 7,
+          "online": true,
+          "last_seen": 0
+        }
+      },
+      "volatile": [
+        "/last_seen"
+      ]
+    },
+    {
+      "id": "desk-update-missing",
+      "route": "grid.desks.desk_id.write",
+      "principal": "write",
+      "request": {
+        "method": "PUT",
+        "path": "/api/v1/grid/desks/no-such-desk",
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "json": {
+          "priority": 1
+        }
+      },
+      "response": {
+        "status": 404,
+        "json": {
+          "detail": "Desk no-such-desk not found"
+        }
+      }
+    },
+    {
+      "id": "failover-candidates",
+      "route": "grid.desks.desk_id.failover-candidates.read",
+      "principal": "read",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/grid/desks/desk-a/failover-candidates"
+      },
+      "response": {
+        "status": 200,
+        "json": {
+          "candidates": [
+            {
+              "id": "desk-b",
+              "name": "Desk B",
+              "host": "192.0.2.11",
+              "port": 7380,
+              "marks": [],
+              "failover_group": "zone-1",
+              "priority": 7,
+              "online": true,
+              "last_seen": 0
+            }
+          ]
+        }
+      },
+      "volatile": [
+        "/candidates/0/last_seen"
+      ]
+    },
+    {
+      "id": "failover-candidates-unknown",
+      "route": "grid.desks.desk_id.failover-candidates.read",
+      "principal": "read",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/grid/desks/no-such-desk/failover-candidates"
+      },
+      "response": {
+        "status": 200,
+        "json": {
+          "candidates": []
+        }
+      }
+    },
+    {
+      "id": "claims-list-empty",
+      "route": "grid.claims.read",
+      "principal": "read",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/grid/claims"
+      },
+      "response": {
+        "status": 200,
+        "json": {
+          "claims": []
+        }
+      }
+    },
+    {
+      "id": "claim",
+      "route": "grid.claims.write",
+      "principal": "write",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/grid/claims",
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "json": {
+          "mark_id": "mark-1",
+          "desk_id": "desk-a"
+        }
+      },
+      "response": {
+        "status": 200,
+        "json": {
+          "ok": true,
+          "mark_id": "mark-1",
+          "desk_id": "desk-a"
+        }
+      }
+    },
+    {
+      "id": "claim-transfer",
+      "route": "grid.claims.write",
+      "principal": "write",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/grid/claims",
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "json": {
+          "mark_id": "mark-1",
+          "desk_id": "desk-b",
+          "shared": true
+        }
+      },
+      "response": {
+        "status": 200,
+        "json": {
+          "ok": true,
+          "mark_id": "mark-1",
+          "desk_id": "desk-b"
+        }
+      }
+    },
+    {
+      "id": "claim-missing-desk",
+      "route": "grid.claims.write",
+      "principal": "write",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/grid/claims",
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "json": {
+          "mark_id": "mark-2"
+        }
+      },
+      "response": {
+        "status": 400,
+        "json": {
+          "detail": "mark_id and desk_id are required"
+        }
+      }
+    },
+    {
+      "id": "claims-list",
+      "route": "grid.claims.read",
+      "principal": "read",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/grid/claims"
+      },
+      "response": {
+        "status": 200,
+        "json": {
+          "claims": [
+            {
+              "mark_id": "mark-1",
+              "desk_id": "desk-b",
+              "claimed_at": 0,
+              "shared": true
+            }
+          ]
+        }
+      },
+      "volatile": [
+        "/claims/0/claimed_at"
+      ]
+    },
+    {
+      "id": "claim-release-not-holder",
+      "route": "grid.claims.mark_id.write",
+      "principal": "write",
+      "request": {
+        "method": "DELETE",
+        "path": "/api/v1/grid/claims/mark-1",
+        "query": {
+          "desk_id": "desk-a"
+        }
+      },
+      "response": {
+        "status": 200,
+        "json": {
+          "ok": false,
+          "mark_id": "mark-1"
+        }
+      }
+    },
+    {
+      "id": "claim-release-json-body",
+      "route": "grid.claims.mark_id.write",
+      "principal": "write",
+      "request": {
+        "method": "DELETE",
+        "path": "/api/v1/grid/claims/mark-1",
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "json": {
+          "desk_id": "desk-b"
+        }
+      },
+      "response": {
+        "status": 200,
+        "json": {
+          "ok": true,
+          "mark_id": "mark-1"
+        }
+      }
+    },
+    {
+      "id": "claim-second",
+      "route": "grid.claims.write",
+      "principal": "write",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/grid/claims",
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "json": {
+          "mark_id": "mark-2",
+          "desk_id": "desk-a"
+        }
+      },
+      "response": {
+        "status": 200,
+        "json": {
+          "ok": true,
+          "mark_id": "mark-2",
+          "desk_id": "desk-a"
+        }
+      }
+    },
+    {
+      "id": "feeds-list-empty",
+      "route": "grid.feeds.read",
+      "principal": "read",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/grid/feeds"
+      },
+      "response": {
+        "status": 200,
+        "json": {
+          "feeds": []
+        }
+      }
+    },
+    {
+      "id": "feed-register",
+      "route": "grid.feeds.write",
+      "principal": "write",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/grid/feeds",
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "json": {
+          "feed_id": "desk-a-feed",
+          "desk_id": "desk-a",
+          "name": "Desk A output",
+          "hls_url": "http://192.0.2.10:7380/stream/stream.m3u8",
+          "audio": true
+        }
+      },
+      "response": {
+        "status": 200,
+        "json": {
+          "ok": true,
+          "feed_id": "desk-a-feed"
+        }
+      }
+    },
+    {
+      "id": "feed-register-missing-desk",
+      "route": "grid.feeds.write",
+      "principal": "write",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/grid/feeds",
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "json": {
+          "feed_id": "feed-x"
+        }
+      },
+      "response": {
+        "status": 500,
+        "text": "Internal Server Error"
+      }
+    },
+    {
+      "id": "feed-get",
+      "route": "grid.feeds.feed_id.read",
+      "principal": "read",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/grid/feeds/desk-a-feed"
+      },
+      "response": {
+        "status": 200,
+        "json": {
+          "feed_id": "desk-a-feed",
+          "desk_id": "desk-a",
+          "name": "Desk A output",
+          "hls_url": "http://192.0.2.10:7380/stream/stream.m3u8",
+          "rtsp_url": "",
+          "audio": true,
+          "subscribers": [],
+          "online": true
+        }
+      }
+    },
+    {
+      "id": "feed-get-missing",
+      "route": "grid.feeds.feed_id.read",
+      "principal": "read",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/grid/feeds/no-such-feed"
+      },
+      "response": {
+        "status": 404,
+        "json": {
+          "detail": "Feed no-such-feed not found"
+        }
+      }
+    },
+    {
+      "id": "feed-subscribe",
+      "route": "grid.feeds.feed_id.subscribe.write",
+      "principal": "write",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/grid/feeds/desk-a-feed/subscribe",
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "json": {
+          "desk_id": "desk-b"
+        }
+      },
+      "response": {
+        "status": 200,
+        "json": {
+          "ok": true,
+          "feed_id": "desk-a-feed",
+          "desk_id": "desk-b"
+        }
+      }
+    },
+    {
+      "id": "feed-subscribe-missing-desk",
+      "route": "grid.feeds.feed_id.subscribe.write",
+      "principal": "write",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/grid/feeds/desk-a-feed/subscribe",
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "json": {}
+      },
+      "response": {
+        "status": 400,
+        "json": {
+          "detail": "desk_id is required"
+        }
+      }
+    },
+    {
+      "id": "feed-subscribe-unknown",
+      "route": "grid.feeds.feed_id.subscribe.write",
+      "principal": "write",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/grid/feeds/no-such-feed/subscribe",
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "json": {
+          "desk_id": "desk-b"
+        }
+      },
+      "response": {
+        "status": 404,
+        "json": {
+          "detail": "Feed no-such-feed not found"
+        }
+      }
+    },
+    {
+      "id": "feeds-list",
+      "route": "grid.feeds.read",
+      "principal": "read",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/grid/feeds"
+      },
+      "response": {
+        "status": 200,
+        "json": {
+          "feeds": [
+            {
+              "feed_id": "desk-a-feed",
+              "desk_id": "desk-a",
+              "name": "Desk A output",
+              "hls_url": "http://192.0.2.10:7380/stream/stream.m3u8",
+              "rtsp_url": "",
+              "audio": true,
+              "subscribers": [
+                "desk-b"
+              ],
+              "online": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "feed-unsubscribe",
+      "route": "grid.feeds.feed_id.unsubscribe.write",
+      "principal": "write",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/grid/feeds/desk-a-feed/unsubscribe",
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "json": {
+          "desk_id": "desk-b"
+        }
+      },
+      "response": {
+        "status": 200,
+        "json": {
+          "ok": true,
+          "feed_id": "desk-a-feed",
+          "desk_id": "desk-b"
+        }
+      }
+    },
+    {
+      "id": "feed-unsubscribe-empty-desk",
+      "route": "grid.feeds.feed_id.unsubscribe.write",
+      "principal": "write",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/grid/feeds/desk-a-feed/unsubscribe",
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "json": {}
+      },
+      "response": {
+        "status": 200,
+        "json": {
+          "ok": true,
+          "feed_id": "desk-a-feed",
+          "desk_id": ""
+        }
+      }
+    },
+    {
+      "id": "feed-unsubscribe-unknown",
+      "route": "grid.feeds.feed_id.unsubscribe.write",
+      "principal": "write",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/grid/feeds/no-such-feed/unsubscribe",
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "json": {
+          "desk_id": "desk-b"
+        }
+      },
+      "response": {
+        "status": 404,
+        "json": {
+          "detail": "Feed no-such-feed not found"
+        }
+      }
+    },
+    {
+      "id": "desk-update-any-attribute",
+      "route": "grid.desks.desk_id.write",
+      "principal": "write",
+      "request": {
+        "method": "PUT",
+        "path": "/api/v1/grid/desks/desk-b",
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "json": {
+          "online": false
+        }
+      },
+      "response": {
+        "status": 200,
+        "json": {
+          "id": "desk-b",
+          "name": "Desk B",
+          "host": "192.0.2.11",
+          "port": 7380,
+          "marks": [],
+          "failover_group": "zone-1",
+          "priority": 7,
+          "online": false,
+          "last_seen": 0
+        }
+      },
+      "volatile": [
+        "/last_seen"
+      ]
+    },
+    {
+      "id": "failover-candidates-after-offline",
+      "route": "grid.desks.desk_id.failover-candidates.read",
+      "principal": "read",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/grid/desks/desk-a/failover-candidates"
+      },
+      "response": {
+        "status": 200,
+        "json": {
+          "candidates": []
+        }
+      }
+    },
+    {
+      "id": "state-full",
+      "route": "grid.state.read",
+      "principal": "read",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/grid/state"
+      },
+      "response": {
+        "status": 200,
+        "json": {
+          "grid_name": "Fixture Grid",
+          "desks": [
+            {
+              "id": "desk-a",
+              "name": "Desk A",
+              "host": "192.0.2.10",
+              "port": 7380,
+              "marks": [
+                "mark-1"
+              ],
+              "failover_group": "zone-1",
+              "priority": 10,
+              "online": true,
+              "last_seen": 0
+            },
+            {
+              "id": "desk-b",
+              "name": "Desk B",
+              "host": "192.0.2.11",
+              "port": 7380,
+              "marks": [],
+              "failover_group": "zone-1",
+              "priority": 7,
+              "online": false,
+              "last_seen": 0
+            }
+          ],
+          "claims": [
+            {
+              "mark_id": "mark-2",
+              "desk_id": "desk-a",
+              "claimed_at": 0,
+              "shared": false
+            }
+          ],
+          "feeds": [
+            {
+              "feed_id": "desk-a-feed",
+              "desk_id": "desk-a",
+              "name": "Desk A output",
+              "hls_url": "http://192.0.2.10:7380/stream/stream.m3u8",
+              "rtsp_url": "",
+              "audio": true,
+              "subscribers": [],
+              "online": true
+            }
+          ]
+        }
+      },
+      "volatile": [
+        "/desks/0/last_seen",
+        "/desks/1/last_seen",
+        "/claims/0/claimed_at"
+      ]
+    },
+    {
+      "id": "desk-unregister",
+      "route": "grid.desks.desk_id.write",
+      "principal": "write",
+      "request": {
+        "method": "DELETE",
+        "path": "/api/v1/grid/desks/desk-a"
+      },
+      "response": {
+        "status": 200,
+        "json": {
+          "ok": true,
+          "desk_id": "desk-a"
+        }
+      }
+    },
+    {
+      "id": "desk-unregister-unknown",
+      "route": "grid.desks.desk_id.write",
+      "principal": "write",
+      "request": {
+        "method": "DELETE",
+        "path": "/api/v1/grid/desks/no-such-desk"
+      },
+      "response": {
+        "status": 200,
+        "json": {
+          "ok": true,
+          "desk_id": "no-such-desk"
+        }
+      }
+    },
+    {
+      "id": "state-after-unregister",
+      "route": "grid.state.read",
+      "principal": "read",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/grid/state"
+      },
+      "response": {
+        "status": 200,
+        "json": {
+          "grid_name": "Fixture Grid",
+          "desks": [
+            {
+              "id": "desk-b",
+              "name": "Desk B",
+              "host": "192.0.2.11",
+              "port": 7380,
+              "marks": [],
+              "failover_group": "zone-1",
+              "priority": 7,
+              "online": false,
+              "last_seen": 0
+            }
+          ],
+          "claims": [],
+          "feeds": [
+            {
+              "feed_id": "desk-a-feed",
+              "desk_id": "desk-a",
+              "name": "Desk A output",
+              "hls_url": "http://192.0.2.10:7380/stream/stream.m3u8",
+              "rtsp_url": "",
+              "audio": true,
+              "subscribers": [],
+              "online": false
+            }
+          ]
+        }
+      },
+      "volatile": [
+        "/desks/0/last_seen"
+      ]
+    },
+    {
+      "id": "feed-unregister",
+      "route": "grid.feeds.feed_id.write",
+      "principal": "write",
+      "request": {
+        "method": "DELETE",
+        "path": "/api/v1/grid/feeds/desk-a-feed"
+      },
+      "response": {
+        "status": 200,
+        "json": {
+          "ok": true,
+          "feed_id": "desk-a-feed"
+        }
+      }
+    },
+    {
+      "id": "feed-unregister-missing",
+      "route": "grid.feeds.feed_id.write",
+      "principal": "write",
+      "request": {
+        "method": "DELETE",
+        "path": "/api/v1/grid/feeds/desk-a-feed"
+      },
+      "response": {
+        "status": 404,
+        "json": {
+          "detail": "Feed desk-a-feed not found"
+        }
+      }
+    },
+    {
+      "id": "state-final",
+      "route": "grid.state.read",
+      "principal": "admin",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/grid/state"
+      },
+      "response": {
+        "status": 200,
+        "json": {
+          "grid_name": "Fixture Grid",
+          "desks": [
+            {
+              "id": "desk-b",
+              "name": "Desk B",
+              "host": "192.0.2.11",
+              "port": 7380,
+              "marks": [],
+              "failover_group": "zone-1",
+              "priority": 7,
+              "online": false,
+              "last_seen": 0
+            }
+          ],
+          "claims": [],
+          "feeds": []
+        }
+      },
+      "volatile": [
+        "/desks/0/last_seen"
+      ]
+    }
+  ]
+}
