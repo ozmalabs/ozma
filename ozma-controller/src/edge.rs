@@ -23,6 +23,17 @@
 //! pass-through is core-local configuration for the capability with ID
 //! `legacy` only; it is not a manifest field or a contract change, and is
 //! removed at C1 when the core authenticates.
+//!
+//! Requests that resolve to a grid route (P1, [`crate::grid`]) go through
+//! the [`GridGate`] first. When the grid is served by the legacy capability
+//! they then take the path above. Otherwise none of 3 and 4 applies: no
+//! carrier header reaches the grid worker, the credentials stay in their
+//! headers for the authenticator (the legacy JWT shim, [`crate::auth`]),
+//! and the host strips them before forwarding. With `legacy_error_bodies`
+//! the edge answers missing credentials and missing scopes itself, with the
+//! legacy controller's bodies and scope rule. Every grid request is logged
+//! on target `ozma_controller::audit` with the implementation that served
+//! it and who answered.
 
 use std::net::SocketAddr;
 
@@ -31,8 +42,14 @@ use axum::extract::Request;
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::serve::IncomingStream;
-use ozma_capability::edge::Edge;
+use ozma_capability::edge::{Authenticator, Edge};
+use ozma_capability::manifest::Method;
 use ozma_capability::naming::valid_raw_path;
+use ozma_capability::Fault;
+use std::sync::Arc;
+
+use crate::auth::legacy_has_scope;
+use crate::grid::{GridGate, GridRoute, GridRoutes, Implementation};
 
 pub use crate::legacy::{RAW_TUNNEL_PATH, TUNNEL_PREFIX, WS_TUNNEL_PATH};
 
@@ -77,6 +94,18 @@ pub struct ControllerEdge {
     pub edge: Edge,
     /// Transitional credential pass-through for the `legacy` capability.
     pub legacy_passthrough: bool,
+    /// Grid routing (P1); `None` keeps B3's behaviour.
+    pub grid: Option<GridEdge>,
+}
+
+/// What the edge needs to route grid requests.
+#[derive(Clone)]
+pub struct GridEdge {
+    pub routes: Arc<GridRoutes>,
+    pub gate: Arc<GridGate>,
+    /// The authenticator the capability edge uses (the legacy JWT shim).
+    pub auth: Arc<dyn Authenticator>,
+    pub legacy_error_bodies: bool,
 }
 
 impl ControllerEdge {
@@ -89,11 +118,81 @@ impl ControllerEdge {
         })
     }
 
-    pub async fn dispatch(&self, conn: ConnInfo, req: Request) -> Response {
+    pub async fn dispatch(&self, conn: ConnInfo, mut req: Request) -> Response {
+        if req.extensions().get::<ConnectInfo<ConnInfo>>().is_none() {
+            req.extensions_mut().insert(ConnectInfo(conn));
+        }
+        if let Some(grid) = &self.grid {
+            if let Some(route) = grid_route(grid, &req) {
+                return self.dispatch_grid(grid, route, conn, req).await;
+            }
+        }
         match self.prepare(conn, req) {
             Ok(req) => self.edge.dispatch(req).await,
             Err(response) => *response,
         }
+    }
+
+    async fn dispatch_grid(&self, grid: &GridEdge, route: GridRoute, conn: ConnInfo, req: Request) -> Response {
+        let method = req.method().to_string();
+        let request_id = req
+            .headers()
+            .get("idempotency-key")
+            .and_then(|v| v.to_str().ok())
+            .filter(|k| ozma_capability::naming::valid_request_id(k))
+            .unwrap_or("")
+            .to_string();
+        let audit = |implementation, status, by| audit(&route, implementation, &method, &request_id, status, by);
+        let Some(pass) = grid.gate.enter() else {
+            audit(None, 503, "edge-gate");
+            return ozma_capability::edge::fault(Fault::Unavailable);
+        };
+        let implementation = pass.implementation;
+        let (response, by) = if implementation == Implementation::Legacy {
+            match self.prepare(conn, req) {
+                Ok(req) => (self.edge.dispatch(req).await, "capability"),
+                Err(r) => (*r, "edge"),
+            }
+        } else {
+            match self.prepare_split(grid, &route, req) {
+                Ok(req) => (self.edge.dispatch(req).await, "capability"),
+                Err(r) => (*r, "edge-auth"),
+            }
+        };
+        audit(Some(implementation), response.status().as_u16(), by);
+        drop(pass);
+        response
+    }
+
+    /// A grid request for a capability other than `legacy`: spoofed carrier
+    /// headers removed, wire bounds checked, and with legacy error bodies
+    /// the legacy controller's credential and scope check.
+    fn prepare_split(&self, grid: &GridEdge, route: &GridRoute, mut req: Request) -> Result<Request, Box<Response>> {
+        if req.uri().query().is_some_and(|q| q.chars().count() > MAX_QUERY_CHARS) {
+            return Err(detail(StatusCode::URI_TOO_LONG, "query too long"));
+        }
+        let headers = req.headers_mut();
+        let carried: Vec<HeaderName> = headers
+            .keys()
+            .filter(|n| n.as_str().starts_with(CARRIER_PREFIX))
+            .cloned()
+            .collect();
+        for name in carried {
+            headers.remove(name);
+        }
+        check_head(req.headers(), req.uri())?;
+        if grid.legacy_error_bodies {
+            let (parts, body) = req.into_parts();
+            match grid.auth.authenticate(&parts) {
+                None => return Err(Box::new(legacy_unauthenticated())),
+                Some(a) if !legacy_has_scope(&a.scopes, route.scope) => {
+                    return Err(Box::new(legacy_scope_denied(route.scope)));
+                }
+                Some(_) => {}
+            }
+            req = Request::from_parts(parts, body);
+        }
+        Ok(req)
     }
 
     /// Apply steps 1 to 5 of the module docs.
@@ -155,6 +254,53 @@ impl ControllerEdge {
     }
 }
 
+/// The grid route a request resolves to, if any. WebSocket upgrades and
+/// paths no template can match stay on the legacy tunnels.
+fn grid_route(grid: &GridEdge, req: &Request) -> Option<GridRoute> {
+    let path = req.uri().path();
+    if path.starts_with(TUNNEL_PREFIX) || !plain_path(path) || req.headers().contains_key(axum::http::header::UPGRADE) {
+        return None;
+    }
+    grid.routes.classify(Method::parse(req.method().as_str())?, path)
+}
+
+fn audit(route: &GridRoute, implementation: Option<Implementation>, method: &str, request_id: &str, status: u16, answered_by: &str) {
+    let fault = match (answered_by, status) {
+        ("edge-gate", _) => "unavailable",
+        ("edge-auth", 401) => "unauthenticated",
+        ("edge-auth", 403) => "denied",
+        (_, 401) => "unauthenticated",
+        (_, 403) => "denied",
+        (_, 503) => "unavailable",
+        (_, 504) => "uncertain",
+        (_, 502) => "backend_unavailable",
+        _ => "none",
+    };
+    tracing::info!(target: "ozma_controller::audit", route = %route.id, method, request_id,
+        implementation = implementation.map(Implementation::as_str).unwrap_or("none"),
+        status, answered_by, fault, "grid request");
+}
+
+/// `auth_middleware`'s 401, keys in its order.
+fn legacy_unauthenticated() -> Response {
+    (
+        StatusCode::UNAUTHORIZED,
+        [(axum::http::header::CONTENT_TYPE, "application/json")],
+        r#"{"error":"Authentication required","auth_enabled":true}"#,
+    )
+        .into_response()
+}
+
+/// `_scope_denied(required)`, keys in its order.
+fn legacy_scope_denied(scope: ozma_capability::scopes::Scope) -> Response {
+    (
+        StatusCode::FORBIDDEN,
+        [(axum::http::header::CONTENT_TYPE, "application/json")],
+        format!(r#"{{"detail":{{"code":"insufficient_scope","message":"Scope '{}' required"}}}}"#, scope.as_str()),
+    )
+        .into_response()
+}
+
 /// A raw path some `legacy` template matches as received.
 pub fn plain_path(path: &str) -> bool {
     path.len() > 1
@@ -208,7 +354,6 @@ fn detail(code: StatusCode, detail: &str) -> Box<Response> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Arc;
 
     use axum::body::Body;
     use ozma_capability::edge::Anonymous;
@@ -224,6 +369,7 @@ mod tests {
         ControllerEdge {
             edge: Edge::new(host, Arc::new(Anonymous)),
             legacy_passthrough: true,
+            grid: None,
         }
     }
 

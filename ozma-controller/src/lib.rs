@@ -11,13 +11,19 @@
 //!   over `NativeProcessBackend`);
 //! * [`edge`]: tunnel paths and the transitional credential pass-through
 //!   (removed at C1);
-//! * [`server`]: startup, serving and ordered shutdown.
+//! * [`server`]: startup, serving and ordered shutdown;
+//! * [`grid`] (P1): grid served by the legacy, Python or Rust capability,
+//!   switched with drain and fencing; [`auth`]: the legacy JWT shim for
+//!   split-out routes; [`core_service`]: the core's `settings.get`.
 
+pub mod auth;
 pub mod config;
+pub mod core_service;
 pub mod devkey;
 pub mod edge;
+pub mod grid;
 pub mod legacy;
 pub mod server;
 
 pub use config::Config;
-pub use server::{start, Controller};
+pub use server::{start, Controller, ReloadHandle};

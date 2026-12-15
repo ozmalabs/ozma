@@ -64,6 +64,14 @@ pub struct Config {
     #[arg(long, env = "OZMA_CONTROLLER_STOP_TIMEOUT_SECS", default_value_t = 30)]
     pub stop_timeout_secs: u64,
 
+    /// Core-local configuration file (JSON): which implementation serves
+    /// the capabilities split out of the legacy controller
+    /// (`{"grid": {"implementation": "legacy" | "python" | "rust"}}`), their
+    /// leases, and the legacy authentication shim. Re-read on SIGHUP, which
+    /// switches `grid.implementation` while the controller runs.
+    #[arg(long, env = "OZMA_CONTROLLER_CORE_CONFIG")]
+    pub core_config: Option<PathBuf>,
+
     /// Serve this ASGI application (`module:attribute`) instead of
     /// `controller/main.py`. For tests of the edge only.
     #[arg(long, hide = true)]
@@ -72,6 +80,46 @@ pub struct Config {
     /// Arguments passed to `controller/main.py`.
     #[arg(last = true)]
     pub controller_args: Vec<String>,
+}
+
+/// The core-local configuration file (`--core-config`).
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CoreConfig {
+    #[serde(default)]
+    pub grid: crate::grid::GridSettings,
+    #[serde(default)]
+    pub auth: AuthSettings,
+    /// Answer 401 and 403 for split-out routes with the legacy controller's
+    /// bodies (`{"error": "Authentication required", ...}`,
+    /// `{"detail": {"code": "insufficient_scope", ...}}`) and its scope
+    /// rule, instead of the A4 fault bodies. Default on until C1.
+    #[serde(default = "default_true")]
+    pub legacy_error_bodies: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AuthSettings {
+    #[serde(default)]
+    pub legacy_jwt: Option<crate::auth::LegacyJwtConfig>,
+}
+
+impl CoreConfig {
+    pub fn load(path: Option<&std::path::Path>) -> anyhow::Result<Self> {
+        let Some(path) = path else {
+            return Ok(Self {
+                legacy_error_bodies: true,
+                ..Default::default()
+            });
+        };
+        let text = std::fs::read(path).map_err(|e| anyhow::anyhow!("core config {}: {e}", path.display()))?;
+        serde_json::from_slice(&text).map_err(|e| anyhow::anyhow!("core config {}: {e}", path.display()))
+    }
 }
 
 impl Config {

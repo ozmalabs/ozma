@@ -14,6 +14,20 @@ async fn main() -> anyhow::Result<()> {
         .init();
     let config = Config::parse();
     let controller = ozma_controller::start(config).await?;
+    // SIGHUP re-reads the core config and applies grid.implementation.
+    let reload = controller.reload_handle();
+    tokio::spawn(async move {
+        use tokio::signal::unix::{signal, SignalKind};
+        let Ok(mut hup) = signal(SignalKind::hangup()) else {
+            return;
+        };
+        while hup.recv().await.is_some() {
+            match reload.reload().await {
+                Ok(report) => tracing::info!(?report, "grid implementation applied"),
+                Err(e) => tracing::error!("reload failed: {e:#}"),
+            }
+        }
+    });
     controller.run_until(shutdown_signal()).await
 }
 

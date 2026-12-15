@@ -25,9 +25,19 @@ the edge forwarded on a tunnel path. The edge removes any client-sent
 ``x-ozma-legacy-*`` header, so only the core sets them.
 
 ``--asgi-app MOD:ATTR`` serves that ASGI app instead of main.py (tests).
+
+Grid (plan node P1): ``main.GridService`` is replaced by
+:class:`SwitchableGrid`, which holds no grid state and answers ``503 Grid
+service not available`` (as ``build_app(grid=None)``) until the core hands
+it the grid storage lease on the control path ``/_ozma/legacy/grid``. The
+core does that only while core-local ``grid.implementation`` is ``legacy``,
+and takes it back before another implementation starts, so grid state has
+one owner. The edge refuses client requests under ``/_ozma/legacy/`` and
+strips client ``x-ozma-legacy-*`` headers, so only the core reaches it.
 """
 import asyncio
 import importlib
+import json
 import logging
 import os
 import signal
@@ -69,6 +79,104 @@ wire.read_frame = _read_frame_then_yield
 CARRIER = b'x-ozma-legacy-'
 CREDENTIAL = b'x-ozma-legacy-credential-'
 TUNNELS = ('/_ozma/legacy/ws', '/_ozma/legacy/http')
+GRID_CONTROL = '/_ozma/legacy/grid'
+GRID_MARKER = '.ozma-lease.json'
+
+
+class SwitchableGrid:
+    """``grid.GridService`` for main.py, owned by the core (see module docs).
+
+    main.py constructs it with the name, port and data directory it would
+    give ``GridService`` and calls ``start()``/``stop()``; ``start()`` does
+    nothing. While the core has given it the lease, every other attribute
+    is the real ``GridService``'s, built with main.py's name and port and
+    the leased directory. Otherwise attribute access raises the 503 the
+    handlers' ``_grid()`` raises when there is no grid.
+    """
+
+    instance = None
+
+    def __init__(self, name='Ozma Grid', port=7381, data_dir=None):
+        self.__dict__['_args'] = (name, port, data_dir)
+        self.__dict__['_inner'] = None
+        self.__dict__['_epoch'] = None
+        SwitchableGrid.instance = self
+
+    def __getattr__(self, name):
+        inner = self.__dict__.get('_inner')
+        if inner is None:
+            from fastapi import HTTPException
+            raise HTTPException(503, 'Grid service not available')
+        return getattr(inner, name)
+
+    async def start(self):
+        log.info('grid: waiting for the core to grant the grid storage lease')
+
+    async def stop(self):
+        await self._release()
+
+    async def _activate(self, directory, epoch):
+        if self._inner is not None:
+            await self._release()
+        import grid as grid_module
+        from pathlib import Path
+        name, port, _ = self._args
+        svc = grid_module.GridService(name=name, port=port, data_dir=Path(directory))
+        with open(os.path.join(directory, GRID_MARKER), 'rb') as f:
+            held = json.loads(f.read())
+        if held.get('holder') != 'legacy' or held.get('epoch') != epoch:
+            raise RuntimeError(f'lease marker {held} does not grant epoch {epoch} to legacy')
+        save = svc._save
+
+        def _save():
+            with open(os.path.join(directory, GRID_MARKER), 'rb') as f:
+                now = json.loads(f.read())
+            if now != held:
+                log.error('grid storage lease lost (held epoch %s, now %s); write refused', epoch, now)
+                raise RuntimeError('grid storage lease lost')
+            save()
+        svc._save = _save
+        await svc.start()
+        self.__dict__['_inner'] = svc
+        self.__dict__['_epoch'] = epoch
+        log.info('grid: storage lease epoch %s granted, serving from %s', epoch, directory)
+
+    async def _release(self):
+        svc = self.__dict__.get('_inner')
+        self.__dict__['_inner'] = None
+        self.__dict__['_epoch'] = None
+        if svc is not None:
+            await svc.stop()
+            log.info('grid: storage lease released')
+
+    def status(self):
+        return {'active': self.__dict__.get('_inner') is not None, 'epoch': self.__dict__.get('_epoch')}
+
+
+async def grid_control(receive, send):
+    body = b''
+    while True:
+        message = await receive()
+        body += message.get('body', b'')
+        if not message.get('more_body'):
+            break
+    request = json.loads(body or b'{}')
+    switch = SwitchableGrid.instance
+    status, out = 200, {'active': False, 'epoch': None, 'present': switch is not None}
+    try:
+        if switch is not None:
+            if request.get('own') is True:
+                await switch._activate(request['dir'], request['epoch'])
+            elif request.get('own') is False:
+                await switch._release()
+            out = {**switch.status(), 'present': True}
+    except Exception as error:  # noqa: BLE001 - reported to the core
+        log.exception('grid control failed')
+        status, out = 500, {'error': str(error), **(switch.status() if switch else {})}
+    payload = json.dumps(out).encode()
+    await send({'type': 'http.response.start', 'status': status,
+                'headers': [(b'content-type', b'application/json')]})
+    await send({'type': 'http.response.body', 'body': payload})
 
 
 def restore_scope(scope):
@@ -103,6 +211,11 @@ class EdgeScope:
         self.app = app
 
     async def __call__(self, scope, receive, send):
+        if scope['type'] == 'http' and scope['path'] == GRID_CONTROL:
+            control = dict(scope['headers']).get(b'x-ozma-legacy-control')
+            if control == b'grid' and dict(scope['headers']).get(b'x-ozma-legacy-raw-path') is None:
+                await grid_control(receive, send)
+                return
         if scope['type'] in ('http', 'websocket'):
             scope = restore_scope(scope)
             if scope['path'] in TUNNELS and scope.get('raw_path', b'').decode('latin-1') in TUNNELS:
@@ -331,6 +444,7 @@ def main(argv=None):
     import uvicorn
     controller_main = importlib.import_module('main')
     controller_main.uvicorn = uvicorn_shim(uvicorn, manifest_path)
+    controller_main.GridService = SwitchableGrid
     controller_main.main()
 
 
