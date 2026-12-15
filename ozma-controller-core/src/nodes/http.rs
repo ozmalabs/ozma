@@ -24,7 +24,7 @@ use serde_json::{json, Map, Value};
 use super::auth::{Authenticator, Principal, Scope};
 use super::node_api::{node_api_url, NodeHttp, NodeHttpRequest};
 use super::registration::{RegisterRequest, RequestError, ValidationIssue};
-use super::registry::{NodeError, NodeRegistry};
+use super::registry::{HeartbeatToken, NodeError, NodeRegistry};
 use super::info::NodeInfo;
 use super::protocol::{PROTOCOL_MAJOR, PROTOCOL_MINOR};
 
@@ -338,7 +338,24 @@ fn request_error(e: RequestError) -> NodeError {
     }
 }
 
-async fn heartbeat(State(st): State<NodesHttp>, body: Bytes) -> Response {
+/// Header naming what the node should do about a rejected heartbeat.
+pub const NODE_ACTION_HEADER: &str = "ozma-node-action";
+
+/// `POST /api/v1/nodes/heartbeat` (`auth: none`).
+///
+/// N3: the node sends its resolved controller token as `Authorization:
+/// Bearer`. With auth on, the verdict of [`NodeRegistry::heartbeat_with_bearer`]
+/// decides the answer; the heartbeat counts for liveness in every case:
+///
+/// | bearer | answer |
+/// |---|---|
+/// | none, or auth off, or the node has no token | 200 `{"ok": true}` (the token is not confirmed) |
+/// | the node's active token | 200 `{"ok": true}` |
+/// | any, and the node's token is revoked | 401 `node_token_revoked`, `ozma-node-action: drop-token` |
+/// | not the node's active token | 401 `node_credential_required`, `ozma-node-action: drop-token` |
+///
+/// An unknown node gets 404 and `ozma-node-action: register`, whatever the bearer.
+async fn heartbeat(State(st): State<NodesHttp>, headers: HeaderMap, body: Bytes) -> Response {
     let obj = try_resp!(object_body(&body));
     let node_id = match obj.get("node_id") {
         None => String::new(),
@@ -352,14 +369,32 @@ async fn heartbeat(State(st): State<NodesHttp>, body: Bytes) -> Response {
             }]))
         }
     };
-    match blocking(&st.registry, move |r| r.heartbeat(&node_id)).await {
-        Ok(()) => ok(json!({"ok": true})),
+    let bearer = headers
+        .get("authorization")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|h| h.strip_prefix("Bearer "))
+        .map(|t| t.trim().to_string());
+    let rejected = |code: &str, message: &str| {
+        let mut r = error_response(&NodeError::coded(401, code, message));
+        r.headers_mut().insert(NODE_ACTION_HEADER, HeaderValue::from_static("drop-token"));
+        r
+    };
+    match blocking(&st.registry, move |r| r.heartbeat_with_bearer(&node_id, bearer.as_deref())).await {
+        Ok(HeartbeatToken::NotChecked | HeartbeatToken::Valid) => ok(json!({"ok": true})),
+        Ok(HeartbeatToken::Revoked) => rejected(
+            "node_token_revoked",
+            "the node's token is revoked; drop it. An administrator must rotate it to issue a new one",
+        ),
+        Ok(HeartbeatToken::Mismatch) => rejected(
+            "node_credential_required",
+            "the heartbeat's bearer is not the node's current token; drop it",
+        ),
         Err(e) => {
             // The node is not registered (removed, or never known): ask it to
             // register again. The registry persists, so a controller restart
             // alone does not cause this.
             let mut r = error_response(&e);
-            r.headers_mut().insert("ozma-node-action", HeaderValue::from_static("register"));
+            r.headers_mut().insert(NODE_ACTION_HEADER, HeaderValue::from_static("register"));
             r
         }
     }

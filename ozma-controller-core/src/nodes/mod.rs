@@ -18,6 +18,13 @@
 //!
 //! With auth disabled there is no credential to protect, so registration
 //! keeps the Python token adoption (D2 applies to auth-enabled controllers).
+//!
+//! N3 (core-only, Python never sees a heartbeat bearer): with auth enabled a
+//! heartbeat's `Authorization: Bearer` is checked against that node's own
+//! token, and a revoked or superseded one is answered with 401 and
+//! `ozma-node-action: drop-token` so the node stops accepting it within one
+//! heartbeat interval. A heartbeat without a bearer is accepted as before
+//! and confirms nothing ([`http`], [`NodeRegistry::heartbeat_with_bearer`]).
 
 pub mod auth;
 pub mod clock;
@@ -41,7 +48,7 @@ pub use node_api::{NodeHttp, NodeHttpError, NodeHttpRequest, NodeHttpResponse, R
 pub use protocol::{negotiate_protocol, PROTOCOL_MAJOR, PROTOCOL_MINOR};
 pub use registration::{NodeRegistration, RegisterRequest};
 pub use registry::{
-    FallbackToken, Focus, NodeBearer, NodeError, NodeRegistry, RegisterOutcome, RegistryConfig,
+    FallbackToken, Focus, HeartbeatToken, NodeBearer, NodeError, NodeRegistry, RegisterOutcome, RegistryConfig,
     PersistStats, RotateOutcome,
 };
 pub use store::{PythonLayout, StateFile};

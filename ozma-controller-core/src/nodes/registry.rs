@@ -78,6 +78,24 @@ pub enum NodeBearer {
     Controller,
 }
 
+/// What a heartbeat's bearer says about the node's token (N3). Every
+/// verdict still counts the heartbeat for liveness.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HeartbeatToken {
+    /// No bearer, auth off, or the node has no active token to compare
+    /// with. The token is neither confirmed nor rejected.
+    NotChecked,
+    /// The bearer is the node's active token.
+    Valid,
+    /// The node's token is revoked (a tombstone): no token the node holds
+    /// is valid. HTTP: 401 `node_token_revoked`, `ozma-node-action: drop-token`.
+    Revoked,
+    /// The node has an active token and the bearer is not it (rotated, or
+    /// a stale credential). HTTP: 401 `node_credential_required`,
+    /// `ozma-node-action: drop-token`.
+    Mismatch,
+}
+
 /// A typed failure with the HTTP status and the body Python returns.
 #[derive(Debug, Clone, PartialEq)]
 pub struct NodeError {
@@ -741,11 +759,37 @@ impl NodeRegistry {
         })
     }
 
-    /// Heartbeat from a directly registered node. `NotFound` tells the node
-    /// to register again (the registry persists, so this happens only for a
-    /// node the controller removed or never knew).
+    /// Heartbeat from a directly registered node, without a credential.
+    /// `NotFound` tells the node to register again (the registry persists,
+    /// so this happens only for a node the controller removed or never knew).
     pub fn heartbeat(&self, node_id: &str) -> Result<(), NodeError> {
+        self.heartbeat_with_bearer(node_id, None).map(|_| ())
+    }
+
+    /// Heartbeat with the node's `Authorization: Bearer` credential, if any
+    /// (N3). Liveness never depends on the credential: a known node's
+    /// `last_seen` moves and `node.heartbeat` is published whatever the
+    /// verdict, so a bearer can't make a heartbeat count less than none.
+    ///
+    /// The bearer is compared in constant time with this node's own active
+    /// token only, never looked up among other nodes' tokens, so a
+    /// heartbeat cannot tell which node a token belongs to. With auth off
+    /// the bearer is ignored ([`HeartbeatToken::NotChecked`]).
+    pub fn heartbeat_with_bearer(&self, node_id: &str, bearer: Option<&str>) -> Result<HeartbeatToken, NodeError> {
         let mut g = self.lock();
+        let verdict = {
+            let tokens = &g.state.tokens;
+            match bearer.map(str::trim).filter(|b| !b.is_empty()) {
+                _ if !self.config.auth_enabled => HeartbeatToken::NotChecked,
+                None => HeartbeatToken::NotChecked,
+                Some(_) if tokens.is_revoked(node_id) => HeartbeatToken::Revoked,
+                Some(b) => match tokens.get(node_id) {
+                    Some(current) if ct_eq(current.as_bytes(), b.as_bytes()) => HeartbeatToken::Valid,
+                    Some(_) => HeartbeatToken::Mismatch,
+                    None => HeartbeatToken::NotChecked,
+                },
+            }
+        };
         let Some(node) = g.state.nodes.iter_mut().find(|n| n.id == node_id) else {
             return Err(NodeError::not_found());
         };
@@ -755,7 +799,7 @@ impl NodeRegistry {
             events::NODE_HEARTBEAT,
             json!({"node_id": node_id, "at_ms": wall_ms()}),
         ));
-        Ok(())
+        Ok(verdict)
     }
 
     /// Remove a node (`nodes.remove`, discovery only). Clears focus when the
