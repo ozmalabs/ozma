@@ -232,7 +232,8 @@ fn verifier() -> ManifestVerifier {
     .unwrap()
 }
 
-/// An ABI 1.1 stub manifest with the capability's core requirement, its
+/// A stub manifest at the capability's own ABI minor (at least 1.1, which
+/// leases need; INT-2: the host serves 1.4) with its core requirement, its
 /// `setting` and `secret` leases, one read route and a subscription to every
 /// core topic. Network-services gets a `port` lease for its host claims.
 fn stub_manifest(id: &str, src: &Value) -> Value {
@@ -247,7 +248,7 @@ fn stub_manifest(id: &str, src: &Value) -> Value {
         resources.push(json!({"id": "proxy", "kind": "port", "name": "tcp/18443", "use": "exclusive", "access": "read-write"}));
     }
     json!({
-        "id": id, "version": "1.0.0", "contract": {"major": 1, "minor": 1},
+        "id": id, "version": "1.0.0", "contract": {"major": 1, "minor": src["contract"]["minor"].as_u64().unwrap_or(1).max(1)},
         "implementation": "rust-inproc", "origin": {"kind": "in-tree"}, "entrypoint": id,
         "provides": [{"contract": format!("org.ozma.controller.{id}"), "major": 1, "minor": 0}],
         "requires": src["requires"].clone(),

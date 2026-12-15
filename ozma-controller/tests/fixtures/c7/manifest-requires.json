@@ -1,5 +1,5 @@
 {
- "$comment": "Core requirements of the 25 capability manifests (C7 conformance input), extracted from /applications/data/projects/ozma/capabilities/*/manifest.json; see PROVENANCE.md.",
+ "$comment": "Core requirements of the 25 capability manifests (C7 conformance input), extracted from /applications/data/projects/ozma/capabilities/*/manifest.json; see PROVENANCE.md. Refreshed for INT-2 from the live set regenerated 2026-12-15 20:41 (identity-services, plugins, rpa-vision changed).",
  "capabilities": {
   "audio": {
    "contract": {
@@ -549,6 +549,7 @@
      "contract": "org.ozma.controller.core",
      "major": 1,
      "methods": [
+      "identity.public_keys",
       "identity.sign",
       "secrets.close",
       "secrets.open",
@@ -1275,6 +1276,20 @@
      "kind": "network",
      "name": "shared service backends (Audiobookshelf, Frigate, Home Assistant, Immich, Jellyfin admin APIs)",
      "use": "exclusive"
+    },
+    {
+     "access": "read",
+     "id": "settings",
+     "kind": "setting",
+     "name": "plugins",
+     "use": "exclusive"
+    },
+    {
+     "access": "read",
+     "id": "share-backend-keys",
+     "kind": "secret",
+     "name": "plugins.share-backend-admin-keys",
+     "use": "exclusive"
     }
    ]
   },
@@ -1437,7 +1452,6 @@
       "nodes.get",
       "nodes.http",
       "nodes.list",
-      "secrets.open",
       "settings.get"
      ],
      "min_minor": 4
@@ -1449,13 +1463,6 @@
      "id": "settings",
      "kind": "setting",
      "name": "rpa-vision",
-     "use": "exclusive"
-    },
-    {
-     "access": "read",
-     "id": "vision-keys",
-     "kind": "secret",
-     "name": "rpa-vision/vision-providers",
      "use": "exclusive"
     },
     {
@@ -1486,6 +1493,16 @@
      "id": "vision-providers",
      "kind": "network",
      "name": "Ollama and other configured vision providers",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "egress": {
+      "profile": "video-streams-media"
+     },
+     "id": "capture-media",
+     "kind": "network",
+     "name": "capture-card frames on video-streams' media listener (RV-FRAME-REF)",
      "use": "exclusive"
     }
    ]
@@ -1838,18 +1855,18 @@
   "capabilities/discovery/manifest.json": "0520ca2e68504867d342c3868521a35c59409a3be3cea0539fd259966727bffa",
   "capabilities/grid/manifest.json": "8706bb7c3e5461049e9e6a09e95990397e084b1b652528ebb0b48a8a2294bbc3",
   "capabilities/home-iot/manifest.json": "da66ca881dedad92841a908c8ffdee0541e553e872f89ddc22de0f9bb6869633",
-  "capabilities/identity-services/manifest.json": "7b554b77a0de566db0fc95487a3ff0a693bd565709b176a10c357ed98935d886",
+  "capabilities/identity-services/manifest.json": "fbbf2f71697adad4938317b146fa84ba6248716acee1452cf6913cd15a034b29",
   "capabilities/input/manifest.json": "616d01b91bf66d6ef44b85aaab4f6fdc22ccf3700160651ad2168c75dc2236c9",
-  "capabilities/media/manifest.json": "58d57ea1c5a013801ba5eec79e05f9eeef904726484eb1dab830fd7522351588",
+  "capabilities/media/manifest.json": "185b2ca413594fd92856b73312bcb4ba6ba8879ef8c719a31668cd3662996ae5",
   "capabilities/mesh-connect/manifest.json": "0a89cc2f379bfeb7bbb1041ee76bee8b5c5ce7c4cfa193ee04b2f4d764d7e600",
   "capabilities/msp-it/manifest.json": "2238f62224d01b4259c958c06e4ebfe2876cbff97edaab23635fa9f2d46ec7f0",
   "capabilities/network-services/manifest.json": "ff2c00d6cacea82905210eeba41757ca1ab2faa7c23b6b0b746f47844a9ff7eb",
   "capabilities/nodes-proxy/manifest.json": "c25e938d76d2f26b2a96fa565282fe396f6f7d2bcba874338a56ff59b782897c",
   "capabilities/observability/manifest.json": "0dc1159c20ed95928b1b41f6d766463f57ef52b17ba8ea3ef2ec99e4206227a2",
-  "capabilities/plugins/manifest.json": "12b27c450968576e6b0176bb11c02c1ea3bbb88140f78170e9e383afc69b6622",
+  "capabilities/plugins/manifest.json": "f906fab20d8e7c82619c0346845e628132ee81ef9755dbb6cde83fe6c10e785a",
   "capabilities/power-devices/manifest.json": "4cb142c7eab7b8df9804abb23218cf9d6311e4b43d7e2b33d128625c68258c12",
   "capabilities/remote-access/manifest.json": "a6ea767c7915019e7c2db2cefeb13d1754b8905a89f60b2d8ccfbe2404964182",
-  "capabilities/rpa-vision/manifest.json": "2f70016600af18a862266a518f48e0a5b1f36fd249649db676d52ca71f866b57",
+  "capabilities/rpa-vision/manifest.json": "475f38806455d7cc9dc510094287586b458484d0bfbf16cf5d75bbce17acce8a",
   "capabilities/screens/manifest.json": "247e4387d8f909e1d8fb8387d9f335b28112c4f55c2b1598d5f58b8764d48468",
   "capabilities/security-filtering/manifest.json": "5dbc3c3eb2011a8d2ade7f70a45f5f137853fc99f16c96739bf8115bf867aa85",
   "capabilities/storage-backup/manifest.json": "e88a1cb9295b0c70daa031f894c6e34d52b4c2637ba82d1de0312f4fce29d475",

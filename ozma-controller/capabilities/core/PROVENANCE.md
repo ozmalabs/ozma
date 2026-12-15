@@ -1,4 +1,4 @@
-# Core contract copy (read-only input to INT-1 and C7)
+# Core contract copy (read-only input to INT-1, C7 and INT-2)
 
 Byte copies of `capabilities/core/core.json` (A3/A4 output: core contract
 version, topics, reserved routes, extension points) and
@@ -22,13 +22,22 @@ Do not edit; regenerate the source with
 
 | File | SHA-256 |
 |---|---|
-| `core.json` | `41cb69db7e53c32460d631464314a7b7f0294a8bc7cb91d9257cae9fb7421ab1` |
-| `contract.schema.json` | `fd42010fe4a9a61d9729a04997b3e15edd2c8d652b08fbe3d47ee77d87e6dd04` |
+| `core.json` | `452a583c1771fb28cd6816b2e81875fdc2a8ebe4ae6926add8cd7e05e9c3d72d` |
+| `contract.schema.json` | `20c5cdf85c701625c46412f2d5d7bade648029f6f159181aaffd2594ba0bf4c2` |
 
 Not copied, read in place: `contract.md`
-(`4d773b2c54812efe34b8b27f9702cd994634721c5bb85797e0bd88e686f7b238`) and
+(`d61b50d0d87ae990a1d8b64881801e44087fe02824f176e06f4b46f8a8a2b50b`) and
 `overrides.json`
-(`0a4cf1dbf6d36de9a00d2650ef353c3053e52d1dc1ee354ba478954d677f7d9e`).
+(`3e26c9d6a64d3753406b64d3cbf5a2004c9fe896d12b294df8e44177a901e9a4`).
+
+INT-2 refreshed both copies from the set regenerated on 2026-12-15 at 20:41
+(A3 inventory `f1c50218…`, still core minor 5): `core.json` changes only
+`a3_inventory_sha256`; the schema adds descriptions to `nodeView`
+`machine_class`, `vnc_host` and `vnc_port` and `minLength: 1` on `vnc_host`
+(the core already omits an empty one). C7 used `core.json`
+`41cb69db7e53c32460d631464314a7b7f0294a8bc7cb91d9257cae9fb7421ab1` and
+`contract.schema.json`
+`fd42010fe4a9a61d9729a04997b3e15edd2c8d652b08fbe3d47ee77d87e6dd04`.
 
 INT-1 used `core.json` `f2823969039b95e2e573ea36867633597c16cd7c39d5740a5d188c3476c63822`
 (core minor 4).
