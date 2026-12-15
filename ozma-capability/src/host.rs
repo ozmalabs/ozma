@@ -1200,8 +1200,25 @@ impl Host {
         matches!(resolve(&*rules.routes, candidates, method, path), Resolution::Route(true, _))
     }
 
-    /// Dispatch one edge request.
-    pub async fn http(&self, call: HttpCall) -> HttpOutcome {
+    /// Who serves `method path`, as [`Host::http`] would resolve it now:
+    /// the core, a capability's route (with whether its generation is
+    /// connected), or no route. The edge asks before dispatch, for example
+    /// to choose how to treat credentials.
+    pub fn route_owner(&self, method: Method, path: &str) -> RouteLookup {
+        match self.resolve_route(method, path) {
+            Resolved::NotFound => RouteLookup::NotFound,
+            Resolved::MethodNotAllowed => RouteLookup::MethodNotAllowed,
+            Resolved::Core { route, .. } => RouteLookup::Core { route },
+            Resolved::Capability { capability, generation, manifest, index, conn } => RouteLookup::Capability(RouteOwner {
+                capability,
+                generation,
+                route: manifest.routes[index].clone(),
+                connected: conn.is_some(),
+            }),
+        }
+    }
+
+    fn resolve_route(&self, method: Method, path: &str) -> Resolved {
         let rules = &self.inner.config.rules;
         #[derive(Clone)]
         enum Owner {
@@ -1233,16 +1250,41 @@ impl Host {
                 candidates.push((Owner::Capability(id.clone(), *g, i), r.shape()));
             }
         }
-        let owner = match resolve(&*rules.routes, candidates, call.method, &call.path) {
-            Resolution::NotFound => return HttpOutcome::NotFound,
-            Resolution::MethodNotAllowed => return HttpOutcome::MethodNotAllowed,
-            Resolution::Route(Owner::Core(route), params) => return HttpOutcome::Core { route, params },
+        let owner = match resolve(&*rules.routes, candidates, method, path) {
+            Resolution::NotFound => return Resolved::NotFound,
+            Resolution::MethodNotAllowed => return Resolved::MethodNotAllowed,
+            Resolution::Route(Owner::Core(route), params) => return Resolved::Core { route, params },
             Resolution::Route(Owner::Capability(id, g, i), _) => (id, g, i),
         };
-        let Some((_, generation, manifest, Some(conn))) = snapshot.into_iter().find(|(id, g, _, _)| *id == owner.0 && *g == owner.1) else {
-            return HttpOutcome::Fault(Fault::Unavailable);
+        match snapshot.into_iter().find(|(id, g, _, _)| *id == owner.0 && *g == owner.1) {
+            Some((capability, generation, manifest, conn)) => Resolved::Capability {
+                capability,
+                generation,
+                manifest,
+                index: owner.2,
+                conn,
+            },
+            None => Resolved::NotFound,
+        }
+    }
+
+    /// Dispatch one edge request.
+    pub async fn http(&self, call: HttpCall) -> HttpOutcome {
+        let rules = &self.inner.config.rules;
+        let (generation, manifest, conn, index) = match self.resolve_route(call.method, &call.path) {
+            Resolved::NotFound => return HttpOutcome::NotFound,
+            Resolved::MethodNotAllowed => return HttpOutcome::MethodNotAllowed,
+            Resolved::Core { route, params } => return HttpOutcome::Core { route, params },
+            Resolved::Capability { conn: None, .. } => return HttpOutcome::Fault(Fault::Unavailable),
+            Resolved::Capability {
+                generation,
+                manifest,
+                conn: Some(conn),
+                index,
+                ..
+            } => (generation, manifest, conn, index),
         };
-        let route = manifest.routes[owner.2].clone();
+        let route = manifest.routes[index].clone();
         let context = match (&call.auth, route.is_unauthenticated()) {
             (_, true) => HttpContext::anonymous(),
             (None, false) => return HttpOutcome::Unauthenticated,
@@ -1620,6 +1662,42 @@ async fn deliver_events(host: Host, capability: String, sub: Arc<Subscriber>) {
 /// A serving generation in the route snapshot: capability, generation,
 /// manifest and its live connection, if any.
 type ServingEntry = (String, u64, Arc<Manifest>, Option<Arc<Conn>>);
+
+enum Resolved {
+    NotFound,
+    MethodNotAllowed,
+    Core {
+        route: Option<String>,
+        params: crate::routes::Params,
+    },
+    Capability {
+        capability: String,
+        generation: u64,
+        manifest: Arc<Manifest>,
+        index: usize,
+        conn: Option<Arc<Conn>>,
+    },
+}
+
+/// The owner of a route ([`Host::route_owner`]).
+#[derive(Debug, Clone)]
+pub struct RouteOwner {
+    pub capability: String,
+    pub generation: u64,
+    pub route: crate::manifest::Route,
+    /// Whether the generation's connection is open (otherwise its routes
+    /// answer `unavailable`).
+    pub connected: bool,
+}
+
+/// [`Host::route_owner`]'s answer.
+#[derive(Debug, Clone)]
+pub enum RouteLookup {
+    Core { route: Option<String> },
+    Capability(RouteOwner),
+    MethodNotAllowed,
+    NotFound,
+}
 
 /// An open WebSocket: its session and the sender toward the capability.
 type OpenWebSocket = (Option<SessionId>, mpsc::Sender<WsMessage>);

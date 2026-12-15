@@ -11,6 +11,8 @@
 //! * Runtime: [`host`] (core side), [`client`] (capability side),
 //!   [`capability`] (what an author implements), [`transport`], [`edge`]
 //!   (axum adapter) and [`workload`] (process supervision trait).
+//! * Host leases: [`leases`] (lease table with fencing epochs, storage
+//!   marker), until the contract delivers lease records (A4.4).
 
 use std::future::Future;
 use std::sync::Arc;
@@ -22,6 +24,7 @@ pub mod context;
 pub mod edge;
 pub mod fault;
 pub mod host;
+pub mod leases;
 pub mod lifecycle;
 pub mod manifest;
 pub mod naming;

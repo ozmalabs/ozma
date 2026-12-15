@@ -2,8 +2,9 @@
 //! Axum edge adapter: turns an HTTP or WebSocket request into a capability
 //! dispatch and maps the outcome back, faults through [`http_status`] only.
 //!
-//! Authentication is not done here (core C1): an [`Authenticator`] supplies
-//! the principal and granted scopes. The edge answers 401 for a route that
+//! Authentication is not done here (core C1): an [`Authenticator`] (or an
+//! [`AsyncAuthenticator`], which may wait) supplies the principal and
+//! granted scopes. The edge answers 401 for a route that
 //! needs authentication when there is none, 404 for no route, 405 for a
 //! method no matching route lists and 413 for a declared `content-length`
 //! over `max_body_bytes`, all before dispatch. The raw, still
@@ -37,6 +38,24 @@ pub trait Authenticator: Send + Sync + 'static {
     fn authenticate(&self, parts: &axum::http::request::Parts) -> Option<Authenticated>;
 }
 
+/// An authenticator that may wait (revocation lists, token introspection,
+/// a session store). Every [`Authenticator`] is one, through [`Blocking`].
+#[async_trait::async_trait]
+pub trait AsyncAuthenticator: Send + Sync + 'static {
+    async fn authenticate(&self, parts: &axum::http::request::Parts) -> Option<Authenticated>;
+}
+
+/// A synchronous [`Authenticator`] used where an [`AsyncAuthenticator`] is
+/// expected.
+pub struct Blocking(pub Arc<dyn Authenticator>);
+
+#[async_trait::async_trait]
+impl AsyncAuthenticator for Blocking {
+    async fn authenticate(&self, parts: &axum::http::request::Parts) -> Option<Authenticated> {
+        self.0.authenticate(parts)
+    }
+}
+
 /// No credentials are ever valid (only `auth: none` routes work).
 #[derive(Debug, Default)]
 pub struct Anonymous;
@@ -52,12 +71,17 @@ impl Authenticator for Anonymous {
 #[derive(Clone)]
 pub struct Edge {
     pub host: Host,
-    pub auth: Arc<dyn Authenticator>,
+    pub auth: Arc<dyn AsyncAuthenticator>,
     pub core: Option<axum::Router>,
 }
 
 impl Edge {
     pub fn new(host: Host, auth: Arc<dyn Authenticator>) -> Self {
+        Self::with_async_auth(host, Arc::new(Blocking(auth)))
+    }
+
+    /// An edge whose authenticator may wait.
+    pub fn with_async_auth(host: Host, auth: Arc<dyn AsyncAuthenticator>) -> Self {
         Self {
             host,
             auth,
@@ -99,7 +123,7 @@ impl Edge {
             };
         }
         let (mut parts, body) = req.into_parts();
-        let auth = self.auth.authenticate(&parts);
+        let auth = self.auth.authenticate(&parts).await;
         let headers: Vec<(String, String)> = parts
             .headers
             .iter()
