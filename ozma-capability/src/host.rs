@@ -1108,8 +1108,18 @@ impl Host {
         ticket: &Ticket,
         capability: Arc<dyn Capability>,
     ) -> Result<crate::client::Connection, FaultError> {
+        self.connect_in_process_at(ticket, capability, self.inner.config.abi().minor).await
+    }
+
+    /// [`Host::connect_in_process`] offering at most contract minor `minor`.
+    pub async fn connect_in_process_at(
+        &self,
+        ticket: &Ticket,
+        capability: Arc<dyn Capability>,
+        minor: u32,
+    ) -> Result<crate::client::Connection, FaultError> {
         let runtime = CapabilityRuntime::with_rules(ticket.manifest.clone(), capability, self.inner.config.rules.clone());
-        runtime.set_offer_minor(self.inner.config.abi().minor);
+        runtime.set_offer_minor(minor.min(self.inner.config.abi().minor));
         let (core_end, cap_end) = crate::transport::in_process();
         let host = self.clone();
         crate::spawn_named(&format!("ozma-capability-host-{}", ticket.capability), async move {
