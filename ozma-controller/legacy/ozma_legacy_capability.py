@@ -151,6 +151,16 @@ def _expand(scopes):
     return _HIERARCHY[:top + 1]
 
 
+def _thaw(value):
+    """Plain dicts and lists from the SDK's frozen event data."""
+    from collections.abc import Mapping
+    if isinstance(value, Mapping):
+        return {k: _thaw(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_thaw(v) for v in value]
+    return value
+
+
 class CoreIdentityShim:
     """``--core-auth``: map the core's principal onto controller/auth.py (module docs)."""
 
@@ -158,9 +168,14 @@ class CoreIdentityShim:
         self.app_state = None
 
     def install(self):
-        import auth
-        import state as state_module
-        import users
+        """Patch the controller modules; a no-op without them (edge tests)."""
+        try:
+            import auth
+            import state as state_module
+            import users
+        except ImportError:
+            log.warning('core-auth shim: controller modules not importable; not installed')
+            return
 
         def verify_jwt(token, public_key, expected_audience=None, expected_issuer=None):
             ident = _CORE_IDENTITY.get()
@@ -286,7 +301,9 @@ class CoreIdentityShim:
         """A core user event, put on AppState.events as the Python handlers did."""
         if self.app_state is None:
             return
-        data = dict(event.data)
+        # The SDK freezes event data (mappingproxy, tuples); the event pump
+        # json.dumps every item, and one it cannot encode ends the pump.
+        data = _thaw(event.data)
         if event.topic.endswith('.user.created'):
             item = {'type': 'user.created', 'user': data.get('user')}
         else:
@@ -542,8 +559,7 @@ def main(argv=None):
     if options['--core-auth']:
         global CORE_SHIM
         CORE_SHIM = CoreIdentityShim()
-        if not options['--asgi-app']:
-            CORE_SHIM.install()
+        CORE_SHIM.install()
     if options['--asgi-app']:
         run_asgi_app(options['--asgi-app'], manifest_path)
         return
