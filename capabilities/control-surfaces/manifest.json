@@ -202,7 +202,7 @@
       {
         "id": "front-panel",
         "kind": "device",
-        "name": "/dev/i2c-* front-panel OLED",
+        "name": "/dev/i2c-* front-panel OLED and /dev/gpiochip0 front-panel buttons",
         "use": "exclusive",
         "access": "read-write"
       },
@@ -217,7 +217,7 @@
       {
         "id": "osc-listen",
         "kind": "port",
-        "name": "udp:9000",
+        "name": "udp:9000-9015 (each OSC surface's listen_port; legacy default 9000)",
         "use": "exclusive",
         "access": "read-write"
       },

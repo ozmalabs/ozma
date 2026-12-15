@@ -105,7 +105,8 @@
     "`serial-actuators`: `serial_asyncio.open_serial_connection` on `props.port`, default `/dev/ttyUSB0` (`motion.py:172-179`, `490`). `ddc`: monitor_control and twinkle_ddc brightness over DDC/CI.",
     "`ups_monitor._shutdown` runs `shutdown -h +2` on battery-critical when `auto_shutdown` is set (`ups_monitor.py:460-480`): a host power action that no lease kind covers. Under OzmaOS it should become a provider request; on a conventional host the worker needs that privilege. Recorded in PD-HOST-SHUTDOWN.",
     "`wol`: magic packets to the LAN broadcast (`wol.send_wol`). `devices-network`: operator-configured UPS, HTTP and MQTT device endpoints, known only at run time.",
-    "Host power (PD-HOST-SHUTDOWN, resolved by A4.4): `host-power` is a `host-service` lease admitted by local policy `host_leases`; UPS auto-shutdown (`ups_monitor.py:476`, `shutdown -h +2`) becomes a typed shutdown operation of the host provider. Until a provider exists, a host without one refuses to register the capability, so it stays in the legacy worker group with host privileges, as today."
+    "Host power (PD-HOST-SHUTDOWN, resolved by A4.4): `host-power` is a `host-service` lease admitted by local policy `host_leases`; UPS auto-shutdown (`ups_monitor.py:476`, `shutdown -h +2`) becomes a typed shutdown operation of the host provider. Until a provider exists, a host without one refuses to register the capability, so it stays in the legacy worker group with host privileges, as today.",
+    "`settings`: object keys (core SETTINGS-KEY-NAMESPACE, object form, as the R-power-devices port reads them): `power-devices.ups` `{config}` (authoritative; mirrored to `ups_state.json` in `state`) and `power-devices.motion` (the `motion:` mapping of `controls.yaml`)."
   ],
   "resolved_issues": [
     {

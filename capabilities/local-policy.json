@@ -4,7 +4,6 @@
   "unauthenticated": {
     "identity-services": {
       "write_routes": [
-        "auth.login.public",
         "auth.token.public"
       ]
     },
@@ -79,22 +78,26 @@
   },
   "node_credentials": {},
   "client_certificates": {},
-  "browser_session": {
+  "browser_session": {},
+  "browser_session_optional": {
     "identity-services": [
-      "auth.logout.read",
-      "auth.userinfo.read"
+      "auth.authorize.public",
+      "auth.userinfo.public"
     ]
   },
   "set_cookie": {
     "identity-services": [
-      "auth.login.public",
-      "auth.logout.read"
+      "auth.callback.provider.public"
     ],
     "media": [
       "media.offers.offer_id.content-ticket.read"
     ]
   },
   "credential_routes": {
+    "identity-services": [
+      "auth.token.public",
+      "auth.userinfo.public"
+    ],
     "media": [
       "displaypreferences.preference_id.public",
       "emby.displaypreferences.preference_id.public",
@@ -186,8 +189,7 @@
   },
   "set_cookie_insecure": {
     "identity-services": [
-      "auth.login.public",
-      "auth.logout.read"
+      "auth.callback.provider.public"
     ],
     "media": [
       "media.offers.offer_id.content-ticket.read"

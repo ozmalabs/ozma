@@ -4,7 +4,7 @@
  "inventory": {
   "ozma_head": "d6e7d653728b6174a34d6c07e556f8682bbe3425",
   "controller_files": 369,
-  "controller_inventory_sha256": "8e71de09a071f716efbc6c57bf4d024e21bc77efcbf110eaa98fec6b684fefb5",
+  "controller_inventory_sha256": "434842ecd7e31b1377083fffac277ab279d7cead4c13f18cc2cafc60fc6dd1bc",
   "inventory_method": "sha256 over sorted lines '<repo-relative path>\\t<sha256>\\n' of every controller/**/*.py outside tests/, __pycache__/, node_modules/ (working-tree contents, including modified and untracked files)",
   "openapi_pinned_sha256": "e8e821b086b20e3d2cc0a703c1fffd19272a40a36a733d85487ff0f2e9c7322d",
   "openapi_working_tree_sha256": "a9f43e49d6ba5ef0649746096d6f84b20bee4d2220854e0b732366bc7322c1c6",
@@ -473,7 +473,7 @@
   {
    "capability": "remote-access",
    "module": "remote_desktop",
-   "source": "controller/api.py:12534",
+   "source": "controller/api.py:12537",
    "via": "event_queue"
   },
   {
@@ -517,7 +517,7 @@
   {
    "capability": "core",
    "module": "api",
-   "source": "controller/api.py:3990",
+   "source": "controller/api.py:3983",
    "queue": "state.events"
   },
   {
@@ -807,42 +807,42 @@
    {
     "capability": "core",
     "module": "api",
-    "source": "controller/api.py:13647"
+    "source": "controller/api.py:13650"
    }
   ],
   "guest.invite.created": [
    {
     "capability": "core",
     "module": "api",
-    "source": "controller/api.py:13604"
+    "source": "controller/api.py:13607"
    }
   ],
   "guest.invite.revoked": [
    {
     "capability": "core",
     "module": "api",
-    "source": "controller/api.py:13625"
+    "source": "controller/api.py:13628"
    }
   ],
   "iot.device_added": [
    {
     "capability": "home-iot",
     "module": "api",
-    "source": "controller/api.py:14550"
+    "source": "controller/api.py:14553"
    }
   ],
   "iot.onboarding_complete": [
    {
     "capability": "home-iot",
     "module": "api",
-    "source": "controller/api.py:14620"
+    "source": "controller/api.py:14623"
    }
   ],
   "iot.onboarding_started": [
    {
     "capability": "home-iot",
     "module": "api",
-    "source": "controller/api.py:14604"
+    "source": "controller/api.py:14607"
    }
   ],
   "itsm.sla.warning": [
@@ -996,7 +996,7 @@
    {
     "capability": "input",
     "module": "api",
-    "source": "controller/api.py:10780"
+    "source": "controller/api.py:10783"
    }
   ],
   "maintenance.complete": [
@@ -1125,7 +1125,7 @@
    {
     "capability": "core",
     "module": "api",
-    "source": "controller/api.py:5310"
+    "source": "controller/api.py:5313"
    }
   ],
   "node.switched": [
@@ -1139,7 +1139,7 @@
    {
     "capability": "core",
     "module": "api",
-    "source": "controller/api.py:8457"
+    "source": "controller/api.py:8460"
    }
   ],
   "ocr.trigger": [
@@ -1177,7 +1177,7 @@
    {
     "capability": "discovery",
     "module": "api",
-    "source": "controller/api.py:3896"
+    "source": "controller/api.py:3889"
    }
   ],
   "peer.offline": [
@@ -1208,28 +1208,28 @@
    {
     "capability": "discovery",
     "module": "api",
-    "source": "controller/api.py:3906"
+    "source": "controller/api.py:3899"
    }
   ],
   "push.registered": [
    {
     "capability": "core",
     "module": "api",
-    "source": "controller/api.py:13460"
+    "source": "controller/api.py:13463"
    }
   ],
   "push.test": [
    {
     "capability": "core",
     "module": "api",
-    "source": "controller/api.py:13520"
+    "source": "controller/api.py:13523"
    }
   ],
   "push.unregistered": [
    {
     "capability": "core",
     "module": "api",
-    "source": "controller/api.py:13486"
+    "source": "controller/api.py:13489"
    }
   ],
   "remote_desktop.active": [
@@ -1255,7 +1255,7 @@
    {
     "capability": "remote-access",
     "module": "api",
-    "source": "controller/api.py:12565"
+    "source": "controller/api.py:12568"
    },
    {
     "capability": "remote-access",
@@ -1267,14 +1267,14 @@
    {
     "capability": "remote-access",
     "module": "api",
-    "source": "controller/api.py:12919"
+    "source": "controller/api.py:12922"
    }
   ],
   "replay.saved": [
    {
     "capability": "broadcast",
     "module": "api",
-    "source": "controller/api.py:13364"
+    "source": "controller/api.py:13367"
    }
   ],
   "rgb.frame": [
@@ -1345,28 +1345,28 @@
    {
     "capability": "core",
     "module": "api",
-    "source": "controller/api.py:5283"
+    "source": "controller/api.py:5286"
    }
   ],
   "seat.owner_changed": [
    {
     "capability": "core",
     "module": "api",
-    "source": "controller/api.py:5103"
+    "source": "controller/api.py:5106"
    }
   ],
   "seat.shared": [
    {
     "capability": "core",
     "module": "api",
-    "source": "controller/api.py:5154"
+    "source": "controller/api.py:5157"
    }
   ],
   "seat.unshared": [
    {
     "capability": "core",
     "module": "api",
-    "source": "controller/api.py:5186"
+    "source": "controller/api.py:5189"
    }
   ],
   "security.alert": [
@@ -1380,42 +1380,42 @@
    {
     "capability": "network-services",
     "module": "api",
-    "source": "controller/api.py:3938"
+    "source": "controller/api.py:3931"
    }
   ],
   "service.registered": [
    {
     "capability": "network-services",
     "module": "api",
-    "source": "controller/api.py:3601"
+    "source": "controller/api.py:3594"
    }
   ],
   "service.removed": [
    {
     "capability": "network-services",
     "module": "api",
-    "source": "controller/api.py:3626"
+    "source": "controller/api.py:3619"
    }
   ],
   "service.unpublished": [
    {
     "capability": "network-services",
     "module": "api",
-    "source": "controller/api.py:3968"
+    "source": "controller/api.py:3961"
    }
   ],
   "share.created": [
    {
     "capability": "core",
     "module": "api",
-    "source": "controller/api.py:3791"
+    "source": "controller/api.py:3784"
    }
   ],
   "share.revoked": [
    {
     "capability": "core",
     "module": "api",
-    "source": "controller/api.py:3858"
+    "source": "controller/api.py:3851"
    }
   ],
   "speedtest.completed": [
@@ -1453,12 +1453,12 @@
    {
     "capability": "video-streams",
     "module": "api",
-    "source": "controller/api.py:11358"
+    "source": "controller/api.py:11361"
    },
    {
     "capability": "video-streams",
     "module": "api",
-    "source": "controller/api.py:11373"
+    "source": "controller/api.py:11376"
    }
   ],
   "streamdeck_surface.changed": [
@@ -1521,14 +1521,14 @@
    {
     "capability": "mesh-connect",
     "module": "api",
-    "source": "controller/api.py:13683"
+    "source": "controller/api.py:13686"
    }
   ],
   "tunnel.destroyed": [
    {
     "capability": "mesh-connect",
     "module": "api",
-    "source": "controller/api.py:13700"
+    "source": "controller/api.py:13703"
    }
   ],
   "ups.battery_critical": [
@@ -1587,28 +1587,28 @@
    {
     "capability": "core",
     "module": "api",
-    "source": "controller/api.py:3524"
+    "source": "controller/api.py:3517"
    }
   ],
   "user.deleted": [
    {
     "capability": "core",
     "module": "api",
-    "source": "controller/api.py:3554"
+    "source": "controller/api.py:3547"
    }
   ],
   "wg.peered": [
    {
     "capability": "mesh-connect",
     "module": "api",
-    "source": "controller/api.py:14682"
+    "source": "controller/api.py:14685"
    }
   ],
   "wg.unpeered": [
    {
     "capability": "mesh-connect",
     "module": "api",
-    "source": "controller/api.py:14700"
+    "source": "controller/api.py:14703"
    }
   ],
   "workflow.created": [
@@ -2440,7 +2440,7 @@
    "producer": "core",
    "consumer": "control-surfaces",
    "kind": "event",
-   "source": "controller/api.py:3996",
+   "source": "controller/api.py:3989",
    "proposed": "org.ozma.controller.core/1/*",
    "symbol": "controls.on_event",
    "topic": "*",
@@ -2935,7 +2935,7 @@
    "producer": "remote-access",
    "consumer": "core",
    "kind": "event",
-   "source": "controller/api.py:12534",
+   "source": "controller/api.py:12537",
    "proposed": "org.ozma.controller.remote-access/1/*",
    "symbol": "event_queue=state.events",
    "topic": "*",
@@ -3085,7 +3085,7 @@
    "producer": "storage-backup",
    "consumer": "core",
    "kind": "event",
-   "source": "controller/api.py:6198",
+   "source": "controller/api.py:6201",
    "proposed": "org.ozma.controller.storage-backup/1/backup.not_configured",
    "symbol": "backup.*",
    "topic": "backup.not_configured",
@@ -3100,7 +3100,7 @@
    "producer": "storage-backup",
    "consumer": "core",
    "kind": "event",
-   "source": "controller/api.py:6198",
+   "source": "controller/api.py:6201",
    "proposed": "org.ozma.controller.storage-backup/1/backup.onboarding_offer",
    "symbol": "backup.*",
    "topic": "backup.onboarding_offer",
@@ -4492,7 +4492,7 @@
    "producer": "video-streams",
    "consumer": "media",
    "kind": "import",
-   "source": "controller/media_hls.py:20",
+   "source": "controller/media_hls.py:21",
    "proposed": "org.ozma.controller.video-streams/1#formats.{SubtitleFormat,VideoFormat}",
    "symbol": "SubtitleFormat,VideoFormat",
    "topic": "",
@@ -4507,7 +4507,7 @@
    "producer": "video-streams",
    "consumer": "media",
    "kind": "import",
-   "source": "controller/media_hls.py:21",
+   "source": "controller/media_hls.py:22",
    "proposed": "org.ozma.controller.video-streams/1#ffmpeg_provider.{FfmpegBuildInventory,discover_ffmpeg_build}",
    "symbol": "FfmpegBuildInventory,discover_ffmpeg_build",
    "topic": "",
@@ -4522,7 +4522,7 @@
    "producer": "video-streams",
    "consumer": "media",
    "kind": "import",
-   "source": "controller/media_hls.py:22",
+   "source": "controller/media_hls.py:23",
    "proposed": "org.ozma.controller.video-streams/1#probe.{ProbeError,probe_local_file,run_bounded_output}",
    "symbol": "ProbeError,probe_local_file,run_bounded_output",
    "topic": "",
@@ -4918,7 +4918,7 @@
    "producer": "control-surfaces",
    "consumer": "screens",
    "kind": "rpc",
-   "source": "controller/api.py:18924",
+   "source": "controller/api.py:18927",
    "proposed": "org.ozma.controller.control-surfaces/1#controls._execute_action",
    "symbol": "controls._execute_action",
    "topic": "",
@@ -5323,7 +5323,7 @@
    "producer": "core",
    "consumer": "msp-it",
    "kind": "rpc",
-   "source": "controller/api.py:19046",
+   "source": "controller/api.py:19049",
    "proposed": "org.ozma.controller.core/1#transport.sign",
    "symbol": "transport.sign",
    "topic": "",
@@ -5873,7 +5873,7 @@
    "producer": "mesh-connect",
    "consumer": "screens",
    "kind": "rpc",
-   "source": "controller/api.py:18918",
+   "source": "controller/api.py:18921",
    "proposed": "org.ozma.controller.mesh-connect/1#connect.<reference>",
    "symbol": "connect.<reference>",
    "topic": "",
@@ -5888,7 +5888,7 @@
    "producer": "mesh-connect",
    "consumer": "storage-backup",
    "kind": "rpc",
-   "source": "controller/api.py:18865",
+   "source": "controller/api.py:18868",
    "proposed": "org.ozma.controller.mesh-connect/1#connect.<reference>",
    "symbol": "connect.<reference>",
    "topic": "",
@@ -6249,7 +6249,7 @@
    "producer": "observability",
    "consumer": "remote-access",
    "kind": "rpc",
-   "source": "controller/api.py:12534",
+   "source": "controller/api.py:12537",
    "proposed": "org.ozma.controller.observability/1#notifications.send",
    "symbol": "notifications.send",
    "topic": "",
@@ -6611,7 +6611,7 @@
    "producer": "video-streams",
    "consumer": "remote-access",
    "kind": "rpc",
-   "source": "controller/api.py:12618",
+   "source": "controller/api.py:12621",
    "proposed": "org.ozma.controller.video-streams/1#stream.get_snapshot",
    "symbol": "stream.get_snapshot",
    "topic": "",
@@ -7316,7 +7316,7 @@
    "producer": "core",
    "consumer": "remote-access",
    "kind": "shared-state",
-   "source": "controller/api.py:12534",
+   "source": "controller/api.py:12537",
    "proposed": "org.ozma.controller.core/1#state.nodes",
    "symbol": "state.nodes",
    "topic": "",
@@ -7331,7 +7331,7 @@
    "producer": "core",
    "consumer": "remote-access",
    "kind": "shared-state",
-   "source": "controller/api.py:12618",
+   "source": "controller/api.py:12621",
    "proposed": "org.ozma.controller.core/1#state.nodes",
    "symbol": "state.nodes",
    "topic": "",

@@ -89,7 +89,7 @@
       "state": "complete"
     }
   },
-  "controller_inventory_sha256": "2932c913ff9460e96d1dd2b89c0c07f12aab123d5afd4218c192e8e4d1179395",
+  "controller_inventory_sha256": "434842ecd7e31b1377083fffac277ab279d7cead4c13f18cc2cafc60fc6dd1bc",
   "fixture_set": "durable-media-index-reopen",
   "input": {
     "completed_full_scan": true,

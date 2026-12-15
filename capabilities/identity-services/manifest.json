@@ -5,7 +5,7 @@
     "version": "0.1.0",
     "contract": {
       "major": 1,
-      "minor": 1
+      "minor": 2
     },
     "implementation": "python-process",
     "origin": {
@@ -24,13 +24,15 @@
       {
         "contract": "org.ozma.controller.core",
         "major": 1,
-        "min_minor": 4,
+        "min_minor": 5,
         "methods": [
-          "extensions.register",
-          "identity.public_keys",
+          "identity.sign",
+          "secrets.close",
           "secrets.open",
+          "secrets.seal",
+          "secrets.unseal",
+          "sessions.create",
           "settings.get",
-          "users.authenticate",
           "users.get"
         ]
       }
@@ -73,8 +75,8 @@
         "kind": "http"
       },
       {
-        "id": "auth.callback.provider.public",
-        "path": "/auth/callback/{provider}",
+        "id": "auth.authorize.public",
+        "path": "/auth/authorize",
         "methods": [
           "GET"
         ],
@@ -82,8 +84,8 @@
         "kind": "http"
       },
       {
-        "id": "auth.jwks.public",
-        "path": "/auth/jwks",
+        "id": "auth.callback.provider.public",
+        "path": "/auth/callback/{provider}",
         "methods": [
           "GET"
         ],
@@ -94,8 +96,7 @@
         "id": "auth.login.public",
         "path": "/auth/login",
         "methods": [
-          "GET",
-          "POST"
+          "GET"
         ],
         "auth": "none",
         "kind": "http"
@@ -110,36 +111,51 @@
         "kind": "http"
       },
       {
-        "id": "auth.logout.read",
-        "path": "/auth/logout",
-        "methods": [
-          "POST"
-        ],
-        "scope": "read",
-        "kind": "http"
-      },
-      {
         "id": "auth.token.public",
         "path": "/auth/token",
         "methods": [
           "POST"
         ],
         "auth": "none",
-        "kind": "http"
+        "kind": "http",
+        "credential": {
+          "kind": "oauth_client",
+          "sources": [
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
       },
       {
-        "id": "auth.userinfo.read",
+        "id": "auth.userinfo.public",
         "path": "/auth/userinfo",
         "methods": [
           "GET"
         ],
-        "scope": "read",
-        "kind": "http"
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "oidc_access_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "authorization",
+              "scheme": "bearer"
+            }
+          ]
+        }
       }
     ],
     "events": {
       "publish": [],
-      "subscribe": []
+      "subscribe": [
+        {
+          "topic": "org.ozma.controller.core.user.deleted",
+          "major": 1
+        }
+      ]
     },
     "resources": [
       {

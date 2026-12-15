@@ -4,78 +4,78 @@
  "source": "docs/media-migration/m0/fixtures",
  "capture": {
   "path": "docs/media-migration/m0/capture.py",
-  "sha256": "9579657ed9c67fa6c409cd4ba604dc7db52b61432b95f09507849ce2e2d6083d",
+  "sha256": "658e80622f441c1a3a6074ad9c7a52df6891d98ff772dd54cf9fb35a01de3d42",
   "readme": "docs/media-migration/m0/README.md",
-  "readme_sha256": "cab6b3d7daeeb91db70733a37ff2a7cfb3f8c76b565907427e07180eb6ea581c",
+  "readme_sha256": "98b2fba6695e09173dc202d2929c6c0f58303b13d75c8aab699db528d6af5dd6",
   "check": "python3 docs/media-migration/m0/capture.py --check"
  },
- "controller_inventory_sha256": "2932c913ff9460e96d1dd2b89c0c07f12aab123d5afd4218c192e8e4d1179395",
+ "controller_inventory_sha256": "434842ecd7e31b1377083fffac277ab279d7cead4c13f18cc2cafc60fc6dd1bc",
  "copied_utc_date": "2026-12-15",
  "files": [
   {
    "copy": "m0/acquisition.json",
    "source": "docs/media-migration/m0/fixtures/acquisition.json",
-   "sha256": "b0379984da95986b3cc6d4b76d7dcdad8cbc86f19f6ebd2e6da23db9813f6121",
+   "sha256": "cbb65a34f3fe3e1fd939fdff1fdfd6975c0b0629ca4a37767b721367f3c9ef1d",
    "bytes": 2016
   },
   {
    "copy": "m0/catalog.json",
    "source": "docs/media-migration/m0/fixtures/catalog.json",
-   "sha256": "350cd306d28632e9c0d4baa7450a80cbd9a3af50af0bffd6686de1162e15ab81",
-   "bytes": 195861
+   "sha256": "8f83192ff48bf6f10d0f50c90b2bc962c67f61ee21d41d08ce831ff2189ce02b",
+   "bytes": 521966
   },
   {
    "copy": "m0/coverage.json",
    "source": "docs/media-migration/m0/fixtures/coverage.json",
-   "sha256": "be5fd4c0b7d30879fb8547372ae3ceb4e1220af8ffe926715831e1db133ad23a",
-   "bytes": 38025
+   "sha256": "d08694ef9667cacf030e90a7fc7fc86748f81d100151eaa7ef9ba3f08771fb44",
+   "bytes": 76257
   },
   {
    "copy": "m0/decisions.json",
    "source": "docs/media-migration/m0/fixtures/decisions.json",
-   "sha256": "ac126b994b44cd56e1def1c9a307991a96dec1c3ca38b2ebed9b04945cdd7d71",
+   "sha256": "2e69eb554a75a5f379529aa480f144063f62832622f6712003064c0d42fccbf9",
    "bytes": 3297
   },
   {
    "copy": "m0/durability.json",
    "source": "docs/media-migration/m0/fixtures/durability.json",
-   "sha256": "6f7f908eb876757142ec12dce29e4d888f7304f77f56e5968c34bb2c926801bb",
+   "sha256": "ddf6a9a63ccb18d8c4a17327ecc15e603042ad962d9f6adada9ab44fc000a466",
    "bytes": 3206
   },
   {
    "copy": "m0/hls.json",
    "source": "docs/media-migration/m0/fixtures/hls.json",
-   "sha256": "44b4e00a3af00c3c1974c5adf5d4743b5faf168fe82a8d21baac72ca9c99da4e",
-   "bytes": 2120
+   "sha256": "24916884445b87332bb6ebc90e77d0e7584c7edfa7dccedce894ae2569f908e5",
+   "bytes": 2175
   },
   {
    "copy": "m0/inventory.json",
    "source": "docs/media-migration/m0/fixtures/inventory.json",
-   "sha256": "6ca1e800dd36e0abe338e3e20caed95e83e02ed3bc021533e11ae41d8067dd5e",
+   "sha256": "ac5f3a95fec27d71d03d48d9ee77c4f60af694b49fc7ea1f72c0f7eb0f56a3c2",
    "bytes": 22574
   },
   {
    "copy": "m0/jellyfin-sync.json",
    "source": "docs/media-migration/m0/fixtures/jellyfin-sync.json",
-   "sha256": "d9e290732e26bdd1c17c5ef303fc1a76c95a8aa54042b4624a05db608f88230f",
+   "sha256": "d32ea91173501ad17335ccd0145fb1885d561005d1ef424c3acf46bd6e541d5b",
    "bytes": 10982
   },
   {
    "copy": "m0/probe.json",
    "source": "docs/media-migration/m0/fixtures/probe.json",
-   "sha256": "49be6e9aaa1e47c18012d3c003bc1720e8c2141059ab4f3963d11aa2b86f1fb0",
+   "sha256": "bdbc5dd34a438af891efdb1483e808772c2ac38019c9cdabb00bdc7d1170ea03",
    "bytes": 12722
   },
   {
    "copy": "m0/radarr.json",
    "source": "docs/media-migration/m0/fixtures/radarr.json",
-   "sha256": "c04998a5276bc1b24bd3a1c83f4d74d55298610a29ae726cd540f624bca8ec6e",
+   "sha256": "53c8783b56d8dcdbe549970e2972a6ee6dc49fa43103429e34a55dc2afa6f778",
    "bytes": 10613
   },
   {
    "copy": "m0/recovery.json",
    "source": "docs/media-migration/m0/fixtures/recovery.json",
-   "sha256": "e66574cb1cbeee5bd7c7a1b15ab6306748961c9c7731d988952acc470720a369",
+   "sha256": "b754ba908208128549d0ac31b0c5bcb3c5b8de20cb1c5c9b15e69a6a5bc5d35a",
    "bytes": 2301
   },
   {
@@ -87,7 +87,7 @@
   {
    "copy": "m0/seerr-feed.json",
    "source": "docs/media-migration/m0/fixtures/seerr-feed.json",
-   "sha256": "bb2a6d6db2e96a13fe6c310144cb9cc13460c7295515a7a9a2652aff6e61c7a5",
+   "sha256": "5ea786e848c44e99760e3496e0bc60d83526721e24195a65783a4364d31ea575",
    "bytes": 1516
   }
  ]

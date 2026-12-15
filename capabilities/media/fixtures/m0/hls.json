@@ -1,5 +1,5 @@
 {
-  "controller_inventory_sha256": "2932c913ff9460e96d1dd2b89c0c07f12aab123d5afd4218c192e8e4d1179395",
+  "controller_inventory_sha256": "434842ecd7e31b1377083fffac277ab279d7cead4c13f18cc2cafc60fc6dd1bc",
   "durable_session": {
     "cross_principal_read_denied": true,
     "grant_id_after_reopen": "m0-hls-grant",
@@ -63,9 +63,13 @@
   },
   "restart_cleanup": {
     "abandoned_build_removed_after_30_minutes": true,
-    "cleanup_trigger": "next HLS create invokes cleanup; no startup cleanup hook",
-    "expired_ready_session_and_package_removed": true,
+    "cleanup_triggers": [
+      "API startup",
+      "next HLS create"
+    ],
+    "expired_session_and_package_removed_at_startup": true,
     "path_rebind_survives": false,
+    "ready_session_expired_and_package_removed": true,
     "ready_session_survived_reopen_before_expiry": true
   },
   "schema": "org.ozma.controller-migration.media-m0-fixtures/1"

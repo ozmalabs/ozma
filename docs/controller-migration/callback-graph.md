@@ -37,7 +37,7 @@ Result: **pass**.
 | `org.ozma.controller.automation/1/scenario.created` | automation | core: `scenario.created` | `controller/gql/dispatcher.py:90` | P4-topic |
 | `org.ozma.controller.automation/1/scenario.deleted` | automation | core: `scenario.deleted` | `controller/gql/dispatcher.py:91` | P4-topic |
 | `org.ozma.controller.automation/1/scenario.updated` | automation | core: `scenario.updated` | `controller/gql/dispatcher.py:89` | P4-topic |
-| `org.ozma.controller.core/1/*` | core | control-surfaces: `controls.on_event` | `controller/api.py:3996` | P3-wiring |
+| `org.ozma.controller.core/1/*` | core | control-surfaces: `controls.on_event` | `controller/api.py:3989` | P3-wiring |
 | `org.ozma.controller.core/1/node.offline` | core | video-streams: `node.*` | `controller/routing/binding_loop.py:97` | P4-topic |
 | `org.ozma.controller.core/1/node.online` | core | video-streams: `node.*` | `controller/routing/binding_loop.py:97` | P4-topic |
 | `org.ozma.controller.core/1/node.seat_config` | core | video-streams: `node.*` | `controller/routing/binding_loop.py:97` | P4-topic |
@@ -52,8 +52,8 @@ Result: **pass**.
 | `org.ozma.controller.observability/1/alert.*` | observability | core: `alert.acknowledged`; core: `alert.created`; core: `alert.dismissed`; core: `alert.expired`; core: `alert.updated` | `controller/gql/dispatcher.py:95`, `controller/gql/dispatcher.py:96`, `controller/gql/dispatcher.py:97` (+2) | P4-topic |
 | `org.ozma.controller.rpa-vision/1/ocr.trigger` | rpa-vision | core: `state.events.put`; home-iot: `rgb_outputs.compositor.set_system_alert`; observability: `notifications.on_event` | `controller/main.py:469`, `controller/main.py:470`, `controller/main.py:472` | P3-wiring |
 | `org.ozma.controller.security-filtering/1/email_security.alert` | security-filtering | core: `state.events.put`; observability: `notifications.on_event` | `controller/main.py:608`, `controller/main.py:616` | P3-wiring |
-| `org.ozma.controller.storage-backup/1/backup.not_configured` | storage-backup | core: `backup.*` | `controller/api.py:6198` | P4-topic |
-| `org.ozma.controller.storage-backup/1/backup.onboarding_offer` | storage-backup | core: `backup.*` | `controller/api.py:6198` | P4-topic |
+| `org.ozma.controller.storage-backup/1/backup.not_configured` | storage-backup | core: `backup.*` | `controller/api.py:6201` | P4-topic |
+| `org.ozma.controller.storage-backup/1/backup.onboarding_offer` | storage-backup | core: `backup.*` | `controller/api.py:6201` | P4-topic |
 
 `core: state.events.put` means the callback republishes the event on `AppState.events` (WebSocket broadcast, GraphQL subscriptions, control-surface trigger rules). `org.ozma.controller.core/1/*` delivered to `controls.on_event` is the event pump in `api.py`: control-surfaces trigger rules subscribe to every topic.
 
@@ -65,7 +65,7 @@ Result: **pass**.
 | msp-it | itsm, mdm_bridge, msp_dashboard, saas_management | itsm.sla.warning, itsm.ticket.acknowledged, itsm.ticket.closed, itsm.ticket.created, itsm.ticket.escalation_exhausted, itsm.ticket.needs_human, itsm.ticket.resolved, itsm.ticket.triage, mdm.enrollment.invite_sent, mdm.offboard.complete, mdm.sync.complete, mdm.vpn.profile_pushed, msp.bulk_completed, msp.client_added, msp.client_removed, msp.health_updated, saas.renewal.alert | `controller/main.py:631`, `controller/main.py:642`, `controller/main.py:659` (+1) |
 | network-services | network_scan, speedtest_monitor | network_scan.discovery.complete, network_scan.rogue_device, network_scan.vuln_scan.complete, speedtest.completed, speedtest.failed, speedtest.threshold_breach | `controller/main.py:647`, `controller/main.py:736` |
 | power-devices | ups_monitor | ups.battery_critical, ups.battery_low, ups.on_battery, ups.restored, ups.shutdown_initiated, ups.unreachable | `controller/main.py:728` |
-| remote-access | remote_desktop | remote_desktop.active, remote_desktop.consent_request, remote_desktop.ended | `controller/api.py:12534` |
+| remote-access | remote_desktop | remote_desktop.active, remote_desktop.consent_request, remote_desktop.ended | `controller/api.py:12537` |
 | rpa-vision | agent_engine | agent.action_executed, agent.approval_required | `controller/main.py:519` |
 | security-filtering | compliance_reports, dlp, threat_intelligence | compliance.report.generated, dlp.file_scan.complete, dlp.incident, threat.advisory.new, threat.exposure.detected, threat.kev.new, threat.posture.adjusted, threat.typosquat.detected | `controller/main.py:653`, `controller/main.py:664`, `controller/main.py:670` |
 | storage-backup | backup_status, zfs_manager | backup.not_configured, backup.onboarding_offer, zfs.backup_complete, zfs.snapshot_taken | `controller/main.py:715`, `controller/main.py:756` |
@@ -118,13 +118,13 @@ Calls between capabilities (core excluded as producer; see the next table). `<re
 | `org.ozma.controller.cameras/1#camera_manager.list_cameras` | cameras | broadcast (obs_studio) | `controller/main.py:984` | P3-wiring | - |
 | `org.ozma.controller.cameras/1#doorbell.answer` | cameras | control-surfaces (controls) | `controller/main.py:348` | P3-wiring | - |
 | `org.ozma.controller.cameras/1#doorbell.dismiss` | cameras | control-surfaces (controls) | `controller/main.py:348` | P3-wiring | - |
-| `org.ozma.controller.control-surfaces/1#controls._execute_action` | control-surfaces | screens (ozma_apps) | `controller/api.py:18924` | P3-wiring | - |
+| `org.ozma.controller.control-surfaces/1#controls._execute_action` | control-surfaces | screens (ozma_apps) | `controller/api.py:18927` | P3-wiring | - |
 | `org.ozma.controller.control-surfaces/1#controls.on_control_changed` | control-surfaces | input (hid) | `controller/main.py:422` | P3-wiring | RES-02 |
 | `org.ozma.controller.home-iot/1#kdeconnect._devices` | home-iot | observability (alerts) | `controller/main.py:340` | P3-wiring | RES-15 |
 | `org.ozma.controller.home-iot/1#kdeconnect.ping` | home-iot | observability (alerts) | `controller/main.py:340` | P3-wiring | RES-15 |
 | `org.ozma.controller.home-iot/1#rgb.<reference>` | home-iot | automation (scenarios) | `controller/main.py:328` | P3-wiring | RES-04 |
 | `org.ozma.controller.home-iot/1#rgb_outputs.on_scenario_switch` | home-iot | automation (scenarios) | `controller/main.py:328` | P3-wiring | RES-04 |
-| `org.ozma.controller.mesh-connect/1#connect.<reference>` | mesh-connect | cameras (camera_recording), screens (ozma_apps), storage-backup (cloud_drive), voice (live_transcription) | `controller/api.py:18865`, `controller/api.py:18918` (+2) | P3-wiring | - |
+| `org.ozma.controller.mesh-connect/1#connect.<reference>` | mesh-connect | cameras (camera_recording), screens (ozma_apps), storage-backup (cloud_drive), voice (live_transcription) | `controller/api.py:18868`, `controller/api.py:18921` (+2) | P3-wiring | - |
 | `org.ozma.controller.mesh-connect/1#connect._api_base` | mesh-connect | cameras (camera_connect) | `controller/main.py:810` | P3-wiring | - |
 | `org.ozma.controller.mesh-connect/1#connect._api_post` | mesh-connect | cameras (camera_connect) | `controller/main.py:810` | P3-wiring | - |
 | `org.ozma.controller.mesh-connect/1#connect._token` | mesh-connect | cameras (camera_connect) | `controller/main.py:810` | P3-wiring | - |
@@ -165,7 +165,7 @@ Calls between capabilities (core excluded as producer; see the next table). `<re
 | `org.ozma.controller.observability/1#notifications._destinations` | observability | msp-it (itsm) | `controller/main.py:631` | P3-wiring | - |
 | `org.ozma.controller.observability/1#notifications._send` | observability | msp-it (itsm) | `controller/main.py:631` | P3-wiring | - |
 | `org.ozma.controller.observability/1#notifications.on_event` | observability | msp-it (itsm), rpa-vision (test_runner) | `controller/main.py:523`, `controller/main.py:631` | P3-wiring | - |
-| `org.ozma.controller.observability/1#notifications.send` | observability | remote-access (remote_desktop), rpa-vision (agent_engine) | `controller/api.py:12534`, `controller/main.py:519` | P3-wiring | - |
+| `org.ozma.controller.observability/1#notifications.send` | observability | remote-access (remote_desktop), rpa-vision (agent_engine) | `controller/api.py:12537`, `controller/main.py:519` | P3-wiring | - |
 | `org.ozma.controller.power-devices/1#bluetooth.on_scenario_switch` | power-devices | automation (scenarios) | `controller/main.py:328` | P3-wiring | RES-04 |
 | `org.ozma.controller.power-devices/1#motion.go_to_preset` | power-devices | control-surfaces (controls) | `controller/main.py:348` | P3-wiring | - |
 | `org.ozma.controller.power-devices/1#motion.move` | power-devices | control-surfaces (controls) | `controller/main.py:348` | P3-wiring | - |
@@ -180,7 +180,7 @@ Calls between capabilities (core excluded as producer; see the next table). `<re
 | `org.ozma.controller.video-streams/1#display_capture.get_source` | video-streams | broadcast (gaming.capture_to_moonlight) | `controller/main.py:776` | P3-wiring | - |
 | `org.ozma.controller.video-streams/1#display_capture.get_sources` | video-streams | broadcast (gaming.capture_to_moonlight) | `controller/main.py:776` | P3-wiring | - |
 | `org.ozma.controller.video-streams/1#display_capture.list_sources` | video-streams | broadcast (obs_studio), rpa-vision (ocr_triggers) | `controller/main.py:475`, `controller/main.py:984` | P3-wiring | - |
-| `org.ozma.controller.video-streams/1#stream.get_snapshot` | video-streams | remote-access (terminal_bridge) | `controller/api.py:12618` | P3-wiring | - |
+| `org.ozma.controller.video-streams/1#stream.get_snapshot` | video-streams | remote-access (terminal_bridge) | `controller/api.py:12621` | P3-wiring | - |
 | `org.ozma.controller.video-streams/1#stream.send_key` | video-streams | input (hid) | `controller/main.py:422` | P3-wiring | - |
 | `org.ozma.controller.video-streams/1#stream.send_pointer` | video-streams | input (hid) | `controller/main.py:422` | P3-wiring | - |
 | `org.ozma.controller.video-streams/1#stream.vnc_dimensions` | video-streams | input (hid) | `controller/main.py:422` | P3-wiring | - |
@@ -268,7 +268,7 @@ Module-level mutable globals or singleton accessors imported across capabilities
 | home-iot | screens | hardware_parity_api -> display_importers.registry: import_source (`controller/hardware_parity_api.py:18`) | - |
 | input | core | hid -> config: Config (`controller/hid.py:34`)<br>hid -> state: AppState (`controller/hid.py:33`)<br>hid -> transport: PKT_KEYBOARD,PKT_MOUSE,PKT_MOUSE_REL (`controller/hid.py:35`) | - |
 | media | core | media_catalog_runtime -> auth: AuthContext (`controller/media_catalog_runtime.py:21`) | - |
-| media | video-streams | jellyfin_compat -> routing.probe: probe_local_file (`controller/jellyfin_compat.py:1512`)<br>media_hls -> routing.ffmpeg_provider: FfmpegBuildInventory,discover_ffmpeg_build (`controller/media_hls.py:21`)<br>media_hls -> routing.formats: SubtitleFormat,VideoFormat (`controller/media_hls.py:20`)<br>media_hls -> routing.probe: ProbeError,probe_local_file,run_bounded_output (`controller/media_hls.py:22`) | - |
+| media | video-streams | jellyfin_compat -> routing.probe: probe_local_file (`controller/jellyfin_compat.py:1512`)<br>media_hls -> routing.ffmpeg_provider: FfmpegBuildInventory,discover_ffmpeg_build (`controller/media_hls.py:22`)<br>media_hls -> routing.formats: SubtitleFormat,VideoFormat (`controller/media_hls.py:21`)<br>media_hls -> routing.probe: ProbeError,probe_local_file,run_bounded_output (`controller/media_hls.py:23`) | - |
 | mesh-connect | core | mesh_intelligence -> node_auth: node_api_headers_for_state (`controller/mesh_intelligence.py:47`)<br>mobile_enrollment -> auth: AuthContext,SCOPE_ADMIN (`controller/mobile_enrollment.py:37`)<br>pairing -> key_at_rest: CONTROLLER_IDENTITY_KEY_PURPOSE,KeyAtRestError,MASTER_KEY... (`controller/pairing.py:37`)<br>pairing -> transport: EphemeralKeyPair,IdentityKeyPair (`controller/pairing.py:43`)<br>wg_peering -> api_origin: parse_https_origin (`controller/wg_peering.py:56`) | - |
 | msp-it | core | onboarding -> state: AppState (`controller/onboarding.py:17`)<br>ota_envelope -> transport: IdentityKeyPair (`controller/ota_envelope.py:63`)<br>scripts.generate_ota_key -> transport: IdentityKeyPair (`controller/scripts/generate_ota_key.py:30`)<br>scripts.sign_release -> transport: IdentityKeyPair (`controller/scripts/sign_release.py:111`)<br>update_manager -> transport: IdentityKeyPair (`controller/update_manager.py:67`) | - |
 | msp-it | screens | node_component_distribution -> asset_trust: domain_separated_v2_message (`controller/node_component_distribution.py:42`) | RES-14 |
@@ -295,7 +295,7 @@ Module-level mutable globals or singleton accessors imported across capabilities
 ## Findings on the current event path
 
 - `AppState.events` is one `asyncio.Queue` with several competing consumers. Each event is delivered to exactly one of them, so WebSocket clients, GraphQL subscriptions, control trigger rules and onboarding each see an arbitrary subset. Consumers:
-  - core `api` reads `state.events` at `controller/api.py:3990`
+  - core `api` reads `state.events` at `controller/api.py:3983`
   - core `gql.dispatcher` reads `self._state.events` at `controller/gql/dispatcher.py:58`
   - core `gql.subscriptions` reads `state.events` at `controller/gql/subscriptions.py:352`
   - core `gql.subscriptions` reads `event_queue` at `controller/gql/subscriptions.py:463`

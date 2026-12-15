@@ -1,5 +1,5 @@
 {
-  "$comment": "K-control-surfaces overrides (K-x, A4.3 87ddfe8). Handwritten; see capabilities/README.md.",
+  "$comment": "K-control-surfaces overrides (K-x, A4.3 87ddfe8). Handwritten; see capabilities/README.md. GEN-7: front-panel and OSC leases and the drivers line format from R-control-surfaces.",
   "notes": [
     "Control-surfaces owns physical and network control surfaces (`controls.ControlManager` and the Stream Deck, MIDI, OSC, gamepad, evdev and front-panel OLED surfaces), their bindings and trigger rules, and executes control actions against other capabilities (`controls.py:385-550`): scenario activation and cycling (automation), volume and mute (audio), motion (power-devices), alert acknowledge and dismiss (observability), doorbell answer and dismiss (through observability alerts; see the cameras removal), and node power actions (`nodes.http`, `controls.py:620-630`).",
     "Hotkeys arrive from input as `org.ozma.controller.input.hotkey.pressed` instead of input calling `on_control_changed` (`hid.py:396-403`), because input cannot depend on control-surfaces (A3 has control-surfaces -> input). Control-surfaces needs no input method, so the input requirement is removed; the subscription is exact, so a set with control-surfaces loads input.",
@@ -114,7 +114,7 @@
       {
         "id": "front-panel",
         "kind": "device",
-        "name": "/dev/i2c-* front-panel OLED",
+        "name": "/dev/i2c-* front-panel OLED and /dev/gpiochip0 front-panel buttons",
         "use": "exclusive",
         "access": "read-write"
       },
@@ -129,7 +129,7 @@
       {
         "id": "osc-listen",
         "kind": "port",
-        "name": "udp:9000",
+        "name": "udp:9000-9015 (each OSC surface's listen_port; legacy default 9000)",
         "use": "exclusive",
         "access": "read-write"
       },
@@ -148,6 +148,26 @@
   "resource_notes": [
     "`state`: controls configuration (`config.controls_config`, `main.py:415`) and trigger rules.",
     "Devices: Stream Deck (`streamdeck_surface`), MIDI (`mido.open_input`, `midi.py:138`), gamepads and other evdev devices not grabbed by input (`gamepad`, `evdev_surface.py:12`), the front-panel OLED over I2C (`front_panel.py:34`), and events from the Rust drivers daemon socket (`api.py:4082`, `_ipc_reader`).",
-    "`osc-listen`/`osc-feedback`: `OSCSurface(listen_port=9000, feedback_port=9001)` (`osc_surface.py:61-70`); the feedback host is configured per surface."
+    "`osc-listen`/`osc-feedback`: `OSCSurface(listen_port=9000, feedback_port=9001)` (`osc_surface.py:61-70`); legacy let each OSC surface choose `listen_port` and the feedback host. The lease is the port range `udp:9000-9015`, one port per configured OSC surface (CS-OSC-PORT): a static manifest cannot name ports configured at run time, so one lease per surface is not possible; a surface whose `listen_port` is outside the leased range is refused and logged. A deployment needing other ports changes the range in the manifest it signs.",
+    "`front-panel`: the SSD1306 OLED over `i2c-dev` (`/dev/i2c-1` on the reference board) and the buttons through the GPIO v1 character device `/dev/gpiochip0` (`front_panel.py`; the R-control-surfaces port reads them through the same lease, CS-GPIO-LEASE).",
+    "`drivers-ipc`: newline-delimited JSON from the ozma-drivers daemon socket. Only lines with `type: control_changed` are handled, as in legacy (`controls.py` `_handle_rust_event`, 333-342); ozma-drivers' own lines carry no `type` and are ignored (CS-DRIVERS-LINE-TYPE)."
+  ],
+  "open_issues": [
+    {
+      "id": "CS-DRIVERS-LINE-TYPE",
+      "text": "Owner: ozma-drivers. The drivers daemon writes socket lines without a `type` member, and control-surfaces (legacy `_ipc_reader` and the R-control-surfaces port alike) handles only `type: control_changed`, so no ozma-drivers event reaches a binding. Legacy never handled these lines either: its two readers dropped their `StreamWriter`s, which closes the connection on Python 3.12+, and would have ignored the lines anyway. Proposal: ozma-drivers adds `type: \"control_changed\"` (and `surface_id`, `control_name`, `value` as control-surfaces reads them) to each control line; the contract and the port stay as they are. Needed before the drivers daemon is relied on as a control source."
+    }
+  ],
+  "resolved_issues": [
+    {
+      "id": "CS-GPIO-LEASE",
+      "text": "The `front-panel` lease named only `/dev/i2c-*`; the front-panel buttons need `/dev/gpiochip0` (R-control-surfaces).",
+      "resolution": "GEN-7: the `front-panel` device lease names `/dev/i2c-*` and `/dev/gpiochip0` (one exclusive lease for the panel's OLED and buttons)."
+    },
+    {
+      "id": "CS-OSC-PORT",
+      "text": "`osc-listen` was the single port `udp:9000`; legacy lets each OSC surface choose `listen_port`, so other ports were refused (R-control-surfaces).",
+      "resolution": "GEN-7: `osc-listen` is the port range `udp:9000-9015`, one port per configured surface; a `listen_port` outside the range is refused. A lease per surface was rejected because surfaces are configured at run time and the manifest is static."
+    }
   ]
 }

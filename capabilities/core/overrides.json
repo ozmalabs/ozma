@@ -11,7 +11,8 @@
     "Client certificates at the edge (EDGE-CLIENT-CERT): route `client_cert` and `context.client_cert` (A4.4), see the decision of that ID.",
     "Capability events and the UI. The core relays every capability publish it delivers to the UI event stream (`GET /api/v1/events`, GraphQL subscriptions in `controller/gql/`) by topic, filtered by the subscriber's scopes, as it does for core topics; the core does not subscribe as a capability. This replaces the A2 edges where `gql/dispatcher.py` reads `alert.*`, automation and audio topics from the shared queue.",
     "WebSocket credentials at the edge (EDGE-WS-AUTH): the `token` query parameter on WebSocket upgrades (A4.4), see the decision of that ID. The legacy handlers read a JWT from `token` or trust a WireGuard source address (`_ws_auth_context`, `api.py:4144-4168`); the capability never sees the JWT.",
-    "Revision K-core.5, contract minor 4 (GEN-6, A4.6 `a7e1155`, ABI 1.3). From R-automation: `nodeView` always carries `seat_count`, `seat_config`, `share_permissions` (its A4-QREF marker dropped), `parent_node_id` and `api_port`; `node.updated` on seat changes; `GET /api/v1/status` composed from `status.section` registrations; node principals on automation's agent config socket (route `principals`, automation contract). From C4.1: purpose `mesh-ca-x509` and the new `identity.public_keys` members, `identity.sign` domains `mesh-x509-tbs-v1` and `mesh-revocation-feed-v1`, `identity.rotate_mesh_ca`, `identity.set_mesh_ca_overlap`, `secrets.mac`, `secrets.seal` `usage`, and the C4 field names (decision C4-WIRE-NAMES, the one non-additive change). From R-mesh-connect: `node.registration.response` keys `mesh_ca_expires_at` and `previous_ca_not_after` (MC-REG-METHOD), extension point `sharing.peers` (MC-PEERS), `keys.backup_blob.export`/`import` (MC-KEY-BACKUP, decision KEY-BACKUP-BLOB). From R-audio: `nodes.http` `port` (x-ozma-minor 4) and `nodes.update_audio_ports`. A4.6 adoption: the core serves ABI 1.3 (route `forward.pass_typed`, fault `code`); the core adds no code to faults it originates."
+    "Revision K-core.5, contract minor 4 (GEN-6, A4.6 `a7e1155`, ABI 1.3). From R-automation: `nodeView` always carries `seat_count`, `seat_config`, `share_permissions` (its A4-QREF marker dropped), `parent_node_id` and `api_port`; `node.updated` on seat changes; `GET /api/v1/status` composed from `status.section` registrations; node principals on automation's agent config socket (route `principals`, automation contract). From C4.1: purpose `mesh-ca-x509` and the new `identity.public_keys` members, `identity.sign` domains `mesh-x509-tbs-v1` and `mesh-revocation-feed-v1`, `identity.rotate_mesh_ca`, `identity.set_mesh_ca_overlap`, `secrets.mac`, `secrets.seal` `usage`, and the C4 field names (decision C4-WIRE-NAMES, the one non-additive change). From R-mesh-connect: `node.registration.response` keys `mesh_ca_expires_at` and `previous_ca_not_after` (MC-REG-METHOD), extension point `sharing.peers` (MC-PEERS), `keys.backup_blob.export`/`import` (MC-KEY-BACKUP, decision KEY-BACKUP-BLOB). From R-audio: `nodes.http` `port` (x-ozma-minor 4) and `nodes.update_audio_ports`. A4.6 adoption: the core serves ABI 1.3 (route `forward.pass_typed`, fault `code`); the core adds no code to faults it originates.",
+    "Revision K-core.6, contract minor 5 (GEN-7, still A4.6 `a7e1155`, ABI 1.3). From R-identity-services: decision IDS-SESSION-OWNER (one session store): the core serves `POST /auth/login`, `POST /auth/logout` and `GET /auth/jwks` (moved from identity-services, `core_routes` there), owns the browser-session store, validates `ozma_session` itself and offers `sessions.create` for federated logins; the extension point `auth.browser_session` is removed. Decision OIDC-ID-TOKEN-DOMAIN: `identity.sign` domain `oidc-id-token-v1` with the key form `secrets.open {key: \"jwt\", operations: [\"sign\"]}` for identity-services (x-ozma-minor 5). `userView.email` (x-ozma-minor 5). Decision EDGE-BROWSER-SESSION-OPTIONAL (interim local policy `browser_session_optional`, queued for A4.7 as A47-OPTIONAL-SESSION). SETTINGS-KEY-NAMESPACE gains the object form the ports use. Additive apart from the removed extension point, which only identity-services registered and no capability has cut over to (see IDS-SESSION-OWNER)."
   ],
   "todo": [
     {
@@ -623,7 +624,7 @@
     },
     "extensions.register": {
       "group": "extension points",
-      "description": "Register a callback for an extension point (see Extension points). The core later sends `rpc` to the caller's own provided contract with `method`. Registrations belong to the caller's generation and are dropped at drain. Minor 1: dotted method names (K-core.1 allowed none, which no capability method could meet) and the points `session.node_trust`, `auth.browser_session` and `edge.host_route`; every capability that registers therefore requires minor 1. Minor 4 adds the point `sharing.peers`; a capability registering there requires minor 4.",
+      "description": "Register a callback for an extension point (see Extension points). The core later sends `rpc` to the caller's own provided contract with `method`. Registrations belong to the caller's generation and are dropped at drain. Minor 1: dotted method names (K-core.1 allowed none, which no capability method could meet) and the points `session.node_trust`, `auth.browser_session` and `edge.host_route`; every capability that registers therefore requires minor 1. Minor 4 adds the point `sharing.peers`; a capability registering there requires minor 4. Minor 5 removes the point `auth.browser_session` (IDS-SESSION-OWNER): the core validates browser sessions against its own store, so a registration there answers `invalid_request`.",
       "request": {
         "type": "object",
         "additionalProperties": false,
@@ -634,7 +635,6 @@
         "properties": {
           "point": {
             "enum": [
-              "auth.browser_session",
               "edge.host_route",
               "node.registration.response",
               "session.node_trust",
@@ -693,7 +693,7 @@
     },
     "secrets.open": {
       "group": "secrets",
-      "description": "Open a scoped handle (C4 shape, K-core.5). Lease form `{lease, operations, ttl_ms?}`: a `secret` lease of the caller's serving manifest, operations from `seal`, `unseal`, `mac`; lease secret names under `core.` are reserved. Key form `{key, operations: [\"sign\"], ttl_ms?}`: a core key (`controller-identity`, `mesh-ca`, `mesh-ca-x509`) that only its local allow-list may open (controller identity: msp-it, mesh-connect; both mesh CA keys: mesh-connect; A4-GRANT). The handle is bound to the caller's capability, generation, operations and expiry, at most 64 per capability, and revoked at unregister; no operation returns key material (gate C4). Faults: `denied` (no such secret lease, reserved name, an operation the target does not allow, a key outside its allow-list, or a generation that is not serving), `invalid_request` (malformed arguments), `resource_exhausted` (64 open handles), `unavailable` (the key is not available, e.g. the mesh CA is disabled). Minor 4 renamed `resource` to `lease` and added `operations`, `ttl_ms` and the key form (C4-WIRE-NAMES).",
+      "description": "Open a scoped handle (C4 shape, K-core.5). Lease form `{lease, operations, ttl_ms?}`: a `secret` lease of the caller's serving manifest, operations from `seal`, `unseal`, `mac`; lease secret names under `core.` are reserved. Key form `{key, operations: [\"sign\"], ttl_ms?}`: a core key (`controller-identity`, `mesh-ca`, `mesh-ca-x509`) that only its local allow-list may open (controller identity: msp-it, mesh-connect; both mesh CA keys: mesh-connect; from minor 5 `jwt`: identity-services, OIDC-ID-TOKEN-DOMAIN; A4-GRANT). The handle is bound to the caller's capability, generation, operations and expiry, at most 64 per capability, and revoked at unregister; no operation returns key material (gate C4). Faults: `denied` (no such secret lease, reserved name, an operation the target does not allow, a key outside its allow-list, or a generation that is not serving), `invalid_request` (malformed arguments), `resource_exhausted` (64 open handles), `unavailable` (the key is not available, e.g. the mesh CA is disabled). Minor 4 renamed `resource` to `lease` and added `operations`, `ttl_ms` and the key form (C4-WIRE-NAMES).",
       "request": {
         "oneOf": [
           {
@@ -742,8 +742,10 @@
                 "enum": [
                   "controller-identity",
                   "mesh-ca",
-                  "mesh-ca-x509"
-                ]
+                  "mesh-ca-x509",
+                  "jwt"
+                ],
+                "description": "`jwt` from minor 5 (`x-ozma-minor` 5): the JWT signing ring, for `identity.sign` domain `oidc-id-token-v1` only."
               },
               "operations": {
                 "type": "array",
@@ -1017,11 +1019,11 @@
     },
     "identity.sign": {
       "group": "secrets",
-      "callers": "msp-it, mesh-connect (allow-list, A4-GRANT)",
+      "callers": "msp-it, mesh-connect; identity-services for `oidc-id-token-v1` only (allow-list, A4-GRANT)",
       "legacy": [
         "transport.sign"
       ],
-      "description": "Sign under an explicit signing domain with a handle from `secrets.open {key, operations: [\"sign\"]}` (A6: distinct domains, no implicit trust transfer; C4 shape, K-core.5). Domains: `scoped` (controller identity; the core signs `ozma-controller-identity-v1/<caller>/<label>` over `payload_b64`, so a capability cannot sign another's domain), `mesh-node-certificate-v1` (mesh CA; `NodeCertificate.to_bytes()` built by the core from the typed fields), `mesh-x509-tbs-v1` (C4.1, `mesh-ca-x509` key, current CA only: a DER to-be-signed leaf certificate the core checks against its TBS policy: end-entity issued by this CA, BasicConstraints CA:false and critical, validity at most 366 days, notBefore within the clock-skew window, SAN one node ID equal to the subject CN; else `denied`) and `mesh-revocation-feed-v1` (C4.1, `mesh-ca-x509` key: the exact canonical revocation body naming `key_id`, issued within 300 s and expiring 1 to 3600 s later; the previous CA signs only while its overlap lasts, so dual-signed feeds call once per CA). Faults: `denied` (domain and key mismatch, policy refusal, previous CA outside the overlap), `not_found` (unknown `key_id` or handle), `invalid_request` (malformed fields). Replaces callers holding `IdentityKeyPair` and `MeshCaIssuer`. Minor 4 replaced `{domain, data_b64}` with these per-domain forms (C4-WIRE-NAMES).",
+      "description": "Sign under an explicit signing domain with a handle from `secrets.open {key, operations: [\"sign\"]}` (A6: distinct domains, no implicit trust transfer; C4 shape, K-core.5). Domains: `scoped` (controller identity; the core signs `ozma-controller-identity-v1/<caller>/<label>` over `payload_b64`, so a capability cannot sign another's domain), `mesh-node-certificate-v1` (mesh CA; `NodeCertificate.to_bytes()` built by the core from the typed fields), `mesh-x509-tbs-v1` (C4.1, `mesh-ca-x509` key, current CA only: a DER to-be-signed leaf certificate the core checks against its TBS policy: end-entity issued by this CA, BasicConstraints CA:false and critical, validity at most 366 days, notBefore within the clock-skew window, SAN one node ID equal to the subject CN; else `denied`) and `mesh-revocation-feed-v1` (C4.1, `mesh-ca-x509` key: the exact canonical revocation body naming `key_id`, issued within 300 s and expiring 1 to 3600 s later; the previous CA signs only while its overlap lasts, so dual-signed feeds call once per CA). Faults: `denied` (domain and key mismatch, policy refusal, previous CA outside the overlap), `not_found` (unknown `key_id` or handle), `invalid_request` (malformed fields). Replaces callers holding `IdentityKeyPair` and `MeshCaIssuer`. Minor 4 replaced `{domain, data_b64}` with these per-domain forms (C4-WIRE-NAMES). Minor 5 (OIDC-ID-TOKEN-DOMAIN, from R-identity-services): domain `oidc-id-token-v1` with a `jwt` key handle (`secrets.open {key: \"jwt\", operations: [\"sign\"]}`, identity-services only) over `claims_b64`, answered `{token, key_id, algorithm, domain}`: the core writes the JWS header (`alg`, `typ: JWT`, `kid` of the current JWT key) and signs with the current JWT key, so the token verifies against `GET /auth/jwks`. It refuses (`denied`) claims without `iss`, `sub`, `aud`, `iat` and `exp`, with `scopes` (so an ID token is never a controller API credential), with `iss` other than the configured issuer, or living more than 3600 s; a core below minor 5 answers `invalid_request` for the domain.",
       "request": {
         "oneOf": [
           {
@@ -1139,33 +1141,86 @@
                 "maxLength": 87384
               }
             }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "handle",
+              "domain",
+              "claims_b64"
+            ],
+            "x-ozma-minor": 5,
+            "properties": {
+              "handle": {
+                "$ref": "#/$defs/secretHandle"
+              },
+              "domain": {
+                "const": "oidc-id-token-v1"
+              },
+              "claims_b64": {
+                "type": "string",
+                "maxLength": 21848,
+                "description": "base64url of the UTF-8 JSON claims object of an OIDC ID token."
+              }
+            }
           }
         ]
       },
       "response": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "signature_b64",
-          "key_id",
-          "algorithm",
-          "domain"
-        ],
-        "properties": {
-          "signature_b64": {
-            "type": "string"
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "signature_b64",
+              "key_id",
+              "algorithm",
+              "domain"
+            ],
+            "properties": {
+              "signature_b64": {
+                "type": "string"
+              },
+              "key_id": {
+                "type": "string"
+              },
+              "algorithm": {
+                "type": "string"
+              },
+              "domain": {
+                "type": "string",
+                "description": "The domain signed under; for `scoped`, `ozma-controller-identity-v1/<caller>/<label>`."
+              }
+            }
           },
-          "key_id": {
-            "type": "string"
-          },
-          "algorithm": {
-            "type": "string"
-          },
-          "domain": {
-            "type": "string",
-            "description": "The domain signed under; for `scoped`, `ozma-controller-identity-v1/<caller>/<label>`."
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "token",
+              "key_id",
+              "algorithm",
+              "domain"
+            ],
+            "x-ozma-minor": 5,
+            "properties": {
+              "token": {
+                "type": "string",
+                "description": "The compact JWS (header written by the core)."
+              },
+              "key_id": {
+                "type": "string"
+              },
+              "algorithm": {
+                "type": "string"
+              },
+              "domain": {
+                "const": "oidc-id-token-v1"
+              }
+            }
           }
-        }
+        ]
       },
       "minor": 4
     },
@@ -1174,7 +1229,7 @@
       "legacy": [
         "auth.public_key"
       ],
-      "description": "Public keys of the controller identity, the JWT signing ring and the mesh CAs (JWKS source for identity-services; mesh CA fingerprints for mesh-connect and discovery). Members from minor 4 (C4.1, `x-ozma-minor` 4): purpose `mesh-ca-x509` (ECDSA P-256 X.509 mesh CA: `key_id` = SHA-256 of the certificate DER, the legacy `mesh_ca_fingerprint`; `public_key_b64` = SPKI DER; `certificate_der_b64`, `not_after`), `current`, `verify_until` (JWT keys kept for verification after rotation), and for the previous mesh CA while it exists `overlap_until` and `can_sign` (key kept and overlap active).",
+      "description": "Public keys of the controller identity, the JWT signing ring and the mesh CAs (the core's own `GET /auth/jwks` since minor 5, IDS-SESSION-OWNER; mesh CA fingerprints for mesh-connect and discovery). Members from minor 4 (C4.1, `x-ozma-minor` 4): purpose `mesh-ca-x509` (ECDSA P-256 X.509 mesh CA: `key_id` = SHA-256 of the certificate DER, the legacy `mesh_ca_fingerprint`; `public_key_b64` = SPKI DER; `certificate_der_b64`, `not_after`), `current`, `verify_until` (JWT keys kept for verification after rotation), and for the previous mesh CA while it exists `overlap_until` and `can_sign` (key kept and overlap active).",
       "request": {
         "type": "object",
         "additionalProperties": false,
@@ -1366,7 +1421,7 @@
       "legacy": [
         "users.get_user"
       ],
-      "description": "Public profile of a user; never the password hash.",
+      "description": "Public profile of a user; never the password hash. Minor 5 adds `email` to `userView` (`x-ozma-minor` 5); C1's `users.get` must answer it (it serves `{user, username, display_name, role, scopes}` today).",
       "request": {
         "type": "object",
         "additionalProperties": false,
@@ -1413,12 +1468,12 @@
     },
     "users.authenticate": {
       "group": "users",
-      "callers": "identity-services, remote-access, media (allow-list, A4-GRANT)",
+      "callers": "remote-access, media (allow-list, A4-GRANT)",
       "legacy": [
         "users.authenticate",
         "users.verify_password"
       ],
-      "description": "Check a username and password; `denied` on failure, rate-limited by the core. Returns the principal and its scopes, never the hash.",
+      "description": "Check a username and password; `denied` on failure, rate-limited by the core. Returns the principal and its scopes, never the hash. Since minor 5 identity-services no longer calls it: the core serves the password login itself (IDS-SESSION-OWNER).",
       "request": {
         "type": "object",
         "additionalProperties": false,
@@ -2013,6 +2068,64 @@
           }
         }
       }
+    },
+    "sessions.create": {
+      "group": "browser sessions",
+      "minor": 5,
+      "callers": "identity-services (allow-list, A4-GRANT)",
+      "description": "Create a browser session (`ozma_session`) in the core's session store for a user signed in by a federated login (identity-services' social callback, IDS-SESSION-OWNER). The core checks that `user_id` names an existing local user (`users.get`), records `auth_method` with the session and in the audit log, and answers the session ID, which the caller sets as the `ozma_session` cookie on its `set_cookie` route (`auth.callback.provider.public`). The session has the format, TTL and caps of the core's own logins (C1 `SessionStore`: 256-bit random ID, the configured TTL, 10 000 sessions and 50 per user, oldest evicted first); `expires_ms` may only shorten it. Faults: `not_found` (no such user), `denied` (caller outside the allow-list, or `auth_method` `password`, which only the core's own login records), `invalid_request` (malformed). The core never answers the session ID of an existing session.",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "user_id",
+          "auth_method"
+        ],
+        "properties": {
+          "user_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "description": "Local user ID (the local mesh; `userView.user.id`)."
+          },
+          "auth_method": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]{0,31}(:[a-z0-9][a-z0-9_.-]{0,63})?$",
+            "description": "How the user signed in, for example `federated:google`. Recorded only; requests authenticated by the session still carry `auth_method: browser_session`."
+          },
+          "expires_ms": {
+            "type": "integer",
+            "minimum": 1000,
+            "description": "Requested lifetime; capped at the session TTL (default 86400000)."
+          }
+        }
+      },
+      "response": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "session_id",
+          "expires_at_ms",
+          "max_age_seconds"
+        ],
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "description": "The `ozma_session` cookie value. A credential: never logged."
+          },
+          "expires_at_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "max_age_seconds": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "For the cookie's `Max-Age`, as the core's own login sets it."
+          }
+        }
+      }
     }
   },
   "topics": [
@@ -2409,24 +2522,9 @@
       "minor": 1
     },
     {
-      "id": "auth.browser_session",
-      "minor": 1,
-      "description": "Browser session at the edge (EDGE-BROWSER-SESSION). On a route that local policy `browser_session` lists, a request with no `authorization` header and a cookie `ozma_session` is checked by the single contributor (identity-services, method `idp.validate_session`, request `{session_id}` = the cookie value, response `{valid, user_id}`). If valid, the edge forwards the request with `context.principal` = that user (qualified with the local mesh), `session`, `auth_method: browser_session` and the scopes of the core's own user record (`users.get`); the contributor cannot raise scopes. The cookie is removed from the forwarded request in every case. On listed write routes (methods other than GET, HEAD, OPTIONS) the edge also requires an `Origin` (or, without it, `Referer`) equal to the controller's origin and answers 403 otherwise, since a browser sends the cookie cross-site. The same check gates `edge.host_route` hosts that require a session.",
-      "contributor": "identity-services (`idp.validate_session`, IDS-COOKIE)",
-      "contributes": [
-        "valid",
-        "user_id"
-      ],
-      "legacy": [
-        "controller/idp.py validate_session_from_request",
-        "controller/api.py service proxy middleware (api.py:1096)"
-      ],
-      "failure": "A fault, a timeout, no contributor or `valid: false` means no browser credential: the route answers 401 as for any missing credential."
-    },
-    {
       "id": "edge.host_route",
       "minor": 1,
-      "description": "Host-based hand-off (EDGE-HOST-ROUTE, for NS-SERVICE-PROXY). Before path routing the edge matches the request's Host (lowercased, port removed) against the hosts the single contributor claims. The contributor (network-services) answers `{routes: [{host, listener, mode, require_session}]}`: `host` an exact name or a `*.` suffix pattern, `listener` the ID of one of its own `port` leases, `mode` `redirect` (307 to the same path and query on the listener's public origin) or `forward` (the edge streams request and response, WebSocket upgrades included, between client and listener; the bytes never cross the capability socket), and `require_session` (validate `ozma_session` through `auth.browser_session` first; invalid means 302 to `/auth/login` with the original URL, as the legacy IdP gate does). The edge keeps only claims that local policy `host_routes` allows for the contributor and never a name of the controller itself. In `forward` mode the edge removes `ozma_session` and `authorization` carrying a controller credential; other headers and cookies belong to the proxied service and pass. The edge asks at registration; the contributor registers again to replace its claims.",
+      "description": "Host-based hand-off (EDGE-HOST-ROUTE, for NS-SERVICE-PROXY). Before path routing the edge matches the request's Host (lowercased, port removed) against the hosts the single contributor claims. The contributor (network-services) answers `{routes: [{host, listener, mode, require_session}]}`: `host` an exact name or a `*.` suffix pattern, `listener` the ID of one of its own `port` leases, `mode` `redirect` (307 to the same path and query on the listener's public origin) or `forward` (the edge streams request and response, WebSocket upgrades included, between client and listener; the bytes never cross the capability socket), and `require_session` (validate `ozma_session` against the core's session store first, IDS-SESSION-OWNER; invalid means 302 to `/auth/login` with the original URL, as the legacy IdP gate does). The edge keeps only claims that local policy `host_routes` allows for the contributor and never a name of the controller itself. In `forward` mode the edge removes `ozma_session` and `authorization` carrying a controller credential; other headers and cookies belong to the proxied service and pass. The edge asks at registration; the contributor registers again to replace its claims.",
       "contributor": "network-services (NS-SERVICE-PROXY; method to be declared in its contract)",
       "contributes": [
         "routes"
@@ -3004,6 +3102,11 @@
               "admin"
             ]
           }
+        },
+        "email": {
+          "type": "string",
+          "x-ozma-minor": 5,
+          "description": "The user's e-mail address (`User.email`), `\"\"` when unset. From minor 5 (for identity-services' `/auth/userinfo` and federation links)."
         }
       }
     },
@@ -3069,6 +3172,10 @@
     "focus": [
       "Persistence (C3). The routing change is delivered before the focus change is persisted. Focus-only changes (the active node, and the scenario with it) are written asynchronously and coalesced, so several quick switches cause one write. After a crash the last switch may be lost: on restart focus recovers to the node saved last, and `focus.changed` is not replayed. `unavailable` from `focus.activate` or `focus.set_scenario` means the change could not be recorded and was not applied.",
       "Removing the active node (`nodes.remove`, or the node leaving) clears focus and any scenario bound to that node, and publishes `focus.changed` with `active_node_id` and `scenario_id` null."
+    ],
+    "browser sessions": [
+      "One session store (IDS-SESSION-OWNER). The core keeps every browser session: its own password logins (`POST /auth/login`) and federated logins through `sessions.create`. The edge validates `ozma_session` against this store on `browser_session` and `browser_session_optional` routes and for `edge.host_route` hosts with `require_session`, and the core's `POST /auth/logout` revokes the session the cookie names.",
+      "Revocation on user deletion: when the core deletes a user (`DELETE /api/v1/users/{user_id}`, C1 `delete_user`) it revokes every session of that user before it publishes `org.ozma.controller.core.user.deleted` `{user_id}`, so no browser stays signed in as a deleted user. Validation also checks that the user still exists and takes the scopes of the current role. Legacy kept IdP sessions of a deleted user until they expired (`/auth/userinfo` then answered 404 `user_not_found`); this is a fix. Capabilities holding their own per-user state (identity-services' OIDC access tokens, codes and federation links) subscribe to `user.deleted`."
     ]
   },
   "decisions": [
@@ -3076,15 +3183,17 @@
       "id": "EDGE-BROWSER-SESSION",
       "minor": 2,
       "text": [
-        "A4.4 adopts this rule (revision 4 row 16, *Cookies*): on routes local policy `browser_session` lists, a request without `authorization` that carries `ozma_session` is authenticated through the `auth.browser_session` extension point and forwarded with the user principal, `session` and `auth_method: browser_session`, scopes from the core's own user record, and no cookie. Write methods on such routes also need an `Origin` equal to the controller's origin (or, without `Origin`, a `Referer` under it), else 403. A listed route must require authentication; an `auth: none` route never sees a principal or a cookie. This replaces an A4 per-route cookie allow-list, which IDS-COOKIE rejects."
+        "A4.4 adopts this rule (revision 4 row 16, *Cookies*): on routes local policy `browser_session` lists, a request without `authorization` that carries `ozma_session` is authenticated through the `auth.browser_session` extension point and forwarded with the user principal, `session` and `auth_method: browser_session`, scopes from the core's own user record, and no cookie. Write methods on such routes also need an `Origin` equal to the controller's origin (or, without `Origin`, a `Referer` under it), else 403. A listed route must require authentication; an `auth: none` route never sees a principal or a cookie. This replaces an A4 per-route cookie allow-list, which IDS-COOKIE rejects.",
+        "Minor 5 (IDS-SESSION-OWNER): the edge validates the cookie against the core's own session store instead of calling the `auth.browser_session` contributor, which is removed. The rule is otherwise unchanged; EDGE-BROWSER-SESSION-OPTIONAL extends it to listed `auth: none` routes."
       ]
     },
     {
       "id": "EDGE-SET-COOKIE",
       "minor": 2,
       "text": [
-        "A4.4 adopts this rule (revision 4 row 16, *Response headers*). The edge removes `set-cookie` from every capability response, except on routes local policy `set_cookie` lists. There it forwards a `set-cookie` only if the cookie name is one the capability may set (local policy `set_cookie_names`; by default `ozma_session` for the `auth.browser_session` contributor and none for others), it has `Secure`, `HttpOnly` and `SameSite=Lax` or `Strict`, and no `Domain` attribute (host-only). Other `set-cookie` headers are dropped and logged by capability and route ID. Listed: identity-services `auth.login.public` (`POST /auth/login` sets `ozma_session`) and `auth.logout.read` (`POST /auth/logout` clears it); media's content ticket cookie `ozma_media_content` (`api.py:2252`) is a K-media case.",
-        "`cookie` on requests: unchanged from A4, the edge removes it on every route, `auth: none` routes included. On a `browser_session` route the edge reads `ozma_session` first and still forwards no cookie. A capability therefore never receives a cookie and cannot authenticate by one itself."
+        "A4.4 adopts this rule (revision 4 row 16, *Response headers*). The edge removes `set-cookie` from every capability response, except on routes local policy `set_cookie` lists. There it forwards a `set-cookie` only if the cookie name is one the capability may set (local policy `set_cookie_names`; by default `ozma_session` for identity-services and none for others), it has `Secure`, `HttpOnly` and `SameSite=Lax` or `Strict`, and no `Domain` attribute (host-only). Other `set-cookie` headers are dropped and logged by capability and route ID. Listed in minor 2 to 4: identity-services `auth.login.public` (`POST /auth/login` sets `ozma_session`) and `auth.logout.read` (`POST /auth/logout` clears it); media's content ticket cookie `ozma_media_content` (`api.py:2252`) is a K-media case.",
+        "`cookie` on requests: unchanged from A4, the edge removes it on every route, `auth: none` routes included. On a `browser_session` route the edge reads `ozma_session` first and still forwards no cookie. A capability therefore never receives a cookie and cannot authenticate by one itself.",
+        "Minor 5 (IDS-SESSION-OWNER): `POST /auth/login` and `POST /auth/logout` are core routes now. The core sets and clears `ozma_session` on them itself under the same rules, recorded as core-local policy of its own routes (`local_policy` in `core.json`: `set_cookie` and `set_cookie_insecure`). identity-services' capability-route listing is `auth.callback.provider.public` (`set_cookie`, `set_cookie_insecure`), where a federated login sets the cookie that `sessions.create` returned."
       ]
     },
     {
@@ -3098,7 +3207,8 @@
       "id": "OIDC-DISCOVERY-FALLBACK",
       "minor": 1,
       "text": [
-        "`GET /.well-known/openid-configuration` is a core fallback route: the core answers it only when no loaded capability owns it (identity-services not loaded), with the minimal document the legacy controller returns for its built-in JWT issuer (`api.py:3680-3690`): `issuer` (the controller origin), `authorization_endpoint`, `token_endpoint` (`/api/v1/auth/token`, a core route), `jwks_uri`, `response_types_supported: [code]`, `subject_types_supported: [public]`, `id_token_signing_alg_values_supported: [EdDSA]`. `authorization_endpoint` and `jwks_uri` name identity-services routes, which answer 404 without the IdP today too; they are kept for parity. When identity-services is loaded it owns the path and answers the minimal form itself while its IdP is disabled, as legacy does (IDS-DISCOVERY-FALLBACK)."
+        "`GET /.well-known/openid-configuration` is a core fallback route: the core answers it only when no loaded capability owns it (identity-services not loaded), with the minimal document the legacy controller returns for its built-in JWT issuer (`api.py:3680-3690`): `issuer` (the controller origin), `authorization_endpoint`, `token_endpoint` (`/api/v1/auth/token`, a core route), `jwks_uri`, `response_types_supported: [code]`, `subject_types_supported: [public]`, `id_token_signing_alg_values_supported: [EdDSA]`. `authorization_endpoint` and `jwks_uri` name identity-services routes, which answer 404 without the IdP today too; they are kept for parity. When identity-services is loaded it owns the path and answers the minimal form itself while its IdP is disabled, as legacy does (IDS-DISCOVERY-FALLBACK).",
+        "Minor 5 (IDS-SESSION-OWNER): `jwks_uri` (`/auth/jwks`) is a core route now and answers whenever local login is enabled; `authorization_endpoint` (`/auth/authorize`) is identity-services' new route."
       ]
     },
     {
@@ -3148,7 +3258,8 @@
       "id": "SETTINGS-KEY-NAMESPACE",
       "minor": 3,
       "text": [
-        "Settings keys under a `setting` lease are `<lease name>.<name>`, where the lease name is the capability ID for a capability's own settings (proposed by R-observability; grid already uses `grid.name` and `grid.port`). Examples: `observability.notifications`, `observability.supervisor`. `settings.get` and `settings.set` answer `denied` for a key outside the namespace of a lease the caller holds; `settings.changed` carries the key and revision, never the value, so a capability can cache settings and refetch on change. Keys stay within `$defs/settingsKey`."
+        "Settings keys under a `setting` lease are `<lease name>.<name>`, where the lease name is the capability ID for a capability's own settings (proposed by R-observability; grid already uses `grid.name` and `grid.port`). Examples: `observability.notifications`, `observability.supervisor`. `settings.get` and `settings.set` answer `denied` for a key outside the namespace of a lease the caller holds; `settings.changed` carries the key and revision, never the value, so a capability can cache settings and refetch on change. Keys stay within `$defs/settingsKey`.",
+        "Object form (GEN-7, no wire change: `value` was always any JSON). A capability keeps related settings in one key whose value is a JSON object, `<capability>.<group>`, rather than one key per field: `settings.get` answers the whole object with one `revision`, and `settings.set` replaces the whole object (no merge), so a group changes atomically and `settings.changed` fires once. Secret members are sealed objects (SEALED-SECRET-FORMAT) named `<field>_sealed`. Scalar keys stay valid (discovery's `discovery.poe_subnet`, audio's `audio.enabled`). Keys the ports use: `identity-services.idp` `{enabled, issuer_url, session_ttl_seconds, public_origin}` and `identity-services.vaultwarden` `{enabled, data_dir, port, admin_token_sealed, oidc_enabled, oidc_client_id, oidc_client_secret_sealed, oidc_issuer_url, signup_disabled, org_creation_disabled, runtime}`; `observability.notifications` `{destinations, rules}` and `observability.supervisor` `{status_url, token_sealed}`; `automation.workflow_credentials` `{<name>: sealed}`; `mesh-connect.connect`, `.turn`, `.mesh_ca`, `.wg`, `.mobile`; `power-devices.ups` `{config}` and `power-devices.motion`; `audio.alias_map` (a map). Each capability's contract lists its keys under *Resources*."
       ]
     },
     {
@@ -3191,6 +3302,32 @@
         "Key-blob backup to Ozma Connect (MC-KEY-BACKUP): the blob stays the core key store's; mesh-connect owns only the Connect transport. `POST /api/v1/keys/backup` (mesh-connect) calls `keys.backup_blob.export` on behalf of the admin request and uploads the blob with its Connect session; `POST /api/v1/keys/restore` downloads it and calls `keys.backup_blob.import` with the request's `allow_unauthenticated`. Both methods need `on_behalf_of` with scope `admin`, are allowed for mesh-connect only, and keep the legacy faults (`conflict` for method `none`, `invalid_request` for a rejected blob, `unavailable` without a key store).",
         "Sealed for transport: the blob is already the store's protected form (Argon2id ciphertext or no secret) bound to the controller ID and MAC, and must open on a fresh controller during disaster recovery, so the core adds no second envelope a fresh controller could not open. No raw key, subkey or master key crosses the capability socket."
       ]
+    },
+    {
+      "id": "IDS-SESSION-OWNER",
+      "minor": 5,
+      "text": [
+        "One session store (from R-identity-services, plan Lane D). The core owns local login, logout, JWKS and the browser-session store: `POST /auth/login` (password form, `users.authenticate` in process, 303 with `ozma_session`), `POST /auth/logout` (revokes the session the cookie names, 303 to `/auth/login` with the deletion cookie) and `GET /auth/jwks` (the JWT ring's public keys) move from identity-services to the core's route table and `reserved_routes` (identity-services `core_routes`). C1 `ozma-controller-auth` `local_login_router` already serves these three from its `SessionStore` with the legacy formats; it must stop serving `GET /auth/userinfo`, which stays identity-services'. The core serves them when local login is enabled (legacy `Config.idp_enabled and auth_enabled`, C1 `--core-auth`) and answers 404 `IdP not enabled` otherwise, as legacy; the cut migrates `OZMA_IDP` into both the core's flag and `identity-services.idp.enabled`.",
+        "The edge validates `ozma_session` itself, on `browser_session` routes, on `browser_session_optional` routes and for `edge.host_route` hosts with `require_session`. The extension point `auth.browser_session` (K-core.2) is removed, and with it identity-services' `idp.validate_session`. Why: two stores would split sessions between processes, so a logout, a user deletion or a restart of one would leave sessions valid in the other, and each browser request would cost an rpc round trip to a capability that may be down. With one store in the core, revocation on user deletion is one call in the core, and network-services' host hand-off needs no identity-services at all. The C1 store and the port's store have the same format and caps, so nothing else changes.",
+        "identity-services keeps the OIDC provider (`GET /auth/authorize`, `POST /auth/token`, `GET /auth/userinfo`, discovery), the login page (`GET /auth/login`, whose form posts to the core) and social federation (`/auth/login/{provider}`, `/auth/callback/{provider}`). After a federated login it asks the core for the session (`sessions.create`) and sets the cookie on its callback route. Sessions are revoked when the core deletes their user (see *browser sessions*).",
+        "Behaviour against the GEN-6 contract: `POST /auth/logout` without a valid session answers 303 with the deletion cookie again, as legacy (the edge's 401 is gone); `GET /auth/userinfo` no longer accepts a controller JWT (legacy accepted only the cookie) and accepts an OIDC access token instead. Against legacy: sessions of a deleted user are revoked. Logout stays without an Origin check, as legacy (a forced logout is the only effect).",
+        "Not additive: removing the point from `extensions.register` breaks a capability that registers it, and only identity-services did, through `idp.validate_session`, which no capability calls (A2 has no edge; the declared consumers were the core and network-services, both replaced by the core's store). No identity-services cut has happened. Reversible: restore the point and route the edge's validation through it."
+      ]
+    },
+    {
+      "id": "OIDC-ID-TOKEN-DOMAIN",
+      "minor": 5,
+      "text": [
+        "identity-services signs OIDC ID tokens without holding a key (from R-identity-services): `secrets.open {key: \"jwt\", operations: [\"sign\"]}` (allow-list identity-services) and `identity.sign {handle, domain: \"oidc-id-token-v1\", claims_b64}` answer `{token}`, a compact JWS whose header the core writes (`alg` of the JWT key, `typ: JWT`, `kid` of the current key). Claim policy: `iss` (equal to the configured issuer), `sub`, `aud`, `iat` and `exp` required, lifetime at most 3600 s, no `scopes` claim, so the core's verifier and `auth.verify_jwt` refuse the token as an API credential. The token verifies against `GET /auth/jwks`, which the core serves. A separate domain keeps controller API tokens and ID tokens apart (A6: no implicit trust transfer)."
+      ]
+    },
+    {
+      "id": "EDGE-BROWSER-SESSION-OPTIONAL",
+      "minor": 5,
+      "text": [
+        "An `auth: none` route may take an optional browser session (from R-identity-services, for `GET /auth/authorize` and `GET /auth/userinfo`): on routes local policy `browser_session_optional` lists, the edge validates `ozma_session` against its store when the request has the cookie and no `authorization`; if valid it forwards the user principal with `session` and `auth_method: browser_session` and the scopes of the current role; otherwise it forwards no principal and the route stays unauthenticated. The cookie is never forwarded. These routes are GET only, so no Origin check applies. A route credential (A4.5) on the same route is forwarded as usual.",
+        "A4.6 `check_context` refuses a principal on an `auth: none` route, so the rule needs a contract change in core and host (A47-OPTIONAL-SESSION, proposed as a route field). Until then the listed routes receive no principal: `/auth/authorize` cannot see a signed-in browser (keep `oidc_clients` unset, the code flow is opt in) and `/auth/userinfo` answers OIDC access tokens only."
+      ]
     }
   ],
   "local_policy": {
@@ -3217,7 +3354,12 @@
     "browser_session": {
       "shape": "{\"<cap>\": [route id]}",
       "auth": "required",
-      "description": "Routes the edge authenticates by the IdP `ozma_session` cookie through `auth.browser_session`, with the Origin check on write methods (A4.4 *Cookies*, EDGE-BROWSER-SESSION)."
+      "description": "Routes the edge authenticates by the `ozma_session` cookie, validated against the core's own session store (IDS-SESSION-OWNER; minor 2 to 4 used the `auth.browser_session` extension point), with the Origin check on write methods (A4.4 *Cookies*, EDGE-BROWSER-SESSION)."
+    },
+    "browser_session_optional": {
+      "shape": "{\"<cap>\": [route id]}",
+      "auth": "none",
+      "description": "Interim (EDGE-BROWSER-SESSION-OPTIONAL, queued for A4.7 as A47-OPTIONAL-SESSION): `auth: none` routes on which the edge validates `ozma_session` when present and then forwards the user principal with `session` and `auth_method: browser_session`; without a valid cookie it forwards no principal. A4.6 `check_context` refuses a principal on an `auth: none` route, so the rule needs A4.7 in core and host; until then the listed routes see no principal."
     },
     "set_cookie": {
       "shape": "{\"<cap>\": [route id]}",
@@ -3227,7 +3369,7 @@
     "set_cookie_names": {
       "shape": "{\"<cap>\": [cookie name]}",
       "per": "deployment",
-      "description": "Cookie names a capability may set on its `set_cookie` routes (EDGE-SET-COOKIE)."
+      "description": "Cookie names a capability may set on its `set_cookie` routes (EDGE-SET-COOKIE); `ozma_session` for identity-services, which sets it from `sessions.create` on its social callback."
     },
     "host_routes": {
       "shape": "{\"<cap>\": [host or *.suffix]}",
@@ -3388,6 +3530,23 @@
         ]
       },
       "reason": "`verify_share_token` (`api.py:3794-3806`) reads the peer-controller grant token from `x-ozma-grant-token`, then from `Authorization: Bearer`, and answers 401 `Grant token required` without one. The route stays `auth: none` (middleware `_AUTH_EXEMPT`) and declares the token as an A4.5 route credential, so the edge removes both headers from logs and forwards the first present one as `context.credential` (kind `share_grant`). Differences: legacy matched `Bearer ` case-sensitively (the edge is case-insensitive) and fell back to the bearer when `x-ozma-grant-token` was present but blank (the edge forwards the blank header value, which the handler answers 401). The core serves this route itself; it is not in `credential_routes`, which lists capability routes."
+    },
+    "POST /auth/login": {
+      "local_policy": [
+        "set_cookie",
+        "set_cookie_insecure"
+      ],
+      "reason": "IDS-SESSION-OWNER: the core's password login (C1 `handle_login`, legacy `idp.py:349-394`) answers 303 with `Set-Cookie: ozma_session=...` (`HttpOnly`, `SameSite=Lax`, `Path=/`, `Secure` only for an https issuer). Core-local policy `set_cookie` and `set_cookie_insecure` as for identity-services before: on plain http the cookie has no `Secure`, as legacy. `auth: none` (middleware `_AUTH_EXEMPT`); the core rate-limits failures (`users.authenticate`)."
+    },
+    "POST /auth/logout": {
+      "local_policy": [
+        "set_cookie",
+        "set_cookie_insecure"
+      ],
+      "reason": "IDS-SESSION-OWNER: the core revokes the session its own cookie names (C1 `handle_logout`, legacy `idp.py:426-433`) and answers 303 to `/auth/login` with the deletion cookie, with or without a valid session, as legacy. `auth: none` like legacy (middleware `_AUTH_EXEMPT`): the core reads the cookie itself, so no edge authentication is needed. Core-local policy `set_cookie` and `set_cookie_insecure` for the deletion cookie."
+    },
+    "GET /auth/jwks": {
+      "reason": "IDS-SESSION-OWNER: the JWKS of the core's JWT ring (C1 `jwks`, legacy `idp.py:225-240`; the current key, then keys still in `verify_until`). `auth: none` (middleware `_AUTH_EXEMPT`). ID tokens from `identity.sign` `oidc-id-token-v1` verify against it."
     }
   },
   "a4_5": [
@@ -3469,6 +3628,17 @@
       ],
       "text": "Qualified identity on the wire and provider grants (plan A4.6 row: after the joint review).",
       "revision_6": "Not in revision 6 (*Pending joint review*); the interim rules of A4-QREF and A4-GRANT stay core-local."
+    }
+  ],
+  "a4_7": [
+    {
+      "id": "A47-OPTIONAL-SESSION",
+      "status": "pending",
+      "issues": [
+        "EDGE-BROWSER-SESSION-OPTIONAL"
+      ],
+      "text": "An `auth: none` route that takes the browser session when present (R-identity-services: `/auth/authorize` must know whether the browser is signed in without requiring it, and `/auth/userinfo` serves both browsers and OIDC relying parties). A4.6 `check_context` refuses any principal on an `auth: none` route.",
+      "proposal": "Route field `browser_session: \"optional\"` (ABI 1.4) on `auth: none` http routes with only safe methods: the edge validates `ozma_session` and forwards the user principal, `session` and `auth_method: browser_session` when valid; `check_context` admits exactly that principal on such a route. Interim: core-local policy `browser_session_optional`, generated from the overrides, without effect until core and host implement the field."
     }
   ]
 }

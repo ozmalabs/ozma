@@ -204,9 +204,12 @@ The generator uses the standard library only. Its inputs are the A3 outputs in
 The route gate compares the set of (path template, method) pairs in the
 manifest with A3's `paths` owned by the capability plus its
 `handlers_not_in_openapi` (WebSocket and hidden routes), minus the handlers
-declared dead in `dead_routes`. Overrides cannot add or move routes; the only
-removal is a declared dead handler, which `contract.md`, `index.json`
-(`excluded_dead`) and `--check` list by name.
+declared dead in `dead_routes` and the operations moved to the core in
+`core_routes`. Routes are added or moved only by name: a declared dead handler
+(`excluded_dead`), an operation the core serves by a core decision
+(`moved_to_core`; the core's route table and `reserved_routes` take it) and a
+new route without a legacy handler (`new_routes`, compared apart from A3).
+`contract.md`, `index.json` and `--check` list each by name.
 
 What is inferred: request bodies from `await request.json()` plus
 `body["k"]` (required) and `body.get("k", default)` (optional, typed by the
@@ -225,7 +228,7 @@ errors, so stale overrides cannot linger.
 | Key | Effect |
 |---|---|
 | `manifest` | RFC 7386 merge patch over the generated manifest (arrays replace). Use it for `resources`, `dispatch`, `lifecycle`, `implementation`, `entrypoint`, `version`. `routes`, `id`, `provides` and `events` are generated and refused here. |
-| `routes` | `"METHOD /path": {"scope" or "auth": "none", "timeout_ms", "max_body_bytes", "principals", "client_cert", "max_message_bytes", "credential", "forward", "local_policy", "reason"}` (A3 path form). `principals`, `client_cert` and `max_message_bytes` (WebSocket routes, 1 to 16 MiB) are ABI 1.1 route fields, `credential` and `forward` (`{errors: map or relay, headers: {keep, add}}`, http routes only) ABI 1.2 route fields; all of them must be set on every operation of the route, and the generator applies the SDK's source and header rules. `local_policy` lists the core-local policy keys the route needs (`browser_session`, `set_cookie`, `set_cookie_insecure`; `node_credentials` and `client_certificates` only on 1.0 manifests); the key's auth class is checked |
+| `routes` | `"METHOD /path": {"scope" or "auth": "none", "timeout_ms", "max_body_bytes", "principals", "client_cert", "max_message_bytes", "credential", "forward", "local_policy", "reason"}` (A3 path form). `principals`, `client_cert` and `max_message_bytes` (WebSocket routes, 1 to 16 MiB) are ABI 1.1 route fields, `credential` and `forward` (`{errors: map or relay, headers: {keep, add}}`, http routes only) ABI 1.2 route fields; all of them must be set on every operation of the route, and the generator applies the SDK's source and header rules. `local_policy` lists the core-local policy keys the route needs (`browser_session`, `browser_session_optional`, `set_cookie`, `set_cookie_insecure`; `node_credentials` and `client_certificates` only on 1.0 manifests); the key's auth class is checked |
 | `http` | `"METHOD /path": {"request", "response", "errors", "notes"}`: replaces inferred shapes |
 | `rpc` | `"<method>": {"legacy": [A2 symbols], "request", "response", "description", "consumers", "location", "streamed", "response_stream"}`: maps A2 RPC and shared-state edges to a method and gives its shapes. `streamed` (request body as `stream` data frames) and `response_stream` (streamed result) are `optional` (small payloads may stay inline) or `required`; either makes the provider ABI 1.1, and a `required` one makes its callers 1.1 |
 | `rpc_decisions` | `{"<A2 symbol>": "<decision>"}`: an A2 edge from this capability that is not an RPC operation (rendered with the decision) |
@@ -245,6 +248,8 @@ errors, so stale overrides cannot linger.
 | `precedence` | `{"reason"}`: list the capability's literal/parameter template pairs under *Literal and parameter templates*, with whether FastAPI's registration order agrees with A4 precedence; a disagreeing or undetermined pair is an issue (media: the `Filters`, `Filters2`, `Latest`, `Me`, `Public` pairs) |
 | `inventory` | `{"captured_utc_date", "dependency_capabilities": [{"capability", "prefix", "modules_key"}]}`: for capabilities in `INVENTORY_CAPS` (media), the fields of the generated `inventory.json` |
 | `dead_routes` | `{"METHOD /path": {"reason", "shadowed_by"?, "issue"?}}`: a legacy handler that is unreachable today, excluded from the routes and the route gate. With `shadowed_by` the generator checks that the live operation has the same method and path shape and is registered earlier in the same function and file (FastAPI serves the first registered route). Used for msp-it MSP-OFFBOARDING |
+| `core_routes` | `{"METHOD /path": {"decision", "reason"}}` (GEN-7): an A3 operation of the capability that the core serves, by a core decision. It leaves the capability's routes and route gate and joins the core's route table and `reserved_routes`; its route fields (scope, `local_policy`) are set in `core/overrides.json` `routes`, and core-local policy of core routes is `local_policy` in `core.json`. Used for identity-services' login, logout and JWKS (IDS-SESSION-OWNER) |
+| `new_routes` | `{"METHOD /template": {"scope" or "auth": "none", "reason", "local_policy"?, "credential"?, "timeout_ms"?, "max_body_bytes"?, "issue"?}}` (GEN-7): an http route no legacy handler serves (A3 and the OpenAPI have no such operation). It is a manifest route, listed under *Routes without a legacy handler* and in `index.json` `new_routes`, and left out of the A3 comparison. Used for identity-services `GET /auth/authorize` |
 
 `core/overrides.json` additionally has `operations` (with `minor`), `topics`
 (each with the legacy topics it replaces), `extension_points` (with `minor`;
@@ -257,7 +262,7 @@ each imported core module is replaced), `unmapped` (recorded decisions),
 changes queued for A4.4, each referencing the open or resolved issues that
 needed it, with `status` `resolved` or `pending` and `revision_4`, what A4.4
 at `3a38e61` decided) `a4_5` (the same for A4.5 at `6e56c97`, with
-`revision_5`) and `a4_6` (A4.6 at `a7e1155`, `revision_6`). A response field added after its method carries
+`revision_5`), `a4_6` (A4.6 at `a7e1155`, `revision_6`) and `a4_7` (changes queued for A4.7 with no SDK revision yet, `status` `pending` and `proposal`, GEN-7). A response field added after its method carries
 `x-ozma-minor` (for example `nodeView.last_seen_age_ms`, minor 3), so the
 method's own `minor` and every caller's `min_minor` stay unchanged. Core operations may carry `streamed` and
 `response_stream` like capability rpc (`nodes.http`, NODES-HTTP-STREAMED). Every
@@ -356,9 +361,11 @@ and the IDs of its unauthenticated write routes, A4 revision 2),
 `host_leases` (each capability's `host-network` and `host-service` lease
 IDs, revision 4), `credential_routes` (each capability's routes that declare
 `credential`, revision 5), and the route lists of `browser_session`,
-`set_cookie` and `set_cookie_insecure` (identity-services login and logout,
-which legacy serves without `Secure` on plain http) from the route
-`local_policy` keys. `node_credentials` and
+`browser_session_optional`, `set_cookie` and `set_cookie_insecure` (identity-services'
+social callback, which sets `ozma_session` without `Secure` on plain http as the
+core's login does) from the route `local_policy` keys. Since GEN-7 login and
+logout are core routes; their `set_cookie` and `set_cookie_insecure` listing is
+`local_policy` in `core.json`. `node_credentials` and
 `client_certificates` are empty: every manifest that needs them is ABI 1.1
 and declares route `principals` or `client_cert`, and the set check rejects
 the listings for 1.1 manifests (they remain transitional policy for 1.0

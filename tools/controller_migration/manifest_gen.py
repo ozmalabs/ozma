@@ -164,7 +164,8 @@ MIDDLEWARE_SHA256 = {
 # Contract revision batches recorded in core/overrides.json: (key, decision field, revision).
 CONTRACT_BATCHES = (("a4_4", "revision_4", "A4.4, SDK `3a38e61`, revision 4"),
                     ("a4_5", "revision_5", "A4.5, SDK `6e56c97`, revision 5"),
-                    ("a4_6", "revision_6", CONTRACT_REVISION))
+                    ("a4_6", "revision_6", CONTRACT_REVISION),
+                    ("a4_7", "proposal", "A4.7, queued by GEN-7 without an SDK revision yet (its proposal column),"))
 
 
 class GenError(Exception):
@@ -1263,8 +1264,91 @@ def dead_routes_of(inputs: Inputs, cap: str, spec: dict) -> dict:
     return out
 
 
+def core_routes_of(inputs: Inputs, cap: str, spec) -> dict:
+    """Validate `core_routes` (GEN-7): operations A3 assigns to the capability
+    that the core serves instead, by a recorded core decision. Each names an A3
+    operation of the capability and `{decision, reason}`. Returns key -> entry
+    with the A3 operation (the core's route table takes it; the capability's
+    route gate excludes it, listed, never silently)."""
+    if not isinstance(spec, dict):
+        raise GenError(f"{cap}/overrides.json: core_routes must map operations to {{decision, reason}}")
+    ops = {f"{o['method']} {o['path']}": o for o in cap_operations(inputs, cap)}
+    out = {}
+    for key, entry in spec.items():
+        if key not in ops:
+            raise GenError(f"{cap}/overrides.json: core_routes[{key!r}] is not an A3 operation of {cap}")
+        if (not isinstance(entry, dict) or set(entry) != {"decision", "reason"}
+                or not str(entry["reason"]).strip() or not str(entry["decision"]).strip()):
+            raise GenError(f"{cap}/overrides.json: core_routes[{key!r}] needs exactly decision and reason")
+        out[key] = dict(entry, op=ops[key])
+    return out
+
+
+def moved_core_ops(inputs: Inputs, out_dir: Path) -> list[dict]:
+    """A3 operations of every capability that its overrides move to the core
+    (`core_routes`), as core operations tagged with their A3 owner."""
+    out = []
+    for c in inputs.capabilities:
+        if c == CORE:
+            continue
+        cov, _ = load_overrides(out_dir, c)
+        for key, entry in sorted(core_routes_of(inputs, c, cov.get("core_routes", {})).items()):
+            out.append(dict(entry["op"], moved_from=c, moved_decision=entry["decision"],
+                            moved_reason=entry["reason"]))
+    return out
+
+
+NEW_ROUTE_KEYS = {"scope", "auth", "reason", "local_policy", "credential", "timeout_ms", "max_body_bytes",
+                  "kind", "issue"}
+
+
+def new_routes_of(inputs: Inputs, cap: str, spec, policy_defs: dict) -> list[dict]:
+    """Validate `new_routes` (GEN-7): routes the contract adds that no legacy
+    handler serves (A3 has no operation for them). Each is `"METHOD path"` ->
+    `{scope | auth: none, reason, local_policy?, credential?, timeout_ms?,
+    max_body_bytes?, issue?}`. Returns one detail per entry; the route gate
+    lists them apart from the A3 comparison."""
+    if not isinstance(spec, dict):
+        raise GenError(f"{cap}/overrides.json: new_routes must map \"METHOD path\" to route fields")
+    a3 = {(op["method"], op["path"]) for c in inputs.capabilities for op in cap_operations(inputs, c)}
+    out = []
+    for key, entry in sorted(spec.items()):
+        method, _, path = key.partition(" ")
+        where = f"{cap}/overrides.json: new_routes[{key!r}]"
+        if method not in HTTP_METHODS or not PATH_RE.match(path):
+            raise GenError(f"{where}: key must be `METHOD /a4/template`")
+        if (method, path) in a3 or openapi_op(inputs, path, method):
+            raise GenError(f"{where}: legacy serves or documents this operation; it is not a new route")
+        if not isinstance(entry, dict) or set(entry) - NEW_ROUTE_KEYS or not str(entry.get("reason", "")).strip():
+            raise GenError(f"{where}: needs reason and only {sorted(NEW_ROUTE_KEYS)}")
+        if ("scope" in entry) == (entry.get("auth") == "none") or ("auth" in entry and entry["auth"] != "none"):
+            raise GenError(f"{where}: set exactly one of scope or auth none")
+        if "scope" in entry and entry["scope"] not in SCOPE_RANK:
+            raise GenError(f"{where}.scope invalid")
+        kind = entry.get("kind", "http")
+        if kind != "http":
+            raise GenError(f"{where}.kind: only http routes may be added")
+        auth = "none" if entry.get("auth") == "none" else "required"
+        basis = [f"new route (no legacy handler): {entry['reason']}"]
+        if "credential" in entry:
+            basis.append(check_credential(where, entry["credential"], auth, kind)
+                         + ": the edge forwards it only as `context.credential`")
+        keys = entry.get("local_policy", [])
+        if not isinstance(keys, list) or len(set(keys)) != len(keys):
+            raise GenError(f"{where}.local_policy must be a list of distinct keys")
+        for k in keys:
+            if k not in policy_defs or k == "unauthenticated" or policy_defs[k].get("per", "route") != "route":
+                raise GenError(f"{where}.local_policy names {k!r}, not a route key of core local_policy")
+        override = {f: entry[f] for f in ("credential", "timeout_ms", "max_body_bytes") if f in entry}
+        out.append({"key": key, "method": method, "path": path, "tpath": path, "kind": kind, "auth": auth,
+                    "scope": entry.get("scope"), "basis": basis, "override": override, "local_policy": list(keys),
+                    "issue": entry.get("issue")})
+    return out
+
+
 def analyze_routes(inputs: Inputs, cap: str, route_overrides: dict, issues: list, used: set,
-                   is_core: bool = False, review: Review | None = None, dead: dict | None = None):
+                   is_core: bool = False, review: Review | None = None, dead: dict | None = None,
+                   extra_ops: list | None = None, new_routes: list | None = None, moved: dict | None = None):
     """Return (routes for the manifest, per-operation details).
 
     Auth class and scope (A4 revision 2): a route the legacy middleware lets
@@ -1275,11 +1359,16 @@ def analyze_routes(inputs: Inputs, cap: str, route_overrides: dict, issues: list
     """
     details = []
     dead = dead or {}
-    for op in cap_operations(inputs, cap):
+    for op in cap_operations(inputs, cap) + list(extra_ops or []):
         key = f"{op['method']} {op['path']}"
         if key in dead:
             if key in route_overrides:
                 raise GenError(f"{cap}/overrides.json: routes[{key!r}] overrides a declared dead handler")
+            continue
+        if key in (moved or {}):
+            if key in route_overrides:
+                raise GenError(f"{cap}/overrides.json: routes[{key!r}] overrides an operation moved to the core "
+                               "(core_routes); set its route fields in core/overrides.json routes")
             continue
         h = Handler(inputs, op["file"], op["line"], op["handler"])
         path, notes, path_issues = normalize_path(op["path"], h.converters(op["path"]))
@@ -1370,6 +1459,8 @@ def analyze_routes(inputs: Inputs, cap: str, route_overrides: dict, issues: list
                                           op["kind"]) + ": the edge forwards it only as `context.credential`")
         if "forward" in ov_fields:
             basis.append(check_forward(f"{cap}: overrides.routes[{key!r}]", ov_fields["forward"], op["kind"]))
+        if op.get("moved_from"):
+            basis.append(f"moved from {op['moved_from']} ({op['moved_decision']}): {op['moved_reason']}")
         if auth == "required" and scope is None:
             issues.append(f"`{key}`: scope unresolved ({'; '.join(basis) or 'no guard found'}); "
                           "set it in overrides.json routes")
@@ -1406,7 +1497,7 @@ def analyze_routes(inputs: Inputs, cap: str, route_overrides: dict, issues: list
         details.append({**op, "tpath": path, "notes": notes, "scope": scope, "auth": auth, "basis": basis, "h": h,
                         "override": ov or {}, "derived": derived, "local_policy": list(policy_keys)})
     groups = defaultdict(list)
-    for d in details:
+    for d in details + list(new_routes or []):
         cls = "public" if d["auth"] == "none" else (d["scope"] or "unresolved")
         groups[(d["tpath"], d["kind"], cls)].append(d)
     routes = []
@@ -1439,7 +1530,7 @@ def analyze_routes(inputs: Inputs, cap: str, route_overrides: dict, issues: list
             if r["id"] == dup:
                 tag = sha256_bytes(r["path"].encode())[:6]
                 r["id"] = (dup[:57] + "." + tag) if len(dup) > 57 else f"{dup}.{tag}"
-                for d in details:
+                for d in details + list(new_routes or []):
                     if d.get("route_id") == dup and d["tpath"] == r["path"]:
                         d["route_id"] = r["id"]
     ids = [r["id"] for r in routes]
@@ -2020,7 +2111,7 @@ def build_capability(inputs: Inputs, cap: str, out_dir: Path) -> dict:
     known_keys = {"$comment", "manifest", "routes", "http", "rpc", "rpc_decisions", "events", "requires_remove",
                   "requires_methods", "defs", "notes", "resource_notes", "reasons", "sections", "open_issues",
                   "reviewed", "dead_routes", "abi_1_1", "overlap_reasons", "dropped_edges", "resolved_issues",
-                  "libraries", "precedence", "inventory"}
+                  "libraries", "precedence", "inventory", "core_routes", "new_routes"}
     unknown = sorted(set(ov) - known_keys)
     if unknown:
         raise GenError(f"{cap}/overrides.json: unknown keys {unknown}")
@@ -2045,13 +2136,20 @@ def build_capability(inputs: Inputs, cap: str, out_dir: Path) -> dict:
         raise GenError(f"{cap}/overrides.json: abi_1_1 must be {{\"reason\": \"...\"}}")
     review = Review(cap, ov.get("reviewed", {}), set(open_ids) | set(resolved_ids) | core_decision_ids(core_ov))
     dead = dead_routes_of(inputs, cap, ov.get("dead_routes", {}))
+    core_moved = core_routes_of(inputs, cap, ov.get("core_routes", {}))
+    if set(core_moved) & set(dead):
+        raise GenError(f"{cap}/overrides.json: operations both dead and moved to the core: "
+                       f"{sorted(set(core_moved) & set(dead))}")
+    new_details = new_routes_of(inputs, cap, ov.get("new_routes", {}), core_ov.get("local_policy", {}))
     issues: list[str] = []
     used_routes, used_http = set(), set()
     routes, details = analyze_routes(inputs, cap, ov.get("routes", {}), issues, used_routes, review=review,
-                                     dead=dead)
+                                     dead=dead, new_routes=new_details, moved=core_moved)
     for key in ov.get("http", {}):
         if key in dead:
             raise GenError(f"{cap}/overrides.json: http[{key!r}] describes a declared dead handler")
+        if key in core_moved:
+            raise GenError(f"{cap}/overrides.json: http[{key!r}] describes an operation moved to the core")
     defs: dict = {}
     shapes = http_shapes(inputs, details, ov.get("http", {}), used_http, defs)
 
@@ -2438,9 +2536,10 @@ def build_capability(inputs: Inputs, cap: str, out_dir: Path) -> dict:
     a3_ops = cap_operations(inputs, cap)
     a3_pairs = {(d["tpath"], d["method"]) for d in details}
     a3_raw = {(o["path"], o["method"]) for o in a3_ops}
-    if len(a3_raw) != len(details) + len(dead):
+    if len(a3_raw) != len(details) + len(dead) + len(core_moved):
         issues.append("A3 lists an operation twice")
-    man_pairs = {(r["path"], m) for r in manifest["routes"] for m in r["methods"]}
+    new_pairs = {(d["tpath"], d["method"]) for d in new_details}
+    man_pairs = {(r["path"], m) for r in manifest["routes"] for m in r["methods"]} - new_pairs
     gate = {
         "a3_paths": len({o["path"] for o in a3_ops if o["source"] in ("pinned", "working-tree")}),
         "a3_operations": len(a3_ops),
@@ -2449,6 +2548,8 @@ def build_capability(inputs: Inputs, cap: str, out_dir: Path) -> dict:
         "missing": sorted(f"{m} {p}" for p, m in a3_pairs - man_pairs),
         "extra": sorted(f"{m} {p}" for p, m in man_pairs - a3_pairs),
         "excluded_dead": sorted(dead),
+        "moved_to_core": sorted(core_moved),
+        "new_routes": sorted(d["key"] for d in new_details),
     }
     if not gate["route_set_equal"]:
         issues.append(f"route set differs from A3 ownership: missing={gate['missing']} extra={gate['extra']}")
@@ -2457,7 +2558,7 @@ def build_capability(inputs: Inputs, cap: str, out_dir: Path) -> dict:
     policy_defs = core_ov.get("local_policy", {})
     local_policy: dict = {}
     by_id = {r["id"]: r for r in manifest["routes"]}
-    for d in details:
+    for d in details + new_details:
         for k in d["local_policy"]:
             if k not in policy_defs or k == "unauthenticated" or policy_defs[k].get("per", "route") != "route":
                 raise GenError(f"{cap}/overrides.json: routes[{d['method']} {d['path']}].local_policy names "
@@ -2486,7 +2587,8 @@ def build_capability(inputs: Inputs, cap: str, out_dir: Path) -> dict:
                             local_policy, abi_reasons=abi_reasons, abi12_reasons=abi12_reasons,
                             abi13_reasons=abi13_reasons,
                             libraries=libraries, library_rows=library_rows, library_edges=library_edges,
-                            prec_pairs=prec_pairs, fixture_prov=fixture_prov, fixtures=fixtures)
+                            prec_pairs=prec_pairs, fixture_prov=fixture_prov, fixtures=fixtures, moved=core_moved,
+                            new_details=new_details)
     if cap in DRAFT_CAPS:
         files = {"manifest.draft.json": dump_json(doc)}
     else:
@@ -2501,6 +2603,10 @@ def build_capability(inputs: Inputs, cap: str, out_dir: Path) -> dict:
         index["resolved_issues"] = len(resolved)
     if dead:
         index["excluded_dead"] = gate["excluded_dead"]
+    if core_moved:
+        index["moved_to_core"] = gate["moved_to_core"]
+    if new_details:
+        index["new_routes"] = gate["new_routes"]
     if local_policy:
         index["local_policy"] = local_policy
     if libraries:
@@ -2604,7 +2710,8 @@ def render_contract_md(inputs, cap, manifest, details, shapes, rpc_rows, event_r
                        deps, removed, issues, ov, gate, decision_rows, req_notes, reviewed_rows=(), dead=None,
                        local_policy=None, abi_reasons=(), abi12_reasons=(), abi13_reasons=(), libraries=(),
                        library_rows=None,
-                       library_edges=(), prec_pairs=(), fixture_prov=None, fixtures=()) -> str:
+                       library_edges=(), prec_pairs=(), fixture_prov=None, fixtures=(), moved=None,
+                       new_details=()) -> str:
     L = []
     w = L.append
     w(f"# Capability contract: `{contract_name(cap)}` major 1")
@@ -2637,6 +2744,11 @@ def render_contract_md(inputs, cap, manifest, details, shapes, rpc_rows, event_r
       f"route set equal to A3 ownership"
       + (f" minus {len(excl)} declared dead handler{'s' if len(excl) != 1 else ''} ("
          + ", ".join(f"`{k}`" for k in excl) + ")" if excl else "")
+      + (f", minus {len(gate['moved_to_core'])} operation{'s' if len(gate['moved_to_core']) != 1 else ''} the core "
+         "serves (" + ", ".join(f"`{k}`" for k in gate["moved_to_core"]) + ", see *Routes the core serves*)"
+         if gate.get("moved_to_core") else "")
+      + (f", plus {len(gate['new_routes'])} new route{'s' if len(gate['new_routes']) != 1 else ''} without a legacy "
+         "handler (" + ", ".join(f"`{k}`" for k in gate["new_routes"]) + ")" if gate.get("new_routes") else "")
       + f": **{'yes' if gate['route_set_equal'] else 'NO'}**.")
     w("")
     for note in ov.get("notes", []):
@@ -2708,6 +2820,32 @@ def render_contract_md(inputs, cap, manifest, details, shapes, rpc_rows, event_r
         for key, e in sorted(dead.items()):
             w(f"| `{key}` | `{e['handler']}` at `{e['file']}:{e['line']}` | "
               f"{'`' + e['shadowed_by'] + '`' if e.get('shadowed_by') else '-'} | {e['reason']} |")
+        w("")
+    if moved:
+        w("### Routes the core serves")
+        w("")
+        w("Operations A3 assigns to this capability that the core serves instead (`core_routes` in "
+          "`overrides.json`, by a core decision). They are in the core's route table and `reserved_routes` "
+          "(`capabilities/core/core.json`); the A3 route gate excludes exactly these.")
+        w("")
+        w("| Operation | Legacy handler | Decision | Reason |")
+        w("|---|---|---|---|")
+        for key, e in sorted(moved.items()):
+            w(f"| `{key}` | `{e['op']['handler']}` at `{e['op']['file']}:{e['op']['line']}` | {e['decision']} | "
+              f"{e['reason']} |")
+        w("")
+    if new_details:
+        w("### Routes without a legacy handler")
+        w("")
+        w("Routes this contract adds (`new_routes` in `overrides.json`); A3 has no operation for them, so the "
+          "route gate lists them apart.")
+        w("")
+        w("| Operation | Route ID | Class | Basis |")
+        w("|---|---|---|---|")
+        for d in new_details:
+            cls = "auth none" if d["auth"] == "none" else d["scope"]
+            w(f"| `{d['key']}` | `{d['route_id']}` | {cls} | {'; '.join(d['basis'])}"
+              + (f" ({d['issue']})" if d.get("issue") else "") + " |")
         w("")
     cred_routes = [r for r in manifest["routes"] if "credential" in r]
     if cred_routes:
@@ -2961,7 +3099,8 @@ def build_core(inputs: Inputs, out_dir: Path) -> dict:
         raise GenError("capabilities/core/overrides.json is required: the core contract is designed, not inferred")
     issues: list[str] = []
     used_routes: set = set()
-    routes, details = analyze_routes(inputs, CORE, ov.get("routes", {}), issues, used_routes, is_core=True)
+    routes, details = analyze_routes(inputs, CORE, ov.get("routes", {}), issues, used_routes, is_core=True,
+                                     extra_ops=moved_core_ops(inputs, out_dir))
     defs = dict(ov.get("defs", {}))
     shapes = http_shapes(inputs, details, ov.get("http", {}), set(), defs)
 
@@ -3021,7 +3160,7 @@ def build_core(inputs: Inputs, out_dir: Path) -> dict:
                         for p in inputs.graph["topics"].get(legacy, []) if p["capability"] == CORE), None)
             defs[f"event.{t['topic']}"] = mark_qref(event_data_schema(inputs, src)) if src else {"type": "object"}
     known = {"$comment", "notes", "todo", "operations", "topics", "extension_points", "imports", "unmapped", "defs",
-             "routes", "http", "decisions", "local_policy", "fallback_routes", "a4_4", "a4_5", "a4_6", "revisions",
+             "routes", "http", "decisions", "local_policy", "fallback_routes", "a4_4", "a4_5", "a4_6", "a4_7", "revisions",
              "group_notes"}
     unknown = sorted(set(ov) - known)
     if unknown:
@@ -3034,7 +3173,8 @@ def build_core(inputs: Inputs, out_dir: Path) -> dict:
                        f"extension points {sorted(points)}")
     minor = core_minor(ov)
     for what, items in (("decision", ov.get("decisions", [])), ("a4_4", ov.get("a4_4", [])),
-                        ("a4_5", ov.get("a4_5", [])), ("a4_6", ov.get("a4_6", []))):
+                        ("a4_5", ov.get("a4_5", [])), ("a4_6", ov.get("a4_6", [])),
+                        ("a4_7", ov.get("a4_7", []))):
         ids = [x["id"] for x in items]
         if len(ids) != len(set(ids)):
             raise GenError(f"core/overrides.json: duplicate {what} IDs")
@@ -3110,6 +3250,22 @@ def build_core(inputs: Inputs, out_dir: Path) -> dict:
         for r in reserved:
             if route_conflict(r, fr):
                 raise GenError(f"core/overrides.json: fallback route {fr['path']} is also a reserved core route")
+    # Core-local policy of the core's own routes (GEN-7, IDS-SESSION-OWNER): the
+    # same keys as for capability routes, applied by the core to its own answers.
+    policy_defs = ov.get("local_policy", {})
+    by_id = {r["id"]: r for r in routes}
+    core_policy: dict = {}
+    for d in details:
+        for k in d["local_policy"]:
+            if k not in policy_defs or k == "unauthenticated" or policy_defs[k].get("per", "route") != "route":
+                raise GenError(f"core/overrides.json: routes[{d['method']} {d['path']}].local_policy names {k!r}, "
+                               "not a route key of local_policy")
+            need = policy_defs[k].get("auth", "any")
+            if need != "any" and by_id[d["route_id"]].get("auth", "required") != need:
+                raise GenError(f"core: route {d['route_id']} is listed for local policy {k!r}, which needs auth {need}")
+            core_policy.setdefault(k, set()).add(d["route_id"])
+    if core_policy:
+        core_doc["local_policy"] = {k: sorted(v) for k, v in sorted(core_policy.items())}
     schema_doc = contract_schema(CORE, inputs, defs)
     md = render_core_md(inputs, ov, core_doc, shapes, edge_rows, issues, issue_owner, issue_status)
     return {
@@ -3122,6 +3278,7 @@ def build_core(inputs: Inputs, out_dir: Path) -> dict:
         "a4_4": ov.get("a4_4", []),
         "a4_5": ov.get("a4_5", []),
         "a4_6": ov.get("a4_6", []),
+        "a4_7": ov.get("a4_7", []),
         "issue_owner": issue_owner,
         "issue_status": issue_status,
         "local_policy_defs": ov.get("local_policy", {}),
@@ -3272,12 +3429,21 @@ def render_core_md(inputs, ov, core_doc, shapes, edge_rows, issues, issue_owner=
       "credential (A4 revision 2 `auth: none`). A core route ending in a tail (`{name:path}`) reserves its whole "
       "subtree for its methods.")
     w("")
+    if core_doc.get("local_policy"):
+        w("Core-local policy of the core's own routes (`local_policy` in `core.json`): the same keys as for "
+          "capability routes, applied by the core to its own answers (for example the `ozma_session` cookie rules "
+          "on `set_cookie` and `set_cookie_insecure` routes). They are not in `capabilities/local-policy.json`, "
+          "which lists capability routes. "
+          + "; ".join(f"`{k}`: " + ", ".join(f"`{i}`" for i in ids) for k, ids in core_doc["local_policy"].items())
+          + ".")
+        w("")
     w("| Method | Path | Scope | Basis |")
     w("|---|---|---|---|")
     for s in shapes:
         d = s["detail"]
         cls = "auth none" if d["auth"] == "none" else (d["scope"] or "unresolved")
         cls += "".join(f", {k}={d['override'][k]}" for k in ROUTE_ABI11_FIELDS if k in d["override"])
+        cls += "".join(f", local policy {k}" for k in d["local_policy"])
         w(f"| {d['method']} | `{d['tpath']}` | {cls} | {'; '.join(d['basis'])} |")
     w("")
     w("## Open issues")
@@ -3717,6 +3883,12 @@ def cmd_check(inputs, caps, out_dir: Path) -> int:
             problems.append(f"{cap}: index.json entry is stale")
         if cap != CORE and not res["index"]["route_set_equal"]:
             problems.append(f"{cap}: route set differs from A3 ownership")
+        if res["index"].get("moved_to_core"):
+            notes.append(f"{cap}: route set equals A3 ownership minus operations the core serves "
+                         f"{res['index']['moved_to_core']} (overrides.json core_routes)")
+        if res["index"].get("new_routes"):
+            notes.append(f"{cap}: new routes without a legacy handler {res['index']['new_routes']} "
+                         "(overrides.json new_routes)")
         if res["index"].get("excluded_dead"):
             notes.append(f"{cap}: route set equals A3 ownership minus declared dead handlers "
                          f"{res['index']['excluded_dead']} (overrides.json dead_routes)")

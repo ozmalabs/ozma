@@ -370,7 +370,7 @@
     ],
     "total": 43
   },
-  "controller_inventory_sha256": "2932c913ff9460e96d1dd2b89c0c07f12aab123d5afd4218c192e8e4d1179395",
+  "controller_inventory_sha256": "434842ecd7e31b1377083fffac277ab279d7cead4c13f18cc2cafc60fc6dd1bc",
   "domain_scenarios": {
     "captured": [
       "scoped catalog reads, cross-principal denials, and local metadata/identity writes",
@@ -405,11 +405,547 @@
       "replay P1-derived JSON key-order, arbitrary-precision integer, and NaN-rejection vectors through the Rust media worker and edge"
     ]
   },
+  "jellyfin_auth_dispatch_review": {
+    "basis": "Static is_public_path/is_protected_path classification with valid representative route parameters; not response behavior or parity evidence.",
+    "counts": {
+      "controller-auth-fallback": 0,
+      "mediabrowser-token": 74,
+      "public": 13
+    },
+    "entries": [
+      {
+        "dispatch": "public",
+        "method": "GET",
+        "path": "/Branding/Configuration",
+        "representative_path": "/Branding/Configuration"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "GET",
+        "path": "/DisplayPreferences/{preference_id}",
+        "representative_path": "/DisplayPreferences/usersettings"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "GET",
+        "path": "/Items",
+        "representative_path": "/Items"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "GET",
+        "path": "/Items/Filters",
+        "representative_path": "/Items/Filters"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "GET",
+        "path": "/Items/Filters2",
+        "representative_path": "/Items/Filters2"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "GET",
+        "path": "/Items/Latest",
+        "representative_path": "/Items/Latest"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "GET",
+        "path": "/Items/{item_id}",
+        "representative_path": "/Items/00000000-0000-4000-8000-000000000001"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "GET",
+        "path": "/Items/{item_id}/Ancestors",
+        "representative_path": "/Items/00000000-0000-4000-8000-000000000001/Ancestors"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "GET",
+        "path": "/Items/{item_id}/Collections",
+        "representative_path": "/Items/00000000-0000-4000-8000-000000000001/Collections"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "GET",
+        "path": "/Items/{item_id}/Images/{image_type}",
+        "representative_path": "/Items/00000000-0000-4000-8000-000000000001/Images/Primary"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "GET",
+        "path": "/Items/{item_id}/Images/{image_type}/{image_index}",
+        "representative_path": "/Items/00000000-0000-4000-8000-000000000001/Images/Primary/0"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "POST",
+        "path": "/Items/{item_id}/PlaybackInfo",
+        "representative_path": "/Items/00000000-0000-4000-8000-000000000001/PlaybackInfo"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "GET",
+        "path": "/Items/{item_id}/Similar",
+        "representative_path": "/Items/00000000-0000-4000-8000-000000000001/Similar"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "GET",
+        "path": "/Items/{item_id}/ThemeMedia",
+        "representative_path": "/Items/00000000-0000-4000-8000-000000000001/ThemeMedia"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "GET",
+        "path": "/Playback/BitrateTest",
+        "representative_path": "/Playback/BitrateTest"
+      },
+      {
+        "dispatch": "public",
+        "method": "GET",
+        "path": "/QuickConnect/Enabled",
+        "representative_path": "/QuickConnect/Enabled"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "GET",
+        "path": "/Sessions",
+        "representative_path": "/Sessions"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "POST",
+        "path": "/Sessions/Capabilities/Full",
+        "representative_path": "/Sessions/Capabilities/Full"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "POST",
+        "path": "/Sessions/Logout",
+        "representative_path": "/Sessions/Logout"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "POST",
+        "path": "/Sessions/Playing",
+        "representative_path": "/Sessions/Playing"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "POST",
+        "path": "/Sessions/Playing/Progress",
+        "representative_path": "/Sessions/Playing/Progress"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "POST",
+        "path": "/Sessions/Playing/Stopped",
+        "representative_path": "/Sessions/Playing/Stopped"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "GET",
+        "path": "/Shows/NextUp",
+        "representative_path": "/Shows/NextUp"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "GET",
+        "path": "/Studios",
+        "representative_path": "/Studios"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "GET",
+        "path": "/SyncPlay/List",
+        "representative_path": "/SyncPlay/List"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "GET",
+        "path": "/System/Endpoint",
+        "representative_path": "/System/Endpoint"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "GET",
+        "path": "/System/Info",
+        "representative_path": "/System/Info"
+      },
+      {
+        "dispatch": "public",
+        "method": "GET",
+        "path": "/System/Info/Public",
+        "representative_path": "/System/Info/Public"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "GET",
+        "path": "/UserItems/Resume",
+        "representative_path": "/UserItems/Resume"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "GET",
+        "path": "/UserItems/{item_id}/UserData",
+        "representative_path": "/UserItems/00000000-0000-4000-8000-000000000001/UserData"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "GET",
+        "path": "/UserViews",
+        "representative_path": "/UserViews"
+      },
+      {
+        "dispatch": "public",
+        "method": "POST",
+        "path": "/Users/AuthenticateByName",
+        "representative_path": "/Users/AuthenticateByName"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "GET",
+        "path": "/Users/Me",
+        "representative_path": "/Users/Me"
+      },
+      {
+        "dispatch": "public",
+        "method": "GET",
+        "path": "/Users/Public",
+        "representative_path": "/Users/Public"
+      },
+      {
+        "dispatch": "public",
+        "method": "POST",
+        "path": "/Users/authenticatebyname",
+        "representative_path": "/Users/authenticatebyname"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "GET",
+        "path": "/Users/{user_id}",
+        "representative_path": "/Users/00000000-0000-4000-8000-000000000003"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "GET",
+        "path": "/Users/{user_id}/Items",
+        "representative_path": "/Users/00000000-0000-4000-8000-000000000003/Items"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "GET",
+        "path": "/Users/{user_id}/Items/{item_id}",
+        "representative_path": "/Users/00000000-0000-4000-8000-000000000003/Items/00000000-0000-4000-8000-000000000001"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "GET",
+        "path": "/Users/{user_id}/Items/{item_id}/Intros",
+        "representative_path": "/Users/00000000-0000-4000-8000-000000000003/Items/00000000-0000-4000-8000-000000000001/Intros"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "GET",
+        "path": "/Users/{user_id}/Items/{item_id}/UserData",
+        "representative_path": "/Users/00000000-0000-4000-8000-000000000003/Items/00000000-0000-4000-8000-000000000001/UserData"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "GET",
+        "path": "/Users/{user_id}/Views",
+        "representative_path": "/Users/00000000-0000-4000-8000-000000000003/Views"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "GET",
+        "path": "/Videos/{item_id}/hls/{play_session_id}/{hls_session_id}/{asset_path}",
+        "representative_path": "/Videos/00000000-0000-4000-8000-000000000001/hls/00000000-0000-4000-8000-000000000002/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/master.m3u8"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "GET",
+        "path": "/Videos/{item_id}/stream",
+        "representative_path": "/Videos/00000000-0000-4000-8000-000000000001/stream"
+      },
+      {
+        "dispatch": "public",
+        "method": "GET",
+        "path": "/emby/Branding/Configuration",
+        "representative_path": "/emby/Branding/Configuration"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "GET",
+        "path": "/emby/DisplayPreferences/{preference_id}",
+        "representative_path": "/emby/DisplayPreferences/usersettings"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "GET",
+        "path": "/emby/Items",
+        "representative_path": "/emby/Items"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "GET",
+        "path": "/emby/Items/Filters",
+        "representative_path": "/emby/Items/Filters"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "GET",
+        "path": "/emby/Items/Filters2",
+        "representative_path": "/emby/Items/Filters2"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "GET",
+        "path": "/emby/Items/Latest",
+        "representative_path": "/emby/Items/Latest"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "GET",
+        "path": "/emby/Items/{item_id}",
+        "representative_path": "/emby/Items/00000000-0000-4000-8000-000000000001"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "GET",
+        "path": "/emby/Items/{item_id}/Ancestors",
+        "representative_path": "/emby/Items/00000000-0000-4000-8000-000000000001/Ancestors"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "GET",
+        "path": "/emby/Items/{item_id}/Collections",
+        "representative_path": "/emby/Items/00000000-0000-4000-8000-000000000001/Collections"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "GET",
+        "path": "/emby/Items/{item_id}/Images/{image_type}",
+        "representative_path": "/emby/Items/00000000-0000-4000-8000-000000000001/Images/Primary"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "GET",
+        "path": "/emby/Items/{item_id}/Images/{image_type}/{image_index}",
+        "representative_path": "/emby/Items/00000000-0000-4000-8000-000000000001/Images/Primary/0"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "POST",
+        "path": "/emby/Items/{item_id}/PlaybackInfo",
+        "representative_path": "/emby/Items/00000000-0000-4000-8000-000000000001/PlaybackInfo"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "GET",
+        "path": "/emby/Items/{item_id}/Similar",
+        "representative_path": "/emby/Items/00000000-0000-4000-8000-000000000001/Similar"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "GET",
+        "path": "/emby/Items/{item_id}/ThemeMedia",
+        "representative_path": "/emby/Items/00000000-0000-4000-8000-000000000001/ThemeMedia"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "GET",
+        "path": "/emby/Playback/BitrateTest",
+        "representative_path": "/emby/Playback/BitrateTest"
+      },
+      {
+        "dispatch": "public",
+        "method": "GET",
+        "path": "/emby/QuickConnect/Enabled",
+        "representative_path": "/emby/QuickConnect/Enabled"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "GET",
+        "path": "/emby/Sessions",
+        "representative_path": "/emby/Sessions"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "POST",
+        "path": "/emby/Sessions/Capabilities/Full",
+        "representative_path": "/emby/Sessions/Capabilities/Full"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "POST",
+        "path": "/emby/Sessions/Logout",
+        "representative_path": "/emby/Sessions/Logout"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "POST",
+        "path": "/emby/Sessions/Playing",
+        "representative_path": "/emby/Sessions/Playing"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "POST",
+        "path": "/emby/Sessions/Playing/Progress",
+        "representative_path": "/emby/Sessions/Playing/Progress"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "POST",
+        "path": "/emby/Sessions/Playing/Stopped",
+        "representative_path": "/emby/Sessions/Playing/Stopped"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "GET",
+        "path": "/emby/Shows/NextUp",
+        "representative_path": "/emby/Shows/NextUp"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "GET",
+        "path": "/emby/Studios",
+        "representative_path": "/emby/Studios"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "GET",
+        "path": "/emby/SyncPlay/List",
+        "representative_path": "/emby/SyncPlay/List"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "GET",
+        "path": "/emby/System/Endpoint",
+        "representative_path": "/emby/System/Endpoint"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "GET",
+        "path": "/emby/System/Info",
+        "representative_path": "/emby/System/Info"
+      },
+      {
+        "dispatch": "public",
+        "method": "GET",
+        "path": "/emby/System/Info/Public",
+        "representative_path": "/emby/System/Info/Public"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "GET",
+        "path": "/emby/UserItems/Resume",
+        "representative_path": "/emby/UserItems/Resume"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "GET",
+        "path": "/emby/UserItems/{item_id}/UserData",
+        "representative_path": "/emby/UserItems/00000000-0000-4000-8000-000000000001/UserData"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "GET",
+        "path": "/emby/UserViews",
+        "representative_path": "/emby/UserViews"
+      },
+      {
+        "dispatch": "public",
+        "method": "POST",
+        "path": "/emby/Users/AuthenticateByName",
+        "representative_path": "/emby/Users/AuthenticateByName"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "GET",
+        "path": "/emby/Users/Me",
+        "representative_path": "/emby/Users/Me"
+      },
+      {
+        "dispatch": "public",
+        "method": "GET",
+        "path": "/emby/Users/Public",
+        "representative_path": "/emby/Users/Public"
+      },
+      {
+        "dispatch": "public",
+        "method": "POST",
+        "path": "/emby/Users/authenticatebyname",
+        "representative_path": "/emby/Users/authenticatebyname"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "GET",
+        "path": "/emby/Users/{user_id}",
+        "representative_path": "/emby/Users/00000000-0000-4000-8000-000000000003"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "GET",
+        "path": "/emby/Users/{user_id}/Items",
+        "representative_path": "/emby/Users/00000000-0000-4000-8000-000000000003/Items"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "GET",
+        "path": "/emby/Users/{user_id}/Items/{item_id}",
+        "representative_path": "/emby/Users/00000000-0000-4000-8000-000000000003/Items/00000000-0000-4000-8000-000000000001"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "GET",
+        "path": "/emby/Users/{user_id}/Items/{item_id}/Intros",
+        "representative_path": "/emby/Users/00000000-0000-4000-8000-000000000003/Items/00000000-0000-4000-8000-000000000001/Intros"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "GET",
+        "path": "/emby/Users/{user_id}/Items/{item_id}/UserData",
+        "representative_path": "/emby/Users/00000000-0000-4000-8000-000000000003/Items/00000000-0000-4000-8000-000000000001/UserData"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "GET",
+        "path": "/emby/Users/{user_id}/Views",
+        "representative_path": "/emby/Users/00000000-0000-4000-8000-000000000003/Views"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "GET",
+        "path": "/emby/Videos/{item_id}/hls/{play_session_id}/{hls_session_id}/{asset_path}",
+        "representative_path": "/emby/Videos/00000000-0000-4000-8000-000000000001/hls/00000000-0000-4000-8000-000000000002/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/master.m3u8"
+      },
+      {
+        "dispatch": "mediabrowser-token",
+        "method": "GET",
+        "path": "/emby/Videos/{item_id}/stream",
+        "representative_path": "/emby/Videos/00000000-0000-4000-8000-000000000001/stream"
+      },
+      {
+        "dispatch": "public",
+        "method": "GET",
+        "path": "/users/public",
+        "representative_path": "/users/public"
+      }
+    ],
+    "total": 87
+  },
   "jellyfin_compat_handlers": {
     "captured": 87,
     "entries": [
       {
         "fixtures": [
+          "compat.public-controller-jwt-00",
+          "compat.public-invalid-mb-00",
+          "compat.public-wireguard-00",
           "compat.branding"
         ],
         "handler": "branding_configuration",
@@ -420,6 +956,11 @@
       },
       {
         "fixtures": [
+          "compat.protected-jwt-denied-00",
+          "compat.invalid-mb-denied-00",
+          "compat.valid-mb-get-00",
+          "compat.valid-mb-authorization-get-00",
+          "compat.protected-wireguard-denied-00",
           "compat.wireguard-fallthrough-unsupported-preference",
           "compat.unsupported-display-preference-controller-jwt",
           "compat.display-preferences"
@@ -432,6 +973,11 @@
       },
       {
         "fixtures": [
+          "compat.protected-jwt-denied-01",
+          "compat.invalid-mb-denied-01",
+          "compat.valid-mb-get-01",
+          "compat.valid-mb-authorization-get-01",
+          "compat.protected-wireguard-denied-01",
           "compat.items"
         ],
         "handler": "user_items",
@@ -442,6 +988,11 @@
       },
       {
         "fixtures": [
+          "compat.protected-jwt-denied-02",
+          "compat.invalid-mb-denied-02",
+          "compat.valid-mb-get-02",
+          "compat.valid-mb-authorization-get-02",
+          "compat.protected-wireguard-denied-02",
           "compat.item-filters"
         ],
         "handler": "item_filters",
@@ -452,6 +1003,11 @@
       },
       {
         "fixtures": [
+          "compat.protected-jwt-denied-03",
+          "compat.invalid-mb-denied-03",
+          "compat.valid-mb-get-03",
+          "compat.valid-mb-authorization-get-03",
+          "compat.protected-wireguard-denied-03",
           "compat.item-filters2"
         ],
         "handler": "item_filters",
@@ -462,6 +1018,11 @@
       },
       {
         "fixtures": [
+          "compat.protected-jwt-denied-04",
+          "compat.invalid-mb-denied-04",
+          "compat.valid-mb-get-04",
+          "compat.valid-mb-authorization-get-04",
+          "compat.protected-wireguard-denied-04",
           "compat.latest-items"
         ],
         "handler": "latest_items",
@@ -472,6 +1033,11 @@
       },
       {
         "fixtures": [
+          "compat.protected-jwt-denied-05",
+          "compat.invalid-mb-denied-05",
+          "compat.valid-mb-get-05",
+          "compat.valid-mb-authorization-get-05",
+          "compat.protected-wireguard-denied-05",
           "compat.wireguard-fallthrough-non-uuid-item",
           "compat.non-uuid-item-id-controller-jwt",
           "compat.item-detail"
@@ -484,6 +1050,11 @@
       },
       {
         "fixtures": [
+          "compat.protected-jwt-denied-06",
+          "compat.invalid-mb-denied-06",
+          "compat.valid-mb-get-06",
+          "compat.valid-mb-authorization-get-06",
+          "compat.protected-wireguard-denied-06",
           "compat.item-ancestors"
         ],
         "handler": "item_ancestors",
@@ -494,6 +1065,11 @@
       },
       {
         "fixtures": [
+          "compat.protected-jwt-denied-07",
+          "compat.invalid-mb-denied-07",
+          "compat.valid-mb-get-07",
+          "compat.valid-mb-authorization-get-07",
+          "compat.protected-wireguard-denied-07",
           "compat.item-collections"
         ],
         "handler": "item_collections",
@@ -504,6 +1080,11 @@
       },
       {
         "fixtures": [
+          "compat.protected-jwt-denied-08",
+          "compat.invalid-mb-denied-08",
+          "compat.valid-mb-get-08",
+          "compat.valid-mb-authorization-get-08",
+          "compat.protected-wireguard-denied-08",
           "compat.wireguard-fallthrough-unlisted-artwork",
           "compat.unlisted-artwork-type-controller-jwt",
           "compat.item-artwork"
@@ -516,6 +1097,11 @@
       },
       {
         "fixtures": [
+          "compat.protected-jwt-denied-09",
+          "compat.invalid-mb-denied-09",
+          "compat.valid-mb-get-09",
+          "compat.valid-mb-authorization-get-09",
+          "compat.protected-wireguard-denied-09",
           "compat.item-artwork-indexed"
         ],
         "handler": "item_artwork",
@@ -526,7 +1112,13 @@
       },
       {
         "fixtures": [
-          "compat.playback-info"
+          "compat.protected-jwt-denied-62",
+          "compat.invalid-mb-denied-62",
+          "compat.valid-mb-write-emby-00",
+          "compat.valid-mb-write-authorization-00",
+          "compat.protected-wireguard-denied-62",
+          "compat.playback-info",
+          "compat.authorization.playback-info"
         ],
         "handler": "playback_info",
         "location": "controller/jellyfin_compat.py:1489",
@@ -536,6 +1128,11 @@
       },
       {
         "fixtures": [
+          "compat.protected-jwt-denied-10",
+          "compat.invalid-mb-denied-10",
+          "compat.valid-mb-get-10",
+          "compat.valid-mb-authorization-get-10",
+          "compat.protected-wireguard-denied-10",
           "compat.item-similar"
         ],
         "handler": "similar_items",
@@ -546,6 +1143,11 @@
       },
       {
         "fixtures": [
+          "compat.protected-jwt-denied-11",
+          "compat.invalid-mb-denied-11",
+          "compat.valid-mb-get-11",
+          "compat.valid-mb-authorization-get-11",
+          "compat.protected-wireguard-denied-11",
           "compat.item-theme-media"
         ],
         "handler": "item_theme_media",
@@ -556,6 +1158,11 @@
       },
       {
         "fixtures": [
+          "compat.protected-jwt-denied-12",
+          "compat.invalid-mb-denied-12",
+          "compat.valid-mb-get-12",
+          "compat.valid-mb-authorization-get-12",
+          "compat.protected-wireguard-denied-12",
           "compat.bitrate-sample"
         ],
         "handler": "playback_bitrate_test",
@@ -566,6 +1173,9 @@
       },
       {
         "fixtures": [
+          "compat.public-controller-jwt-01",
+          "compat.public-invalid-mb-01",
+          "compat.public-wireguard-01",
           "compat.quick-connect"
         ],
         "handler": "quick_connect_enabled",
@@ -576,8 +1186,16 @@
       },
       {
         "fixtures": [
+          "compat.protected-jwt-denied-13",
+          "compat.invalid-mb-denied-13",
+          "compat.valid-mb-get-13",
+          "compat.valid-mb-authorization-get-13",
+          "compat.protected-wireguard-denied-13",
           "compat.sessions-empty",
-          "compat.sessions-active"
+          "compat.sessions-active",
+          "compat.sessions-after-stop",
+          "compat.authorization.sessions-active",
+          "compat.authorization.sessions-after-stop"
         ],
         "handler": "get_sessions",
         "location": "controller/jellyfin_compat.py:1952",
@@ -587,7 +1205,13 @@
       },
       {
         "fixtures": [
-          "compat.session-capabilities"
+          "compat.protected-jwt-denied-63",
+          "compat.invalid-mb-denied-63",
+          "compat.valid-mb-write-emby-01",
+          "compat.valid-mb-write-authorization-01",
+          "compat.protected-wireguard-denied-63",
+          "compat.session-capabilities",
+          "compat.authorization-session-capabilities"
         ],
         "handler": "session_capabilities",
         "location": "controller/jellyfin_compat.py:1138",
@@ -597,6 +1221,13 @@
       },
       {
         "fixtures": [
+          "compat.protected-jwt-denied-64",
+          "compat.invalid-mb-denied-64",
+          "compat.valid-mb-write-emby-10",
+          "compat.valid-mb-write-authorization-10",
+          "compat.protected-wireguard-denied-64",
+          "compat.logout-revokes-token-canonical-x-emby",
+          "compat.logout-revokes-token-canonical-authorization",
           "compat.logout"
         ],
         "handler": "logout",
@@ -607,7 +1238,13 @@
       },
       {
         "fixtures": [
-          "compat.session-playing"
+          "compat.protected-jwt-denied-65",
+          "compat.invalid-mb-denied-65",
+          "compat.valid-mb-write-emby-02",
+          "compat.valid-mb-write-authorization-02",
+          "compat.protected-wireguard-denied-65",
+          "compat.session-playing",
+          "compat.authorization.session-playing"
         ],
         "handler": "session_playing",
         "location": "controller/jellyfin_compat.py:1996",
@@ -617,7 +1254,13 @@
       },
       {
         "fixtures": [
-          "compat.session-progress"
+          "compat.protected-jwt-denied-66",
+          "compat.invalid-mb-denied-66",
+          "compat.valid-mb-write-emby-03",
+          "compat.valid-mb-write-authorization-03",
+          "compat.protected-wireguard-denied-66",
+          "compat.session-progress",
+          "compat.authorization.session-progress"
         ],
         "handler": "session_progress",
         "location": "controller/jellyfin_compat.py:2009",
@@ -627,7 +1270,13 @@
       },
       {
         "fixtures": [
-          "compat.session-stopped"
+          "compat.protected-jwt-denied-67",
+          "compat.invalid-mb-denied-67",
+          "compat.valid-mb-write-emby-04",
+          "compat.valid-mb-write-authorization-04",
+          "compat.protected-wireguard-denied-67",
+          "compat.session-stopped",
+          "compat.authorization.session-stopped"
         ],
         "handler": "session_stopped",
         "location": "controller/jellyfin_compat.py:2022",
@@ -637,6 +1286,11 @@
       },
       {
         "fixtures": [
+          "compat.protected-jwt-denied-14",
+          "compat.invalid-mb-denied-14",
+          "compat.valid-mb-get-14",
+          "compat.valid-mb-authorization-get-14",
+          "compat.protected-wireguard-denied-14",
           "compat.next-up"
         ],
         "handler": "next_up_items",
@@ -647,6 +1301,11 @@
       },
       {
         "fixtures": [
+          "compat.protected-jwt-denied-15",
+          "compat.invalid-mb-denied-15",
+          "compat.valid-mb-get-15",
+          "compat.valid-mb-authorization-get-15",
+          "compat.protected-wireguard-denied-15",
           "compat.studios"
         ],
         "handler": "studios",
@@ -657,6 +1316,11 @@
       },
       {
         "fixtures": [
+          "compat.protected-jwt-denied-16",
+          "compat.invalid-mb-denied-16",
+          "compat.valid-mb-get-16",
+          "compat.valid-mb-authorization-get-16",
+          "compat.protected-wireguard-denied-16",
           "compat.syncplay-list"
         ],
         "handler": "syncplay_groups",
@@ -667,6 +1331,11 @@
       },
       {
         "fixtures": [
+          "compat.protected-jwt-denied-17",
+          "compat.invalid-mb-denied-17",
+          "compat.valid-mb-get-17",
+          "compat.valid-mb-authorization-get-17",
+          "compat.protected-wireguard-denied-17",
           "compat.system-endpoint"
         ],
         "handler": "system_endpoint",
@@ -677,7 +1346,12 @@
       },
       {
         "fixtures": [
+          "compat.protected-jwt-denied-18",
+          "compat.invalid-mb-denied-18",
+          "compat.valid-mb-get-18",
+          "compat.valid-mb-authorization-get-18",
           "compat.system-info-controller-jwt-denied",
+          "compat.protected-wireguard-denied-18",
           "compat.system-info-wireguard-denied",
           "compat.system-info"
         ],
@@ -689,6 +1363,9 @@
       },
       {
         "fixtures": [
+          "compat.public-controller-jwt-02",
+          "compat.public-invalid-mb-02",
+          "compat.public-wireguard-02",
           "compat.public-info"
         ],
         "handler": "public_server_info",
@@ -699,6 +1376,11 @@
       },
       {
         "fixtures": [
+          "compat.protected-jwt-denied-19",
+          "compat.invalid-mb-denied-19",
+          "compat.valid-mb-get-19",
+          "compat.valid-mb-authorization-get-19",
+          "compat.protected-wireguard-denied-19",
           "compat.resume-items"
         ],
         "handler": "resume_items",
@@ -709,6 +1391,11 @@
       },
       {
         "fixtures": [
+          "compat.protected-jwt-denied-20",
+          "compat.invalid-mb-denied-20",
+          "compat.valid-mb-get-20",
+          "compat.valid-mb-authorization-get-20",
+          "compat.protected-wireguard-denied-20",
           "compat.item-user-data"
         ],
         "handler": "item_user_data",
@@ -719,6 +1406,11 @@
       },
       {
         "fixtures": [
+          "compat.protected-jwt-denied-21",
+          "compat.invalid-mb-denied-21",
+          "compat.valid-mb-get-21",
+          "compat.valid-mb-authorization-get-21",
+          "compat.protected-wireguard-denied-21",
           "compat.all-user-views"
         ],
         "handler": "all_user_views",
@@ -729,7 +1421,10 @@
       },
       {
         "fixtures": [
-          "compat.login"
+          "compat.public-controller-jwt-09",
+          "compat.public-invalid-mb-09",
+          "compat.login",
+          "compat.public-wireguard-09"
         ],
         "handler": "authenticate_by_name",
         "location": "controller/jellyfin_compat.py:1099",
@@ -739,6 +1434,11 @@
       },
       {
         "fixtures": [
+          "compat.protected-jwt-denied-22",
+          "compat.invalid-mb-denied-22",
+          "compat.valid-mb-get-22",
+          "compat.valid-mb-authorization-get-22",
+          "compat.protected-wireguard-denied-22",
           "compat.users-me"
         ],
         "handler": "current_user",
@@ -749,6 +1449,9 @@
       },
       {
         "fixtures": [
+          "compat.public-controller-jwt-03",
+          "compat.public-invalid-mb-03",
+          "compat.public-wireguard-03",
           "compat.capital-public-users"
         ],
         "handler": "public_users",
@@ -759,6 +1462,9 @@
       },
       {
         "fixtures": [
+          "compat.public-controller-jwt-10",
+          "compat.public-invalid-mb-10",
+          "compat.public-wireguard-10",
           "compat.login-lowercase"
         ],
         "handler": "authenticate_by_name",
@@ -769,7 +1475,14 @@
       },
       {
         "fixtures": [
+          "compat.protected-jwt-denied-23",
+          "compat.invalid-mb-denied-23",
+          "compat.valid-mb-get-23",
+          "compat.valid-mb-authorization-get-23",
+          "compat.protected-wireguard-denied-23",
           "compat.wireguard-fallthrough-non-uuid-user",
+          "compat.cross-principal-user-path-x-emby-00",
+          "compat.cross-principal-user-path-authorization-00",
           "compat.non-uuid-user-id-controller-jwt",
           "compat.get-user"
         ],
@@ -781,6 +1494,13 @@
       },
       {
         "fixtures": [
+          "compat.protected-jwt-denied-24",
+          "compat.invalid-mb-denied-24",
+          "compat.valid-mb-get-24",
+          "compat.valid-mb-authorization-get-24",
+          "compat.protected-wireguard-denied-24",
+          "compat.cross-principal-user-path-x-emby-01",
+          "compat.cross-principal-user-path-authorization-01",
           "compat.user-items"
         ],
         "handler": "user_items",
@@ -791,6 +1511,13 @@
       },
       {
         "fixtures": [
+          "compat.protected-jwt-denied-25",
+          "compat.invalid-mb-denied-25",
+          "compat.valid-mb-get-25",
+          "compat.valid-mb-authorization-get-25",
+          "compat.protected-wireguard-denied-25",
+          "compat.cross-principal-user-path-x-emby-02",
+          "compat.cross-principal-user-path-authorization-02",
           "compat.user-item-detail"
         ],
         "handler": "user_item",
@@ -801,6 +1528,13 @@
       },
       {
         "fixtures": [
+          "compat.protected-jwt-denied-26",
+          "compat.invalid-mb-denied-26",
+          "compat.valid-mb-get-26",
+          "compat.valid-mb-authorization-get-26",
+          "compat.protected-wireguard-denied-26",
+          "compat.cross-principal-user-path-x-emby-03",
+          "compat.cross-principal-user-path-authorization-03",
           "compat.item-intros"
         ],
         "handler": "item_intros",
@@ -811,6 +1545,13 @@
       },
       {
         "fixtures": [
+          "compat.protected-jwt-denied-27",
+          "compat.invalid-mb-denied-27",
+          "compat.valid-mb-get-27",
+          "compat.valid-mb-authorization-get-27",
+          "compat.protected-wireguard-denied-27",
+          "compat.cross-principal-user-path-x-emby-04",
+          "compat.cross-principal-user-path-authorization-04",
           "compat.user-item-user-data"
         ],
         "handler": "item_user_data",
@@ -821,6 +1562,13 @@
       },
       {
         "fixtures": [
+          "compat.protected-jwt-denied-28",
+          "compat.invalid-mb-denied-28",
+          "compat.valid-mb-get-28",
+          "compat.valid-mb-authorization-get-28",
+          "compat.protected-wireguard-denied-28",
+          "compat.cross-principal-user-path-x-emby-05",
+          "compat.cross-principal-user-path-authorization-05",
           "compat.user-views"
         ],
         "handler": "user_views",
@@ -831,7 +1579,8 @@
       },
       {
         "fixtures": [
-          "compat.hls-missing-session"
+          "compat.hls-missing-session",
+          "compat.authorization.hls-missing-session"
         ],
         "handler": "stream_hls_asset",
         "location": "controller/jellyfin_compat.py:1808",
@@ -841,8 +1590,15 @@
       },
       {
         "fixtures": [
+          "compat.protected-jwt-denied-30",
+          "compat.invalid-mb-denied-30",
+          "compat.valid-mb-get-30",
+          "compat.valid-mb-authorization-get-30",
+          "compat.protected-wireguard-denied-30",
           "compat.direct-stream-range",
-          "compat.direct-stream-invalid-ticket-header-fallback"
+          "compat.direct-stream-invalid-ticket-header-fallback",
+          "compat.authorization.direct-stream-range",
+          "compat.authorization.direct-stream-invalid-ticket-header-fallback"
         ],
         "handler": "stream_video",
         "location": "controller/jellyfin_compat.py:1727",
@@ -852,6 +1608,9 @@
       },
       {
         "fixtures": [
+          "compat.public-controller-jwt-04",
+          "compat.public-invalid-mb-04",
+          "compat.public-wireguard-04",
           "compat.emby-branding"
         ],
         "handler": "branding_configuration",
@@ -862,6 +1621,11 @@
       },
       {
         "fixtures": [
+          "compat.protected-jwt-denied-31",
+          "compat.invalid-mb-denied-31",
+          "compat.valid-mb-get-31",
+          "compat.valid-mb-authorization-get-31",
+          "compat.protected-wireguard-denied-31",
           "compat.wireguard-fallthrough-unsupported-preference-emby",
           "compat.emby-unsupported-display-preference-controller-jwt",
           "compat.emby-display-preferences"
@@ -874,6 +1638,11 @@
       },
       {
         "fixtures": [
+          "compat.protected-jwt-denied-32",
+          "compat.invalid-mb-denied-32",
+          "compat.valid-mb-get-32",
+          "compat.valid-mb-authorization-get-32",
+          "compat.protected-wireguard-denied-32",
           "compat.emby-items"
         ],
         "handler": "user_items",
@@ -884,6 +1653,11 @@
       },
       {
         "fixtures": [
+          "compat.protected-jwt-denied-33",
+          "compat.invalid-mb-denied-33",
+          "compat.valid-mb-get-33",
+          "compat.valid-mb-authorization-get-33",
+          "compat.protected-wireguard-denied-33",
           "compat.emby-item-filters"
         ],
         "handler": "item_filters",
@@ -894,6 +1668,11 @@
       },
       {
         "fixtures": [
+          "compat.protected-jwt-denied-34",
+          "compat.invalid-mb-denied-34",
+          "compat.valid-mb-get-34",
+          "compat.valid-mb-authorization-get-34",
+          "compat.protected-wireguard-denied-34",
           "compat.emby-item-filters2"
         ],
         "handler": "item_filters",
@@ -904,6 +1683,11 @@
       },
       {
         "fixtures": [
+          "compat.protected-jwt-denied-35",
+          "compat.invalid-mb-denied-35",
+          "compat.valid-mb-get-35",
+          "compat.valid-mb-authorization-get-35",
+          "compat.protected-wireguard-denied-35",
           "compat.emby-latest-items"
         ],
         "handler": "latest_items",
@@ -914,6 +1698,11 @@
       },
       {
         "fixtures": [
+          "compat.protected-jwt-denied-36",
+          "compat.invalid-mb-denied-36",
+          "compat.valid-mb-get-36",
+          "compat.valid-mb-authorization-get-36",
+          "compat.protected-wireguard-denied-36",
           "compat.wireguard-fallthrough-non-uuid-item-emby",
           "compat.emby-non-uuid-item-id-controller-jwt",
           "compat.emby-item-detail"
@@ -926,6 +1715,11 @@
       },
       {
         "fixtures": [
+          "compat.protected-jwt-denied-37",
+          "compat.invalid-mb-denied-37",
+          "compat.valid-mb-get-37",
+          "compat.valid-mb-authorization-get-37",
+          "compat.protected-wireguard-denied-37",
           "compat.emby-item-ancestors"
         ],
         "handler": "item_ancestors",
@@ -936,6 +1730,11 @@
       },
       {
         "fixtures": [
+          "compat.protected-jwt-denied-38",
+          "compat.invalid-mb-denied-38",
+          "compat.valid-mb-get-38",
+          "compat.valid-mb-authorization-get-38",
+          "compat.protected-wireguard-denied-38",
           "compat.emby-item-collections"
         ],
         "handler": "item_collections",
@@ -946,6 +1745,11 @@
       },
       {
         "fixtures": [
+          "compat.protected-jwt-denied-39",
+          "compat.invalid-mb-denied-39",
+          "compat.valid-mb-get-39",
+          "compat.valid-mb-authorization-get-39",
+          "compat.protected-wireguard-denied-39",
           "compat.wireguard-fallthrough-unlisted-artwork-emby",
           "compat.emby-unlisted-artwork-type-controller-jwt",
           "compat.emby-item-artwork"
@@ -958,6 +1762,11 @@
       },
       {
         "fixtures": [
+          "compat.protected-jwt-denied-40",
+          "compat.invalid-mb-denied-40",
+          "compat.valid-mb-get-40",
+          "compat.valid-mb-authorization-get-40",
+          "compat.protected-wireguard-denied-40",
           "compat.emby-item-artwork-indexed"
         ],
         "handler": "item_artwork",
@@ -968,7 +1777,13 @@
       },
       {
         "fixtures": [
-          "compat.emby.playback-info"
+          "compat.protected-jwt-denied-68",
+          "compat.invalid-mb-denied-68",
+          "compat.valid-mb-write-emby-05",
+          "compat.valid-mb-write-authorization-05",
+          "compat.protected-wireguard-denied-68",
+          "compat.emby.playback-info",
+          "compat.emby.authorization.playback-info"
         ],
         "handler": "playback_info",
         "location": "controller/jellyfin_compat.py:1489",
@@ -978,6 +1793,11 @@
       },
       {
         "fixtures": [
+          "compat.protected-jwt-denied-41",
+          "compat.invalid-mb-denied-41",
+          "compat.valid-mb-get-41",
+          "compat.valid-mb-authorization-get-41",
+          "compat.protected-wireguard-denied-41",
           "compat.emby-item-similar"
         ],
         "handler": "similar_items",
@@ -988,6 +1808,11 @@
       },
       {
         "fixtures": [
+          "compat.protected-jwt-denied-42",
+          "compat.invalid-mb-denied-42",
+          "compat.valid-mb-get-42",
+          "compat.valid-mb-authorization-get-42",
+          "compat.protected-wireguard-denied-42",
           "compat.emby-item-theme-media"
         ],
         "handler": "item_theme_media",
@@ -998,6 +1823,11 @@
       },
       {
         "fixtures": [
+          "compat.protected-jwt-denied-43",
+          "compat.invalid-mb-denied-43",
+          "compat.valid-mb-get-43",
+          "compat.valid-mb-authorization-get-43",
+          "compat.protected-wireguard-denied-43",
           "compat.emby-bitrate-sample"
         ],
         "handler": "playback_bitrate_test",
@@ -1008,6 +1838,9 @@
       },
       {
         "fixtures": [
+          "compat.public-controller-jwt-05",
+          "compat.public-invalid-mb-05",
+          "compat.public-wireguard-05",
           "compat.emby-quick-connect"
         ],
         "handler": "quick_connect_enabled",
@@ -1018,7 +1851,15 @@
       },
       {
         "fixtures": [
-          "compat.emby.sessions-active"
+          "compat.protected-jwt-denied-44",
+          "compat.invalid-mb-denied-44",
+          "compat.valid-mb-get-44",
+          "compat.valid-mb-authorization-get-44",
+          "compat.protected-wireguard-denied-44",
+          "compat.emby.sessions-active",
+          "compat.emby.sessions-after-stop",
+          "compat.emby.authorization.sessions-active",
+          "compat.emby.authorization.sessions-after-stop"
         ],
         "handler": "get_sessions",
         "location": "controller/jellyfin_compat.py:1952",
@@ -1028,7 +1869,13 @@
       },
       {
         "fixtures": [
-          "compat.emby-session-capabilities"
+          "compat.protected-jwt-denied-69",
+          "compat.invalid-mb-denied-69",
+          "compat.valid-mb-write-emby-06",
+          "compat.valid-mb-write-authorization-06",
+          "compat.protected-wireguard-denied-69",
+          "compat.emby-session-capabilities",
+          "compat.emby.authorization-session-capabilities"
         ],
         "handler": "session_capabilities",
         "location": "controller/jellyfin_compat.py:1138",
@@ -1038,6 +1885,13 @@
       },
       {
         "fixtures": [
+          "compat.protected-jwt-denied-70",
+          "compat.invalid-mb-denied-70",
+          "compat.valid-mb-write-emby-11",
+          "compat.valid-mb-write-authorization-11",
+          "compat.protected-wireguard-denied-70",
+          "compat.logout-revokes-token-emby-x-emby",
+          "compat.logout-revokes-token-emby-authorization",
           "compat.emby-logout"
         ],
         "handler": "logout",
@@ -1048,7 +1902,13 @@
       },
       {
         "fixtures": [
-          "compat.emby.session-playing"
+          "compat.protected-jwt-denied-71",
+          "compat.invalid-mb-denied-71",
+          "compat.valid-mb-write-emby-07",
+          "compat.valid-mb-write-authorization-07",
+          "compat.protected-wireguard-denied-71",
+          "compat.emby.session-playing",
+          "compat.emby.authorization.session-playing"
         ],
         "handler": "session_playing",
         "location": "controller/jellyfin_compat.py:1996",
@@ -1058,7 +1918,13 @@
       },
       {
         "fixtures": [
-          "compat.emby.session-progress"
+          "compat.protected-jwt-denied-72",
+          "compat.invalid-mb-denied-72",
+          "compat.valid-mb-write-emby-08",
+          "compat.valid-mb-write-authorization-08",
+          "compat.protected-wireguard-denied-72",
+          "compat.emby.session-progress",
+          "compat.emby.authorization.session-progress"
         ],
         "handler": "session_progress",
         "location": "controller/jellyfin_compat.py:2009",
@@ -1068,7 +1934,13 @@
       },
       {
         "fixtures": [
-          "compat.emby.session-stopped"
+          "compat.protected-jwt-denied-73",
+          "compat.invalid-mb-denied-73",
+          "compat.valid-mb-write-emby-09",
+          "compat.valid-mb-write-authorization-09",
+          "compat.protected-wireguard-denied-73",
+          "compat.emby.session-stopped",
+          "compat.emby.authorization.session-stopped"
         ],
         "handler": "session_stopped",
         "location": "controller/jellyfin_compat.py:2022",
@@ -1078,6 +1950,11 @@
       },
       {
         "fixtures": [
+          "compat.protected-jwt-denied-45",
+          "compat.invalid-mb-denied-45",
+          "compat.valid-mb-get-45",
+          "compat.valid-mb-authorization-get-45",
+          "compat.protected-wireguard-denied-45",
           "compat.emby-next-up"
         ],
         "handler": "next_up_items",
@@ -1088,6 +1965,11 @@
       },
       {
         "fixtures": [
+          "compat.protected-jwt-denied-46",
+          "compat.invalid-mb-denied-46",
+          "compat.valid-mb-get-46",
+          "compat.valid-mb-authorization-get-46",
+          "compat.protected-wireguard-denied-46",
           "compat.emby-studios"
         ],
         "handler": "studios",
@@ -1098,6 +1980,11 @@
       },
       {
         "fixtures": [
+          "compat.protected-jwt-denied-47",
+          "compat.invalid-mb-denied-47",
+          "compat.valid-mb-get-47",
+          "compat.valid-mb-authorization-get-47",
+          "compat.protected-wireguard-denied-47",
           "compat.emby-syncplay-list"
         ],
         "handler": "syncplay_groups",
@@ -1108,6 +1995,11 @@
       },
       {
         "fixtures": [
+          "compat.protected-jwt-denied-48",
+          "compat.invalid-mb-denied-48",
+          "compat.valid-mb-get-48",
+          "compat.valid-mb-authorization-get-48",
+          "compat.protected-wireguard-denied-48",
           "compat.emby-system-endpoint"
         ],
         "handler": "system_endpoint",
@@ -1118,6 +2010,11 @@
       },
       {
         "fixtures": [
+          "compat.protected-jwt-denied-49",
+          "compat.invalid-mb-denied-49",
+          "compat.valid-mb-get-49",
+          "compat.valid-mb-authorization-get-49",
+          "compat.protected-wireguard-denied-49",
           "compat.emby-system-info"
         ],
         "handler": "system_info",
@@ -1128,6 +2025,9 @@
       },
       {
         "fixtures": [
+          "compat.public-controller-jwt-06",
+          "compat.public-invalid-mb-06",
+          "compat.public-wireguard-06",
           "compat.emby-public-info"
         ],
         "handler": "public_server_info",
@@ -1138,6 +2038,11 @@
       },
       {
         "fixtures": [
+          "compat.protected-jwt-denied-50",
+          "compat.invalid-mb-denied-50",
+          "compat.valid-mb-get-50",
+          "compat.valid-mb-authorization-get-50",
+          "compat.protected-wireguard-denied-50",
           "compat.emby-resume-items"
         ],
         "handler": "resume_items",
@@ -1148,6 +2053,11 @@
       },
       {
         "fixtures": [
+          "compat.protected-jwt-denied-51",
+          "compat.invalid-mb-denied-51",
+          "compat.valid-mb-get-51",
+          "compat.valid-mb-authorization-get-51",
+          "compat.protected-wireguard-denied-51",
           "compat.emby-item-user-data"
         ],
         "handler": "item_user_data",
@@ -1158,6 +2068,11 @@
       },
       {
         "fixtures": [
+          "compat.protected-jwt-denied-52",
+          "compat.invalid-mb-denied-52",
+          "compat.valid-mb-get-52",
+          "compat.valid-mb-authorization-get-52",
+          "compat.protected-wireguard-denied-52",
           "compat.emby-user-views"
         ],
         "handler": "all_user_views",
@@ -1168,6 +2083,9 @@
       },
       {
         "fixtures": [
+          "compat.public-controller-jwt-11",
+          "compat.public-invalid-mb-11",
+          "compat.public-wireguard-11",
           "compat.login-emby"
         ],
         "handler": "authenticate_by_name",
@@ -1178,6 +2096,11 @@
       },
       {
         "fixtures": [
+          "compat.protected-jwt-denied-53",
+          "compat.invalid-mb-denied-53",
+          "compat.valid-mb-get-53",
+          "compat.valid-mb-authorization-get-53",
+          "compat.protected-wireguard-denied-53",
           "compat.emby-users-me"
         ],
         "handler": "current_user",
@@ -1188,6 +2111,9 @@
       },
       {
         "fixtures": [
+          "compat.public-controller-jwt-07",
+          "compat.public-invalid-mb-07",
+          "compat.public-wireguard-07",
           "compat.emby-public-users"
         ],
         "handler": "public_users",
@@ -1198,6 +2124,9 @@
       },
       {
         "fixtures": [
+          "compat.public-controller-jwt-12",
+          "compat.public-invalid-mb-12",
+          "compat.public-wireguard-12",
           "compat.emby-login-lowercase"
         ],
         "handler": "authenticate_by_name",
@@ -1208,7 +2137,14 @@
       },
       {
         "fixtures": [
+          "compat.protected-jwt-denied-54",
+          "compat.invalid-mb-denied-54",
+          "compat.valid-mb-get-54",
+          "compat.valid-mb-authorization-get-54",
+          "compat.protected-wireguard-denied-54",
           "compat.wireguard-fallthrough-non-uuid-user-emby",
+          "compat.cross-principal-user-path-x-emby-06",
+          "compat.cross-principal-user-path-authorization-06",
           "compat.emby-non-uuid-user-id-controller-jwt",
           "compat.emby-get-user"
         ],
@@ -1220,6 +2156,13 @@
       },
       {
         "fixtures": [
+          "compat.protected-jwt-denied-55",
+          "compat.invalid-mb-denied-55",
+          "compat.valid-mb-get-55",
+          "compat.valid-mb-authorization-get-55",
+          "compat.protected-wireguard-denied-55",
+          "compat.cross-principal-user-path-x-emby-07",
+          "compat.cross-principal-user-path-authorization-07",
           "compat.emby-user-items"
         ],
         "handler": "user_items",
@@ -1230,6 +2173,13 @@
       },
       {
         "fixtures": [
+          "compat.protected-jwt-denied-56",
+          "compat.invalid-mb-denied-56",
+          "compat.valid-mb-get-56",
+          "compat.valid-mb-authorization-get-56",
+          "compat.protected-wireguard-denied-56",
+          "compat.cross-principal-user-path-x-emby-08",
+          "compat.cross-principal-user-path-authorization-08",
           "compat.emby-user-item-detail"
         ],
         "handler": "user_item",
@@ -1240,6 +2190,13 @@
       },
       {
         "fixtures": [
+          "compat.protected-jwt-denied-57",
+          "compat.invalid-mb-denied-57",
+          "compat.valid-mb-get-57",
+          "compat.valid-mb-authorization-get-57",
+          "compat.protected-wireguard-denied-57",
+          "compat.cross-principal-user-path-x-emby-09",
+          "compat.cross-principal-user-path-authorization-09",
           "compat.emby-item-intros"
         ],
         "handler": "item_intros",
@@ -1250,6 +2207,13 @@
       },
       {
         "fixtures": [
+          "compat.protected-jwt-denied-58",
+          "compat.invalid-mb-denied-58",
+          "compat.valid-mb-get-58",
+          "compat.valid-mb-authorization-get-58",
+          "compat.protected-wireguard-denied-58",
+          "compat.cross-principal-user-path-x-emby-10",
+          "compat.cross-principal-user-path-authorization-10",
           "compat.emby-user-item-user-data"
         ],
         "handler": "item_user_data",
@@ -1260,6 +2224,13 @@
       },
       {
         "fixtures": [
+          "compat.protected-jwt-denied-59",
+          "compat.invalid-mb-denied-59",
+          "compat.valid-mb-get-59",
+          "compat.valid-mb-authorization-get-59",
+          "compat.protected-wireguard-denied-59",
+          "compat.cross-principal-user-path-x-emby-11",
+          "compat.cross-principal-user-path-authorization-11",
           "compat.emby-user-views"
         ],
         "handler": "user_views",
@@ -1270,7 +2241,8 @@
       },
       {
         "fixtures": [
-          "compat.emby.hls-missing-session"
+          "compat.emby.hls-missing-session",
+          "compat.emby.authorization.hls-missing-session"
         ],
         "handler": "stream_hls_asset",
         "location": "controller/jellyfin_compat.py:1808",
@@ -1280,8 +2252,15 @@
       },
       {
         "fixtures": [
+          "compat.protected-jwt-denied-61",
+          "compat.invalid-mb-denied-61",
+          "compat.valid-mb-get-61",
+          "compat.valid-mb-authorization-get-61",
+          "compat.protected-wireguard-denied-61",
           "compat.emby.direct-stream-range",
-          "compat.emby.direct-stream-invalid-ticket-header-fallback"
+          "compat.emby.direct-stream-invalid-ticket-header-fallback",
+          "compat.emby.authorization.direct-stream-range",
+          "compat.emby.authorization.direct-stream-invalid-ticket-header-fallback"
         ],
         "handler": "stream_video",
         "location": "controller/jellyfin_compat.py:1727",
@@ -1291,6 +2270,9 @@
       },
       {
         "fixtures": [
+          "compat.public-controller-jwt-08",
+          "compat.public-invalid-mb-08",
+          "compat.public-wireguard-08",
           "compat.public-users"
         ],
         "handler": "public_users",
