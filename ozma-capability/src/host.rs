@@ -642,22 +642,24 @@ impl Host {
             {
                 Some(g) if g.conn.is_none() && !g.fenced && g.phase != GenerationPhase::Unregistered => {
                     g.conn = Some(conn.clone());
-                    if let Some(tx) = g.connected.take() {
-                        let _ = tx.send(());
-                    }
-                    true
+                    Some(g.connected.take())
                 }
-                _ => false,
+                _ => None,
             }
         };
-        if !bound {
+        let Some(connected) = bound else {
             // One connection per generation.
             let _ = conn.writer.respond(&hello_id, &Err(Fault::Conflict)).await;
             conn.close();
             return;
-        }
+        };
         let hello = serde_json::to_value(&result).unwrap_or(Value::Null);
         let _ = conn.writer.respond(&hello_id, &Ok(hello)).await;
+        // Only now may `activate` send `register`: the hello reply must be
+        // on the wire first.
+        if let Some(tx) = connected {
+            let _ = tx.send(());
+        }
         debug!(capability = %binding.capability, generation = binding.generation, pid = peer.map(|p| p.pid), "capability connected");
         while let Some(frame) = rx.recv().await {
             let Ok(body) = frame else { break };
