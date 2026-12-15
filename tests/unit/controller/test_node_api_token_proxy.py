@@ -131,6 +131,7 @@ def _build_app(
     node_token: str = "",
     auth_enabled: bool = False,
     mesh_ca=None,
+    bt=None,
 ):
     state = AppState()
     state.node_api_token = global_token
@@ -146,6 +147,7 @@ def _build_app(
         auth_config=AuthConfig(enabled=auth_enabled),
         node_api_token=global_token,
         mesh_ca=mesh_ca,
+        bt=bt,
     )
     return app, state
 
@@ -1330,6 +1332,85 @@ def test_usb_gadget_status_requires_read_scope(fake_node, tmp_path, monkeypatch)
     assert denied.status_code == 403, denied.text
     assert allowed.status_code == 200, allowed.text
     assert fake_node.requests[-1]["path"] == "/usb"
+
+
+def test_usb_gadget_status_uses_core_gateway_without_forwarding_node_token(
+    fake_node, tmp_path
+):
+    from types import SimpleNamespace
+
+    calls = []
+
+    async def node_http(node_id, method, path, **kwargs):
+        calls.append((node_id, method, path, kwargs))
+        return SimpleNamespace(
+            status_code=200,
+            content=b'{"devices":[],"count":0}',
+        )
+
+    app, state = _build_app(
+        fake_node.server_address[1], tmp_path,
+        global_token=TOKEN, node_token="node-secret",
+    )
+    state.core_node_http = node_http
+
+    response = _client(app).get(f"/api/v1/nodes/{NODE_ID}/usb")
+
+    assert response.status_code == 200
+    assert response.json() == {"devices": [], "count": 0}
+    assert calls == [(NODE_ID, "GET", "/usb", {"timeout": 5.0})]
+    assert "node-secret" not in response.text
+
+
+def test_bluetooth_pair_key_push_uses_core_gateway_without_node_token(
+    fake_node, tmp_path
+):
+    from types import SimpleNamespace
+
+    calls = []
+
+    async def node_http(node_id, method, path, **kwargs):
+        calls.append((node_id, method, path, kwargs))
+        return SimpleNamespace(status_code=204, content=b"")
+
+    key = SimpleNamespace(
+        adapter_mac="AA:BB:CC:DD:EE:01",
+        device_mac="AA:BB:CC:DD:EE:02",
+        device_name="headset",
+        info_contents="opaque-pairing-data",
+    )
+    bt = SimpleNamespace(available=True, export_pair_key=lambda _address: key)
+    app, state = _build_app(
+        fake_node.server_address[1], tmp_path,
+        global_token=TOKEN, node_token="node-secret", bt=bt,
+    )
+    state.core_node_http = node_http
+
+    response = _client(app).post(
+        "/api/v1/bluetooth/pair-keys/push-to-node",
+        json={"address": key.device_mac, "node_id": NODE_ID},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"ok": True, "address": key.device_mac, "node_id": NODE_ID}
+    assert calls == [
+        (
+            NODE_ID,
+            "POST",
+            "/bluetooth/pair-keys/import",
+            {
+                "headers": {"Content-Type": "application/json"},
+                "body": (
+                    b'{"adapter_mac": "AA:BB:CC:DD:EE:01", '
+                    b'"device_mac": "AA:BB:CC:DD:EE:02", '
+                    b'"device_name": "headset", '
+                    b'"info_contents": "opaque-pairing-data"}'
+                ),
+                "timeout": 10.0,
+            },
+        )
+    ]
+    assert "node-secret" not in response.text
 
 
 @pytest.mark.parametrize(

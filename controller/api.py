@@ -2954,6 +2954,34 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         node = state.nodes.get(node_id)
         if node is None:
             raise HTTPException(status_code=404, detail="Node not found")
+        core_request = getattr(state, "core_node_http", None)
+        if core_request is not None:
+            try:
+                response = await core_request(
+                    node.id, "GET", "/usb", timeout=5.0
+                )
+                if not 200 <= response.status_code < 300:
+                    raise HTTPException(
+                        status_code=502,
+                        detail=f"Node returned HTTP {response.status_code}",
+                    )
+                try:
+                    payload = json.loads(response.content)
+                except (ValueError, UnicodeDecodeError) as error:
+                    raise HTTPException(
+                        status_code=502, detail="Node returned invalid JSON"
+                    ) from error
+                if not isinstance(payload, dict):
+                    raise HTTPException(
+                        status_code=502, detail="Node returned invalid USB data"
+                    )
+                return payload
+            except HTTPException:
+                raise
+            except Exception as error:
+                raise HTTPException(
+                    status_code=502, detail=f"Node unreachable: {error}"
+                ) from error
         url = _registered_node_api_url(node, "/usb")
         try:
             loop = asyncio.get_running_loop()
@@ -6582,16 +6610,32 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         node = state.nodes.get(node_id)
         if not node or not node.api_port:
             raise HTTPException(status_code=404, detail="Node not found or no API")
-        # Push to node's /bluetooth/pair-keys/import endpoint
         try:
-            import urllib.request
-            loop = asyncio.get_running_loop()
             payload = json.dumps({
                 "adapter_mac": key.adapter_mac,
                 "device_mac": key.device_mac,
                 "device_name": key.device_name,
                 "info_contents": key.info_contents,
             }).encode()
+            core_request = getattr(state, "core_node_http", None)
+            if core_request is not None:
+                response = await core_request(
+                    node.id,
+                    "POST",
+                    "/bluetooth/pair-keys/import",
+                    headers={"Content-Type": "application/json"},
+                    body=payload,
+                    timeout=10.0,
+                )
+                if not 200 <= response.status_code < 300:
+                    raise HTTPException(
+                        status_code=502,
+                        detail=f"Node returned HTTP {response.status_code}",
+                    )
+                return {"ok": True, "address": addr, "node_id": node_id}
+
+            import urllib.request
+            loop = asyncio.get_running_loop()
             url = _registered_node_api_url(
                 node, "/bluetooth/pair-keys/import"
             )
@@ -6601,6 +6645,8 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
                                         method="POST")
             await loop.run_in_executor(None, lambda: urllib.request.urlopen(req, timeout=10))
             return {"ok": True, "address": addr, "node_id": node_id}
+        except HTTPException:
+            raise
         except Exception as e:
             raise HTTPException(status_code=502, detail=f"Push to node failed: {e}")
 
