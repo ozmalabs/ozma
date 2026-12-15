@@ -240,7 +240,9 @@ impl Extensions {
         v
     }
 
-    /// Call one registration; an object answer or the fault's name.
+    /// Call one registration; an object answer or the fault's name, with
+    /// the contributor's ABI 1.3 fault code after a `:` when it sent one
+    /// (`denied:mesh.not_enrolled`), for the log.
     pub async fn call(&self, r: &Registration, args: Map<String, Value>) -> Result<Map<String, Value>, String> {
         let host = self.host.get().ok_or("core starting")?;
         let call = ozma_capability::host::ProvidedCall {
@@ -255,7 +257,13 @@ impl Extensions {
         match host.call_provided(call).await {
             Ok(Value::Object(m)) => Ok(m),
             Ok(_) => Err("not_an_object".into()),
-            Err(e) => Err(ozma_capability::fault::fault_name(e.fault).to_string()),
+            Err(e) => {
+                let name = ozma_capability::fault::fault_name(e.fault);
+                Err(match e.code {
+                    Some(code) => format!("{name}:{code}"),
+                    None => name.to_string(),
+                })
+            }
         }
     }
 
