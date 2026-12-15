@@ -1,0 +1,199 @@
+{
+  "scenario": "05-scenario-focus",
+  "steps": [
+    {
+      "step": 8,
+      "fix": "C3-parity",
+      "kinds": [],
+      "baseline": "Scenario work bound to hw moves focus (node.switched) and announces the scenario.",
+      "candidate": "Same: automation calls core focus.activate {node_id: hw, scenario_id: work}; focus.changed carries the scenario ID.",
+      "expect": [
+        [
+          [
+            "response",
+            "status"
+          ],
+          200
+        ]
+      ],
+      "events_include": [
+        "org.ozma.controller.core.focus.changed",
+        "scenario.activated"
+      ]
+    },
+    {
+      "step": 11,
+      "fix": "D5",
+      "kinds": [
+        "status"
+      ],
+      "baseline": "200: the scenario bound to an offline node becomes the active scenario although focus does not move.",
+      "candidate": "409 scenario_node_offline: core focus.activate answers not_found for the unregistered node and changes nothing; automation announces nothing.",
+      "expect": [
+        [
+          [
+            "response",
+            "status"
+          ],
+          409
+        ],
+        [
+          [
+            "response",
+            "body",
+            "detail",
+            "code"
+          ],
+          "scenario_node_offline"
+        ],
+        [
+          [
+            "response",
+            "body",
+            "detail",
+            "scenario_id"
+          ],
+          "ghost"
+        ],
+        [
+          [
+            "response",
+            "body",
+            "detail",
+            "node_id"
+          ],
+          "ghost-9._ozma._udp.local."
+        ]
+      ],
+      "events_exclude": [
+        "org.ozma.controller.core.focus.changed",
+        "scenario.transitioning",
+        "scenario.activated"
+      ]
+    },
+    {
+      "step": 12,
+      "fix": "D5",
+      "kinds": [
+        "body"
+      ],
+      "baseline": "active_scenario_id ghost while focus stays on vm.",
+      "candidate": "Focus and the active scenario are unchanged: vm, play.",
+      "expect": [
+        [
+          [
+            "response",
+            "body",
+            "active_node_id"
+          ],
+          "vm-1._ozma._udp.local."
+        ],
+        [
+          [
+            "response",
+            "body",
+            "active_scenario_id"
+          ],
+          "play"
+        ]
+      ]
+    },
+    {
+      "step": 13,
+      "fix": "C3-parity",
+      "kinds": [],
+      "baseline": "An unbound scenario becomes active without moving focus.",
+      "candidate": "Same (core records the scenario ID only, focus stays on vm); focus.changed is published for the scenario change.",
+      "expect": [
+        [
+          [
+            "response",
+            "status"
+          ],
+          200
+        ]
+      ],
+      "events_include": [
+        "org.ozma.controller.core.focus.changed",
+        "scenario.activated"
+      ]
+    },
+    {
+      "step": 15,
+      "fix": "D5",
+      "kinds": [],
+      "baseline": "Direct activation publishes node.switched and leaves the scenario.",
+      "candidate": "Direct activation publishes focus.changed and clears the scenario (body unchanged).",
+      "expect": [
+        [
+          [
+            "response",
+            "body",
+            "active_node_id"
+          ],
+          "hw-1._ozma._udp.local."
+        ]
+      ],
+      "events_include": [
+        "org.ozma.controller.core.focus.changed"
+      ]
+    },
+    {
+      "step": 16,
+      "fix": "D5",
+      "kinds": [
+        "body"
+      ],
+      "baseline": "active_scenario_id is idle (stale) after the direct activation.",
+      "candidate": "active_scenario_id is null: the focus owner updates node and scenario together.",
+      "expect": [
+        [
+          [
+            "response",
+            "body",
+            "active_node_id"
+          ],
+          "hw-1._ozma._udp.local."
+        ],
+        [
+          [
+            "response",
+            "body",
+            "active_scenario_id"
+          ],
+          null
+        ]
+      ]
+    },
+    {
+      "step": 17,
+      "fix": "D5",
+      "kinds": [
+        "body"
+      ],
+      "baseline": "Scenario list active_id idle (stale).",
+      "candidate": "Consequence of step 15: active_id null (read from core focus.active); the scenario definitions are unchanged.",
+      "expect": [
+        [
+          [
+            "response",
+            "body",
+            "active_id"
+          ],
+          null
+        ],
+        [
+          [
+            "response",
+            "body",
+            "scenarios",
+            "2",
+            "id"
+          ],
+          "ghost"
+        ]
+      ]
+    }
+  ],
+  "$comment": "Steps 11, 12, 16, 17 differ from the baseline by D5. Steps 8, 13 (fix \"C3-parity\") and 15 are checks with no difference."
+}

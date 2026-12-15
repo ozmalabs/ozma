@@ -1,0 +1,139 @@
+{
+  "scenario": "11-restart-recovery",
+  "steps": [
+    {
+      "step": 2,
+      "fix": "D2",
+      "kinds": ["body", "state"],
+      "baseline": "With auth enabled the node's caller-chosen api_token is adopted as its token (source registration); no enrollment token is returned.",
+      "candidate": "Tokens are issued by the core only: an enrollment token is minted and returned once.",
+      "expect": [
+        [["response", "status"], 200],
+        [["response", "body", "node_enrollment_token_returned_once"], true],
+        [["state", "node_tokens.json", "json", "nodes", "hw-1._ozma._udp.local.", "source"], "enrollment"]
+      ]
+    },
+    {"step": 3, "fix": "D2", "kinds": ["state"], "baseline": "hw token source registration.", "candidate": "Consequence of step 2: hw token source enrollment; the rest of node_tokens.json matches.",
+     "expect": [[["state", "node_tokens.json", "json", "nodes", "hw-1._ozma._udp.local.", "source"], "enrollment"]]},
+    {"step": 4, "fix": "D2", "kinds": ["state"], "baseline": "As step 3.", "candidate": "As step 3.",
+     "expect": [[["state", "node_tokens.json", "json", "nodes", "hw-1._ozma._udp.local.", "source"], "enrollment"]]},
+    {"step": 5, "fix": "D2", "kinds": ["state"], "baseline": "As step 3.", "candidate": "As step 3.",
+     "expect": [[["state", "node_tokens.json", "json", "nodes", "hw-1._ozma._udp.local.", "source"], "enrollment"]]},
+    {"step": 7, "fix": "D2", "kinds": ["state"], "baseline": "As step 3.", "candidate": "As step 3.",
+     "expect": [[["state", "node_tokens.json", "json", "nodes", "hw-1._ozma._udp.local.", "source"], "enrollment"]]},
+    {"step": 9, "fix": "D2", "kinds": ["state"], "baseline": "As step 3.", "candidate": "As step 3.",
+     "expect": [[["state", "node_tokens.json", "json", "nodes", "hw-1._ozma._udp.local.", "source"], "enrollment"]]},
+    {"step": 10, "fix": "D2", "kinds": ["state"], "baseline": "As step 3.", "candidate": "As step 3.",
+     "expect": [[["state", "node_tokens.json", "json", "nodes", "hw-1._ozma._udp.local.", "source"], "enrollment"]]},
+    {
+      "step": 13,
+      "fix": "D4",
+      "kinds": ["body"],
+      "baseline": "The registry is empty after the restart.",
+      "candidate": "The registry and focus are persisted: three nodes, focus on vm.",
+      "expect": [
+        [["response", "status"], 200],
+        [["response", "body", "active_node_id"], "vm-1._ozma._udp.local."],
+        [["response", "body", "nodes", "0", "id"], "hw-1._ozma._udp.local."],
+        [["response", "body", "nodes", "1", "id"], "vm-1._ozma._udp.local."],
+        [["response", "body", "nodes", "2", "id"], "desk-1._ozma._udp.local."]
+      ]
+    },
+    {
+      "step": 14,
+      "fix": "D4",
+      "kinds": ["body"],
+      "baseline": "Status has no nodes, no focus, no active scenario.",
+      "candidate": "Focus and the scenario that set it are persisted.",
+      "expect": [
+        [["response", "body", "active_node_id"], "vm-1._ozma._udp.local."],
+        [["response", "body", "active_scenario_id"], "work"]
+      ]
+    },
+    {
+      "step": 15,
+      "fix": "D4",
+      "kinds": ["status"],
+      "baseline": "404: the restarted controller no longer knows the node, and ozma-node never re-registers.",
+      "candidate": "200: the node is still registered.",
+      "expect": [[["response", "status"], 200], [["response", "body", "ok"], true]],
+      "events_include": ["org.ozma.controller.core.node.heartbeat"]
+    },
+    {
+      "step": 16,
+      "fix": "D8",
+      "kinds": ["status"],
+      "baseline": "404 for a stored token whose node is absent.",
+      "candidate": "200 metadata (the node is also present again under D4).",
+      "expect": [[["response", "status"], 200], [["response", "body", "source"], "rotation"]]
+    },
+    {
+      "step": 17,
+      "fix": "D8",
+      "kinds": ["status"],
+      "baseline": "404: the stored token cannot be revoked.",
+      "candidate": "The token is revoked and tombstoned.",
+      "expect": [
+        [["response", "status"], 200],
+        [["response", "body", "cleared"], true],
+        [["response", "body", "revoked"], true]
+      ],
+      "events_include": ["org.ozma.controller.core.node.token_changed"]
+    },
+    {
+      "step": 18,
+      "fix": "D8",
+      "kinds": ["status"],
+      "baseline": "The rotated vm token authenticates.",
+      "candidate": "Consequence of step 17: the revoked token is rejected with 401.",
+      "expect": [[["response", "status"], 401], [["response", "body", "detail", "code"], "mesh_node_token_required"]]
+    },
+    {
+      "step": 24,
+      "fix": "D8",
+      "kinds": ["body"],
+      "baseline": "Metadata source rotation.",
+      "candidate": "Consequence of step 17 and D1: the tombstone holds through the vm's re-registration at step 22.",
+      "expect": [[["response", "body", "revoked"], true], [["response", "body", "configured"], false]]
+    },
+    {
+      "step": 25,
+      "fix": "N3-parity",
+      "kinds": [],
+      "baseline": "200 for a heartbeat without credentials.",
+      "candidate": "Unchanged with auth on (N3): a heartbeat without a bearer is accepted for liveness and confirms no token.",
+      "expect": [[["response", "status"], 200], [["response", "body", "ok"], true]],
+      "events_include": ["org.ozma.controller.core.node.heartbeat"]
+    },
+    {
+      "step": 26,
+      "fix": "D4",
+      "kinds": ["body"],
+      "baseline": "active_id is null after the restart.",
+      "candidate": "The scenario that set focus is persisted with focus.",
+      "expect": [[["response", "body", "active_id"], "work"]]
+    },
+    {
+      "step": 30,
+      "fix": "D4",
+      "kinds": ["body"],
+      "baseline": "The registry is empty again after the second restart.",
+      "candidate": "Nodes and focus (hw, set at step 27) survive the restart.",
+      "expect": [
+        [["response", "body", "active_node_id"], "hw-1._ozma._udp.local."],
+        [["response", "body", "nodes", "0", "hid_active"], true]
+      ]
+    },
+    {
+      "step": 31,
+      "fix": "D8",
+      "kinds": ["state"],
+      "baseline": "node_tokens.json has the registration hw token and the rotated vm token.",
+      "candidate": "Consequences of D2 (step 2) and D8 (step 17): hw token source enrollment, vm tombstoned.",
+      "expect": [
+        [["state", "node_tokens.json", "json", "nodes", "hw-1._ozma._udp.local.", "source"], "enrollment"],
+        [["state", "node_tokens.json", "json", "revoked"], ["vm-1._ozma._udp.local."]]
+      ]
+    }
+  ]
+}

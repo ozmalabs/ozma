@@ -1,0 +1,28 @@
+{
+  "scenario": "13-node-removal-auth",
+  "steps": [
+    {
+      "step": 7,
+      "fix": "D2",
+      "kinds": ["body", "state"],
+      "baseline": "After forget_token the node's own re-registration adopts the forgotten token again.",
+      "candidate": "The forgotten token is not adopted; the core issues a new enrollment token.",
+      "expect": [
+        [["response", "status"], 200],
+        [["response", "body", "node_enrollment_token_returned_once"], true],
+        [["state", "node_tokens.json", "json", "nodes", "hw-1._ozma._udp.local.", "source"], "enrollment"]
+      ]
+    },
+    {
+      "step": 8,
+      "fix": "D2",
+      "kinds": ["status"],
+      "baseline": "The forgotten token works again.",
+      "candidate": "401 mesh_node_token_required.",
+      "expect": [
+        [["response", "status"], 401],
+        [["response", "body", "detail", "code"], "mesh_node_token_required"]
+      ]
+    }
+  ]
+}

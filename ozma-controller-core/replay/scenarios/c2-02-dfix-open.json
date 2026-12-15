@@ -1,0 +1,168 @@
+{
+  "name": "c2-02-dfix-open",
+  "profile": "open",
+  "description": "C2 candidate-only steps with auth disabled: D7 typed 400/422 for every malformed JSON-in-string field and heartbeat node_id, registration token adoption kept (no credential to protect), host moves allowed.",
+  "steps": [
+    {
+      "name": "D7: display_outputs that is not an array",
+      "method": "POST",
+      "path": "/api/v1/nodes/register",
+      "json": {
+        "id": "d7-1._ozma._udp.local.",
+        "host": "192.0.2.50",
+        "display_outputs": "{\"index\": 0}"
+      },
+      "expect": {
+        "status": 400,
+        "body.detail.code": "invalid_display_outputs"
+      }
+    },
+    {
+      "name": "D7: display_outputs entries that are not objects",
+      "method": "POST",
+      "path": "/api/v1/nodes/register",
+      "json": {
+        "id": "d7-1._ozma._udp.local.",
+        "host": "192.0.2.50",
+        "display_outputs": "[1, 2]"
+      },
+      "expect": {
+        "status": 400,
+        "body.detail.code": "invalid_display_outputs"
+      }
+    },
+    {
+      "name": "D7: malformed camera_streams",
+      "method": "POST",
+      "path": "/api/v1/nodes/register",
+      "json": {
+        "id": "d7-1._ozma._udp.local.",
+        "host": "192.0.2.50",
+        "camera_streams": "[{"
+      },
+      "expect": {
+        "status": 400,
+        "body.detail.code": "invalid_camera_streams"
+      }
+    },
+    {
+      "name": "D7: pci_devices that are not strings",
+      "method": "POST",
+      "path": "/api/v1/nodes/register",
+      "json": {
+        "id": "d7-1._ozma._udp.local.",
+        "host": "192.0.2.50",
+        "pci_devices": "[1]"
+      },
+      "expect": {
+        "status": 400,
+        "body.detail.code": "invalid_pci_devices"
+      }
+    },
+    {
+      "name": "D7: pci_devices null",
+      "method": "POST",
+      "path": "/api/v1/nodes/register",
+      "json": {
+        "id": "d7-1._ozma._udp.local.",
+        "host": "192.0.2.50",
+        "pci_devices": "null"
+      },
+      "expect": {
+        "status": 400,
+        "body.detail.code": "invalid_pci_devices"
+      }
+    },
+    {
+      "name": "D7: nothing was registered",
+      "method": "GET",
+      "path": "/api/v1/nodes/d7-1._ozma._udp.local.",
+      "expect": {
+        "status": 404
+      }
+    },
+    {
+      "name": "D7: heartbeat with an object node_id",
+      "method": "POST",
+      "path": "/api/v1/nodes/heartbeat",
+      "json": {
+        "node_id": {
+          "a": 1
+        }
+      },
+      "expect": {
+        "status": 422
+      }
+    },
+    {
+      "name": "D7: heartbeat with a numeric node_id",
+      "method": "POST",
+      "path": "/api/v1/nodes/heartbeat",
+      "json": {
+        "node_id": 5
+      },
+      "expect": {
+        "status": 422
+      }
+    },
+    {
+      "name": "register hardware with api_token (adopted: auth disabled)",
+      "method": "POST",
+      "path": "/api/v1/nodes/register",
+      "body_ref": "hardware",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "registration token adopted",
+      "method": "GET",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local./token",
+      "expect": {
+        "status": 200,
+        "body.source": "registration"
+      }
+    },
+    {
+      "name": "host move allowed with auth disabled",
+      "method": "POST",
+      "path": "/api/v1/nodes/register",
+      "body_ref": "hardware",
+      "body_patch": {
+        "host": "192.0.2.11",
+        "api_token": "other"
+      },
+      "expect": {
+        "status": 200,
+        "body.node.host": "192.0.2.11"
+      }
+    },
+    {
+      "name": "D10: re-register with a different capability set",
+      "method": "POST",
+      "path": "/api/v1/nodes/register",
+      "body_ref": "hardware",
+      "body_patch": {
+        "host": "192.0.2.11",
+        "cap": "zeta,hid"
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "D10: stable union, incoming order then earlier-only entries (expect is checked on the raw response, before N7 sorts)",
+      "method": "GET",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local.",
+      "expect": {
+        "status": 200,
+        "body.capabilities": [
+          "zeta",
+          "hid",
+          "video",
+          "audio"
+        ]
+      }
+    }
+  ]
+}

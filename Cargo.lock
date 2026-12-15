@@ -5264,6 +5264,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "ozma-controller-core"
+version = "0.1.0"
+dependencies = [
+ "argon2",
+ "async-trait",
+ "axum",
+ "base64 0.22.1",
+ "bytes 1.11.1",
+ "clap",
+ "futures-util",
+ "getrandom 0.2.17",
+ "http-body-util",
+ "libc",
+ "ozma-capability",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror 1.0.69",
+ "tokio",
+ "tower",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "ozma-controller-keystore"
 version = "0.1.0"
 dependencies = [
