@@ -13,6 +13,7 @@ from controls import ControlManager
 from mesh_intelligence import MeshIntelligence
 from rgb_outputs import RGBOutputManager, RGBZone
 from serial_console import SerialConsoleManager
+from terminal_bridge import TerminalBridgeManager
 
 pytestmark = pytest.mark.unit
 
@@ -373,3 +374,23 @@ async def test_serial_poll_uses_scoped_gateway_for_large_cursor_reads():
     )]
     console = manager._consoles["node-node-1-serial"]
     assert console.get_text() == "ready"
+
+
+async def test_terminal_snapshot_uses_scoped_gateway_handle():
+    calls = []
+
+    async def gateway_request(node_id, method, path, **kwargs):
+        calls.append((node_id, method, path, kwargs))
+        return b"\xff\xd8jpeg-frame\xff\xd9"
+
+    node = SimpleNamespace(id="node-1", host="192.0.2.1", api_port=7381, port=7382)
+    state = SimpleNamespace(core_node_gateway_request=gateway_request)
+    manager = TerminalBridgeManager(state)
+
+    frame = await manager._make_frame_fn("node-1", node)()
+
+    assert frame == b"\xff\xd8jpeg-frame\xff\xd9"
+    assert calls == [(
+        "node-1", "GET", "/display/snapshot",
+        {"path_prefix": "/display/snapshot", "purpose": "terminal-snapshot", "timeout": 2.0},
+    )]
