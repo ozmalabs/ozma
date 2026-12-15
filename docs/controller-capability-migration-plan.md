@@ -601,20 +601,22 @@ Default paths per tier:
   `legacy.node_tokens.get`; C6.1 is on
   `controller-migration/c6-1-node-gateway` (`96b75a892`, `e3de136e7`,
   `871841ccd`, `a9b580702`, `f9d39ce1f`, `a89950204`, `b68ac3b74`,
-  `a8344ef25`, `742045301`, `410fa01e9`, `f67875975`). The
+  `a8344ef25`, `742045301`, `410fa01e9`, `f67875975`, `e016f5cee`,
+  `db4104cd6`). The
   Python adapter and the `device_metrics`, `mesh_intelligence`,
   `backup_status`, `rgb_outputs`, power, saved audio-route/mix-bus and
-  audio-media controls, and declared-port agent UI hint callers now use
-  `nodes.http` in capability mode. Serial reads and terminal snapshots use
-  one-use handles scoped to `/serial/read`, `/serial/buffer`, and
-  `/display/snapshot`, revoked after the response. The
+  audio-media controls, declared-port agent UI hints, shared node API proxies,
+  and audio JSON proxies now use `nodes.http` in capability mode. Large audio
+  artwork uploads use a scoped gateway POST. Serial reads and terminal
+  snapshots use one-use handles scoped to `/serial/read`, `/serial/buffer`,
+  and `/display/snapshot`, revoked after the response. The
   legacy manifest declares `nodes.http` and `nodes.credential.open/revoke`
   at core minor 4. Direct Python rollback clients remain. The UI hint path
   still has its legacy default port 7390 fallback when no API port is
   declared. Checks pass (420 proxy tests, 26 adapter/backup tests, 49
-  controls tests, 8 snapshot/serial/direct rollback tests, 4 serial/gateway
-  checks, 2 direct rollback tests, 3 power-related tests, and the legacy
-  manifest Rust test).
+  controls tests, 8 snapshot/serial/direct rollback tests, 9 direct-mode
+  audio proxy regressions, 5 core API/gateway tests, 4 serial/gateway checks,
+  3 power-related tests, and the legacy manifest Rust test).
   The caller inventory and remaining streaming/edge-forward work are in
   `ozma-controller/gate/C6.1-NODE-HTTP-INVENTORY.md`. C6.1 remains open until
   all authenticated direct-node callers move, token mirrors and the
