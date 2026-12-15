@@ -26,7 +26,10 @@
         "major": 1,
         "min_minor": 4,
         "methods": [
+          "secrets.close",
           "secrets.open",
+          "secrets.seal",
+          "secrets.unseal",
           "settings.get"
         ]
       },
@@ -945,6 +948,13 @@
         "name": "dnsmasq DNS block list (conf-dir file and reload)",
         "use": "exclusive",
         "access": "read-write"
+      },
+      {
+        "id": "dlp-scan",
+        "kind": "storage",
+        "name": "security-filtering/dlp-scan",
+        "use": "exclusive",
+        "access": "read"
       }
     ],
     "dispatch": {

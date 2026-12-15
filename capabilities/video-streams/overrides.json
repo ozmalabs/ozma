@@ -37,18 +37,6 @@
   ],
   "open_issues": [
     {
-      "id": "VS-MEDIA-ROUTES",
-      "text": "five media-bearing routes (`streams.node_id.mjpeg.read`, `captures.source_id.mjpeg.read`, `streams.node_id.hls.filename.read`, `streams.node_id.snapshot.read`, `remote.node_id.screenshot.read`) return media bytes; forwarding them through the core would put media on capability IPC. K-core.2 settles the node-sourced cases: the HLS proxy, the node snapshot and the screenshot's node-snapshot branch answer with an edge forward (`nodes.credential.open` with `for_request`, response header `ozma-node-forward`), so the edge streams the node's bytes to the client. Still open: bytes produced by video-streams itself (local VNC and capture-card MJPEG, the screenshot's first-MJPEG-frame fallback, soft-node MJPEG re-encoded locally). Proposal: a video-streams `media-http` data-plane listener (`port` lease) and a short-lived signed reference that the route returns as a 307, decided before `S-video-streams`/`R-video-streams.cut`; the MJPEG routes are also unbounded, beyond the 300000 ms route timeout."
-    },
-    {
-      "id": "VS-STATIC",
-      "text": "HLS output under `controller/static/streams/` and `controller/static/captures/` is served by the core's root StaticFiles mount, not by a video-streams route, and rpa-vision's `POST /api/v1/captures/{source_id}/ocr` reads `controller/static/captures/<id>/seg_*.ts` from disk (`api.py:9795`). The core must not serve capability output; video-streams needs its own data-plane listener (and rpa-vision a frame reference) before the split."
-    },
-    {
-      "id": "VS-SNAPSHOT",
-      "text": "legacy `StreamManager.get_snapshot` returns JPEG bytes to remote-access (terminal bridge, clipboard OCR, remote view) and rpa-vision; `stream.get_snapshot` here returns a data-plane reference instead (`rpc.stream.get_snapshot.response`), which nothing serves yet. Callers and the reference format need agreement with remote-access and rpa-vision in their K-x. `display_capture.get_frame_ref` (GEN-9, RV-FRAME-REF) uses the same reference for capture-card frames; rpa-vision fetches it under its `capture-media` lease."
-    },
-    {
       "id": "VS-INPUT-CYCLE",
       "text": "`routing/device_projection.py:94` imports `hid.input_device_kinds` from input, while input depends on video-streams (A3). The function is a 9-line pure classifier of evdev capabilities (`hid.py:56`); move it into video-streams or a shared library rather than adding a requirement, which would make a cycle. A3 records no video-streams -> input edge."
     },
@@ -59,6 +47,18 @@
     {
       "id": "VS-PRECEDENCE",
       "text": "Precedence review (GEN-6): `GET /api/v1/captures/resolutions` (`list_resolutions`, `api.py:9860`) is registered after `GET /api/v1/captures/{source_id}` (`api.py:9715`), so it is unreachable today and is declared dead to keep that behaviour. Proposal for the owner: accept the A4 order, i.e. move the `resolutions` handler above `{source_id}` in `controller/api.py` (or let the A4 manifest serve it), rerun the A3 generators, drop the `dead_routes` entry and regenerate; a capture source can then no longer be named `resolutions`."
+    },
+    {
+      "id": "VS-CAPTURE-STREAM-PATH",
+      "text": "Capture-card `DisplaySource.stream_path` stays the legacy `/captures/<id>/stream.m3u8` (from R-video-streams), which broadcast and rpa-vision read and which only the core's static mount served. video-streams serves capture HLS at `<base>/s/<token>/captures/<id>/...` on `media-http` but hands out no token for it yet. Proposal: `display_capture.list_sources`/`get_source` add a `stream_url` reference (1 h token, as the VNC listings) beside the legacy `stream_path`, decided with broadcast (BC-STATIC) and rpa-vision before R-video-streams.cut removes the static mount."
+    },
+    {
+      "id": "VS-NODE-PERMISSION",
+      "text": "Per-node authorization (R-video-streams S5, kept for parity): any write principal injects keys and pointer events into any node's VNC session (`input.*`, the WebSocket, `stream.send_*`), switches its codec and opens WebRTC to it, and any read principal views any node's display (snapshot, screenshot, HLS); legacy checks node `use` permission only on `GET /api/v1/graph?sensor_node=`. Proposal for R-video-streams.cut: apply `check_node_permission(..., \"use\")` with `nodeView.owner_id`/`share_permissions` to every node-addressed route and method; a behaviour change for shared nodes, so it needs the owner's decision."
+    },
+    {
+      "id": "VS-ICMP-PROBE",
+      "text": "Link probes run `ping` to node hosts (`routing/measurement_engine.py:110`); egress leases allow only `tcp`, `udp`, `http`, `https`, so an enforcing host cannot grant ICMP echo (from R-video-streams). A4.8 left it pending (A48-ICMP-EGRESS): probes are measurement only. Until a revision adds `protocol: \"icmp\"`, the sandbox must allow `ping` to node hosts or link measurements read as unreachable."
     }
   ],
   "defs": {
@@ -345,21 +345,19 @@
             "type": "boolean"
           },
           "content_type": {
-            "enum": [
-              "image/jpeg",
-              "image/png"
-            ]
+            "const": "image/jpeg"
           },
           "url": {
             "type": "string",
-            "description": "single-use URL on the video-streams data plane (VS-MEDIA-ROUTES listener)"
+            "description": "single-use `GET <base>/f/<128-bit id>` on the video-streams `media-http` data plane, valid `expires_ms`; the frame is the source's latest, captured when the method runs"
           },
           "expires_ms": {
             "type": "integer",
-            "minimum": 1
+            "minimum": 1,
+            "description": "30000 from the R-video-streams port"
           }
         },
-        "x-ozma-todo": "VS-SNAPSHOT: reference format and the media listener (VS-MEDIA-ROUTES) are not served yet"
+        "description": "A reference, never the frame (VS-SNAPSHOT, resolved in GEN-10): `available: false` when the source is unknown, not capturing, has no frame within 5 s, or `media-http` is not granted; otherwise `content_type`, `url` and `expires_ms` are present."
       }
     },
     "codec_manager.get_config": {
@@ -556,14 +554,15 @@
           },
           "url": {
             "type": "string",
-            "description": "single-use URL on the video-streams data plane (media-http lease)"
+            "description": "single-use `GET <base>/f/<128-bit id>` on the video-streams `media-http` data plane, valid `expires_ms`; the frame is the source's latest, captured when the method runs"
           },
           "expires_ms": {
             "type": "integer",
-            "minimum": 1
+            "minimum": 1,
+            "description": "30000 from the R-video-streams port"
           }
         },
-        "x-ozma-todo": "VS-SNAPSHOT: reference format pending agreement with remote-access and rpa-vision"
+        "description": "A reference, never the frame (VS-SNAPSHOT, resolved in GEN-10): `available: false` when the source is unknown, not capturing, has no frame within 5 s, or `media-http` is not granted; otherwise `content_type`, `url` and `expires_ms` are present."
       }
     }
   },
@@ -622,7 +621,9 @@
         "nodes.list",
         "settings.get"
       ],
-      "reason": "`nodes.list` for `state.nodes` reads (stream.py:415, rtp_receiver.py:117, routing/builder.py:122, main.py:1062); `nodes.get` for `state.nodes.get` in the HLS, snapshot, screenshot, WebRTC and codec handlers (api.py:9962, 10073, 10104, 12737, 11309); `focus.active` for `active_node_id` in routing/binding_loop.py:92 and builder rebuilds; `nodes.http` for node API calls (node_auth import, stream.py:28); `settings.get` for the `settings` lease; `nodes.credential.open`/`nodes.credential.revoke` for node HLS, snapshot and soft-node MJPEG bytes (`stream.py:28` token headers on long-lived streams, `api.py:9962`, `10073`, `10104`), which exceed `nodes.http`'s 32 KiB and must not cross IPC"
+      "reason": "`nodes.list` for `state.nodes` reads (stream.py:415, rtp_receiver.py:117, routing/builder.py:122, main.py:1062); `nodes.get` for `state.nodes.get` in the HLS, snapshot, screenshot, WebRTC and codec handlers (api.py:9962, 10073, 10104, 12737, 11309); `focus.active` for `active_node_id` in routing/binding_loop.py:92 and builder rebuilds; `nodes.http` for node API calls (node_auth import, stream.py:28); `settings.get` for the `settings` lease; `nodes.credential.open`/`nodes.credential.revoke` for node HLS, snapshot and soft-node MJPEG bytes (`stream.py:28` token headers on long-lived streams, `api.py:9962`, `10073`, `10104`), which exceed `nodes.http`'s 32 KiB and must not cross IPC",
+      "min_minor": 4,
+      "min_minor_reason": "`nodes.http` `port` selector (`\"api\"` when the node has an API port, else `\"stream\"`; legacy `api_port or stream_port`), served from minor 4 (from R-video-streams). `nodeView.video_rtp_port` (minor 6) is read when present; an older core omits it, which means no RTP receiver, as legacy"
     }
   },
   "manifest": {
@@ -722,6 +723,13 @@
         "egress": {
           "profile": "video-stream-routes"
         }
+      },
+      {
+        "id": "media-http",
+        "kind": "port",
+        "name": "tcp:video-streams-media (frame, MJPEG and HLS references; VS-MEDIA-ROUTES)",
+        "use": "exclusive",
+        "access": "read-write"
       }
     ]
   },
@@ -732,27 +740,26 @@
     "`streams-output`: HLS output of local VNC captures, legacy `controller/static/streams/<node>/` (`StreamManager._static_dir`). `captures-output`: HLS of capture cards and RTP receivers, legacy `controller/static/captures/<id>/` (`display_capture.CAPTURE_DIR`, `rtp_receiver.CAPTURE_DIR`). Both are served by the core's static mount today (VS-STATIC).",
     "`state`: `stream_routes.json` (legacy `controller/stream_routes.json`, `stream_router.py:270`) and the HLS directories of stream routes (legacy `/tmp/ozma-stream/<route>`, `stream_router.py:203`).",
     "`settings`: `OZMA_STREAM_CODEC` (stream codec, main.py), `OZMA_WEBRTC_ICE_SERVERS` (returned by `GET /api/v1/webrtc/ice`, including TURN credentials, by design), `OZMA_FFMPEG`, `OZMA_FFPROBE` (routing/ffmpeg_provider.py, routing/probe.py).",
-    "`rtp-receive`: `RTPReceiverManager` runs ffmpeg on an SDP for each node that advertises `video_rtp_port` (`rtp_receiver.py:118-159`); the port is chosen by the node, so the lease name is a pattern until K-core exposes per-node port assignments.",
+    "`rtp-receive`: `RTPReceiverManager` runs ffmpeg on an SDP for each node that advertises `video_rtp_port` (`rtp_receiver.py:118-159`); the port is chosen by the node and read from `nodeView.video_rtp_port` (core minor 6, VS-RTP-PORT); legacy never had the field, so receivers never started. The lease name stays a pattern because the port is per node.",
     "Network egress is to destinations known only at run time, so each lease names an egress profile that local policy defines: `core-node-gateway` (the core's node gateway, which forwards to registered nodes' `host:api_port`/`stream_port` with the node token; JSON control calls use `nodes.http` and need no lease), `mesh-node-vnc` (`vnc_host:vnc_port`), `video-stream-routes` (operator-configured URLs). Overlay URLs (`overlay_sources`) are stored but never fetched in production (legacy note 3), so they need no lease.",
-    "No secrets: node tokens stay in the core; video-streams holds only node-credential handles (K-core.2). Listening data-plane ports for media-bearing routes are not leased yet (VS-MEDIA-ROUTES)."
+    "No secrets: node tokens stay in the core; video-streams holds only node-credential handles (K-core.2). Listening data-plane ports for media-bearing routes are not leased yet (VS-MEDIA-ROUTES).",
+    "`media-http` (GEN-10, from R-video-streams `a0790a45d`): the video-streams data-plane listener. It serves single-use frame references `GET <base>/f/<128-bit id>` (30 s; `stream.get_snapshot`, `display_capture.get_frame_ref`), MJPEG at `<base>/s/<token>/mjpeg/...` (the MJPEG routes answer 307 to it) and local HLS at `<base>/s/<token>/<streams|captures>/<id>/...`. Tokens are `hex(expiry ms) || HMAC-SHA256(key, scope|expiry)[..16]` with a key made at start; a forged, expired or other-directory token is 404. Media bytes never cross capability IPC. The base URL reachable from browsers and from the consumers' leases (rpa-vision `capture-media`, remote-access `snapshot-media`, profile `video-streams-media`) is local configuration (`--dataplane-base`) or an edge mapping. Without the lease the MJPEG routes answer 503 and the frame methods `{available: false}`."
   ],
   "http": {
     "GET /api/v1/streams/{node_id}/mjpeg": {
       "response": {
-        "contentMediaType": "multipart/x-mixed-replace; boundary=frame",
-        "description": "unbounded MJPEG stream, not JSON"
+        "description": "no body: 307 Temporary Redirect whose `Location` is an HMAC-signed URL on the video-streams `media-http` data plane (60 s to open; the stream then runs until the client leaves, current frame first); 503 without the lease (VS-MEDIA-ROUTES)"
       },
       "notes": [
-        "Media-bearing route (VS-MEDIA-ROUTES)."
+        "Media-bearing route (VS-MEDIA-ROUTES, resolved in GEN-10): the MJPEG bytes are served by the data plane, never through the core; clients must follow the 307."
       ]
     },
     "GET /api/v1/captures/{source_id}/mjpeg": {
       "response": {
-        "contentMediaType": "multipart/x-mixed-replace; boundary=frame",
-        "description": "unbounded MJPEG stream, not JSON"
+        "description": "no body: 307 Temporary Redirect whose `Location` is an HMAC-signed URL on the video-streams `media-http` data plane (60 s to open; the stream then runs until the client leaves, current frame first); 503 without the lease (VS-MEDIA-ROUTES)"
       },
       "notes": [
-        "Media-bearing route (VS-MEDIA-ROUTES)."
+        "Media-bearing route (VS-MEDIA-ROUTES, resolved in GEN-10): the MJPEG bytes are served by the data plane, never through the core; clients must follow the 307."
       ]
     },
     "GET /api/v1/streams/{node_id}/hls/{filename}": {
@@ -863,10 +870,12 @@
     "GET /api/v1/streams/{node_id}/hls/{filename}": {
       "forward": {
         "errors": "map",
+        "content_types": [
+          "application/vnd.apple.mpegurl",
+          "video/mp2t"
+        ],
         "headers": {
-          "keep": [
-            "content-type"
-          ]
+          "keep": []
         },
         "pass_typed": [
           {
@@ -916,7 +925,7 @@
           }
         ]
       },
-      "reason": "Edge forward of the node HLS file (VS-MEDIA-ROUTES, K-core.2). `stream_hls_proxy` (`api.py:10018-10032`) sets the content type from the file name (`application/vnd.apple.mpegurl` or `video/mp2t`) and no other header; `forward.headers.add` is per route, so the node's `content-type` is kept instead (ozma-node serves the same two types). Legacy answered every node failure 503 `HLS not available`; under the edge a node error is 502. A node 401/403 is 502 `node_credential_rejected` and an unreachable node 502 `Node unreachable` (A4.5, `errors: map`). A4.6 `pass_typed` (ABI 1.3, GEN-6, NP-FORWARD-TYPED): ozma-node's typed `{code, error}` documents at 400-499 (not 401 or 403), 501 and 503, and `{supported: false, capability}` at 501, pass with the node's status and bytes; any code prefix, since legacy tested none here. This is a deliberate difference from legacy, which passed no typed document: `stream_hls_proxy` answered every node failure with 503 `HLS not available`. Untyped node errors stay 502 under `errors: map`."
+      "reason": "Edge forward of the node HLS file (VS-MEDIA-ROUTES, K-core.2). `stream_hls_proxy` (`api.py:10018-10032`) sets the content type from the file name (`application/vnd.apple.mpegurl` or `video/mp2t`) and no other header; one `forward.headers.add` cannot give two types, and keeping the node's `content-type` let a compromised node answer `text/html` on a controller-origin GET (R-video-streams S7). A4.8 `content_types` (ABI 1.5, VS-FORWARD-CTYPE): the edge passes only `application/vnd.apple.mpegurl` and `video/mp2t` (what ozma-node serves for `stream.m3u8` and `seg_*.ts`), sent as listed with `nosniff`; any other or missing type is 502 `node_content_type_rejected`. No other node header is kept, as legacy set none. Legacy answered every node failure 503 `HLS not available`; under the edge a node error is 502. A node 401/403 is 502 `node_credential_rejected` and an unreachable node 502 `Node unreachable` (A4.5, `errors: map`). A4.6 `pass_typed` (ABI 1.3, GEN-6, NP-FORWARD-TYPED): ozma-node's typed `{code, error}` documents at 400-499 (not 401 or 403), 501 and 503, and `{supported: false, capability}` at 501, pass with the node's status and bytes; any code prefix, since legacy tested none here. This is a deliberate difference from legacy, which passed no typed document: `stream_hls_proxy` answered every node failure with 503 `HLS not available`. Untyped node errors stay 502 under `errors: map`."
     },
     "GET /api/v1/streams/{node_id}/snapshot": {
       "forward": {
@@ -975,7 +984,7 @@
           }
         ]
       },
-      "reason": "Edge forward of the node snapshot. `stream_snapshot` (`api.py:10112-10134`) returns the bytes as `image/jpeg` and no other header, and answers 503 `Snapshot unavailable` on any other node answer, including a 200 that is not `image/*`; under the edge a node error is 502 and a non-image 200 is relayed as `image/jpeg`. A node 401/403 is 502 `node_credential_rejected` and an unreachable node 502 `Node unreachable` (A4.5, `errors: map`). A4.6 `pass_typed` (ABI 1.3, GEN-6, NP-FORWARD-TYPED): ozma-node's typed `{code, error}` documents at 400-499 (not 401 or 403), 501 and 503, and `{supported: false, capability}` at 501, pass with the node's status and bytes; any code prefix, since legacy tested none here. This is a deliberate difference from legacy, which passed no typed document: `stream_snapshot` answered every node failure with 503 `Snapshot unavailable`. Untyped node errors stay 502 under `errors: map`."
+      "reason": "Edge forward of the node snapshot. `stream_snapshot` (`api.py:10112-10134`) returns the bytes as `image/jpeg` and no other header, and answers 503 `Snapshot unavailable` on any other node answer, including a 200 that is not `image/*`; under the edge a node error is 502 and a non-image 200 is relayed as `image/jpeg`. A node 401/403 is 502 `node_credential_rejected` and an unreachable node 502 `Node unreachable` (A4.5, `errors: map`). A4.6 `pass_typed` (ABI 1.3, GEN-6, NP-FORWARD-TYPED): ozma-node's typed `{code, error}` documents at 400-499 (not 401 or 403), 501 and 503, and `{supported: false, capability}` at 501, pass with the node's status and bytes; any code prefix, since legacy tested none here. This is a deliberate difference from legacy, which passed no typed document: `stream_snapshot` answered every node failure with 503 `Snapshot unavailable`. Untyped node errors stay 502 under `errors: map`. A4.8 (revision 8, *Typed documents are JSON*): a passed typed document is sent as `application/json`, not as the `image/jpeg` that `headers.add` sets for images (R-video-streams replay `snapshot-console-typed`)."
     },
     "GET /api/v1/remote/{node_id}/screenshot": {
       "forward": {
@@ -1034,7 +1043,7 @@
           }
         ]
       },
-      "reason": "Edge forward of the node-snapshot branch only. `remote_screenshot` (`api.py:12733-12757`) returns the node snapshot as `image/jpeg` with `Content-Disposition: inline; filename=\"<node_id>.jpg\"`, which depends on the node ID and so cannot be a fixed `forward.headers.add`; it is dropped. On a node failure legacy fell back to one MJPEG frame from the local pipeline, which an edge forward cannot do: the capability must probe the node (or use the fallback) before it answers with `ozma-node-forward`. A node 401/403 is 502 `node_credential_rejected` and an unreachable node 502 `Node unreachable` (A4.5, `errors: map`). A4.6 `pass_typed` (ABI 1.3, GEN-6, NP-FORWARD-TYPED): ozma-node's typed `{code, error}` documents at 400-499 (not 401 or 403), 501 and 503, and `{supported: false, capability}` at 501, pass with the node's status and bytes; any code prefix, since legacy tested none here. This is a deliberate difference from legacy, which passed no typed document: `remote_screenshot` fell back to the MJPEG frame and then 503 `No stream available`. Untyped node errors stay 502 under `errors: map`."
+      "reason": "Edge forward of the node-snapshot branch only. `remote_screenshot` (`api.py:12733-12757`) returns the node snapshot as `image/jpeg` with `Content-Disposition: inline; filename=\"<node_id>.jpg\"`, which depends on the node ID and so cannot be a fixed `forward.headers.add`; it is dropped. On a node failure legacy fell back to one MJPEG frame from the local pipeline; VS-MEDIA-ROUTES (GEN-10, from R-video-streams) drops that fallback: the node's failure is the edge's answer. Legacy reached the fallback only when the node's snapshot failed, and nodes without an API port got 503 `Node has no valid HTTP API port` before it, so VNC nodes never used it; `stream.get_snapshot` is their frame path. A node 401/403 is 502 `node_credential_rejected` and an unreachable node 502 `Node unreachable` (A4.5, `errors: map`). A4.6 `pass_typed` (ABI 1.3, GEN-6, NP-FORWARD-TYPED): ozma-node's typed `{code, error}` documents at 400-499 (not 401 or 403), 501 and 503, and `{supported: false, capability}` at 501, pass with the node's status and bytes; any code prefix, since legacy tested none here. This is a deliberate difference from legacy, which passed no typed document: `remote_screenshot` fell back to the MJPEG frame and then 503 `No stream available`. Untyped node errors stay 502 under `errors: map`. A4.8 (revision 8, *Typed documents are JSON*): a passed typed document is sent as `application/json`, not as the `image/jpeg` that `headers.add` sets for images (R-video-streams replay `snapshot-console-typed`)."
     }
   },
   "dead_routes": {
@@ -1043,5 +1052,37 @@
       "shadowed_by": "GET /api/v1/captures/{source_id}",
       "issue": "VS-PRECEDENCE"
     }
-  }
+  },
+  "port": {
+    "branch": "controller-migration/r-video-streams",
+    "commit": "a0790a45d",
+    "status": "impl"
+  },
+  "resolved_issues": [
+    {
+      "id": "VS-MEDIA-ROUTES",
+      "text": "five media-bearing routes (`streams.node_id.mjpeg.read`, `captures.source_id.mjpeg.read`, `streams.node_id.hls.filename.read`, `streams.node_id.snapshot.read`, `remote.node_id.screenshot.read`) return media bytes; forwarding them through the core would put media on capability IPC. K-core.2 settles the node-sourced cases: the HLS proxy, the node snapshot and the screenshot's node-snapshot branch answer with an edge forward (`nodes.credential.open` with `for_request`, response header `ozma-node-forward`), so the edge streams the node's bytes to the client. Still open: bytes produced by video-streams itself (local VNC and capture-card MJPEG, the screenshot's first-MJPEG-frame fallback, soft-node MJPEG re-encoded locally). Proposal: a video-streams `media-http` data-plane listener (`port` lease) and a short-lived signed reference that the route returns as a 307, decided before `S-video-streams`/`R-video-streams.cut`; the MJPEG routes are also unbounded, beyond the 300000 ms route timeout.",
+      "resolution": "GEN-10, from R-video-streams `a0790a45d`: node-sourced bytes (HLS proxy, node snapshot, screenshot) are edge forwards (K-core.2); the screenshot no longer falls back to the first MJPEG frame. Bytes video-streams produces (local VNC and capture-card MJPEG, soft-node frames) are served by its own `media-http` data-plane listener: the two MJPEG routes answer 307 to an HMAC-signed URL (60 s to open, then unbounded), so no media crosses capability IPC and the 300 s route timeout no longer applies. Clients (dashboard) must follow the 307: recorded for R-video-streams.cut."
+    },
+    {
+      "id": "VS-SNAPSHOT",
+      "text": "legacy `StreamManager.get_snapshot` returns JPEG bytes to remote-access (terminal bridge, clipboard OCR, remote view) and rpa-vision; `stream.get_snapshot` here returns a data-plane reference instead (`rpc.stream.get_snapshot.response`), which nothing serves yet. Callers and the reference format need agreement with remote-access and rpa-vision in their K-x. `display_capture.get_frame_ref` (GEN-9, RV-FRAME-REF) uses the same reference for capture-card frames; rpa-vision fetches it under its `capture-media` lease.",
+      "resolution": "GEN-10, from R-video-streams: `stream.get_snapshot` and `display_capture.get_frame_ref` answer `{available, content_type: image/jpeg, url, expires_ms: 30000}`, a single-use reference `GET <base>/f/<id>` on `media-http`, captured when the method runs. remote-access (`snapshot-media`) and rpa-vision (`capture-media`), both on profile `video-streams-media`, fetch it; their ports already do. Rejected: frames from the core (VS-STATIC), streamed rpc results (frames on IPC), and decoding HLS segments for OCR."
+    },
+    {
+      "id": "VS-STATIC",
+      "text": "HLS output under `controller/static/streams/` and `controller/static/captures/` is served by the core's root StaticFiles mount, not by a video-streams route, and rpa-vision's `POST /api/v1/captures/{source_id}/ocr` reads `controller/static/captures/<id>/seg_*.ts` from disk (`api.py:9795`). The core must not serve capability output; video-streams needs its own data-plane listener (and rpa-vision a frame reference) before the split.",
+      "resolution": "GEN-10, from R-video-streams, for video-streams' own output: `GET /api/v1/streams` and `.../streams/{id}` give a local VNC stream's `url` as `<base>/s/<token>/streams/<id>/stream.m3u8` (1 h token; relative segment names resolve under it), and capture-card HLS is served at `<base>/s/<token>/captures/<id>/...`, so the core's static mount of `static/streams` and `static/captures` is not needed. rpa-vision reads frames through `get_frame_ref` (RV-FRAME-REF). What remains is the consumers of `DisplaySource.stream_path`: VS-CAPTURE-STREAM-PATH."
+    },
+    {
+      "id": "VS-SEC-ROUTES",
+      "text": "Stream routes passed client strings into ffmpeg (legacy `stream_router.py`): a write principal could read any file the root controller could, write any path, and send it to any host (R-video-streams S1, S2); `ping` took option-like hosts (S4); read principals saw input URL passwords (S6).",
+      "resolution": "GEN-10, from R-video-streams S1, S2, S4, S6 (legacy fixes in FIX-LEGACY-2): stream-route inputs are enums, `/dev/video<N>` or protocol URLs; `options.sdp_file`, demuxer options (`input_format` such as `lavfi`), unknown protocols and containers and `-`-leading values are refused with 400; outputs only under `state/routes/<output id>/` with safe IDs; network inputs and outputs start only inside the `stream-route-endpoints` egress lease (profile `video-stream-routes`); answers redact URL passwords (`user:***@`), which stay in `stream_routes.json`. Routes saved by legacy that these rules refuse are dropped on load and must be recreated (cut migration). The `/api/v1/routes` request schemas are unchanged; the rules are handler validation."
+    },
+    {
+      "id": "VS-FORWARD-CTYPE",
+      "text": "The HLS edge forward kept the node's `content-type` (`forward.headers.keep`), so a compromised node could answer `text/html` on a controller-origin GET; legacy set the type from the file name (R-video-streams S7, `api.py:10023`). `headers.add` also gave a passed typed JSON error `image/jpeg`.",
+      "resolution": "A4.8 (revision 8, core EDGE-FORWARD-CTYPE): route `streams.node_id.hls.filename.read` declares `forward.content_types` [`application/vnd.apple.mpegurl`, `video/mp2t`] and keeps no node header; the edge answers any other node type 502 `node_content_type_rejected` and sends `nosniff`. Contract minor 5. Passed typed errors on the snapshot and screenshot routes are `application/json` (revision 8 correction, no field). WebRTC answers keep the node's type as legacy did (POST only, JSON SDP)."
+    }
+  ]
 }

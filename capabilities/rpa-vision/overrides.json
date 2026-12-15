@@ -183,7 +183,7 @@
   "port": {
     "branch": "controller-migration/r-rpa-vision",
     "commit": "9bceb2a32",
-    "status": "in-progress"
+    "status": "impl"
   },
   "events": {
     "publish": {

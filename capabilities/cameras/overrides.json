@@ -217,6 +217,10 @@
     {
       "id": "CAM-PRECEDENCE",
       "text": "Precedence review (GEN-6): five literal routes are registered after a parameter route that matches them, so they are unreachable today and are declared dead to keep that behaviour: `GET .../camera-connect/registrations/{node_id}/relay-url` (after the `{node_id:path}` tail, `api.py:17245` vs `17272`), and `GET /api/v1/cameras/access-log`, `/guest-tokens`, `/push-webhooks` and `/whip` (after `GET /api/v1/cameras/{camera_id}`, `api.py:11438` vs `11560`, `11858`, `11891`, `11691`). Proposal for the owner, per route: accept the fix (register the literal handlers first in `controller/api.py`, or drop `:path` from the registration tail as CAM-NODE-ID-PATH suggests, rerun A3, drop the `dead_routes` entries, regenerate). The access log, guest-token list and push-webhook list then become reachable; `/whip` is unchanged in effect, because `get_camera` already lists the WHIP sessions for `whip`. A sixth pair cannot be declared dead: `GET /api/v1/cameras/whip/{session_id}` (`api.py:11794`) is registered after `GET /api/v1/cameras/{camera_id}/snapshot` (`api.py:11549`), so today `GET /api/v1/cameras/whip/snapshot` reaches the snapshot handler with `camera_id = \"whip\"`, while A4 sends it to `whip_get` with `session_id = \"snapshot\"`. Every other WHIP session ID is served by `whip_get` in both. Proposal: accept the A4 order (a camera named `whip` cannot exist beside the WHIP routes), recorded in `reviewed.precedence`."
+    },
+    {
+      "id": "CAM-SEGMENT-SEAL",
+      "text": "Encrypted recording seals each segment through core `secrets.seal` (R-cameras sealing decision: the capability builds the envelope, the core encrypts, the key never leaves C4). Inline rpc bodies stop at 32 KiB, so segments over 16 KiB fail closed until the core serves `secrets.seal`/`secrets.unseal` with a streamed body and `response_stream` (A4.4 streamed rpc exists; the core operation is C4.2's), or a core cipher object when cameras runs in process. Until then encrypted Connect/S3/NAS recording stays on the legacy worker."
     }
   ],
   "events": {

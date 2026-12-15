@@ -26,7 +26,9 @@
         "major": 1,
         "min_minor": 4,
         "methods": [
+          "secrets.close",
           "secrets.open",
+          "secrets.unseal",
           "settings.get"
         ]
       },

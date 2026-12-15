@@ -12,10 +12,12 @@
   "requires_methods": {
     "core": {
       "methods": [
+        "secrets.close",
         "secrets.open",
+        "secrets.unseal",
         "settings.get"
       ],
-      "reason": "A2 has no edge from plugins into the core. `settings.get` for the `Config` keys the plugins read (`getattr(ozma.config, ...)` in `media-router` and `ocelot-cognition`), `secrets.open` for the share backends' admin keys once they are handles (today `service._admin_api_key`). Listing them keeps the requirement from allowing every core method"
+      "reason": "A2 has no edge from plugins into the core. `settings.get` for the `Config` keys the plugins read (`getattr(ozma.config, ...)` in `media-router` and `ocelot-cognition`), `secrets.open` for the share backends' admin keys once they are handles (today `service._admin_api_key`). Listing them keeps the requirement from allowing every core method; `secrets.unseal` for the sealed backend admin keys and `secrets.close` after each unseal (PLUG-SECRETS-METHODS, from R-plugins `d87baf962`)."
     },
     "media": {
       "methods": [
@@ -64,9 +66,9 @@
   },
   "resource_notes": [
     "`plugin-dir`: the plugin packages and their `manifest.json` files (legacy `controller/plugins/`, read by `PluginManager.load_all`).",
-    "`share-backends`: the `*-share` plugins call each shared service's admin API at `{protocol}://{target_host}:{target_port}` from the service proxy registry (`httpx`, 10 s timeout). Destinations are known only at run time, so the lease names the egress profile `proxied-service-backends`, which local policy defines (network-services' registered services). The backend admin keys come from the service record (`service._admin_api_key`).",
+    "`share-backends`: the `*-share` plugins call each shared service's admin API at `{protocol}://{target_host}:{target_port}` from the service proxy registry (`httpx`, 10 s timeout). Destinations are known only at run time, so the lease names the egress profile `proxied-service-backends`, which local policy defines (network-services' registered services). The backend admin keys come from the service record (`service._admin_api_key`). The profile must follow network-services' registered services at run time; a host-name destination needs resolution pinning (FIX-NETWORK rebinding guard).",
     "`settings` (GEN-9, from C7): `settings.get` is served only under a `setting` lease (keys `plugins.<name>`, SETTINGS-KEY-NAMESPACE), so without it every call was `denied`. It holds the plugin configuration the packages read from `Config` today (`getattr(ozma.config, ...)` in `media-router` and `ocelot-cognition`) until PLUG-DORMANT moves those packages to media and voice, whose keys they are. Read-only.",
-    "`share-backend-keys` (GEN-9, from C7): `secrets.open {lease}` needs a `secret` lease of the caller's manifest, so without it every call was `denied`. It holds the `*-share` plugins' sealed backend admin keys (today `service._admin_api_key`); `read` because the plugins only unseal them. If PLUG-DORMANT moves the share filters behind their owning capabilities (Jellyfin through media, Frigate through cameras, Home Assistant through home-iot), the lease goes with them."
+    "`share-backend-keys` (GEN-9, from C7): `secrets.open {lease}` needs a `secret` lease of the caller's manifest, so without it every call was `denied`. It holds the `*-share` plugins' sealed backend admin keys (today `service._admin_api_key`); `read` because the plugins only unseal them. If PLUG-DORMANT moves the share filters behind their owning capabilities (Jellyfin through media, Frigate through cameras, Home Assistant through home-iot), the lease goes with them. Setting `plugins.share_backends` (object form, SETTINGS-KEY-NAMESPACE, from R-plugins): `{\"<service id>\": {\"admin_api_key_sealed\": {\"envelope_b64\": <sealed>}}}`, sealed under `share-backend-keys` with AAD `org.ozma.controller.plugins/service/<service id>/admin_api_key` (SEALED-SECRET-FORMAT). The key is unsealed only for the create and delete calls of a setup, the handle closed after each unseal, and it is never logged, stored or returned."
   ],
   "open_issues": [
     {
@@ -76,6 +78,14 @@
     {
       "id": "PLUG-HOST-HOOKS",
       "text": "The legacy hook surface (`register_service_filter`, `register_media_router`, `register_control_surface`, `register_metric_source`, `register_automation_command`, `register_overlay_source`, `register_screen_driver`, `register_export_target`) has no counterpart in K-core's extension points (only `node.registration.response` and `status.section`). A share filter needs a per-request hook in network-services' proxy (request and response filtering, setup and teardown on grant changes) that the owning capability defines as its own extension point; it is not a core concern."
+    },
+    {
+      "id": "PLUG-SHARE-GRANTS",
+      "text": "Core sharing (from R-plugins, live legacy finding P7): the Home Assistant long-lived token sits in the share grant's `resource_id`, which `GET /api/v1/shares` returns to grantees and read principals (legacy fix in FIX-LEGACY-2). For the port: the core stores such tokens sealed (or redacts `resource_id` of `ha_*` grants), and publishes a grant created/revoked signal (topic or extension point) so the filters set up and tear down backend access. Needs a core contract change (K-core), not decided here."
+    },
+    {
+      "id": "PLUG-FILTER-STATE",
+      "text": "Filter metadata lives in memory, as in legacy, so after a restart every grant answers 403 `Share access is not set up` until set up again (legacy: silently unscoped). Options: a `state` storage lease in this manifest (manifest only) or the caller passing stored metadata back (a contract change). Decide with PLUG-DORMANT, since the filters may move to network-services."
     }
   ],
   "events": {},
@@ -87,6 +97,16 @@
       "id": "PLUG-MEDIA-CONTRACT",
       "text": "`jellyfin.grant_access` and `jellyfin.revoke_access` are proposals for K-media (joint with media Codex) and do not exist in any contract yet; they only matter if jellyfin-share survives PLUG-DORMANT. `--verify` on a set without a media manifest reports the requirement as unprovided.",
       "resolution": "K-media declares `media.jellyfin.grant_access` and `media.jellyfin.revoke_access` in `org.ozma.controller.media` as deferred methods (they matter only if jellyfin-share survives PLUG-DORMANT); `--verify --all` checks the requirement against them. Media returns a token handle, not the scoped user's Jellyfin token (media MEDIA-SHARE-TOKEN)."
+    },
+    {
+      "id": "PLUG-SECRETS-METHODS",
+      "text": "The share filters unseal backend admin keys, but the contract listed only `secrets.open`, which returns no plaintext (R-plugins).",
+      "resolution": "GEN-10: core `secrets.unseal` and `secrets.close` added to the requirement (C4 names, minor 4), beside `secrets.open {lease: \"share-backend-keys\", operations: [\"unseal\"]}`."
     }
-  ]
+  ],
+  "port": {
+    "branch": "controller-migration/r-plugins",
+    "commit": "d87baf962",
+    "status": "impl"
+  }
 }

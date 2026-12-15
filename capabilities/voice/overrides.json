@@ -13,9 +13,15 @@
   "requires_methods": {
     "core": {
       "methods": [
+        "resources.check",
+        "resources.clear_owner",
+        "resources.get_acl",
+        "resources.list_accessible",
+        "resources.set_grant",
+        "resources.set_owner",
         "settings.get"
       ],
-      "reason": "`settings.get` for the `settings` lease (transcription switch, movie-watch config path and principal binding). The movie-watch principal check uses the request context, not a core call"
+      "reason": "`settings.get` for the `settings` lease (transcription switch, movie-watch config path and principal binding). The movie-watch principal check uses the request context, not a core call; `resources.set_owner` when a session starts (owner: the starting principal), `resources.check` for read, stop and delete, `resources.list_accessible` to filter the session list, `resources.get_acl` and `resources.set_grant` for the grants route, `resources.clear_owner` when a session is deleted (VOICE-TRANSCRIPT-OWNER, core OBJECT-PERMISSIONS)."
     },
     "media": {
       "methods": [
@@ -74,34 +80,41 @@
         "access": "read"
       },
       {
-        "id": "seerr-api-key",
-        "kind": "secret",
-        "name": "voice.seerr-api-key",
-        "use": "exclusive",
+        "id": "models",
+        "kind": "storage",
+        "name": "voice/models",
+        "use": "shared",
+        "share_within": "mesh",
         "access": "read"
-      },
+      }
+    ],
+    "objects": [
       {
-        "id": "jellyfin-token",
-        "kind": "secret",
-        "name": "voice.jellyfin-token",
-        "use": "exclusive",
-        "access": "read"
+        "type": "transcription-session",
+        "actions": [
+          "read",
+          "stop",
+          "delete",
+          "share"
+        ],
+        "description": "A live transcription session and its segments; the principal that started it owns it"
       }
     ]
   },
   "resource_notes": [
-    "`settings`: `voice.transcription_enabled` (legacy `Config.transcription_enabled`), `voice.config_path` (`OZMA_VOICE_CONFIG_PATH`) and `voice.movie_watch_principal` (`OZMA_MOVIE_WATCH_PRINCIPAL_USER_ID`). Read only.",
+    "`settings` (key `voice`, read once at serve): `voice.transcription_enabled` (legacy `OZMA_TRANSCRIPTION`; `true` or `\"1\"`, `\"true\"`, `\"yes\"` enables the four transcription routes, otherwise GETs answer 404 and POSTs 405 as legacy without the manager), `voice.config_path` (legacy `OZMA_VOICE_CONFIG_PATH`; the voice config, found by its final component inside `voice-config`) and `voice.movie_watch_principal` (legacy `OZMA_MOVIE_WATCH_PRINCIPAL_USER_ID`; the core principal ID of the one user whose JWT may use the movie-watch routes). Read only; an administrator writes them (C7 settings).",
     "`voice-config`: the private voice config file (must be a regular file without group or other access, at most 2 MiB; `media_watch_runtime.py:26-41`). It holds the Seerr and Jellyfin origins and the path of the pending-movie store.",
     "`movie-watch-store`: the SQLite store behind `voice_pending` (`pending_for(config)`), read and written by the movie-watch routes.",
     "`transcription-tmp`: whisper.cpp chunk files (`tempfile`, `live_transcription.py`).",
     "`pipewire`: `pw-record`/`parec` capture from any PipeWire source; audio owns PipeWire routing (VOICE-PIPEWIRE). Audio samples stay on the host; nothing crosses capability IPC.",
-    "`seerr-api-key` and `jellyfin-token`: today plain values inside the voice config, used by the voice terminal for Seerr and Jellyfin. If the Seerr and Jellyfin calls go through media (the `media` methods above), these leases move to media and voice holds none.",
-    "Outbound HTTP to Seerr and Jellyfin happens in the voice terminal process only; no `network` lease is declared for the controller-side capability."
+    "No secret leases (VOICE-SECRET-LEASES, GEN-10): the Seerr API key and Jellyfin token stay in media (VOICE-MEDIA-CONTRACT); nothing on the controller side used them.",
+    "Outbound HTTP to Seerr and Jellyfin happens in the voice terminal process only; no `network` lease is declared for the controller-side capability.",
+    "`models` (VOICE-MODELS, GEN-10, A4.8 read-only storage): whisper.cpp ggml models, a tree the operator provisions (legacy looked in `/opt/ozma/models` and `~/.cache/whisper`); read-only, shared with any other reader, nothing downloaded. The whisper.cpp binary and `pw-record`/`parec`/`ffmpeg` are host tools in the sandbox, not leases."
   ],
   "open_issues": [
     {
       "id": "VOICE-PIPEWIRE",
-      "text": "Transcription captures from PipeWire directly with a caller-chosen source name, bypassing audio's routing and consent. Proposal: audio offers a capture tap (an RPC returning a PipeWire node reference voice may record from), and voice validates `source` against it; until then the `pipewire` device lease is shared with audio and must be admitted by local policy."
+      "text": "Transcription captures from PipeWire directly with a caller-chosen source name, bypassing audio's routing and consent. Proposal: audio offers a capture tap (an RPC returning a PipeWire node reference voice may record from), and voice validates `source` against it; until then the `pipewire` device lease is shared with audio and must be admitted by local policy. The device lease has no local-policy admission list today (only host-provider leases do), so the shared grant is the host's decision (from R-voice)."
     }
   ],
   "events": {},
@@ -115,9 +128,46 @@
       "id": "VOICE-MEDIA-CONTRACT",
       "text": "The `org.ozma.controller.media` method list is a proposal from the legacy calls (see Requires); K-media (joint with media Codex) has not defined these methods. Until it does, `--verify --all` cannot check that media provides them, and the names may change. Media should also decide whether Seerr and raw Jellyfin GETs become media operations (keeping the Seerr key and Jellyfin token in media) or stay a voice-side client.",
       "resolution": "K-media generated `org.ozma.controller.media` (`capabilities/media/contract.md`) with the method table media Codex agreed: Seerr and Jellyfin calls are media operations, so the Seerr key, Jellyfin token and Radarr key stay in media. Voice requires the media names listed under Requires; `--verify --all` now checks them against media's declared methods. The voice-side `seerr-api-key` and `jellyfin-token` leases are no longer needed once voice calls these methods (R-voice). Media Codex's sign-off is tracked in media's MEDIA-SIGNOFF."
+    },
+    {
+      "id": "VOICE-SECRET-LEASES",
+      "text": "The contract gave voice the `seerr-api-key` and `jellyfin-token` secret leases, which nothing on the controller side used once VOICE-MEDIA-CONTRACT kept those credentials in media.",
+      "resolution": "GEN-10, from R-voice `c4d753a14`: the `seerr-api-key` and `jellyfin-token` leases are dropped (least privilege). The voice terminal's Seerr and Jellyfin calls go through media's `media.seerr.*` and `media.jellyfin.*` methods, which hold the credentials (VOICE-MEDIA-CONTRACT)."
+    },
+    {
+      "id": "VOICE-MODELS",
+      "text": "whisper.cpp needs a ggml model; the contract had no models resource, so the port read fixed host paths (R-voice proposed a read-only models resource or a host-service lease for STT).",
+      "resolution": "A4.8 (A48-READ-STORAGE): no models resource kind; a `storage` lease `models` with `access: read`, `shared` (`share_within: mesh`), backed by the operator's model tree. Port follow-up for the cut: R-voice looks the model up in the lease path instead of the legacy fixed directories."
+    },
+    {
+      "id": "VOICE-TRANSCRIPT-OWNER",
+      "text": "Transcripts had no owner (R-voice V1, kept for parity): any write principal started a session on any PipeWire source and stopped any session, and every read principal read every transcript.",
+      "resolution": "User decision (GEN-10): an owner and configurable per-object permissions, through the generic primitive (A4.8 *Object permissions*, core OBJECT-PERMISSIONS). The manifest declares object type `transcription-session` with actions `read`, `stop`, `delete`, `share` (contract ABI 1.5). `POST /api/v1/transcription/start` makes the starting principal the owner (`resources.set_owner`). `GET /api/v1/transcription/sessions` lists only sessions the caller may read (`resources.list_accessible`); `GET /api/v1/transcription/{session_id}` needs `read`, `POST /api/v1/transcription/stop` needs `stop` and the new `DELETE /api/v1/transcription/{session_id}` needs `delete`: a session the caller may not read answers 404, one it may read but not act on 403. The owner, an admin or a `share` holder manages grants through `GET`/`PUT /api/v1/transcription/{session_id}/grants` (users, nodes, services or a core role; optional expiry). Admins keep full access. Behaviour change to announce at the cut with V5: read principals no longer see other principals' transcripts. Port follow-up: R-voice implements the checks and the three routes (it has none of them at `c4d753a14`). The `pipewire` source choice stays VOICE-PIPEWIRE."
     }
   ],
   "abi_1_1": {
     "reason": "`_movie_watch_runtime` keeps the legacy JWT-only rule by checking `context.auth_method == \"jwt\"` (A4.4 wire field, revision 4 row 14; VOICE-AUTH-METHOD); on a 1.0 connection the field is absent and the rule would always deny"
+  },
+  "port": {
+    "branch": "controller-migration/r-voice",
+    "commit": "c4d753a14",
+    "status": "impl"
+  },
+  "new_routes": {
+    "DELETE /api/v1/transcription/{session_id}": {
+      "scope": "write",
+      "issue": "VOICE-TRANSCRIPT-OWNER",
+      "reason": "Delete a transcription session and its segments (stops it first); needs the `delete` action on the session (owner, admin or a grant). Legacy had no delete: sessions lived until the process ended. 404 for an unknown session and for one the caller may not read, so IDs do not leak."
+    },
+    "GET /api/v1/transcription/{session_id}/grants": {
+      "scope": "read",
+      "issue": "VOICE-TRANSCRIPT-OWNER",
+      "reason": "The session's owner and grants (`resources.get_acl` on behalf of the request): the owner, an admin or a holder of `share` only, else 404 if the caller may not read the session and 403 otherwise."
+    },
+    "PUT /api/v1/transcription/{session_id}/grants": {
+      "scope": "write",
+      "issue": "VOICE-TRANSCRIPT-OWNER",
+      "reason": "Grant or revoke actions on the session: body `{grantee: {kind: user|node|service|role, id}, actions: [read|stop|delete|share], expires_at_ms?, expected_revision?}`, an empty `actions` revokes (`resources.set_grant` on behalf of the request; its faults become the edge's fault statuses: invalid_request 400, denied 403, conflict 409, resource_exhausted 429)."
+    }
   }
 }

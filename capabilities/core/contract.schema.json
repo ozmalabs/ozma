@@ -342,6 +342,27 @@
         "device_token"
       ]
     },
+    "event.org.ozma.controller.core.resource.grants_changed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "resource",
+        "provider",
+        "revision"
+      ],
+      "properties": {
+        "resource": {
+          "$ref": "#/$defs/resourceRef"
+        },
+        "provider": {
+          "$ref": "#/$defs/capabilityId"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
     "event.org.ozma.controller.core.resource.owner_changed": {
       "type": "object",
       "additionalProperties": false,
@@ -1736,8 +1757,108 @@
         "stream_path": {
           "type": "string",
           "description": "HLS manifest path on `stream_port` (`NodeInfo.stream_path`)."
+        },
+        "video_rtp_port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535,
+          "x-ozma-minor": 6,
+          "description": "UDP port on which the node sends H.265 RTP video to the controller (mDNS TXT `video_rtp_port`, registration field of the same name); omitted when the node advertises none. Legacy `rtp_receiver.py:120` read `getattr(node, \"video_rtp_port\", None)`, which `NodeInfo` never had, so RTP receivers never started; video-streams starts one per node that has it (VS-RTP-PORT, from R-video-streams). Sent by cores from minor 6; absent before, which a caller treats as \"no RTP\"."
         }
       }
+    },
+    "objectAcl": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "owner",
+        "grants"
+      ],
+      "properties": {
+        "owner": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "id"
+          ],
+          "properties": {
+            "kind": {
+              "enum": [
+                "user",
+                "node",
+                "service"
+              ]
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          }
+        },
+        "grants": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "$ref": "#/$defs/objectGrant"
+          }
+        }
+      },
+      "description": "Revision 8. The permissions of one object as the core keeps them; core contract payloads reference this shape. Copied from org.ozma.controller-capability/1 revision 8 (*Object permissions*)."
+    },
+    "objectGrant": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "grantee",
+        "actions"
+      ],
+      "properties": {
+        "grantee": {
+          "$ref": "#/$defs/objectGrantee"
+        },
+        "actions": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,31}$"
+          }
+        },
+        "expires_at_ms": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "description": "Copied from org.ozma.controller-capability/1 revision 8 (*Object permissions*)."
+    },
+    "objectGrantee": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "id"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "user",
+            "node",
+            "service",
+            "role"
+          ],
+          "description": "A principal kind, or role: every user whose core role is id."
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "description": "Copied from org.ozma.controller-capability/1 revision 8 (*Object permissions*)."
     },
     "openapi.AuthUserResponse": {
       "description": "``User.to_dict()`` for the user included in a named login response.",
@@ -3425,6 +3546,36 @@
               "description": "base64url of the UTF-8 JSON claims object of an OIDC ID token."
             }
           }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "handle",
+            "domain",
+            "key_id",
+            "payload_b64"
+          ],
+          "x-ozma-minor": 6,
+          "properties": {
+            "handle": {
+              "$ref": "#/$defs/secretHandle"
+            },
+            "domain": {
+              "const": "component-catalog-v2"
+            },
+            "key_id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "description": "The catalog key ID (legacy `OZMA_COMPONENT_CATALOG_KEY_ID`), framed into the signed bytes; must name the key the handle was opened for."
+            },
+            "payload_b64": {
+              "type": "string",
+              "maxLength": 87384,
+              "description": "base64 of the canonical catalog payload bytes (`CatalogPayload`)."
+            }
+          }
         }
       ]
     },
@@ -3946,6 +4097,43 @@
         }
       }
     },
+    "rpc.resources.check.request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "resource",
+        "action"
+      ],
+      "properties": {
+        "resource": {
+          "$ref": "#/$defs/resourceRef"
+        },
+        "action": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,31}$"
+        }
+      }
+    },
+    "rpc.resources.check.response": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "allowed"
+      ],
+      "properties": {
+        "allowed": {
+          "type": "boolean"
+        },
+        "via": {
+          "enum": [
+            "admin",
+            "owner",
+            "grant"
+          ],
+          "description": "Present when allowed."
+        }
+      }
+    },
     "rpc.resources.clear_owner.request": {
       "type": "object",
       "additionalProperties": false,
@@ -3967,6 +4155,35 @@
       "properties": {
         "removed": {
           "type": "boolean"
+        }
+      }
+    },
+    "rpc.resources.get_acl.request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "resource"
+      ],
+      "properties": {
+        "resource": {
+          "$ref": "#/$defs/resourceRef"
+        }
+      }
+    },
+    "rpc.resources.get_acl.response": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "acl",
+        "revision"
+      ],
+      "properties": {
+        "acl": {
+          "$ref": "#/$defs/objectAcl"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1
         }
       }
     },
@@ -4001,6 +4218,94 @@
         },
         "provider": {
           "$ref": "#/$defs/capabilityId"
+        }
+      }
+    },
+    "rpc.resources.list_accessible.request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+        },
+        "action": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,31}$"
+        },
+        "ids": {
+          "type": "array",
+          "maxItems": 1024,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        }
+      }
+    },
+    "rpc.resources.list_accessible.response": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ids"
+      ],
+      "properties": {
+        "ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "rpc.resources.set_grant.request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "resource",
+        "grantee",
+        "actions"
+      ],
+      "properties": {
+        "resource": {
+          "$ref": "#/$defs/resourceRef"
+        },
+        "grantee": {
+          "$ref": "#/$defs/objectGrantee"
+        },
+        "actions": {
+          "type": "array",
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,31}$"
+          }
+        },
+        "expires_at_ms": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "expected_revision": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "rpc.resources.set_grant.response": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "revision"
+      ],
+      "properties": {
+        "revision": {
+          "type": "integer",
+          "minimum": 1
         }
       }
     },
@@ -4243,9 +4548,10 @@
                 "controller-identity",
                 "mesh-ca",
                 "mesh-ca-x509",
-                "jwt"
+                "jwt",
+                "component-catalog"
               ],
-              "description": "`jwt` from minor 5 (`x-ozma-minor` 5): the JWT signing ring, for `identity.sign` domain `oidc-id-token-v1` only."
+              "description": "`jwt` from minor 5 (`x-ozma-minor` 5): the JWT signing ring, for `identity.sign` domain `oidc-id-token-v1` only. `component-catalog` from minor 6 (COMPONENT-CATALOG-DOMAIN): the node component catalog signing key, imported from legacy `OZMA_COMPONENT_CATALOG_SIGNING_KEY`, for `identity.sign` domain `component-catalog-v2` only; msp-it only."
             },
             "operations": {
               "type": "array",

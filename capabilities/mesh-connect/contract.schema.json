@@ -1173,6 +1173,30 @@
         }
       ]
     },
+    "rpc.connect.delete_dns_challenge.request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "subdomain"
+      ],
+      "properties": {
+        "subdomain": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 63
+        }
+      }
+    },
+    "rpc.connect.delete_dns_challenge.response": {
+      "anyOf": [
+        {
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "rpc.connect.download_storage_object.request": {
       "type": "object",
       "additionalProperties": false,
@@ -1321,6 +1345,36 @@
         "type": "object"
       }
     },
+    "rpc.connect.provision_external_subdomain.request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "subdomain",
+        "username"
+      ],
+      "properties": {
+        "subdomain": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 63
+        },
+        "username": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      }
+    },
+    "rpc.connect.provision_external_subdomain.response": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "rpc.connect.publish_app.request": {
       "type": "object",
       "additionalProperties": false,
@@ -1373,6 +1427,36 @@
     },
     "rpc.connect.push_sync_delta.response": {
       "type": "boolean"
+    },
+    "rpc.connect.request_dns_challenge.request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "subdomain",
+        "challenge_value"
+      ],
+      "properties": {
+        "subdomain": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 63
+        },
+        "challenge_value": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        }
+      }
+    },
+    "rpc.connect.request_dns_challenge.response": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "object"
+        }
+      ]
     },
     "rpc.connect.send_failover_heartbeat.request": {
       "type": "object",

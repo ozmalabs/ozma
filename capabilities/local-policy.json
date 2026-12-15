@@ -36,8 +36,7 @@
     },
     "msp-it": {
       "write_routes": [
-        "node-components.nodes.node_id.status.public",
-        "software.hosts.host_id.inventory.public"
+        "node-components.nodes.node_id.status.public"
       ]
     },
     "remote-access": {
@@ -56,6 +55,9 @@
       "iot-nftables",
       "iot-ssid",
       "iot-vlan"
+    ],
+    "msp-it": [
+      "ota-slots"
     ],
     "network-services": [
       "raw-scan",

@@ -41,7 +41,7 @@
       "timeout_seconds": 2
     }
   ],
-  "controller_inventory_sha256": "434842ecd7e31b1377083fffac277ab279d7cead4c13f18cc2cafc60fc6dd1bc",
+  "controller_inventory_sha256": "f1c5021806f7c2fcc98ee5a10deddd07df59c7c36042c3ae66db1ac95d483b07",
   "failures": [
     {
       "id": "probe.invalid-media",
@@ -75,6 +75,70 @@
     "version": "6.1.1-3ubuntu5"
   },
   "fixture_set": "media-probe-and-build-inventory",
+  "gpu_order": {
+    "api": "controller.gpu_order",
+    "cases": [
+      {
+        "child_environment": {
+          "CUDA_DEVICE_ORDER": "PCI_BUS_ID",
+          "CUDA_VISIBLE_DEVICES": "GPU-fixture"
+        },
+        "command": null,
+        "command_uses_nvenc": false,
+        "encoder": "h264_nvenc",
+        "id": "gpu-order.encoder-selection",
+        "parent_environment_unchanged": true,
+        "source_environment": {
+          "CUDA_DEVICE_ORDER": "FASTEST_FIRST",
+          "CUDA_VISIBLE_DEVICES": "GPU-fixture"
+        },
+        "uses_nvenc": true
+      },
+      {
+        "child_environment": {
+          "CUDA_DEVICE_ORDER": "PCI_BUS_ID",
+          "CUDA_VISIBLE_DEVICES": "GPU-fixture"
+        },
+        "command": [
+          "ffmpeg",
+          "-i",
+          "fixture.mkv",
+          "-codec:v",
+          "hevc_NVENC",
+          "out.mkv"
+        ],
+        "command_uses_nvenc": true,
+        "encoder": null,
+        "id": "gpu-order.command-selection",
+        "parent_environment_unchanged": true,
+        "source_environment": {
+          "CUDA_DEVICE_ORDER": "FASTEST_FIRST",
+          "CUDA_VISIBLE_DEVICES": "GPU-fixture"
+        },
+        "uses_nvenc": false
+      },
+      {
+        "child_environment": null,
+        "command": [
+          "ffmpeg",
+          "-i",
+          "fixture.mkv",
+          "-c:v",
+          "libx264",
+          "out.mkv"
+        ],
+        "command_uses_nvenc": false,
+        "encoder": "libx264",
+        "id": "gpu-order.software-encoder",
+        "parent_environment_unchanged": true,
+        "source_environment": {
+          "CUDA_DEVICE_ORDER": "FASTEST_FIRST",
+          "CUDA_VISIBLE_DEVICES": "GPU-fixture"
+        },
+        "uses_nvenc": false
+      }
+    ]
+  },
   "sample": {
     "av1_10bit_presentation": {
       "audio_tracks": [],

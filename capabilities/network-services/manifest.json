@@ -27,6 +27,7 @@
         "min_minor": 4,
         "methods": [
           "extensions.register",
+          "nodes.list",
           "resources.clear_owner",
           "resources.set_owner",
           "secrets.open",
@@ -51,8 +52,11 @@
           "connect.authenticated",
           "connect.check_failover_status",
           "connect.decline_failover",
+          "connect.delete_dns_challenge",
+          "connect.provision_external_subdomain",
           "connect.pull_sync_delta",
           "connect.push_sync_delta",
+          "connect.request_dns_challenge",
           "connect.send_failover_heartbeat",
           "connect.signal_handoff_complete",
           "connect.tier"

@@ -10,7 +10,12 @@
     "`peer.linked` and `peer.unlinked` (GEN-5, from R-discovery) are published here: `POST /api/v1/peers` and `DELETE /api/v1/peers/{controller_id}` raise them (`api.py:3896`, `3906`). A2 attributed them to discovery by module; discovery's overrides move them. Mesh-connect subscribes to discovery's `peer.discovered` and takes over WireGuard peering (`wg_mgr.peer_with`, `main.py:1039-1042`).",
     "GEN-6 (K-core.5), from R-mesh-connect (`ozma-mesh-connect/README.md`, *Needs*): the core X.509 mesh CA (C4.1) is used through `identity.public_keys` purpose `mesh-ca-x509`, `identity.sign` `mesh-x509-tbs-v1` and `mesh-revocation-feed-v1`, `identity.rotate_mesh_ca` and `identity.set_mesh_ca_overlap`; TURN credentials through `secrets.mac`; the registration callback is `pairing.registration_response` (MC-REG-METHOD); the core's sharing proxy reads peers through `peers.list` at the `sharing.peers` point (MC-PEERS); key-blob backup and restore call core `keys.backup_blob.export`/`import` (MC-KEY-BACKUP, core KEY-BACKUP-BLOB). Audio's room-correction telemetry calls `connect.submit_mic_measurement` (from R-audio). These need core minor 4."
   ],
-  "open_issues": [],
+  "open_issues": [
+    {
+      "id": "MC-NS-CONNECT-METHODS",
+      "text": "GEN-10 (NS-CONNECT-METHODS) added `connect.provision_external_subdomain`, `connect.request_dns_challenge` and `connect.delete_dns_challenge` for network-services. R-mesh-connect (`4929e3b60`) does not serve them: add them (Connect `POST /domains/external`, `POST /domains/dns-challenge` and the matching DELETE, whose Connect endpoint needs confirming) in the port refresh before network-services' cut."
+    }
+  ],
   "routes": {
     "GET /api/v1/mobile/devices": {
       "scope": "read",
@@ -692,6 +697,108 @@
           {
             "type": "object",
             "description": "Ozma Connect JSON response, passed through"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "connect.provision_external_subdomain": {
+      "consumers": [
+        "network-services"
+      ],
+      "description": "Provision an external subdomain such as `jellyfin.alice.e.ozma.dev` with Connect (`POST /domains/external`, `connect.py:646`); the full domain, or null when Connect is not authenticated or refuses (NS-CONNECT-METHODS).",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "subdomain",
+          "username"
+        ],
+        "properties": {
+          "subdomain": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63
+          },
+          "username": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        }
+      },
+      "response": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "connect.request_dns_challenge": {
+      "consumers": [
+        "network-services"
+      ],
+      "description": "Ask Connect to set the DNS-01 TXT record `_acme-challenge.<subdomain>.c.ozma.dev` (`POST /domains/dns-challenge`, `connect.py:625`); the TLS key never leaves the controller. Legacy called it with two arguments against a three-parameter method (`api.py:18607`), a TypeError, so the route never worked; the contract takes the two values the caller has. Answers Connect's object, or false (NS-CONNECT-METHODS).",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "subdomain",
+          "challenge_value"
+        ],
+        "properties": {
+          "subdomain": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63
+          },
+          "challenge_value": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          }
+        }
+      },
+      "response": {
+        "anyOf": [
+          {
+            "type": "boolean"
+          },
+          {
+            "type": "object"
+          }
+        ]
+      }
+    },
+    "connect.delete_dns_challenge": {
+      "consumers": [
+        "network-services"
+      ],
+      "description": "Remove the DNS-01 TXT record for `subdomain`. `OzmaConnect` has no such method today, so the legacy DELETE route (`api.py:18613`) failed; the contract defines it (NS-CONNECT-METHODS). Answers Connect's object, or null.",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "subdomain"
+        ],
+        "properties": {
+          "subdomain": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63
+          }
+        }
+      },
+      "response": {
+        "anyOf": [
+          {
+            "type": "object"
           },
           {
             "type": "null"

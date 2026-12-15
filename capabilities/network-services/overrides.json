@@ -144,12 +144,13 @@
     "core": {
       "methods": [
         "extensions.register",
+        "nodes.list",
         "resources.clear_owner",
         "resources.set_owner",
         "secrets.open",
         "settings.get"
       ],
-      "reason": "`resources.set_owner`/`resources.clear_owner` replace the core calling `service_proxy.get_service` for share ownership (see rpc_decisions); `secrets.open` for the DDNS, scanner, Wi-Fi and MikroTik credential leases; `settings.get` for the `settings` lease. `state.events` (failover `_emit`, `failover.py:500-505`; the scan, speedtest and DNS managers' `event_queue`) becomes the declared publications, not a core method, `extensions.register` to contribute `service_proxy.host_routes` at the core extension point `edge.host_route` (NS-SERVICE-PROXY)"
+      "reason": "`resources.set_owner`/`resources.clear_owner` replace the core calling `service_proxy.get_service` for share ownership (see rpc_decisions); `secrets.open` for the DDNS, scanner, Wi-Fi and MikroTik credential leases; `settings.get` for the `settings` lease. `state.events` (failover `_emit`, `failover.py:500-505`; the scan, speedtest and DNS managers' `event_queue`) becomes the declared publications, not a core method, `extensions.register` to contribute `service_proxy.host_routes` at the core extension point `edge.host_route` (NS-SERVICE-PROXY); `nodes.list` for failover scenario sync (NS-FAILOVER-NODES, from R-network-services `0038db365`)."
     },
     "automation": {
       "methods": [
@@ -157,6 +158,23 @@
         "scenarios.upsert"
       ],
       "reason": "Failover's state sync reads and restores scenarios (`main.py:720`): legacy `scenarios.list_scenarios` and `upsert_scenario_from_dict`, which automation's contract names `scenarios.list` and `scenarios.upsert`"
+    },
+    "mesh-connect": {
+      "methods": [
+        "connect.accept_failover",
+        "connect.authenticated",
+        "connect.check_failover_status",
+        "connect.decline_failover",
+        "connect.delete_dns_challenge",
+        "connect.provision_external_subdomain",
+        "connect.pull_sync_delta",
+        "connect.push_sync_delta",
+        "connect.request_dns_challenge",
+        "connect.send_failover_heartbeat",
+        "connect.signal_handoff_complete",
+        "connect.tier"
+      ],
+      "reason": "Failover and Connect status as A3 derives them, plus `connect.provision_external_subdomain` (public service publishing) and `connect.request_dns_challenge`/`connect.delete_dns_challenge` (DNS-01 routes), which legacy reached through `OzmaConnect` and `_api_post` (NS-CONNECT-METHODS, from R-network-services)."
     }
   },
   "manifest": {
@@ -333,6 +351,10 @@
     {
       "id": "NS-SCAN-TIMEOUTS",
       "text": "Scan, speed-test and failover-sync routes can run longer than the default 30 s route timeout (nmap discovery, `POST /api/v1/network-scan/*`, speed tests). Measure the legacy durations and set `timeout_ms` per route, or make the routes start a job and return its ID (most already queue work in the background)."
+    },
+    {
+      "id": "NS-SECRETS-METHODS",
+      "text": "DDNS tokens, scanner keys and the IoT PSK stay plaintext in the 0600 state files (legacy formats, so rollback works); the port calls no `secrets.*` yet. Sealing them needs `secrets.seal`/`unseal`/`close` in the core requirement (C4 names, minor 4) and a format change; add them when the port seals (R-network-services)."
     }
   ],
   "events": {},
@@ -346,6 +368,21 @@
       "id": "NS-SERVICE-PROXY",
       "text": "The Host-header service proxy runs as a core middleware before path routing and proxies whole requests (bodies, WebSockets) to service backends. A4 has no Host-based route and the core must not carry proxied service traffic over capability IPC. Proposal: network-services serves proxied services on its own data-plane listener (the existing Caddy local proxy, `https-proxy` lease) and the core edge only redirects or hands off matching Host names to it; the IdP gate becomes a Caddy forward-auth call to identity-services' `idp.validate_session` (IDS-COOKIE). Needs a K-core decision on Host-based hand-off. K-core.2 decision EDGE-HOST-ROUTE: the core offers extension point `edge.host_route` under local policy `host_routes`; network-services registers a method returning its claimed hosts and listener (`redirect` or `forward`, optional session gate through `auth.browser_session`, since GEN-7 against the core's own session store, IDS-SESSION-OWNER). Remaining: declare that method and the listener lease here.",
       "resolution": "A4.4 browser-session rules (revision 4 row 16) and core EDGE-HOST-ROUTE. network-services contributes `service_proxy.host_routes` at the core extension point `edge.host_route` (requires `extensions.register`); each claim hands a host to the `https-proxy` listener (Caddy local proxy) in `forward` mode, so proxied traffic, WebSockets included, never crosses capability IPC, and `require_session` replaces the IdP gate; the edge checks it against the core's session store (IDS-SESSION-OWNER, GEN-7), so network-services needs nothing from identity-services. Manifest `host_routes` (A4.4 *Host claims*) is not used: the host names are configured at run time per proxied service and user domain, and a static claim would need a wildcard wider than the services. Local policy `host_routes` stays deployment-defined. The middleware proxy runs in the legacy worker until S-network-services; share filters (plugins PLUG-HOST-HOOKS) are a separate item."
+    },
+    {
+      "id": "NS-FAILOVER-NODES",
+      "text": "Failover scenario sync reads the node list; the contract did not list core `nodes.list` (R-network-services).",
+      "resolution": "GEN-10: core `nodes.list` added to the requirement."
+    },
+    {
+      "id": "NS-CONNECT-METHODS",
+      "text": "Publishing and the DNS-01 routes call Connect through `OzmaConnect.provision_external_subdomain`, `request_dns_challenge` and a `delete_dns_challenge` that mesh-connect's contract did not offer (R-network-services).",
+      "resolution": "GEN-10: mesh-connect provides the three methods (rpc in its contract, consumer network-services) and network-services requires them. mesh-connect's port must serve them before network-services' publish and DNS-challenge routes work on Rust (MC-NS-CONNECT-METHODS)."
     }
-  ]
+  ],
+  "port": {
+    "branch": "controller-migration/r-network-services",
+    "commit": "0038db365",
+    "status": "impl"
+  }
 }

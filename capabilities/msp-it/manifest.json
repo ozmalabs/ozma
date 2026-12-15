@@ -24,13 +24,15 @@
       {
         "contract": "org.ozma.controller.core",
         "major": 1,
-        "min_minor": 4,
+        "min_minor": 6,
         "methods": [
           "controller.info",
           "identity.sign",
           "nodes.get",
           "nodes.list",
+          "secrets.close",
           "secrets.open",
+          "secrets.unseal",
           "settings.get"
         ]
       },
@@ -874,13 +876,16 @@
         "kind": "http"
       },
       {
-        "id": "software.hosts.host_id.inventory.public",
+        "id": "software.hosts.host_id.inventory.write",
         "path": "/api/v1/software/hosts/{host_id}/inventory",
         "methods": [
           "POST"
         ],
-        "auth": "none",
-        "kind": "http"
+        "scope": "write",
+        "kind": "http",
+        "principals": [
+          "node"
+        ]
       },
       {
         "id": "software.outdated.read",
@@ -1115,6 +1120,13 @@
         "egress": {
           "profile": "ota-update-source"
         }
+      },
+      {
+        "id": "ota-slots",
+        "kind": "host-network",
+        "name": "A/B root slots and boot loader of a controller appliance (MSP-OTA-SLOT)",
+        "use": "exclusive",
+        "access": "read-write"
       }
     ],
     "dispatch": {

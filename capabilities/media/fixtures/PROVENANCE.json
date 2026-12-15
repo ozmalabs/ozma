@@ -4,9 +4,9 @@
  "source": "docs/media-migration/m0/fixtures",
  "capture": {
   "path": "docs/media-migration/m0/capture.py",
-  "sha256": "6d42ad088f7aafa7a6d68665f9402a8799b6fd1f7cb1d62c419f5f7f27f17931",
+  "sha256": "1b65988b79400fab4949182adb2060f55ba00465561a5bbde42a0a016d1ebbdc",
   "readme": "docs/media-migration/m0/README.md",
-  "readme_sha256": "8b9c6f8710127610e608713a65946f681b2ae543b39ae4a95754cbdefaffecb6",
+  "readme_sha256": "df9440a63e7503ac004832941b727e7b66a5d2b3b4a4a14db37fd60ee8465370",
   "check": "python3 docs/media-migration/m0/capture.py --check"
  },
  "controller_inventory_sha256": "434842ecd7e31b1377083fffac277ab279d7cead4c13f18cc2cafc60fc6dd1bc",
@@ -15,67 +15,67 @@
   {
    "copy": "m0/acquisition.json",
    "source": "docs/media-migration/m0/fixtures/acquisition.json",
-   "sha256": "cbb65a34f3fe3e1fd939fdff1fdfd6975c0b0629ca4a37767b721367f3c9ef1d",
+   "sha256": "e2a4467211962c49c00943c397b60f748a3be681a868d3f5e9a47d48dc2170b5",
    "bytes": 2016
   },
   {
    "copy": "m0/catalog.json",
    "source": "docs/media-migration/m0/fixtures/catalog.json",
-   "sha256": "6cd53a121f7d4b96f7e9694bf27bf0ef677babfe7d724119456f33787b464aa1",
+   "sha256": "af468ae531504bf9e1a818ac7d2ca0d8982f28d56aaea8923108fcd26058b069",
    "bytes": 635478
   },
   {
    "copy": "m0/coverage.json",
    "source": "docs/media-migration/m0/fixtures/coverage.json",
-   "sha256": "55b2b77a717b24a595107d88536188d8bca5cbd51223c82dc7f88ccce6005ca5",
+   "sha256": "5f65c279f93a31a2a5550f149bcc2a01e9fcc126b4d02b9506e30b35cebe5f78",
    "bytes": 84760
   },
   {
    "copy": "m0/decisions.json",
    "source": "docs/media-migration/m0/fixtures/decisions.json",
-   "sha256": "2e69eb554a75a5f379529aa480f144063f62832622f6712003064c0d42fccbf9",
+   "sha256": "2cac44a20350bb24c2922360430ccfdd82a5bf346db731e59d3dc22aac13bd6e",
    "bytes": 3297
   },
   {
    "copy": "m0/durability.json",
    "source": "docs/media-migration/m0/fixtures/durability.json",
-   "sha256": "ddf6a9a63ccb18d8c4a17327ecc15e603042ad962d9f6adada9ab44fc000a466",
+   "sha256": "d196d8ddfa4e9120e0354a06eac8e2c848dad94a554dec1a951ba6c37031bcc3",
    "bytes": 3206
   },
   {
    "copy": "m0/hls.json",
    "source": "docs/media-migration/m0/fixtures/hls.json",
-   "sha256": "24916884445b87332bb6ebc90e77d0e7584c7edfa7dccedce894ae2569f908e5",
+   "sha256": "66e11f80c61883f6dc9f89561b296535a7c5a302bee264eccc6b517fb43e906f",
    "bytes": 2175
   },
   {
    "copy": "m0/inventory.json",
    "source": "docs/media-migration/m0/fixtures/inventory.json",
-   "sha256": "ac5f3a95fec27d71d03d48d9ee77c4f60af694b49fc7ea1f72c0f7eb0f56a3c2",
+   "sha256": "2ebb4ab0825415830f141c675965d1b76dbcc7c68e35e632000292e980fcbecb",
    "bytes": 22574
   },
   {
    "copy": "m0/jellyfin-sync.json",
    "source": "docs/media-migration/m0/fixtures/jellyfin-sync.json",
-   "sha256": "d32ea91173501ad17335ccd0145fb1885d561005d1ef424c3acf46bd6e541d5b",
+   "sha256": "ba424abf00439c9be9ba4e5294edbd0d426f6b10b52bd42527ceee5c6497e48a",
    "bytes": 10982
   },
   {
    "copy": "m0/probe.json",
    "source": "docs/media-migration/m0/fixtures/probe.json",
-   "sha256": "bdbc5dd34a438af891efdb1483e808772c2ac38019c9cdabb00bdc7d1170ea03",
-   "bytes": 12722
+   "sha256": "51eb906773138732a1c5f8db390ea616259ee4b4589e155dc6672d5d899143bb",
+   "bytes": 14461
   },
   {
    "copy": "m0/radarr.json",
    "source": "docs/media-migration/m0/fixtures/radarr.json",
-   "sha256": "53c8783b56d8dcdbe549970e2972a6ee6dc49fa43103429e34a55dc2afa6f778",
+   "sha256": "21db3c079276a0656a31dca32db5be4938dd5396e8e22c90f14a4f8e150e5b1a",
    "bytes": 10613
   },
   {
    "copy": "m0/recovery.json",
    "source": "docs/media-migration/m0/fixtures/recovery.json",
-   "sha256": "b754ba908208128549d0ac31b0c5bcb3c5b8de20cb1c5c9b15e69a6a5bc5d35a",
+   "sha256": "5c74709f908f04bbfea6547f142ccd0a9fa931680ca9e65b0a4ec114ee12b17b",
    "bytes": 2301
   },
   {
@@ -87,7 +87,7 @@
   {
    "copy": "m0/seerr-feed.json",
    "source": "docs/media-migration/m0/fixtures/seerr-feed.json",
-   "sha256": "5ea786e848c44e99760e3496e0bc60d83526721e24195a65783a4364d31ea575",
+   "sha256": "dea8a08f35bb77ee154c782fcf91a706e6d73b51cb8d68127a7c883a278d6753",
    "bytes": 1516
   }
  ]

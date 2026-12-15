@@ -39,7 +39,7 @@
     "updated_at": "2026-12-15T13:00:02+00:00",
     "work_id": "movie:tmdb:45745"
   },
-  "controller_inventory_sha256": "434842ecd7e31b1377083fffac277ab279d7cead4c13f18cc2cafc60fc6dd1bc",
+  "controller_inventory_sha256": "f1c5021806f7c2fcc98ee5a10deddd07df59c7c36042c3ae66db1ac95d483b07",
   "fixture_set": "durable-acquisition-recovery",
   "intermediate_states": [
     "accepted",

@@ -13,10 +13,13 @@
         "nodes.get",
         "nodes.http",
         "nodes.list",
+        "secrets.close",
         "secrets.open",
+        "secrets.seal",
+        "secrets.unseal",
         "settings.get"
       ],
-      "reason": "`nodes.list` for the nudge and fleet scans (`backup_status.py:305,355,434`); `nodes.get` for node lookups (`backup_status.py:392,417`, node backup handlers); `nodes.http` for every node agent call (`node_api_headers_for_state` in `backup_status.py:393,418` and `_proxy_node_surface` in api.py); `secrets.open` for the backup and share credential leases; `settings.get` for the `settings` lease. `state.<reference>` at `main.py:756` is `BackupNudgeService(state=state)`, which uses only `nodes`"
+      "reason": "`nodes.list` for the nudge and fleet scans (`backup_status.py:305,355,434`); `nodes.get` for node lookups (`backup_status.py:392,417`, node backup handlers); `nodes.http` for every node agent call (`node_api_headers_for_state` in `backup_status.py:393,418` and `_proxy_node_surface` in api.py); `secrets.open` for the backup and share credential leases; `settings.get` for the `settings` lease. `state.<reference>` at `main.py:756` is `BackupNudgeService(state=state)`, which uses only `nodes`; `secrets.seal`/`secrets.unseal` for sealed OAuth records and the rclone password on `cloud-backup-credentials` and `secrets.close` after use (SB-SECRETS-METHODS, from R-storage-backup `d36d6fa8c`)."
     },
     "mesh-connect": {
       "methods": [
@@ -172,7 +175,7 @@
     },
     {
       "id": "SB-INDEX-ROOTS",
-      "text": "The storage index scans any host path an operator adds as a root. A storage lease names one capability-owned area. Proposal: index roots become storage handles granted by local policy (read-only, per root), and the route rejects paths outside them."
+      "text": "The storage index scans any host path an operator adds as a root. A storage lease names one capability-owned area. Proposal: index roots become storage handles granted by local policy (read-only, per root), and the route rejects paths outside them. A4.8 (A48-READ-STORAGE) settles the contract side: a root is a `storage` lease with `access: read`, `shared` when other capabilities read the same tree, backed by the operator's directory. Still open for the port (it reads `--index-root` flags) and the form: one lease per root, or one lease whose directory holds the operator's roots as bind mounts."
     },
     {
       "id": "SB-BACKUP-SOURCES",
@@ -204,6 +207,11 @@
       "id": "SB-HOST-SERVICES",
       "text": "File sharing and ZFS manage host services and kernel state (Samba/NFS configuration and reloads, `zpool`/`zfs`). Leases cover the device and ports, not service control. Proposal: an ozmad host-service provider with typed operations, or the capability stays in the legacy worker group with host privileges until one exists. Queued for A4.4 as the placeholder resource kind `host-service` (core A44-HOST-PROVIDERS).",
       "resolution": "A4.4 placeholder lease kind `host-service` (revision 4 row 15): the manifest declares `samba`, `nfs` and `zfs-tools` host-service leases, admitted by local policy `host_leases`. Each grants typed operations of the host provider (`ozmad` on OzmaOS, a privileged helper elsewhere) for that service, never raw privileges. Until a provider exists, a host refuses to register the capability through the provider path, so it stays in the legacy worker group with host privileges, as today."
+    },
+    {
+      "id": "SB-SECRETS-METHODS",
+      "text": "R-storage-backup seals credential records and the rclone configuration password; the contract listed only `secrets.open`.",
+      "resolution": "GEN-10: core `secrets.seal`, `secrets.unseal`, `secrets.close` added (C4 names, minor 4)."
     }
   ],
   "abi_1_1": {
@@ -219,5 +227,10 @@
       "timeout_ms": 120000,
       "reason": "SB-CLOUD-DRIVE-BYTES: returns a file of up to 32 MiB (`cloud_drive.py:747-756`); 120 s covers it on a slow link"
     }
+  },
+  "port": {
+    "branch": "controller-migration/r-storage-backup",
+    "commit": "d36d6fa8c",
+    "status": "impl"
   }
 }

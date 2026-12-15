@@ -83,6 +83,13 @@
         ]
       },
       "reason": "Node-facing: the middleware exempts the node pull and status routes (`component_node_pull`, `api.py:922-940`) and `node_token` (`node_component_distribution.py:460-464`) checks msp-it's own per-node component update token from `Authorization: Bearer` against the stored hash, independent of user JWTs and of the node API token. A4.5 route credential (MSP-NODE-CREDENTIAL, revised by GEN-5): the route is `auth: none` as in legacy and declares the token as `credential` kind `component_update`, so the edge forwards it only as `context.credential` and never logs it; the handler checks it as `node_token` does today and answers the legacy 401 `Valid component update credential required` without one. This replaces the A4.4 `principals: [\"node\"]` plan, which needed ozma-node to send its core node token instead (N-x change); no node change is needed now. Difference: legacy matched `Bearer ` case-sensitively, the edge is case-insensitive. An unauthenticated write route: local policy lists it under `unauthenticated` and `credential_routes`."
+    },
+    "POST /api/v1/software/hosts/{host_id}/inventory": {
+      "scope": "write",
+      "principals": [
+        "node"
+      ],
+      "reason": "MSP-INVENTORY-OPEN (GEN-10, from R-msp-it): legacy accepted any caller (middleware exemption, `software_inventory.py`), so any host's inventory was overwritable. The route now needs a node principal (core NODE-PRINCIPAL; the edge validates the node's core bearer token) with scope `write`, and the handler answers 403 `node credential does not match this host` unless `principal.id == host_id`. ozma-node reports with its node ID as `host_id` and now sends its bearer token (`67c390895`). Older nodes get 401 until upgraded, so the node upgrade ships before this route is enforced (R-msp-it.cut)."
     }
   },
   "requires_remove": {
@@ -97,10 +104,14 @@
         "identity.sign",
         "nodes.get",
         "nodes.list",
+        "secrets.close",
         "secrets.open",
+        "secrets.unseal",
         "settings.get"
       ],
-      "reason": "`identity.sign` for node component catalog signatures (`catalog_signing_key.sign`, `node_component_distribution.py:584`; A2 `transport.sign` at `api.py:19046`) and OTA envelopes; `nodes.list`/`nodes.get` for the MSP dashboard's node health and `fleet_manager` (`fleet_manager.py:113`, dormant); `secrets.open` for the integration credential leases; `settings.get` for the `settings` lease. `state.events` (the managers' `event_queue`) becomes the declared publications; `state.<reference>` at `main.py:338` is `ProvisioningManager(state=state)`, stored and never read; `controller.info` (`auth_enabled`) keeps the fail-closed rule of `_require_node_component_admin` (503 when controller authentication is off, `api.py:19039-19044`)"
+      "reason": "`identity.sign` for node component catalog signatures (`catalog_signing_key.sign`, `node_component_distribution.py:584`; A2 `transport.sign` at `api.py:19046`) and OTA envelopes; `nodes.list`/`nodes.get` for the MSP dashboard's node health and `fleet_manager` (`fleet_manager.py:113`, dormant); `secrets.open` for the integration credential leases; `settings.get` for the `settings` lease. `state.events` (the managers' `event_queue`) becomes the declared publications; `state.<reference>` at `main.py:338` is `ProvisioningManager(state=state)`, stored and never read; `controller.info` (`auth_enabled`) keeps the fail-closed rule of `_require_node_component_admin` (503 when controller authentication is off, `api.py:19039-19044`); `secrets.unseal` for the sealed values in `msp-it.credentials` and `secrets.close` after use (MSP-SECRETS-METHODS, from R-msp-it `43a4bacf7`); `secrets.open {key: \"component-catalog\"}` for the catalog signing handle (MSP-CATALOG-SIGN).",
+      "min_minor": 6,
+      "min_minor_reason": "`identity.sign` domain `component-catalog-v2` and `secrets.open` key `component-catalog` (COMPONENT-CATALOG-DOMAIN, minor 6, MSP-CATALOG-SIGN)"
     },
     "observability": {
       "methods": [
@@ -657,6 +668,13 @@
         "egress": {
           "profile": "ota-update-source"
         }
+      },
+      {
+        "id": "ota-slots",
+        "kind": "host-network",
+        "name": "A/B root slots and boot loader of a controller appliance (MSP-OTA-SLOT)",
+        "use": "exclusive",
+        "access": "read-write"
       }
     ]
   },
@@ -665,7 +683,8 @@
     "`state`: legacy `controller/itsm_data` (`tickets.json`, `itsm_config.json`), `license_data` (`products.json`, `saas.json`, `fired_alerts.json`), `mdm_data` (`mdm_bridge.json`, `mdm_devices.json`), `saas_data` (`apps.json`, `config.json`), `msp_data` (`clients.json`, `operations.json`, `health_cache.json`), `provisioning.json` and `software_data/inventory.json`.",
     "`component-store`: node component releases, artifacts (up to 128 MiB each) and `index.json` with assignments and node credential hashes.",
     "`integration-credentials`: ITSM, MDM and SaaS-discovery API credentials and the MSP client controller tokens, today plain fields in the config files. `license-keys`: `LicensedProduct.license_key` (\"stored at rest\", never logged). `component-node-credentials`: per-node component update tokens (stored as SHA-256 today).",
-    "Catalog and OTA signatures use core `identity.sign`; no signing key is leased."
+    "Catalog and OTA signatures: the catalog is signed by the core (`secrets.open {key: \"component-catalog\"}` and `identity.sign` domain `component-catalog-v2`, MSP-CATALOG-SIGN, core COMPONENT-CATALOG-DOMAIN); OTA envelopes are verified with the OTA public key from `msp-it.update`. No signing key is leased.",
+    "`ota-slots` (MSP-OTA-SLOT, GEN-10): a `host-network` lease for the slot-writer provider (`write_inactive`, `activate`); the capability never runs `blkid`, `dd` or the syslinux edit. Admitted by local policy `host_leases`; without a provider, apply answers `write_failed` and nothing is written."
   ],
   "sections": [
     {
@@ -680,14 +699,6 @@
     {
       "id": "MSP-OFFBOARDING",
       "text": "`GET /api/v1/saas/offboarding/{user_email}` (`api.py:16135`) is a dead handler: FastAPI serves the first registered route of the same shape and method, `GET /api/v1/saas/offboarding/{user_id}` (`api.py:14992`), so only the licence-manager checklist is reachable today. The manifest keeps that behaviour: one route, `saas.offboarding.user_id.read`, and the `{user_email}` handler is declared in `dead_routes`, which the A3 route gate excludes explicitly. Proposal for later: merge the two handlers in `controller/api.py` into one `GET /api/v1/saas/offboarding/{user}` whose parameter is typed `oneOf` a user ID or an email address (`format: email`); it always returns the licence-manager `checklist` (keyed by user ID or e-mail as stored in `SaaSApp.users`) and, when the value is an email address and SaaS management is configured, adds the SaaS-management task list under a new `saas` key (`create_offboarding_checklist`). Then rerun the A3 generators, drop the `dead_routes` entry and regenerate."
-    },
-    {
-      "id": "MSP-INVENTORY-OPEN",
-      "text": "`POST /api/v1/software/hosts/{host_id}/inventory` is unauthenticated and unchecked: any caller can overwrite any host's software inventory, which feeds licence reconciliation and compliance. It stays `auth: none` to match the legacy code. A4.4 route `principals` (core NODE-PRINCIPAL) now gives the contract side: scope `write`, `principals: [\"node\"]`, and the handler checks that `principal.id` owns `host_id`. Remaining: the ozma-node reporter sends no credential (`ozma-node/src/software/report.rs:120`, plain POST), and `host_id` is not a node ID, so this needs a node change (send the core node token) and a host-to-node mapping before the route can require a node principal."
-    },
-    {
-      "id": "MSP-ARTIFACT-BYTES",
-      "text": "Component artifacts (up to 128 MiB) are served by `FileResponse` and uploaded as multipart forms. Under A4 they stream over the capability socket (`streamed: true` frames). They are not media, so this is allowed, but the core must honour `max_body_bytes` 136314880 on the upload and the 300 s timeouts set here; consider serving artifacts from a content-addressed data-plane URL instead."
     },
     {
       "id": "MSP-SAAS-PRECEDENCE",
@@ -742,19 +753,41 @@
       "issue": "MSP-SAAS-PRECEDENCE"
     }
   },
-  "reviewed": {
-    "node_credential": {
-      "POST /api/v1/software/hosts/{host_id}/inventory": {
-        "decision": "Proposed in MSP-INVENTORY-OPEN: move to route `principals: [\"node\"]` (A4.4, scope write) and check that the node owns `host_id`; until the ozma-node reporter sends a credential, auth none, unauthenticated as the code is.",
-        "issue": "MSP-INVENTORY-OPEN"
-      }
-    }
-  },
   "resolved_issues": [
     {
       "id": "MSP-NODE-CREDENTIAL",
       "text": "The node component pull and status routes authenticate the node with msp-it's own per-node bearer token in `Authorization`, which the A4 core removes before forwarding. Decision (recorded for S-msp-it): use the core NODE-PRINCIPAL policy. The three routes stop being `auth: none` and declare `scope: read` (catalog, artifacts) and `scope: write` (status); local core policy lists them under `node_credentials` for msp-it; the edge validates the node's per-node token from the core token store and forwards `context.principal = {kind: node, id}`, and the handler checks that `principal.id` equals `{node_id}`. The separate component update token is retired (nodes already hold their core node token), and `POST /api/v1/node-components/credentials/{node_id}` becomes a no-op or is removed. Rejected alternative: a token in the body, which needs an agent change, puts a credential in logged payloads and cannot cover the GET artifact download. Until the legacy middleware exemption is replaced (an A3 change), the generated manifest keeps the three routes as `auth: none` and the generator still reports them.",
       "resolution": "Revised by GEN-5 (A4.5 route `credential`, revision 5 *Credential routes*). The three node pull and status routes stay `auth: none`, as in legacy, and declare `credential` `{kind: component_update, sources: [authorization (Bearer)]}`; they are listed in local policy `credential_routes` (and the status POST under `unauthenticated` write routes). The edge forwards the token only as `context.credential` and never logs it; the handler verifies it as `node_token` does. Route IDs are now `node-components.nodes.node_id.catalog.public`, `...artifacts.release_id.public` and `...status.public`. The A4.4 plan (`principals: [\"node\"]`, which needed ozma-node to send its core node token and retired the update token) is withdrawn: ozma-node's component updater (`ozma-node/src/component_update.rs:83-90`) keeps working unchanged, and `POST /api/v1/node-components/credentials/{node_id}` and the `component-node-credentials` secret lease stay."
+    },
+    {
+      "id": "MSP-INVENTORY-OPEN",
+      "text": "`POST /api/v1/software/hosts/{host_id}/inventory` is unauthenticated and unchecked: any caller can overwrite any host's software inventory, which feeds licence reconciliation and compliance. It stays `auth: none` to match the legacy code. A4.4 route `principals` (core NODE-PRINCIPAL) now gives the contract side: scope `write`, `principals: [\"node\"]`, and the handler checks that `principal.id` owns `host_id`. Remaining: the ozma-node reporter sends no credential (`ozma-node/src/software/report.rs:120`, plain POST), and `host_id` is not a node ID, so this needs a node change (send the core node token) and a host-to-node mapping before the route can require a node principal.",
+      "resolution": "GEN-10, from R-msp-it: scope `write`, `principals: [\"node\"]`, and the handler checks `principal.id == host_id` (a `controller` principal is refused). The A3 note that `host_id` is not a node ID does not hold for the only reporter: ozma-node sends its node ID (`ozma-node/src/main.rs`, `software_host = node_id.to_string()`) and its bearer token (`67c390895`). The route ID changes from `.public` to `.write`; the port's manifest keeps `.public` until its refresh."
+    },
+    {
+      "id": "MSP-ARTIFACT-BYTES",
+      "text": "Component artifacts (up to 128 MiB) are served by `FileResponse` and uploaded as multipart forms. Under A4 they stream over the capability socket (`streamed: true` frames). They are not media, so this is allowed, but the core must honour `max_body_bytes` 136314880 on the upload and the 300 s timeouts set here; consider serving artifacts from a content-addressed data-plane URL instead.",
+      "resolution": "GEN-10, from R-msp-it: artifacts stream over the capability socket (streaming multipart reader writing file parts to disk with their SHA-256; 64 KiB download chunks; 128 MiB round trip peaks at 53 MiB), under the route limits already declared here (upload `max_body_bytes` 136314880, 300 s timeouts on upload and download). A content-addressed data-plane URL is not needed."
+    },
+    {
+      "id": "MSP-OTA-SLOT",
+      "text": "OTA apply ran `blkid`, `dd` and a syslinux edit as root (`update_manager.py`); the contract had no lease for A/B slot writes (R-msp-it).",
+      "resolution": "GEN-10: `ota-slots` host-network lease (A4.4 host-provider kinds) in the manifest and local policy `host_leases`; the slot writer is a host provider. Tests never write a real device."
+    },
+    {
+      "id": "MSP-SECRETS-METHODS",
+      "text": "R-msp-it unseals integration credentials and closes handles; the contract listed only `secrets.open`.",
+      "resolution": "GEN-10: core `secrets.unseal` and `secrets.close` added (C4 names, minor 4)."
+    },
+    {
+      "id": "MSP-CATALOG-SIGN",
+      "text": "Legacy signed the node component catalog with a private key from `OZMA_COMPONENT_CATALOG_SIGNING_KEY` in the controller process; the `scoped` signing domain's prefix is not what ozma-component verifies (R-msp-it).",
+      "resolution": "GEN-10, core COMPONENT-CATALOG-DOMAIN (minor 6): `secrets.open {key: \"component-catalog\", operations: [\"sign\"]}` (msp-it only) and `identity.sign {handle, domain: \"component-catalog-v2\", key_id, payload_b64}`; the core writes the node-verified frame. Core `min_minor` 6. The cut imports `OZMA_COMPONENT_CATALOG_SIGNING_KEY` into the core key store."
     }
-  ]
+  ],
+  "port": {
+    "branch": "controller-migration/r-msp-it",
+    "commit": "43a4bacf7",
+    "status": "impl"
+  }
 }

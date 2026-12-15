@@ -5,7 +5,7 @@
     "version": "0.1.0",
     "contract": {
       "major": 1,
-      "minor": 1
+      "minor": 5
     },
     "implementation": "python-process",
     "origin": {
@@ -24,8 +24,14 @@
       {
         "contract": "org.ozma.controller.core",
         "major": 1,
-        "min_minor": 0,
+        "min_minor": 6,
         "methods": [
+          "resources.check",
+          "resources.clear_owner",
+          "resources.get_acl",
+          "resources.list_accessible",
+          "resources.set_grant",
+          "resources.set_owner",
           "settings.get"
         ]
       },
@@ -102,6 +108,33 @@
         ],
         "scope": "read",
         "kind": "http"
+      },
+      {
+        "id": "transcription.session_id.write",
+        "path": "/api/v1/transcription/{session_id}",
+        "methods": [
+          "DELETE"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "transcription.session_id.grants.read",
+        "path": "/api/v1/transcription/{session_id}/grants",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "transcription.session_id.grants.write",
+        "path": "/api/v1/transcription/{session_id}/grants",
+        "methods": [
+          "PUT"
+        ],
+        "scope": "write",
+        "kind": "http"
       }
     ],
     "events": {
@@ -146,17 +179,11 @@
         "access": "read"
       },
       {
-        "id": "seerr-api-key",
-        "kind": "secret",
-        "name": "voice.seerr-api-key",
-        "use": "exclusive",
-        "access": "read"
-      },
-      {
-        "id": "jellyfin-token",
-        "kind": "secret",
-        "name": "voice.jellyfin-token",
-        "use": "exclusive",
+        "id": "models",
+        "kind": "storage",
+        "name": "voice/models",
+        "use": "shared",
+        "share_within": "mesh",
         "access": "read"
       }
     ],
@@ -166,6 +193,18 @@
         "revision": "1"
       },
       "instance_key": "singleton"
-    }
+    },
+    "objects": [
+      {
+        "type": "transcription-session",
+        "actions": [
+          "read",
+          "stop",
+          "delete",
+          "share"
+        ],
+        "description": "A live transcription session and its segments; the principal that started it owns it"
+      }
+    ]
   }
 }

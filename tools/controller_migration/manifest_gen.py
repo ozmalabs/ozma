@@ -89,14 +89,14 @@ A3_FILES = {
     "openapi_working_tree": A3_DIR / "openapi-working-tree.json",
 }
 CAPS_DIR = REPO / "capabilities"
-DEFAULT_SDK = REPO.parent / "ozma-wt" / "sdk-a47"
+DEFAULT_SDK = REPO.parent / "ozma-wt" / "sdk-a48"
 SELF = Path(__file__).resolve()
 
 SCHEMA = "org.ozma.controller-capability/1"
 CONTRACT_PREFIX = "org.ozma.controller"
-ABI = {"major": 1, "minor": 0}            # capability contract ABI of a manifest without 1.1 to 1.4 features
-ABI_SERVED = {"major": 1, "minor": 4}     # ABI the core serves (A4.7, revision 7: 1.4)
-CONTRACT_REVISION = "A4.7, SDK `2586ada`, revision 7"
+ABI = {"major": 1, "minor": 0}            # capability contract ABI of a manifest without 1.1 to 1.5 features
+ABI_SERVED = {"major": 1, "minor": 5}     # ABI the core serves (A4.8, revision 8: 1.5)
+CONTRACT_REVISION = "A4.8, SDK `7b01b98`, revision 8"
 CORE = "core"
 # Capabilities generated only as an inventory draft (manifest.draft.json), whose
 # directory is otherwise owned by someone else. Empty since K-media generates
@@ -115,7 +115,7 @@ LOCAL_POLICY_FILE = "local-policy.json"
 VERSION = "0.1.0"
 SKIP_PARTS = {"tests", "__pycache__", "node_modules"}   # same as capability_map.SKIP_PARTS
 
-# Patterns from the A4 schemas (controller-capability-v1 at 2586ada, revision 7).
+# Patterns from the A4 schemas (controller-capability-v1 at 7b01b98, revision 8).
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
 SEGMENT = r"[a-z0-9][a-z0-9_-]*"
 NAME_RE = re.compile(rf"^(?=.{{1,128}}$){SEGMENT}(\.{SEGMENT})+$")          # contract and topic names
@@ -145,6 +145,8 @@ FORWARD_HEADERS_DEFAULT = ("content-type", "cache-control", "etag", "last-modifi
 FORWARD_HEADERS_FORBIDDEN = frozenset({"set-cookie", "www-authenticate", "proxy-authenticate", "content-length",
                                        "authorization", "cookie", "proxy-authorization"}) | HOP_BY_HOP
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+# ABI 1.5 forward.content_types entries (revision 8): lowercase type/subtype, no parameters.
+MEDIA_TYPE_RE = re.compile(r"^[a-z0-9][a-z0-9!#$&^_.+-]{0,63}/[a-z0-9][a-z0-9!#$&^_.+-]{0,63}\Z")
 HTTP_METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
 SCOPE_RANK = {"read": 0, "write": 1, "admin": 2}
 SCOPE_CONST = {"SCOPE_READ": "read", "SCOPE_WRITE": "write", "SCOPE_ADMIN": "admin"}
@@ -168,7 +170,8 @@ MIDDLEWARE_SHA256 = {
 CONTRACT_BATCHES = (("a4_4", "revision_4", "A4.4, SDK `3a38e61`, revision 4"),
                     ("a4_5", "revision_5", "A4.5, SDK `6e56c97`, revision 5"),
                     ("a4_6", "revision_6", "A4.6, SDK `a7e1155`, revision 6"),
-                    ("a4_7", "revision_7", CONTRACT_REVISION))
+                    ("a4_7", "revision_7", "A4.7, SDK `2586ada`, revision 7"),
+                    ("a4_8", "revision_8", CONTRACT_REVISION))
 
 
 class GenError(Exception):
@@ -1047,8 +1050,8 @@ def check_forward(where: str, fwd, kind: str) -> str:
     and return its description for the route basis."""
     if kind != "http":
         raise GenError(f"{where}.forward is for http routes")
-    if not isinstance(fwd, dict) or set(fwd) - {"errors", "headers", "pass_typed"}:
-        raise GenError(f"{where}.forward must be {{errors?, headers?, pass_typed?}}")
+    if not isinstance(fwd, dict) or set(fwd) - {"errors", "headers", "pass_typed", "content_types"}:
+        raise GenError(f"{where}.forward must be {{errors?, headers?, pass_typed?, content_types?}}")
     if fwd.get("errors", "map") not in ("map", "relay"):
         raise GenError(f"{where}.forward.errors must be map or relay")
     typed = check_pass_typed(where, fwd["pass_typed"], fwd.get("errors", "map")) if "pass_typed" in fwd else ""
@@ -1065,11 +1068,25 @@ def check_forward(where: str, fwd, kind: str) -> str:
         if (not isinstance(name, str) or not FORWARD_HEADER_RE.match(name) or name in FORWARD_HEADERS_FORBIDDEN
                 or name.startswith(("ozma-", "access-control-"))):
             raise GenError(f"{where}.forward header {name!r} is not allowed")
+    types = ""
+    if "content_types" in fwd:
+        # Revision 8 (ABI 1.5), as tools/controller_capability.py check_forward_policy.
+        ct = fwd["content_types"]
+        if (not isinstance(ct, list) or not 1 <= len(ct) <= 16 or len(set(map(str, ct))) != len(ct)
+                or any(not isinstance(t, str) or not MEDIA_TYPE_RE.match(t) for t in ct)):
+            raise GenError(f"{where}.forward.content_types must list 1 to 16 distinct lowercase type/subtype media "
+                           "types without parameters")
+        for name in ("content-type", "x-content-type-options"):
+            if name in add:
+                raise GenError(f"{where}.forward.content_types sets {name}; headers.add may not")
+        types = ("content types " + ", ".join(f"`{t}`" for t in ct)
+                 + " only (ABI 1.5; others 502 `node_content_type_rejected`, `nosniff`)")
     kept = FORWARD_HEADERS_DEFAULT if keep is None else keep
     return (f"forward errors {fwd.get('errors', 'map')}, keeps "
             + (", ".join(f"`{h}`" for h in kept) or "no node header")
             + (" (default)" if keep is None else "")
             + ("".join(f", sets `{k}: {v}`" for k, v in sorted(add.items())))
+            + (f"; {types}" if types else "")
             + (f"; {typed}" if typed else ""))
 
 
@@ -1864,6 +1881,40 @@ def abi14_manifest_features(manifest: dict) -> list[str]:
     return [f"route `{route['id']}` browser_session" for route in manifest["routes"] if "browser_session" in route]
 
 
+def abi15_manifest_features(manifest: dict) -> list[str]:
+    """The ABI 1.5 manifest fields a manifest uses (revision 8), as
+    tools/controller_capability.py abi15_manifest_features: route forward.content_types
+    and objects (per-object permissions)."""
+    used = [f"route `{route['id']}` forward content_types" for route in manifest["routes"]
+            if "content_types" in route.get("forward", {})]
+    if manifest.get("objects"):
+        used.append("`objects` (" + ", ".join(f"`{o['type']}`" for o in manifest["objects"]) + ")")
+    return used
+
+
+OBJECT_TYPE_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}\Z")
+OBJECT_ACTION_RE = re.compile(r"^[a-z][a-z0-9_]{0,31}\Z")
+
+
+def check_objects(cap: str, objects) -> None:
+    """Validate manifest `objects` from overrides (revision 8 *Object permissions*), as
+    tools/controller_capability.py check_objects."""
+    where = f"{cap}/overrides.json: manifest.objects"
+    if not isinstance(objects, list) or not 1 <= len(objects) <= 32:
+        raise GenError(f"{where} must list 1 to 32 object types")
+    seen = set()
+    for o in objects:
+        if not isinstance(o, dict) or set(o) - {"type", "actions", "description"} or not {"type", "actions"} <= set(o):
+            raise GenError(f"{where} entries are {{type, actions, description?}}")
+        if not isinstance(o["type"], str) or not OBJECT_TYPE_RE.match(o["type"]) or o["type"] in seen:
+            raise GenError(f"{where} type {o['type']!r} is invalid or repeated")
+        seen.add(o["type"])
+        acts = o["actions"]
+        if (not isinstance(acts, list) or not 1 <= len(acts) <= 16 or len(set(map(str, acts))) != len(acts)
+                or any(not isinstance(a, str) or not OBJECT_ACTION_RE.match(a) for a in acts) or "read" not in acts):
+            raise GenError(f"{where} type {o['type']}: 1 to 16 distinct action names including read")
+
+
 FAULTS = ("invalid_request", "denied", "not_found", "conflict", "resource_exhausted", "unsupported",
           "backend_unavailable", "unavailable", "uncertain")
 FAULT_CODE_RE = re.compile(r"[a-z0-9_.]{1,64}")
@@ -2552,6 +2603,8 @@ def build_capability(inputs: Inputs, cap: str, out_dir: Path) -> dict:
             if forbidden in ov["manifest"]:
                 raise GenError(f"{cap}/overrides.json: manifest.{forbidden} is generated; use routes/events overrides")
         manifest = merge_patch(manifest, ov["manifest"])
+        if "objects" in manifest:
+            check_objects(cap, manifest["objects"])
         is_python = manifest.get("implementation") == "python-process"
     if not is_python:
         manifest.pop("worker_group", None)
@@ -2610,8 +2663,11 @@ def build_capability(inputs: Inputs, cap: str, out_dir: Path) -> dict:
     # Revision 7: minor 4 when a route uses browser_session (a principal or
     # auth_failed on an auth none route is invalid_request below 1.4).
     abi14_reasons = abi14_manifest_features(manifest)
-    minor = (4 if abi14_reasons else 3 if abi13_reasons else 2 if abi12_reasons else 1 if abi_reasons
-             else ABI["minor"])
+    # Revision 8: minor 5 when a route uses forward.content_types (a core below 1.5
+    # would pass the node's content type unchecked).
+    abi15_reasons = abi15_manifest_features(manifest)
+    minor = (5 if abi15_reasons else 4 if abi14_reasons else 3 if abi13_reasons else 2 if abi12_reasons
+             else 1 if abi_reasons else ABI["minor"])
     manifest["contract"] = {"major": ABI["major"], "minor": minor}
     for r in manifest["requires"]:
         if not NAME_RE.match(r["contract"]):
@@ -2673,7 +2729,7 @@ def build_capability(inputs: Inputs, cap: str, out_dir: Path) -> dict:
     md = render_contract_md(inputs, cap, manifest, details, shapes, rpc_rows, event_rows, sub_rows, requires_rows,
                             deps, removed, issues, ov, gate, decision_rows, req_notes, review.rows, dead,
                             local_policy, abi_reasons=abi_reasons, abi12_reasons=abi12_reasons,
-                            abi13_reasons=abi13_reasons, abi14_reasons=abi14_reasons,
+                            abi13_reasons=abi13_reasons, abi14_reasons=abi14_reasons, abi15_reasons=abi15_reasons,
                             libraries=libraries, library_rows=library_rows, library_edges=library_edges,
                             prec_pairs=prec_pairs, fixture_prov=fixture_prov, fixtures=fixtures, moved=core_moved,
                             new_details=new_details, port=port)
@@ -2800,7 +2856,7 @@ def render_libraries(w, cap, libraries, library_rows, library_edges):
 def render_contract_md(inputs, cap, manifest, details, shapes, rpc_rows, event_rows, sub_rows, requires_rows,
                        deps, removed, issues, ov, gate, decision_rows, req_notes, reviewed_rows=(), dead=None,
                        local_policy=None, abi_reasons=(), abi12_reasons=(), abi13_reasons=(), abi14_reasons=(),
-                       libraries=(),
+                       abi15_reasons=(), libraries=(),
                        library_rows=None,
                        library_edges=(), prec_pairs=(), fixture_prov=None, fixtures=(), moved=None,
                        new_details=(), port=None) -> str:
@@ -2815,7 +2871,15 @@ def render_contract_md(inputs, cap, manifest, details, shapes, rpc_rows, event_r
     w(f"- Manifest: `manifest.json` (unsigned source; signed at build/release). Payload schemas: `contract.schema.json`.")
     w(f"- Implementation now: `{manifest['implementation']}`, entrypoint `{manifest['entrypoint']}` (legacy module).")
     abi = manifest["contract"]
-    if abi14_reasons:
+    if abi15_reasons:
+        w(f"- Contract ABI {abi['major']}.{abi['minor']} ({CONTRACT_REVISION}): uses ABI 1.5: "
+          + "; ".join(abi15_reasons) + "."
+          + (" Also ABI 1.4: " + "; ".join(abi14_reasons) + "." if abi14_reasons else "")
+          + (" Also ABI 1.3: " + "; ".join(abi13_reasons) + "." if abi13_reasons else "")
+          + (" Also ABI 1.2: " + "; ".join(abi12_reasons) + "." if abi12_reasons else "")
+          + (" Also ABI 1.1: " + "; ".join(abi_reasons) + "." if abi_reasons else "")
+          + " Loads only on a core serving 1.5.")
+    elif abi14_reasons:
         w(f"- Contract ABI {abi['major']}.{abi['minor']} ({CONTRACT_REVISION}): uses ABI 1.4: "
           + "; ".join(abi14_reasons) + "."
           + (" Also ABI 1.3: " + "; ".join(abi13_reasons) + "." if abi13_reasons else "")
@@ -2835,7 +2899,7 @@ def render_contract_md(inputs, cap, manifest, details, shapes, rpc_rows, event_r
     else:
         w(f"- Contract ABI {abi['major']}.{abi['minor']} ({CONTRACT_REVISION}): "
           + ("uses ABI 1.1: " + "; ".join(abi_reasons) + "." if abi_reasons
-             else "uses no ABI 1.1 to 1.4 feature, so it stays 1.0 and loads on any core from 1.0."))
+             else "uses no ABI 1.1 to 1.5 feature, so it stays 1.0 and loads on any core from 1.0."))
     if port:
         w(f"- Port (R-{cap}): branch `{port['branch']}` at `{port['commit']}`, status "
           + ("**impl** (R-" + cap + ".impl delivered)"
@@ -2984,6 +3048,17 @@ def render_contract_md(inputs, cap, manifest, details, shapes, rpc_rows, event_r
         for r in bs_routes:
             w(f"| `{r['id']}` | {', '.join(r['methods'])} | "
               + (f"`{r['credential']['kind']}`" if "credential" in r else "no") + " |")
+        w("")
+    if manifest.get("objects"):
+        w("Object permissions (ABI 1.5, A4.8 *Object permissions*, core OBJECT-PERMISSIONS): the core keeps an owner "
+          "and grants per object of these types. Allowed: `admin` scope, the owner, or an unexpired grant to the "
+          "principal or its core role listing the action; read scope alone allows nothing. `share` holders grant "
+          "only actions they hold, never `share`.")
+        w("")
+        w("| Object type | Actions | Description |")
+        w("|---|---|---|")
+        for o in manifest["objects"]:
+            w(f"| `{o['type']}` | {', '.join(f'`{a}`' for a in o['actions'])} | {o.get('description', '')} |")
         w("")
     fwd_routes = [r for r in manifest["routes"] if "forward" in r]
     if fwd_routes:
@@ -3284,7 +3359,7 @@ def build_core(inputs: Inputs, out_dir: Path) -> dict:
                         for p in inputs.graph["topics"].get(legacy, []) if p["capability"] == CORE), None)
             defs[f"event.{t['topic']}"] = mark_qref(event_data_schema(inputs, src)) if src else {"type": "object"}
     known = {"$comment", "notes", "todo", "operations", "topics", "extension_points", "imports", "unmapped", "defs",
-             "routes", "http", "decisions", "local_policy", "fallback_routes", "a4_4", "a4_5", "a4_6", "a4_7", "revisions",
+             "routes", "http", "decisions", "local_policy", "fallback_routes", "a4_4", "a4_5", "a4_6", "a4_7", "a4_8", "revisions",
              "group_notes"}
     unknown = sorted(set(ov) - known)
     if unknown:
@@ -3298,7 +3373,7 @@ def build_core(inputs: Inputs, out_dir: Path) -> dict:
     minor = core_minor(ov)
     for what, items in (("decision", ov.get("decisions", [])), ("a4_4", ov.get("a4_4", [])),
                         ("a4_5", ov.get("a4_5", [])), ("a4_6", ov.get("a4_6", [])),
-                        ("a4_7", ov.get("a4_7", []))):
+                        ("a4_7", ov.get("a4_7", [])), ("a4_8", ov.get("a4_8", []))):
         ids = [x["id"] for x in items]
         if len(ids) != len(set(ids)):
             raise GenError(f"core/overrides.json: duplicate {what} IDs")
@@ -3403,6 +3478,7 @@ def build_core(inputs: Inputs, out_dir: Path) -> dict:
         "a4_5": ov.get("a4_5", []),
         "a4_6": ov.get("a4_6", []),
         "a4_7": ov.get("a4_7", []),
+        "a4_8": ov.get("a4_8", []),
         "issue_owner": issue_owner,
         "issue_status": issue_status,
         "local_policy_defs": ov.get("local_policy", {}),

@@ -29,7 +29,10 @@
           "nodes.get",
           "nodes.http",
           "nodes.list",
+          "secrets.close",
           "secrets.open",
+          "secrets.seal",
+          "secrets.unseal",
           "settings.get"
         ]
       },

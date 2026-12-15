@@ -526,7 +526,7 @@
     },
     "resources.set_owner": {
       "group": "resource ownership (RES-10)",
-      "description": "Register who owns a resource a capability provides (for example a proxied service), so the core's sharing checks resolve ownership without calling the capability back (replaces SharingManager's `ownership_resolver` -> `ServiceProxyManager.get_service`). The calling capability becomes the resource's provider; only it may change or clear the entry (`conflict` otherwise). Entries are removed when the capability unregisters. Publishes `resource.owner_changed`.",
+      "description": "Register who owns a resource a capability provides (for example a proxied service), so the core's sharing checks resolve ownership without calling the capability back (replaces SharingManager's `ownership_resolver` -> `ServiceProxyManager.get_service`). The calling capability becomes the resource's provider; only it may change or clear the entry (`conflict` otherwise). Entries are removed when the capability unregisters. Publishes `resource.owner_changed`. From minor 6 (OBJECT-PERMISSIONS): for a `type` the caller declares in its manifest `objects`, the entry is also the object's permission record (`objectAcl`): `set_owner` on a new object creates it with no grants, usually with the creating request's principal as owner; on an existing one it keeps the grants. Only the provider changes the owner (ownership transfer has no user route in this minor).",
       "request": {
         "type": "object",
         "additionalProperties": false,
@@ -559,7 +559,7 @@
     },
     "resources.clear_owner": {
       "group": "resource ownership (RES-10)",
-      "description": "Remove an ownership entry the caller registered.",
+      "description": "Remove an ownership entry the caller registered. From minor 6 it also removes the object's grants (delete the object).",
       "request": {
         "type": "object",
         "additionalProperties": false,
@@ -694,7 +694,7 @@
     },
     "secrets.open": {
       "group": "secrets",
-      "description": "Open a scoped handle (C4 shape, K-core.5). Lease form `{lease, operations, ttl_ms?}`: a `secret` lease of the caller's serving manifest, operations from `seal`, `unseal`, `mac`; lease secret names under `core.` are reserved. Key form `{key, operations: [\"sign\"], ttl_ms?}`: a core key (`controller-identity`, `mesh-ca`, `mesh-ca-x509`) that only its local allow-list may open (controller identity: msp-it, mesh-connect; both mesh CA keys: mesh-connect; from minor 5 `jwt`: identity-services, OIDC-ID-TOKEN-DOMAIN; A4-GRANT). The handle is bound to the caller's capability, generation, operations and expiry, at most 64 per capability, and revoked at unregister; no operation returns key material (gate C4). Faults: `denied` (no such secret lease, reserved name, an operation the target does not allow, a key outside its allow-list, or a generation that is not serving), `invalid_request` (malformed arguments), `resource_exhausted` (64 open handles), `unavailable` (the key is not available, e.g. the mesh CA is disabled). Minor 4 renamed `resource` to `lease` and added `operations`, `ttl_ms` and the key form (C4-WIRE-NAMES).",
+      "description": "Open a scoped handle (C4 shape, K-core.5). Lease form `{lease, operations, ttl_ms?}`: a `secret` lease of the caller's serving manifest, operations from `seal`, `unseal`, `mac`; lease secret names under `core.` are reserved. Key form `{key, operations: [\"sign\"], ttl_ms?}`: a core key (`controller-identity`, `mesh-ca`, `mesh-ca-x509`) that only its local allow-list may open (controller identity: msp-it, mesh-connect; both mesh CA keys: mesh-connect; from minor 5 `jwt`: identity-services, OIDC-ID-TOKEN-DOMAIN; from minor 6 `component-catalog`: msp-it, COMPONENT-CATALOG-DOMAIN; A4-GRANT). The handle is bound to the caller's capability, generation, operations and expiry, at most 64 per capability, and revoked at unregister; no operation returns key material (gate C4). Faults: `denied` (no such secret lease, reserved name, an operation the target does not allow, a key outside its allow-list, or a generation that is not serving), `invalid_request` (malformed arguments), `resource_exhausted` (64 open handles), `unavailable` (the key is not available, e.g. the mesh CA is disabled). Minor 4 renamed `resource` to `lease` and added `operations`, `ttl_ms` and the key form (C4-WIRE-NAMES).",
       "request": {
         "oneOf": [
           {
@@ -744,9 +744,10 @@
                   "controller-identity",
                   "mesh-ca",
                   "mesh-ca-x509",
-                  "jwt"
+                  "jwt",
+                  "component-catalog"
                 ],
-                "description": "`jwt` from minor 5 (`x-ozma-minor` 5): the JWT signing ring, for `identity.sign` domain `oidc-id-token-v1` only."
+                "description": "`jwt` from minor 5 (`x-ozma-minor` 5): the JWT signing ring, for `identity.sign` domain `oidc-id-token-v1` only. `component-catalog` from minor 6 (COMPONENT-CATALOG-DOMAIN): the node component catalog signing key, imported from legacy `OZMA_COMPONENT_CATALOG_SIGNING_KEY`, for `identity.sign` domain `component-catalog-v2` only; msp-it only."
               },
               "operations": {
                 "type": "array",
@@ -1020,11 +1021,11 @@
     },
     "identity.sign": {
       "group": "secrets",
-      "callers": "msp-it, mesh-connect; identity-services for `oidc-id-token-v1` only (allow-list, A4-GRANT)",
+      "callers": "msp-it, mesh-connect; identity-services for `oidc-id-token-v1` only; msp-it for `component-catalog-v2` only (allow-list, A4-GRANT)",
       "legacy": [
         "transport.sign"
       ],
-      "description": "Sign under an explicit signing domain with a handle from `secrets.open {key, operations: [\"sign\"]}` (A6: distinct domains, no implicit trust transfer; C4 shape, K-core.5). Domains: `scoped` (controller identity; the core signs `ozma-controller-identity-v1/<caller>/<label>` over `payload_b64`, so a capability cannot sign another's domain), `mesh-node-certificate-v1` (mesh CA; `NodeCertificate.to_bytes()` built by the core from the typed fields), `mesh-x509-tbs-v1` (C4.1, `mesh-ca-x509` key, current CA only: a DER to-be-signed leaf certificate the core checks against its TBS policy: end-entity issued by this CA, BasicConstraints CA:false and critical, validity at most 366 days, notBefore within the clock-skew window, SAN one node ID equal to the subject CN; else `denied`) and `mesh-revocation-feed-v1` (C4.1, `mesh-ca-x509` key: the exact canonical revocation body naming `key_id`, issued within 300 s and expiring 1 to 3600 s later; the previous CA signs only while its overlap lasts, so dual-signed feeds call once per CA). Faults: `denied` (domain and key mismatch, policy refusal, previous CA outside the overlap), `not_found` (unknown `key_id` or handle), `invalid_request` (malformed fields). Replaces callers holding `IdentityKeyPair` and `MeshCaIssuer`. Minor 4 replaced `{domain, data_b64}` with these per-domain forms (C4-WIRE-NAMES). Minor 5 (OIDC-ID-TOKEN-DOMAIN, from R-identity-services): domain `oidc-id-token-v1` with a `jwt` key handle (`secrets.open {key: \"jwt\", operations: [\"sign\"]}`, identity-services only) over `claims_b64`, answered `{token, key_id, algorithm, domain}`: the core writes the JWS header (`alg`, `typ: JWT`, `kid` of the current JWT key) and signs with the current JWT key, so the token verifies against `GET /auth/jwks`. It refuses (`denied`) claims without `iss`, `sub`, `aud`, `iat` and `exp`, with `scopes` (so an ID token is never a controller API credential), with `iss` other than the configured issuer, or living more than 3600 s; a core below minor 5 answers `invalid_request` for the domain.",
+      "description": "Sign under an explicit signing domain with a handle from `secrets.open {key, operations: [\"sign\"]}` (A6: distinct domains, no implicit trust transfer; C4 shape, K-core.5). Domains: `scoped` (controller identity; the core signs `ozma-controller-identity-v1/<caller>/<label>` over `payload_b64`, so a capability cannot sign another's domain), `mesh-node-certificate-v1` (mesh CA; `NodeCertificate.to_bytes()` built by the core from the typed fields), `mesh-x509-tbs-v1` (C4.1, `mesh-ca-x509` key, current CA only: a DER to-be-signed leaf certificate the core checks against its TBS policy: end-entity issued by this CA, BasicConstraints CA:false and critical, validity at most 366 days, notBefore within the clock-skew window, SAN one node ID equal to the subject CN; else `denied`) and `mesh-revocation-feed-v1` (C4.1, `mesh-ca-x509` key: the exact canonical revocation body naming `key_id`, issued within 300 s and expiring 1 to 3600 s later; the previous CA signs only while its overlap lasts, so dual-signed feeds call once per CA). Faults: `denied` (domain and key mismatch, policy refusal, previous CA outside the overlap), `not_found` (unknown `key_id` or handle), `invalid_request` (malformed fields). Replaces callers holding `IdentityKeyPair` and `MeshCaIssuer`. Minor 4 replaced `{domain, data_b64}` with these per-domain forms (C4-WIRE-NAMES). Minor 5 (OIDC-ID-TOKEN-DOMAIN, from R-identity-services): domain `oidc-id-token-v1` with a `jwt` key handle (`secrets.open {key: \"jwt\", operations: [\"sign\"]}`, identity-services only) over `claims_b64`, answered `{token, key_id, algorithm, domain}`: the core writes the JWS header (`alg`, `typ: JWT`, `kid` of the current JWT key) and signs with the current JWT key, so the token verifies against `GET /auth/jwks`. It refuses (`denied`) claims without `iss`, `sub`, `aud`, `iat` and `exp`, with `scopes` (so an ID token is never a controller API credential), with `iss` other than the configured issuer, or living more than 3600 s; a core below minor 5 answers `invalid_request` for the domain. Minor 6 (COMPONENT-CATALOG-DOMAIN, from R-msp-it MSP-CATALOG-SIGN): domain `component-catalog-v2` with a `component-catalog` key handle (`secrets.open {key: \"component-catalog\", operations: [\"sign\"]}`, msp-it only) over `payload_b64` and the `key_id` the handle was opened for: the core signs `ozma-component-catalog-v2 || 0x00 || suite || u32be(len key_id) || key_id || payload`, the frame ozma-component verifies on the node, and answers `{signature_b64, key_id, algorithm, domain}`. The `scoped` domain cannot serve here: its `ozma-controller-identity-v1/<caller>/<label>` prefix is not what nodes verify. A core below minor 6 answers `invalid_request` for the domain.",
       "request": {
         "oneOf": [
           {
@@ -1163,6 +1164,36 @@
                 "type": "string",
                 "maxLength": 21848,
                 "description": "base64url of the UTF-8 JSON claims object of an OIDC ID token."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "handle",
+              "domain",
+              "key_id",
+              "payload_b64"
+            ],
+            "x-ozma-minor": 6,
+            "properties": {
+              "handle": {
+                "$ref": "#/$defs/secretHandle"
+              },
+              "domain": {
+                "const": "component-catalog-v2"
+              },
+              "key_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "description": "The catalog key ID (legacy `OZMA_COMPONENT_CATALOG_KEY_ID`), framed into the signed bytes; must name the key the handle was opened for."
+              },
+              "payload_b64": {
+                "type": "string",
+                "maxLength": 87384,
+                "description": "base64 of the canonical catalog payload bytes (`CatalogPayload`)."
               }
             }
           }
@@ -2127,6 +2158,180 @@
           }
         }
       }
+    },
+    "resources.check": {
+      "group": "resource ownership (RES-10)",
+      "minor": 6,
+      "description": "Whether the request principal may perform `action` on one object (OBJECT-PERMISSIONS, revision 8 *Object permissions*): `admin` scope, the owner, or an unexpired grant to the principal or its role that lists the action. Read scope alone allows nothing. The principal is the request the call carries `on_behalf_of` (its principal, scopes and, for users, the core role); a call without `on_behalf_of` is `invalid_request`. Only the provider of the object type (the capability whose manifest `objects` declares it) may call this for the type: `denied` otherwise. An action the type does not declare is `invalid_request`. An object with no record answers `{allowed: false}`.",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "resource",
+          "action"
+        ],
+        "properties": {
+          "resource": {
+            "$ref": "#/$defs/resourceRef"
+          },
+          "action": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,31}$"
+          }
+        }
+      },
+      "response": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "allowed"
+        ],
+        "properties": {
+          "allowed": {
+            "type": "boolean"
+          },
+          "via": {
+            "enum": [
+              "admin",
+              "owner",
+              "grant"
+            ],
+            "description": "Present when allowed."
+          }
+        }
+      }
+    },
+    "resources.list_accessible": {
+      "group": "resource ownership (RES-10)",
+      "minor": 6,
+      "description": "IDs of the objects of `type` on which the request principal may perform `action` (default `read`), for filtering list answers; with `ids`, only those of the given IDs. The principal is the request the call carries `on_behalf_of` (its principal, scopes and, for users, the core role); a call without `on_behalf_of` is `invalid_request`. Only the provider of the object type (the capability whose manifest `objects` declares it) may call this for the type: `denied` otherwise. An action the type does not declare is `invalid_request`.",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "type"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+          },
+          "action": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,31}$"
+          },
+          "ids": {
+            "type": "array",
+            "maxItems": 1024,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          }
+        }
+      },
+      "response": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ids"
+        ],
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "resources.get_acl": {
+      "group": "resource ownership (RES-10)",
+      "minor": 6,
+      "description": "The permission record of one object, for its grants route. The request principal must be the owner, an admin or a holder of `share` on it (`denied` otherwise), since grants name other principals. The principal is the request the call carries `on_behalf_of` (its principal, scopes and, for users, the core role); a call without `on_behalf_of` is `invalid_request`. Only the provider of the object type (the capability whose manifest `objects` declares it) may call this for the type: `denied` otherwise. An action the type does not declare is `invalid_request`. `not_found` when the object has no record.",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "resource"
+        ],
+        "properties": {
+          "resource": {
+            "$ref": "#/$defs/resourceRef"
+          }
+        }
+      },
+      "response": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "acl",
+          "revision"
+        ],
+        "properties": {
+          "acl": {
+            "$ref": "#/$defs/objectAcl"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      }
+    },
+    "resources.set_grant": {
+      "group": "resource ownership (RES-10)",
+      "minor": 6,
+      "description": "Set one grantee's actions on an object; an empty `actions` revokes its grant. The owner and admins may grant any declared action, `share` included; a holder of `share` only actions it holds, never `share`, and never changes a grant that holds `share` (`denied`). Nobody grants to the owner, and an expiry in the past is refused (`invalid_request`); a 65th grant is `resource_exhausted`; `expected_revision` that is not current is `conflict`. The principal is the request the call carries `on_behalf_of` (its principal, scopes and, for users, the core role); a call without `on_behalf_of` is `invalid_request`. Only the provider of the object type (the capability whose manifest `objects` declares it) may call this for the type: `denied` otherwise. An action the type does not declare is `invalid_request`. Publishes `resource.grants_changed`.",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "resource",
+          "grantee",
+          "actions"
+        ],
+        "properties": {
+          "resource": {
+            "$ref": "#/$defs/resourceRef"
+          },
+          "grantee": {
+            "$ref": "#/$defs/objectGrantee"
+          },
+          "actions": {
+            "type": "array",
+            "maxItems": 16,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,31}$"
+            }
+          },
+          "expires_at_ms": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      },
+      "response": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "revision"
+        ],
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      }
     }
   },
   "topics": [
@@ -2465,6 +2670,32 @@
           },
           "state": {
             "$ref": "#/$defs/lifecycleState"
+          }
+        }
+      }
+    },
+    {
+      "topic": "org.ozma.controller.core.resource.grants_changed",
+      "legacy": [],
+      "description": "An object's grants changed (OBJECT-PERMISSIONS, minor 6). Carries no grantee, so subscribers learn nothing about who was granted; a capability that caches list filters drops its cache.",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "resource",
+          "provider",
+          "revision"
+        ],
+        "properties": {
+          "resource": {
+            "$ref": "#/$defs/resourceRef"
+          },
+          "provider": {
+            "$ref": "#/$defs/capabilityId"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1
           }
         }
       }
@@ -2948,6 +3179,13 @@
         "stream_path": {
           "type": "string",
           "description": "HLS manifest path on `stream_port` (`NodeInfo.stream_path`)."
+        },
+        "video_rtp_port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535,
+          "x-ozma-minor": 6,
+          "description": "UDP port on which the node sends H.265 RTP video to the controller (mDNS TXT `video_rtp_port`, registration field of the same name); omitted when the node advertises none. Legacy `rtp_receiver.py:120` read `getattr(node, \"video_rtp_port\", None)`, which `NodeInfo` never had, so RTP receivers never started; video-streams starts one per node that has it (VS-RTP-PORT, from R-video-streams). Sent by cores from minor 6; absent before, which a caller treats as \"no RTP\"."
         }
       }
     },
@@ -3171,6 +3409,99 @@
       "type": "string",
       "pattern": "^[A-Za-z0-9_-]{16,128}$",
       "description": "Opaque node-credential handle bound to one capability generation, one node, the granted methods and path prefix. Never a node token."
+    },
+    "objectGrantee": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "id"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "user",
+            "node",
+            "service",
+            "role"
+          ],
+          "description": "A principal kind, or role: every user whose core role is id."
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "description": "Copied from org.ozma.controller-capability/1 revision 8 (*Object permissions*)."
+    },
+    "objectGrant": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "grantee",
+        "actions"
+      ],
+      "properties": {
+        "grantee": {
+          "$ref": "#/$defs/objectGrantee"
+        },
+        "actions": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,31}$"
+          }
+        },
+        "expires_at_ms": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "description": "Copied from org.ozma.controller-capability/1 revision 8 (*Object permissions*)."
+    },
+    "objectAcl": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "owner",
+        "grants"
+      ],
+      "properties": {
+        "owner": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "id"
+          ],
+          "properties": {
+            "kind": {
+              "enum": [
+                "user",
+                "node",
+                "service"
+              ]
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          }
+        },
+        "grants": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "$ref": "#/$defs/objectGrant"
+          }
+        }
+      },
+      "description": "Revision 8. The permissions of one object as the core keeps them; core contract payloads reference this shape. Copied from org.ozma.controller-capability/1 revision 8 (*Object permissions*)."
     }
   },
   "group_notes": {
@@ -3332,6 +3663,29 @@
       "text": [
         "An `auth: none` route may take an optional browser session (from R-identity-services, for `GET /auth/authorize` and `GET /auth/userinfo`). A4.7 adopts this rule as the ABI 1.4 route field `browser_session: \"optional\"` (revision 7, *Optional browser session*): only on `auth: none` http routes whose methods are all `GET`, `HEAD` or `OPTIONS`, each listed in local policy `browser_session_optional` beside `unauthenticated`. The edge reads `ozma_session` from every `cookie` field and validates it against the core's session store whether or not the request has `authorization` (on an `auth: none` route `authorization` is never a controller credential, so a controller JWT there authenticates nothing). One value, or several equal ones, naming a valid session whose user holds a scope: the edge forwards the user principal with the user's current `scopes`, `session` and `auth_method: browser_session`. An unknown, expired or revoked session, one whose user is deleted or has no scope, or several different values: no principal and `context.auth_failed: true`. No cookie: nothing. The edge never answers 401 or 403 for the session and checks no scope; the handler decides (a login redirect for `auth_failed`). The cookie is never forwarded and never logged. A route credential (A4.5) on the same route is taken from its own sources independently, so the context may hold both. Requests keep no receipt (read route).",
         "Revision 7 drops the interim condition that the request carry no `authorization`: the session is validated beside a route credential, and the handler chooses which counts (for `/auth/userinfo`, the access token when present). `check_context` admits on such a route only no principal or exactly a browser-session user principal; `auth_failed` below ABI 1.4 is `invalid_request`, so the manifest declares contract minor 4. Resolved by A47-OPTIONAL-SESSION."
+      ]
+    },
+    {
+      "id": "COMPONENT-CATALOG-DOMAIN",
+      "minor": 6,
+      "text": [
+        "Node component catalogs are signed by the core (from R-msp-it, MSP-CATALOG-SIGN). msp-it holds no private key: it opens `secrets.open {key: \"component-catalog\", operations: [\"sign\"]}` and calls `identity.sign {handle, domain: \"component-catalog-v2\", key_id, payload_b64}`; the core frames `ozma-component-catalog-v2 || 0x00 || suite || u32be(len key_id) || key_id || payload`, which ozma-component verifies. Without the key the open answers `unavailable` and msp-it answers 503 `Component catalog signing key is not configured`, as legacy did without `OZMA_COMPONENT_CATALOG_SIGNING_KEY`. The cut imports that key into the core key store. Rejected: the `scoped` domain, whose prefix the node verifier does not accept, and a secret lease holding the raw key."
+      ]
+    },
+    {
+      "id": "EDGE-FORWARD-CTYPE",
+      "minor": 6,
+      "text": [
+        "The edge restricts the content type of edge-forwarded node bodies (from R-video-streams S7: the HLS proxy kept the node's `content-type`, so a compromised node could answer `text/html` on a controller-origin GET). A4.8 adopts it as the ABI 1.5 route field `forward.content_types` (revision 8, *Forward content types*): listed media types only, sent as listed without the node's parameters; anything else, no `content-type` or several is 502 `node_content_type_rejected` without the node's body; 204 and 304 pass without a type; every answer on such a route carries `x-content-type-options: nosniff`. At every ABI with `pass_typed`, a passed typed node error is sent as `application/json` whatever `headers.keep` and `headers.add` say about `content-type` (revision 8, *Typed documents are JSON*; the R-video-streams replay showed a typed 404 sent as `image/jpeg`). Applied: video-streams `streams.node_id.hls.filename.read` (contract minor 5)."
+      ]
+    },
+    {
+      "id": "OBJECT-PERMISSIONS",
+      "minor": 6,
+      "text": [
+        "Per-object permissions (user decision for R-voice V1, GEN-10). The core had resource ownership (RES-10: `resources.set_owner`, `get_owner`, `clear_owner`, used by network-services for share checks) and the legacy `SharingManager` grants, which are cross-mesh share grants for proxied services with fixed permissions, not a per-object rule capabilities can call. Users have a core role (`owner`, `member`, `guest`) and scopes; there are no groups. So the primitive extends RES-10 and is defined once in the capability contract (A4.8, revision 8 *Object permissions*, ABI 1.5 manifest `objects`), not per capability.",
+        "A capability declares its object types and actions in `objects`. When it creates an object it calls `resources.set_owner` with the creating request's principal; it checks each action with `resources.check` and filters lists with `resources.list_accessible`, both `on_behalf_of` the request; it serves a grants route per object type that calls `resources.get_acl` and `resources.set_grant` `on_behalf_of` the request; it calls `resources.clear_owner` when the object goes. Allowed: `admin` scope, the owner, or an unexpired grant to the principal or its role listing the action. A read principal without a grant sees nothing of another principal's objects. `share` holders delegate only what they hold.",
+        "Applied: voice `transcription-session` (read, stop, delete, share). Proposed for adoption (each an open item in its owner's cut): security-filtering DLP incidents (SF-DLP-CONTEXT), broadcast session recordings, cameras recordings, clips and guest tokens, rpa-vision test results and agent approvals, remote-access terminal sessions and their scrollback, storage-backup shares and sync folders, observability alerts, media acquisitions (MEDIA-VOICE-PRINCIPAL). Not in this minor: ownership transfer by users, groups, a core-wide grants route (each provider serves its own, so routes stay capability routes with their own scope floor)."
       ]
     }
   ],
@@ -3646,6 +4000,58 @@
       ],
       "text": "An `auth: none` route that takes the browser session when present (R-identity-services: `/auth/authorize` must know whether the browser is signed in without requiring it, and `/auth/userinfo` serves both browsers and OIDC relying parties). A4.6 `check_context` refuses any principal on an `auth: none` route.",
       "revision_7": "Route field `browser_session: \"optional\"` (ABI 1.4) on `auth: none` http routes whose methods are all safe, listed by ID in local policy `browser_session_optional`: a valid `ozma_session` adds the user principal with the user's current `scopes`, `session` and `auth_method: browser_session`; an invalid one adds `auth_failed: true` and no principal; the edge never answers 401 or 403 there and validates the cookie whether or not `authorization` is present. `check_context` admits only that principal on such a route; `auth_failed` below 1.4 is `invalid_request`. Applied: identity-services `auth.authorize.public` and `auth.userinfo.public` (contract minor 4; IDS-OPTIONAL-SESSION resolved)."
+    }
+  ],
+  "a4_8": [
+    {
+      "id": "A48-FORWARD-CTYPE",
+      "status": "resolved",
+      "issues": [
+        "EDGE-FORWARD-CTYPE",
+        "VS-FORWARD-CTYPE"
+      ],
+      "text": "Edge forwards passed the node's `content-type` unchanged by default (`headers.keep`), so a node could answer `text/html` on a controller-origin GET; one route serving two types (HLS playlist and segments) could not limit them (R-video-streams S7).",
+      "revision_8": "ABI 1.5 route field `forward.content_types` (1 to 16 lowercase `type/subtype`, no parameters or wildcards, not beside `headers.add` `content-type` or `x-content-type-options`): every passed node body other than a typed document needs one listed `content-type`, sent as listed; otherwise 502 `node_content_type_rejected` without the body; 204/304 pass untyped; `nosniff` on every answer. Applied: video-streams HLS proxy (`application/vnd.apple.mpegurl`, `video/mp2t`; contract minor 5). ABI 1.5 because a core below it would pass the node's type unchecked, so it must refuse the manifest."
+    },
+    {
+      "id": "A48-TYPED-CTYPE",
+      "status": "resolved",
+      "issues": [
+        "EDGE-FORWARD-CTYPE",
+        "VS-FORWARD-CTYPE"
+      ],
+      "text": "Revision 6 passed a typed node error with the kept and added headers, so `headers.add` `content-type: image/jpeg` on the snapshot and screenshot routes sent a typed JSON 404 as `image/jpeg` (R-video-streams replay).",
+      "revision_8": "A passed typed document is always `content-type: application/json`, at every ABI with `pass_typed` (1.3 and later); other kept and added headers still apply. A correction, not a field: no manifest changes minor. Affects video-streams snapshot and screenshot, nodes-proxy typed routes."
+    },
+    {
+      "id": "A48-READ-STORAGE",
+      "status": "resolved",
+      "issues": [
+        "VOICE-MODELS",
+        "SF-DLP-SCAN-ROOT",
+        "SB-INDEX-ROOTS"
+      ],
+      "text": "Capabilities that read a tree they do not own (whisper.cpp models, the DLP scan root, storage index roots) asked for a models resource kind or a new storage lease kind.",
+      "revision_8": "No new kind: a `storage` lease with `access: read`. The provider chooses the directory from local configuration (it may be an existing operator tree), makes it read-only to the holder, and a read lease has no fence record; `shared` for trees several holders read (no epoch, overlap allow). Vectors pin the manifest and grant forms. Applied: voice `models` (shared), security-filtering `dlp-scan` (exclusive, as the port declares). SB-INDEX-ROOTS stays open for the port and the root list, not for the contract."
+    },
+    {
+      "id": "A48-ICMP-EGRESS",
+      "status": "pending",
+      "issues": [
+        "VS-ICMP-PROBE"
+      ],
+      "text": "video-streams link probes run `ping` to node hosts; egress destinations and ranges allow only `tcp`, `udp`, `http` and `https`, so an enforcing host cannot grant ICMP echo.",
+      "revision_8": "Not changed. Probes are measurements only (a refused ping reads as an unreachable link) and no cut depends on them. Proposal for a later revision: egress `protocol: \"icmp\"` with a host or range and no ports, at a new minor."
+    },
+    {
+      "id": "A48-OBJECT-PERMISSIONS",
+      "status": "resolved",
+      "issues": [
+        "VOICE-TRANSCRIPT-OWNER",
+        "OBJECT-PERMISSIONS"
+      ],
+      "text": "Objects one principal creates (transcription sessions, DLP incidents, recordings, clips) were visible to every principal with the route scope; the user decided for voice V1 that transcripts get an owner and configurable per-object permissions, as a generic primitive.",
+      "revision_8": "ABI 1.5 manifest `objects` (1 to 32 types, 1 to 16 actions each, `read` required, `share` delegates, one provider per type) and the `objectAcl` shape (owner, at most 64 grants to user, node or service principals or a core role, optional expiry). Admin, owner or a matching unexpired grant allows; read scope alone does not; share holders grant only what they hold, never share. The core keeps the records (core OBJECT-PERMISSIONS, `resources.*` at minor 6). Applied: voice."
     }
   ]
 }

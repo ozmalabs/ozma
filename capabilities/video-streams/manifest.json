@@ -5,7 +5,7 @@
     "version": "0.1.0",
     "contract": {
       "major": 1,
-      "minor": 3
+      "minor": 5
     },
     "implementation": "python-process",
     "origin": {
@@ -24,7 +24,7 @@
       {
         "contract": "org.ozma.controller.core",
         "major": 1,
-        "min_minor": 2,
+        "min_minor": 4,
         "methods": [
           "focus.active",
           "nodes.credential.open",
@@ -498,11 +498,13 @@
         "scope": "read",
         "kind": "http",
         "forward": {
+          "content_types": [
+            "application/vnd.apple.mpegurl",
+            "video/mp2t"
+          ],
           "errors": "map",
           "headers": {
-            "keep": [
-              "content-type"
-            ]
+            "keep": []
           },
           "pass_typed": [
             {
@@ -778,6 +780,13 @@
         "egress": {
           "profile": "video-stream-routes"
         }
+      },
+      {
+        "id": "media-http",
+        "kind": "port",
+        "name": "tcp:video-streams-media (frame, MJPEG and HLS references; VS-MEDIA-ROUTES)",
+        "use": "exclusive",
+        "access": "read-write"
       }
     ],
     "dispatch": {

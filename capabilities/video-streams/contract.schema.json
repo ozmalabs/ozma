@@ -77,8 +77,7 @@
       ]
     },
     "http.captures.source_id.mjpeg.read.GET.response": {
-      "contentMediaType": "multipart/x-mixed-replace; boundary=frame",
-      "description": "unbounded MJPEG stream, not JSON"
+      "description": "no body: 307 Temporary Redirect whose `Location` is an HMAC-signed URL on the video-streams `media-http` data plane (60 s to open; the stream then runs until the client leaves, current frame first); 503 without the lease (VS-MEDIA-ROUTES)"
     },
     "http.captures.source_id.read.GET.response": {
       "type": "object"
@@ -559,8 +558,7 @@
       "description": "HLS playlist (`stream.m3u8`) or MPEG-TS segment (`seg_NNNNN.ts`, video/mp2t) proxied from the node, not JSON"
     },
     "http.streams.node_id.mjpeg.read.GET.response": {
-      "contentMediaType": "multipart/x-mixed-replace; boundary=frame",
-      "description": "unbounded MJPEG stream, not JSON"
+      "description": "no body: 307 Temporary Redirect whose `Location` is an HMAC-signed URL on the video-streams `media-http` data plane (60 s to open; the stream then runs until the client leaves, current frame first); 503 without the lease (VS-MEDIA-ROUTES)"
     },
     "http.streams.node_id.read.GET.response": {
       "type": "object",
@@ -821,21 +819,19 @@
           "type": "boolean"
         },
         "content_type": {
-          "enum": [
-            "image/jpeg",
-            "image/png"
-          ]
+          "const": "image/jpeg"
         },
         "url": {
           "type": "string",
-          "description": "single-use URL on the video-streams data plane (VS-MEDIA-ROUTES listener)"
+          "description": "single-use `GET <base>/f/<128-bit id>` on the video-streams `media-http` data plane, valid `expires_ms`; the frame is the source's latest, captured when the method runs"
         },
         "expires_ms": {
           "type": "integer",
-          "minimum": 1
+          "minimum": 1,
+          "description": "30000 from the R-video-streams port"
         }
       },
-      "x-ozma-todo": "VS-SNAPSHOT: reference format and the media listener (VS-MEDIA-ROUTES) are not served yet"
+      "description": "A reference, never the frame (VS-SNAPSHOT, resolved in GEN-10): `available: false` when the source is unknown, not capturing, has no frame within 5 s, or `media-http` is not granted; otherwise `content_type`, `url` and `expires_ms` are present."
     },
     "rpc.display_capture.get_source.request": {
       "type": "object",
@@ -908,14 +904,15 @@
         },
         "url": {
           "type": "string",
-          "description": "single-use URL on the video-streams data plane (media-http lease)"
+          "description": "single-use `GET <base>/f/<128-bit id>` on the video-streams `media-http` data plane, valid `expires_ms`; the frame is the source's latest, captured when the method runs"
         },
         "expires_ms": {
           "type": "integer",
-          "minimum": 1
+          "minimum": 1,
+          "description": "30000 from the R-video-streams port"
         }
       },
-      "x-ozma-todo": "VS-SNAPSHOT: reference format pending agreement with remote-access and rpa-vision"
+      "description": "A reference, never the frame (VS-SNAPSHOT, resolved in GEN-10): `available: false` when the source is unknown, not capturing, has no frame within 5 s, or `media-http` is not granted; otherwise `content_type`, `url` and `expires_ms` are present."
     },
     "rpc.stream.send_key.request": {
       "type": "object",

@@ -1187,10 +1187,10 @@
     "http.saas.write.POST.response": {
       "type": "object"
     },
-    "http.software.hosts.host_id.inventory.public.POST.request": {
+    "http.software.hosts.host_id.inventory.write.POST.request": {
       "$ref": "#/$defs/openapi.InventoryPayload"
     },
-    "http.software.hosts.host_id.inventory.public.POST.response": {
+    "http.software.hosts.host_id.inventory.write.POST.response": {
       "type": "object",
       "properties": {
         "ok": {
