@@ -5,7 +5,8 @@ namespace only; the tests re-execute themselves under ``unshare -rn``).
 
 Copied from R-discovery (``ozma-discovery/tests/support/zc_helper.py`` at
 ``a4f028cb7``) for C8, with: ``OZMA_ZC_INTERFACES`` (JSON list of interface
-addresses, default ``["127.0.0.1"]``; an IPv6 address turns IPv6 on), the
+addresses, default ``["127.0.0.1"]``; an IPv6 address turns IPv6 on),
+per-service ``addresses``, ``host_ttl`` and ``other_ttl``, the
 raw TXT entries in browse output, and the check of the core's controller
 identity signature (``verify_announcement``, independent of the Rust code:
 PyNaCl Ed25519 over the A6 framing the announcement documents).
@@ -89,7 +90,8 @@ async def advertise(services):
         addresses = [socket.inet_pton(socket.AF_INET6 if ":" in a else socket.AF_INET, a)
                      for a in s.get("addresses", [s["address"]])]
         info = AsyncServiceInfo(s["type"], s["instance"], addresses=addresses,
-                                port=s["port"], properties=props, server=f"{host}.local.")
+                                port=s["port"], properties=props, server=f"{host}.local.",
+                                host_ttl=s.get("host_ttl", 120), other_ttl=s.get("other_ttl", 4500))
         await z.async_register_service(info)
         infos[s["instance"]] = info
     print("ready", flush=True)

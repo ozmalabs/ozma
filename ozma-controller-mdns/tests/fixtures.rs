@@ -130,7 +130,7 @@ fn controller_announcement_has_zeroconfs_records() {
     }
     // Signed: legacy's four TXT entries first, then the identity entries.
     let key = TestSigner::new(3);
-    let id = announce::legacy_controller_id(&key.0.verifying_key().to_bytes());
+    let id = announce::legacy_controller_id(&key.pk());
     let signed = Announcement { controller_id: id.clone(), ..a }.service(Some(key.as_ref()), 1_700_000_000).unwrap();
     let txt: Vec<String> = signed.txt.iter().map(|t| String::from_utf8(t.clone()).unwrap()).collect();
     assert_eq!(&txt[..4], ["api_port=7380", format!("controller_id={id}").as_str(), "version=1", "mesh_transports=wg,quic"]);

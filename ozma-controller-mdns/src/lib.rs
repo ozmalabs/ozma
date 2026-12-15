@@ -69,7 +69,22 @@ pub struct AnnounceConfig {
     pub api_origin: String,
     /// The A/AAAA addresses; empty: legacy `_get_local_ip`.
     pub addresses: Vec<IpAddr>,
+    /// How long to wait for the controller identity key before announcing
+    /// legacy's unsigned fallback (`ozma-controller`). On a first start
+    /// main.py creates the key (`pairing.MeshCA`) after the core started.
+    pub key_wait: Duration,
 }
+
+impl AnnounceConfig {
+    pub fn new(api_port: u16, api_origin: String, addresses: Vec<IpAddr>) -> Self {
+        Self { api_port, api_origin, addresses, key_wait: KEY_WAIT }
+    }
+}
+
+/// [`AnnounceConfig::key_wait`] by default.
+pub const KEY_WAIT: Duration = Duration::from_secs(120);
+/// How often the announcement checks the identity key (first start, rotation).
+pub const KEY_POLL: Duration = Duration::from_secs(2);
 
 /// Configuration.
 #[derive(Debug, Clone)]
@@ -177,6 +192,13 @@ pub fn local_ip() -> Ipv4Addr {
     probe().unwrap_or(Ipv4Addr::LOCALHOST)
 }
 
+/// What the announcement loop has announced: `Some(Some(key))` signed,
+/// `Some(None)` the unsigned fallback.
+struct AnnounceState {
+    started: std::time::Instant,
+    announced: Option<Option<[u8; 32]>>,
+}
+
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -211,22 +233,15 @@ impl MdnsService {
         });
         let mut tasks = engine.spawn();
         if let Some(a) = svc.config.announce.clone() {
-            let controller_id = match &signer {
-                Some(s) => announce::legacy_controller_id(&s.public_key()),
-                None => announce::FALLBACK_ID.to_string(),
-            };
-            let addresses = if a.addresses.is_empty() { vec![IpAddr::V4(local_ip())] } else { a.addresses.clone() };
-            let ann = Announcement { controller_id, api_port: a.api_port, api_origin: a.api_origin.clone(), addresses };
-            let service = match ann.service(signer.as_deref(), unix_now()) {
-                Ok(s) => s,
-                Err(e) => {
-                    tracing::warn!("mDNS: signing the controller announcement failed ({e}); announcing it unsigned");
-                    ann.service(None, 0).expect("unsigned")
+            let mut state = AnnounceState { started: std::time::Instant::now(), announced: None };
+            svc.announce_step(&a, signer.as_deref(), &mut state).await;
+            let me = svc.clone();
+            tasks.push(tokio::spawn(async move {
+                loop {
+                    tokio::time::sleep(KEY_POLL).await;
+                    me.announce_step(&a, signer.as_deref(), &mut state).await;
                 }
-            };
-            *lock(&svc.announcement) = Some(service.clone());
-            engine.register(service, 3).await;
-            tracing::info!("Controller advertised as {}", ann.instance());
+            }));
         }
         if let Some(feed) = feed {
             tasks.push(tokio::spawn(node_feed(svc.clone(), feed)));
@@ -237,6 +252,48 @@ impl MdnsService {
 
     pub fn engine(&self) -> &Arc<Engine> {
         &self.engine
+    }
+
+    /// Announce for the identity key the signer has now: signed under the
+    /// key's legacy ID; nothing while the key is missing within `key_wait`;
+    /// legacy's unsigned `ozma-controller` after that (or without a signer).
+    /// A changed key replaces the announcement (goodbye for the old name).
+    async fn announce_step(&self, a: &AnnounceConfig, signer: Option<&dyn AdSigner>, st: &mut AnnounceState) {
+        let key = signer.and_then(AdSigner::public_key);
+        let want = match key {
+            Some(k) => Some(k),
+            None if signer.is_some() && st.started.elapsed() < a.key_wait => return,
+            None => None,
+        };
+        if st.announced == Some(want) {
+            return;
+        }
+        let controller_id = match &want {
+            Some(k) => announce::legacy_controller_id(k),
+            None => announce::FALLBACK_ID.to_string(),
+        };
+        let addresses = if a.addresses.is_empty() { vec![IpAddr::V4(local_ip())] } else { a.addresses.clone() };
+        let ann = Announcement { controller_id, api_port: a.api_port, api_origin: a.api_origin.clone(), addresses };
+        let service = match want {
+            Some(_) => match ann.service(signer, unix_now()) {
+                Ok(s) => s,
+                Err(e) => {
+                    tracing::warn!("mDNS: signing the controller announcement failed ({e}); retrying");
+                    return;
+                }
+            },
+            None => {
+                tracing::warn!("mDNS: no controller identity key; announcing legacy's unsigned {}", announce::FALLBACK_ID);
+                ann.service(None, 0).expect("unsigned")
+            }
+        };
+        let previous = lock(&self.announcement).replace(service.clone());
+        if let Some(p) = previous.filter(|p| dns::key(&p.instance) != dns::key(&service.instance)) {
+            self.engine.unregister(&p.instance).await;
+        }
+        self.engine.register(service, 3).await;
+        st.announced = Some(want);
+        tracing::info!("Controller advertised as {}", ann.instance());
     }
 
     /// This controller's announcement, if any.
@@ -314,15 +371,18 @@ impl MdnsService {
 
     /// Withdraw the announcement (goodbyes) and stop.
     pub async fn stop(&self) {
-        let ann = lock(&self.announcement).take();
-        if let Some(a) = ann {
-            self.engine.unregister(&a.instance).await;
-        }
         for (_, t) in lock(&self.watched).drain() {
             t.abort();
         }
-        for t in lock(&self.tasks).drain(..) {
+        let tasks: Vec<JoinHandle<()>> = lock(&self.tasks).drain(..).collect();
+        for t in &tasks {
             t.abort();
+        }
+        let ann = lock(&self.announcement).take();
+        if let Some(a) = ann {
+            // The engine's sockets are still open (the receive tasks are
+            // gone, sending does not need them).
+            self.engine.unregister(&a.instance).await;
         }
     }
 }

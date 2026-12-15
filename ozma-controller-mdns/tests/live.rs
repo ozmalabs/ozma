@@ -10,6 +10,8 @@
 //!   signature with its own code (PyNaCl);
 //! * one-shot and continuous browsing of peers Python advertises, without
 //!   the core's own announcement;
+//! * the announcement waits for the identity key (first start), falls back
+//!   to legacy's unsigned name after `key_wait`, and follows a new key;
 //! * IPv6: Python on the veth pair sees the announcement's AAAA record over
 //!   ff02::fb, and the core resolves a Python IPv6 service.
 
@@ -20,7 +22,7 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::sync::Arc;
 use std::time::Duration;
 
-use ozma_controller_mdns::announce::{self, SERVICE_TYPE};
+use ozma_controller_mdns::announce::{self, AdSigner, SERVICE_TYPE};
 use ozma_controller_mdns::{AnnounceConfig, BindOptions, Change, MdnsConfig, MdnsService, NodeFeed};
 use serde_json::{json, Value};
 use support::*;
@@ -34,7 +36,7 @@ fn config() -> MdnsConfig {
 }
 
 fn announce_on(addresses: Vec<IpAddr>) -> Option<AnnounceConfig> {
-    Some(AnnounceConfig { api_port: 7380, api_origin: String::new(), addresses })
+    Some(AnnounceConfig::new(7380, String::new(), addresses))
 }
 
 fn node_services(doc: &Value) -> Value {
@@ -103,7 +105,7 @@ async fn python_verifies_the_signed_controller_announcement() {
     let mut c = config();
     c.announce = announce_on(vec![IpAddr::V4(Ipv4Addr::LOCALHOST)]);
     let svc = MdnsService::start(c, None, Some(key.clone() as Arc<dyn announce::AdSigner>)).await.unwrap();
-    let pk = key.0.verifying_key().to_bytes();
+    let pk = key.pk();
     let id = announce::legacy_controller_id(&pk);
     let instance = format!("{id}.{SERVICE_TYPE}");
     assert_eq!(svc.announcement().unwrap().instance, instance);
@@ -195,7 +197,7 @@ async fn ipv6_announcement_and_resolution_on_a_veth_pair() {
     let key = TestSigner::new(6);
     let svc = MdnsService::start(c, None, Some(key.clone() as Arc<dyn announce::AdSigner>)).await.unwrap();
     assert_eq!(svc.engine().v4_interfaces(), &[] as &[Ipv4Addr]);
-    let id = announce::legacy_controller_id(&key.0.verifying_key().to_bytes());
+    let id = announce::legacy_controller_id(&key.pk());
     let instance = format!("{id}.{SERVICE_TYPE}");
 
     let on_mv1 = json!(["fd00:5353::2"]);
@@ -214,4 +216,43 @@ async fn ipv6_announcement_and_resolution_on_a_veth_pair() {
     assert_eq!(found[0].addresses, vec![IpAddr::V6("fd00:5353::2".parse().unwrap())]);
     svc.stop().await;
     py.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn announcement_waits_for_the_identity_key_and_follows_a_new_one() {
+    if !netns("announcement_waits_for_the_identity_key_and_follows_a_new_one") {
+        return;
+    }
+    let late = Arc::new(LateSigner::default());
+    let mut c = config();
+    let mut a = AnnounceConfig::new(7380, String::new(), vec![IpAddr::V4(Ipv4Addr::LOCALHOST)]);
+    a.key_wait = Duration::from_secs(3);
+    c.announce = Some(a);
+    let svc = MdnsService::start(c, None, Some(late.clone() as Arc<dyn announce::AdSigner>)).await.unwrap();
+    // No key yet, within key_wait: nothing announced.
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(svc.announcement().is_none());
+    assert!(py_browse(&[SERVICE_TYPE], 1.0).await.is_empty());
+    // After key_wait: legacy's unsigned fallback.
+    wait_for("fallback announcement", 10, || svc.announcement().is_some()).await;
+    let fallback = svc.announcement().unwrap();
+    assert_eq!(fallback.instance, format!("{}.{SERVICE_TYPE}", announce::FALLBACK_ID));
+    assert!(announce::verify(&fallback.instance, &fallback.host, fallback.port, &fallback.txt).unwrap().is_none());
+    // The key appears (main.py created it): signed, under its legacy ID; the fallback is withdrawn.
+    late.set(21);
+    let first = announce::legacy_controller_id(&late.public_key().unwrap());
+    wait_for("signed announcement", 10, || svc.announcement().is_some_and(|s| s.instance.starts_with(&first))).await;
+    let seen = py_browse(&[SERVICE_TYPE], 3.0).await;
+    let names: Vec<&String> = seen.keys().collect();
+    assert_eq!(names, [&format!("{first}.{SERVICE_TYPE}")], "{seen:?}");
+    assert_eq!(seen[&format!("{first}.{SERVICE_TYPE}")]["signature"]["ok"], true);
+    // A new key (restored identity): the announcement follows it.
+    late.set(22);
+    let second = announce::legacy_controller_id(&late.public_key().unwrap());
+    wait_for("re-announcement", 10, || svc.announcement().is_some_and(|s| s.instance.starts_with(&second))).await;
+    let seen = py_browse(&[SERVICE_TYPE], 3.0).await;
+    let names: Vec<&String> = seen.keys().collect();
+    assert_eq!(names, [&format!("{second}.{SERVICE_TYPE}")], "{seen:?}");
+    assert_eq!(seen[&format!("{second}.{SERVICE_TYPE}")]["signature"]["key_id"], announce::key_id(&late.public_key().unwrap()));
+    svc.stop().await;
 }

@@ -188,13 +188,45 @@ impl TestSigner {
     }
 }
 
-impl AdSigner for TestSigner {
-    fn public_key(&self) -> [u8; 32] {
+impl TestSigner {
+    pub fn pk(&self) -> [u8; 32] {
         self.0.verifying_key().to_bytes()
     }
+}
 
-    fn sign(&self, payload: &[u8]) -> Result<[u8; 64], String> {
-        Ok(self.0.sign(&domain_message(&key_id(&self.public_key()), payload)).to_bytes())
+impl AdSigner for TestSigner {
+    fn public_key(&self) -> Option<[u8; 32]> {
+        Some(self.pk())
+    }
+
+    fn sign(&self, public: &[u8; 32], payload: &[u8]) -> Result<[u8; 64], String> {
+        if public != &self.pk() {
+            return Err("key changed".into());
+        }
+        Ok(self.0.sign(&domain_message(&key_id(public), payload)).to_bytes())
+    }
+}
+
+/// A key that appears later (main.py creating the controller identity on
+/// a first start) and can change.
+#[derive(Default)]
+pub struct LateSigner(pub Mutex<Option<SigningKey>>);
+
+impl LateSigner {
+    pub fn set(&self, seed: u8) {
+        *self.0.lock().unwrap() = Some(SigningKey::from_bytes(&[seed; 32]));
+    }
+}
+
+impl AdSigner for LateSigner {
+    fn public_key(&self) -> Option<[u8; 32]> {
+        self.0.lock().unwrap().as_ref().map(|k| k.verifying_key().to_bytes())
+    }
+
+    fn sign(&self, public: &[u8; 32], payload: &[u8]) -> Result<[u8; 64], String> {
+        let g = self.0.lock().unwrap();
+        let k = g.as_ref().filter(|k| &k.verifying_key().to_bytes() == public).ok_or("key changed")?;
+        Ok(k.sign(&domain_message(&key_id(public), payload)).to_bytes())
     }
 }
 

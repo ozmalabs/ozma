@@ -81,10 +81,13 @@ pub const FALLBACK_ID: &str = "ozma-controller";
 
 /// Signs announcements with the controller identity (the core's key store).
 pub trait AdSigner: Send + Sync {
-    /// The Ed25519 public key.
-    fn public_key(&self) -> [u8; 32];
-    /// Ed25519 signature over `domain_message(DOMAIN, kid, payload)`.
-    fn sign(&self, payload: &[u8]) -> Result<[u8; 64], String>;
+    /// The Ed25519 public key; `None` while the key store has none yet
+    /// (main.py creates it on a first start).
+    fn public_key(&self) -> Option<[u8; 32]>;
+    /// Ed25519 signature with the key `public` over
+    /// `domain_message(kid(public), payload)`; an error when the store's key
+    /// is no longer `public`.
+    fn sign(&self, public: &[u8; 32], payload: &[u8]) -> Result<[u8; 64], String>;
 }
 
 fn hex(b: &[u8]) -> String {
@@ -180,14 +183,14 @@ impl Announcement {
             txt: Vec::new(),
         };
         if let Some(s) = signer {
-            let pk = s.public_key();
+            let pk = s.public_key().ok_or("no controller identity key")?;
             let kid = key_id(&pk);
             let addrs: Vec<String> = self.addresses.iter().map(IpAddr::to_string).collect();
             txt.push(format!("id_key={}", B64.encode(pk)).into_bytes());
             txt.push(format!("id_kid={kid}").into_bytes());
             txt.push(format!("id_ts={ts}").into_bytes());
             txt.push(format!("id_addrs={}", addrs.join(",")).into_bytes());
-            let sig = s.sign(&payload(&svc.instance, &svc.host, svc.port, &txt))?;
+            let sig = s.sign(&pk, &payload(&svc.instance, &svc.host, svc.port, &txt))?;
             txt.push(format!("id_sig={}", B64.encode(sig)).into_bytes());
         }
         svc.txt = txt;
@@ -258,19 +261,25 @@ mod tests {
     use std::net::Ipv4Addr;
 
     struct K(SigningKey);
-    impl AdSigner for K {
-        fn public_key(&self) -> [u8; 32] {
+    impl K {
+        fn pk(&self) -> [u8; 32] {
             self.0.verifying_key().to_bytes()
         }
-        fn sign(&self, payload: &[u8]) -> Result<[u8; 64], String> {
-            Ok(self.0.sign(&domain_message(&key_id(&self.public_key()), payload)).to_bytes())
+    }
+    impl AdSigner for K {
+        fn public_key(&self) -> Option<[u8; 32]> {
+            Some(self.pk())
+        }
+        fn sign(&self, public: &[u8; 32], payload: &[u8]) -> Result<[u8; 64], String> {
+            assert_eq!(public, &self.pk());
+            Ok(self.0.sign(&domain_message(&key_id(public), payload)).to_bytes())
         }
     }
 
     #[test]
     fn signed_announcement_verifies_and_tampering_fails() {
         let k = K(SigningKey::from_bytes(&[4; 32]));
-        let id = legacy_controller_id(&k.public_key());
+        let id = legacy_controller_id(&k.pk());
         assert_eq!(id.len(), 39);
         assert_eq!(id.split(' ').count(), 8);
         let a = Announcement { controller_id: id.clone(), api_port: 7380, api_origin: String::new(), addresses: vec![IpAddr::V4(Ipv4Addr::LOCALHOST)] };
@@ -280,7 +289,7 @@ mod tests {
         assert!(txt[8].starts_with("id_sig="));
         let v = verify(&s.instance, &s.host, s.port, &s.txt).unwrap().unwrap();
         assert!(v.id_matches_key);
-        assert_eq!(v.key_id, key_id(&k.public_key()));
+        assert_eq!(v.key_id, key_id(&k.pk()));
         assert!(v.covers_address(&IpAddr::V4(Ipv4Addr::LOCALHOST)));
         assert!(!v.covers_address(&IpAddr::V4(Ipv4Addr::new(10, 0, 0, 1))));
         // TXT order does not matter.
