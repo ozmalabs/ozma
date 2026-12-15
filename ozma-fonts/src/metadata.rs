@@ -308,7 +308,7 @@ impl fmt::Display for Panose {
 /// `asset` is flattened into the serialized form, so the JSON shape matches the
 /// `FontAsset` contract plus the extended metadata fields.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(remote = "Self", default)]
 pub struct FontMetadata {
     /// Provenance and asset fields.
     #[serde(flatten)]
@@ -367,6 +367,23 @@ pub struct FontMetadata {
     pub tables: Vec<String>,
     /// Non-fatal issues encountered while capturing metadata.
     pub warnings: Vec<String>,
+}
+
+// Deserialized through `serde_json::Value`: serde buffers internally tagged,
+// untagged and flattened input, and with serde_json `arbitrary_precision`
+// (enabled workspace-wide) buffered floats arrive as maps that no `f32`/`f64`
+// field accepts. `remote = "Self"` keeps the derived code as inherent fns.
+impl<'de> serde::Deserialize<'de> for FontMetadata {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        FontMetadata::deserialize(value).map_err(serde::de::Error::custom)
+    }
+}
+
+impl serde::Serialize for FontMetadata {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        FontMetadata::serialize(self, serializer)
+    }
 }
 
 impl std::ops::Deref for FontMetadata {

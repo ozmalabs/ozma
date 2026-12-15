@@ -80,7 +80,7 @@ impl DisplayTopology {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[serde(remote = "Self", tag = "kind", rename_all = "snake_case")]
 pub enum SpatialEmbedding {
     Line {
         start: [f64; 3],
@@ -109,6 +109,23 @@ pub enum SpatialEmbedding {
     Explicit3d {
         points: Vec<[f64; 3]>,
     },
+}
+
+// Deserialized through `serde_json::Value`: serde buffers internally tagged,
+// untagged and flattened input, and with serde_json `arbitrary_precision`
+// (enabled workspace-wide) buffered floats arrive as maps that no `f32`/`f64`
+// field accepts. `remote = "Self"` keeps the derived code as inherent fns.
+impl<'de> serde::Deserialize<'de> for SpatialEmbedding {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        SpatialEmbedding::deserialize(value).map_err(serde::de::Error::custom)
+    }
+}
+
+impl serde::Serialize for SpatialEmbedding {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        SpatialEmbedding::serialize(self, serializer)
+    }
 }
 
 impl Default for SpatialEmbedding {
@@ -371,7 +388,7 @@ pub fn render_driver_packets(driver: &DisplayDriverIR, pixels: &[[u8; 3]]) -> Ve
 
 /// Arbitrary many-to-many graph edge connecting a `DeviceIR` node to a `DisplayDriverIR` target.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[serde(remote = "Self", tag = "kind", rename_all = "snake_case")]
 pub enum DisplayTargetRegion {
     Pixel {
         index: usize,
@@ -392,6 +409,23 @@ pub enum DisplayTargetRegion {
         height: f64,
     },
     Surface,
+}
+
+// Deserialized through `serde_json::Value`: serde buffers internally tagged,
+// untagged and flattened input, and with serde_json `arbitrary_precision`
+// (enabled workspace-wide) buffered floats arrive as maps that no `f32`/`f64`
+// field accepts. `remote = "Self"` keeps the derived code as inherent fns.
+impl<'de> serde::Deserialize<'de> for DisplayTargetRegion {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        DisplayTargetRegion::deserialize(value).map_err(serde::de::Error::custom)
+    }
+}
+
+impl serde::Serialize for DisplayTargetRegion {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        DisplayTargetRegion::serialize(self, serializer)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

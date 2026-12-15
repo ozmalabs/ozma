@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 /// An ozma action that a control can trigger.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "action", rename_all = "snake_case")]
+#[serde(remote = "Self", tag = "action", rename_all = "snake_case")]
 pub enum Action {
     /// Cycle to the next (+1) or previous (-1) scenario.
     ScenarioNext { delta: i32 },
@@ -20,6 +20,23 @@ pub enum Action {
     AudioVolume { target: String, value: f32 },
     /// Nudge volume by a signed step on the target node.
     AudioVolumeStep { target: String, step: f32 },
+}
+
+// Deserialized through `serde_json::Value`: serde buffers internally tagged,
+// untagged and flattened input, and with serde_json `arbitrary_precision`
+// (enabled workspace-wide) buffered floats arrive as maps that no `f32`/`f64`
+// field accepts. `remote = "Self"` keeps the derived code as inherent fns.
+impl<'de> serde::Deserialize<'de> for Action {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        Action::deserialize(value).map_err(serde::de::Error::custom)
+    }
+}
+
+impl serde::Serialize for Action {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        Action::serialize(self, serializer)
+    }
 }
 
 /// A resolved control event ready to be dispatched.

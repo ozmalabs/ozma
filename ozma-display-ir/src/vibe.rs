@@ -14,6 +14,7 @@ use crate::{require_non_negative, require_unit_interval, IrResult, VIBE_TAXONOMY
 
 /// Versioned design-language intent.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
 pub struct VibeProfile {
     /// Taxonomy identifier, normally [`VIBE_TAXONOMY`].
     #[serde(default = "default_taxonomy")]
@@ -65,6 +66,23 @@ pub struct VibeProfile {
     /// lose information on an older reader.
     #[serde(flatten, default, skip_serializing_if = "Map::is_empty")]
     pub extra: Map<String, Value>,
+}
+
+// Deserialized through `serde_json::Value`: serde buffers internally tagged,
+// untagged and flattened input, and with serde_json `arbitrary_precision`
+// (enabled workspace-wide) buffered floats arrive as maps that no `f32`/`f64`
+// field accepts. `remote = "Self"` keeps the derived code as inherent fns.
+impl<'de> serde::Deserialize<'de> for VibeProfile {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        VibeProfile::deserialize(value).map_err(serde::de::Error::custom)
+    }
+}
+
+impl serde::Serialize for VibeProfile {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        VibeProfile::serialize(self, serializer)
+    }
 }
 
 fn default_taxonomy() -> String {

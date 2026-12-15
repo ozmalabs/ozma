@@ -100,7 +100,7 @@ pub enum MeetingStatus {
 
 /// Messages sent from the server to connected clients.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
+#[serde(remote = "Self", tag = "type", rename_all = "snake_case")]
 pub enum ServerMessage {
     /// Full state snapshot — sent on connect and after every change.
     Snapshot {
@@ -115,6 +115,23 @@ pub enum ServerMessage {
     Heartbeat { ts: DateTime<Utc> },
 }
 
+// Deserialized through `serde_json::Value`: serde buffers internally tagged,
+// untagged and flattened input, and with serde_json `arbitrary_precision`
+// (enabled workspace-wide) buffered floats arrive as maps that no `f32`/`f64`
+// field accepts. `remote = "Self"` keeps the derived code as inherent fns.
+impl<'de> serde::Deserialize<'de> for ServerMessage {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        ServerMessage::deserialize(value).map_err(serde::de::Error::custom)
+    }
+}
+
+impl serde::Serialize for ServerMessage {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        ServerMessage::serialize(self, serializer)
+    }
+}
+
 /// Messages sent from clients to the server.
 #[allow(dead_code)] // The supervisor only reads snapshots and never sends this enum.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -124,4 +141,25 @@ pub enum ClientMessage {
     GetSnapshot,
     /// Force an immediate re-scan (useful for testing).
     ForceScan,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn snapshot_with_fractional_duration_decodes_from_text() {
+        let mut meeting = ActiveMeeting::new("m-1".into(), MeetingPlatform::Zoom);
+        meeting.duration_s = Some(12.5);
+        let message = ServerMessage::Snapshot {
+            status: MeetingStatus::Active,
+            meetings: vec![meeting],
+        };
+        let text = serde_json::to_string(&message).unwrap();
+        let decoded: ServerMessage = serde_json::from_str(&text).unwrap();
+        let ServerMessage::Snapshot { meetings, .. } = decoded else {
+            panic!("snapshot expected");
+        };
+        assert_eq!(meetings[0].duration_s, Some(12.5));
+    }
 }
