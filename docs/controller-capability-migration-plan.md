@@ -604,13 +604,14 @@ Default paths per tier:
   `a8344ef25`, `742045301`, `410fa01e9`, `f67875975`, `e016f5cee`,
   `db4104cd6`, `ff15a81ad`, `bebb5a94a`, `98271854d`, `fc419d968`,
   `d0c062b61`, `1836c37cd`, `a0fd54f12`, `1ebd43882`,
-  `46798522a`). The
+  `46798522a`, `5f08d9828`, `6fce034ea`). The
   Python adapter and the `device_metrics`, `mesh_intelligence`,
   `backup_status`, `rgb_outputs`, power, saved audio-route/mix-bus and
   audio-media controls, declared-port agent UI hints, shared node API proxies,
   seat reports, KVM JSON input, USB status, Bluetooth pair-key delivery,
   session initialization and audio JSON proxies now use `nodes.http` in
-  capability mode. Large audio
+  capability mode. WebRTC signaling uses a one-use scoped gateway handle for
+  requests and responses that exceed inline limits. Large audio
   artwork uploads use a scoped gateway POST. RPA screenshots, serial reads
   and terminal
   snapshots use one-use handles scoped to `/serial/read`, `/serial/buffer`,
