@@ -16948,7 +16948,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         from .hardware_parity_api import (
             build_hardware_parity_router as _build_hardware_parity_router,
         )
-    app.include_router(_build_hardware_parity_router())
+    app.include_router(_build_hardware_parity_router(state))
 
     # Unified Trigger -> Condition -> Action Fabric (/api/v1/trigger-fabric/*)
     try:

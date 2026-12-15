@@ -3,6 +3,10 @@
 
 from __future__ import annotations
 
+import ipaddress
+import json
+import urllib.error
+from urllib.parse import urlsplit
 from typing import Any
 
 from fastapi import APIRouter, Body, HTTPException
@@ -19,6 +23,91 @@ from display_importers.registry import import_source
 from macro_rules import MacroRuleError, parse_ahk_script
 from node_parity_client import NodeParityClient
 from twinkle_ddc import resolve_scheduled_brightness
+
+
+class _CoreNodeParityClient:
+    """Run parity JSON calls through a registered node's scoped core handle."""
+
+    def __init__(self, state: Any, node_id: str) -> None:
+        self._state = state
+        self._node_id = node_id
+
+    async def _request(
+        self, method: str, path: str, payload: dict | None = None
+    ) -> dict[str, Any]:
+        gateway = getattr(self._state, "core_node_gateway_request", None)
+        if gateway is None:
+            raise HTTPException(503, "Core node gateway is unavailable")
+        body = (
+            json.dumps(payload, separators=(",", ":")).encode()
+            if payload is not None
+            else None
+        )
+        headers = {"Content-Type": "application/json"} if body is not None else None
+        try:
+            raw = await gateway(
+                self._node_id,
+                method,
+                path,
+                path_prefix=path,
+                purpose="hardware-parity",
+                timeout=10.0,
+                body=body,
+                headers=headers,
+            )
+        except urllib.error.HTTPError as error:
+            status = 502 if error.code in (401, 403) else error.code
+            raise HTTPException(status, "Node parity request failed") from error
+        except Exception as error:
+            raise HTTPException(502, "Node parity request failed") from error
+        try:
+            result = json.loads(raw)
+        except (ValueError, UnicodeDecodeError) as error:
+            raise HTTPException(502, "Node returned invalid parity JSON") from error
+        if not isinstance(result, dict):
+            raise HTTPException(502, "Node returned invalid parity JSON")
+        return result
+
+    async def _get(self, path: str) -> dict[str, Any]:
+        return await self._request("GET", path)
+
+    async def _post(self, path: str, payload: dict[str, Any]) -> dict[str, Any]:
+        return await self._request("POST", path, payload)
+
+    async def analyze_storage(
+        self, root_path: str, *, visualization: str = "treemap"
+    ) -> dict[str, Any]:
+        return await self._post(
+            "/api/v1/node/parity/storage/analyze",
+            {"root_path": root_path, "visualization": visualization},
+        )
+
+    async def dispatch_trigger(self, event: dict[str, Any]) -> dict[str, Any]:
+        return await self._post("/api/v1/node/parity/triggers/dispatch", event)
+
+    async def rgb_graph_drivers(self) -> dict[str, Any]:
+        return await self._get("/api/v1/node/rgb/graph/drivers")
+
+    async def rgb_graph_layout(self) -> dict[str, Any]:
+        return await self._get("/api/v1/node/rgb/graph/layout")
+
+    async def rgb_graph_set_layout(self, payload: dict[str, Any]) -> dict[str, Any]:
+        return await self._post("/api/v1/node/rgb/graph/layout", payload)
+
+    async def rgb_graph_set_effect(self, payload: dict[str, Any]) -> dict[str, Any]:
+        return await self._post("/api/v1/node/rgb/graph/effect", payload)
+
+    async def rgb_graph_frame(self) -> dict[str, Any]:
+        return await self._get("/api/v1/node/rgb/graph/frame")
+
+
+def _normalized_host(host: str) -> str:
+    if "%" in host:
+        raise ValueError("scoped IP literals are not valid node API hosts")
+    try:
+        return ipaddress.ip_address(host).compressed.lower()
+    except ValueError:
+        return host.rstrip(".").lower()
 
 
 class _AhkImportRequest(BaseModel):
@@ -92,9 +181,53 @@ class _SignalRgbGraphImportRequest(BaseModel):
     api_token: str | None = None
 
 
-def build_hardware_parity_router() -> APIRouter:
+def build_hardware_parity_router(state: Any = None) -> APIRouter:
     """Build `/api/v1/hardware-parity/*` router."""
     router = APIRouter(prefix="/api/v1/hardware-parity", tags=["hardware-parity"])
+
+    def node_client(node_url: str, api_token: str | None = None):
+        if getattr(state, "core_node_http", None) is None:
+            return NodeParityClient(node_url, api_token=api_token)
+        try:
+            parsed = urlsplit(node_url)
+            port = parsed.port
+            host = parsed.hostname
+            if (
+                parsed.scheme != "http"
+                or not host
+                or port is None
+                or parsed.username is not None
+                or parsed.password is not None
+                or parsed.path not in ("", "/")
+                or parsed.query
+                or parsed.fragment
+            ):
+                raise ValueError("node_url must be a plain registered HTTP origin")
+            normalized = _normalized_host(host)
+        except ValueError as error:
+            raise HTTPException(
+                400, "node_url must be a plain registered HTTP origin"
+            ) from error
+        node_id = next(
+            (
+                node.id
+                for node in getattr(state, "nodes", {}).values()
+                if getattr(node, "api_port", None) == port
+                and _safe_node_host(getattr(node, "host", "")) == normalized
+            ),
+            None,
+        )
+        if node_id is None:
+            raise HTTPException(404, "node_url does not match a registered node")
+        # api_token remains accepted for rollback clients, but never enters
+        # the capability process's request headers or gateway arguments.
+        return _CoreNodeParityClient(state, node_id)
+
+    def _safe_node_host(host: str) -> str:
+        try:
+            return _normalized_host(host)
+        except ValueError:
+            return ""
 
     @router.post("/ahk/import")
     def api_ahk_import(payload: _AhkImportRequest = Body(...)) -> dict[str, Any]:
@@ -168,39 +301,39 @@ def build_hardware_parity_router() -> APIRouter:
 
     @router.post("/node/storage/analyze")
     async def api_node_storage_analyze(payload: _NodeStorageAnalyzeRequest = Body(...)) -> dict[str, Any]:
-        client = NodeParityClient(payload.node_url, api_token=payload.api_token)
+        client = node_client(payload.node_url, payload.api_token)
         return await client.analyze_storage(
             payload.root_path, visualization=payload.visualization
         )
 
     @router.post("/node/triggers/dispatch")
     async def api_node_trigger_dispatch(payload: _NodeTriggerDispatchRequest = Body(...)) -> dict[str, Any]:
-        client = NodeParityClient(payload.node_url, api_token=payload.api_token)
+        client = node_client(payload.node_url, payload.api_token)
         return await client.dispatch_trigger(payload.event)
 
     @router.post("/node/rgb/graph/drivers")
     async def api_node_rgb_drivers(payload: _NodeRgbGraphTarget = Body(...)) -> dict[str, Any]:
-        client = NodeParityClient(payload.node_url, api_token=payload.api_token)
+        client = node_client(payload.node_url, payload.api_token)
         return await client.rgb_graph_drivers()
 
     @router.post("/node/rgb/graph/layout/get")
     async def api_node_rgb_layout_get(payload: _NodeRgbGraphTarget = Body(...)) -> dict[str, Any]:
-        client = NodeParityClient(payload.node_url, api_token=payload.api_token)
+        client = node_client(payload.node_url, payload.api_token)
         return await client.rgb_graph_layout()
 
     @router.post("/node/rgb/graph/layout")
     async def api_node_rgb_layout_set(payload: _NodeRgbGraphPayloadRequest = Body(...)) -> dict[str, Any]:
-        client = NodeParityClient(payload.node_url, api_token=payload.api_token)
+        client = node_client(payload.node_url, payload.api_token)
         return await client.rgb_graph_set_layout(payload.payload)
 
     @router.post("/node/rgb/graph/effect")
     async def api_node_rgb_effect_set(payload: _NodeRgbGraphPayloadRequest = Body(...)) -> dict[str, Any]:
-        client = NodeParityClient(payload.node_url, api_token=payload.api_token)
+        client = node_client(payload.node_url, payload.api_token)
         return await client.rgb_graph_set_effect(payload.payload)
 
     @router.post("/node/rgb/graph/frame")
     async def api_node_rgb_frame(payload: _NodeRgbGraphTarget = Body(...)) -> dict[str, Any]:
-        client = NodeParityClient(payload.node_url, api_token=payload.api_token)
+        client = node_client(payload.node_url, payload.api_token)
         return await client.rgb_graph_frame()
 
     @router.post("/node/rgb/graph/import")
@@ -214,7 +347,7 @@ def build_hardware_parity_router() -> APIRouter:
         rgb_graph = ext.get("rgb_graph", {})
         applied: dict[str, Any] = {}
         if payload.node_url:
-            client = NodeParityClient(payload.node_url, api_token=payload.api_token)
+            client = node_client(payload.node_url, payload.api_token)
             if "layout" in rgb_graph:
                 applied["layout"] = await client.rgb_graph_set_layout(rgb_graph["layout"])
             if "effect" in rgb_graph:
