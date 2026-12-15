@@ -19,7 +19,7 @@ fn set_cases_r5() {
     assert!(set_cases(&m, &m["revision_5"], &m["revision_5"]["route_policy"], 5) >= 6);
 }
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use ozma_capability::canonical::{canonical_exact, request_digest, DigestVersion, MAX_NUMBER_CHARS};
@@ -277,17 +277,9 @@ fn streams() {
     for case in spec["cases"].as_array().unwrap() {
         let op = case["operation"].as_str().unwrap();
         let rid = case["request_id"].as_str().unwrap();
-        let payload = match op {
-            "rpc" => json!({"contract": "org.ozma.controller.core", "major": 1, "method": "nodes.list", "args": {}, "timeout_ms": 1000}),
-            "http" => json!({"route": "r", "method": "GET", "path": "/", "headers": [], "timeout_ms": 1000, "context": {}}),
-            _ => json!({"topic": "org.ozma.controller.audio.x", "major": 1, "data": {}}),
-        };
-        // http is core-to-capability; test it on the capability end's view
-        // through the shared check.
         let open: Vec<&str> = spec["open"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
         let got = label(ozma_capability::protocol::check_stream_id(op, rid, &|id| open.contains(&id)));
         assert_eq!(got, case["expect"].as_str().unwrap(), "{case}");
-        let _ = &payload;
     }
     let b = &r["backoff"];
     let d = wire::reconnect_delays(wire::RECONNECT_INITIAL_MS, wire::RECONNECT_MAX_DELAY_MS, wire::RECONNECT_GIVE_UP_MS);
@@ -424,5 +416,10 @@ fn frames() {
         ran += 1;
     }
     assert!(ran >= 6);
-    let _: BTreeMap<String, Value> = BTreeMap::new();
+}
+
+#[test]
+fn authorization_r5() {
+    let Some(m) = manifests_file() else { return };
+    assert!(authorization(&m, &m["revision_5"], 5, 2) >= 8);
 }
