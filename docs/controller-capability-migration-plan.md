@@ -599,10 +599,11 @@ Default paths per tier:
   core-state refusals, 39 replaced store/policy cases, zero unclassified
   failures. Details: `ozma-controller/gate/C6-RESULTS.md`. C7 removed
   `legacy.node_tokens.get`; C6.1 is on
-  `controller-migration/c6-1-node-gateway` (`96b75a892`, `e3de136e7`). The
-  Python adapter and the `device_metrics`/`mesh_intelligence` bounded callers
-  now use `nodes.http` in capability mode, with direct Python rollback clients
-  retained. Focused checks pass (10 Python tests; legacy manifest Rust test).
+  `controller-migration/c6-1-node-gateway` (`96b75a892`, `e3de136e7`,
+  `871841ccd`). The Python adapter and the `device_metrics`,
+  `mesh_intelligence` and `backup_status` bounded callers now use `nodes.http`
+  in capability mode, with direct Python rollback clients retained. Checks
+  pass (420 focused Python tests; legacy manifest Rust test).
   The caller inventory and remaining streaming/edge-forward work are in
   `ozma-controller/gate/C6.1-NODE-HTTP-INVENTORY.md`. C6.1 remains open until
   all authenticated direct-node callers move, token mirrors and the
