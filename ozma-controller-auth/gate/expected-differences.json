@@ -1,0 +1,118 @@
+{
+  "$comment": "C1 gate: every difference between the C0 baselines and ozma-controller --core-auth. Each is a D3/D6 fix (plan, defect table) or a direct consequence of one on a later step of the same scenario. `python` and `core` are the values at `path` (a list of keys and indexes) in the baseline record and in the candidate record (status when `path` is absent). check.py fails on any other difference and on any listed one that does not occur. D11 is not exercised by 09, 10 or 14 (it is scenario 15, whose owner route belongs to C2); its check is ozma_controller_auth::permissions::authorize_owner_change.",
+  "differences": [
+    {
+      "scenario": "09-users-scopes",
+      "step": "member updates own profile",
+      "kind": "status",
+      "python": 403,
+      "core": 200,
+      "fix": "D6",
+      "why": "PUT /api/v1/users/{id} needs write scope and the caller's own ID (or admin); Python's middleware asked admin for every /api/v1/users/* path."
+    },
+    {
+      "scenario": "09-users-scopes",
+      "step": "member updates own profile",
+      "kind": "check",
+      "path": [
+        "response",
+        "body",
+        "display_name"
+      ],
+      "python": null,
+      "core": "Milo M",
+      "fix": "D6",
+      "why": "The self-update is applied and returned (User.to_dict)."
+    },
+    {
+      "scenario": "09-users-scopes",
+      "step": "owner changes member role",
+      "kind": "body",
+      "path": [
+        "response",
+        "body",
+        "display_name"
+      ],
+      "python": "milo",
+      "core": "Milo M",
+      "fix": "D6 (consequence)",
+      "why": "The member's display name was changed by the D6 self-update one step earlier; the role change itself is identical (role guest)."
+    },
+    {
+      "scenario": "09-users-scopes",
+      "step": "owner changes member role",
+      "kind": "state",
+      "path": [
+        "state",
+        "users.json",
+        "json",
+        "users",
+        2,
+        "display_name"
+      ],
+      "python": "milo",
+      "core": "Milo M",
+      "fix": "D6 (consequence)",
+      "why": "users.json holds the D6 self-update; every other field and file is equal."
+    },
+    {
+      "scenario": "09-users-scopes",
+      "step": "member JWT keeps write after role change",
+      "kind": "status",
+      "python": 200,
+      "core": 403,
+      "fix": "D3",
+      "why": "The token is checked against the current role on each request: the member is now a guest, so write (focus switch) is refused with insufficient_scope."
+    },
+    {
+      "scenario": "09-users-scopes",
+      "step": "member JWT keeps write after role change",
+      "kind": "check",
+      "path": [
+        "response",
+        "body",
+        "detail",
+        "code"
+      ],
+      "python": null,
+      "core": "insufficient_scope",
+      "fix": "D3",
+      "why": "The refusal is the middleware's scope denial."
+    },
+    {
+      "scenario": "09-users-scopes",
+      "step": "delete guest",
+      "kind": "state",
+      "path": [
+        "state",
+        "users.json",
+        "json",
+        "users",
+        1,
+        "display_name"
+      ],
+      "python": "milo",
+      "core": "Milo M",
+      "fix": "D6 (consequence)",
+      "why": "users.json after the deletion still holds the D6 self-update of another user; the guest is removed in both."
+    },
+    {
+      "scenario": "09-users-scopes",
+      "step": "deleted user's JWT still reads nodes",
+      "kind": "status",
+      "python": 200,
+      "core": 401,
+      "fix": "D3",
+      "why": "A deleted user's token is no longer a credential."
+    },
+    {
+      "scenario": "09-users-scopes",
+      "step": "deleted user's me",
+      "kind": "status",
+      "python": 404,
+      "core": 401,
+      "fix": "D3 (consequence)",
+      "why": "Python authenticated the deleted user's token and then failed the user lookup (404); with D3 the token does not authenticate, so the answer is the middleware's 401."
+    }
+  ]
+}
