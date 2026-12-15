@@ -53,6 +53,7 @@ members = [
     "ozma-android-ffi",
     "ozma-component",
     "ozma-capability",
+    "ozma-capability-workload",
     "ozma-zigbee",
 ]
 
