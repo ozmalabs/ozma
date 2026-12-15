@@ -625,11 +625,12 @@ Default paths per tier:
   `ozma-controller/gate/C6.1-NODE-HTTP-INVENTORY.md`. C6.1 remains open until
   all authenticated direct-node callers move off the capability path, token
   mirrors and the transitional node snapshot are removed, and the full C6 gate
-  passes before G-core. The audit also identifies inbound clipboard-sync node
-  authentication as a core identity dependency: it currently compares the
-  bearer against Python's `NodeInfo.api_token`, which `nodes.http` cannot
-  replace. Token-mirror removal remains blocked on a core identity operation
-  for that request path.
+  passes before G-core. Clipboard sync, TURN credentials and mesh revocation
+  now use the node principal forwarded by C1 in capability mode; direct-Python
+  rollback retains its local token check. The expanded gateway, rollback and
+  clipboard suite passes (468 Python tests), and the C1 core-auth integration
+  test passes. Remaining custom authenticated streams in `api.py` include
+  serial SSE, video and display MJPEG; these still need core edge forwarding.
 - C8 core mDNS gate **passed** on `controller-migration/c8-core-mdns`
   (`1cb2b0852` records the result; implementation `b8885e87a`). Private
   loopback multicast verified one signed core announcement, node feed,
