@@ -38,7 +38,8 @@ import asyncio, json, sys
 from ozma_capability import Capability, Fault
 
 doc = json.load(open(sys.argv[1]))
-cap = Capability(doc)
+# Pinned to 1.3 so a 1.4 SDK (B2.8) still exercises the 1.3 case.
+cap = Capability(doc, abi={'major': 1, 'minor': 3})
 
 @cap.rpc('org.ozma.controller.pyscene', 1, 'activate')
 async def activate(request):
