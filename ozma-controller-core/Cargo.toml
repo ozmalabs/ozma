@@ -1,0 +1,32 @@
+[package]
+name = "ozma-controller-core"
+version = "0.1.0"
+edition = "2021"
+description = "Rust controller core state (plan Lane C). Module `nodes`: node registry, registration, heartbeat, node tokens, names, persistence and the core node routes (C2)."
+license = "AGPL-3.0-only"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+ozma-capability = { path = "../ozma-capability" }
+
+axum = { workspace = true, features = ["ws"] }
+base64 = { workspace = true }
+bytes = { workspace = true }
+futures-util = { workspace = true }
+getrandom = { workspace = true }
+libc = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true, features = ["float_roundtrip"] }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+async-trait = { workspace = true }
+reqwest = { version = "0.12", default-features = false, features = ["json"] }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+tower = { workspace = true }
+http-body-util = { workspace = true }
