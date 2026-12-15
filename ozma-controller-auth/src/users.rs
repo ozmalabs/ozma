@@ -104,6 +104,25 @@ impl User {
         ]
     }
 
+    /// `User.to_dict()` in its key order, for responses.
+    pub fn to_j(&self) -> J {
+        J::Obj(self.public_members())
+    }
+
+    /// `AuthUserResponse` (pydantic): the same, with the times as floats.
+    pub fn to_j_model(&self) -> J {
+        let float = |n: &Number| J::Float(n.as_f64().unwrap_or(0.0));
+        let mut m = self.public_members();
+        for (k, v) in m.iter_mut() {
+            if k == "created_at" {
+                *v = float(&self.created_at);
+            } else if k == "last_seen" {
+                *v = float(&self.last_seen);
+            }
+        }
+        J::Obj(m)
+    }
+
     /// `User.to_dict()`: the public profile, never the password hash.
     pub fn to_json(&self) -> Value {
         let mut m = serde_json::Map::new();

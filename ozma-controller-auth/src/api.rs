@@ -31,6 +31,7 @@ use axum::{Extension, Json, Router};
 use serde_json::{json, Value};
 
 use crate::authn::{CoreAuth, Identity, PeerAddr};
+use crate::pyjson::{self, J};
 use crate::scopes::{Role, Scope};
 use crate::users::{StoreError, UserUpdate};
 
@@ -61,23 +62,48 @@ pub struct ApiState {
 /// An early answer from a handler step.
 type Reject = Box<Response>;
 
+/// A JSON response with FastAPI's exact bytes (key order, separators,
+/// `ensure_ascii=False`).
+pub fn py_json(code: StatusCode, body: &J) -> Response {
+    let text = pyjson::fastapi(body).unwrap_or_else(|_| "null".into());
+    (code, [(header::CONTENT_TYPE, HeaderValue::from_static("application/json"))], text).into_response()
+}
+
 /// `{"detail": "<text>"}` (FastAPI `HTTPException`).
 pub fn detail(code: StatusCode, text: &str) -> Response {
-    (code, Json(json!({ "detail": text }))).into_response()
+    py_json(code, &J::obj([("detail", J::str(text))]))
 }
 
 /// The middleware's 401: `{"error": "Authentication required", "auth_enabled": true}`.
 pub fn unauthenticated() -> Response {
-    (StatusCode::UNAUTHORIZED, Json(json!({"error": "Authentication required", "auth_enabled": true}))).into_response()
+    py_json(
+        StatusCode::UNAUTHORIZED,
+        &J::obj([("error", J::str("Authentication required")), ("auth_enabled", J::Bool(true))]),
+    )
+}
+
+/// A typed FastAPI error: `{"detail": {"code": ..., "message": ...}}`.
+pub fn coded(code: StatusCode, error_code: &str, message: &str) -> Response {
+    py_json(code, &J::obj([("detail", J::obj([("code", J::str(error_code)), ("message", J::str(message))]))]))
 }
 
 /// The middleware's 403: `{"detail": {"code": "insufficient_scope", ...}}`.
 pub fn insufficient_scope(required: Scope) -> Response {
-    (
-        StatusCode::FORBIDDEN,
-        Json(json!({"detail": {"code": "insufficient_scope", "message": format!("Scope '{}' required", required.as_str())}})),
-    )
-        .into_response()
+    coded(StatusCode::FORBIDDEN, "insufficient_scope", &format!("Scope '{}' required", required.as_str()))
+}
+
+fn scope_names(scopes: &[Scope]) -> J {
+    J::Arr(crate::scopes::names(scopes).into_iter().map(J::str).collect())
+}
+
+fn anonymous_me(auth_enabled: bool) -> J {
+    J::obj([
+        ("id", J::str("")),
+        ("username", J::str("admin")),
+        ("display_name", J::str("Admin")),
+        ("role", J::str("owner")),
+        ("auth_enabled", J::Bool(auth_enabled)),
+    ])
 }
 
 fn validation(msg: &str) -> Response {
@@ -161,11 +187,15 @@ async fn create_token(State(st): State<ApiState>, body: Bytes) -> Response {
         };
         let scopes = CoreAuth::login_scopes(user.role());
         let token = st.auth.issue(&user.id, &scopes);
-        return Json(json!({
-            "token": token, "expires_in": expires_in,
-            "scopes": crate::scopes::names(&scopes), "user": user.to_json(),
-        }))
-        .into_response();
+        return py_json(
+            StatusCode::OK,
+            &J::obj([
+                ("token", J::str(token)),
+                ("expires_in", J::Int(expires_in as i128)),
+                ("scopes", scope_names(&scopes)),
+                ("user", user.to_j_model()),
+            ]),
+        );
     }
     let auth = st.auth.clone();
     let ok = tokio::task::spawn_blocking(move || auth.verify_legacy_password(&password)).await.unwrap_or(false);
@@ -173,35 +203,36 @@ async fn create_token(State(st): State<ApiState>, body: Bytes) -> Response {
         return detail(StatusCode::UNAUTHORIZED, "Invalid password");
     }
     let token = st.auth.issue(crate::jwt::LEGACY_ADMIN_SUBJECT, &crate::scopes::ALL);
-    Json(json!({"token": token, "expires_in": expires_in, "scopes": ["read", "write", "admin"]})).into_response()
+    py_json(
+        StatusCode::OK,
+        &J::obj([("token", J::str(token)), ("expires_in", J::Int(expires_in as i128)), ("scopes", scope_names(&crate::scopes::ALL))]),
+    )
 }
 
 async fn list_users(State(st): State<ApiState>, headers: HeaderMap, p: Option<Extension<PeerAddr>>) -> Response {
     if let Err(r) = require(&st, &headers, peer(p), Scope::Admin) {
         return *r;
     }
-    let users: Vec<Value> = st.auth.users.list().iter().map(|u| u.to_json()).collect();
-    Json(json!({ "users": users })).into_response()
+    let users: Vec<J> = st.auth.users.list().iter().map(|u| u.to_j()).collect();
+    py_json(StatusCode::OK, &J::obj([("users", J::Arr(users))]))
 }
 
 async fn current_user(State(st): State<ApiState>, headers: HeaderMap, p: Option<Extension<PeerAddr>>) -> Response {
     if !st.auth.enabled() {
-        return Json(json!({"id": "", "username": "admin", "display_name": "Admin", "role": "owner", "auth_enabled": false}))
-            .into_response();
+        return py_json(StatusCode::OK, &anonymous_me(false));
     }
     let id = match require(&st, &headers, peer(p), Scope::Read) {
         Ok(id) => id,
         Err(r) => return *r,
     };
     if id.user_id().is_empty() {
-        return Json(json!({"id": "", "username": "admin", "display_name": "Admin", "role": "owner", "auth_enabled": true}))
-            .into_response();
+        return py_json(StatusCode::OK, &anonymous_me(true));
     }
     match st.auth.users.get(id.user_id()) {
         Some(u) => {
-            let mut v = u.to_json();
-            v["auth_enabled"] = Value::Bool(true);
-            Json(v).into_response()
+            let J::Obj(mut m) = u.to_j() else { unreachable!("to_j is an object") };
+            m.push(("auth_enabled".into(), J::Bool(true)));
+            py_json(StatusCode::OK, &J::Obj(m))
         }
         None => detail(StatusCode::NOT_FOUND, "User not found"),
     }
@@ -212,7 +243,7 @@ async fn get_user(State(st): State<ApiState>, Path(user_id): Path<String>, heade
         return *r;
     }
     match st.auth.users.get(&user_id) {
-        Some(u) => Json(u.to_json()).into_response(),
+        Some(u) => py_json(StatusCode::OK, &u.to_j()),
         None => detail(StatusCode::NOT_FOUND, "User not found"),
     }
 }
@@ -247,11 +278,10 @@ async fn create_user(State(st): State<ApiState>, headers: HeaderMap, p: Option<E
     let created = tokio::task::spawn_blocking(move || users.create_user(&username, &display_name, &password, &email, &role)).await;
     match created {
         Ok(Ok(user)) => {
-            let v = user.to_json();
             let mut data = serde_json::Map::new();
-            data.insert("user".into(), v.clone());
+            data.insert("user".into(), user.to_json());
             st.events.publish(TOPIC_USER_CREATED, data);
-            Json(v).into_response()
+            py_json(StatusCode::OK, &user.to_j())
         }
         Ok(Err(e)) => store_error(e),
         Err(_) => detail(StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error"),
@@ -295,7 +325,7 @@ async fn update_user(
     let users = st.auth.users.clone();
     let uid = user_id.clone();
     match tokio::task::spawn_blocking(move || users.update_user(&uid, update)).await {
-        Ok(Ok(Some(u))) => Json(u.to_json()).into_response(),
+        Ok(Ok(Some(u))) => py_json(StatusCode::OK, &u.to_j()),
         Ok(Ok(None)) => detail(StatusCode::NOT_FOUND, "User not found"),
         Ok(Err(e)) => store_error(e),
         Err(_) => detail(StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error"),
@@ -312,7 +342,7 @@ async fn delete_user(State(st): State<ApiState>, Path(user_id): Path<String>, he
             let mut data = serde_json::Map::new();
             data.insert("user_id".into(), Value::String(user_id));
             st.events.publish(TOPIC_USER_DELETED, data);
-            Json(json!({"ok": true})).into_response()
+            py_json(StatusCode::OK, &J::obj([("ok", J::Bool(true))]))
         }
         Ok(false) => detail(StatusCode::NOT_FOUND, "User not found"),
         Err(e) => store_error(e),
@@ -487,6 +517,26 @@ mod tests {
         assert_eq!(call(&r, "DELETE", &format!("/api/v1/users/{mid}"), Some(&admin), None).await.0, 404);
         let (_, me) = call(&r, "GET", "/api/v1/users/me", Some(&admin), None).await;
         assert_eq!(me["username"], "admin");
+    }
+
+    /// Bodies are FastAPI's bytes, key order included.
+    #[tokio::test]
+    async fn python_body_bytes() {
+        let (_d, st, r) = app(true);
+        let raw = |resp: Response| async move { String::from_utf8(axum::body::to_bytes(resp.into_body(), 1 << 20).await.unwrap().to_vec()).unwrap() };
+        let req = axum::http::Request::builder().uri("/api/v1/users/me").body(Body::empty()).unwrap();
+        assert_eq!(raw(r.clone().oneshot(req).await.unwrap()).await, r#"{"error":"Authentication required","auth_enabled":true}"#);
+        let u = st.auth.users.create_user("zoë", "Zoë", "z-1", "", "guest").unwrap();
+        let tok = st.auth.issue(&u.id, Role::Guest.scopes());
+        let req = axum::http::Request::builder().uri("/api/v1/users/me").header("authorization", format!("Bearer {tok}")).body(Body::empty()).unwrap();
+        let text = raw(r.clone().oneshot(req).await.unwrap()).await;
+        assert!(text.starts_with(&format!(r#"{{"id":"{}","username":"zoë","display_name":"Zoë","email":"","connect_account_id":"","role":"guest","created_at":"#, u.id)), "{text}");
+        assert!(text.ends_with(r#","auth_enabled":true}"#), "{text}");
+        let req = axum::http::Request::builder().uri("/api/v1/users").header("authorization", format!("Bearer {tok}")).body(Body::empty()).unwrap();
+        assert_eq!(
+            raw(r.clone().oneshot(req).await.unwrap()).await,
+            r#"{"detail":{"code":"insufficient_scope","message":"Scope 'admin' required"}}"#
+        );
     }
 
     #[tokio::test]

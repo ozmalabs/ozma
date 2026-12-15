@@ -86,11 +86,11 @@ fn body(code: StatusCode, v: serde_json::Value) -> Box<Response> {
 }
 
 fn mesh_node_token_required() -> Box<Response> {
-    body(
+    Box::new(crate::api::coded(
         StatusCode::UNAUTHORIZED,
-        json!({"detail": {"code": "mesh_node_token_required", "message":
-            "a node bearer token is required; provision it via the controller registration response or the mesh enrollment token endpoint"}}),
-    )
+        "mesh_node_token_required",
+        "a node bearer token is required; provision it via the controller registration response or the mesh enrollment token endpoint",
+    ))
 }
 
 impl CoreEdge {
@@ -159,7 +159,7 @@ impl CoreEdge {
                     None => match self.auth.authenticate(req.headers(), Some(peer.ip()), ws_token.as_deref()) {
                         Some(id) => Some(check(id, scope)?),
                         None if legacy_policy::NODE_TOKEN_PATHS.contains(&decoded.as_str()) => return Err(mesh_node_token_required()),
-                        None => return Err(body(StatusCode::UNAUTHORIZED, json!({"detail": "Valid node bearer token required"}))),
+                        None => return Err(Box::new(crate::api::detail(StatusCode::UNAUTHORIZED, "Valid node bearer token required"))),
                     },
                 }
             }
