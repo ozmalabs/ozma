@@ -617,6 +617,9 @@ pub struct Harness {
     _dirs: Vec<tempfile::TempDir>,
 }
 
+/// Prepares the state directory before start.
+pub type Prepare = Box<dyn FnOnce(&std::path::Path) + Send>;
+
 /// Options of a harness.
 pub struct Setup {
     pub mode: Mode,
@@ -628,7 +631,7 @@ pub struct Setup {
     pub vault_setting: Option<Value>,
     pub origin: String,
     /// Prepare the state directory before start.
-    pub prepare: Option<Box<dyn FnOnce(&std::path::Path) + Send>>,
+    pub prepare: Option<Prepare>,
 }
 
 impl Default for Setup {
@@ -789,6 +792,7 @@ impl Harness {
     /// A request through the edge model and the host. `cookie` is an
     /// `ozma_session` value; on `browser_session` routes without `auth` it
     /// becomes the principal, and write methods there get the Origin check.
+    #[allow(clippy::too_many_arguments)]
     pub async fn edge(&self, method: &str, path: &str, query: &str, mut headers: Vec<(String, String)>, body: Option<Vec<u8>>, auth: Option<Authenticated>, cookie: Option<&str>) -> Answer {
         let browser_route = matches!(path, "/auth/userinfo" | "/auth/logout");
         let mut auth = auth;
@@ -874,6 +878,7 @@ impl Harness {
 
     /// Dispatch directly to the in-process capability with an explicit
     /// caller (the proposed authorize route, forwarded `authorization`).
+    #[allow(clippy::too_many_arguments)]
     pub async fn direct(&self, route: &str, method: Method, path: &str, query: &str, headers: Vec<(String, String)>, body: Option<Vec<u8>>, who: ozma_identity_services::handlers::Who) -> Answer {
         let core = self.svc().core().expect("serving");
         let req = HttpRequest {
