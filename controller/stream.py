@@ -626,7 +626,9 @@ class StreamManager:
             return True
         elif isinstance(entry, _SoftNodeStream):
             # Forward to soft node API
-            if entry._core_node_http is not None:
+            if entry._core_node_http is not None or entry._core_node_gateway_request is not None:
+                if entry._core_node_http is None:
+                    return False
                 try:
                     response = await entry._core_node_http(
                         node_id,
@@ -852,7 +854,9 @@ class _SoftNodeStream:
 
     async def send_pointer(self, x: int, y: int, buttons: int) -> None:
         """Forward mouse to soft node D-Bus display."""
-        if self._core_node_http is not None:
+        if self._core_node_http is not None or self._core_node_gateway_request is not None:
+            if self._core_node_http is None:
+                return
             action = "click" if buttons else "move"
             try:
                 await self._core_node_http(
@@ -908,7 +912,9 @@ class _SoftNodeStream:
         if not keycode:
             return
 
-        if self._core_node_http is not None:
+        if self._core_node_http is not None or self._core_node_gateway_request is not None:
+            if self._core_node_http is None:
+                return
             try:
                 await self._core_node_http(
                     self.node_id,

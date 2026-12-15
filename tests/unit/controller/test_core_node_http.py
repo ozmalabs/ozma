@@ -132,6 +132,17 @@ async def test_soft_node_stream_and_controls_use_core_gateways():
         assert call[3]["headers"] == {"Content-Type": "application/json"}
         assert call[3]["body"] == body
 
+    partial_core_entry = _SoftNodeStream(
+        "node-2",
+        "192.0.2.2",
+        7381,
+        token="must-not-be-used",
+        core_node_gateway_request=gateway,
+    )
+    await partial_core_entry.send_pointer(1, 2, 0)
+    await partial_core_entry.send_key("a", True)
+    assert len(calls) == 4
+
 
 @pytest.mark.parametrize("headers", [
     {"Authorization": "Bearer secret"},
