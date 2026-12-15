@@ -255,10 +255,8 @@ Existing JWTs stay valid: the key is the same file.
   heartbeat with N3's token verdicts, token rotation and revocation, owner,
   seats, sharing, native sessions and setup plans, activation), authorized
   by C1's rules (`CoreAuthNodes`).
-* **Contract methods.** `nodes.list`, `nodes.get`, `nodes.upsert` and
-  `nodes.remove` (writes for `discovery` and `legacy`), `focus.activate`,
-  `focus.active`, and for `legacy` only `focus.set_scenario` and
-  `legacy.nodes.snapshot` (transitional, C6).
+* **Contract methods.** See *Core contract operations (C7)*; for `legacy`
+  only also `legacy.nodes.snapshot` (transitional, C6).
 * **Events.** `node.*`, `seat.*` and `focus.changed` (and C1's `user.*`) on
   the host bus, fanned out to every subscriber. The input-routing hook logs
   every route it gets (`input route`, target `ozma_controller::audit`);
@@ -271,6 +269,31 @@ Existing JWTs stay valid: the key is the same file.
   `focus.activate` (409 `scenario_node_offline` for an offline bound node,
   D5) and reads the active scenario from the core. Core events reach
   `AppState.events` under their core topic names.
+
+## Core contract operations (C7)
+
+`src/core_service.rs` (`ControllerCore`) serves every operation of
+`org.ozma.controller.core` 1.5 the 25 capability manifests require, and the
+rest of the contract (`audit.append`, `capabilities.*`,
+`resources.get_owner`, `extensions.unregister`). Each call is checked
+against the contract's caller rule (`src/contract.rs`: the A4-GRANT
+allow-lists, `admin` on behalf of a request for `keys.backup_blob.*`) and
+against `rpc.<method>.request` of the embedded contract schema, then served
+within the call's deadline, and logged on target `ozma_controller::audit`.
+
+| Operations | Where |
+|---|---|
+| `settings.get`/`set`, `settings.changed` | `src/core_settings.rs`: `<state>/core/settings.json` (0600), `<lease name>.<name>` keys under the caller's `setting` leases, object form, compare-and-set, `write`/`admin` needed on behalf of a request; legacy env/config sources and core-local plan values read through at revision 0 |
+| `secrets.*`, `identity.*` (with `jwt` / `oidc-id-token-v1`), `keys.backup_blob.*` | the key store (`ozma-controller-keystore`) |
+| `users.*` (with `email`), `sessions.create` | C1 (`ozma-controller-auth`) |
+| `nodes.*` registry methods, `focus.*` | `src/core_nodes.rs` over C2/C3 (`nodeView` at minor 5; NODE-LIVENESS eviction every 5 s, off with `OZMA_CORE_NODE_EVICTION=0`) |
+| `nodes.http`, `nodes.credential.*`, node gateway, edge forward | `src/node_gateway.rs` (loopback gateway, egress profile `core-node-gateway`; inline and ABI 1.1 streamed bodies) |
+| `extensions.*`, `resources.*` | `src/core_ext.rs` (`node.registration.response` wired into registration; `status.section`, `session.node_trust`, `sharing.peers`, `edge.host_route` callable) |
+| `controller.info`, `capabilities.*`, `sessions.get`, `audit.append` | `src/core_service.rs` (the core is the audit log's single writer; main.py's `AuditLogger` writes through `legacy.audit.append`) |
+
+`tests/c7_conformance.rs` calls every required operation through the host
+as each lister, and checks answers, denials and faults; see
+`gate/C7-RESULTS.md`.
 
 ## Listeners main.py opens that the core does not proxy
 
@@ -338,6 +361,11 @@ profiles, implicit HEAD and CORS, and switching rust-inproc → python → rust
 while a writer runs (no committed claim lost, one live owner in every
 journal entry, epoch record equal to the marker), with both the B6 and the
 P1 configuration forms.
+
+`tests/c7_conformance.rs`: the C7 contract conformance suite (one stub
+capability per caller, the real core). `tests/b5_real_core.rs`: B5's
+suites from `ozma-capability` against the real core (set `OZMA_B5_REPO` to
+the A4.4 snapshot; they skip on the live set at ABI 1.1).
 
 `gate/run_gate.sh` is the B3 gate against the full controller; see
 `gate/RESULTS.md`. `gate/run_p1_gate.sh` is the P1 gate; see

@@ -33,10 +33,13 @@ tokio = { workspace = true }
 tower = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
+# C7: request checks against the core contract schema.
+jsonschema = { version = "0.64", default-features = false }
+# C7: nodes.http, the node gateway and the edge forward stream node bodies.
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
+futures-util = { workspace = true }
 
 [dev-dependencies]
-futures-util = { workspace = true }
 ed25519-dalek = { version = "=2.1.1", default-features = false, features = ["std"] }
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 tempfile = { workspace = true }
 tokio-tungstenite = "0.24"

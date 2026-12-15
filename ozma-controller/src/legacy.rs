@@ -72,10 +72,11 @@ pub fn core_subscriptions() -> Vec<&'static str> {
 
 /// The core contract methods the legacy launcher calls (the registry
 /// client of main.py's `AppState` and `ScenarioManager`, C6's shim).
-pub const LEGACY_CORE_METHODS: [&str; 8] = [
+pub const LEGACY_CORE_METHODS: [&str; 9] = [
     "focus.activate",
     "focus.active",
     "focus.set_scenario",
+    "legacy.audit.append",
     "legacy.nodes.snapshot",
     "nodes.get",
     "nodes.list",
@@ -182,9 +183,10 @@ pub fn reserved_routes() -> Vec<Value> {
 pub fn core_descriptor() -> CoreDescriptor {
     let mut topics: Vec<&str> = CORE_USER_TOPICS.to_vec();
     topics.extend(crate::core_nodes::published_topics());
+    topics.extend([crate::core_settings::TOPIC_SETTINGS_CHANGED, crate::core_ext::TOPIC_RESOURCE_OWNER_CHANGED]);
     CoreDescriptor::from_value(&json!({
         "contract": {"major": 1, "minor": 1},
-        "contracts": [{"contract": "org.ozma.controller.core", "major": 1, "minor": 0}],
+        "contracts": [{"contract": "org.ozma.controller.core", "major": 1, "minor": crate::contract::CORE_MINOR}],
         "topics": topics.iter().map(|t| json!({"topic": t, "major": 1})).collect::<Vec<_>>(),
         "reserved_routes": reserved_routes()
     }))

@@ -65,6 +65,9 @@ pub struct Setup {
     pub keys: Arc<KeyStore>,
     /// The node registry and focus owner (C2, C3).
     pub nodes: crate::core_nodes::CoreNodes,
+    /// The configured OIDC issuer (`idp_config.json` `issuer_url`), which
+    /// `oidc-id-token-v1` tokens must name.
+    pub oidc_issuer: Option<String>,
 }
 
 /// Where [`setup`] keeps and reads state.
@@ -150,6 +153,11 @@ pub fn setup(p: SetupPaths<'_>) -> anyhow::Result<Setup> {
 
     let mut local_login = None;
     let mut session_ttl = 86_400u64;
+    let oidc_issuer = std::fs::read_to_string(controller_dir.join("idp_config.json"))
+        .ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .and_then(|v| v.get("issuer_url")?.as_str().map(str::to_string))
+        .filter(|s| !s.is_empty());
     if env_flag("OZMA_IDP", "0") && enabled {
         let cfg: Value = std::fs::read_to_string(controller_dir.join("idp_config.json"))
             .ok()
@@ -197,6 +205,7 @@ pub fn setup(p: SetupPaths<'_>) -> anyhow::Result<Setup> {
         local_login,
         keys,
         nodes,
+        oidc_issuer,
     })
 }
 
@@ -228,7 +237,7 @@ pub struct CoreServices {
 #[async_trait]
 impl CoreService for CoreServices {
     async fn call(&self, call: CoreCall) -> Result<Value, FaultError> {
-        if call.method.starts_with("secrets.") || call.method.starts_with("identity.") {
+        if call.method.starts_with("secrets.") || call.method.starts_with("identity.") || call.method.starts_with("keys.") {
             self.keys.call(call).await
         } else if crate::core_nodes::NodeService::serves(&call.method) {
             let r = self.nodes.call(&call).await;
@@ -245,9 +254,11 @@ impl CoreService for CoreServices {
 /// Build the core services; call [`CoreServices::attach`] with the host.
 pub fn core_service(setup: &Setup) -> CoreServices {
     let leases = Arc::new(HostLeases::default());
+    let keys = KeystoreService::new(setup.keys.clone(), leases.clone());
+    keys.set_oidc_issuer(setup.oidc_issuer.clone());
     CoreServices {
         auth: ozma_controller_auth::rpc::AuthCoreService::new(setup.auth.clone(), LOCAL_MESH),
-        keys: KeystoreService::new(setup.keys.clone(), leases.clone()),
+        keys,
         nodes: crate::core_nodes::NodeService {
             registry: setup.nodes.registry.clone(),
             focus: setup.nodes.focus.clone(),
@@ -276,12 +287,16 @@ impl CoreEvents for HostEvents {
 
 /// The core's routers: the reserved auth, user, node, token and focus
 /// routes, and local login.
-pub fn routers(setup: &Setup, host: &Host) -> anyhow::Result<(axum::Router, Option<axum::Router>)> {
+pub fn routers(
+    setup: &Setup,
+    host: &Host,
+    contributors: Vec<Arc<dyn ozma_controller_core::nodes::RegistrationContributor>>,
+) -> anyhow::Result<(axum::Router, Option<axum::Router>)> {
     let state = ApiState {
         auth: setup.auth.clone(),
         events: Arc::new(HostEvents(host.clone())),
     };
     let login = setup.local_login.clone().map(|l| api::local_login_router(state.clone(), l));
-    let nodes = crate::core_nodes::router(&setup.nodes, setup.auth.clone())?;
+    let nodes = crate::core_nodes::router(&setup.nodes, setup.auth.clone(), contributors)?;
     Ok((api::router(state).merge(nodes), login))
 }

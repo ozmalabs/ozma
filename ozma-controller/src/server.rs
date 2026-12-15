@@ -220,6 +220,11 @@ pub async fn start(config: Config) -> anyhow::Result<Controller> {
     })
     .context("core state")?;
 
+    // The node gateway (C7, egress profile `core-node-gateway`) listens
+    // before the lease plans resolve that profile to its address.
+    let node_access = crate::node_gateway::NodeAccess::new(core.nodes.registry.clone(), host_cell.clone())?;
+    node_access.serve_gateway(0).await.context("node gateway")?;
+
     let mut doc = legacy::document(&digest)?;
     let trusted = key.sign(&mut doc)?;
     let doc = ManifestDocument::from_value(doc.to_value()).map_err(|e| anyhow::anyhow!("signed manifest: {e}"))?;
@@ -262,22 +267,33 @@ pub async fn start(config: Config) -> anyhow::Result<Controller> {
     // forwarded. Core-local; the edge credential pass-through is gone and
     // the core removes the WebSocket `token` parameter itself.
     host_config.legacy_passthrough.insert(legacy::LEGACY_ID.to_string());
-    let mut settings = crate::core_service::Settings::default();
+    host_config.node_forward = Some(node_access.clone());
+    // The core's methods (C7): settings (persistent, with the legacy
+    // sources and the core-local plan values read through), extensions,
+    // resources, audit, registry and info, then auth, key store, nodes and
+    // focus.
+    let mut plan_leases = BTreeMap::new();
+    let mut plan_settings = BTreeMap::new();
     for p in &plans {
-        settings.leases.insert(p.id.to_string(), p.setting_names.clone());
-        settings.values.insert(p.id.to_string(), p.settings.settings.clone());
+        plan_leases.insert(p.id.to_string(), p.setting_names.iter().map(|n| (n.clone(), false)).collect::<Vec<_>>());
+        plan_settings.extend(p.settings.settings.clone());
     }
-    // The core's methods: B6's settings.get, then auth, key store, nodes
-    // and focus.
-    let services = Arc::new(core_auth::core_service(&core));
-    let core_service = Arc::new(crate::core_service::ControllerCore {
-        settings,
+    let core_service = crate::core_service::ControllerCore::build(crate::core_service::CoreParts {
+        setup: &core,
         host: host_cell.clone(),
-        fallback: services.clone(),
-    });
+        state_dir: &layout.state,
+        controller_dir: &controller_dir,
+        plan_settings,
+        plan_leases,
+        nodes: node_access.clone(),
+        api_port: Some(config.listen.port()),
+        host_routes: BTreeMap::new(),
+    })
+    .context("core services")?;
+    let extensions = core_service.extensions.clone();
     let host = Host::new(host_config, verifier, core_service.clone());
     let _ = host_cell.set(host.clone());
-    services.attach(&host);
+    core_service.attach(&host);
 
     // Bind first, so a busy port fails before the controller starts. The
     // listener accepts nothing until the legacy capability serves; clients
@@ -371,7 +387,12 @@ pub async fn start(config: Config) -> anyhow::Result<Controller> {
         log = %layout.worker_log().display(), "controller API serving through the legacy capability"
     );
 
-    let (core_router, local_login) = core_auth::routers(&core, &host)?;
+    let (core_router, local_login) = core_auth::routers(
+        &core,
+        &host,
+        vec![Arc::new(crate::core_ext::ExtensionContributor(extensions.clone()))],
+    )?;
+    spawn_core_upkeep(core_service.clone(), core.nodes.registry.clone());
     let authenticator = Arc::new(ozma_controller_auth::CoreAuthenticator(core.auth.clone()));
     let legacy_doc = legacy::document(&legacy::launcher_digest())?;
     let split = SplitEdge {
@@ -417,6 +438,37 @@ pub async fn start(config: Config) -> anyhow::Result<Controller> {
 
 /// A core-local subscriber on the capability's topics: logs each event
 /// (`<id> core-bus event`, for the gates) and forwards the topics the
+/// Periodic core upkeep (C7): drop what stopped generations left behind
+/// (extension registrations, ownership entries, node credentials), and
+/// NODE-LIVENESS eviction of stale nodes (`OZMA_CORE_NODE_EVICTION=0`
+/// turns it off; the requery interval is `OZMA_MDNS_REQUERY_INTERVAL`,
+/// 15 s by default, as `Config.mdns_requery_interval`).
+fn spawn_core_upkeep(core: Arc<crate::core_service::ControllerCore>, registry: Arc<ozma_controller_core::nodes::NodeRegistry>) {
+    let evict = !matches!(std::env::var("OZMA_CORE_NODE_EVICTION").as_deref(), Ok("0") | Ok("false") | Ok("no"));
+    let requery = std::env::var("OZMA_MDNS_REQUERY_INTERVAL")
+        .ok()
+        .and_then(|v| v.parse::<f64>().ok())
+        .filter(|v| *v > 0.0)
+        .unwrap_or(15.0);
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(std::time::Duration::from_secs(1));
+        let mut n: u64 = 0;
+        loop {
+            tick.tick().await;
+            core.sweep();
+            n += 1;
+            if evict && n.is_multiple_of(5) {
+                let r = registry.clone();
+                match tokio::task::spawn_blocking(move || r.evict_stale(requery)).await {
+                    Ok(Ok(gone)) if !gone.is_empty() => info!(target: "ozma_controller::audit", ?gone, "stale nodes evicted (NODE-LIVENESS)"),
+                    Ok(Err(e)) => warn!(status = e.status, "node eviction not recorded"),
+                    _ => {}
+                }
+            }
+        }
+    });
+}
+
 /// legacy event bus carried before ([`Descriptor::legacy_events`]) to the
 /// legacy controller's `state.events`, so its event WebSocket keeps them.
 fn spawn_bus_watch(host: &Host, d: &'static Descriptor, core: Arc<crate::core_service::ControllerCore>) {

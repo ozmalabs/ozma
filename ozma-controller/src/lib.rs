@@ -32,15 +32,19 @@
 pub mod auth;
 pub mod catalog;
 pub mod config;
+pub mod contract;
 pub mod core_auth;
+pub mod core_ext;
 pub mod core_nodes;
 pub mod core_service;
+pub mod core_settings;
 pub mod cors;
 pub mod delivery;
 pub mod devkey;
 pub mod edge;
 pub mod grid;
 pub mod legacy;
+pub mod node_gateway;
 pub mod selection;
 pub mod server;
 

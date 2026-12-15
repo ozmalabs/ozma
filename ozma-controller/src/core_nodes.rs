@@ -109,6 +109,8 @@ impl TokenSeal for KeystoreSeal {
 pub struct CoreNodes {
     pub registry: Arc<NodeRegistry>,
     pub focus: Arc<FocusOwner>,
+    /// The input-routing hook (its last delivery answers `focus.route_current`).
+    pub routes: Arc<RouteLog>,
     /// Where the plain Python-layout token file is written, when it is.
     pub legacy_tokens: Option<PathBuf>,
 }
@@ -164,10 +166,12 @@ pub fn open(s: NodesSetup<'_>) -> anyhow::Result<CoreNodes> {
     // The in-process input path is still main.py's: it follows focus through
     // the legacy launcher (focus.changed). The core's hook records each
     // route it delivers on the audit log ([`RouteLog`]).
-    let focus = Arc::new(FocusOwner::new(registry.clone(), Arc::new(RouteLog::spawn())));
+    let routes = Arc::new(RouteLog::spawn());
+    let focus = Arc::new(FocusOwner::new(registry.clone(), routes.clone()));
     Ok(CoreNodes {
         registry,
         focus,
+        routes,
         legacy_tokens: s.legacy_plain_tokens.then(|| s.token_store.to_path_buf()),
     })
 }
@@ -181,6 +185,8 @@ pub fn open(s: NodesSetup<'_>) -> anyhow::Result<CoreNodes> {
 pub struct RouteLog {
     tx: tokio::sync::mpsc::UnboundedSender<(u64, u64, Option<InputTarget>)>,
     deliveries: std::sync::atomic::AtomicU64,
+    /// The last delivery: `focus.route_current` (core minor 3).
+    last: std::sync::Mutex<(u64, Option<InputTarget>)>,
 }
 
 impl RouteLog {
@@ -196,12 +202,33 @@ impl RouteLog {
         RouteLog {
             tx,
             deliveries: std::sync::atomic::AtomicU64::new(0),
+            last: std::sync::Mutex::new((0, None)),
         }
+    }
+
+    /// `focus.route_current`: `{epoch, target}`, `target` null without an
+    /// active node. Reading it has no effect.
+    pub fn current_json(&self) -> Value {
+        let (epoch, target) = self.last.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let target = target.map(|t| {
+            let mut v = json!({"node_id": t.node_id, "host": t.host, "port": t.port.clamp(0, 65535)});
+            if let Some((h, p)) = t.vnc.filter(|(_, p)| (1..=65535).contains(p)) {
+                v["vnc"] = json!({"host": h, "port": p});
+            }
+            v
+        });
+        json!({"epoch": epoch, "target": target})
     }
 }
 
 impl InputRouting for RouteLog {
     fn route_changed(&self, epoch: u64, target: Option<&InputTarget>) {
+        {
+            let mut last = self.last.lock().unwrap_or_else(|e| e.into_inner());
+            if epoch >= last.0 {
+                *last = (epoch, target.cloned());
+            }
+        }
         let n = self.deliveries.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
         let _ = self.tx.send((epoch, n, target.cloned()));
     }
@@ -301,10 +328,18 @@ impl nodes::Authenticator for CoreAuthNodes {
     }
 }
 
-/// The core's node, token and focus routes.
-pub fn router(core: &CoreNodes, auth: CoreAuth) -> anyhow::Result<axum::Router> {
+/// The core's node, token and focus routes. `contributors` answer the
+/// extension point `node.registration.response`.
+pub fn router(
+    core: &CoreNodes,
+    auth: CoreAuth,
+    contributors: Vec<Arc<dyn ozma_controller_core::nodes::RegistrationContributor>>,
+) -> anyhow::Result<axum::Router> {
     let node_http = Arc::new(ReqwestNodeHttp::new().map_err(|e| anyhow::anyhow!("node HTTP client: {e}"))?);
-    let http = NodesHttp::new(core.registry.clone(), Arc::new(CoreAuthNodes(auth)), node_http);
+    let mut http = NodesHttp::new(core.registry.clone(), Arc::new(CoreAuthNodes(auth)), node_http);
+    http.contributors = Arc::new(contributors);
+    // Each registration is bounded by its own `timeout_ms` (at most 5 s).
+    http.contributor_timeout = std::time::Duration::from_millis(crate::core_ext::MAX_TIMEOUT_MS);
     Ok(nodes::router(http.clone()).merge(focus::http::router(focus::http::FocusHttp {
         focus: core.focus.clone(),
         nodes: http,
@@ -315,6 +350,15 @@ pub fn router(core: &CoreNodes, auth: CoreAuth) -> anyhow::Result<axum::Router> 
 /// contract allow-list) and the legacy launcher (main.py's mDNS discovery
 /// and `AppState.remove_node`, until C6).
 pub const NODE_WRITERS: [&str; 2] = ["discovery", crate::legacy::LEGACY_ID];
+
+/// Who may call `nodes.update_display_outputs` (nodes-proxy) and
+/// `nodes.update_audio_ports` (audio): the contract allow-lists.
+fn node_updater(method: &str, caller: &str) -> bool {
+    match method {
+        "nodes.update_display_outputs" => caller == "nodes-proxy",
+        _ => caller == "audio",
+    }
+}
 
 /// The core contract's `nodes.*` and `focus.*` on the registry.
 pub struct NodeService {
@@ -362,6 +406,8 @@ impl NodeService {
                 | "focus.activate"
                 | "focus.active"
                 | "focus.set_scenario"
+                | "nodes.update_display_outputs"
+                | "nodes.update_audio_ports"
                 | "legacy.nodes.snapshot"
         )
     }
@@ -419,7 +465,9 @@ impl NodeService {
                 let node = args.get("node").ok_or_else(|| FaultError::new(Fault::InvalidRequest, "node"))?;
                 let mut reg = NodeRegistration::from_contract(node).map_err(|e| FaultError::new(Fault::InvalidRequest, e))?;
                 // What the legacy sources set: auto-configure registers directly.
-                reg.node.direct_registered = args.get("source").and_then(Value::as_str) == Some("auto-configure");
+                let source = args.get("source").and_then(Value::as_str).unwrap_or("mdns");
+                reg.node.direct_registered = source == "auto-configure";
+                reg.node.registration_source = if source == "auto-configure" { "auto_configure" } else { "mdns" }.into();
                 let (new, info) = self
                     .blocking(move |s| s.registry.upsert(reg))
                     .await?
@@ -428,21 +476,63 @@ impl NodeService {
                 Ok(json!({"new": new, "node": info.view(active.as_deref())}))
             }
             "nodes.remove" => {
-                only(args, if legacy { &["node_id", "forget_token"] } else { &["node_id"] })?;
+                only(args, &["node_id", "forget_token"])?;
                 let id = str_arg(args, "node_id")?.to_string();
                 let forget = args.get("forget_token").and_then(Value::as_bool).unwrap_or(false);
                 let present = self
                     .blocking(move |s| s.registry.remove(&id, forget))
                     .await?
                     .map_err(|e| node_fault(&e))?;
-                if present || legacy {
-                    Ok(json!({"was_present": present}))
-                } else {
-                    Err(FaultError::new(Fault::NotFound, "no such node"))
+                Ok(json!({"removed": present}))
+            }
+            m @ ("nodes.update_display_outputs" | "nodes.update_audio_ports") if !node_updater(m, caller) => {
+                Err(FaultError::new(Fault::Denied, format!("{m} is limited by local policy")))
+            }
+            "nodes.update_display_outputs" => {
+                only(args, &["node_id", "display_outputs"])?;
+                let id = str_arg(args, "node_id")?.to_string();
+                let outputs = match args.get("display_outputs") {
+                    Some(Value::Array(a)) if a.len() <= 64 && a.iter().all(Value::is_object) => {
+                        a.iter().filter_map(|o| o.as_object().cloned()).collect::<Vec<_>>()
+                    }
+                    _ => return Err(FaultError::new(Fault::InvalidRequest, "display_outputs must be a list of at most 64 objects")),
+                };
+                if serde_json::to_vec(&outputs).map(|b| b.len()).unwrap_or(usize::MAX) > 64 * 1024 {
+                    return Err(FaultError::new(Fault::InvalidRequest, "display_outputs over 64 KiB"));
                 }
+                let (changed, node) = self
+                    .blocking(move |s| s.registry.update_display_outputs(&id, outputs))
+                    .await?
+                    .map_err(|e| node_fault(&e))?;
+                let (_, active) = self.registry.list();
+                Ok(json!({"changed": changed, "node": node.view(active.as_deref())}))
+            }
+            "nodes.update_audio_ports" => {
+                only(args, &["node_id", "audio_vban_port", "mic_vban_port"])?;
+                let id = str_arg(args, "node_id")?.to_string();
+                let port = |k: &str| -> Result<Option<Option<i64>>, FaultError> {
+                    match args.get(k) {
+                        None => Ok(None),
+                        Some(Value::Null) => Ok(Some(None)),
+                        Some(v) => match v.as_i64().filter(|p| (1..=65535).contains(p)) {
+                            Some(p) => Ok(Some(Some(p))),
+                            None => Err(FaultError::new(Fault::InvalidRequest, format!("{k} must be a port 1..65535 or null"))),
+                        },
+                    }
+                };
+                let (audio, mic) = (port("audio_vban_port")?, port("mic_vban_port")?);
+                if audio.is_none() && mic.is_none() {
+                    return Err(FaultError::new(Fault::InvalidRequest, "give audio_vban_port or mic_vban_port"));
+                }
+                let (changed, node) = self
+                    .blocking(move |s| s.registry.update_audio_ports(&id, audio, mic))
+                    .await?
+                    .map_err(|e| node_fault(&e))?;
+                let (_, active) = self.registry.list();
+                Ok(json!({"changed": changed, "node": node.view(active.as_deref())}))
             }
             "focus.activate" => {
-                only(args, &["node_id", "scenario_id"])?;
+                only(args, &["node_id", "scenario_id", "session"])?;
                 let id = str_arg(args, "node_id")?.to_string();
                 let scenario = match args.get("scenario_id") {
                     None | Some(Value::Null) => None,
@@ -455,17 +545,21 @@ impl NodeService {
                 Ok(switched.to_json())
             }
             "focus.active" => {
-                only(args, &[])?;
+                only(args, &["session"])?;
                 Ok(self.focus.active().to_json())
             }
-            "focus.set_scenario" if legacy => {
-                only(args, &["scenario_id"])?;
+            "focus.set_scenario" => {
+                only(args, &["scenario_id", "session"])?;
                 let id = str_arg(args, "scenario_id")?.to_string();
-                let active = self
-                    .blocking(move |s| s.focus.set_unbound_scenario(&id))
+                let (previous, active) = self
+                    .blocking(move |s| {
+                        let previous = s.registry.focus().scenario_id;
+                        s.focus.set_unbound_scenario(&id).map(|a| (previous, a))
+                    })
                     .await?
                     .map_err(|e| focus_fault(&e))?;
-                Ok(active.to_json())
+                let a = active.to_json();
+                Ok(json!({"active_node_id": a["active_node_id"], "scenario_id": a["scenario_id"], "previous_scenario_id": previous}))
             }
             "legacy.nodes.snapshot" if legacy => {
                 only(args, &[])?;

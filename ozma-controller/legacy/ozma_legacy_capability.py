@@ -876,6 +876,73 @@ class CoreRegistryShim:
 REGISTRY_SHIM = None
 
 
+class CoreAuditShim:
+    """``audit_log.AuditLogger`` as a client of the core (C7, for C6).
+
+    The core is the audit log's single writer (``audit.append``; its v2 hash
+    chain in ``<controller>/audit_logs`` is the format ``audit_log.py``
+    writes and ``GET /api/v1/audit`` reads). ``AuditLogger.start`` opens no
+    file here, and ``log_event`` sends the entry to the core with the
+    transitional method ``legacy.audit.append`` (``{event_type, source,
+    data, severity}``): queued until the legacy capability is connected,
+    then sent in order. ``verify_chain`` and the readers are unchanged.
+    """
+
+    def __init__(self, registry):
+        self.registry = registry
+        self.pending = []
+        self.sending = False
+
+    def install(self):
+        try:
+            import audit_log
+        except ImportError:
+            log.warning('core audit shim: audit_log not importable; not installed')
+            return
+        shim = self
+        cls = audit_log.AuditLogger
+
+        async def start(self_):
+            self_._task = None
+
+        def log_event(self_, event_type, source, data, severity='info'):
+            if not getattr(self_, '_enabled', True):
+                return
+            shim.pending.append({'event_type': str(event_type), 'source': str(source),
+                                 'data': _plain(data) if data is not None else {},
+                                 'severity': str(severity)})
+            shim.kick()
+
+        cls.start = start
+        cls.log_event = log_event
+
+    def kick(self):
+        if self.sending or self.registry.session is None:
+            return
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        self.sending = True
+        loop.create_task(self._drain())
+
+    async def _drain(self):
+        try:
+            while self.pending and self.registry.session is not None:
+                entry = self.pending[0]
+                try:
+                    await self.registry.call('legacy.audit.append', entry)
+                except Exception:  # noqa: BLE001 - kept, retried on the next event
+                    log.exception('audit entry not written by the core; kept for the next attempt')
+                    return
+                self.pending.pop(0)
+        finally:
+            self.sending = False
+
+
+AUDIT_SHIM = None
+
+
 
 class EdgeScope:
     """ASGI middleware: restore what the core's edge carried (see module docs)."""
@@ -992,6 +1059,8 @@ async def serve_capability(server, app, manifest_path):
     if REGISTRY_SHIM is not None:
         try:
             await REGISTRY_SHIM.attach(session)
+            if AUDIT_SHIM is not None:
+                AUDIT_SHIM.kick()
         except Exception:  # noqa: BLE001 - every request retries the mirror
             log.exception('mirroring the core node registry failed')
     server.started = True
@@ -1084,6 +1153,9 @@ def main(argv=None):
         CORE_SHIM.install()
         REGISTRY_SHIM = CoreRegistryShim()
         REGISTRY_SHIM.install()
+        global AUDIT_SHIM
+        AUDIT_SHIM = CoreAuditShim(REGISTRY_SHIM)
+        AUDIT_SHIM.install()
     if options['--asgi-app']:
         run_asgi_app(options['--asgi-app'], manifest_path)
         return
