@@ -1,0 +1,477 @@
+{
+  "bounded_output": [
+    {
+      "id": "probe.bounded-success",
+      "input": "emit a short UTF-8 line",
+      "max_output_bytes": 256,
+      "result": {
+        "output": "bounded-ok\n",
+        "status": "ok"
+      },
+      "timeout_seconds": 2
+    },
+    {
+      "id": "probe.bounded-nonzero-exit",
+      "input": "exit with status 7",
+      "max_output_bytes": 256,
+      "result": {
+        "error": "ffprobe could not inspect the media source.",
+        "status": "error"
+      },
+      "timeout_seconds": 2
+    },
+    {
+      "id": "probe.bounded-timeout",
+      "input": "sleep beyond the deadline",
+      "max_output_bytes": 256,
+      "result": {
+        "error": "Subprocess exceeded its time limit.",
+        "status": "error"
+      },
+      "timeout_seconds": 0.05
+    },
+    {
+      "id": "probe.bounded-output-limit",
+      "input": "emit more than 64 bytes",
+      "max_output_bytes": 64,
+      "result": {
+        "error": "Subprocess response exceeded the size limit.",
+        "status": "error"
+      },
+      "timeout_seconds": 2
+    }
+  ],
+  "controller_inventory_sha256": "f1c5021806f7c2fcc98ee5a10deddd07df59c7c36042c3ae66db1ac95d483b07",
+  "failures": [
+    {
+      "id": "probe.invalid-media",
+      "result": {
+        "error": "ffprobe could not inspect the media source.",
+        "status": "error"
+      }
+    },
+    {
+      "id": "probe.missing-file",
+      "result": {
+        "error": "Media source is not accessible.",
+        "status": "error"
+      }
+    }
+  ],
+  "ffmpeg_build_inventory": {
+    "av1_inventory_consistent_with_successful_probe": true,
+    "configuration_count": 76,
+    "decoder_count": 533,
+    "encoder_count": 223,
+    "execution_instance_id_is_build_bound": true,
+    "filter_count": 555,
+    "listed_examples": {
+      "av1_encoder": true,
+      "h264_encoder": true,
+      "scale_filter": true
+    },
+    "revision_shape_valid": true,
+    "revision_stable_on_repeat": true,
+    "version": "6.1.1-3ubuntu5"
+  },
+  "fixture_set": "media-probe-and-build-inventory",
+  "gpu_order": {
+    "api": "controller.gpu_order",
+    "cases": [
+      {
+        "child_environment": {
+          "CUDA_DEVICE_ORDER": "PCI_BUS_ID",
+          "CUDA_VISIBLE_DEVICES": "GPU-fixture"
+        },
+        "command": null,
+        "command_uses_nvenc": false,
+        "encoder": "h264_nvenc",
+        "id": "gpu-order.encoder-selection",
+        "parent_environment_unchanged": true,
+        "source_environment": {
+          "CUDA_DEVICE_ORDER": "FASTEST_FIRST",
+          "CUDA_VISIBLE_DEVICES": "GPU-fixture"
+        },
+        "uses_nvenc": true
+      },
+      {
+        "child_environment": {
+          "CUDA_DEVICE_ORDER": "PCI_BUS_ID",
+          "CUDA_VISIBLE_DEVICES": "GPU-fixture"
+        },
+        "command": [
+          "ffmpeg",
+          "-i",
+          "fixture.mkv",
+          "-codec:v",
+          "hevc_NVENC",
+          "out.mkv"
+        ],
+        "command_uses_nvenc": true,
+        "encoder": null,
+        "id": "gpu-order.command-selection",
+        "parent_environment_unchanged": true,
+        "source_environment": {
+          "CUDA_DEVICE_ORDER": "FASTEST_FIRST",
+          "CUDA_VISIBLE_DEVICES": "GPU-fixture"
+        },
+        "uses_nvenc": false
+      },
+      {
+        "child_environment": null,
+        "command": [
+          "ffmpeg",
+          "-i",
+          "fixture.mkv",
+          "-c:v",
+          "libx264",
+          "out.mkv"
+        ],
+        "command_uses_nvenc": false,
+        "encoder": "libx264",
+        "id": "gpu-order.software-encoder",
+        "parent_environment_unchanged": true,
+        "source_environment": {
+          "CUDA_DEVICE_ORDER": "FASTEST_FIRST",
+          "CUDA_VISIBLE_DEVICES": "GPU-fixture"
+        },
+        "uses_nvenc": false
+      }
+    ]
+  },
+  "sample": {
+    "av1_10bit_presentation": {
+      "audio_tracks": [],
+      "container": "matroska,webm",
+      "duration_ms": 1000,
+      "evidence": {
+        "container": {
+          "basis": "probed",
+          "expires_at": "2026-12-16T00:00:00Z",
+          "observed_at": "2026-12-15T00:00:00Z",
+          "source": "ffprobe"
+        },
+        "duration_ms": {
+          "basis": "probed",
+          "expires_at": "2026-12-16T00:00:00Z",
+          "observed_at": "2026-12-15T00:00:00Z",
+          "source": "ffprobe"
+        }
+      },
+      "schema_version": 1,
+      "source_revision": "<source-revision>",
+      "subtitle_tracks": [],
+      "video": {
+        "bit_depth": 10,
+        "chroma_subsampling": "4:2:0",
+        "codec": "av1",
+        "color_range": "tv",
+        "evidence": {
+          "bit_depth": {
+            "basis": "inferred",
+            "expires_at": "2026-12-16T00:00:00Z",
+            "observed_at": "2026-12-15T00:00:00Z",
+            "source": "ffprobe"
+          },
+          "chroma_subsampling": {
+            "basis": "inferred",
+            "expires_at": "2026-12-16T00:00:00Z",
+            "observed_at": "2026-12-15T00:00:00Z",
+            "source": "ffprobe"
+          },
+          "codec": {
+            "basis": "probed",
+            "expires_at": "2026-12-16T00:00:00Z",
+            "observed_at": "2026-12-15T00:00:00Z",
+            "source": "ffprobe"
+          },
+          "color_range": {
+            "basis": "probed",
+            "expires_at": "2026-12-16T00:00:00Z",
+            "observed_at": "2026-12-15T00:00:00Z",
+            "source": "ffprobe"
+          },
+          "framerate": {
+            "basis": "probed",
+            "expires_at": "2026-12-16T00:00:00Z",
+            "observed_at": "2026-12-15T00:00:00Z",
+            "source": "ffprobe"
+          },
+          "height": {
+            "basis": "probed",
+            "expires_at": "2026-12-16T00:00:00Z",
+            "observed_at": "2026-12-15T00:00:00Z",
+            "source": "ffprobe"
+          },
+          "level": {
+            "basis": "probed",
+            "expires_at": "2026-12-16T00:00:00Z",
+            "observed_at": "2026-12-15T00:00:00Z",
+            "source": "ffprobe"
+          },
+          "pixel_format": {
+            "basis": "probed",
+            "expires_at": "2026-12-16T00:00:00Z",
+            "observed_at": "2026-12-15T00:00:00Z",
+            "source": "ffprobe"
+          },
+          "profile": {
+            "basis": "probed",
+            "expires_at": "2026-12-16T00:00:00Z",
+            "observed_at": "2026-12-15T00:00:00Z",
+            "source": "ffprobe"
+          },
+          "width": {
+            "basis": "probed",
+            "expires_at": "2026-12-16T00:00:00Z",
+            "observed_at": "2026-12-15T00:00:00Z",
+            "source": "ffprobe"
+          }
+        },
+        "framerate": 2.0,
+        "height": 36,
+        "level": 0,
+        "lossy": false,
+        "pixel_format": "yuv420p10le",
+        "profile": "Main",
+        "schema_version": 3,
+        "width": 64
+      }
+    },
+    "av1_10bit_rfc6381_codec": "av01.0.00M.10",
+    "av1_rfc6381_codec": "av01.0.00M.08",
+    "avc_aac_presentation": {
+      "audio_tracks": [
+        {
+          "bit_depth": 32,
+          "channel_layout": "mono",
+          "channels": 1,
+          "codec": "aac",
+          "default": false,
+          "evidence": {
+            "bit_depth": {
+              "basis": "inferred",
+              "expires_at": "2026-12-16T00:00:00Z",
+              "observed_at": "2026-12-15T00:00:00Z",
+              "source": "ffprobe"
+            },
+            "channel_layout": {
+              "basis": "probed",
+              "expires_at": "2026-12-16T00:00:00Z",
+              "observed_at": "2026-12-15T00:00:00Z",
+              "source": "ffprobe"
+            },
+            "channels": {
+              "basis": "probed",
+              "expires_at": "2026-12-16T00:00:00Z",
+              "observed_at": "2026-12-15T00:00:00Z",
+              "source": "ffprobe"
+            },
+            "codec": {
+              "basis": "probed",
+              "expires_at": "2026-12-16T00:00:00Z",
+              "observed_at": "2026-12-15T00:00:00Z",
+              "source": "ffprobe"
+            },
+            "default": {
+              "basis": "probed",
+              "expires_at": "2026-12-16T00:00:00Z",
+              "observed_at": "2026-12-15T00:00:00Z",
+              "source": "ffprobe"
+            },
+            "language": {
+              "basis": "probed",
+              "expires_at": "2026-12-16T00:00:00Z",
+              "observed_at": "2026-12-15T00:00:00Z",
+              "source": "ffprobe"
+            },
+            "profile": {
+              "basis": "probed",
+              "expires_at": "2026-12-16T00:00:00Z",
+              "observed_at": "2026-12-15T00:00:00Z",
+              "source": "ffprobe"
+            },
+            "sample_format": {
+              "basis": "inferred",
+              "expires_at": "2026-12-16T00:00:00Z",
+              "observed_at": "2026-12-15T00:00:00Z",
+              "source": "ffprobe"
+            },
+            "sample_rate": {
+              "basis": "probed",
+              "expires_at": "2026-12-16T00:00:00Z",
+              "observed_at": "2026-12-15T00:00:00Z",
+              "source": "ffprobe"
+            },
+            "stream_index": {
+              "basis": "probed",
+              "expires_at": "2026-12-16T00:00:00Z",
+              "observed_at": "2026-12-15T00:00:00Z",
+              "source": "ffprobe"
+            }
+          },
+          "language": "eng",
+          "lossy": false,
+          "profile": "LC",
+          "sample_format": "float",
+          "sample_rate": 48000,
+          "schema_version": 2,
+          "stream_index": 1
+        }
+      ],
+      "container": "matroska,webm",
+      "duration_ms": 511,
+      "evidence": {
+        "container": {
+          "basis": "probed",
+          "expires_at": "2026-12-16T00:00:00Z",
+          "observed_at": "2026-12-15T00:00:00Z",
+          "source": "ffprobe"
+        },
+        "duration_ms": {
+          "basis": "probed",
+          "expires_at": "2026-12-16T00:00:00Z",
+          "observed_at": "2026-12-15T00:00:00Z",
+          "source": "ffprobe"
+        }
+      },
+      "schema_version": 1,
+      "source_revision": "<source-revision>",
+      "subtitle_tracks": [
+        {
+          "codec": "subrip",
+          "default": false,
+          "evidence": {
+            "codec": {
+              "basis": "probed",
+              "expires_at": "2026-12-16T00:00:00Z",
+              "observed_at": "2026-12-15T00:00:00Z",
+              "source": "ffprobe"
+            },
+            "default": {
+              "basis": "probed",
+              "expires_at": "2026-12-16T00:00:00Z",
+              "observed_at": "2026-12-15T00:00:00Z",
+              "source": "ffprobe"
+            },
+            "forced": {
+              "basis": "probed",
+              "expires_at": "2026-12-16T00:00:00Z",
+              "observed_at": "2026-12-15T00:00:00Z",
+              "source": "ffprobe"
+            },
+            "hearing_impaired": {
+              "basis": "probed",
+              "expires_at": "2026-12-16T00:00:00Z",
+              "observed_at": "2026-12-15T00:00:00Z",
+              "source": "ffprobe"
+            },
+            "kind": {
+              "basis": "inferred",
+              "expires_at": "2026-12-16T00:00:00Z",
+              "observed_at": "2026-12-15T00:00:00Z",
+              "source": "ffprobe"
+            },
+            "language": {
+              "basis": "probed",
+              "expires_at": "2026-12-16T00:00:00Z",
+              "observed_at": "2026-12-15T00:00:00Z",
+              "source": "ffprobe"
+            },
+            "role": {
+              "basis": "inferred",
+              "expires_at": "2026-12-16T00:00:00Z",
+              "observed_at": "2026-12-15T00:00:00Z",
+              "source": "ffprobe"
+            },
+            "stream_index": {
+              "basis": "probed",
+              "expires_at": "2026-12-16T00:00:00Z",
+              "observed_at": "2026-12-15T00:00:00Z",
+              "source": "ffprobe"
+            }
+          },
+          "forced": true,
+          "hearing_impaired": false,
+          "kind": "text",
+          "language": "eng",
+          "role": "forced",
+          "schema_version": 1,
+          "stream_index": 2
+        }
+      ],
+      "video": {
+        "bit_depth": 8,
+        "chroma_subsampling": "4:2:0",
+        "codec": "h264",
+        "evidence": {
+          "bit_depth": {
+            "basis": "probed",
+            "expires_at": "2026-12-16T00:00:00Z",
+            "observed_at": "2026-12-15T00:00:00Z",
+            "source": "ffprobe"
+          },
+          "chroma_subsampling": {
+            "basis": "inferred",
+            "expires_at": "2026-12-16T00:00:00Z",
+            "observed_at": "2026-12-15T00:00:00Z",
+            "source": "ffprobe"
+          },
+          "codec": {
+            "basis": "probed",
+            "expires_at": "2026-12-16T00:00:00Z",
+            "observed_at": "2026-12-15T00:00:00Z",
+            "source": "ffprobe"
+          },
+          "framerate": {
+            "basis": "probed",
+            "expires_at": "2026-12-16T00:00:00Z",
+            "observed_at": "2026-12-15T00:00:00Z",
+            "source": "ffprobe"
+          },
+          "height": {
+            "basis": "probed",
+            "expires_at": "2026-12-16T00:00:00Z",
+            "observed_at": "2026-12-15T00:00:00Z",
+            "source": "ffprobe"
+          },
+          "level": {
+            "basis": "probed",
+            "expires_at": "2026-12-16T00:00:00Z",
+            "observed_at": "2026-12-15T00:00:00Z",
+            "source": "ffprobe"
+          },
+          "pixel_format": {
+            "basis": "probed",
+            "expires_at": "2026-12-16T00:00:00Z",
+            "observed_at": "2026-12-15T00:00:00Z",
+            "source": "ffprobe"
+          },
+          "profile": {
+            "basis": "probed",
+            "expires_at": "2026-12-16T00:00:00Z",
+            "observed_at": "2026-12-15T00:00:00Z",
+            "source": "ffprobe"
+          },
+          "width": {
+            "basis": "probed",
+            "expires_at": "2026-12-16T00:00:00Z",
+            "observed_at": "2026-12-15T00:00:00Z",
+            "source": "ffprobe"
+          }
+        },
+        "framerate": 2.0,
+        "height": 36,
+        "level": 10,
+        "lossy": false,
+        "pixel_format": "yuv420p",
+        "profile": "Constrained Baseline",
+        "schema_version": 3,
+        "width": 64
+      }
+    },
+    "generated": true,
+    "source": "FFmpeg lavfi testsrc2 and sine"
+  },
+  "schema": "org.ozma.controller-migration.media-m0-fixtures/1"
+}
