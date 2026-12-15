@@ -1056,6 +1056,14 @@ impl Host {
         lock(&self.inner.state).capabilities.get(capability)?.active
     }
 
+    /// The manifest of `generation` while it is the capability's serving
+    /// generation (the core's key store reads its secret leases).
+    pub fn serving_manifest(&self, capability: &str, generation: u64) -> Option<Arc<Manifest>> {
+        let state = lock(&self.inner.state);
+        let (g, _, m) = state.capabilities.get(capability)?.active_conn()?;
+        (g == generation).then_some(m)
+    }
+
     /// Phase of a generation.
     pub fn phase(&self, capability: &str, generation: u64) -> Option<GenerationPhase> {
         Some(
