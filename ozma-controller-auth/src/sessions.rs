@@ -24,6 +24,9 @@ pub struct Session {
     pub created_at: f64,
     pub expires_at: f64,
     pub ip_address: String,
+    /// How the user signed in (`password` for the core's own login, the
+    /// caller's value for `sessions.create`).
+    pub auth_method: String,
 }
 
 #[derive(Debug)]
@@ -50,6 +53,14 @@ impl SessionStore {
     }
 
     pub fn create_at(&self, user_id: &str, ip: &str, now: f64) -> String {
+        self.create_with(user_id, ip, "password", None, now).0
+    }
+
+    /// A session with its `auth_method` and an optional shorter lifetime
+    /// (`sessions.create`); the store's caps apply. Returns the ID and the
+    /// expiry (seconds).
+    pub fn create_with(&self, user_id: &str, ip: &str, auth_method: &str, ttl_seconds: Option<f64>, now: f64) -> (String, f64) {
+        let ttl = ttl_seconds.map_or(self.ttl_seconds, |t| t.min(self.ttl_seconds));
         let mut s = self.sessions.lock().unwrap();
         s.retain(|_, v| v.expires_at >= now);
         if s.len() >= MAX_SESSIONS {
@@ -79,11 +90,12 @@ impl SessionStore {
                 id: id.clone(),
                 user_id: user_id.into(),
                 created_at: now,
-                expires_at: now + self.ttl_seconds,
+                expires_at: now + ttl,
                 ip_address: ip.into(),
+                auth_method: auth_method.into(),
             },
         );
-        id
+        (id, now + ttl)
     }
 
     /// `validate_session`: the user ID, or `None` (an expired session is dropped).

@@ -30,7 +30,11 @@ use crate::authn::CoreAuth;
 use crate::users::User;
 
 pub const CORE_CONTRACT: &str = "org.ozma.controller.core";
-pub const AUTHENTICATE_CALLERS: [&str; 3] = ["identity-services", "remote-access", "media"];
+/// Core minor 5 (IDS-SESSION-OWNER): identity-services no longer calls it;
+/// the core serves the password login itself.
+pub const AUTHENTICATE_CALLERS: [&str; 2] = ["remote-access", "media"];
+/// `sessions.create` (core minor 5).
+pub const SESSION_CREATORS: [&str; 1] = ["identity-services"];
 pub const MAX_FAILURES_PER_MINUTE: usize = 10;
 
 /// The auth methods of the core contract.
@@ -57,7 +61,35 @@ impl AuthCoreService {
             "display_name": u.display_name,
             "role": u.role,
             "scopes": crate::scopes::names(u.role().scopes()),
+            "email": u.email,
         })
+    }
+
+    /// `sessions.create` (IDS-SESSION-OWNER): a browser session for an
+    /// existing local user after a federated login; `password` is the
+    /// core's own login's method and refused here.
+    fn create_session(&self, call: &CoreCall) -> Result<Value, FaultError> {
+        if !SESSION_CREATORS.contains(&call.caller.capability.as_str()) {
+            return Err(FaultError::new(Fault::Denied, "sessions.create is limited by local policy"));
+        }
+        Self::only(&call.args, &["user_id", "auth_method", "expires_ms"])?;
+        let user_id = Self::str_arg(&call.args, "user_id", 256)?;
+        let method = Self::str_arg(&call.args, "auth_method", 96)?;
+        if method == "password" || method.starts_with("password:") {
+            return Err(FaultError::new(Fault::Denied, "auth_method password is recorded only by the core's own login"));
+        }
+        let ttl = match call.args.get("expires_ms") {
+            None => None,
+            Some(v) => Some(v.as_u64().filter(|ms| *ms >= 1000).ok_or_else(|| FaultError::new(Fault::InvalidRequest, "expires_ms must be at least 1000"))? as f64 / 1000.0),
+        };
+        if self.auth.users.get(user_id).is_none() {
+            return Err(FaultError::new(Fault::NotFound, "no such user"));
+        }
+        let now = crate::jwt::now_secs();
+        let (id, expires_at) = self.auth.sessions.create_with(user_id, "", method, ttl, now);
+        tracing::info!(target: "ozma_controller::audit", capability = %call.caller.capability, user_id, auth_method = method, "browser session created");
+        let max_age = ((expires_at - now).floor() as u64).max(1);
+        Ok(json!({"session_id": id, "expires_at_ms": (expires_at * 1000.0) as u64, "max_age_seconds": max_age}))
     }
 
     fn str_arg<'a>(args: &'a Map<String, Value>, k: &str, max: usize) -> Result<&'a str, FaultError> {
@@ -123,6 +155,7 @@ impl CoreService for AuthCoreService {
         }
         match call.method.as_str() {
             "users.authenticate" => self.authenticate(&call).await,
+            "sessions.create" => self.create_session(&call),
             "users.find" => {
                 Self::only(&call.args, &["mesh", "username"])?;
                 let mesh = Self::str_arg(&call.args, "mesh", 128)?;
@@ -169,7 +202,7 @@ mod tests {
         let (_d, auth) = crate::authn::tests::test_auth(true);
         let u = auth.users.create_user("olga", "Olga", "o-1", "", "owner").unwrap();
         let svc = AuthCoreService::new(auth, "mesh-a");
-        let ok = svc.call(call("identity-services", "users.authenticate", json!({"username": "olga", "password": "o-1"}))).await.unwrap();
+        let ok = svc.call(call("remote-access", "users.authenticate", json!({"username": "olga", "password": "o-1"}))).await.unwrap();
         assert_eq!(ok["user"]["ref"]["id"], u.id.as_str());
         assert_eq!(ok["scopes"], json!(["read", "write", "admin"]));
         assert!(ok.to_string().find("argon2").is_none());
