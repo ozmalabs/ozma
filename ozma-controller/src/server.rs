@@ -262,6 +262,12 @@ pub async fn start(config: Config) -> anyhow::Result<Controller> {
     // forwarded. Core-local; the edge credential pass-through is gone and
     // the core removes the WebSocket `token` parameter itself.
     host_config.legacy_passthrough.insert(legacy::LEGACY_ID.to_string());
+    // The controller serves plain http (a LAN appliance): routes local
+    // policy lists under set_cookie_insecure may set cookies without
+    // Secure (revision 5). `browser_session: optional` routes (ABI 1.4)
+    // read C1's session store.
+    host_config.plain_http = true;
+    host_config.session_store = Some(Arc::new(crate::browser_session::CoreSessions(core.auth.clone())));
     let mut settings = crate::core_service::Settings::default();
     for p in &plans {
         settings.leases.insert(p.id.to_string(), p.setting_names.clone());
@@ -541,11 +547,13 @@ impl CapabilityPlan {
         let leases = crate::delivery::plan(&reference.manifest, &settings, &storage);
         // P1's environment delivery, only for workers configured for it
         // (ABI 1.0); 1.1 workers get their grants in `register`.
-        // Egress rules an A4.4 record cannot express (a CIDR wider than one
-        // address, a wildcard port: A4.5's egress ranges) keep the
-        // environment delivery as well, so the worker enforces the whole
-        // profile; the `register` records still carry what they can.
-        let (_, unexpressible) = crate::delivery::register_leases(&leases, &BTreeMap::new());
+        // Egress rules a record cannot express (below ABI 1.2: a CIDR wider
+        // than one address or a wildcard port; at 1.2 a DNS name with a
+        // wildcard port) keep the environment delivery as well, so the
+        // worker enforces the whole profile; the `register` records still
+        // carry what they can.
+        let ranges = reference.manifest.contract.minor >= 2;
+        let (_, unexpressible) = crate::delivery::register_leases(&leases, &BTreeMap::new(), ranges);
         if !unexpressible.is_empty() {
             warn!(capability = d.id, ?unexpressible, "egress rules without an A4.4 record form: the grant also goes in OZMA_LEASES");
         }

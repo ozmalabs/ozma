@@ -19,11 +19,12 @@
 //!    `proxy-authorization`);
 //! 4. on a WebSocket upgrade reads the JWT from `token` and removes it from
 //!    the forwarded query (EDGE-WS-AUTH);
-//! 5. on capability-credential routes carries `authorization` as
-//!    `x-ozma-legacy-credential-authorization`; with a valid `ozma_session`
-//!    cookie adds `x-ozma-legacy-session-user` (the service-proxy login
-//!    gate). The caller has already removed every client-sent
-//!    `x-ozma-legacy-*` header.
+//! 5. with a valid `ozma_session` cookie adds `x-ozma-legacy-session-user`
+//!    (the service-proxy login gate). The caller has already removed every
+//!    client-sent `x-ozma-legacy-*` header. On capability-credential routes
+//!    the `authorization` header stays where it is: those routes declare
+//!    route `credential` (ABI 1.2, B1.2), and the host forwards it only as
+//!    `context.credential` (INT-1's carrier header is retired).
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -42,6 +43,8 @@ use crate::legacy_policy::{self, Class, LegacyRoutes};
 use crate::scopes::Scope;
 
 pub const RAW_PATH_HEADER: &str = "x-ozma-legacy-raw-path";
+/// INT-1's credential carrier, retired at B1.2 (route `credential`, ABI
+/// 1.2): the edge no longer sets it. Kept so tests can check its absence.
 pub const CREDENTIAL_AUTHORIZATION_HEADER: &str = "x-ozma-legacy-credential-authorization";
 pub const SESSION_USER_HEADER: &str = "x-ozma-legacy-session-user";
 pub const GRANT_TOKEN_HEADER: &str = "x-ozma-grant-token";
@@ -169,12 +172,6 @@ impl CoreEdge {
             },
         };
 
-        if class == Class::CapabilityCredential {
-            let values: Vec<HeaderValue> = req.headers().get_all("authorization").iter().cloned().collect();
-            for v in values {
-                req.headers_mut().append(HeaderName::from_static(CREDENTIAL_AUTHORIZATION_HEADER), v);
-            }
-        }
         if let Some(user) = self.auth.session_user(req.headers()) {
             if let Ok(v) = HeaderValue::from_str(&user.id) {
                 req.headers_mut().insert(HeaderName::from_static(SESSION_USER_HEADER), v);
@@ -253,9 +250,11 @@ mod tests {
         assert_eq!(err.status(), 401);
         // A node token is not a user credential elsewhere.
         assert_eq!(status(e.prepare(req("GET", "/api/v1/nodes", &[("authorization", "Bearer node-tok-1")]), peer(), true)), 401);
-        // Capability-verified credential is carried.
+        // A capability-verified credential stays in authorization for the
+        // host, which forwards it only as context.credential (ABI 1.2).
         let r = e.prepare(req("POST", "/api/v1/mesh/ca/enroll", &[("authorization", "Bearer one-time")]), peer(), true).unwrap();
-        assert_eq!(r.headers()[CREDENTIAL_AUTHORIZATION_HEADER], "Bearer one-time");
+        assert!(r.headers().get(CREDENTIAL_AUTHORIZATION_HEADER).is_none());
+        assert_eq!(r.headers()["authorization"], "Bearer one-time");
     }
 
     #[test]

@@ -6,7 +6,8 @@
 //! the rest, node-credential routes with `principals: [user, node]`, one
 //! tunnel path per class) without the paths the core serves itself
 //! ([`reserved_routes`]: auth, users, nodes, tokens, focus), plus the
-//! launcher's two core-only control paths. ABI 1.1. It subscribes to the
+//! launcher's two core-only control paths. ABI 1.2: C1's
+//! capability-credential routes declare route `credential`. It subscribes to the
 //! core's user, node, seat and focus topics and requires the core methods
 //! its launcher's registry shim calls ([`LEGACY_CORE_METHODS`]).
 //!
@@ -83,14 +84,17 @@ pub const LEGACY_CORE_METHODS: [&str; 8] = [
     "nodes.upsert",
 ];
 
-/// The legacy manifest object (unsigned). ABI 1.1 (A4.4): route
-/// `principals`, so node credentials reach the node-credential routes, and
-/// `auth_method` in every context.
+/// The legacy manifest object (unsigned). ABI 1.2 (A4.5): route
+/// `principals` (1.1), so node credentials reach the node-credential
+/// routes, `auth_method` in every context, and route `credential` on C1's
+/// capability-credential routes ([`credential_kind`]), so the
+/// `authorization` their handlers verify arrives as `context.credential`
+/// (INT-1's carrier header is retired).
 pub fn manifest(artifact_sha256: &str) -> Value {
     json!({
         "id": LEGACY_ID,
         "version": env!("CARGO_PKG_VERSION"),
-        "contract": {"major": 1, "minor": 1},
+        "contract": {"major": 1, "minor": 2},
         "implementation": "python-process",
         "origin": {"kind": "in-tree"},
         "entrypoint": format!("ozma-controller/legacy/{LAUNCHER_FILE}"),
@@ -127,6 +131,14 @@ pub fn routes() -> Vec<Value> {
         .routes
         .into_iter()
         .filter(|r| !r["path"].as_str().is_some_and(|p| reserved.iter().any(|c| c == p)))
+        .map(|mut r| {
+            if let Some(kind) = r["id"].as_str().and_then(credential_kind) {
+                // The whole header value: the Python handlers parse the
+                // scheme themselves, as they did behind the carrier.
+                r["credential"] = json!({"kind": kind, "sources": [{"in": "header", "name": "authorization"}]});
+            }
+            r
+        })
         .collect();
     for (id, path) in [
         ("legacy.control.capability", crate::selection::CONTROL_PATH),
@@ -138,6 +150,19 @@ pub fn routes() -> Vec<Value> {
         }));
     }
     routes
+}
+
+/// The credential kind of C1's capability-credential routes (the four
+/// token classes and the tunnel for their raw paths), or `None`.
+pub fn credential_kind(route_id: &str) -> Option<&'static str> {
+    Some(match route_id {
+        "legacy.credential.0" => "mesh_enrollment",
+        "legacy.credential.1" => "share_grant",
+        "legacy.credential.app-host" | "legacy.credential.app-host-instance" => "app_publisher",
+        "legacy.credential.component-pull" | "legacy.credential.component-status" => "component_update",
+        "legacy.tunnel.credential" => "legacy_credential",
+        _ => return None,
+    })
 }
 
 /// An unsigned document for [`manifest`]; sign it before admission.
@@ -154,9 +179,13 @@ pub fn document(artifact_sha256: &str) -> anyhow::Result<ManifestDocument> {
 /// Local route policy: the legacy capability may expose its `auth: none`
 /// routes, including the write routes. Core-local, never a manifest field.
 pub fn route_policy() -> RoutePolicy {
-    let writes = ozma_controller_auth::legacy_policy::unauthenticated_write_routes(&routes());
+    let routes = routes();
+    let writes = ozma_controller_auth::legacy_policy::unauthenticated_write_routes(&routes);
+    let credential: Vec<&str> =
+        routes.iter().filter(|r| r.get("credential").is_some()).filter_map(|r| r["id"].as_str()).collect();
     serde_json::from_value(json!({
-        "unauthenticated": {LEGACY_ID: {"write_routes": writes}}
+        "unauthenticated": {LEGACY_ID: {"write_routes": writes}},
+        "credential_routes": {LEGACY_ID: credential}
     }))
     .expect("static route policy")
 }
@@ -176,14 +205,14 @@ pub fn reserved_routes() -> Vec<Value> {
     r
 }
 
-/// The core's side: contract ABI 1.1 (revision 4; workers that offer 1.0
-/// negotiate 1.0 per connection), the core contract name, the topics the
+/// The core's side: contract ABI 1.4 (revision 7; a worker that offers an
+/// older minor negotiates it per connection), the core contract name, the topics the
 /// core publishes (users, nodes, focus, seats) and [`reserved_routes`].
 pub fn core_descriptor() -> CoreDescriptor {
     let mut topics: Vec<&str> = CORE_USER_TOPICS.to_vec();
     topics.extend(crate::core_nodes::published_topics());
     CoreDescriptor::from_value(&json!({
-        "contract": {"major": 1, "minor": 1},
+        "contract": {"major": 1, "minor": 4},
         "contracts": [{"contract": "org.ozma.controller.core", "major": 1, "minor": 0}],
         "topics": topics.iter().map(|t| json!({"topic": t, "major": 1})).collect::<Vec<_>>(),
         "reserved_routes": reserved_routes()
@@ -229,6 +258,21 @@ mod tests {
         // What the tunnels exist for.
         assert_eq!(owner(Method::Get, "/"), None);
         assert_eq!(owner(Method::Get, "/ui/"), None);
+    }
+
+    #[test]
+    fn credential_routes_declare_the_authorization_source() {
+        let doc = document(&launcher_digest()).unwrap();
+        let declared: Vec<&str> =
+            doc.manifest.routes.iter().filter(|r| r.credential.is_some()).map(|r| r.id.as_str()).collect();
+        assert_eq!(declared.len(), 7, "{declared:?}");
+        for r in doc.manifest.routes.iter().filter(|r| r.credential.is_some()) {
+            assert!(r.is_unauthenticated(), "{}", r.id);
+            let c = r.credential.as_ref().unwrap();
+            assert_eq!(c.sources.len(), 1);
+            assert_eq!(c.sources[0].name, "authorization");
+        }
+        assert_eq!(route_policy().credential_routes[LEGACY_ID].len(), 7);
     }
 
     #[test]
