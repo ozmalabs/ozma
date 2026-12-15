@@ -19,6 +19,7 @@ members = [
     "ozma-encode",
     "ozma-session",
     "ozma-auth",
+    "ozma-controller-auth",
     "ozma-transport",
     "ozma-turn",
     "ozma-display",

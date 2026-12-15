@@ -1,0 +1,43 @@
+{
+  "users": [
+    {
+      "id": "27c0a7ab-5e30-4e7a-b725-1c4e4560c219",
+      "username": "olga",
+      "display_name": "Olga \u00d8",
+      "email": "olga@example.org",
+      "connect_account_id": "",
+      "role": "owner",
+      "created_at": 1797295707.6557872,
+      "last_seen": 1797295707.6557872,
+      "password_hash": "$argon2id$v=19$m=65536,t=3,p=1$7Sq4R0rcIRtZz4JkW3F0Bw$R7AzltUqhFEAcr9KaD/8xG1KMqArSfveKqmwvCf/6nU"
+    },
+    {
+      "id": "8d7812e1-93fc-4d0d-8069-4d82eb4b4a1b",
+      "username": "milo",
+      "display_name": "Milo",
+      "email": "",
+      "connect_account_id": "",
+      "role": "member",
+      "created_at": 1797295707.724379,
+      "last_seen": 1797295707.7243793,
+      "password_hash": "$argon2id$v=19$m=65536,t=3,p=1$swef3WbyTd/gSd1MRsxDmQ$dDbMN4TNWn2Qh9CLgdMDV2sDbnONKUr/Y9/Q7HrPTO8"
+    },
+    {
+      "id": "d096a0d3-d4c6-4a4c-b713-49347d5564d0",
+      "username": "gina",
+      "display_name": "",
+      "email": "",
+      "connect_account_id": "",
+      "role": "guest",
+      "created_at": 1797295707.7940907,
+      "last_seen": 1797295707.7940907,
+      "password_hash": "$argon2id$v=19$m=65536,t=3,p=1$Sg5L9O4JKt51/iIwx4KIIg$QFEGZfiBiXV2o5T8J1yRN7nTn811moQYRfTDT8Ng71g"
+    }
+  ],
+  "zone": {
+    "id": "zone-1",
+    "owner_user_id": "27c0a7ab-5e30-4e7a-b725-1c4e4560c219",
+    "name": "Olga's Home",
+    "subdomain": ""
+  }
+}
