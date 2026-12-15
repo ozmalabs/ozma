@@ -13,6 +13,7 @@ from controls import ControlManager
 from mesh_intelligence import MeshIntelligence
 from rgb_outputs import RGBOutputManager, RGBZone
 from serial_console import SerialConsoleManager
+from stream import StreamManager, _SoftNodeStream
 from terminal_bridge import TerminalBridgeManager
 
 pytestmark = pytest.mark.unit
@@ -78,6 +79,58 @@ async def test_session_init_uses_core_gateway_without_node_credential():
             },
         )
     ]
+
+
+async def test_soft_node_stream_and_controls_use_core_gateways():
+    calls = []
+
+    async def node_http(node_id, method, path, **kwargs):
+        calls.append((node_id, method, path, kwargs))
+        return SimpleNamespace(status_code=204, content=b"")
+
+    async def gateway(node_id, method, path, **kwargs):
+        calls.append((node_id, method, path, kwargs))
+        entry.active = False
+        return b"jpeg-frame"
+
+    entry = _SoftNodeStream(
+        "node-1",
+        "192.0.2.1",
+        7381,
+        token="must-not-be-used",
+        core_node_http=node_http,
+        core_node_gateway_request=gateway,
+    )
+    entry.active = True
+    await entry._pull_loop()
+    assert entry._latest_jpeg == b"jpeg-frame"
+
+    await entry.send_pointer(10, 20, 0)
+    await entry.send_key("a", True)
+
+    manager = StreamManager(SimpleNamespace(core_node_http=node_http, nodes={}))
+    manager._captures["node-1"] = entry
+    config = SimpleNamespace(codec="h264", to_dict=lambda: {"codec": "h264"})
+    assert await manager.switch_codec("node-1", config) is True
+
+    assert [call[:3] for call in calls] == [
+        ("node-1", "GET", "/display/snapshot"),
+        ("node-1", "POST", "/input/mouse"),
+        ("node-1", "POST", "/input/key"),
+        ("node-1", "POST", "/codec"),
+    ]
+    assert calls[0][3] == {
+        "path_prefix": "/display/snapshot",
+        "purpose": "soft-node-stream",
+        "timeout": 3.0,
+    }
+    for call, body in zip(calls[1:], (
+        b'{"x": 10, "y": 20, "button": 0, "action": "move"}',
+        b'{"keycode": 30, "down": true}',
+        b'{"codec": "h264"}',
+    )):
+        assert call[3]["headers"] == {"Content-Type": "application/json"}
+        assert call[3]["body"] == body
 
 
 @pytest.mark.parametrize("headers", [
