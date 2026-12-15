@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
-use ozma_controller_auth::{audit, jwt, keyfile, password};
+use ozma_controller_auth::{audit, jwt, keyfile, origin, password};
 
 #[derive(Parser)]
 #[command(name = "ozma-controller-auth")]
@@ -64,6 +64,8 @@ enum Cmd {
     HashPassword { password: String },
     /// Exit 0 when PASSWORD matches RECORD.
     VerifyPassword { password: String, record: String },
+    /// Print the HTTPS origin VALUE normalises to (exit 1 when refused).
+    Origin { value: String },
 }
 
 fn main() -> ExitCode {
@@ -110,6 +112,16 @@ fn main() -> ExitCode {
             Ok(true)
         }
         Cmd::VerifyPassword { password: p, record } => Ok(password::verify_password(&p, &record)),
+        Cmd::Origin { value } => match origin::parse_https_origin(&value) {
+            Ok(o) => {
+                println!("{o}");
+                Ok(true)
+            }
+            Err(e) => {
+                println!("{e}");
+                Ok(false)
+            }
+        },
     })();
     match result {
         Ok(true) => ExitCode::SUCCESS,
