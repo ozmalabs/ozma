@@ -501,7 +501,7 @@ fn interaction_from_proto(value: i32) -> Result<Interaction, ApiError> {
 /// `remediation` travels in the proto `detail` string. The proto
 /// `retry_after_micros` field has no domain counterpart and is not emitted.
 pub fn api_error_to_proto(error: &ApiError) -> Result<pb::ApiError, ApiError> {
-    let details_json = match &error.details {
+    let details_json = match &*error.details {
         serde_json::Value::Null => None,
         value => Some(
             serde_json::to_vec(value)
@@ -534,7 +534,7 @@ pub fn api_error_from_proto(error: &pb::ApiError) -> Result<ApiError, ApiError> 
     Ok(ApiError {
         code: error.code.clone(),
         message: error.message.clone(),
-        details,
+        details: Box::new(details),
         remediation: error.detail.clone(),
         retryable: error.retryable,
     })

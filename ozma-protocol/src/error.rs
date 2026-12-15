@@ -37,17 +37,23 @@ pub mod codes {
 
 /// A typed, serializable error. `details` is deliberately free-form so a
 /// provider can include device paths, modes, or driver diagnostics without
-/// changing the outer shape.
+/// changing the outer shape. It is boxed so the error stays small in
+/// `Result`s: with serde_json `preserve_order` (enabled workspace-wide) a
+/// `Value` is several words larger.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ApiError {
     pub code: String,
     pub message: String,
-    #[serde(default, skip_serializing_if = "Value::is_null")]
-    pub details: Value,
+    #[serde(default, skip_serializing_if = "details_is_null")]
+    pub details: Box<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub remediation: Option<String>,
     #[serde(default)]
     pub retryable: bool,
+}
+
+fn details_is_null(v: &Value) -> bool {
+    v.is_null()
 }
 
 impl ApiError {
@@ -55,14 +61,14 @@ impl ApiError {
         Self {
             code: code.into(),
             message: message.into(),
-            details: Value::Null,
+            details: Box::new(Value::Null),
             remediation: None,
             retryable: false,
         }
     }
 
     pub fn with_details(mut self, details: impl Into<Value>) -> Self {
-        self.details = details.into();
+        self.details = Box::new(details.into());
         self
     }
 

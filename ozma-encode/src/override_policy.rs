@@ -617,7 +617,7 @@ impl EncoderRegistry {
             retryable,
         } = error;
 
-        let mut details = match details {
+        let mut details = match *details {
             Value::Object(map) => map,
             Value::Null => Map::new(),
             other => {
@@ -645,7 +645,7 @@ impl EncoderRegistry {
         ApiError {
             code,
             message,
-            details: Value::Object(details),
+            details: Box::new(Value::Object(details)),
             remediation,
             retryable,
         }

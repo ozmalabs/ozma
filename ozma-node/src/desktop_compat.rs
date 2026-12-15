@@ -1441,7 +1441,7 @@ fn error_response(error: DesktopError) -> Response {
         "retryable": api.retryable,
     });
     if !api.details.is_null() {
-        body["details"] = api.details;
+        body["details"] = *api.details;
     }
     if let Some(remediation) = api.remediation {
         body["remediation"] = Value::String(remediation);

@@ -1261,7 +1261,7 @@ impl CodecControl {
         );
         preference
             .validate()
-            .map_err(|error| self.invalid_request_with_details(error.message, error.details))?;
+            .map_err(|error| self.invalid_request_with_details(error.message, *error.details))?;
         Ok(preference)
     }
 
@@ -6620,7 +6620,7 @@ fn snapshot_error_response(error: SnapshotError) -> Response {
         "retryable": api.retryable,
     });
     if !api.details.is_null() {
-        body["details"] = api.details;
+        body["details"] = *api.details;
     }
     if let Some(remediation) = api.remediation {
         body["remediation"] = serde_json::Value::String(remediation);
@@ -15283,7 +15283,7 @@ fn audio_intent_error_response(error: AudioError) -> Response {
         body["remediation"] = Value::String(remediation);
     }
     if !api.details.is_null() {
-        body["details"] = api.details;
+        body["details"] = *api.details;
     }
     (status, Json(body)).into_response()
 }
@@ -15636,7 +15636,7 @@ fn audio_eq_error_response(error: AudioError) -> Response {
         body["remediation"] = Value::String(remediation);
     }
     if !api.details.is_null() {
-        body["details"] = api.details;
+        body["details"] = *api.details;
     }
     (status, Json(body)).into_response()
 }
@@ -15678,7 +15678,7 @@ fn audio_profile_error_response(error: AudioError) -> Response {
         body["remediation"] = Value::String(remediation);
     }
     if !api.details.is_null() {
-        body["details"] = api.details;
+        body["details"] = *api.details;
     }
     (status, Json(body)).into_response()
 }
@@ -16035,7 +16035,7 @@ fn audio_graph_error_response(error: AudioError) -> Response {
         body["remediation"] = Value::String(remediation);
     }
     if !api.details.is_null() {
-        body["details"] = api.details;
+        body["details"] = *api.details;
     }
     (status, Json(body)).into_response()
 }
@@ -16073,7 +16073,7 @@ fn audio_sweep_error_response(error: AudioError) -> Response {
         body["remediation"] = Value::String(remediation);
     }
     if !api.details.is_null() {
-        body["details"] = api.details;
+        body["details"] = *api.details;
     }
     if api.retryable {
         body["retryable"] = Value::Bool(true);
@@ -16088,7 +16088,7 @@ fn api_error_response(status: StatusCode, error: ApiError) -> Response {
         "error": error.message,
     });
     if !error.details.is_null() {
-        body["details"] = error.details;
+        body["details"] = *error.details;
     }
     if let Some(remediation) = error.remediation {
         body["remediation"] = Value::String(remediation);
