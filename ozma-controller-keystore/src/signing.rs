@@ -31,6 +31,9 @@ pub enum CoreKey {
     MeshCa,
     /// The X.509 mesh CA (ECDSA P-256, [`crate::mesh_x509`]).
     MeshCaX509,
+    /// The JWT signing ring's current key (core minor 5,
+    /// OIDC-ID-TOKEN-DOMAIN): signs only `oidc-id-token-v1`.
+    Jwt,
 }
 
 impl CoreKey {
@@ -39,6 +42,7 @@ impl CoreKey {
             CoreKey::ControllerIdentity => "controller-identity",
             CoreKey::MeshCa => "mesh-ca",
             CoreKey::MeshCaX509 => "mesh-ca-x509",
+            CoreKey::Jwt => "jwt",
         }
     }
 
@@ -47,6 +51,7 @@ impl CoreKey {
             "controller-identity" => Some(CoreKey::ControllerIdentity),
             "mesh-ca" => Some(CoreKey::MeshCa),
             "mesh-ca-x509" => Some(CoreKey::MeshCaX509),
+            "jwt" => Some(CoreKey::Jwt),
             _ => None,
         }
     }
@@ -59,6 +64,7 @@ impl CoreKey {
         match self {
             CoreKey::ControllerIdentity => &["msp-it", "mesh-connect"],
             CoreKey::MeshCa | CoreKey::MeshCaX509 => &["mesh-connect"],
+            CoreKey::Jwt => &["identity-services"],
         }
     }
 }

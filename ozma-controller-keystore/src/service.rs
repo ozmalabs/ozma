@@ -50,7 +50,7 @@ use crate::signing::{CoreKey, SignDomain};
 use crate::store::KeyStore;
 
 pub const CORE_CONTRACT: &str = "org.ozma.controller.core";
-pub const METHODS: [&str; 10] = [
+pub const METHODS: [&str; 12] = [
     "secrets.open",
     "secrets.derive",
     "secrets.seal",
@@ -61,6 +61,8 @@ pub const METHODS: [&str; 10] = [
     "identity.public_keys",
     "identity.rotate_mesh_ca",
     "identity.set_mesh_ca_overlap",
+    "keys.backup_blob.export",
+    "keys.backup_blob.import",
 ];
 
 /// Largest MAC key and MAC input.
@@ -99,7 +101,14 @@ pub struct KeystoreService {
     store: Arc<KeyStore>,
     handles: HandleTable,
     leases: Arc<dyn LeaseSource>,
+    /// The issuer an `oidc-id-token-v1` token must name (`iss`): the
+    /// controller's configured OIDC issuer. `None`: the domain is refused.
+    oidc_issuer: std::sync::RwLock<Option<String>>,
 }
+
+/// Longest lifetime of an `oidc-id-token-v1` token (`exp - iat`).
+pub const MAX_ID_TOKEN_SECONDS: i64 = 3600;
+pub const DOMAIN_OIDC_ID_TOKEN: &str = "oidc-id-token-v1";
 
 fn bad(m: impl Into<String>) -> FaultError {
     FaultError::new(Fault::InvalidRequest, m)
@@ -179,7 +188,13 @@ impl KeystoreService {
             store,
             handles: HandleTable::new(),
             leases,
+            oidc_issuer: std::sync::RwLock::new(None),
         }
+    }
+
+    /// Set the issuer `oidc-id-token-v1` tokens must carry.
+    pub fn set_oidc_issuer(&self, issuer: Option<String>) {
+        *self.oidc_issuer.write().unwrap_or_else(|e| e.into_inner()) = issuer.filter(|i| !i.is_empty());
     }
 
     pub fn store(&self) -> &Arc<KeyStore> {
@@ -227,6 +242,11 @@ impl KeystoreService {
                     .ok_or_else(|| FaultError::new(Fault::Unavailable, "the mesh-ca-x509 key is not available"))?;
                 (CoreKey::MeshCaX509.as_str().to_string(), crate::mesh_x509::ca::ALGORITHM.to_string(), ca.current.key_id())
             }
+            Target::Key(CoreKey::Jwt) => (
+                CoreKey::Jwt.as_str().to_string(),
+                "EdDSA".to_string(),
+                self.store.jwt().current_kid(),
+            ),
             Target::Key(key) => {
                 let pk = self.store.public_key(*key).ok_or_else(|| FaultError::new(Fault::Unavailable, format!("the {} key is not available", key.as_str())))?;
                 (key.as_str().to_string(), crate::signing::ED25519.to_string(), crate::jwt_ring::kid(&pk))
@@ -274,7 +294,7 @@ impl KeystoreService {
             self.lease_target(call, purpose)?
         } else if call.args.contains_key("key") {
             only(&call.args, &["key", "operations", "ttl_ms"])?;
-            let key = CoreKey::parse(s(&call.args, "key", 64)?).ok_or_else(|| bad("key: controller-identity, mesh-ca or mesh-ca-x509"))?;
+            let key = CoreKey::parse(s(&call.args, "key", 64)?).ok_or_else(|| bad("key: controller-identity, mesh-ca, mesh-ca-x509 or jwt"))?;
             self.serving_leases(call)?;
             if !key.allowed_callers().contains(&call.caller.capability.as_str()) {
                 return Err(FaultError::new(Fault::Denied, format!("{} signing is limited by local policy", key.as_str())));
@@ -397,6 +417,12 @@ impl KeystoreService {
             return Err(handle_fault(HandleError::OpDenied));
         };
         let domain_name = s(&call.args, "domain", 64)?;
+        if domain_name == DOMAIN_OIDC_ID_TOKEN || key == CoreKey::Jwt {
+            if key != CoreKey::Jwt || domain_name != DOMAIN_OIDC_ID_TOKEN {
+                return Err(FaultError::new(Fault::Denied, "oidc-id-token-v1 is signed with the jwt key only, and the jwt key signs nothing else"));
+            }
+            return self.sign_id_token(call);
+        }
         if [crate::mesh_x509::DOMAIN_TBS, crate::mesh_x509::DOMAIN_FEED].contains(&domain_name) {
             if key != CoreKey::MeshCaX509 {
                 return Err(FaultError::new(Fault::Denied, format!("domain needs the mesh-ca-x509 key; the handle is for {}", key.as_str())));
@@ -451,6 +477,79 @@ impl KeystoreService {
             _ => "mesh-node-certificate-v1".to_string(),
         };
         Ok(json!({"signature_b64": B64.encode(sig.signature), "key_id": sig.key_id, "algorithm": sig.algorithm, "domain": name}))
+    }
+
+    /// `oidc-id-token-v1` (OIDC-ID-TOKEN-DOMAIN): a compact JWS over the
+    /// claims with the core's header (`alg`, `typ: JWT`, `kid` of the
+    /// current JWT key). `iss` (the configured issuer), `sub`, `aud`, `iat`
+    /// and `exp` are required, the lifetime is at most
+    /// [`MAX_ID_TOKEN_SECONDS`] and a `scopes` claim is refused, so the
+    /// token never authenticates an API request.
+    fn sign_id_token(&self, call: &CoreCall) -> Result<Value, FaultError> {
+        only(&call.args, &["handle", "domain", "claims_b64"])?;
+        let raw = b64_arg(&call.args, "claims_b64", true, MAX_SEAL_BYTES)?;
+        let claims: Map<String, Value> = serde_json::from_slice(&raw).map_err(|_| bad("claims_b64 must be a JSON object"))?;
+        let denied = |m: &str| FaultError::new(Fault::Denied, format!("ID token claims refused: {m}"));
+        for k in ["iss", "sub", "aud", "iat", "exp"] {
+            if !claims.contains_key(k) {
+                return Err(denied(&format!("{k} is required")));
+            }
+        }
+        if claims.contains_key("scopes") {
+            return Err(denied("an ID token carries no scopes"));
+        }
+        let issuer = self.oidc_issuer.read().unwrap_or_else(|e| e.into_inner()).clone();
+        match (&issuer, claims.get("iss").and_then(Value::as_str)) {
+            (Some(want), Some(iss)) if want == iss => {}
+            (None, _) => return Err(denied("no OIDC issuer is configured")),
+            _ => return Err(denied("iss is not the configured issuer")),
+        }
+        let (Some(iat), Some(exp)) = (claims["iat"].as_i64(), claims["exp"].as_i64()) else {
+            return Err(denied("iat and exp must be integers"));
+        };
+        if exp <= iat || exp - iat > MAX_ID_TOKEN_SECONDS {
+            return Err(denied("lifetime must be 1 to 3600 seconds"));
+        }
+        if !claims["sub"].is_string() || !(claims["aud"].is_string() || claims["aud"].is_array()) {
+            return Err(denied("sub must be a string and aud a string or list"));
+        }
+        let payload = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(serde_json::to_vec(&claims).map_err(|e| bad(e.to_string()))?);
+        let token = self.store.jwt().sign_token(&payload, true).map_err(key_fault)?;
+        Ok(json!({"token": token, "key_id": self.store.jwt().current_kid(), "algorithm": "EdDSA", "domain": DOMAIN_OIDC_ID_TOKEN}))
+    }
+
+    /// `keys.backup_blob.export` / `.import` (KEY-BACKUP-BLOB): mesh-connect
+    /// only, `on_behalf_of` a request with scope `admin`.
+    fn backup_blob(&self, call: &CoreCall, import: bool) -> Result<Value, FaultError> {
+        if call.caller.capability != "mesh-connect" {
+            return Err(FaultError::new(Fault::Denied, "key backup is limited by local policy to mesh-connect"));
+        }
+        let admin = call
+            .delegated
+            .as_ref()
+            .is_some_and(|d| d.scopes.contains(&ozma_capability::scopes::Scope::Admin));
+        if !admin {
+            return Err(FaultError::new(Fault::Denied, "key backup needs on_behalf_of a request with scope admin"));
+        }
+        let mut zk = self.store.zk();
+        if !import {
+            only(&call.args, &[])?;
+            let (method, bytes) = zk.backup_blob().map_err(|e| match e {
+                KeyError::NotInitialised(m) => FaultError::new(Fault::NotFound, m),
+                KeyError::Conflict(m) => FaultError::new(Fault::Conflict, m),
+                other => key_fault(other),
+            })?;
+            let controller_id = zk.status()["controller_id"].as_str().unwrap_or_default().to_string();
+            return Ok(json!({"controller_id": controller_id, "method": method.as_str(), "blob_b64": B64.encode(bytes)}));
+        }
+        only(&call.args, &["blob_b64", "allow_unauthenticated"])?;
+        let bytes = b64_arg(&call.args, "blob_b64", true, crate::zk_store::MAX_BLOB_BYTES as usize)?;
+        let allow = call.args.get("allow_unauthenticated").and_then(Value::as_bool).unwrap_or(false);
+        let method = zk.restore_blob(&bytes, allow).map_err(|e| match e {
+            KeyError::Blob(m) => FaultError::new(Fault::InvalidRequest, m),
+            other => key_fault(other),
+        })?;
+        Ok(json!({"restored": true, "method": method.as_str()}))
     }
 
     fn public_keys(&self) -> Result<Value, FaultError> {
@@ -510,6 +609,8 @@ impl CoreService for KeystoreService {
                 only(&call.args, &[])?;
                 self.public_keys()
             }
+            "keys.backup_blob.export" => self.backup_blob(&call, false),
+            "keys.backup_blob.import" => self.backup_blob(&call, true),
             "identity.rotate_mesh_ca" => self.mesh_ca_rotation(&call, true),
             "identity.set_mesh_ca_overlap" => self.mesh_ca_rotation(&call, false),
             other => Err(FaultError::new(Fault::Unsupported, format!("{CORE_CONTRACT}.{other} is not implemented by the key store"))),

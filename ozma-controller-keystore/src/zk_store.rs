@@ -617,6 +617,72 @@ impl ZkStore {
         Ok(blob)
     }
 
+    /// `backup_to_connect` without the transport (KEY-BACKUP-BLOB): the
+    /// blob is re-saved first, so the copy carries the current controller
+    /// MAC, and answered as written on disk. Method `none` is a conflict
+    /// (legacy 409): an ephemeral store has nothing to back up.
+    pub fn backup_blob(&mut self) -> Result<(Method, Vec<u8>), KeyError> {
+        let mut blob = self.require_valid_blob()?;
+        if self.method == Method::None {
+            return Err(KeyError::Conflict("backup method is none; nothing to back up".into()));
+        }
+        self.atomic_save(&mut blob)?;
+        self.blob = Some(blob);
+        let text = std::fs::read(self.blob_path())?;
+        Ok((self.method, text))
+    }
+
+    /// `restore_from_connect` without the transport: the legacy checks
+    /// (size, JSON object, this controller's ID, structure and Argon2
+    /// policy, method not `none`, a MAC that verifies here unless
+    /// `allow_unauthenticated`), then the blob is re-signed and saved, and
+    /// the store is locked until the operator unlocks it.
+    pub fn restore_blob(&mut self, bytes: &[u8], allow_unauthenticated: bool) -> Result<Method, KeyError> {
+        if bytes.len() as u64 > MAX_BLOB_BYTES {
+            return Err(KeyError::Blob("Key blob is oversized".into()));
+        }
+        let v: Value = serde_json::from_slice(bytes).map_err(|e| KeyError::Blob(format!("Key blob is corrupt: {e}")))?;
+        let Value::Object(mut blob) = v else {
+            return Err(KeyError::Blob("Key blob is not a JSON object".into()));
+        };
+        let remote_id = blob.get("controller_id").and_then(Value::as_str).unwrap_or_default();
+        {
+            use subtle::ConstantTimeEq;
+            if !bool::from(remote_id.as_bytes().ct_eq(self.controller_id.as_bytes())) {
+                return Err(KeyError::Blob("Key blob controller_id mismatch — this blob belongs to a different controller".into()));
+            }
+        }
+        validate_blob(&Value::Object(blob.clone())).map_err(|e| KeyError::Blob(format!("Key blob rejected: {e}")))?;
+        let method = Method::parse(blob["method"].as_str().unwrap_or_default()).unwrap_or(Method::None);
+        if method == Method::None {
+            return Err(KeyError::Blob("Refusing to restore an ephemeral (method=none) key blob — it would discard the local key".into()));
+        }
+        let key = self.get_auth_key(false)?;
+        let has_mac = blob.get("blob_mac").is_some_and(Value::is_string);
+        let authenticated = key.as_ref().is_some_and(|k| has_mac && verify_blob_mac(&blob, &**k));
+        if key.is_some() && has_mac && !authenticated {
+            return Err(KeyError::Blob("Key blob failed authentication (tampered or belongs to a different controller)".into()));
+        }
+        if !authenticated {
+            if !allow_unauthenticated {
+                return Err(KeyError::Blob(
+                    "Key blob could not be authenticated by this controller; restore is refused (allow_unauthenticated only after confirming the blob out of band)".into(),
+                ));
+            }
+            tracing::warn!("restoring an UNAUTHENTICATED key blob (operator confirmation)");
+        }
+        self.atomic_save(&mut blob)?;
+        if let Some(m) = self.master.take() {
+            drop(m);
+        }
+        self.method = method;
+        self.hkdf_salt = B64.decode(blob["hkdf_salt"].as_str().unwrap_or_default()).unwrap_or_default();
+        self.blob = Some(blob);
+        self.blob_error = None;
+        self.state = State::Locked;
+        Ok(method)
+    }
+
     fn field(blob: &Map<String, Value>, k: &str) -> Vec<u8> {
         B64.decode(blob.get(k).and_then(Value::as_str).unwrap_or_default()).unwrap_or_default()
     }

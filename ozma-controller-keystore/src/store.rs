@@ -205,7 +205,7 @@ impl KeyStore {
         let pair = match key {
             CoreKey::ControllerIdentity => id.keys.controller.as_ref(),
             CoreKey::MeshCa => id.keys.mesh_ca.as_ref(),
-            CoreKey::MeshCaX509 => None,
+            CoreKey::MeshCaX509 | CoreKey::Jwt => None,
         }?;
         Some(f(pair))
     }
