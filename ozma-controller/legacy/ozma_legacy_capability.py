@@ -585,10 +585,11 @@ class CoreRegistryShim:
       main.py's background loops); ``add_node`` is core ``nodes.upsert``
       (source ``mdns``, or ``auto-configure`` for a directly registered
       node), ``remove_node`` is ``nodes.remove``, ``set_active_node`` is
-      ``focus.activate``; the token setters do nothing (the core owns node
-      tokens and serves the token routes);
+      ``focus.activate``; ``NodeInfo.api_token`` stays empty and the token
+      setters do nothing (the core owns node tokens and serves token routes);
     * ``node_tokens.NodeTokenStore``: read-only, re-read when the core
-      rewrites the plain ``node_tokens.json`` (``--legacy-node-tokens``);
+      rewrites the plain ``node_tokens.json`` (``--legacy-node-tokens``), for
+      the remaining inbound legacy-route identity compatibility shim only;
     * ``scenarios.ScenarioManager``: activation calls ``focus.activate
       {node_id, scenario_id}`` (or ``focus.set_scenario`` for a scenario
       with no bound node) first; ``not_found`` answers 409
@@ -689,12 +690,6 @@ class CoreRegistryShim:
             self._apply(snap)
             self._synced = target
 
-    def node_token(self, node_id):
-        st = self.app_state
-        store = getattr(st, 'node_tokens', None)
-        token = store.get(node_id) if store is not None else ''
-        return token or getattr(st, 'node_api_token', '') or ''
-
     def _apply(self, snap):
         import dataclasses
         import state as state_module
@@ -705,7 +700,11 @@ class CoreRegistryShim:
         mirror = {}
         for record in snap.get('nodes') or []:
             kwargs = {k: v for k, v in record.items() if k in fields}
-            kwargs['api_token'] = self.node_token(record['id'])
+            # The core snapshot has no credential fields. Never rehydrate a
+            # node token from Python's read-only compatibility store into the
+            # general NodeInfo object graph; all capability-mode node HTTP
+            # goes through the core adapters installed above.
+            kwargs['api_token'] = ''
             node = st.nodes.get(record['id'])
             if node is None:
                 node = state_module.NodeInfo(**kwargs)
