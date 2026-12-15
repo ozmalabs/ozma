@@ -654,6 +654,17 @@ impl Inner {
                 if lock(&self.lifecycle).is_none() {
                     return Err("request before hello completed".into());
                 }
+                // Revision 5: one stream ID space per connection. An http or
+                // rpc request naming a stream open here (one this end sends
+                // or receives) is conflict, an inbound check without receipt.
+                let open = |id: &str| {
+                    lock(&self.streams).is_open(id)
+                        || lock(&self.feeds).contains_key(id)
+                        || matches!(self.outstanding.sent(id), Some(Sent::Rpc | Sent::RpcStream))
+                };
+                if let Err(f) = crate::protocol::check_stream_id(env.operation().as_str(), &env.request_id, &open) {
+                    return self.writer.respond(&env.request_id, &Err(f.fault.into())).await.map_err(|e| e.to_string());
+                }
                 self.on_request(env).await;
                 Ok(())
             }

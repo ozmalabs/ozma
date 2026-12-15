@@ -272,3 +272,43 @@ pub fn wire_result(v: &Value) -> WireResult {
         _ => panic!("{v}"),
     }
 }
+
+/// `authorization` cases of a revision: the capability end's inbound check
+/// at the case's minor and, from `core_minor`, the core's recheck of the
+/// context; the receipt class.
+pub fn authorization(m: &Value, revision: &Value, upto: u32, core_minor: u32) -> usize {
+    use ozma_capability::wire::Operation;
+    let rules = Rules::default();
+    let mut ran = 0;
+    for case in revision["authorization"].as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
+        let owner = doc(&docs_upto(m, upto)[case.get("capability").and_then(Value::as_str).unwrap_or("example.session")]).unwrap().manifest;
+        let minor = case["minor"].as_u64().unwrap() as u32;
+        let payload = serde_json::json!({"route": case["route"], "method": case["method"], "path": case["path"], "query": "",
+            "headers": [], "timeout_ms": 30000, "context": case["context"]});
+        let route = owner.route(case["route"].as_str().unwrap()).unwrap();
+        let got = match wire::parse_request(&serde_json::json!(1), "az-5".into(), Operation::Http, payload) {
+            Ok(env) => {
+                let inbound = wire::check_abi(&env.request, minor).and_then(|_| {
+                    ozma_capability::protocol::check_inbound(&owner, &env, rules.scopes, &*rules.routes, &*rules.topics)
+                });
+                let inbound = label(inbound);
+                if minor >= core_minor {
+                    let Request::Http(p) = &env.request else { unreachable!() };
+                    let core = label(ozma_capability::protocol::check_context(route, &p.context, rules.scopes));
+                    assert_eq!(core, inbound, "{name}: core and capability agree");
+                }
+                inbound
+            }
+            Err(_) => "invalid_request".into(),
+        };
+        assert_eq!(got, case["expect"].as_str().unwrap(), "{name}");
+        assert_eq!(
+            serde_json::json!(ozma_capability::receipts::needs_receipt(Operation::Http, Some(route))),
+            case["receipt"],
+            "{name} receipt"
+        );
+        ran += 1;
+    }
+    ran
+}
