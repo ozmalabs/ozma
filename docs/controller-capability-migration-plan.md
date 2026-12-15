@@ -640,6 +640,9 @@ Default paths per tier:
   `0361e2029`) and request-bound serial/video/MJPEG edge forwarding
   (`771ca387e`). The capability host vectors, B5 suites, revision 4–7 tests,
   C7 conformance, legacy manifest tests and 420 node-proxy tests pass there.
+  A caller audit also fixed a remote-screenshot error path that could fall
+  back to Python's node-token mirror after core gateway failure
+  (`486e67acd`); focused success and failure cases pass.
 - C8 core mDNS gate **passed** on `controller-migration/c8-core-mdns`
   (`1cb2b0852` records the result; implementation `b8885e87a`). Private
   loopback multicast verified one signed core announcement, node feed,
