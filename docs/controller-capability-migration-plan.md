@@ -642,8 +642,9 @@ Default paths per tier:
   removed from the core dispatcher and legacy manifest. This metadata contract
   step is implemented on `controller-migration/c6-1-node-gateway`. The shim
   also clears the controller-wide node fallback from capability `AppState`,
-  keeping missed rollback branches from attaching its bearer header; whole-
-  product Python mode retains the configured fallback. The caller audit found
+  and passes an empty fallback to `api.build_app`, keeping missed rollback
+  branches from attaching its bearer header; whole-product Python mode retains
+  the configured fallback. The caller audit found
   the HLS manifest/segment proxy still using direct node HTTP; it now uses a
   one-use `/stream` gateway handle in capability mode and keeps direct HTTP
   only for whole-product rollback. C6.1 remains
