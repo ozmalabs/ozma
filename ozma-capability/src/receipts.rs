@@ -103,13 +103,21 @@ impl Begin {
 pub struct Receipts {
     ttl_ms: u64,
     rows: HashMap<(ReceiptScope, String), Row>,
+    /// When `begin` next sweeps expired rows.
+    next_sweep_ms: u64,
 }
+
+/// How often `begin` sweeps expired rows. Rows live for the TTL (ten
+/// minutes by default), so sweeping on every request would make each one
+/// cost a pass over every receipt of that period.
+const SWEEP_INTERVAL_MS: u64 = 1_000;
 
 impl Receipts {
     pub fn new(ttl_ms: u64) -> Self {
         Self {
             ttl_ms,
             rows: HashMap::new(),
+            next_sweep_ms: 0,
         }
     }
 
@@ -118,6 +126,10 @@ impl Receipts {
     }
 
     fn expire(&mut self, now_ms: u64) {
+        if now_ms < self.next_sweep_ms {
+            return;
+        }
+        self.next_sweep_ms = now_ms.saturating_add(SWEEP_INTERVAL_MS);
         self.rows.retain(|_, row| match &row.state {
             State::Done { expires_ms, .. } => now_ms < *expires_ms,
             State::Pending(_) => true,
@@ -127,6 +139,10 @@ impl Receipts {
     pub fn begin(&mut self, scope: &ReceiptScope, request_id: &str, digest: [u8; 32], now_ms: u64) -> Begin {
         self.expire(now_ms);
         let key = (scope.clone(), request_id.to_string());
+        // The sweep is periodic; the row this request names expires exactly.
+        if matches!(self.rows.get(&key), Some(Row { state: State::Done { expires_ms, .. }, .. }) if now_ms >= *expires_ms) {
+            self.rows.remove(&key);
+        }
         match self.rows.get(&key) {
             None => {
                 let (tx, _) = watch::channel(None);
@@ -213,5 +229,23 @@ pub fn needs_receipt(
         },
         Operation::Rpc | Operation::Event | Operation::Lifecycle => true,
         _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Expiry is exact for the named row even between periodic sweeps.
+    #[test]
+    fn expiry_is_exact_between_sweeps() {
+        let scope = ReceiptScope::Instance("c".into());
+        let mut r = Receipts::new(100);
+        assert!(matches!(r.begin(&scope, "a", [1; 32], 0), Begin::Run));
+        r.commit(&scope, "a", [1; 32], Ok(Value::Null), 0);
+        // The sweep at 0 set the next one to 1000; these do not sweep.
+        assert!(matches!(r.begin(&scope, "a", [1; 32], 99), Begin::Replay(Ok(Value::Null))));
+        assert!(matches!(r.begin(&scope, "a", [2; 32], 99), Begin::Replay(Err(Fault::Conflict))));
+        assert!(matches!(r.begin(&scope, "a", [2; 32], 100), Begin::Run));
     }
 }

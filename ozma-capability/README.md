@@ -85,3 +85,9 @@ started, with its recorded number and launch handle, for re-adoption) and
 Python worker interop test using `$OZMA_CAPABILITY_PYTHON` /
 `$OZMA_CAPABILITY_PYTHON_SRC` (default the sdk-b2 venv); both skip with a
 message when absent.
+
+The B5 suites (`tests/b5_set.rs`, `tests/b5_edges.rs`, `tests/b5_bus.rs`)
+load the 25 generated controller manifests, the core table and local policy
+from the ozma checkout (`$OZMA_B5_REPO`, default `../../../ozma`), check the
+A2 callback graph against them and route calls and events through one host;
+see `tests/B5-REPORT.md`.

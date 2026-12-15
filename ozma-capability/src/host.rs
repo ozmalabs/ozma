@@ -689,7 +689,10 @@ impl Host {
     fn on_capability_request(&self, conn: &Arc<Conn>, env: RequestEnvelope) {
         match &env.request {
             Request::Stream(p) => conn.feed(&env.request_id, p),
-            Request::Rpc(_) | Request::Event(_) => {
+            // Delivery is ordered per publisher and topic: publish in the
+            // order the frames arrived, not from a task per frame.
+            Request::Event(_) => self.publish_in_order(conn, env),
+            Request::Rpc(_) => {
                 let host = self.clone();
                 let conn = conn.clone();
                 crate::spawn_named("ozma-capability-host-request", async move {
@@ -697,6 +700,41 @@ impl Host {
                 });
             }
             _ => {}
+        }
+    }
+
+    /// Publish a capability's event from the connection's read loop, with
+    /// the same receipt rules as other requests from capabilities.
+    fn publish_in_order(&self, conn: &Arc<Conn>, env: RequestEnvelope) {
+        let Request::Event(p) = &env.request else { return };
+        let caller = Caller {
+            capability: conn.binding.capability.clone(),
+            generation: conn.binding.generation,
+        };
+        let scope = ReceiptScope::Instance(caller.capability.clone());
+        let digest = env.digest();
+        let begin = lock(&self.inner.receipts).begin(&scope, &env.request_id, digest, now_ms());
+        match begin {
+            Begin::Run => {
+                self.inner
+                    .bus_publish(Publisher::Capability(caller), &p.topic, p.major, p.data.clone());
+                let result = ack_value();
+                lock(&self.inner.receipts).commit(&scope, &env.request_id, digest, result.clone(), now_ms());
+                conn.writer.respond_soon(&env.request_id, result);
+            }
+            Begin::Replay(r) => conn.writer.respond_soon(&env.request_id, r),
+            Begin::Wait(w) => {
+                let timeout_ms = env.request.timeout_ms().unwrap_or(EVENT_TIMEOUT_MS);
+                let deadline = Instant::now() + Duration::from_millis(timeout_ms);
+                let conn = conn.clone();
+                crate::spawn_named("ozma-capability-host-request", async move {
+                    if let Some(r) = crate::receipts::wait_result(w, deadline).await {
+                        if Instant::now() < deadline {
+                            let _ = conn.writer.respond(&env.request_id, &r).await;
+                        }
+                    }
+                });
+            }
         }
     }
 
