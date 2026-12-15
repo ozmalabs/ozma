@@ -8,7 +8,9 @@
 //! `capabilities/core/contract.schema.json`), `tests/fixtures/node_wire.json`.
 
 use std::net::SocketAddr;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use axum::body::Body;
@@ -439,24 +441,314 @@ async fn measure(f: &Fixture, n: usize) -> focus::LatencySummary {
 }
 
 #[tokio::test]
-async fn switch_latency_is_recorded() {
-    let mem = measure(&fixture(false), 4000).await;
+async fn persisted_switch_latency_is_within_1ms_of_in_memory() {
+    const N: usize = 4000;
+    let mem = measure(&fixture(false), N).await;
     let dir = tempfile::tempdir().unwrap();
     let r = Arc::new(RecordingRouting::default());
-    let disk = measure(&fixture_at(false, Some(StateFile::in_state_dir(dir.path())), r.clone(), r), 300).await;
+    let f = fixture_at(false, Some(StateFile::in_state_dir(dir.path())), r.clone(), r);
+    let disk = measure(&f, N).await;
+    f.registry.flush().unwrap();
+    let stats = f.registry.persist_stats();
     println!(
-        "C3 switch latency (focus.activate -> persisted, focus.changed published, route delivered):\n  \
-         in-memory registry, {} switches: p50 {:.1} us, p99 {:.1} us, max {:.1} us\n  \
-         fsync'd state file, {} switches: p50 {:.1} us, p99 {:.1} us, max {:.1} us",
-        mem.count, mem.p50_us, mem.p99_us, mem.max_us, disk.count, disk.p50_us, disk.p99_us, disk.max_us
+        "C3.1 switch latency (focus.activate -> focus.changed published, route delivered; persisted asynchronously):\n  \
+         | state | switches | p50 us | p99 us | max us |\n  \
+         |---|---|---|---|---|\n  \
+         | in-memory registry | {} | {:.1} | {:.1} | {:.1} |\n  \
+         | fsync'd state file | {} | {:.1} | {:.1} | {:.1} |\n  \
+         state-file writes for the {} persisted switches: {}",
+        mem.count, mem.p50_us, mem.p99_us, mem.max_us, disk.count, disk.p50_us, disk.p99_us, disk.max_us, N, stats.writes
     );
-    assert_eq!(mem.count, 4000);
-    assert_eq!(disk.count, 300);
+    assert_eq!((mem.count, disk.count), (N as u64, N as u64));
     assert!(mem.p50_us > 0.0 && disk.p50_us > 0.0);
-    // Loose bounds that hold on a loaded CI machine; the printed numbers are
-    // the measurement.
-    assert!(mem.p99_us < 5_000.0, "in-memory p99 {} us", mem.p99_us);
-    assert!(disk.p99_us < 500_000.0, "fsync p99 {} us", disk.p99_us);
+    assert!(
+        disk.p99_us <= mem.p99_us + 1000.0,
+        "persisted p99 {} us is more than 1 ms above in-memory p99 {} us",
+        disk.p99_us,
+        mem.p99_us
+    );
+    assert_eq!(stats.durable_generation, stats.generation);
+}
+
+// ── Asynchronous focus persistence (C3.1) ───────────────────────────────────
+
+fn persisted_file(dir: &std::path::Path) -> ozma_controller_core::nodes::store::PersistedState {
+    StateFile::in_state_dir(dir).load().expect("state file parses").expect("state file exists")
+}
+
+fn wait_durable(registry: &NodeRegistry) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let s = registry.persist_stats();
+        if s.durable_generation == s.generation {
+            return;
+        }
+        assert!(Instant::now() < deadline, "the writer did not catch up: {s:?}");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+#[tokio::test]
+async fn a_burst_of_1000_switches_coalesces_into_few_writes() {
+    let dir = tempfile::tempdir().unwrap();
+    let r = Arc::new(RecordingRouting::default());
+    let f = fixture_at(false, Some(StateFile::in_state_dir(dir.path())), r.clone(), r);
+    register(&f, "hardware").await;
+    register(&f, "vm").await;
+    let before = f.registry.persist_stats().writes;
+    let mut last = None;
+    for i in 0..1000 {
+        let node = if i % 2 == 0 { HW } else { VM };
+        let scenario = format!("s{i}");
+        f.focus.activate(node, Some(&scenario)).unwrap();
+        last = Some((node, scenario));
+    }
+    // No flush: the writer reaches the last switch on its own.
+    wait_durable(&f.registry);
+    let writes = f.registry.persist_stats().writes - before;
+    println!("C3.1 burst: 1000 switches -> {writes} state-file writes");
+    assert!((1..=50).contains(&writes), "{writes} writes for 1000 switches");
+    let (node, scenario) = last.unwrap();
+    let file = persisted_file(dir.path());
+    assert_eq!(file.focus.active_node_id.as_deref(), Some(node));
+    assert_eq!(file.focus.scenario_id.as_deref(), Some(scenario.as_str()));
+    assert_eq!(file.generation, f.registry.persist_stats().generation);
+}
+
+#[tokio::test]
+async fn shutdown_flushes_pending_focus() {
+    let dir = tempfile::tempdir().unwrap();
+    // Explicit flush (what the server does on shutdown).
+    {
+        let r = Arc::new(RecordingRouting::default());
+        let f = fixture_at(false, Some(StateFile::in_state_dir(dir.path())), r.clone(), r);
+        register(&f, "hardware").await;
+        register(&f, "vm").await;
+        for _ in 0..50 {
+            f.focus.activate(HW, Some("x")).unwrap();
+            f.focus.activate(VM, Some("flushed")).unwrap();
+        }
+        f.registry.flush().unwrap();
+        let s = f.registry.persist_stats();
+        assert_eq!(s.durable_generation, s.generation, "flush returns with everything on disk");
+        assert_eq!(persisted_file(dir.path()).focus.scenario_id.as_deref(), Some("flushed"));
+    }
+    // Dropping the registry without a flush writes the pending switch too.
+    {
+        let r = Arc::new(RecordingRouting::default());
+        let f = fixture_at(false, Some(StateFile::in_state_dir(dir.path())), r.clone(), r);
+        for _ in 0..50 {
+            f.focus.activate(VM, Some("x")).unwrap();
+            f.focus.activate(HW, Some("dropped")).unwrap();
+        }
+    }
+    let r = Arc::new(RecordingRouting::default());
+    let f = fixture_at(false, Some(StateFile::in_state_dir(dir.path())), r.clone(), r);
+    let a = f.focus.active();
+    assert_eq!((a.active_node_id.as_deref(), a.scenario_id.as_deref()), (Some(HW), Some("dropped")));
+    assert_eq!(f.routing.current().1.unwrap().node_id, HW, "the route recovers with focus");
+}
+
+#[test]
+fn registry_commits_and_focus_writes_interleave_without_loss_or_resurrection() {
+    const SWITCHES: usize = 3000;
+    const ADDS: usize = 150;
+    let dir = tempfile::tempdir().unwrap();
+    let r = Arc::new(RecordingRouting::default());
+    let registry = Arc::new(
+        NodeRegistry::open(RegistryConfig::default(), Arc::new(NullSink), Some(StateFile::in_state_dir(dir.path()))).unwrap(),
+    );
+    let focus = Arc::new(FocusOwner::new(registry.clone(), r));
+    for id in [HW, VM] {
+        registry.upsert(NodeRegistration { node: NodeInfo::new(id, "192.0.2.1"), api_token: String::new() }).unwrap();
+    }
+    let acked = Arc::new(AtomicUsize::new(0));
+    let done = Arc::new(AtomicBool::new(false));
+
+    let switcher = {
+        let focus = focus.clone();
+        std::thread::spawn(move || {
+            for i in 0..SWITCHES {
+                let node = if i % 2 == 0 { HW } else { VM };
+                focus.activate(node, Some(&format!("s{i}"))).unwrap();
+            }
+        })
+    };
+    let committer = {
+        let (registry, acked) = (registry.clone(), acked.clone());
+        std::thread::spawn(move || {
+            for k in 0..ADDS {
+                registry
+                    .upsert(NodeRegistration { node: NodeInfo::new(format!("extra-{k}"), "192.0.2.2"), api_token: String::new() })
+                    .unwrap();
+                if k % 10 == 0 {
+                    registry.rotate_token(HW, Some(&format!("tok-{k}")), &Principal::unauthenticated_all("127.0.0.1")).unwrap();
+                }
+                acked.store(k + 1, Ordering::SeqCst);
+                std::thread::yield_now();
+            }
+        })
+    };
+    // Reads the file while both write: every acknowledged registry change is
+    // there, the generation never goes back, and focus never goes back to an
+    // earlier switch.
+    let verifier = {
+        let (dir, acked, done) = (dir.path().to_path_buf(), acked.clone(), done.clone());
+        std::thread::spawn(move || {
+            let (mut last_gen, mut last_switch, mut reads) = (0u64, None::<usize>, 0u32);
+            while !done.load(Ordering::SeqCst) {
+                let a = acked.load(Ordering::SeqCst);
+                let file = persisted_file(&dir);
+                reads += 1;
+                for k in 0..a {
+                    let id = format!("extra-{k}");
+                    assert!(file.nodes.iter().any(|n| n.id == id), "acknowledged {id} missing at generation {}", file.generation);
+                }
+                assert!(file.generation >= last_gen, "generation went back: {} -> {}", last_gen, file.generation);
+                last_gen = file.generation;
+                if let Some(s) = file.focus.scenario_id.as_deref() {
+                    let i: usize = s[1..].parse().unwrap();
+                    let node = if i.is_multiple_of(2) { HW } else { VM };
+                    assert_eq!(file.focus.active_node_id.as_deref(), Some(node), "focus and scenario from the same switch");
+                    assert!(last_switch.is_none_or(|l| i >= l), "old focus resurrected: s{i} after s{}", last_switch.unwrap());
+                    last_switch = Some(i);
+                }
+            }
+            reads
+        })
+    };
+    switcher.join().unwrap();
+    committer.join().unwrap();
+    done.store(true, Ordering::SeqCst);
+    let reads = verifier.join().unwrap();
+    assert!(reads > 0);
+
+    registry.flush().unwrap();
+    let file = persisted_file(dir.path());
+    assert_eq!(file.nodes.len(), 2 + ADDS, "no registry change lost");
+    assert_eq!(file.tokens.get(HW), Some(format!("tok-{}", (ADDS - 1) / 10 * 10).as_str()));
+    let last = SWITCHES - 1;
+    assert_eq!(file.focus.active_node_id.as_deref(), Some(if last.is_multiple_of(2) { HW } else { VM }));
+    assert_eq!(file.focus.scenario_id, Some(format!("s{last}")));
+    assert_eq!(file, registry.persisted(), "disk equals memory after the flush");
+}
+
+// ── Crash: SIGKILL the process while the writer is writing ──────────────────
+
+const CRASH_DIR_ENV: &str = "OZMA_C31_CRASH_DIR";
+const CRASH_NODES: [&str; 2] = [HW, VM];
+
+/// The child half of `a_crash_mid_write_recovers_the_last_completed_write`.
+/// Without the environment variable it does nothing. With it, it switches
+/// focus in a tight loop (switch `i` goes to `CRASH_NODES[i % 2]` with
+/// scenario `r{base}-s{i}`, so every switch is a change, even the first one
+/// after a restart) and prints the generation before the first switch and
+/// every durable generation it sees, until it is killed.
+#[test]
+fn crash_child_switch_loop() {
+    let Ok(dir) = std::env::var(CRASH_DIR_ENV) else {
+        return;
+    };
+    let registry = Arc::new(
+        NodeRegistry::open(RegistryConfig::default(), Arc::new(NullSink), Some(StateFile::in_state_dir(std::path::Path::new(&dir))))
+            .unwrap(),
+    );
+    let focus = FocusOwner::new(registry.clone(), Arc::new(focus::NoRouting));
+    for id in CRASH_NODES {
+        if registry.get(id).is_none() {
+            registry.upsert(NodeRegistration { node: NodeInfo::new(id, "192.0.2.1"), api_token: String::new() }).unwrap();
+        }
+    }
+    registry.flush().unwrap();
+    let base = registry.persist_stats().generation;
+    println!("start {base}");
+    let mut durable = 0;
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let mut i = 0usize;
+    while Instant::now() < deadline {
+        focus.activate(CRASH_NODES[i % 2], Some(&format!("r{base}-s{i}"))).unwrap();
+        i += 1;
+        let d = registry.persist_stats().durable_generation;
+        if d != durable {
+            durable = d;
+            println!("durable {d}");
+        }
+    }
+}
+
+#[test]
+fn a_crash_mid_write_recovers_the_last_completed_write() {
+    use std::io::{BufRead, BufReader};
+    use std::process::{Command, Stdio};
+
+    let dir = tempfile::tempdir().unwrap();
+    let state = StateFile::in_state_dir(dir.path());
+    let mut recovered_generations = Vec::new();
+    for round in 0..12u64 {
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .args(["crash_child_switch_loop", "--exact", "--nocapture", "--test-threads=1"])
+            .env(CRASH_DIR_ENV, dir.path())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+        let base: u64 = loop {
+            let line = lines.next().expect("child exited before starting").unwrap();
+            // libtest prints "test crash_child_switch_loop ... " on the same line.
+            if let Some((_, g)) = line.split_once("start ") {
+                break g.trim().parse().unwrap();
+            }
+        };
+        // Let it switch (and write) for a while, then kill it.
+        let (tx, rx) = std::sync::mpsc::channel();
+        let reader = std::thread::spawn(move || {
+            for line in lines.map_while(Result::ok) {
+                if let Some(g) = line.strip_prefix("durable ") {
+                    let _ = tx.send(g.parse::<u64>().unwrap());
+                }
+            }
+        });
+        let mut seen_durable = 0;
+        let until = Instant::now() + Duration::from_millis(20 + (round * 37) % 80);
+        while Instant::now() < until {
+            if let Ok(g) = rx.recv_timeout(Duration::from_millis(1)) {
+                seen_durable = seen_durable.max(g);
+            }
+        }
+        child.kill().unwrap(); // SIGKILL: no flush, the writer dies wherever it is
+        child.wait().unwrap();
+        reader.join().unwrap();
+        while let Ok(g) = rx.try_recv() {
+            seen_durable = seen_durable.max(g);
+        }
+
+        // Never torn: the file parses (atomic rename).
+        let file = state.load().expect("valid state after a crash").expect("state file exists");
+        assert!(file.generation >= seen_durable, "a completed write was lost: file {} < reported {}", file.generation, seen_durable);
+        assert!(file.generation >= base);
+        assert_eq!(file.nodes.iter().map(|n| n.id.as_str()).collect::<Vec<_>>(), CRASH_NODES, "registry intact");
+        // The file is exactly the state of the switch it records.
+        if file.generation > base {
+            let i = file.generation - base - 1;
+            assert_eq!(file.focus.active_node_id.as_deref(), Some(CRASH_NODES[(i % 2) as usize]));
+            assert_eq!(file.focus.scenario_id, Some(format!("r{base}-s{i}")));
+        }
+        // Recovery: the registry opens with focus at the last saved node.
+        let reg = NodeRegistry::open(RegistryConfig::default(), Arc::new(NullSink), Some(state.clone())).unwrap();
+        assert_eq!(reg.focus(), file.focus);
+        drop(reg);
+        recovered_generations.push(file.generation);
+    }
+    let leftovers = std::fs::read_dir(state.path().parent().unwrap())
+        .unwrap()
+        .filter_map(Result::ok)
+        .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
+        .count();
+    println!(
+        "C3.1 crash: 12 SIGKILLs during switch bursts; recovered generations {recovered_generations:?}; \
+         {leftovers} temporary files left by writes killed before their rename"
+    );
 }
 
 #[tokio::test]
