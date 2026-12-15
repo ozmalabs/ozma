@@ -255,8 +255,8 @@ Existing JWTs stay valid: the key is the same file.
   heartbeat with N3's token verdicts, token rotation and revocation, owner,
   seats, sharing, native sessions and setup plans, activation), authorized
   by C1's rules (`CoreAuthNodes`).
-* **Contract methods.** See *Core contract operations (C7)*; for `legacy`
-  only also `legacy.nodes.snapshot` (transitional, C6).
+* **Contract methods.** See *Core contract operations (C7)*; `legacy` uses the
+  public node and focus methods to mirror registry metadata.
 * **Events.** `node.*`, `seat.*` and `focus.changed` (and C1's `user.*`) on
   the host bus, fanned out to every subscriber. The input-routing hook logs
   every route it gets (`input route`, target `ozma_controller::audit`);
@@ -273,7 +273,7 @@ Existing JWTs stay valid: the key is the same file.
 ## Core contract operations (C7)
 
 `src/core_service.rs` (`ControllerCore`) serves every operation of
-`org.ozma.controller.core` 1.5 the 25 capability manifests require, and the
+`org.ozma.controller.core` 1.6 the 25 capability manifests require, and the
 rest of the contract (`audit.append`, `capabilities.*`,
 `resources.get_owner`, `extensions.unregister`). Each call is checked
 against the contract's caller rule (`src/contract.rs`: the A4-GRANT
@@ -286,7 +286,7 @@ within the call's deadline, and logged on target `ozma_controller::audit`.
 | `settings.get`/`set`, `settings.changed` | `src/core_settings.rs`: `<state>/core/settings.json` (0600), `<lease name>.<name>` keys under the caller's `setting` leases, object form, compare-and-set, `write`/`admin` needed on behalf of a request; legacy env/config sources and core-local plan values read through at revision 0 |
 | `secrets.*`, `identity.*` (with `jwt` / `oidc-id-token-v1`), `keys.backup_blob.*` | the key store (`ozma-controller-keystore`) |
 | `users.*` (with `email`), `sessions.create` | C1 (`ozma-controller-auth`) |
-| `nodes.*` registry methods, `focus.*` | `src/core_nodes.rs` over C2/C3 (`nodeView` at minor 5; NODE-LIVENESS eviction every 5 s, off with `OZMA_CORE_NODE_EVICTION=0`) |
+| `nodes.*` registry methods, `focus.*` | `src/core_nodes.rs` over C2/C3 (`nodeView` at minor 6; NODE-LIVENESS eviction every 5 s, off with `OZMA_CORE_NODE_EVICTION=0`) |
 | `nodes.http`, `nodes.credential.*`, node gateway, edge forward | `src/node_gateway.rs` (loopback gateway, egress profile `core-node-gateway`; inline and ABI 1.1 streamed bodies) |
 | `extensions.*`, `resources.*` | `src/core_ext.rs` (`node.registration.response` wired into registration; `status.section`, `session.node_trust`, `sharing.peers`, `edge.host_route` callable) |
 | `controller.info`, `capabilities.*`, `sessions.get`, `audit.append` | `src/core_service.rs` (the core is the audit log's single writer; main.py's `AuditLogger` writes through `legacy.audit.append`) |

@@ -310,13 +310,17 @@ impl NodeInfo {
         ((super::clock::monotonic_seconds() - self.last_seen).max(0.0) * 1000.0) as u64
     }
 
-    /// The core contract `nodeView` (minor 5): `to_dict()` plus
+    /// The core contract `nodeView` (minor 6): `to_dict()` plus
     /// `hid_active`, `stream_port` and `stream_path`, `last_seen_age_ms` and
     /// `registration_source` (minor 3), and always `seat_count`,
     /// `seat_config`, `share_permissions`, `parent_node_id` and `api_port`
-    /// (minor 4, 0 when the node declares no API port).
+    /// (minor 4, 0 when the node declares no API port), and `registered_host`
+    /// (minor 6, before the legacy view substitutes `vm_guest_ip`).
     pub fn view(&self, active_node_id: Option<&str>) -> Map<String, Value> {
         let mut d = self.legacy_dict();
+        // `host` follows the legacy public view (VM guest IP when configured).
+        // Registry consumers routing HID traffic also need the registered host.
+        d.insert("registered_host".into(), json!(self.host));
         d.insert("hid_active".into(), json!(active_node_id == Some(self.id.as_str())));
         if let Some(port) = int_set(self.stream_port).filter(|p| (1..=65535).contains(p)) {
             d.insert("stream_port".into(), json!(port));

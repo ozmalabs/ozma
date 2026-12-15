@@ -68,7 +68,12 @@ def main() -> None:
     shim._apply(
         {
             "nodes": [
-                {"id": "node-1", "host": "127.0.0.1", "port": 7380},
+                {
+                    "id": "node-1",
+                    "host": "10.0.0.1",
+                    "registered_host": "127.0.0.1",
+                    "port": 7380,
+                },
             ],
             "active_node_id": None,
         }

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! The core contract `org.ozma.controller.core` 1.5 (C7): every operation
+//! The core contract `org.ozma.controller.core` 1.6 (C7/C6.1): every operation
 //! the 25 capability manifests require, served by the integrated core.
 //!
 //! [`ControllerCore`] is the host's [`CoreService`]. For every call it

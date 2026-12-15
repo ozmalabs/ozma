@@ -72,12 +72,11 @@ pub fn core_subscriptions() -> Vec<&'static str> {
 
 /// The core contract methods the legacy launcher calls (the registry
 /// client of main.py's `AppState` and `ScenarioManager`, C6's shim).
-pub const LEGACY_CORE_METHODS: [&str; 12] = [
+pub const LEGACY_CORE_METHODS: [&str; 11] = [
     "focus.activate",
     "focus.active",
     "focus.set_scenario",
     "legacy.audit.append",
-    "legacy.nodes.snapshot",
     "nodes.credential.open",
     "nodes.credential.revoke",
     "nodes.get",
@@ -104,7 +103,7 @@ pub fn manifest(artifact_sha256: &str) -> Value {
         "worker_group": LEGACY_ID,
         "provides": [],
         "requires": [{
-            "contract": crate::core_service::CORE_CONTRACT, "major": 1, "min_minor": 4,
+            "contract": crate::core_service::CORE_CONTRACT, "major": 1, "min_minor": 6,
             "methods": LEGACY_CORE_METHODS
         }],
         "routes": routes(),

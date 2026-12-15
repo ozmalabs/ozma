@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! The core contract `org.ozma.controller.core` 1.5 as data (C7).
+//! The core contract `org.ozma.controller.core` 1.6 as data (C7/C6.1).
 //!
 //! * [`schema`]: `capabilities/core/contract.schema.json` (embedded copy,
 //!   `capabilities/core/PROVENANCE.md`), compiled per definition on first
@@ -20,11 +20,11 @@ use std::sync::{Arc, Mutex, OnceLock};
 use ozma_capability::{Fault, FaultError};
 use serde_json::{json, Map, Value};
 
-/// The contract schema (core minor 5).
+/// The contract schema (core minor 6).
 pub const SCHEMA_JSON: &str = include_str!("../capabilities/core/contract.schema.json");
 
 /// The core contract minor this core serves.
-pub const CORE_MINOR: u32 = 5;
+pub const CORE_MINOR: u32 = 6;
 
 /// Who may call an operation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -113,11 +113,9 @@ pub const METHODS: &[Operation] = &[
 
 /// Core methods outside the contract that only the legacy capability may
 /// call, while main.py is a client of the core (C6):
-/// `legacy.nodes.snapshot` (full `NodeInfo` records with the registered
-/// host, which `nodeView` replaces by `vm_guest_ip`, and `last_seen` on the
-/// core's monotonic clock) and `legacy.audit.append` (main.py's
+/// `legacy.audit.append` (main.py's
 /// `AuditLogger` writing through the core, the single audit writer).
-pub const TRANSITIONAL: &[&str] = &["legacy.nodes.snapshot", "legacy.audit.append"];
+pub const TRANSITIONAL: &[&str] = &["legacy.audit.append"];
 
 pub fn operation(method: &str) -> Option<&'static Operation> {
     METHODS.iter().find(|o| o.method == method)

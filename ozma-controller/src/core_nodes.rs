@@ -21,8 +21,7 @@
 //!   legacy launcher), `focus.activate` and `focus.active`, and for the
 //!   legacy launcher only `focus.set_scenario` (C3's proposed additive
 //!   method for a scenario without a bound node) and
-//!   `legacy.nodes.snapshot` (the full records main.py's `NodeInfo` needs;
-//!   transitional, C6).
+//!   the node and focus list methods consumed by the legacy launcher.
 
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
@@ -408,7 +407,6 @@ impl NodeService {
                 | "focus.set_scenario"
                 | "nodes.update_display_outputs"
                 | "nodes.update_audio_ports"
-                | "legacy.nodes.snapshot"
         )
     }
 
@@ -416,14 +414,6 @@ impl NodeService {
         let (list, active) = self.registry.list();
         let views: Vec<Value> = list.iter().map(|n| Value::Object(n.view(active.as_deref()))).collect();
         json!({"nodes": views, "active_node_id": active})
-    }
-
-    /// Full records for main.py's `NodeInfo` (no tokens) and focus.
-    fn legacy_snapshot(&self) -> Value {
-        let (list, _) = self.registry.list();
-        let focus = self.registry.focus();
-        let nodes: Vec<Value> = list.iter().map(|n| serde_json::to_value(n).unwrap_or(Value::Null)).collect();
-        json!({"nodes": nodes, "active_node_id": focus.active_node_id, "scenario_id": focus.scenario_id})
     }
 
     async fn blocking<T: Send + 'static>(&self, f: impl FnOnce(&NodeService) -> T + Send + 'static) -> Result<T, FaultError> {
@@ -560,10 +550,6 @@ impl NodeService {
                     .map_err(|e| focus_fault(&e))?;
                 let a = active.to_json();
                 Ok(json!({"active_node_id": a["active_node_id"], "scenario_id": a["scenario_id"], "previous_scenario_id": previous}))
-            }
-            "legacy.nodes.snapshot" if legacy => {
-                only(args, &[])?;
-                Ok(self.legacy_snapshot())
             }
             m => Err(FaultError::new(Fault::Unsupported, format!("core method {m} is not implemented"))),
         }

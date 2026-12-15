@@ -562,7 +562,7 @@ def _plain(value):
 
 
 class CoreRegistryShim:
-    """main.py's node registry as a client of the core (INT-1; C6 removes it).
+    """main.py's node registry as a client of the core (INT-1/C6).
 
     The core's registry (C2) and focus owner (C3) are authoritative. Without
     editing ``controller/``, this patches:
@@ -662,7 +662,7 @@ class CoreRegistryShim:
         return result
 
     async def fresh(self):
-        """Mirror a core snapshot taken after this call started."""
+        """Mirror core node and focus views after this call started."""
         if self.session is None or self.app_state is None:
             return
         if self._lock is None:
@@ -673,7 +673,11 @@ class CoreRegistryShim:
             if self._synced >= mine:
                 return
             target = self._requested
-            snap = await self.call('legacy.nodes.snapshot')
+            # Public node views retain the legacy presentation host, so use
+            # registered_host to reconstruct NodeInfo's routing host.
+            snap = await self.call('nodes.list')
+            focus = await self.call('focus.active')
+            snap['scenario_id'] = focus.get('scenario_id')
             self._apply(snap)
             self._synced = target
 
@@ -686,7 +690,9 @@ class CoreRegistryShim:
         fields = {f.name for f in dataclasses.fields(state_module.NodeInfo)}
         mirror = {}
         for record in snap.get('nodes') or []:
-            kwargs = {k: v for k, v in record.items() if k in fields}
+            normalized = dict(record)
+            normalized['host'] = record.get('registered_host', record.get('host', ''))
+            kwargs = {k: v for k, v in normalized.items() if k in fields}
             # The core snapshot has no credential fields. Never rehydrate a
             # node token from Python's read-only compatibility store into the
             # general NodeInfo object graph; all capability-mode node HTTP
