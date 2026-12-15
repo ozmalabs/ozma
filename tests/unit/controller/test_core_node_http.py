@@ -12,6 +12,7 @@ from agent_engine import AgentEngine
 from controls import ControlManager
 from mesh_intelligence import MeshIntelligence
 from rgb_outputs import RGBOutputManager, RGBZone
+from serial_console import SerialConsoleManager
 
 pytestmark = pytest.mark.unit
 
@@ -268,3 +269,107 @@ async def test_audio_media_seek_uses_core_gateway_for_lookup_and_effect():
     assert json.loads(calls[1][3]["body"]) == {
         "session_id": "session-1", "requested_position_ms": 500
     }
+
+
+async def test_gateway_request_opens_one_use_handle_and_revokes(monkeypatch):
+    import aiohttp
+    from core_node_http import gateway_request
+
+    calls = []
+
+    class Response:
+        status = 200
+        reason = "OK"
+        headers = {}
+
+        async def read(self):
+            return b"serial bytes"
+
+    class RequestContext:
+        async def __aenter__(self):
+            return Response()
+
+        async def __aexit__(self, *_args):
+            return False
+
+    class Session:
+        def __init__(self, **_kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return False
+
+        def request(self, method, url):
+            calls.append(("http", method, url))
+            return RequestContext()
+
+    monkeypatch.setattr(aiohttp, "ClientSession", Session)
+
+    async def call(method, args):
+        calls.append(("core", method, args))
+        if method == "nodes.credential.open":
+            return {
+                "handle": "handle-1",
+                "gateway_url": "http://127.0.0.1:32000/n/handle-1",
+                "expires_at_ms": 5000,
+            }
+        return {"revoked": True}
+
+    body = await gateway_request(
+        call,
+        "node-1",
+        "GET",
+        "/serial/read?max=65536&since=9",
+        path_prefix="/serial/read",
+        purpose="serial-read",
+        timeout=3.0,
+    )
+
+    assert body == b"serial bytes"
+    assert calls[0] == ("core", "nodes.credential.open", {
+        "node_id": "node-1",
+        "methods": ["GET"],
+        "path_prefix": "/serial/read",
+        "ttl_ms": 4000,
+        "max_uses": 1,
+        "purpose": "serial-read",
+    })
+    assert calls[1] == (
+        "http", "GET", "http://127.0.0.1:32000/n/handle-1/serial/read?max=65536&since=9"
+    )
+    assert calls[2] == ("core", "nodes.credential.revoke", {"handle": "handle-1"})
+
+
+async def test_serial_poll_uses_scoped_gateway_for_large_cursor_reads():
+    node = SimpleNamespace(
+        id="node-1", capabilities=["serial"], api_port=7381, host="192.0.2.1"
+    )
+    calls = []
+
+    async def gateway_request(node_id, method, path, **kwargs):
+        calls.append((node_id, method, path, kwargs))
+        payload = {
+            "encoding": "base64",
+            "offset": 0,
+            "next": 6,
+            "bytes": 6,
+            "data": base64.b64encode(b"ready\n").decode("ascii"),
+        }
+        return json.dumps(payload).encode("utf-8")
+
+    state = SimpleNamespace(
+        nodes={"node-1": node}, core_node_gateway_request=gateway_request
+    )
+    manager = SerialConsoleManager(state)
+
+    await manager._poll_node_serial()
+
+    assert calls == [(
+        "node-1", "GET", "/serial/read?max=65536",
+        {"path_prefix": "/serial/read", "purpose": "serial-read", "timeout": 3.0},
+    )]
+    console = manager._consoles["node-node-1-serial"]
+    assert console.get_text() == "ready"

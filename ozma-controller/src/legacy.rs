@@ -72,12 +72,14 @@ pub fn core_subscriptions() -> Vec<&'static str> {
 
 /// The core contract methods the legacy launcher calls (the registry
 /// client of main.py's `AppState` and `ScenarioManager`, C6's shim).
-pub const LEGACY_CORE_METHODS: [&str; 10] = [
+pub const LEGACY_CORE_METHODS: [&str; 12] = [
     "focus.activate",
     "focus.active",
     "focus.set_scenario",
     "legacy.audit.append",
     "legacy.nodes.snapshot",
+    "nodes.credential.open",
+    "nodes.credential.revoke",
     "nodes.get",
     "nodes.http",
     "nodes.list",

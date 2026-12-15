@@ -5,7 +5,11 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import ipaddress
+import io
 import json
+import urllib.error
+from urllib.parse import urlsplit
 
 
 class NodeHttpResponse:
@@ -64,3 +68,58 @@ async def request(call, node_id, method, path, *, port="api", headers=None,
         if isinstance(pair, (list, tuple)) and len(pair) == 2:
             response_headers[str(pair[0]).lower()] = str(pair[1])
     return NodeHttpResponse(int(result["status"]), response_headers, content)
+
+
+async def gateway_request(call, node_id, method, path, *, path_prefix,
+                          purpose, timeout=5.0):
+    """Fetch a large/streamed node response through a short scoped handle."""
+    path_only = path.split("?", 1)[0]
+    prefix = path_prefix.rstrip("/") or "/"
+    if (not isinstance(path, str) or not path.startswith("/") or path.startswith("//")
+            or not (path_only == prefix or path_only.startswith(prefix.rstrip("/") + "/"))):
+        raise ValueError("node path is outside the credential handle prefix")
+    if method not in ("GET", "HEAD"):
+        raise ValueError("streamed node reads only support GET or HEAD")
+    if not isinstance(purpose, str) or not purpose or len(purpose) > 64:
+        raise ValueError("credential handle purpose is invalid")
+
+    opened = await call("nodes.credential.open", {
+        "node_id": node_id,
+        "methods": [method],
+        "path_prefix": path_prefix,
+        "ttl_ms": min(max(int(timeout * 1000) + 1000, 1000), 300000),
+        "max_uses": 1,
+        "purpose": purpose,
+    })
+    handle = opened["handle"]
+    gateway_url = opened["gateway_url"]
+    parsed = urlsplit(gateway_url)
+    try:
+        loopback = ipaddress.ip_address(parsed.hostname or "").is_loopback
+    except ValueError:
+        loopback = False
+    if parsed.scheme != "http" or not loopback or not parsed.port or not parsed.path.startswith("/n/"):
+        await call("nodes.credential.revoke", {"handle": handle})
+        raise RuntimeError("core returned a non-loopback node gateway URL")
+
+    import aiohttp
+
+    url = gateway_url.rstrip("/") + path
+    try:
+        async with aiohttp.ClientSession(
+            timeout=aiohttp.ClientTimeout(total=timeout), trust_env=False
+        ) as session:
+            async with session.request(method, url) as response:
+                raw = await response.read()
+                if response.status >= 400:
+                    raise urllib.error.HTTPError(
+                        url, response.status, response.reason,
+                        response.headers, io.BytesIO(raw),
+                    )
+                return raw
+    finally:
+        try:
+            await call("nodes.credential.revoke", {"handle": handle})
+        except Exception:
+            # The core also revokes on use exhaustion, expiry and generation stop.
+            pass

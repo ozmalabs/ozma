@@ -363,45 +363,55 @@ class SerialConsoleManager:
             console = self._consoles[console_id]
             try:
                 loop = asyncio.get_running_loop()
-                headers = node_api_headers_for_state(node, self._state)
+                core_gateway_request = getattr(self._state, "core_node_gateway_request", None)
+                headers = (
+                    None if core_gateway_request is not None
+                    else node_api_headers_for_state(node, self._state)
+                )
 
                 def _fetch(u: str, h=headers):
                     req = urllib.request.Request(u, headers=h)
                     with urllib.request.urlopen(req, timeout=3) as r:
                         return _json.loads(r.read())
 
+                async def _fetch_path(path: str, purpose: str):
+                    if core_gateway_request is not None:
+                        prefix = path.split("?", 1)[0]
+                        raw = await core_gateway_request(
+                            node.id,
+                            "GET",
+                            path,
+                            path_prefix=prefix,
+                            purpose=purpose,
+                            timeout=3.0,
+                        )
+                        return _json.loads(raw)
+                    url = f"http://{node.host}:{node.api_port}{path}"
+                    return await loop.run_in_executor(None, _fetch, url)
+
                 cursor = console._remote_cursor
                 query = "max=65536"
                 if cursor is not None:
                     query += f"&since={cursor}"
-                rust_url = (
-                    f"http://{node.host}:{node.api_port}/serial/read?{query}"
-                )
-                legacy_url = (
-                    f"http://{node.host}:{node.api_port}/serial/buffer?lines=50"
-                )
+                rust_path = f"/serial/read?{query}"
+                legacy_path = "/serial/buffer?lines=50"
                 if console._remote_legacy:
-                    payload = await loop.run_in_executor(None, _fetch, legacy_url)
+                    payload = await _fetch_path(legacy_path, "serial-buffer")
                 else:
                     try:
-                        payload = await loop.run_in_executor(
-                            None, _fetch, rust_url
-                        )
+                        payload = await _fetch_path(rust_path, "serial-read")
                     except urllib.error.HTTPError as error:
                         if error.code in (400, 404, 405, 501):
                             # A restarted Rust ring can invalidate its old cursor;
                             # retry from its current buffer start once.
                             if error.code == 400 and cursor is not None:
                                 console._remote_cursor = None
-                                payload = await loop.run_in_executor(
-                                    None, _fetch,
-                                    f"http://{node.host}:{node.api_port}/serial/read?max=65536",
+                                payload = await _fetch_path(
+                                    "/serial/read?max=65536", "serial-read"
                                 )
                             elif error.code in (404, 405, 501):
                                 # Older Python nodes retain the historical line API.
-                                payload = await loop.run_in_executor(
-                                    None, _fetch, legacy_url
-                                )
+                                payload = await _fetch_path(legacy_path, "serial-buffer")
                                 console._remote_legacy = True
                             else:
                                 raise
@@ -415,7 +425,7 @@ class SerialConsoleManager:
                     and "encoding" not in payload
                     and not isinstance(payload.get("code"), str)
                 ):
-                    payload = await loop.run_in_executor(None, _fetch, legacy_url)
+                    payload = await _fetch_path(legacy_path, "serial-buffer")
                     console._remote_legacy = True
 
                 if isinstance(payload, list):

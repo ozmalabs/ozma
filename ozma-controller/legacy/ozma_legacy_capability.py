@@ -625,11 +625,21 @@ class CoreRegistryShim:
         return await request(self.call, node_id, method, path, port=port,
                              headers=headers, body=body, timeout=timeout)
 
+    async def node_gateway_request(self, node_id, method, path, *, path_prefix,
+                                   purpose, timeout=5.0):
+        """Fetch a large response through a one-use core-scoped node handle."""
+        from core_node_http import gateway_request
+        return await gateway_request(
+            self.call, node_id, method, path, path_prefix=path_prefix,
+            purpose=purpose, timeout=timeout,
+        )
+
     async def attach(self, session):
         """Connected: replay what main.py did before, then mirror the core."""
         self.session = session
         if self.app_state is not None:
             self.app_state.core_node_http = self.node_http
+            self.app_state.core_node_gateway_request = self.node_gateway_request
         pending, self._pending = self._pending, []
         for method, args in pending:
             try:
@@ -685,6 +695,7 @@ class CoreRegistryShim:
         import state as state_module
         st = self.app_state
         st.core_node_http = self.node_http
+        st.core_node_gateway_request = self.node_gateway_request
         fields = {f.name for f in dataclasses.fields(state_module.NodeInfo)}
         mirror = {}
         for record in snap.get('nodes') or []:
