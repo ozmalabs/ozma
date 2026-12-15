@@ -2,7 +2,9 @@
 //! cgroup v2 placement and limits, when the controller has a delegated
 //! subtree.
 //!
-//! Each worker gets a leaf `ozma-wl-<workload-id>` under the base cgroup.
+//! Each worker gets a leaf `ozma-wl-<owner>-<workload-id>` under the base
+//! cgroup; `owner` is derived from the state directory, so two controllers
+//! sharing a base never use the same leaf.
 //! The leaf is the process-tree boundary: stopping kills the whole leaf and
 //! waits until it is empty, so descendants that left the process group are
 //! still caught. Limits need the `cpu`, `memory` and `pids` controllers to be
@@ -39,6 +41,8 @@ pub enum CgroupMode {
 #[derive(Debug, Clone)]
 pub struct CgroupTree {
     pub base: PathBuf,
+    /// Leaf name prefix that identifies the owning state directory.
+    pub owner: String,
     /// Controllers enabled for leaves (`cpu`, `memory`, `pids`).
     pub controllers: BTreeSet<String>,
 }
@@ -88,7 +92,11 @@ mod imp {
         fs::create_dir(&probe).map_err(|e| format!("cannot create a cgroup under {}: {e}", base.display()))?;
         let _ = fs::remove_dir(&probe);
         let controllers = enable_controllers(&base);
-        Ok(CgroupTree { base, controllers })
+        Ok(CgroupTree {
+            base,
+            owner: String::new(),
+            controllers,
+        })
     }
 
     fn is_cgroup2(p: &Path) -> bool {
@@ -142,7 +150,7 @@ mod imp {
 
     impl CgroupTree {
         pub fn leaf_path(&self, workload_id: &str) -> PathBuf {
-            self.base.join(format!("ozma-wl-{workload_id}"))
+            self.base.join(format!("ozma-wl-{}-{workload_id}", self.owner))
         }
 
         /// Create a fresh leaf. A leftover empty leaf is removed first; a

@@ -365,7 +365,10 @@ fn cgroup_leaf_when_delegated_else_best_effort() {
         match &report.mode {
             EnforcementMode::Cgroup2 { base, .. } => {
                 let own = read(std::path::Path::new(&format!("/proc/{pid}/cgroup")));
-                let leaf = format!("ozma-wl-capability.kappa.{}", s.generation.unwrap());
+                let views = sup.workloads().await.unwrap();
+                let leaf_path = views[0].cgroup.clone().expect("recorded leaf");
+                let leaf = leaf_path.file_name().unwrap().to_str().unwrap().to_string();
+                assert!(leaf.starts_with("ozma-wl-") && leaf.ends_with(&format!("-capability.kappa.{}", s.generation.unwrap())));
                 assert!(own.trim_end().ends_with(&leaf), "{own}");
                 assert!(base.join(&leaf).exists());
                 // Same UID: containment is best effort, never hard.
@@ -413,7 +416,8 @@ fn cgroup_limits_in_delegated_subtree() {
         eprintln!("delegated base {} controllers {controllers:?}", base.display());
         let s = sup.start(fix.rust_doc("lambda")).await.unwrap();
         assert_eq!(s.state, InstanceState::Running, "{:?}", sup.history("lambda"));
-        let leaf = base.join(format!("ozma-wl-capability.lambda.{}", s.generation.unwrap()));
+        let leaf = sup.workloads().await.unwrap()[0].cgroup.clone().expect("recorded leaf");
+        assert_eq!(leaf.parent(), Some(base.as_path()));
         if controllers.iter().any(|c| c == "memory") {
             assert_eq!(read(&leaf.join("memory.max")).trim(), (256 * 1024 * 1024).to_string());
             // Same UID: limits are best effort, never hard.

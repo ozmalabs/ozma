@@ -154,7 +154,11 @@ impl NativeProcessBackend {
         let dir = StateDir::open(&config.state_dir)?;
         let records = dir.load()?;
         let (tree, fallback_reason) = match crate::cgroup::detect(&config.cgroup) {
-            Ok(t) => (Some(t), String::new()),
+            Ok(mut t) => {
+                let root = std::fs::canonicalize(dir.root()).unwrap_or_else(|_| dir.root().to_path_buf());
+                t.owner = sha256_hex(root.as_os_str().as_encoded_bytes())[..12].to_string();
+                (Some(t), String::new())
+            }
             Err(reason) => (None, reason),
         };
         #[cfg(target_os = "linux")]
@@ -397,6 +401,11 @@ fn sha256_file(path: &std::path::Path) -> std::io::Result<String> {
         h.update(&buf[..n]);
     }
     Ok(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// Public helper: the digest a launch spec must carry for `path`.
