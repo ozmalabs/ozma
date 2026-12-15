@@ -3174,6 +3174,25 @@ def test_remote_screenshot_uses_scoped_gateway_without_node_token(
     assert fake_node.requests == []
 
 
+def test_remote_screenshot_gateway_failure_does_not_fall_back_to_node_token(
+    fake_node, tmp_path
+):
+    async def gateway(*_args, **_kwargs):
+        raise RuntimeError("core gateway unavailable")
+
+    app, state = _build_app(
+        fake_node.server_address[1], tmp_path,
+        global_token=TOKEN, node_token="node-secret",
+    )
+    state.core_node_gateway_request = gateway
+
+    response = _client(app).get(f"/api/v1/remote/{NODE_ID}/screenshot")
+
+    assert response.status_code == 503
+    assert fake_node.requests == []
+    assert "node-secret" not in response.text
+
+
 def test_display_info_proxy_forwards_a_console_query(fake_node, tmp_path):
     fake_node.responder = lambda method, record: (
         200,

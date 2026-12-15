@@ -10686,17 +10686,20 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
                     ) from error
             except Exception:
                 pass
-        # Try snapshot endpoint on the node
-        import httpx
-        snapshot_url = _registered_node_api_url(node, "/display/snapshot")
-        try:
-            async with httpx.AsyncClient(timeout=5.0) as client:
-                resp = await client.get(snapshot_url, headers=_node_headers(node))
-                if resp.status_code == 200:
-                    return Response(content=resp.content, media_type="image/jpeg",
-                                    headers={"Content-Disposition": f"inline; filename=\"{node_id}.jpg\""})
-        except Exception:
-            pass
+        # Direct node HTTP is only for the whole-product Python rollback. A
+        # failed core gateway request must never fall through to Python's
+        # mirrored node token path.
+        if core_gateway_request is None:
+            import httpx
+            snapshot_url = _registered_node_api_url(node, "/display/snapshot")
+            try:
+                async with httpx.AsyncClient(timeout=5.0) as client:
+                    resp = await client.get(snapshot_url, headers=_node_headers(node))
+                    if resp.status_code == 200:
+                        return Response(content=resp.content, media_type="image/jpeg",
+                                        headers={"Content-Disposition": f"inline; filename=\"{node_id}.jpg\""})
+            except Exception:
+                pass
         # Fall back to one MJPEG frame via the capture pipeline
         if streams:
             frame = await streams.get_snapshot(node_id)
