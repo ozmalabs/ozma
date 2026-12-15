@@ -2982,6 +2982,22 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         node = bound_node if bound_node is not None else state.nodes.get(node_id)
         if node is None:
             raise HTTPException(status_code=404, detail="Node not found")
+        core_request = getattr(state, "core_node_http", None)
+        if core_request is not None:
+            headers = {"Content-Type": "application/json"} if body is not None else None
+            payload = json.dumps(body).encode() if body is not None else None
+            try:
+                response = await core_request(
+                    node.id, method, path, headers=headers, body=payload,
+                    timeout=timeout,
+                )
+            except Exception as error:
+                raise HTTPException(status_code=502, detail=f"Node unreachable: {error}")
+            try:
+                decoded = json.loads(response.content)
+            except (ValueError, UnicodeDecodeError):
+                decoded = response.text
+            return response.status_code, decoded
         url = _registered_node_api_url(node, path)
 
         def _fetch() -> tuple[int, Any]:

@@ -3926,6 +3926,30 @@ async def test_metrics_poller_uses_core_node_gateway_in_capability_mode():
     assert source.metrics["cpu_temp"] == 42.5
 
 
+def test_node_api_proxy_uses_core_gateway_without_forwarding_token(fake_node, tmp_path):
+    app, state = _build_app(
+        fake_node.server_address[1], tmp_path, global_token=TOKEN, node_token=TOKEN
+    )
+    calls = []
+
+    async def node_http(node_id, method, path, **kwargs):
+        calls.append((node_id, method, path, kwargs))
+        return type("Response", (), {
+            "status_code": 200,
+            "content": b'{"power":"on"}',
+            "text": '{"power":"on"}',
+        })()
+
+    state.core_node_http = node_http
+    response = _client(app).get(f"/api/v1/nodes/{NODE_ID}/power/state")
+
+    assert response.status_code == 200
+    assert response.json() == {"power": "on"}
+    assert calls == [(NODE_ID, "GET", "/power/state", {
+        "headers": None, "body": None, "timeout": 5.0,
+    })]
+
+
 def test_config_reads_node_api_token_from_env(monkeypatch):
     monkeypatch.setenv("OZMA_NODE_API_TOKEN", TOKEN)
     assert Config.from_env().node_api_token == TOKEN
