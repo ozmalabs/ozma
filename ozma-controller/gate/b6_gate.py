@@ -192,7 +192,19 @@ NORMALISATION = [
            'entries of the node auto-configure registers: `nodes.upsert` arguments) is sorted: the host parses '
            'capability frames into serde_json maps, which sort (the workspace does not enable `preserve_order`), '
            'as P1 found for the Rust grid. Compared as equal objects; reported.'),
+    ('INT1-D3', 'Since INT-1 the core authenticates every request and checks a token\'s subject against the user '
+                'store (plan defect D3). The `write-only` token is minted for scopes main.py never issues with the '
+                'subject `p1-minted`, which is no user: main.py answers its scope rule (403), the core 401 '
+                '`Authentication required` for every implementation alike. Reported per case.'),
 ]
+
+# Denied cases whose token names a subject that is no user (INT1-D3).
+NON_USER_PRINCIPALS = ('write-only',)
+
+
+def non_user_401(case_principal, fixture, run):
+    return (case_principal in NON_USER_PRINCIPALS and fixture['status'] == 403 and run['status'] == 401
+            and 'Authentication required' in run['normalized'])
 
 
 def unhandled(fixture, run):
@@ -224,10 +236,14 @@ def compare(args):
                 match = (x['status'] == fr['status'] and x['normalized'] == fr['normalized'] and ct_same) or unhandled(fr, x)
                 ordered = (not match and x['status'] == fr['status'] and ct_same and 'json' in x
                            and x['json'] == fr.get('json'))
-                cells.append(f'{x["status"]}' + ('' if match else ' (D3)' if ordered else ' DIFF'))
+                principal = r[section][i].get('principal') or next((c[1] for c in DENIED if c[0] == f['id']), None)
+                d3 = not match and not ordered and section == 'denied' and non_user_401(principal, fr, x)
+                cells.append(f'{x["status"]}' + ('' if match else ' (D3)' if ordered else ' (INT1-D3)' if d3 else ' DIFF'))
                 if ordered and verdict == 'same':
                     verdict = 'same up to nested key order (D3)'
-                elif not match and not ordered:
+                elif d3 and verdict in ('same', 'core auth: subject is no user (INT1-D3)'):
+                    verdict = 'core auth: subject is no user (INT1-D3)'
+                elif not match and not ordered and not d3:
                     verdict = 'DIFFERENT'
                     ok = False
             if verdict == 'same' and unhandled(fr, runs[0][section][i]['response']):
@@ -434,14 +450,16 @@ def rollback(args):
 
 # ── HEAD and CORS parity ────────────────────────────────────────────────────
 
-# (path, catalog route?) sample: split-out routes of both capabilities and
-# routes the legacy capability serves.
+# (path, owner) sample: split-out routes of both capabilities, a reserved
+# route the core serves itself since INT-1 (GET /api/v1/nodes: the edge
+# applies A4.4 HEAD and CORS to core routes as to split-out ones), and
+# routes the legacy capability serves (None: must be identical).
 PARITY_PATHS = [
     ('/api/v1/grid/state', 'grid'),
     ('/api/v1/grid/desks', 'grid'),
     (f'{AC}/devices', 'discovery'),
     ('/api/v1/reconciled_nodes', 'discovery'),
-    ('/api/v1/nodes', None),
+    ('/api/v1/nodes', 'core'),
     ('/api/v1/status', None),
     ('/api/v1/scenarios', None),
     ('/health', None),
