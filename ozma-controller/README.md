@@ -104,7 +104,8 @@ or a contract change. With it on:
 `ozma-controller-auth` does the work; `src/core_auth.rs` builds its state
 from the configuration main.py reads (`OZMA_AUTH`,
 `OZMA_AUTH_PASSWORD[_HASH]`, `<controller>/users.json`,
-`<controller>/state/controller-jwt.key` under the master key,
+`<controller>/state/controller-jwt.key` under the master key (through the
+C4 key store, which also serves `secrets.*` and `identity.*`),
 `mesh_network.json`, `OZMA_NODE_TOKEN_STORE`/`node_tokens.json`,
 `OZMA_NODE_API_TOKEN`, `OZMA_IDP` with `idp_config.json`) before the worker
 starts, and gives the worker `OZMA_AUTH_PASSWORD_HASH`, so both agree on
