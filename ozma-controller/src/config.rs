@@ -18,8 +18,10 @@ pub const DEFAULT_LISTEN: &str = "0.0.0.0:7380";
 /// Default state directory of the Rust core (not the Python controller's).
 pub const DEFAULT_STATE_DIR: &str = "/var/lib/ozma/controller-core";
 
-/// Ozma controller core (B3): serves the controller API and forwards every
-/// route to the unchanged Python controller, run as the `legacy` capability.
+/// Ozma controller core: authenticates and serves the controller API; the
+/// core serves auth, users, nodes, tokens and focus, and forwards every
+/// other route to the unchanged Python controller, run as the `legacy`
+/// capability (or to a split-out capability, B6).
 ///
 /// Arguments after `--` go to `controller/main.py` unchanged (for example
 /// `-- --virtual-only --debug`). `--host` and `--port` are not accepted
@@ -52,16 +54,25 @@ pub struct Config {
     #[arg(long, env = "OZMA_CAPABILITY_PYTHON_SRC")]
     pub capability_sdk: Option<PathBuf>,
 
-    /// EXPERIMENTAL (plan node C1): the core authenticates every request
-    /// (users, JWTs, scopes, node credentials), serves `POST
-    /// /api/v1/auth/token` and the user routes itself, strips credentials
-    /// and forwards principal and scopes to the `legacy` capability, whose
-    /// launcher maps them onto the Python controller's auth context.
-    /// Without it the B3 transitional credential pass-through applies (the
-    /// `legacy_passthrough` setting is gone: pass-through is on exactly when
-    /// core auth is off).
-    #[arg(long, env = "OZMA_CONTROLLER_CORE_AUTH", default_value_t = false, action = clap::ArgAction::Set, num_args = 0..=1, default_missing_value = "true")]
+    /// The core authenticates every request (plan node C1; the default
+    /// since INT-1): users, JWTs, scopes, node credentials. It serves `POST
+    /// /api/v1/auth/token`, the user routes and the node, token and focus
+    /// routes itself, strips credentials and forwards principal, scopes and
+    /// `auth_method` to the `legacy` capability, whose launcher maps them
+    /// onto the Python controller's auth context. Kept as a flag so existing
+    /// command lines (`--core-auth`) still parse; `false` is refused: the B3
+    /// credential pass-through (`legacy_passthrough`) was removed at INT-1.
+    #[arg(long, env = "OZMA_CONTROLLER_CORE_AUTH", default_value_t = true, action = clap::ArgAction::Set, num_args = 0..=1, default_missing_value = "true")]
     pub core_auth: bool,
+
+    /// Also write node tokens in the plain Python layout
+    /// (`OZMA_NODE_TOKEN_STORE` or `<controller>/node_tokens.json`, mode
+    /// 0600) after every registry change, besides the core's sealed store.
+    /// Transitional (C4 README, "C2 integration"): main.py still reads
+    /// that file for its node-token handlers and outbound node calls until
+    /// C6. Turn it off once nothing in Python reads node tokens.
+    #[arg(long, env = "OZMA_CONTROLLER_LEGACY_NODE_TOKENS", default_value_t = true, action = clap::ArgAction::Set, num_args = 0..=1, default_missing_value = "true")]
+    pub legacy_node_tokens: bool,
 
     /// How long the legacy worker may take to import and start every
     /// controller service before it connects to the core.
@@ -263,14 +274,14 @@ impl Config {
         Duration::from_secs(self.stop_timeout_secs)
     }
 
-    /// The B3 transitional credential pass-through: on exactly when the core
-    /// does not authenticate.
-    pub fn legacy_passthrough(&self) -> bool {
-        !self.core_auth
-    }
-
     /// Refuse settings the core cannot honour.
     pub fn validate(&self) -> anyhow::Result<()> {
+        if !self.core_auth {
+            anyhow::bail!(
+                "--core-auth=false is no longer supported: the core authenticates every request since INT-1 \
+                 and the B3 credential pass-through (legacy_passthrough) was removed"
+            );
+        }
         for arg in &self.controller_args {
             let name = arg.split('=').next().unwrap_or(arg);
             if name == "--host" || name == "--port" {

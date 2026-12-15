@@ -208,35 +208,32 @@ mod tests {
     fn manifests_keep_the_contract_and_pass_the_set_rules() {
         use ozma_capability::routes::TemplateMatcher;
         use ozma_capability::set::{verify_set, SetRules};
-        // With and without --core-auth (C1): the legacy manifest differs.
-        for core_auth in [false, true] {
-            let legacy = crate::legacy::document(&crate::legacy::launcher_digest(), core_auth).unwrap();
-            let policy = crate::legacy::route_policy(core_auth);
-            let rules = SetRules {
-                routes: &TemplateMatcher,
-                topics: &ozma_capability::topics::WildcardTopics,
-                policy: &policy,
-            };
-            let mut all = vec![legacy.manifest.clone()];
-            for d in &CATALOG {
-                let source: Value = serde_json::from_str(d.manifest_source).unwrap();
-                for imp in [Implementation::Python, Implementation::RustProcess, Implementation::RustInproc] {
-                    if !d.offers(imp) {
-                        continue;
-                    }
-                    let m = d.manifest_for(imp, Some(&"ab".repeat(32))).unwrap();
-                    for k in ["routes", "requires", "provides", "resources", "events", "dispatch", "id"] {
-                        assert_eq!(m[k], source["manifest"][k], "{} {imp} {k}", d.id);
-                    }
-                    let doc = document(m).unwrap();
-                    verify_set(&[&legacy.manifest, &doc.manifest], &crate::legacy::core_descriptor(core_auth), &rules).unwrap();
+        let legacy = crate::legacy::document(&crate::legacy::launcher_digest()).unwrap();
+        let policy = crate::legacy::route_policy();
+        let rules = SetRules {
+            routes: &TemplateMatcher,
+            topics: &ozma_capability::topics::WildcardTopics,
+            policy: &policy,
+        };
+        let mut all = vec![legacy.manifest.clone()];
+        for d in &CATALOG {
+            let source: Value = serde_json::from_str(d.manifest_source).unwrap();
+            for imp in [Implementation::Python, Implementation::RustProcess, Implementation::RustInproc] {
+                if !d.offers(imp) {
+                    continue;
                 }
-                all.push(d.reference().unwrap().manifest);
+                let m = d.manifest_for(imp, Some(&"ab".repeat(32))).unwrap();
+                for k in ["routes", "requires", "provides", "resources", "events", "dispatch", "id"] {
+                    assert_eq!(m[k], source["manifest"][k], "{} {imp} {k}", d.id);
+                }
+                let doc = document(m).unwrap();
+                verify_set(&[&legacy.manifest, &doc.manifest], &crate::legacy::core_descriptor(), &rules).unwrap();
             }
-            // Every split capability at once next to legacy.
-            let refs: Vec<&ozma_capability::Manifest> = all.iter().collect();
-            verify_set(&refs, &crate::legacy::core_descriptor(core_auth), &rules).unwrap();
+            all.push(d.reference().unwrap().manifest);
         }
+        // Every split capability at once next to legacy.
+        let refs: Vec<&ozma_capability::Manifest> = all.iter().collect();
+        verify_set(&refs, &crate::legacy::core_descriptor(), &rules).unwrap();
     }
 
     #[test]

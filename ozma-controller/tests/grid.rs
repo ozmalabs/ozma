@@ -1,9 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Grid split out of the legacy capability (P1), through the controller
 //! edge: the Rust grid in process and the Python grid worker
-//! (`controller/grid.py` through the B2 SDK), the legacy JWT shim, legacy
-//! and A4 error bodies, and switching between implementations while
-//! requests run.
+//! (`controller/grid.py` through the B2 SDK), core authentication of the
+//! split-out routes (C1, the default since INT-1; the B6 legacy JWT shim
+//! config is still accepted and ignored), legacy and A4 error bodies, and
+//! switching between implementations while requests run.
+//!
+//! The core verifies the test's JWTs with its own key: `OZMA_JWT_KEY_FILE`
+//! is the raw seed below, and the tokens name the legacy admin (`sub:
+//! admin`, valid while `OZMA_AUTH_PASSWORD` is set) with the scopes under
+//! test. The controller directory is a temporary copy of the fixture.
 //!
 //! The legacy capability is the FastAPI fixture (`tests/fixtures`), as in
 //! `tests/edge.rs`. The Python grid worker needs an interpreter with
@@ -52,7 +58,10 @@ fn grid_python(src: &Path) -> Option<PathBuf> {
     ok.then_some(py)
 }
 
-fn token(scopes: &[&str], sub: &str) -> String {
+fn token(scopes: &[&str], _sub: &str) -> String {
+    // D3: the core checks the subject against the user store; the legacy
+    // admin is the one subject that needs no user record.
+    let sub = "admin";
     let key = ed25519_dalek::SigningKey::from_bytes(&SEED);
     let e = |b: &[u8]| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(b);
     let h = e(br#"{"alg":"EdDSA","typ":"JWT"}"#);
@@ -108,7 +117,22 @@ fn write_config(path: &Path, implementation: &str, storage: &Path, python: Optio
 }
 
 async fn start(state: &Path, core_config: &Path, py: &Path, src: &Path) -> Controller {
-    let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    use std::os::unix::fs::PermissionsExt;
+    let fixtures = state.with_extension("controller");
+    std::fs::create_dir_all(&fixtures).unwrap();
+    std::fs::copy(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/edge_app.py"),
+        fixtures.join("edge_app.py"),
+    )
+    .unwrap();
+    let seed = fixtures.join("jwt.seed");
+    std::fs::write(&seed, SEED).unwrap();
+    std::fs::set_permissions(&seed, std::fs::Permissions::from_mode(0o600)).unwrap();
+    // The same values in every test of this binary (they share the process
+    // environment).
+    std::env::set_var("OZMA_AUTH", "1");
+    std::env::set_var("OZMA_AUTH_PASSWORD", "grid-test-password");
+    std::env::set_var("OZMA_JWT_KEY_FILE", &seed);
     let config = Config::try_parse_from([
         "ozma-controller".into(),
         "--listen".into(),
@@ -210,10 +234,13 @@ async fn grid_split_auth_and_switching() {
     assert_eq!(s, 403);
     let (s, v) = send(&c, "POST", &format!("{base}/api/v1/grid/desks"), Some(&write), Some(desk)).await;
     assert_eq!((s, v), (200, json!({"ok": true, "desk_id": "d1"})));
-    // Other paths still reach the legacy capability, credentials carried.
+    // Other paths still reach the legacy capability: the core authenticated
+    // the JWT, which never reaches it (the launcher puts a per-request
+    // marker for the forwarded principal in its place, C1).
     let (s, v) = send(&c, "GET", &format!("{base}/echo"), Some(&read), None).await;
     assert_eq!(s, 200);
-    assert_eq!(v["authorization"][0], format!("Bearer {read}"));
+    let seen = v["authorization"][0].as_str().unwrap();
+    assert!(seen.starts_with("Bearer ") && !seen.contains(&read), "{seen}");
     // Spoofed carrier headers never reach the grid.
     let r = c
         .get(format!("{base}/api/v1/grid/desks/d1"))

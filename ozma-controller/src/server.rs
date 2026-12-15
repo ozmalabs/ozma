@@ -10,7 +10,7 @@ use std::time::Duration;
 use std::collections::BTreeMap;
 
 use anyhow::{bail, Context};
-use ozma_capability::edge::{Anonymous, AsyncAuthenticator, Blocking, Edge};
+use ozma_capability::edge::{Blocking, Edge};
 use ozma_capability::host::{Host, HostConfig};
 use ozma_capability::leases::LeaseTable;
 use ozma_capability::manifest::{LeaseKind, ManifestDocument};
@@ -48,7 +48,6 @@ pub struct Controller {
     /// The host lease table.
     pub leases: LeaseTable,
     core_config: Option<PathBuf>,
-    split_auth: bool,
     stop: watch::Sender<bool>,
     task: JoinHandle<anyhow::Result<()>>,
 }
@@ -65,7 +64,6 @@ pub struct ReloadReport {
 pub struct ReloadHandle {
     managers: BTreeMap<String, Arc<CapabilityManager>>,
     path: Option<PathBuf>,
-    auth: bool,
 }
 
 impl ReloadHandle {
@@ -73,9 +71,6 @@ impl ReloadHandle {
     /// another (each with its own gate; the others keep serving).
     pub async fn reload(&self) -> anyhow::Result<ReloadReport> {
         let config = CoreConfig::load(self.path.as_deref())?;
-        if config.any_split() && !self.auth {
-            bail!("a split-out capability needs auth.legacy_jwt, configured at start");
-        }
         let mut report = ReloadReport::default();
         let mut first_error = None;
         for (id, manager) in &self.managers {
@@ -107,7 +102,6 @@ impl Controller {
         ReloadHandle {
             managers: self.managers.clone(),
             path: self.core_config.clone(),
-            auth: self.split_auth,
         }
     }
 
@@ -212,21 +206,26 @@ pub async fn start(config: Config) -> anyhow::Result<Controller> {
     write_private(&layout.launcher, legacy::LAUNCHER_SOURCE.as_bytes())?;
     let digest = legacy::launcher_digest();
 
-    // --core-auth: the core's auth state, before the worker reads users.json.
+    // The core's state before the worker reads users.json or node tokens:
+    // auth (C1), the key store (C4, C4.1), the node registry and focus (C2,
+    // C3). The host is built later; core events wait for it.
     let controller_dir = std::fs::canonicalize(&config.controller_dir)
         .with_context(|| format!("controller dir {}", config.controller_dir.display()))?;
-    let core = if config.core_auth {
-        Some(core_auth::setup(&controller_dir).context("core auth")?)
-    } else {
-        None
-    };
+    let host_cell = Arc::new(std::sync::OnceLock::new());
+    let core = core_auth::setup(core_auth::SetupPaths {
+        controller_dir: &controller_dir,
+        state_dir: &layout.state,
+        legacy_plain_tokens: config.legacy_node_tokens,
+        host: host_cell.clone(),
+    })
+    .context("core state")?;
 
-    let mut doc = legacy::document(&digest, config.core_auth)?;
+    let mut doc = legacy::document(&digest)?;
     let trusted = key.sign(&mut doc)?;
     let doc = ManifestDocument::from_value(doc.to_value()).map_err(|e| anyhow::anyhow!("signed manifest: {e}"))?;
     write_private(&layout.manifest, serde_json::to_vec_pretty(&doc.to_value())?.as_slice())?;
     if doc.manifest.id != legacy::LEGACY_ID {
-        bail!("legacy_passthrough applies only to the capability {}", legacy::LEGACY_ID);
+        bail!("the legacy manifest must have the ID {}", legacy::LEGACY_ID);
     }
 
     // Catalog capabilities (B6): the manifests of the startable
@@ -236,17 +235,16 @@ pub async fn start(config: Config) -> anyhow::Result<Controller> {
     for d in &CATALOG {
         plans.push(CapabilityPlan::prepare(&config, &core_config, &layout, &key, d)?);
     }
-    let auth = core_config.auth.legacy_jwt.as_ref().map(crate::auth::LegacyJwt::from_config).transpose()?;
-    if auth.is_none() && core_config.any_split() {
-        bail!(
-            "a capability other than legacy is selected, which needs auth.legacy_jwt in the core config: until C1 \
-             the edge authenticates split-out routes with the legacy controller's JWT rules"
-        );
+    // Split-out routes are authenticated by the core (C1), like every other
+    // route. B6's legacy JWT shim (`auth.legacy_jwt`) is still parsed, so a
+    // broken entry fails as before, but no longer used.
+    if core_config.auth.legacy_jwt.as_ref().map(crate::auth::LegacyJwt::from_config).transpose()?.is_some() {
+        warn!("auth.legacy_jwt in the core config is ignored: the core authenticates split-out routes (C1)");
     }
 
     let verifier = ManifestVerifier::default_policy(&[trusted]).map_err(|e| anyhow::anyhow!("verifier: {e}"))?;
-    let mut host_config = HostConfig::new(legacy::core_descriptor(config.core_auth));
-    host_config.route_policy = legacy::route_policy(config.core_auth);
+    let mut host_config = HostConfig::new(legacy::core_descriptor());
+    host_config.route_policy = legacy::route_policy();
     host_config.connect_timeout = config.connect_timeout();
     // Lease grants: the managers grant in the shared table; the host
     // delivers the records in `register` on 1.1 connections.
@@ -259,30 +257,27 @@ pub async fn start(config: Config) -> anyhow::Result<Controller> {
     // After a restart, workers that kept running reconnect with readmit;
     // hold their hellos until the supervisor has readmitted them.
     host_config.readmission_window = config.connect_timeout();
-    // The legacy capability still authenticates the old controller's own
-    // login, cookies and event socket (transitional, core-local; C1).
-    if config.legacy_passthrough() {
-        host_config.legacy_passthrough.insert(legacy::LEGACY_ID.to_string());
-    }
+    // The legacy capability still sets the Python IdP's session cookies
+    // (social login stays in Python, C1), so its `set-cookie` headers are
+    // forwarded. Core-local; the edge credential pass-through is gone and
+    // the core removes the WebSocket `token` parameter itself.
+    host_config.legacy_passthrough.insert(legacy::LEGACY_ID.to_string());
     let mut settings = crate::core_service::Settings::default();
     for p in &plans {
         settings.leases.insert(p.id.to_string(), p.setting_names.clone());
         settings.values.insert(p.id.to_string(), p.settings.settings.clone());
     }
-    let host_cell = Arc::new(std::sync::OnceLock::new());
-    // --core-auth: the core's auth and key-store methods; every method the
-    // B6 core service does not serve goes to them.
-    let services = core.as_ref().map(|setup| Arc::new(core_auth::core_service(setup)));
+    // The core's methods: B6's settings.get, then auth, key store, nodes
+    // and focus.
+    let services = Arc::new(core_auth::core_service(&core));
     let core_service = Arc::new(crate::core_service::ControllerCore {
         settings,
         host: host_cell.clone(),
-        fallback: services.clone().map(|s| s as Arc<dyn ozma_capability::host::CoreService>),
+        fallback: services.clone(),
     });
     let host = Host::new(host_config, verifier, core_service.clone());
     let _ = host_cell.set(host.clone());
-    if let Some(s) = &services {
-        s.attach(&host);
-    }
+    services.attach(&host);
 
     // Bind first, so a busy port fails before the controller starts. The
     // listener accepts nothing until the legacy capability serves; clients
@@ -293,27 +288,18 @@ pub async fn start(config: Config) -> anyhow::Result<Controller> {
     let local_addr = listener.local_addr()?;
     let socket_task = host.serve_unix(&layout.socket).context("capability socket")?;
 
-    if config.legacy_passthrough() {
-        warn!(
-            capability = legacy::LEGACY_ID,
-            "TRANSITIONAL credential pass-through (no --core-auth): legacy routes are auth:none at the edge, \
-             authorization/cookie/proxy-authorization headers and the client address are forwarded, and the \
-             Python controller authenticates every request"
-        );
-    } else {
-        warn!(
-            capability = legacy::LEGACY_ID,
-            auth_enabled = core.as_ref().is_some_and(|c| c.auth.enabled()),
-            "EXPERIMENTAL --core-auth: the core authenticates every request and forwards principal and scopes; \
-             the legacy launcher maps them onto the Python controller's auth context"
-        );
-    }
+    info!(
+        capability = legacy::LEGACY_ID,
+        auth_enabled = core.auth.enabled(),
+        "the core authenticates every request and forwards principal, scopes and auth_method; the core serves \
+         auth, users, nodes, tokens and focus, and the legacy launcher maps main.py's node registry onto the core"
+    );
 
     // B4's supervisor owns the workers: single-owner journal, start
     // barrier, fencing before any restart, restart budget.
     let mut registry = LaunchRegistry::new();
     registry
-        .register(worker_spec(&config, &layout, local_addr, &digest, core.as_ref().map_or(&[][..], |c| &c.worker_env))?)
+        .register(worker_spec(&config, &layout, local_addr, &digest, &core.worker_env)?)
         .map_err(|e| anyhow::anyhow!("launch spec: {e}"))?;
     for p in &plans {
         for spec in p.specs.iter().cloned() {
@@ -385,41 +371,25 @@ pub async fn start(config: Config) -> anyhow::Result<Controller> {
         log = %layout.worker_log().display(), "controller API serving through the legacy capability"
     );
 
-    let split_auth = auth.is_some();
-    let auth: Arc<dyn AsyncAuthenticator> = match auth {
-        Some(a) => Arc::new(Blocking(Arc::new(a))),
-        None => Arc::new(Blocking(Arc::new(Anonymous))),
-    };
-    let legacy_doc = legacy::document(&legacy::launcher_digest(), config.core_auth)?;
+    let (core_router, local_login) = core_auth::routers(&core, &host)?;
+    let authenticator = Arc::new(ozma_controller_auth::CoreAuthenticator(core.auth.clone()));
+    let legacy_doc = legacy::document(&legacy::launcher_digest())?;
     let split = SplitEdge {
         routes: Arc::new(RouteTable::new(references, Arc::new(legacy_doc.manifest))),
         gates: Arc::new(gates),
-        auth: auth.clone(),
+        auth: Arc::new(Blocking(authenticator.clone())),
         profile: core_config.error_profile,
         cors: Arc::new(core_config.cors.clone()),
     };
-    let edge = match &core {
-        None => ControllerEdge {
-            edge: Edge::with_async_auth(host.clone(), auth),
-            legacy_passthrough: true,
-            core_auth: None,
-            split: Some(split),
-        },
-        Some(setup) => {
-            let (core_router, local_login) = core_auth::routers(setup, &host);
-            let authenticator = ozma_controller_auth::CoreAuthenticator(setup.auth.clone());
-            let prepare = ozma_controller_auth::edge::CoreEdge::new(
-                setup.auth.clone(),
-                ozma_controller_auth::legacy_policy::routes(legacy::ROUTE_TIMEOUT_MS),
-                legacy_routes,
-            );
-            ControllerEdge {
-                edge: Edge::new(host.clone(), Arc::new(authenticator)).with_core(core_router),
-                legacy_passthrough: false,
-                core_auth: Some(CoreAuthEdge { prepare, local_login }),
-                split: Some(split),
-            }
-        }
+    let prepare = ozma_controller_auth::edge::CoreEdge::new(
+        core.auth.clone(),
+        ozma_controller_auth::legacy_policy::routes(legacy::ROUTE_TIMEOUT_MS),
+        legacy_routes,
+    );
+    let edge = ControllerEdge {
+        edge: Edge::new(host.clone(), authenticator).with_core(core_router),
+        core_auth: CoreAuthEdge { prepare, local_login },
+        split: Some(split),
     };
     let (stop_tx, stop_rx) = watch::channel(false);
     let task = tokio::spawn(serve(ServeParts {
@@ -430,6 +400,7 @@ pub async fn start(config: Config) -> anyhow::Result<Controller> {
         stop: stop_rx,
         socket: layout.socket.clone(),
         socket_task,
+        registry: core.nodes.registry.clone(),
     }));
     Ok(Controller {
         local_addr,
@@ -439,7 +410,6 @@ pub async fn start(config: Config) -> anyhow::Result<Controller> {
         managers,
         leases: table,
         core_config: config.core_config.clone(),
-        split_auth,
         stop: stop_tx,
         task,
     })
@@ -504,9 +474,7 @@ fn worker_spec(
     // replaces with stand-ins the core grants and takes back.
     let table: serde_json::Value = serde_json::from_str(crate::catalog::SPLIT_SERVICES)?;
     spec = spec.arg("--split-services").arg(table["capabilities"].to_string());
-    if config.core_auth {
-        spec = spec.arg("--core-auth");
-    }
+    spec = spec.arg("--core-auth");
     spec = spec.arg("--");
     for a in &config.controller_args {
         spec = spec.arg(a.as_str());
@@ -717,6 +685,8 @@ struct ServeParts {
     stop: watch::Receiver<bool>,
     socket: PathBuf,
     socket_task: JoinHandle<()>,
+    /// The core's node registry: pending focus writes are flushed last.
+    registry: Arc<ozma_controller_core::nodes::NodeRegistry>,
 }
 
 async fn serve(parts: ServeParts) -> anyhow::Result<()> {
@@ -728,6 +698,7 @@ async fn serve(parts: ServeParts) -> anyhow::Result<()> {
         mut stop,
         socket,
         socket_task,
+        registry,
     } = parts;
     let (http_stop_tx, mut http_stop_rx) = watch::channel(false);
     let app = edge.router().into_make_service_with_connect_info::<ConnInfo>();
@@ -793,6 +764,10 @@ async fn serve(parts: ServeParts) -> anyhow::Result<()> {
     }
     socket_task.abort();
     let _ = std::fs::remove_file(&socket);
+    // C3.1: focus-only changes are written asynchronously; write the last one.
+    if let Err(e) = tokio::task::spawn_blocking(move || registry.flush()).await.unwrap_or_else(|e| Err(std::io::Error::other(e))) {
+        warn!(%e, "flushing the node registry failed");
+    }
     if worker_failed {
         bail!("legacy worker could not be served");
     }

@@ -18,10 +18,13 @@
 //!   the controller identity and mesh CA keys from `mesh_registry.json`;
 //! * WireGuard bypass `10.200.0.0/16` plus the mesh ULA `/48` from
 //!   `<controller>/mesh_network.json`;
-//! * node tokens from `OZMA_NODE_TOKEN_STORE` or
-//!   `<controller>/node_tokens.json` (read-only until C2 owns the registry)
-//!   and `OZMA_NODE_API_TOKEN`;
+//! * node tokens from the core's node registry (C2, [`crate::core_nodes`]),
+//!   which imports `OZMA_NODE_TOKEN_STORE` or `<controller>/node_tokens.json`
+//!   on its first start, and `OZMA_NODE_API_TOKEN`;
 //! * `OZMA_IDP` with `<controller>/idp_config.json` for local login.
+//!
+//! The key store opens with the X.509 mesh CA (C4.1) as
+//! `OZMA_MESH_CA_ENABLED` / `OZMA_MESH_CA_DIR` configure it.
 //!
 //! It runs before the legacy worker starts, and passes the legacy password
 //! hash to the worker as `OZMA_AUTH_PASSWORD_HASH`, so main.py neither
@@ -36,7 +39,7 @@ use ozma_capability::fault::FaultError;
 use ozma_capability::host::{CoreCall, CoreService, Host};
 use ozma_capability::manifest::Lease;
 use ozma_controller_auth::api::{self, ApiState, CoreEvents, LocalLogin};
-use ozma_controller_auth::authn::{AuthConfig, CoreAuth, NodeTokenFile, Subnet};
+use ozma_controller_auth::authn::{AuthConfig, CoreAuth, Subnet};
 use ozma_controller_keystore::{JwtKeyOrigin, KeyPaths, KeyStore, KeyStoreOptions, KeystoreService, LeaseSource};
 use ozma_controller_auth::sessions::SessionStore;
 use ozma_controller_auth::users::UserStore;
@@ -60,10 +63,24 @@ pub struct Setup {
     pub local_login: Option<LocalLogin>,
     /// Every controller key (C4).
     pub keys: Arc<KeyStore>,
+    /// The node registry and focus owner (C2, C3).
+    pub nodes: crate::core_nodes::CoreNodes,
+}
+
+/// Where [`setup`] keeps and reads state.
+pub struct SetupPaths<'a> {
+    pub controller_dir: &'a Path,
+    /// The core's state directory (`--state-dir`).
+    pub state_dir: &'a Path,
+    /// Also write the plain `node_tokens.json` for main.py.
+    pub legacy_plain_tokens: bool,
+    /// Set once the host exists (core events).
+    pub host: Arc<OnceLock<Host>>,
 }
 
 /// Build the auth state for the Python controller in `controller_dir`.
-pub fn setup(controller_dir: &Path) -> anyhow::Result<Setup> {
+pub fn setup(p: SetupPaths<'_>) -> anyhow::Result<Setup> {
+    let controller_dir = p.controller_dir;
     let enabled = env_flag("OZMA_AUTH", "0");
     let mut worker_env = Vec::new();
     let configured_hash = env_text("OZMA_AUTH_PASSWORD_HASH");
@@ -102,7 +119,14 @@ pub fn setup(controller_dir: &Path) -> anyhow::Result<Setup> {
     let paths = KeyPaths::from_env(controller_dir);
     let jwt_path = paths.jwt_key.clone();
     let keys = Arc::new(
-        KeyStore::open(paths, KeyStoreOptions::default()).with_context(|| format!("key store (JWT signing key {})", jwt_path.display()))?,
+        KeyStore::open(
+            paths,
+            KeyStoreOptions {
+                mesh_ca_x509: ozma_controller_keystore::mesh_x509::MeshCaX509Options::from_env(controller_dir),
+                ..KeyStoreOptions::default()
+            },
+        )
+        .with_context(|| format!("key store (JWT signing key {})", jwt_path.display()))?,
     );
     if keys.jwt().origin() == JwtKeyOrigin::Raw {
         info!(path = %jwt_path.display(), "JWT signing key is an operator-provisioned raw key");
@@ -138,12 +162,26 @@ pub fn setup(controller_dir: &Path) -> anyhow::Result<Setup> {
         });
     }
 
+    let node_api_token = env_text("OZMA_NODE_API_TOKEN").trim().to_string();
+    let nodes = crate::core_nodes::open(crate::core_nodes::NodesSetup {
+        state_dir: p.state_dir,
+        controller_dir,
+        token_store: &token_store,
+        auth_enabled: enabled,
+        fallback: &node_api_token,
+        keys: &keys,
+        legacy_plain_tokens: p.legacy_plain_tokens,
+        host: p.host,
+    })?;
+    let registry = Arc::new(OnceLock::new());
+    let _ = registry.set(nodes.registry.clone());
+
     let config = AuthConfig {
         enabled,
         legacy_password_hash,
         jwt_expiry_seconds: 86_400,
         wireguard_bypass,
-        node_api_token: env_text("OZMA_NODE_API_TOKEN").trim().to_string(),
+        node_api_token,
     };
     let auth = CoreAuth::new(
         config,
@@ -151,13 +189,14 @@ pub fn setup(controller_dir: &Path) -> anyhow::Result<Setup> {
         keys.jwt().clone(),
         keys.revocations().clone(),
         Arc::new(SessionStore::new(session_ttl)),
-        Arc::new(NodeTokenFile::new(token_store)),
+        Arc::new(crate::core_nodes::RegistryNodeTokens(registry)),
     );
     Ok(Setup {
         auth,
         worker_env,
         local_login,
         keys,
+        nodes,
     })
 }
 
@@ -176,11 +215,13 @@ impl LeaseSource for HostLeases {
     }
 }
 
-/// The core contract methods the core serves with `--core-auth`: the key
-/// store's `secrets.*` and `identity.*`, and auth's `users.*`.
+/// The core contract methods the core serves: the key store's `secrets.*`
+/// and `identity.*` (C4, C4.1), the registry's `nodes.*` and the focus
+/// owner's `focus.*` (C2, C3), and auth's `users.*` (C1).
 pub struct CoreServices {
     pub auth: ozma_controller_auth::rpc::AuthCoreService,
     pub keys: KeystoreService,
+    pub nodes: crate::core_nodes::NodeService,
     pub leases: Arc<HostLeases>,
 }
 
@@ -189,6 +230,12 @@ impl CoreService for CoreServices {
     async fn call(&self, call: CoreCall) -> Result<Value, FaultError> {
         if call.method.starts_with("secrets.") || call.method.starts_with("identity.") {
             self.keys.call(call).await
+        } else if crate::core_nodes::NodeService::serves(&call.method) {
+            let r = self.nodes.call(&call).await;
+            tracing::info!(target: "ozma_controller::audit", capability = %call.caller.capability,
+                generation = call.caller.generation, method = %call.method,
+                outcome = ?r.as_ref().err().map(|e| e.fault), "core call");
+            r
         } else {
             self.auth.call(call).await
         }
@@ -201,6 +248,10 @@ pub fn core_service(setup: &Setup) -> CoreServices {
     CoreServices {
         auth: ozma_controller_auth::rpc::AuthCoreService::new(setup.auth.clone(), LOCAL_MESH),
         keys: KeystoreService::new(setup.keys.clone(), leases.clone()),
+        nodes: crate::core_nodes::NodeService {
+            registry: setup.nodes.registry.clone(),
+            focus: setup.nodes.focus.clone(),
+        },
         leases,
     }
 }
@@ -223,12 +274,14 @@ impl CoreEvents for HostEvents {
     }
 }
 
-/// The core's routers: the reserved auth and user routes, and local login.
-pub fn routers(setup: &Setup, host: &Host) -> (axum::Router, Option<axum::Router>) {
+/// The core's routers: the reserved auth, user, node, token and focus
+/// routes, and local login.
+pub fn routers(setup: &Setup, host: &Host) -> anyhow::Result<(axum::Router, Option<axum::Router>)> {
     let state = ApiState {
         auth: setup.auth.clone(),
         events: Arc::new(HostEvents(host.clone())),
     };
     let login = setup.local_login.clone().map(|l| api::local_login_router(state.clone(), l));
-    (api::router(state), login)
+    let nodes = crate::core_nodes::router(&setup.nodes, setup.auth.clone())?;
+    Ok((api::router(state).merge(nodes), login))
 }

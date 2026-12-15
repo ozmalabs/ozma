@@ -7,6 +7,12 @@
 //! next to this worktree; the SDK source is `$OZMA_CAPABILITY_PYTHON_SRC`
 //! or `../../sdk-b2/python/ozma-capability/src`. The tests print SKIP and
 //! pass when either is missing. They listen on an ephemeral loopback port.
+//!
+//! The core authenticates every request (C1, the default since INT-1); this
+//! binary runs with `OZMA_AUTH` unset, so auth is disabled and every caller
+//! is the `auth-disabled` user principal. The controller directory is a
+//! temporary copy of `tests/fixtures`: the core keeps its key store and
+//! node registry state there and under `--state-dir`.
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -44,7 +50,14 @@ fn python() -> Option<(PathBuf, PathBuf)> {
 
 async fn start(state: &std::path::Path) -> Option<Controller> {
     let (py, src) = python()?;
-    let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let fixtures = state.join("controller");
+    std::fs::create_dir_all(&fixtures).unwrap();
+    std::fs::copy(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/edge_app.py"),
+        fixtures.join("edge_app.py"),
+    )
+    .unwrap();
+    std::env::remove_var("OZMA_AUTH");
     let config = Config::try_parse_from([
         "ozma-controller".into(),
         "--listen".into(),
@@ -79,7 +92,9 @@ async fn http_through_the_edge() {
     let base = format!("http://{}", controller.local_addr);
     let c = client();
 
-    // Credentials and the client address reach the app; forged carriers do not.
+    // The client address reaches the app; credentials never do (the core
+    // authenticates and the host strips them: no pass-through since INT-1),
+    // and neither do forged carriers. The app's set-cookie still comes back.
     let r = c
         .get(format!("{base}/echo?a=1&b=%20"))
         .header("authorization", "Bearer tok")
@@ -92,8 +107,8 @@ async fn http_through_the_edge() {
     assert_eq!(r.status(), 200);
     assert!(r.headers().get_all("set-cookie").iter().any(|v| v.to_str().unwrap().starts_with("session=abc")));
     let v: Value = r.json().await.unwrap();
-    assert_eq!(v["authorization"], serde_json::json!(["Bearer tok"]));
-    assert_eq!(v["cookie"], "k=v");
+    assert_eq!(v["authorization"], serde_json::json!([]));
+    assert_eq!(v["cookie"], Value::Null);
     assert_eq!(v["client"][0], "127.0.0.1");
     assert!(v["client"][1].as_u64().unwrap() > 0);
     assert_eq!(v["server"][1].as_u64().unwrap(), u64::from(controller.local_addr.port()));
@@ -158,7 +173,7 @@ async fn websocket_through_the_edge() {
     assert_eq!(hello["name"], "alpha");
     assert_eq!(hello["path"], "/ws/alpha");
     assert_eq!(hello["client"][0], "127.0.0.1");
-    assert_eq!(hello["cookie"], "k=v");
+    assert_eq!(hello["cookie"], Value::Null, "credentials never reach the capability");
     ws.send(Message::Text("ping".into())).await.unwrap();
     assert_eq!(ws.next().await.unwrap().unwrap(), Message::Text("echo:ping".into()));
     ws.send(Message::Text("bye".into())).await.unwrap();

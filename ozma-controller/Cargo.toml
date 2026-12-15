@@ -14,6 +14,7 @@ ozma-capability = { path = "../ozma-capability" }
 ozma-capability-workload = { path = "../ozma-capability-workload" }
 ozma-grid = { path = "../ozma-grid" }
 ozma-controller-auth = { path = "../ozma-controller-auth" }
+ozma-controller-core = { path = "../ozma-controller-core" }
 ozma-controller-keystore = { path = "../ozma-controller-keystore" }
 
 anyhow = { workspace = true }

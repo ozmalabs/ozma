@@ -5215,6 +5215,7 @@ dependencies = [
  "ozma-capability",
  "ozma-capability-workload",
  "ozma-controller-auth",
+ "ozma-controller-core",
  "ozma-controller-keystore",
  "ozma-grid",
  "reqwest",
