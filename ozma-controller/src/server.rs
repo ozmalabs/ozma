@@ -248,9 +248,9 @@ pub async fn start(config: Config) -> anyhow::Result<Controller> {
     // After a restart, workers that kept running reconnect with readmit;
     // hold their hellos until the supervisor has readmitted them.
     host_config.readmission_window = config.connect_timeout();
-    // The legacy capability still serves the old controller's own login
-    // and its cookies (transitional, core-local; removed with it).
-    host_config.set_cookie_passthrough.insert(legacy::LEGACY_ID.to_string());
+    // The legacy capability still authenticates the old controller's own
+    // login, cookies and event socket (transitional, core-local; C1).
+    host_config.legacy_passthrough.insert(legacy::LEGACY_ID.to_string());
     let mut settings = crate::core_service::Settings::default();
     for p in &plans {
         settings.leases.insert(p.id.to_string(), p.setting_names.clone());

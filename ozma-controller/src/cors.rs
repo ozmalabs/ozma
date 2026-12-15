@@ -126,7 +126,8 @@ impl CorsPolicy {
             if !ok {
                 return forbidden();
             }
-            if let Ok(v) = HeaderValue::from_str(asked) {
+            // Header names are case-insensitive; answered lowercase (A4.4).
+            if let Ok(v) = HeaderValue::from_str(&asked.to_ascii_lowercase()) {
                 h.insert(axum::http::header::ACCESS_CONTROL_ALLOW_HEADERS, v);
             }
         }
@@ -192,7 +193,7 @@ mod tests {
         assert_eq!(r.status(), 204);
         assert_eq!(r.headers()["access-control-allow-origin"], "*");
         assert_eq!(r.headers()["access-control-allow-methods"], "GET, HEAD, PUT");
-        assert_eq!(r.headers()["access-control-allow-headers"], "X-A");
+        assert_eq!(r.headers()["access-control-allow-headers"], "x-a");
         assert_eq!(r.headers()["access-control-max-age"], "600");
         let r = p.preflight(&headers(&[("origin", "http://o"), ("access-control-request-method", "POST")]), &methods);
         assert_eq!((r.status().as_u16(), r.headers().len()), (403, 0));
