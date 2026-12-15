@@ -58,6 +58,9 @@ members = [
     "ozma-grid",
     "ozma-zigbee",
 ]
+# Own workspace: it enables serde_json `preserve_order` and
+# `arbitrary_precision` for itself (README).
+exclude = ["ozma-identity-services"]
 
 [workspace.dependencies]
 tokio       = { version = "1", features = ["full"] }
