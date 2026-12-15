@@ -34,6 +34,7 @@ The store is its own crate rather than a module of `ozma-controller-auth`:
 | `zk_store` | `key_store.py` | `key_data/key.json` v1, methods `password` / `export` / `none`; field lengths (hkdf_salt 32, nonces 12, verify_ct 30, argon2_salt 16, key_ct 48), 64 KiB cap, 4096-char base64 fields, 256-char controller ID; Argon2id `t` 2–10, `m` 65536–1048576 KiB, `p` 1–16, `m ≥ 8p`, all before any KDF; `blob_mac` = HMAC-SHA-256(`blob_auth.key`, `ozma:keyblob:auth:v1\0` ‖ canonical JSON of the 12 fields); legacy unauthenticated blobs only with `allow_legacy` (re-signed once); `unlock_state.json` lockout (5 failures, 300 s, never restored longer); ChaCha20-Poly1305 KEK wrap and verify blob; subkeys `HKDF(master, hkdf_salt, "ozma:v1:<purpose>")`. Export: 24 BIP39 words, or the single hex token `key_store.py` uses without `mnemonic`. |
 | `registry` | `pairing.MeshCA` | `mesh_registry.json`: `mesh_ca.private_key_enc` (purpose `mesh-ca`) and `controller.private_key_enc` (purpose `mesh-controller-id`), 64-byte libsodium keys matching the stored public key. Legacy plaintext or passphrase entries: `plaintext_key_migration_required` (the Python migration converts them). |
 | `jwt_ring` | `auth.load_jwt_keypair`, `idp.jwks` | `state/controller-jwt.key` (`OZMA_JWT_KEY_FILE`): envelope `jwt-signing`, or a raw 32/64-byte operator key at 0600; generated when missing. `kid` = first 16 hex of SHA-256(public key). |
+| `mesh_x509::ca` (import, export) | `mesh_ca.MeshCaIssuer` | `OZMA_MESH_CA_DIR`: `mesh-ca.cert.pem`, `mesh-ca.key.pem` (PKCS#8 PEM), staged `mesh-ca.next.{cert,key}.pem`, `mesh-ca.previous.{cert,key}.pem`, `mesh-ca.rotation.json` (`json.dumps(state, sort_keys=True)`). Read as `initialise` loads it (a complete staged pair is current, a lone staged file is ignored, the previous key only while the overlap is active), never modified. The reverse export writes the same files byte for byte (C4.1 below). |
 | `audit_key` | `audit_log._load_hmac_key` | `OZMA_AUDIT_HMAC_KEY_FILE`: regular, 0600, 32 bytes to 64 KiB; `key_id` = SHA-256(`ozma-audit-key-id:` ‖ key)[:16]. |
 
 ## New formats
@@ -57,6 +58,12 @@ All new formats use the A6 crypto suite (`ozma-crypto-suite`, sdk-a5
   `verify_until`. **Deny-list** `<jwt key>.revoked.json`: `{jti, exp}`,
   `{token_sha256, exp}`, `{sub, not_after_iat, exp}`.
 * **Re-wrap journal** `state/controller-keystore-rewrap.json`.
+* **X.509 mesh CA** `state/mesh-ca-x509/` (C4.1): `current.json`
+  `{version, certificate_pem, private_key_enc}`, `previous.json` (plus
+  `overlap_until`, key `null` outside the overlap), `next.json` while a
+  rotation is staged. `private_key_enc` is a `key_at_rest` envelope (purpose
+  `mesh-ca-x509`) of the PKCS#8 DER key, so `rewrap` covers it and Python's
+  `key_at_rest.decrypt_private_key` opens it.
 
 ## API
 
@@ -81,13 +88,16 @@ use.
 
 | Method | Arguments → result |
 |---|---|
-| `secrets.open` | `{lease, operations: [seal, unseal], ttl_ms?}` or `{key: controller-identity \| mesh-ca, operations: [sign], ttl_ms?}` → `{handle, secret, operations, expires_at_ms, algorithm, key_id}` |
+| `secrets.open` | `{lease, operations: [seal, unseal, mac], ttl_ms?}` or `{key: controller-identity \| mesh-ca \| mesh-ca-x509, operations: [sign], ttl_ms?}` → `{handle, secret, operations, expires_at_ms, algorithm, key_id}` |
 | `secrets.derive` | `{lease, purpose, operations, ttl_ms?}` → handle |
 | `secrets.seal` | `{handle, plaintext_b64 (≤16 KiB), aad_b64?}` → `{sealed, algorithm, key_id}` |
 | `secrets.unseal` | `{handle, sealed, aad_b64?}` → `{plaintext_b64}` |
+| `secrets.mac` | `{handle, key, aad_b64?, data_b64 (≤4 KiB), algorithm: hmac-sha1 \| hmac-sha256}` → `{mac_b64, algorithm, key_id}` (C4.1; `key` from `secrets.seal {usage: "mac-key"}`) |
 | `secrets.close` | `{handle}` → `{closed}` (proposed contract addition) |
-| `identity.sign` | `{handle, domain: "scoped", label, payload_b64}` or `{handle, domain: "mesh-node-certificate-v1", node_id, public_key_b64, capabilities, not_after}` → `{signature_b64, key_id, algorithm, domain}` |
-| `identity.public_keys` | `{}` → `{keys: [{purpose: jwt \| controller-identity \| mesh-ca, algorithm, key_id, public_key_b64, current, verify_until?}]}` |
+| `identity.sign` | `{handle, domain: "scoped", label, payload_b64}`, `{handle, domain: "mesh-node-certificate-v1", node_id, public_key_b64, capabilities, not_after}`, `{handle, domain: "mesh-x509-tbs-v1", key_id, tbs_der_b64}` or `{handle, domain: "mesh-revocation-feed-v1", key_id, payload_b64}` → `{signature_b64, key_id, algorithm, domain}` |
+| `identity.public_keys` | `{}` → `{keys: [{purpose: jwt \| controller-identity \| mesh-ca \| mesh-ca-x509, algorithm, key_id, public_key_b64, current, verify_until?, certificate_der_b64?, not_after?, can_sign?, overlap_until?}]}` |
+| `identity.rotate_mesh_ca` | `{overlap_seconds: 0..=31536000}` → `{key_id, previous_key_id, overlap_until}` (C4.1) |
+| `identity.set_mesh_ca_overlap` | same; `conflict` without a previous CA (C4.1) |
 
 Handles: 128-bit random IDs bound to (capability, generation, secret,
 operations, expiry). TTL 5 min by default, at most 1 h; 64 per capability.
@@ -132,10 +142,107 @@ any 8-byte window of one). Inside the core:
 | `NodeTokenSealer::unseal` | C2's node registry | A node bearer token (a credential, not a key) to compare or forward. |
 | `ExportWords` from `ZkStore::init_export` | the operator, once | The export method's recovery words are the master key, as in `init_export`. |
 | `secrets.unseal` plaintext | the capability that sealed it | Its own data. |
+| `KeyStore::mesh_ca_x509_export` (`ozma-keystore mesh-ca-export`) | the operator's directory | Rollback to `mesh_ca.py`: the legacy format is plaintext PKCS#8 PEM (0600 files, 0700 directory). Never on stdout or a capability API. |
 
 The JWT, controller identity, mesh CA and root private keys and both
 master keys stay in the crate. Gone: C1's `keyfile` loaded the master key and
 the identity key itself.
+
+## C4.1: X.509 mesh CA
+
+`mesh_ca.MeshCaIssuer`'s CA (ECDSA P-256) in the store, for the
+mesh-connect port (R-mesh-connect), which builds the to-be-signed bytes and
+proposed the API (its README, *Needs from the core*, and its mock core in
+`tests/support`). Code: `src/mesh_x509/`.
+
+**Shared code, not a second implementation.** `src/mesh_x509/x509.rs` is
+the port's `src/x509.rs` (`4929e3b60`) copied byte for byte (its SHA-256 is
+pinned in `mesh_x509::X509_RS_SHA256` and checked by a unit test; change it
+in the port and copy it). It builds the CA certificate (`mesh_ca_tbs`, the
+`_generate_ca_pair` subject and extensions), parses certificates and CSRs,
+and holds the port's `leaf_tbs_policy`. `feed.rs` (canonical body, signature
+entry, wire feed) and `csr.rs` (node ID and CSR checks) are the port's
+functions copied unchanged; `src/util.rs` holds the port's helpers they use.
+
+**Configuration.** `KeyStoreOptions::mesh_ca_x509`
+(`MeshCaX509Options::from_env(controller_dir)` resolves
+`OZMA_MESH_CA_ENABLED` / `OZMA_MESH_CA_DIR` as `config.py` does); disabled
+by default, so the C0 state comparison and C4's behaviour are unchanged.
+When enabled and the store has no CA, first use imports the legacy
+directory if it holds a pair, otherwise creates a CA (`initialise`). Opening
+the store writes nothing.
+
+**Methods** (mesh-connect only, C4's `CoreKey::allowed_callers` rule):
+
+* `identity.public_keys`: purpose `mesh-ca-x509`, `algorithm
+  ecdsa-p256-sha256`, `key_id` = SHA-256 of the certificate DER (the
+  legacy `mesh_ca_fingerprint`), `public_key_b64` = SPKI DER,
+  `certificate_der_b64`, `not_after`, `current`. The previous CA is listed
+  while it exists, with `overlap_until` (`_format_timestamp`'s string) and
+  `can_sign` (key kept and overlap active), as the mock core lists it.
+* `secrets.open {key: "mesh-ca-x509", operations: ["sign"]}`: a handle under
+  C4's rules (caller, generation, TTL, 64 per capability, close).
+* `identity.sign` `mesh-x509-tbs-v1` `{key_id, tbs_der_b64}`: current CA
+  only (the previous CA: `denied`; unknown `key_id`: `not_found`). Policy
+  (`mesh_x509::policy`, `denied` with the reason):
+  1. the port's `leaf_tbs_policy`, unchanged: DER TBS, v3,
+     ecdsa-with-SHA256, issuer = this CA's subject, validity at most 366 days
+     (+600 s), BasicConstraints CA:false and critical, no keyCertSign or
+     cRLSign, AKI = this CA's key identifier, no extension x509-parser does
+     not know;
+  2. the core's rules: notBefore ≥ now − 300 s (`mesh_ca.CLOCK_SKEW`)
+     − 120 s grace and ≤ now + 300 s; serial positive, ≤ 20 octets; only
+     BasicConstraints, KeyUsage, EKU, SKI, AKI, SAN (each once); KeyUsage
+     present with digitalSignature; EKU only serverAuth/clientAuth; SAN
+     exactly one DNS name that is a node ID (`validate_node_id`) and equals
+     the subject's only CN (the port's `verify_csr_node` rule).
+  Python's own `sign_csr` TBS and the port's `mesh_leaf_tbs` pass both
+  (tests); the port's TBS for Python's CSR is Python's TBS byte for byte.
+* `identity.sign` `mesh-revocation-feed-v1` `{key_id, payload_b64}`: the
+  payload must be exactly `canonical_revocation_body` of its own fields
+  (version 1, five members, entries `{fingerprint, serial, reason}`,
+  normalised, sorted, compact UTF-8; any other bytes are refused), name
+  `key_id`, be issued within 300 s of now and expire 1..=3600 s later. The
+  previous CA signs only while `can_sign`. Feeds are dual-signed by calling
+  it once per CA, as Python's `sign_revocation_feed`
+  (`KeyStore::mesh_ca_x509_revocation_feed` does the same for operators).
+* `identity.rotate_mesh_ca {overlap_seconds}` and
+  `identity.set_mesh_ca_overlap {overlap_seconds}` (0..=365 days): Python's
+  semantics (0 ends the overlap now and drops the previous key; the
+  previous key is also dropped on load once the deadline has passed).
+* `secrets.mac` (optional in the port's needs; implemented): `secrets.seal
+  {usage: "mac-key"}` seals a MAC key (the TURN shared secret, ≤1 KiB) under
+  a separate subkey of the lease (purpose `core.mac:<purpose>`, reserved:
+  `secrets.derive` refuses purposes under `core.`). `secrets.unseal` never
+  opens it; `secrets.mac` HMACs `data_b64` with it (HMAC-SHA-1 or -SHA-256,
+  `turn_credentials.credential_for`; `mac_b64` is the TURN credential).
+  Handle operation `mac`; AAD and lease binding as for seal.
+
+**Rotation, crash-safe** (crypto-inventory: stage and fsync the new pair
+before archive and install): 1 write `next.json`; 2 write `previous.json`
+naming the current certificate (the commit point); 3 rename `next.json`
+over `current.json`; each write is temp file, fsync, rename, directory
+fsync. Recovery runs before every load: a staged pair with no current, or
+with `previous.json` naming the current certificate, is installed;
+otherwise it is deleted (the old CA stays). A staged pair that does not
+validate is never installed. `rewrap` recovers first, then re-wraps
+`current.json` and `previous.json`.
+
+**Legacy import and reverse export.** `ozma-keystore mesh-ca-import --dir
+D [--replace]` (or first use) reads `OZMA_MESH_CA_DIR` as `initialise`
+would and leaves it unchanged for rollback. `ozma-keystore mesh-ca-export
+--dir D [--overwrite]` writes the legacy files back (cert, PKCS#8 key,
+previous pair, `mesh-ca.rotation.json`); an imported CA exports byte for
+byte, and `MeshCaIssuer` loads a Rust-rotated export with the Rust CA
+current and the old one previous. Other operator commands: `mesh-ca-status`,
+`mesh-ca-create`, `mesh-ca-rotate [--overlap-secs]`, `mesh-ca-overlap`,
+`mesh-ca-recover`, `mesh-ca-sign-csr --node-id` (CSR on stdin, the port's
+CSR checks and TBS, then the policy), `mesh-ca-sign-feed --ttl` (entries
+on stdin), `mesh-ca-verify --leaf --feed`.
+
+**Not in the core:** `mesh-revocations.json` and
+`mesh-enrollment-tokens.json` in the CA directory are mesh-connect state
+(its state import).
 
 ## JWT rotation and revocation
 
@@ -235,10 +342,30 @@ reader (C6), or write both forms behind a flag during the transition.
   target/release/ozma-controller-auth`: both directions against the
   controller's own modules in a sandboxed directory.
 * C1's `ozma-controller-auth/gate/run_gate.sh` and `compat.py`.
+* C4.1: `tests/mesh_pki.rs` (mesh-connect's `tests/pki.rs` against the
+  real store, with the port's calls, TBS builder and feed body; policy
+  refusals; `secrets.mac` against Python's TURN vectors),
+  `tests/mesh_ca_crash.rs` (SIGKILL after each rotation step and recover;
+  re-wrap with the CA killed at each of 14 steps; import and reverse export
+  round trip; first-use import), `service::tests::x509_and_mac_responses_carry_no_key_material`,
+  and `gate/compat_mesh_ca.py CONTROLLER_DIR target/release/ozma-keystore`
+  against `mesh_ca.py`, `mesh_revocations.py` and `key_at_rest.py`.
+  Fixtures: `tests/fixtures/mesh_pki.json` (the port's Python-generated
+  `crypto.json` sections `turn.vectors`, `mesh_ca`, `interop`, unchanged).
 
 Results: `gate/RESULTS.md`.
 
 ## Open
+
+* C4.1 contract additions (A-lane): purpose `mesh-ca-x509` and the extra
+  `public_keys` members, the two signing domains, `identity.rotate_mesh_ca`,
+  `identity.set_mesh_ca_overlap`, `secrets.mac` and `secrets.seal`
+  `usage`. The core contract schema still names `secrets.open {resource}`
+  and `envelope_b64` where C4 serves `{lease}` and `sealed` (C7 reconciles;
+  the port's mock uses the schema names).
+* The core's TBS rules (notBefore, extension allow-list, SAN) are proposed
+  back to the port's `leaf_tbs_policy`; until then the core applies them as
+  a second layer over the copied policy.
 
 * `secrets.close` is not in the core contract yet; propose it (A-lane).
 * Segment-sized sealing for cameras (stream frames or in-process).
