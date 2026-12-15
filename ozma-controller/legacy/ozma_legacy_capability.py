@@ -16,13 +16,15 @@ the app main.py built (wrapped in the same middleware uvicorn would add,
 binding a TCP port. The core listens on the API address and forwards every
 route here.
 
-Before the app sees a request, :class:`EdgeScope` undoes what the core's edge
-did for the transitional credential pass-through (removed at C1): it moves
-``x-ozma-legacy-credential-*`` back to ``authorization``, ``cookie`` and
-``proxy-authorization``, sets ``scope["client"]`` and ``scope["server"]``
-from the TCP addresses the edge saw, and restores the raw path of requests
-the edge forwarded on a tunnel path. The edge removes any client-sent
-``x-ozma-legacy-*`` header, so only the core sets them.
+Before the app sees a request, :class:`EdgeScope` restores what the core's
+edge carried: ``scope["client"]`` and ``scope["server"]`` from the TCP
+addresses the edge saw, the raw path of requests the edge forwarded on a
+tunnel path, and on the capability-credential routes only the
+``authorization`` header the handler checks itself
+(``x-ozma-legacy-credential-authorization``). The edge removes any
+client-sent ``x-ozma-legacy-*`` header, so only the core sets them. B3's
+transitional credential pass-through is gone (INT-1): the core authenticates
+every request.
 
 ``--asgi-app MOD:ATTR`` serves that ASGI app instead of main.py (tests).
 
@@ -40,16 +42,17 @@ owner. A grant builds the real service with main.py's arguments and the
 leased storage directories, checks the storage lease marker and fences the
 service's save method with it, then starts it.
 
-Registry bridge (B6): ``/_ozma/legacy/core`` runs the core contract's
-``nodes.*`` on main.py's ``AppState`` for split-out capabilities (the core
-does not own the node registry before the C lane), and puts events the core
-forwards onto ``state.events``.
+Event bridge (B6): ``/_ozma/legacy/core`` puts events the core forwards onto
+``state.events``. The core owns the node registry since INT-1, so B6's
+``nodes.*`` bridge to main.py's ``AppState`` is gone; :class:`CoreRegistryShim`
+makes main.py's registry a client of the core instead.
 
 The edge refuses client requests under ``/_ozma/legacy/`` and strips client
 ``x-ozma-legacy-*`` headers, so only the core reaches either path.
 
-``--core-auth`` (plan node C1, experimental): the core authenticates every
-request and forwards ``context.principal`` and ``scopes``; no user or node
+``--core-auth`` (plan node C1; always passed since INT-1): the core
+authenticates every request and forwards ``context.principal``, ``scopes``
+and ``auth_method``; no user or node
 credential reaches this process. :class:`CoreIdentityShim` maps the forwarded
 identity onto what ``controller/auth.py``'s users expect, without editing
 ``controller/``:
@@ -61,8 +64,10 @@ identity onto what ``controller/auth.py``'s users expect, without editing
   ``admin`` for the legacy admin; ``scopes`` expanded, since Python's
   ``has_scope`` is not hierarchical). Every real JWT is refused: the core
   already checked it, against the current user and role;
-* ``auth.is_wireguard_source`` is true only for the core's WireGuard
-  principal, so the middleware's WireGuard branch follows the core;
+* ``auth.is_wireguard_source`` is true only for a user principal with
+  ``auth_method`` ``wireguard``, so the middleware's WireGuard branch follows
+  the core (auth-disabled and WireGuard callers are user principals with
+  ``auth_method`` ``none`` / ``wireguard`` and get no marker);
 * a node principal gets ``authorization: Bearer <its token>`` from the
   controller's own token store (``controller`` → ``OZMA_NODE_API_TOKEN``), so
   the node-token handlers (``_node_bearer_identity``, clipboard sync) check
@@ -288,47 +293,18 @@ async def capability_control(receive, send):
     await _answer(send, code, out)
 
 
-def _node_view(node, state):
-    view = node.to_dict()
-    view['hid_active'] = state.active_node_id == node.id
-    for k in ('stream_port', 'stream_path'):
-        v = getattr(node, k, None)
-        if v is not None:
-            view[k] = v
-    return view
-
-
 async def core_bridge(receive, send):
-    """The core contract's nodes.* on main.py's AppState (see the module docs)."""
+    """Core-only control path: ``legacy.events.put`` puts an event the core
+    forwards (a split-out capability's topic the legacy event bus carried)
+    onto main.py's ``state.events``. B6's ``nodes.*`` bridge is gone: the
+    core owns the node registry (INT-1, :class:`CoreRegistryShim`)."""
     request = await _read_json(receive)
     method, args = request.get('method'), request.get('args') or {}
     state = LEGACY['state']
     try:
         if state is None:
-            raise LookupError('unavailable', 'the legacy registry is not built')
-        if method == 'nodes.list':
-            ok = {'nodes': [_node_view(n, state) for n in state.nodes.values()],
-                  'active_node_id': state.active_node_id}
-        elif method == 'nodes.get':
-            node = state.nodes.get(args['node_id'])
-            if node is None:
-                raise LookupError('not_found', f'no node {args["node_id"]}')
-            ok = _node_view(node, state)
-        elif method == 'nodes.upsert':
-            from state import NodeInfo
-            fields = dict(args['node'])
-            # What the legacy sources set: auto-configure registers directly.
-            fields['direct_registered'] = args['source'] == 'auto-configure'
-            node = NodeInfo(**fields)
-            new = node.id not in state.nodes
-            await state.add_node(node)
-            ok = {'new': new, 'node': _node_view(state.nodes[node.id], state)}
-        elif method == 'nodes.remove':
-            if args['node_id'] not in state.nodes:
-                raise LookupError('not_found', f'no node {args["node_id"]}')
-            await state.remove_node(args['node_id'])
-            ok = {}
-        elif method == 'legacy.events.put':
+            raise LookupError('unavailable', 'the legacy AppState is not built')
+        if method == 'legacy.events.put':
             await state.events.put(dict(args['event']))
             ok = {}
         else:
@@ -369,11 +345,12 @@ def restore_scope(scope):
 class CoreIdentity:
     """The identity the core forwarded for one request."""
 
-    __slots__ = ('kind', 'id', 'scopes', 'marker', 'session_user')
+    __slots__ = ('kind', 'id', 'scopes', 'marker', 'session_user', 'auth_method')
 
-    def __init__(self, kind, principal_id, scopes, marker, session_user):
+    def __init__(self, kind, principal_id, scopes, marker, session_user, auth_method=None):
         self.kind, self.id, self.scopes = kind, principal_id, scopes
         self.marker, self.session_user = marker, session_user
+        self.auth_method = auth_method
 
     def claims(self):
         now = int(time.time())
@@ -426,7 +403,9 @@ class CoreIdentityShim:
 
         def is_wireguard_source(client_ip, config):
             ident = _CORE_IDENTITY.get()
-            return ident is not None and ident.kind == 'service' and ident.id.startswith('wireguard:')
+            # A user principal with auth_method wireguard (ABI 1.1; the core
+            # never sends service principals on http routes).
+            return ident is not None and ident.kind == 'user' and ident.auth_method == 'wireguard'
 
         auth.verify_jwt = verify_jwt
         auth.is_wireguard_source = is_wireguard_source
@@ -499,17 +478,20 @@ class CoreIdentityShim:
         """The CoreIdentity for a request, or None on an auth: none route."""
         try:
             from ozma_capability.asgi import capability_context
-            principal = capability_context(scope).principal
-            scopes = capability_context(scope).scopes
+            request = capability_context(scope)
+            principal, scopes = request.principal, request.scopes
+            auth_method = getattr(request, 'auth_method', None)
         except (KeyError, AttributeError):
-            principal, scopes = None, ()
+            principal, scopes, auth_method = None, (), None
         session_user = headers_meta.get(b'session-user')
         session_user = session_user.decode('latin-1') if session_user else None
         if not principal:
             return CoreIdentity('none', '', (), None, session_user)
         kind, pid = principal.get('kind'), principal.get('id', '')
-        marker = secrets.token_urlsafe(32) if kind == 'user' else None
-        return CoreIdentity(kind, pid, _expand(scopes), marker, session_user)
+        # Auth-disabled and WireGuard callers are user principals too; only
+        # a logged-in user (jwt, browser session, password) gets a marker.
+        marker = secrets.token_urlsafe(32) if kind == 'user' and auth_method not in ('none', 'wireguard') else None
+        return CoreIdentity(kind, pid, _expand(scopes), marker, session_user, auth_method)
 
     def node_token(self, node_id):
         if node_id == 'controller':
@@ -540,9 +522,11 @@ class CoreIdentityShim:
         """A core user event, put on AppState.events as the Python handlers did."""
         if self.app_state is None:
             return
-        # The SDK freezes event data (mappingproxy, tuples); the event pump
-        # json.dumps every item, and one it cannot encode ends the pump.
-        data = _thaw(event.data)
+        # The SDK freezes event data (mappingproxy, tuples) and, from ABI 1.2
+        # (sdk-b2 70e89c6), hands non-integer numbers over as Decimal; the
+        # event pump json.dumps every item, and one it cannot encode ends the
+        # pump. So: plain dicts and lists, Decimal as float.
+        data = _plain(event.data)
         if event.topic.endswith('.user.created'):
             item = {'type': 'user.created', 'user': data.get('user')}
         else:
@@ -551,6 +535,347 @@ class CoreIdentityShim:
 
 
 CORE_SHIM = None
+
+CORE_CONTRACT = 'org.ozma.controller.core'
+# Fields of the core contract's nodeRegistration (nodes.upsert).
+REGISTRATION_FIELDS = (
+    'id', 'host', 'port', 'role', 'hw', 'fw_version', 'proto_version', 'proto_major', 'proto_minor',
+    'capabilities', 'machine_class', 'display_outputs', 'vnc_host', 'vnc_port', 'stream_port', 'stream_path',
+    'api_port', 'audio_type', 'audio_sink', 'audio_vban_port', 'mic_vban_port', 'capture_device',
+    'camera_streams', 'frigate_host', 'frigate_port', 'seat_id', 'mesh_transports', 'mesh_quic_port',
+    'mesh_quic_fingerprint', 'sunshine_port', 'vm_guest_ip', 'pci_devices',
+)
+# Set while ScenarioManager._activate runs after the core switched focus
+# itself (focus.activate with the scenario), so set_active_node does not
+# switch again.
+_FOCUS_DONE = contextvars.ContextVar('ozma_core_focus_done', default=False)
+# The scenario that was active before the switch, for the events
+# ScenarioManager publishes (previous_id); None outside a switch.
+_UNSET = object()
+_PREV_SCENARIO = contextvars.ContextVar('ozma_core_prev_scenario', default=_UNSET)
+
+
+def _plain(value):
+    """JSON-encodable plain values from the SDK's frozen data (Decimal -> float)."""
+    from decimal import Decimal
+    value = _thaw(value)
+    if isinstance(value, dict):
+        return {k: _plain(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_plain(v) for v in value]
+    if isinstance(value, Decimal):
+        exact_int = value == value.to_integral_value() and value.as_tuple().exponent >= 0
+        return int(value) if exact_int else float(value)
+    return value
+
+
+class CoreRegistryShim:
+    """main.py's node registry as a client of the core (INT-1; C6 removes it).
+
+    The core's registry (C2) and focus owner (C3) are authoritative. Without
+    editing ``controller/``, this patches:
+
+    * ``state.AppState``: ``nodes`` and ``active_node_id`` are a mirror of the
+      core, refreshed before every request the core forwards (so a read after
+      a core write sees it) and after every core node or focus event (for
+      main.py's background loops); ``add_node`` is core ``nodes.upsert``
+      (source ``mdns``, or ``auto-configure`` for a directly registered
+      node), ``remove_node`` is ``nodes.remove``, ``set_active_node`` is
+      ``focus.activate``; the token setters do nothing (the core owns node
+      tokens and serves the token routes);
+    * ``node_tokens.NodeTokenStore``: read-only, re-read when the core
+      rewrites the plain ``node_tokens.json`` (``--legacy-node-tokens``);
+    * ``scenarios.ScenarioManager``: activation calls ``focus.activate
+      {node_id, scenario_id}`` (or ``focus.set_scenario`` for a scenario
+      with no bound node) first; ``not_found`` answers 409
+      ``scenario_node_offline`` and changes nothing (D5); ``active_id`` is
+      the core's ``focus.active.scenario_id``;
+    * core events (``node.*``, ``seat.*``, ``focus.changed``) go on
+      ``AppState.events`` as ``{"type": <core topic>, ...}`` frames (A1 topic
+      names).
+    """
+
+    def __init__(self):
+        self.session = None
+        self.app_state = None
+        self.scenario_id = None
+        self._lock = None
+        self._requested = 0
+        self._synced = 0
+        self._pending = []
+        self._boot_scenario = None
+
+    # ── Core calls ──────────────────────────────────────────────────────────
+
+    async def call(self, method, args=None):
+        if self.session is None:
+            from ozma_capability.faults import Fault
+            raise Fault('unavailable', 'the legacy capability is not connected to the core')
+        result = await self.session.call(CORE_CONTRACT, 1, method, args or {})
+        return _plain(result)
+
+    async def attach(self, session):
+        """Connected: replay what main.py did before, then mirror the core."""
+        self.session = session
+        pending, self._pending = self._pending, []
+        for method, args in pending:
+            try:
+                await self.call(method, args)
+            except Exception:  # noqa: BLE001 - logged, the mirror shows the outcome
+                log.exception('core %s from before the connection failed', method)
+        await self.fresh()
+        boot, self._boot_scenario = self._boot_scenario, None
+        if boot is not None and self.scenario_id is None:
+            scenario_id, node_id = boot
+            try:
+                if node_id:
+                    await self.call('focus.activate', {'node_id': node_id, 'scenario_id': scenario_id})
+                else:
+                    await self.call('focus.set_scenario', {'scenario_id': scenario_id})
+            except Exception as error:  # noqa: BLE001 - the default scenario's node may be offline
+                log.warning("default scenario '%s' not recorded in the core: %s", scenario_id, error)
+            await self.fresh()
+
+    async def write(self, method, args):
+        """A registry write: to the core, or queued until it is connected."""
+        if self.session is None:
+            self._pending.append((method, args))
+            return None
+        result = await self.call(method, args)
+        await self.fresh()
+        return result
+
+    async def fresh(self):
+        """Mirror a core snapshot taken after this call started."""
+        if self.session is None or self.app_state is None:
+            return
+        if self._lock is None:
+            self._lock = asyncio.Lock()
+        self._requested += 1
+        mine = self._requested
+        async with self._lock:
+            if self._synced >= mine:
+                return
+            target = self._requested
+            snap = await self.call('legacy.nodes.snapshot')
+            self._apply(snap)
+            self._synced = target
+
+    def node_token(self, node_id):
+        st = self.app_state
+        store = getattr(st, 'node_tokens', None)
+        token = store.get(node_id) if store is not None else ''
+        return token or getattr(st, 'node_api_token', '') or ''
+
+    def _apply(self, snap):
+        import dataclasses
+        import state as state_module
+        st = self.app_state
+        fields = {f.name for f in dataclasses.fields(state_module.NodeInfo)}
+        mirror = {}
+        for record in snap.get('nodes') or []:
+            kwargs = {k: v for k, v in record.items() if k in fields}
+            kwargs['api_token'] = self.node_token(record['id'])
+            node = st.nodes.get(record['id'])
+            if node is None:
+                node = state_module.NodeInfo(**kwargs)
+            else:
+                for k, v in kwargs.items():
+                    setattr(node, k, v)
+            mirror[node.id] = node
+        added = [n for i, n in mirror.items() if i not in st.nodes]
+        removed = [i for i in st.nodes if i not in mirror]
+        previous = st.active_node_id
+        st.nodes.clear()
+        st.nodes.update(mirror)
+        st.active_node_id = snap.get('active_node_id')
+        self.scenario_id = snap.get('scenario_id')
+        if not (added or removed or previous != st.active_node_id):
+            return
+        # What AppState's own mutators did after a change (routing graph).
+        try:
+            for node in added:
+                st._graph_builder.apply_node_added(node, st)
+            for node_id in removed:
+                st._graph_builder.apply_node_removed(node_id)
+            if previous != st.active_node_id:
+                st._graph_builder.rebuild(st)
+            st._graph_builder.seed_measurements(st.measurement_store)
+            st.pipeline_cache.invalidate()
+        except Exception:  # noqa: BLE001 - observational graph only
+            log.exception('routing graph update after a core registry change failed')
+
+    def on_core_event(self, event):
+        """A core node or focus event: on AppState.events, and refresh the mirror."""
+        st = self.app_state
+        if st is None:
+            return
+        frame = {'type': event.topic}
+        frame.update(_plain(event.data))
+        st.events.put_nowait(frame)
+        if not event.topic.endswith('.node.heartbeat'):
+            asyncio.ensure_future(self._fresh_logged())
+
+    async def _fresh_logged(self):
+        try:
+            await self.fresh()
+        except Exception:  # noqa: BLE001 - the next request retries
+            log.exception('mirroring the core node registry failed')
+
+    # ── Patches ─────────────────────────────────────────────────────────────
+
+    def install(self):
+        """Patch the controller modules; a no-op without them (edge tests)."""
+        try:
+            import node_tokens
+            import scenarios
+            import state as state_module
+        except ImportError:
+            log.warning('core registry shim: controller modules not importable; not installed')
+            return
+        shim = self
+        cls = state_module.AppState
+        original_init = cls.__init__
+
+        def app_state_init(self_, *args, **kwargs):
+            original_init(self_, *args, **kwargs)
+            shim.app_state = self_
+            LEGACY['state'] = self_
+
+        async def add_node(self_, node):
+            fields = {}
+            for k in REGISTRATION_FIELDS:
+                v = getattr(node, k, None)
+                if v is None:
+                    continue
+                fields[k] = list(v) if isinstance(v, (list, tuple, set)) else v
+            source = 'auto-configure' if getattr(node, 'direct_registered', False) else 'mdns'
+            await shim.write('nodes.upsert', {'node': fields, 'source': source})
+
+        async def remove_node(self_, node_id, *, forget_token=False):
+            await shim.write('nodes.remove', {'node_id': node_id, 'forget_token': bool(forget_token)})
+
+        async def set_active_node(self_, node_id):
+            if _FOCUS_DONE.get():
+                return
+            from ozma_capability.faults import Fault
+            try:
+                await shim.call('focus.activate', {'node_id': node_id})
+            except Fault as error:
+                if error.fault == 'not_found':
+                    raise KeyError(f'Unknown node: {node_id}') from None
+                raise
+            await shim.fresh()
+
+        def token_setter(name):
+            def setter(self_, node_id, *args, **kwargs):
+                log.warning('AppState.%s(%s) ignored: the core owns node tokens', name, node_id)
+                return False
+            setter.__name__ = name
+            return setter
+
+        cls.__init__ = app_state_init
+        cls.add_node = add_node
+        cls.remove_node = remove_node
+        cls.set_active_node = set_active_node
+        for name in ('set_node_token', 'clear_node_token', 'forget_node_token'):
+            setattr(cls, name, token_setter(name))
+        self._read_only_tokens(node_tokens.NodeTokenStore)
+        self._scenarios(scenarios.ScenarioManager)
+
+    @staticmethod
+    def _read_only_tokens(store_cls):
+        """Python reads node tokens from the file the core writes; never writes."""
+
+        def stamp(path):
+            try:
+                st = os.stat(path)
+            except OSError:
+                return None
+            return (st.st_ino, st.st_size, st.st_mtime_ns)
+
+        def refresh(self_):
+            current = stamp(self_._path)
+            if getattr(self_, '_ozma_stamp', _UNSET) != current:
+                with self_._lock:
+                    self_._nodes, self_._revoked = {}, set()
+                    self_._load()
+                self_._ozma_stamp = current
+
+        for name in ('get', 'has', 'find_by_token', 'is_revoked', 'metadata', 'node_ids'):
+            original = getattr(store_cls, name)
+
+            def method(self_, *args, _original=original, **kwargs):
+                refresh(self_)
+                return _original(self_, *args, **kwargs)
+            method.__name__ = name
+            setattr(store_cls, name, method)
+
+        def save(self_):
+            log.warning('node token store write ignored: the core owns node tokens (%s)', self_._path)
+        store_cls._save = save
+
+    def _scenarios(self, manager_cls):
+        shim = self
+        original = manager_cls._activate
+
+        async def _activate(self_, scenario_id, announce):
+            from ozma_capability.faults import Fault
+            s = self_._scenarios[scenario_id]
+            previous = shim.scenario_id
+            if shim.session is None:
+                # Before the capability connected (main.py's default scenario
+                # at startup): recorded in the core once connected, unless the
+                # core kept a scenario across the restart (D4).
+                shim._boot_scenario = (scenario_id, s.node_id)
+            else:
+                try:
+                    if s.node_id:
+                        await shim.call('focus.activate', {'node_id': s.node_id, 'scenario_id': scenario_id})
+                    else:
+                        await shim.call('focus.set_scenario', {'scenario_id': scenario_id})
+                except Fault as error:
+                    if error.fault != 'not_found' or not s.node_id:
+                        raise
+                    # D5: the bound node is not registered; nothing changes and
+                    # nothing is announced.
+                    log.warning("Scenario '%s' bound to node '%s' which is not online", scenario_id, s.node_id)
+                    if not announce:
+                        return s
+                    from fastapi import HTTPException
+                    raise HTTPException(status_code=409, detail={
+                        'code': 'scenario_node_offline',
+                        'message': f"scenario '{scenario_id}' is bound to node '{s.node_id}', which is not online",
+                        'scenario_id': scenario_id,
+                        'node_id': s.node_id,
+                    }) from None
+                await shim.fresh()
+            done, prev = _FOCUS_DONE.set(True), _PREV_SCENARIO.set(previous)
+            try:
+                return await original(self_, scenario_id, announce)
+            finally:
+                _FOCUS_DONE.reset(done)
+                _PREV_SCENARIO.reset(prev)
+
+        def get_active(self_):
+            prev = _PREV_SCENARIO.get()
+            if prev is not _UNSET:
+                return prev
+            if shim.session is None:
+                return self_.__dict__.get('_ozma_boot_active')
+            return shim.scenario_id
+
+        def set_active(self_, value):
+            # ScenarioManager writes its own copy; the core's focus is the
+            # truth once connected.
+            self_.__dict__['_ozma_boot_active'] = value
+
+        manager_cls._activate = _activate
+        manager_cls._active_id = property(get_active, set_active)
+
+
+REGISTRY_SHIM = None
+
 
 
 class EdgeScope:
@@ -588,6 +913,10 @@ class EdgeScope:
                 ident = CORE_SHIM.identity(scope, meta)
                 scope = CORE_SHIM.apply(scope, ident)
                 token = _CORE_IDENTITY.set(ident)
+            if REGISTRY_SHIM is not None:
+                # Read-your-writes: the core answered every earlier node or
+                # focus change before this request reached us.
+                await REGISTRY_SHIM._fresh_logged()
         try:
             await self.app(scope, receive, send)
         finally:
@@ -707,9 +1036,11 @@ async def serve_capability(server, app, manifest_path):
     adapter = LegacyAdapter(EdgeScope(app))
     capability = Capability(manifest_path, app=adapter)
     unregistered = False
-    if CORE_SHIM is not None:
-        for topic, major in capability.manifest.subscribes:
+    for topic, major in capability.manifest.subscribes:
+        if '.user.' in topic and CORE_SHIM is not None:
             capability.subscribe(topic, major)(CORE_SHIM.on_user_event)
+        elif REGISTRY_SHIM is not None and ('.node.' in topic or '.seat.' in topic or topic.endswith('.focus.changed')):
+            capability.subscribe(topic, major)(REGISTRY_SHIM.on_core_event)
 
     @capability.on('unregister')
     def _unregistered(_request):
@@ -722,6 +1053,11 @@ async def serve_capability(server, app, manifest_path):
         log.exception('legacy capability could not connect to the core')
         _terminate_self()
         return
+    if REGISTRY_SHIM is not None:
+        try:
+            await REGISTRY_SHIM.attach(session)
+        except Exception:  # noqa: BLE001 - every request retries the mirror
+            log.exception('mirroring the core node registry failed')
     server.started = True
     log.info('legacy capability connected to the core (generation %s)', session.generation)
     closed = asyncio.ensure_future(session.wait_closed())
@@ -807,9 +1143,11 @@ def main(argv=None):
     os.chdir(controller_dir)
     sys.path[0] = controller_dir
     if options['--core-auth']:
-        global CORE_SHIM
+        global CORE_SHIM, REGISTRY_SHIM
         CORE_SHIM = CoreIdentityShim()
         CORE_SHIM.install()
+        REGISTRY_SHIM = CoreRegistryShim()
+        REGISTRY_SHIM.install()
     if options['--asgi-app']:
         run_asgi_app(options['--asgi-app'], manifest_path)
         return
