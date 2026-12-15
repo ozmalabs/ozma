@@ -647,7 +647,10 @@ Default paths per tier:
   the configured fallback. The caller audit found
   the HLS manifest/segment proxy still using direct node HTTP; it now uses a
   one-use `/stream` gateway handle in capability mode and keeps direct HTTP
-  only for whole-product rollback. C6.1 remains
+  only for whole-product rollback. It also found the hardware-parity API
+  accepted caller-supplied node URLs and bearer tokens; capability mode now
+  resolves origins to registered nodes and uses one-use exact-path gateway
+  handles, while direct Python keeps its existing client. C6.1 remains
   open for the full authenticated-caller audit and C6 gate.
   The C6.1 branch now includes the B1.2 ABI 1.4 host series (`ce83eaa8f`…
   `0361e2029`) and request-bound serial/video/MJPEG edge forwarding
