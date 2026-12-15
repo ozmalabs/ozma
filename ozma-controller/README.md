@@ -3,9 +3,10 @@
 Rust controller core, plan nodes B3 and P1 (`docs/controller-capability-migration-plan.md`).
 It serves the controller API and forwards every route, HTTP and WebSocket, to
 the unchanged Python controller, which runs as one capability with ID
-`legacy` over the capability contract (`ozma-capability`, A4.3). The grid
-routes (P1 pilot) can instead be served by the Python grid worker or the Rust
-grid capability, selected by core-local configuration.
+`legacy` over the capability contract (`ozma-capability`, A4.3). Capabilities
+split out of it (grid, discovery so far) can instead be served by their own
+Python or Rust implementations, selected per capability by core-local
+configuration and switched at run time (B6).
 
 Status: development scaffolding. The Python controller still owns every
 other route and still authenticates every request it serves.
@@ -33,7 +34,7 @@ target/release/ozma-controller \
 | `--legacy-passthrough` | `OZMA_CONTROLLER_LEGACY_PASSTHROUGH` | `true` | Transitional credential pass-through (below). `false` is refused until C1. |
 | `--connect-timeout-secs` | `OZMA_CONTROLLER_CONNECT_TIMEOUT_SECS` | 180 | Time for main.py to import and start its services before it connects. |
 | `--stop-timeout-secs` | `OZMA_CONTROLLER_STOP_TIMEOUT_SECS` | 30 | SIGTERM to SIGKILL for the worker. |
-| `--core-config` | `OZMA_CONTROLLER_CORE_CONFIG` | unset | Core-local JSON configuration (grid implementation, its leases, the legacy auth shim; below). Re-read on SIGHUP. |
+| `--core-config` | `OZMA_CONTROLLER_CORE_CONFIG` | unset | Core-local JSON configuration (implementation per capability, leases, the legacy auth shim, CORS, error profile; below). Re-read on SIGHUP. |
 | `-- ARGS` | | | Passed to main.py unchanged. `--host`/`--port` are refused (use `--listen`). |
 
 Never run it on 7380 next to a running Python controller. For a trial on the
@@ -98,54 +99,92 @@ capability `legacy`. It is not a manifest field or a contract change. With it on
   `/_ozma/legacy/*`, so only the core sets them;
 * the core logs a startup warning.
 
-## Grid (P1)
+## Capability selection (P1, generalised in B6)
 
-`--core-config` selects who serves the fifteen grid routes
-(`capabilities/grid/`, a copy of the K-grid contract; see `src/grid.rs`):
+`--core-config` selects, per capability, who serves its routes
+(`src/selection.rs`; what can be started is `src/catalog.rs`):
 
 ```json
 {
-  "grid": {
-    "implementation": "legacy | python | rust",
-    "rust_mode": "process | in-process",
-    "rust_worker": "/usr/lib/ozma/ozma-grid-capability",
-    "python": "/usr/bin/python3",
-    "storage": "/var/lib/ozma/grid",
-    "settings": {"grid.name": "Show", "grid.port": 7381},
-    "egress": {"grid-desks": ["10.0.0.0/24:7380"]},
-    "mdns": true,
-    "drain_timeout_ms": 30000
+  "capabilities": {
+    "grid": {
+      "implementation": "legacy | python | rust-process | rust-inproc",
+      "rust_worker": "/usr/lib/ozma/ozma-grid-capability",
+      "python": "/usr/bin/python3",
+      "storage": {"state": "/var/lib/ozma/grid"},
+      "settings": {"grid.name": "Show", "grid.port": 7381},
+      "egress": {"grid-desks": ["10.0.0.0/24:7380"]},
+      "ports": {"mdns": true},
+      "drain_timeout_ms": 30000
+    },
+    "discovery": {"implementation": "python"}
   },
   "auth": {"legacy_jwt": {"enabled": true, "seed_file": "/var/lib/ozma/controller-jwt.key", "bypass_subnets": ["10.200.0.0/16"]}},
-  "legacy_error_bodies": true
+  "error_profile": "legacy | a4",
+  "cors": {"allow_origins": ["*"], "allow_headers": ["*"], "allow_credentials": false, "expose_headers": [], "max_age": 600}
 }
 ```
 
-* `legacy` (default): as B3. The launcher replaces `main.GridService` with a
-  switch that holds grid state only while the core grants it the storage
-  lease (control path `/_ozma/legacy/grid`, core only).
-* `python`: `capabilities/grid-python/` (S-grid), `controller/grid.py` through
-  the B2 SDK, supervised by the workload backend. `rust`: the `ozma-grid`
-  crate (R-grid.impl), supervised (`ozma-grid-capability`) or in process.
-* Routing is by precedence: the grid manifest's static templates outrank the
-  legacy tail, and the A4.3 set rules accept both manifests unchanged. HEAD,
-  OPTIONS and unlisted paths under `/api/v1/grid/` stay legacy's.
-* Leases (core-local delivery, `ozma-grid/src/leases.rs`): storage `grid`
-  (default `<controller-dir>/grid_data`, the legacy location; fenced by an
-  epoch marker), settings `grid` (`settings.get`), port `udp:5353` (`mdns`),
-  egress profile `grid-desks` (default: unrestricted, as legacy).
-* Authentication for the split-out routes: `auth.legacy_jwt`, a core-local
-  shim of the legacy rules (auth off → all scopes; WireGuard bypass subnets;
-  Ed25519 JWT with the controller's JWT key). Required for `python`/`rust`.
-  With `legacy_error_bodies` (default) 401 and 403 carry the legacy bodies
-  and scope rule; off, the A4 faults (`unauthenticated`, `denied`).
-* Switching (SIGHUP after editing the file): gate closed (grid requests 503
-  `unavailable`), drain, stop the old owner, new storage-lease epoch, start
-  the new owner, gate open. Each step is appended to
-  `<state>/grid/owners.jsonl` with what is live. Rust mode changes need a
-  restart.
+* Every capability of the A3 map may be listed; unlisted ones are `legacy`.
+  `python`, `rust-process` and `rust-inproc` are accepted only where the
+  catalog has that implementation: grid (all three), discovery (`python`).
+  P1's `grid` section (`implementation: rust` + `rust_mode`) and
+  `legacy_error_bodies` are still read as aliases.
+* `storage` maps storage resource IDs to directories; the default is the
+  legacy controller's directory for it (grid `controller/grid_data`,
+  discovery `controller/auto_configure_data`), so every implementation
+  shares the existing state. `ports.<id> = false` withholds a port lease.
+* Switching: edit the file and send SIGHUP. For each capability whose
+  implementation changed: gate closed (its routes answer 503
+  `unavailable`), drain, fence the old owner, hand its leases to the new
+  holder with a new epoch (host lease table, storage marker
+  `.ozma-lease.json` and A4.4 record `.ozma-lease-epoch`), start the new
+  owner, gate open. Each step goes to `<state>/<id>/owners.jsonl` with what
+  is live. Other capabilities keep serving.
+* Legacy exclusion: the launcher replaces the main.py services listed in
+  `legacy/split_services.json` with stand-ins that hold no state and answer
+  the legacy 503 until the core grants them the capability's leases
+  (control path `/_ozma/legacy/capability`, core only), which it does only
+  while the capability is `legacy`.
+* Routing is by precedence: a catalog capability's static templates outrank
+  the legacy tail; the A4.3 set rules accept all the manifests together.
+* Edge, for catalog capabilities' routes (A4.4): implicit HEAD (forwarded as
+  GET, body dropped), CORS from `cors` (preflights answered at the edge,
+  never forwarded; capability `access-control-*` headers replaced),
+  `error_profile` for the edge's own 401/403 (legacy bodies and scope rule,
+  or A4 faults). The legacy tail keeps main.py's own HEAD and CORS answers.
+* Authentication for split-out routes: `auth.legacy_jwt`, a core-local shim
+  of the legacy rules, required as soon as one capability is not `legacy`.
+* Leases reach process workers as `OZMA_LEASES` (P1 format,
+  `src/delivery.rs`) until the host negotiates ABI 1.1, where
+  `delivery::register_leases` gives the `register` records.
 
-`gate/run_p1_gate.sh` is the P1 gate; see `gate/P1-RESULTS.md`.
+### Splitting a further capability
+
+1. Contract: copy `capabilities/<id>/{manifest,contract.schema,overrides}.json`
+   into `capabilities/<id>/` with a `PROVENANCE.md`.
+2. Implementation: a Python worker in `capabilities/<id>-python/` (copy the
+   handlers of `controller/api.py`, drop `_require_scope`, replace main.py
+   objects with contract calls) and/or a Rust crate (worker binary, in-process
+   factory).
+3. Catalog: one `Descriptor` in `src/catalog.rs` (manifest, worker,
+   `legacy_storage` for each storage resource, `legacy_events` for topics the
+   legacy event bus carried).
+4. Legacy exclusion: run `legacy/gen_service_map.py` (main.py constructors ×
+   A3 `MODULE_TABLE` × api.py guards → `legacy/service_map.generated.json`),
+   then list every candidate of the capability in `legacy/split_services.json`
+   as `switchable` (stand-in; `storage` maps a resource to the constructor
+   keyword, `fence` names the save method) or `retained` (with the reason);
+   `gen_service_map.py --check` must pass.
+5. Core methods: whatever the capability `requires` from the core that is
+   not implemented (`src/core_service.rs`; today `settings.get` and bridged
+   `nodes.*`) has to exist first, or the service stays `retained`.
+6. Gate: fixtures captured from main.py served directly, a series per
+   implementation, and a rollback rehearsal, as `gate/b6_gate.py` does for
+   discovery.
+
+`gate/run_p1_gate.sh` is the P1 gate (`gate/P1-RESULTS.md`);
+`gate/run_b6_gate.sh` runs it and the B6 gate (`gate/B6-RESULTS.md`).
 
 ## Listeners main.py opens that the core does not proxy
 
@@ -206,8 +245,10 @@ SDK is absent.
 
 `tests/grid.rs`: the Rust grid in process and the Python grid worker behind
 the edge with the legacy FastAPI fixture: JWT shim, legacy and A4 error
-bodies, and switching rust → python → rust while a writer runs (no committed
-claim lost, one live owner in every journal entry).
+profiles, implicit HEAD and CORS, and switching rust-inproc → python → rust
+while a writer runs (no committed claim lost, one live owner in every
+journal entry, epoch record equal to the marker), with both the B6 and the
+P1 configuration forms.
 
 `gate/run_gate.sh` is the B3 gate against the full controller; see
 `gate/RESULTS.md`. `gate/run_p1_gate.sh` is the P1 gate; see
