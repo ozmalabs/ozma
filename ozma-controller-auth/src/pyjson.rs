@@ -120,6 +120,18 @@ pub fn compact(v: &J) -> Result<String, NonFinite> {
     write(v, style)
 }
 
+/// FastAPI's `JSONResponse` body: `json.dumps(v, ensure_ascii=False,
+/// allow_nan=False, separators=(",", ":"))` in the given member order.
+pub fn fastapi(v: &J) -> Result<String, NonFinite> {
+    let style = Style {
+        item_sep: ",",
+        key_sep: ":",
+        indent: None,
+        ensure_ascii: false,
+    };
+    write(v, style)
+}
+
 /// `json.dumps(v, indent=2)` in the given member order.
 pub fn indent2(v: &J) -> Result<String, NonFinite> {
     let style = Style {
@@ -225,15 +237,25 @@ pub fn float_repr(f: f64) -> Option<String> {
     if f == 0.0 {
         return Some(if f.is_sign_negative() { "-0.0" } else { "0.0" }.to_string());
     }
-    // `{:e}` is the shortest round-trip digit string in exponent form.
-    let sci = format!("{f:e}");
-    let (mantissa, exp) = sci.split_once('e')?;
-    let exp: i32 = exp.parse().ok()?;
-    let (negative, mantissa) = match mantissa.strip_prefix('-') {
-        Some(m) => (true, m),
-        None => (false, mantissa),
+    // Ryu's shortest round-trip digits. Rust's own `{:e}` breaks exact ties
+    // differently from CPython (…0039063 for repr's …0039062); Ryu agrees
+    // with repr, as serde_json's float output does.
+    let mut buf = ryu::Buffer::new();
+    let text = buf.format_finite(f);
+    let (negative, text) = match text.strip_prefix('-') {
+        Some(t) => (true, t),
+        None => (false, text),
     };
-    let digits: String = mantissa.chars().filter(|c| *c != '.').collect();
+    let (mantissa, e) = match text.split_once(['e', 'E']) {
+        Some((m, e)) => (m, e.parse::<i32>().ok()?),
+        None => (text, 0),
+    };
+    let (int_part, frac) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    let all = format!("{int_part}{frac}");
+    let lead = all.len() - all.trim_start_matches('0').len();
+    let digits = all.trim_start_matches('0').trim_end_matches('0').to_string();
+    let point = int_part.len() as i32 + e - lead as i32;
+    let exp = point - 1;
     let mut out = String::new();
     if negative {
         out.push('-');
@@ -310,11 +332,24 @@ mod tests {
             (1e100, "1e+100"),
             (5e-324, "5e-324"),
             (-0.0, "-0.0"),
+            // A tie CPython's repr resolves to the even digit.
+            (f64::from_bits(0x41da_c827_6a80_4000), "1797299626.0039062"),
         ];
         for (f, want) in cases {
             assert_eq!(float_repr(f).unwrap(), want, "{f}");
         }
         assert!(float_repr(f64::NAN).is_none());
+    }
+
+    /// Parsing must be exact (serde_json `float_roundtrip`): the default
+    /// parser reads this Python timestamp one ulp off, and the audit
+    /// preimage then no longer matches.
+    #[test]
+    fn python_timestamps_round_trip_through_the_parser() {
+        for text in ["1797299200.9856687", "1797299626.0039062", "1e-05", "1e+16"] {
+            let v: Value = serde_json::from_str(text).unwrap();
+            assert_eq!(canonical(&v).unwrap(), text);
+        }
     }
 
     #[test]

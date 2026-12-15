@@ -5226,6 +5226,7 @@ version = "0.1.0"
 dependencies = [
  "aes-gcm",
  "argon2",
+ "async-trait",
  "axum",
  "base64 0.22.1",
  "chrono",
@@ -5237,6 +5238,7 @@ dependencies = [
  "libc",
  "ozma-capability",
  "ozma-crypto",
+ "ryu",
  "scrypt",
  "serde",
  "serde_json",
