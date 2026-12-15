@@ -229,6 +229,17 @@ def install_standins(controller_main, table):
             log.info('%s: main.%s is switchable', capability, spec['symbol'])
 
 
+def disable_node_fallback(controller_main):
+    """Keep the controller-wide node token inside the Rust core."""
+    original = controller_main.build_app
+
+    def build_app(*args, **kwargs):
+        kwargs['node_api_token'] = ''
+        return original(*args, **kwargs)
+
+    controller_main.build_app = build_app
+
+
 def record_state(controller_main):
     """Keep main.py's AppState for the registry bridge."""
     real = controller_main.AppState
@@ -1181,6 +1192,8 @@ def main(argv=None):
     sys.argv = [os.path.join(controller_dir, 'main.py'), *rest]
     import uvicorn
     controller_main = importlib.import_module('main')
+    if options['--core-auth']:
+        disable_node_fallback(controller_main)
     controller_main.uvicorn = uvicorn_shim(uvicorn, manifest_path)
     install_standins(controller_main, json.loads(options['--split-services'] or '{}'))
     record_state(controller_main)
