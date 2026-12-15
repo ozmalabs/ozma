@@ -1224,6 +1224,9 @@ fn validate_request(request: &Request) -> Result<(), FaultError> {
 pub enum Sent {
     Hello,
     Http(crate::manifest::RouteKind),
+    /// A forwarded `HEAD` (revision 5): its result has no body and its
+    /// `content-length` is not compared with one.
+    HttpHead,
     Stream,
     Rpc,
     /// An `rpc` sent with `response_stream` (ABI 1.1): its result may be streamed.
@@ -1265,6 +1268,10 @@ pub fn checked_response(response: &ResponseEnvelope, sent: &Sent) -> Option<Wire
                         && naming::valid_id(&h.capability)
                 }),
                 Sent::Http(kind) => de::<HttpResult>(v).is_ok_and(|r| check_http_result(&r, *kind)),
+                Sent::HttpHead => de::<HttpResult>(v).is_ok_and(|r| {
+                    check_http_result_shape(&r, crate::manifest::RouteKind::Http)
+                        && check_result_headers("HEAD", &r.headers, r.body_b64.as_deref(), r.streamed == Some(true)).is_ok()
+                }),
                 Sent::Lifecycle(Phase::Health) => de::<HealthResult>(v)
                     .is_ok_and(|h| h.healthy && h.detail.as_ref().is_none_or(|d| d.chars().count() <= 512)),
                 Sent::Stream | Sent::Event | Sent::Lifecycle(_) => de::<Ack>(v).is_ok(),
@@ -1289,6 +1296,11 @@ pub fn is_late(request: &Request, received_ms: u64, now_ms: u64) -> bool {
 /// An `http` result: status 101 or 200..=599; 101 only on a WebSocket route
 /// and without a body; not both inline and streamed.
 pub fn check_http_result(r: &HttpResult, kind: crate::manifest::RouteKind) -> bool {
+    check_http_result_shape(r, kind) && check_body_headers(&r.headers, r.body_b64.as_deref(), r.streamed == Some(true)).is_ok()
+}
+
+/// [`check_http_result`] without the content-length rule.
+fn check_http_result_shape(r: &HttpResult, kind: crate::manifest::RouteKind) -> bool {
     let status_ok = r.status == 101 || (200..=599).contains(&r.status);
     let body_ok = !(r.body_b64.is_some() && r.streamed.is_some())
         && r.streamed.is_none_or(|s| s)
@@ -1298,7 +1310,7 @@ pub fn check_http_result(r: &HttpResult, kind: crate::manifest::RouteKind) -> bo
         || (kind == crate::manifest::RouteKind::Websocket
             && r.body_b64.is_none()
             && r.streamed.is_none());
-    status_ok && body_ok && upgrade_ok && check_body_headers(&r.headers, r.body_b64.as_deref(), r.streamed == Some(true)).is_ok()
+    status_ok && body_ok && upgrade_ok
 }
 
 /// The ABI 1.1 fields a request uses. A connection that negotiated 1.0

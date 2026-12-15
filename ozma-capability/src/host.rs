@@ -1715,17 +1715,20 @@ impl Host {
                         } else {
                             let pump_conn = provider.clone();
                             let stream = forwarded.clone();
+                            let (answered_tx, answered_rx) = watch::channel(None::<u16>);
                             crate::spawn_named("ozma-capability-rpc-body", async move {
-                                relay_body(pump_conn, stream, body, timeout_ms).await;
+                                relay_body(pump_conn, stream, body, timeout_ms, answered_rx).await;
                             });
-                            match tokio::time::timeout(Duration::from_millis(timeout_ms), rx).await {
+                            let r = match tokio::time::timeout(Duration::from_millis(timeout_ms), rx).await {
                                 Ok(Ok(r)) => r,
                                 Ok(Err(_)) => Err(Fault::Uncertain.into()),
                                 Err(_) => {
                                     provider.forget(&forwarded);
                                     Err(Fault::Uncertain.into())
                                 }
-                            }
+                            };
+                            let _ = answered_tx.send(Some(crate::wire::answered_body_close(&r)));
+                            r
                         }
                     }
                 };
@@ -2450,7 +2453,7 @@ impl Host {
             let limit = if conn.minor >= 1 { route.max_message_bytes() } else { crate::wire::WEBSOCKET_MESSAGE_BYTES };
             lock(&conn.assemblers).insert(request_id.clone(), MessageAssembler::new(limit));
         }
-        let sent = Sent::Http(route.kind);
+        let sent = if call.method == Method::Head { Sent::HttpHead } else { Sent::Http(route.kind) };
         let (tx, rx) = oneshot::channel();
         lock(&conn.proto).outstanding.insert(request_id.clone(), sent.clone());
         conn.waiters.insert(&request_id, sent, Waiter::Result(tx));
@@ -2459,12 +2462,13 @@ impl Host {
             conn.close_feed(&request_id);
             return HttpOutcome::Fault(Fault::Unavailable);
         }
+        let (answered_tx, answered_rx) = watch::channel(None::<u16>);
         if let Some(body) = stream_body {
             let conn = conn.clone();
             let stream = request_id.clone();
             let limit = route.max_body_bytes;
             crate::spawn_named("ozma-capability-request-body", async move {
-                pump_request_body(conn, stream, body, limit, timeout_ms).await;
+                pump_request_body(conn, stream, body, limit, timeout_ms, answered_rx).await;
             });
         }
         let result = match tokio::time::timeout(Duration::from_millis(timeout_ms), rx).await {
@@ -2475,6 +2479,8 @@ impl Host {
                 Err(Fault::Uncertain.into())
             }
         };
+        // A body still being sent ends now (a finished pump ignores this).
+        let _ = answered_tx.send(Some(crate::wire::answered_body_close(&result)));
         let upgraded = matches!(&result, Ok(v) if v.get("status") == Some(&Value::from(101)));
         if upgraded {
             // The socket's authority stays nameable until its first close.
@@ -2783,10 +2789,32 @@ impl Relay {
 }
 
 /// Relay a streamed call's body from the caller to the provider, per hop.
-async fn relay_body(provider: Arc<Conn>, stream: String, mut body: ChunkStream, ack_timeout_ms: u64) {
+async fn relay_body(
+    provider: Arc<Conn>,
+    stream: String,
+    mut body: ChunkStream,
+    ack_timeout_ms: u64,
+    mut answered: watch::Receiver<Option<u16>>,
+) {
     let out = StreamOut::new(&stream, provider.window, ack_timeout_ms);
     loop {
-        match body.recv().await {
+        let next = tokio::select! {
+            next = body.recv() => next,
+            _ = answered.changed() => {
+                // Revision 5: answered early (resource_exhausted, an error):
+                // close the provider's stream, then acknowledge and drop the
+                // caller's frames until its close.
+                let code = answered.borrow().unwrap_or(crate::streams::CLOSE_NORMAL);
+                let _ = out.finish(&*provider, Some(code)).await;
+                while let Some(chunk) = body.recv().await {
+                    if matches!(chunk, Chunk::Close(_)) {
+                        break;
+                    }
+                }
+                return;
+            }
+        };
+        match next {
             Some(Chunk::Data(b)) => {
                 if out.send(&*provider, Chunk::Data(b)).await.is_err() {
                     return;
@@ -2810,11 +2838,23 @@ async fn pump_request_body(
     mut body: mpsc::Receiver<Result<Bytes, ()>>,
     limit: Option<u64>,
     ack_timeout_ms: u64,
+    mut answered: watch::Receiver<Option<u16>>,
 ) {
     let out = StreamOut::new(&stream, conn.window, ack_timeout_ms);
     let mut sent: u64 = 0;
     loop {
-        match body.recv().await {
+        let next = tokio::select! {
+            next = body.recv() => next,
+            _ = answered.changed() => {
+                // Revision 5: the request was answered while its body was
+                // still being sent: stop, and close with 1000 (1009 after
+                // the body-limit 413). The answer stands.
+                let code = answered.borrow().unwrap_or(crate::streams::CLOSE_NORMAL);
+                let _ = out.finish(&*conn, Some(code)).await;
+                return;
+            }
+        };
+        match next {
             Some(Ok(bytes)) => {
                 for chunk in bytes.chunks(INLINE_BODY_BYTES) {
                     sent += chunk.len() as u64;
