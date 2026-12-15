@@ -43,6 +43,15 @@ restart, D10 raw order). `scenarios/c3-*.json` cover the input route following f
 on the route and status, D9 route and bound-scenario clearing, and D4 for an unbound
 scenario. They run through the harness's own `run_scenario`.
 
+N3: no C0 scenario sends a bearer on a heartbeat, so no baseline step changes; the
+credential-less heartbeat with auth on is checked as `N3-parity` in `11-restart-recovery`
+step 25. `scenarios/c3-02-heartbeat-token-auth.json` covers the heartbeat bearer with auth
+on (own token 200, no bearer 200, another node's or a garbage token 401
+`node_credential_required`, revoked 401 `node_token_revoked`, unknown node 404, across a
+restart) and `c3-03-heartbeat-token-open.json` that auth off ignores it. The harness does
+not record response headers; `ozma-node-action: drop-token` is checked in
+`tests/heartbeat_token.rs`.
+
 C3 expectations: `05-scenario-focus` differs at steps 11, 12, 16 and 17, all D5 (typed 409
 for a scenario bound to an offline node; direct activation clears the active scenario).
 `04-focus` has no differences; its expectation file and the `C3-parity` entries in 05 are

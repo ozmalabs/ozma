@@ -97,6 +97,15 @@
       "expect": [[["response", "body", "revoked"], true], [["response", "body", "configured"], false]]
     },
     {
+      "step": 25,
+      "fix": "N3-parity",
+      "kinds": [],
+      "baseline": "200 for a heartbeat without credentials.",
+      "candidate": "Unchanged with auth on (N3): a heartbeat without a bearer is accepted for liveness and confirms no token.",
+      "expect": [[["response", "status"], 200], [["response", "body", "ok"], true]],
+      "events_include": ["org.ozma.controller.core.node.heartbeat"]
+    },
+    {
       "step": 26,
       "fix": "D4",
       "kinds": ["body"],
