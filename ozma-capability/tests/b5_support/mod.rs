@@ -49,7 +49,7 @@ pub fn repo_dir() -> PathBuf {
 pub fn sdk_dir() -> PathBuf {
     match std::env::var_os("OZMA_B5_SDK") {
         Some(p) => PathBuf::from(p),
-        None => PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../sdk-a4"),
+        None => PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../sdk-a44"),
     }
 }
 
@@ -158,26 +158,19 @@ impl Inputs {
         &self.sources[cap]["manifest"]
     }
 
-    /// The core table in the shape `CoreDescriptor` takes: `core.json` minus
+    /// The core table: `core.json` as published. `CoreDescriptor` ignores
     /// its documentation keys (`$comment`, `routes`, `extension_points`, ...).
     pub fn core_table(&self) -> Value {
-        let c = &self.core_json;
-        json!({
-            "contract": c["contract"],
-            "contracts": c["contracts"],
-            "topics": c["topics"],
-            "reserved_routes": c["reserved_routes"],
-        })
+        self.core_json.clone()
     }
 
     pub fn core_descriptor(&self) -> CoreDescriptor {
         CoreDescriptor::from_value(&self.core_table()).expect("core table")
     }
 
-    /// The `unauthenticated` part of local policy, the only key the Rust
-    /// host's set rules consume.
+    /// Local policy as published, every key checked by the set rules.
     pub fn route_policy(&self) -> RoutePolicy {
-        serde_json::from_value(json!({"unauthenticated": self.local_policy["unauthenticated"]})).expect("route policy")
+        RoutePolicy::from_value(&self.local_policy).expect("route policy")
     }
 
     pub fn core_topics(&self) -> Vec<String> {
@@ -516,6 +509,22 @@ pub fn sample(schema: &Value, defs: &Map<String, Value>, depth: usize) -> Value 
     if let Some(r) = s.get("$ref").and_then(Value::as_str) {
         let name = r.trim_start_matches("#/$defs/").replace("~1", "/").replace("~0", "~");
         return defs.get(&name).map(|d| sample(d, defs, depth + 1)).unwrap_or(Value::Null);
+    }
+    // An object with its own properties whose oneOf/anyOf branches only
+    // add `required` (a request that is inline or streamed): sample the
+    // object with the first branch's requirements.
+    if s.contains_key("properties") {
+        for k in ["oneOf", "anyOf"] {
+            if let Some(first) = s.get(k).and_then(Value::as_array).and_then(|b| b.first()) {
+                let mut base = s.clone();
+                base.remove("oneOf");
+                base.remove("anyOf");
+                let mut required: Vec<Value> = base.get("required").and_then(Value::as_array).cloned().unwrap_or_default();
+                required.extend(first.get("required").and_then(Value::as_array).cloned().unwrap_or_default());
+                base.insert("required".into(), Value::Array(required));
+                return sample(&Value::Object(base), defs, depth + 1);
+            }
+        }
     }
     for k in ["anyOf", "oneOf"] {
         if let Some(branches) = s.get(k).and_then(Value::as_array) {
@@ -915,6 +924,21 @@ impl CoreService for CoreStub {
 
 /// Edits a source manifest (by capability ID) before it is signed.
 pub type Patch = Box<dyn Fn(&str, &mut Value) + Send + Sync>;
+
+/// Make a manifest's hot updates overlap (ABI 1.1 `overlap: allow` on every
+/// lease that would forbid it), so a suite can exercise the overlapping
+/// update and its generation fencing; the hand-off has its own tests.
+pub fn allow_overlap(m: &mut Value) {
+    if m["contract"]["minor"].as_u64().unwrap_or(0) < 1 {
+        m["contract"]["minor"] = json!(1);
+    }
+    for r in m["resources"].as_array_mut().into_iter().flatten() {
+        let forbidding = ["storage", "device", "port", "host-network", "host-service"].contains(&r["kind"].as_str().unwrap_or(""));
+        if r["use"] == "exclusive" && forbidding {
+            r["overlap"] = json!("allow");
+        }
+    }
+}
 
 pub struct Options {
     pub event_queue: usize,

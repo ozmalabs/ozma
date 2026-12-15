@@ -71,10 +71,67 @@ pub struct Caller {
     pub generation: u64,
 }
 
-/// Context of a forwarded `http` request. Empty on an `auth: none` route;
-/// otherwise the principal and the scopes granted to it (unexpanded).
-/// `scopes` appears exactly when `principal` does, `session` only with a
-/// principal.
+/// How the edge authenticated a principal (ABI 1.1 `auth_method`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AuthMethod {
+    Password,
+    Jwt,
+    BrowserSession,
+    NodeCredential,
+    ClientCert,
+    Wireguard,
+    ShareGrant,
+    None,
+}
+
+impl AuthMethod {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            AuthMethod::Password => "password",
+            AuthMethod::Jwt => "jwt",
+            AuthMethod::BrowserSession => "browser_session",
+            AuthMethod::NodeCredential => "node_credential",
+            AuthMethod::ClientCert => "client_cert",
+            AuthMethod::Wireguard => "wireguard",
+            AuthMethod::ShareGrant => "share_grant",
+            AuthMethod::None => "none",
+        }
+    }
+}
+
+/// The TLS client certificate the edge verified (ABI 1.1 `client_cert`):
+/// the DER leaf in base64 and its SHA-256 in lowercase hex.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ClientCert {
+    pub der_b64: String,
+    pub sha256: String,
+}
+
+impl ClientCert {
+    /// From the DER bytes.
+    pub fn from_der(der: &[u8]) -> Self {
+        use sha2::Digest;
+        let digest = sha2::Sha256::digest(der);
+        Self {
+            der_b64: crate::wire::b64_encode(der),
+            sha256: digest.iter().map(|b| format!("{b:02x}")).collect(),
+        }
+    }
+
+    /// The schema: `sha256` is 64 lowercase hex digits.
+    pub fn well_formed(&self) -> bool {
+        self.sha256.len() == 64 && self.sha256.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    }
+}
+
+/// Context of a forwarded `http` request. Empty on an `auth: none` route
+/// (except `client_cert` on a `client_cert` route); otherwise the principal
+/// and the scopes granted to it (unexpanded). `scopes` appears exactly when
+/// `principal` does, `session` and `auth_method` only with a principal.
+/// `auth_method` and `client_cert` are ABI 1.1 and never travel on a 1.0
+/// connection.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HttpContext {
@@ -84,6 +141,10 @@ pub struct HttpContext {
     pub scopes: Option<Vec<Scope>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<SessionId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auth_method: Option<AuthMethod>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_cert: Option<ClientCert>,
 }
 
 impl HttpContext {
@@ -93,6 +154,7 @@ impl HttpContext {
             principal: Some(principal),
             scopes: Some(scopes),
             session,
+            ..Self::default()
         }
     }
 
@@ -105,6 +167,17 @@ impl HttpContext {
     pub fn well_formed(&self) -> bool {
         self.principal.is_some() == self.scopes.is_some()
             && (self.session.is_none() || self.principal.is_some())
+            && (self.auth_method.is_none() || self.principal.is_some())
+            && self.client_cert.as_ref().is_none_or(ClientCert::well_formed)
+    }
+
+    /// The same context without the ABI 1.1 fields, for a 1.0 connection.
+    pub fn for_minor(mut self, minor: u32) -> Self {
+        if minor < 1 {
+            self.auth_method = None;
+            self.client_cert = None;
+        }
+        self
     }
 }
 
@@ -120,6 +193,18 @@ pub struct RpcContext {
     pub scopes: Option<Vec<Scope>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<SessionId>,
+    /// ABI 1.1: copied with the principal of a verified `on_behalf_of`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auth_method: Option<AuthMethod>,
+}
+
+impl RpcContext {
+    /// The schema's dependentRequired rule.
+    pub fn well_formed(&self) -> bool {
+        self.principal.is_some() == self.scopes.is_some()
+            && (self.session.is_none() || self.principal.is_some())
+            && (self.auth_method.is_none() || self.principal.is_some())
+    }
 }
 
 /// Publisher of an event: the core or a capability generation.
@@ -167,4 +252,5 @@ pub struct Delegated {
     pub principal: Principal,
     pub scopes: Vec<Scope>,
     pub session: Option<SessionId>,
+    pub auth_method: Option<AuthMethod>,
 }

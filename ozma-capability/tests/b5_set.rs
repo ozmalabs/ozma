@@ -15,8 +15,7 @@ use serde_json::{json, Value};
 
 fn rust_verdict(docs: &[Value], core: &Value, policy: &Value) -> Result<Vec<String>, String> {
     let core = CoreDescriptor::from_value(core).map_err(|e| e.to_string())?;
-    let policy: RoutePolicy = serde_json::from_value(json!({"unauthenticated": policy["unauthenticated"]}))
-        .map_err(|e| e.to_string())?;
+    let policy = RoutePolicy::from_value(policy).map_err(|e| e.to_string())?;
     let parsed: Vec<Manifest> = docs
         .iter()
         .map(|d| ManifestDocument::from_value(d.clone()).map(|d| d.manifest).map_err(|e| e.to_string()))
@@ -241,7 +240,8 @@ async fn full_set_admits_and_rust_python_agree() {
 /// time: two capabilities each subscribing exactly to the other's topic.
 /// `verify_set` has no rule against it, while `Host::admit` checks the
 /// loaded set plus the newcomer, so whichever comes first has a subscription
-/// without a publisher. Recorded as a gap (the host has no set admission).
+/// without a publisher. `Host::admit_set` (B1.1) admits the pair at once,
+/// activates both and delivers each one's event to the other.
 #[tokio::test]
 async fn mutual_exact_subscriptions_need_set_admission() {
     init_tracing();
@@ -275,5 +275,44 @@ async fn mutual_exact_subscriptions_need_set_admission() {
         one_by_one.push(json!({"first": first.id(), "first_admit": format!("{r1:?}"), "second_admit": format!("{r2:?}")}));
         assert!(r1.is_err(), "the first of a mutual pair has no publisher yet");
     }
-    write_result("set-gap", &json!({"verify_set": "ok", "one_by_one": one_by_one}));
+    // Set admission: both at once, in any order.
+    let host = ozma_capability::Host::new(
+        ozma_capability::HostConfig::new(inputs.core_descriptor()),
+        verifier(),
+        std::sync::Arc::new(ozma_capability::host::NoCoreService),
+    );
+    let tickets = host.admit_set(&[b.clone(), a.clone()]).expect("set admission");
+    assert_eq!(tickets.len(), 2);
+    struct Ping(tokio::sync::mpsc::UnboundedSender<String>);
+    #[async_trait::async_trait]
+    impl ozma_capability::Capability for Ping {
+        async fn event(
+            &self,
+            e: ozma_capability::EventDelivery,
+            _cx: ozma_capability::Cx,
+        ) -> Result<(), ozma_capability::HandlerError> {
+            let _ = self.0.send(e.topic);
+            Ok(())
+        }
+    }
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let mut conns = Vec::new();
+    for t in &tickets {
+        conns.push(host.connect_in_process(t, std::sync::Arc::new(Ping(tx.clone()))).await.unwrap());
+        host.activate(t).await.unwrap();
+    }
+    for c in &conns {
+        let me = c.capability.clone();
+        c.core.publish(&format!("org.ozma.controller.{me}.ping"), 1, json!({})).await.unwrap();
+    }
+    let mut got = vec![
+        tokio::time::timeout(std::time::Duration::from_secs(5), rx.recv()).await.unwrap().unwrap(),
+        tokio::time::timeout(std::time::Duration::from_secs(5), rx.recv()).await.unwrap().unwrap(),
+    ];
+    got.sort();
+    assert_eq!(got, ["org.ozma.controller.b5-ping.ping", "org.ozma.controller.b5-pong.ping"]);
+    // Nothing is admitted when the set fails as a whole.
+    let lonely = sign_rust(&mk("b5-lonely", "b5-nobody"));
+    assert!(host.admit_set(&[lonely]).is_err());
+    write_result("set-gap", &json!({"verify_set": "ok", "one_by_one": one_by_one, "admit_set": "both admitted and delivering"}));
 }

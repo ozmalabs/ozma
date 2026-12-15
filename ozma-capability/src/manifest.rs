@@ -219,11 +219,53 @@ pub struct Route {
     pub timeout_ms: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_body_bytes: Option<u64>,
+    /// ABI 1.1: principal kinds the edge authenticates (default `["user"]`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub principals: Option<Vec<RoutePrincipal>>,
+    /// ABI 1.1: whether the edge forwards the verified TLS client certificate.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_cert: Option<ClientCertMode>,
+    /// ABI 1.1, WebSocket routes: largest message in either direction
+    /// (default 32768).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_message_bytes: Option<u64>,
+}
+
+/// A principal kind a route accepts (`service` never reaches an `http` route).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RoutePrincipal {
+    User,
+    Node,
+}
+
+/// `client_cert` on a route (ABI 1.1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ClientCertMode {
+    Optional,
+    Required,
 }
 
 impl Route {
     pub fn timeout_ms(&self) -> u64 {
         self.timeout_ms.unwrap_or(DEFAULT_ROUTE_TIMEOUT_MS)
+    }
+
+    /// Principal kinds the route accepts (default `user`).
+    pub fn accepts(&self, kind: crate::context::PrincipalKind) -> bool {
+        use crate::context::PrincipalKind;
+        let listed = |p: RoutePrincipal| self.principals.as_ref().map_or(p == RoutePrincipal::User, |ps| ps.contains(&p));
+        match kind {
+            PrincipalKind::User => listed(RoutePrincipal::User),
+            PrincipalKind::Node => listed(RoutePrincipal::Node),
+            PrincipalKind::Service => false,
+        }
+    }
+
+    /// Largest WebSocket message on this route (default 32 KiB).
+    pub fn max_message_bytes(&self) -> u64 {
+        self.max_message_bytes.unwrap_or(crate::wire::WEBSOCKET_MESSAGE_BYTES)
     }
 
     pub fn allows(&self, method: Method) -> bool {
@@ -255,6 +297,7 @@ impl Route {
         crate::routes::RouteShape {
             path: &self.path,
             methods: Some(&self.methods),
+            kind: Some(self.kind),
         }
     }
 }
@@ -275,6 +318,38 @@ pub enum LeaseKind {
     Secret,
     Setting,
     Network,
+    /// ABI 1.1 host-provider placeholder (admitted by local policy `host_leases`).
+    #[serde(rename = "host-network")]
+    HostNetwork,
+    #[serde(rename = "host-service")]
+    HostService,
+}
+
+impl LeaseKind {
+    pub fn is_host_provider(self) -> bool {
+        matches!(self, LeaseKind::HostNetwork | LeaseKind::HostService)
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            LeaseKind::Device => "device",
+            LeaseKind::Port => "port",
+            LeaseKind::Storage => "storage",
+            LeaseKind::Secret => "secret",
+            LeaseKind::Setting => "setting",
+            LeaseKind::Network => "network",
+            LeaseKind::HostNetwork => "host-network",
+            LeaseKind::HostService => "host-service",
+        }
+    }
+}
+
+/// Whether two generations may hold a lease at once (ABI 1.1 `overlap`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Overlap {
+    Forbid,
+    Allow,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -314,6 +389,30 @@ pub struct Lease {
     /// Outbound destination; exactly on `network` leases.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub egress: Option<Egress>,
+    /// ABI 1.1: see [`Lease::overlap`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overlap: Option<Overlap>,
+}
+
+impl Lease {
+    /// Whether two generations may hold the lease during a hot update.
+    /// Exclusive storage, device, port and host-provider leases forbid
+    /// overlap unless the manifest says `allow`; the default applies to 1.0
+    /// manifests too.
+    pub fn overlap(&self) -> Overlap {
+        if let Some(o) = self.overlap {
+            return o;
+        }
+        let kind_forbids = matches!(
+            self.kind,
+            LeaseKind::Storage | LeaseKind::Device | LeaseKind::Port | LeaseKind::HostNetwork | LeaseKind::HostService
+        );
+        if self.use_ == LeaseUse::Exclusive && kind_forbids {
+            Overlap::Forbid
+        } else {
+            Overlap::Allow
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -367,6 +466,34 @@ pub struct LifecycleTimeouts {
     pub health_timeout_ms: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drain_timeout_ms: Option<u64>,
+    /// ABI 1.1 liveness probe interval (default 10000).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ping_interval_ms: Option<u64>,
+    /// ABI 1.1 deadline of one probe (default 5000, below the interval).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ping_timeout_ms: Option<u64>,
+}
+
+/// How the edge serves a Host claim.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HostRouteMode {
+    Redirect,
+    Forward,
+}
+
+/// A Host name the capability claims at the edge (ABI 1.1 `host_routes`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HostRoute {
+    pub id: String,
+    /// Lowercase DNS name, or `*.` and a name.
+    pub host: String,
+    /// ID of one of the manifest's `port` leases.
+    pub listener: String,
+    pub mode: HostRouteMode,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub require_session: Option<bool>,
 }
 
 /// The `manifest` object.
@@ -391,9 +518,35 @@ pub struct Manifest {
     pub dispatch: Dispatch,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lifecycle: Option<LifecycleTimeouts>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_routes: Option<Vec<HostRoute>>,
 }
 
 impl Manifest {
+    /// Liveness probe interval (ABI 1.1 default 10000 ms).
+    pub fn ping_interval_ms(&self) -> u64 {
+        self.lifecycle
+            .as_ref()
+            .and_then(|l| l.ping_interval_ms)
+            .unwrap_or(crate::wire::PING_INTERVAL_MS)
+    }
+
+    /// Deadline of one probe (ABI 1.1 default 5000 ms).
+    pub fn ping_timeout_ms(&self) -> u64 {
+        self.lifecycle
+            .as_ref()
+            .and_then(|l| l.ping_timeout_ms)
+            .unwrap_or(crate::wire::PING_TIMEOUT_MS)
+    }
+
+    pub fn host_routes(&self) -> &[HostRoute] {
+        self.host_routes.as_deref().unwrap_or(&[])
+    }
+
+    /// Whether any lease forbids overlap, making a hot update a hand-off.
+    pub fn needs_handoff(&self) -> bool {
+        self.resources.iter().any(|l| l.overlap() == Overlap::Forbid)
+    }
     pub fn health_timeout_ms(&self) -> u64 {
         self.lifecycle
             .as_ref()
@@ -640,6 +793,34 @@ pub fn validate_schema(m: &Manifest, signatures: &[SignatureDoc]) -> Result<(), 
         if r.max_body_bytes.is_some_and(|b| b > 1 << 30) {
             return Err(schema("route max_body_bytes"));
         }
+        if let Some(p) = &r.principals {
+            let unique: BTreeSet<_> = p.iter().collect();
+            if p.is_empty() || unique.len() != p.len() {
+                return Err(schema(format!("route {}: principals", r.id)));
+            }
+            if r.is_unauthenticated() {
+                return Err(schema(format!("route {}: principals with auth none", r.id)));
+            }
+        }
+        if let Some(b) = r.max_message_bytes {
+            if !(1..=crate::wire::MAX_MESSAGE_BYTES).contains(&b) {
+                return Err(schema(format!("route {}: max_message_bytes", r.id)));
+            }
+            if r.kind != RouteKind::Websocket {
+                return Err(schema(format!("route {}: max_message_bytes is for websocket routes", r.id)));
+            }
+        }
+    }
+    if let Some(claims) = &m.host_routes {
+        max_items(claims, 64, "host routes")?;
+        for c in claims {
+            if !naming::valid_id(&c.id) || !naming::valid_id(&c.listener) {
+                return Err(schema("host route id"));
+            }
+            if !naming::valid_host_pattern(&c.host) {
+                return Err(schema(format!("host route {} host {}", c.id, c.host)));
+            }
+        }
     }
     for l in &m.resources {
         if !naming::valid_id(&l.id) {
@@ -648,6 +829,9 @@ pub fn validate_schema(m: &Manifest, signatures: &[SignatureDoc]) -> Result<(), 
         text(&l.name, "resource name")?;
         if (l.use_ == LeaseUse::Shared) != l.share_within.is_some() {
             return Err(schema("share_within is required exactly for shared leases"));
+        }
+        if l.kind.is_host_provider() && l.egress.is_some() {
+            return Err(schema("host-provider leases carry no egress"));
         }
         if (l.kind == LeaseKind::Network) != l.egress.is_some() {
             return Err(schema("egress is required exactly on network leases"));
@@ -676,6 +860,12 @@ pub fn validate_schema(m: &Manifest, signatures: &[SignatureDoc]) -> Result<(), 
         }
         if l.drain_timeout_ms.is_some_and(|t| t > 600_000) {
             return Err(schema("drain_timeout_ms"));
+        }
+        if l.ping_interval_ms.is_some_and(|t| !(1_000..=600_000).contains(&t)) {
+            return Err(schema("ping_interval_ms"));
+        }
+        if l.ping_timeout_ms.is_some_and(|t| !(100..=60_000).contains(&t)) {
+            return Err(schema("ping_timeout_ms"));
         }
     }
     if signatures.is_empty() || signatures.len() > 8 {
@@ -761,5 +951,80 @@ pub fn validate_rules(m: &Manifest, matcher: &dyn RouteMatcher) -> Result<(), Ma
             }
         }
     }
+    if m.contract.minor < 1 {
+        let used = abi_manifest_features(m);
+        if !used.is_empty() {
+            return Err(rule(format!(
+                "{}: uses ABI 1.1 ({}) but declares contract {}",
+                m.id,
+                used.join("; "),
+                m.contract
+            )));
+        }
+    }
+    if m.ping_timeout_ms() >= m.ping_interval_ms() {
+        return Err(rule(format!("{}: ping_timeout_ms must be less than ping_interval_ms", m.id)));
+    }
+    let claims = m.host_routes();
+    if !unique(claims.iter().map(|c| &c.id)) || !unique(claims.iter().map(|c| &c.host)) {
+        return Err(rule(format!("{}: duplicate host route id or host", m.id)));
+    }
+    for c in claims {
+        if !m.resources.iter().any(|r| r.kind == LeaseKind::Port && r.id == c.listener) {
+            return Err(rule(format!(
+                "{}: host route {} listener {} is not a port lease",
+                m.id, c.id, c.listener
+            )));
+        }
+    }
     Ok(())
+}
+
+/// The ABI 1.1 fields a manifest uses. A 1.0 manifest may use none.
+pub fn abi_manifest_features(m: &Manifest) -> Vec<String> {
+    let mut used = Vec::new();
+    for r in &m.routes {
+        if r.principals.is_some() {
+            used.push(format!("route {} principals", r.id));
+        }
+        if r.client_cert.is_some() {
+            used.push(format!("route {} client_cert", r.id));
+        }
+        if r.max_message_bytes.is_some() {
+            used.push(format!("route {} max_message_bytes", r.id));
+        }
+        if r.path.ends_with('/') {
+            used.push(format!("route {} trailing-slash template", r.id));
+        }
+    }
+    for (i, a) in m.routes.iter().enumerate() {
+        for b in &m.routes[i + 1..] {
+            if a.kind != b.kind
+                && crate::routes::same_shape(&a.path, &b.path)
+                && a.methods.iter().any(|x| b.methods.contains(x))
+            {
+                used.push(format!("routes {} and {} share a template as http and websocket", a.id, b.id));
+            }
+        }
+    }
+    for l in &m.resources {
+        if l.kind.is_host_provider() {
+            used.push(format!("{} lease {}", l.kind.as_str(), l.id));
+        }
+        if l.overlap.is_some() {
+            used.push(format!("lease {} overlap", l.id));
+        }
+    }
+    if m.host_routes.as_ref().is_some_and(|h| !h.is_empty()) {
+        used.push("host_routes".into());
+    }
+    if let Some(l) = &m.lifecycle {
+        if l.ping_interval_ms.is_some() {
+            used.push("lifecycle ping_interval_ms".into());
+        }
+        if l.ping_timeout_ms.is_some() {
+            used.push("lifecycle ping_timeout_ms".into());
+        }
+    }
+    used
 }

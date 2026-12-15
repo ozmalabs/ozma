@@ -140,7 +140,16 @@ pub fn valid_path_template(s: &str) -> bool {
     if s.len() > 512 || !s.starts_with('/') {
         return false;
     }
-    let segments: Vec<&str> = s[1..].split('/').collect();
+    // ABI 1.1: the root template `/` and a trailing slash (also after a
+    // tail); no empty segment anywhere else.
+    if s == "/" {
+        return true;
+    }
+    let body = s.strip_suffix('/').unwrap_or(s);
+    if body.len() <= 1 {
+        return false;
+    }
+    let segments: Vec<&str> = body[1..].split('/').collect();
     let last = segments.len() - 1;
     segments.iter().enumerate().all(|(i, seg)| {
         if let Some(inner) = seg.strip_prefix('{').and_then(|r| r.strip_suffix('}')) {
@@ -153,6 +162,24 @@ pub fn valid_path_template(s: &str) -> bool {
                 && bytes_all(seg, |c| c.is_ascii_alphanumeric() || b"._~-".contains(&c))
         }
     })
+}
+
+/// A Host claim: a lowercase DNS name of at least two labels, or `*.`
+/// followed by one.
+pub fn valid_host_pattern(s: &str) -> bool {
+    let name = s.strip_prefix("*.").unwrap_or(s);
+    if s.is_empty() || s.len() > 253 {
+        return false;
+    }
+    let labels: Vec<&str> = name.split('.').collect();
+    labels.len() >= 2
+        && labels.iter().all(|l| {
+            let b = l.as_bytes();
+            !b.is_empty()
+                && b.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'-')
+                && b[0] != b'-'
+                && b[b.len() - 1] != b'-'
+        })
 }
 
 /// Egress host: lowercase DNS name or IPv4 address, or a bracketed IPv6
@@ -224,7 +251,13 @@ mod tests {
         assert!(valid_path_template("/api/v1/media/files/{file_path:path}"));
         assert!(!valid_path_template("/api/v1/audio/{rest:path}/x"));
         assert!(!valid_path_template("/api/v1/audio/{n:int}"));
-        assert!(!valid_path_template("/api/v1/audio/"));
+        // ABI 1.1: root and trailing slash; no other empty segment.
+        assert!(valid_path_template("/api/v1/audio/"));
+        assert!(valid_path_template("/"));
+        assert!(valid_path_template("/p/{rest:path}/"));
+        assert!(!valid_path_template("/api//audio"));
+        assert!(!valid_path_template("/api/audio//"));
+        assert!(!valid_path_template("//"));
         assert!(!valid_path_template("/api/*"));
         assert!(valid_egress_host("[fd00::1]"));
         assert!(valid_egress_host("metadata.example.org"));

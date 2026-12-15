@@ -53,6 +53,8 @@ pub enum LeaseKindName {
     Secret,
     Setting,
     Network,
+    HostNetwork,
+    HostService,
 }
 
 impl From<LeaseKind> for LeaseKindName {
@@ -64,6 +66,8 @@ impl From<LeaseKind> for LeaseKindName {
             LeaseKind::Secret => Self::Secret,
             LeaseKind::Setting => Self::Setting,
             LeaseKind::Network => Self::Network,
+            LeaseKind::HostNetwork => Self::HostNetwork,
+            LeaseKind::HostService => Self::HostService,
         }
     }
 }
@@ -238,6 +242,77 @@ impl LeaseTable {
             use_: LeaseUse::Exclusive,
             epoch: slot.epoch,
         })
+    }
+
+    /// Grant an exclusive lease whose manifest allows overlap (ABI 1.1
+    /// `overlap: allow`) during a hot update: the new holder joins the
+    /// current one and the epoch increases, so a write by the earlier
+    /// holder with its old epoch is refused ([`LeaseTable::write`]).
+    pub fn grant_overlapping(&self, key: &ResourceKey, holder: &Holder) -> Result<Grant, LeaseError> {
+        let mut slots = self.lock();
+        let slot = slots.entry(key.clone()).or_default();
+        if slot.use_ == Some(LeaseUse::Shared) && !slot.holders.is_empty() {
+            return Err(LeaseError::UseMismatch {
+                key: key.clone(),
+                existing: LeaseUse::Shared,
+                requested: LeaseUse::Exclusive,
+            });
+        }
+        slot.holders.insert(holder.clone());
+        slot.use_ = Some(LeaseUse::Exclusive);
+        slot.epoch += 1;
+        Ok(Grant {
+            key: key.clone(),
+            holder: holder.clone(),
+            use_: LeaseUse::Exclusive,
+            epoch: slot.epoch,
+        })
+    }
+
+    /// Take a holder back without a new grant: a generation re-adopted
+    /// after a core restart keeps the epoch it was granted (readmit: "leases
+    /// stay as granted"). Refused if anyone else holds the resource.
+    pub fn restore(&self, key: &ResourceKey, use_: LeaseUse, holder: &Holder, epoch: u64) -> Result<Grant, LeaseError> {
+        let mut slots = self.lock();
+        let slot = slots.entry(key.clone()).or_default();
+        if use_ == LeaseUse::Exclusive && slot.holders.iter().any(|h| h != holder) {
+            return Err(LeaseError::Held {
+                key: key.clone(),
+                held_by: slot.holders.iter().cloned().collect(),
+            });
+        }
+        slot.epoch = slot.epoch.max(epoch);
+        slot.holders.insert(holder.clone());
+        slot.use_ = Some(use_);
+        Ok(Grant {
+            key: key.clone(),
+            holder: holder.clone(),
+            use_,
+            epoch: slot.epoch,
+        })
+    }
+
+    /// A provider's check of a write to an exclusive resource: the holder
+    /// must hold it and present the current epoch (`conflict` otherwise,
+    /// changing nothing).
+    pub fn write(&self, key: &ResourceKey, holder: &Holder, epoch: u64) -> Result<(), crate::FaultError> {
+        let slots = self.lock();
+        match slots.get(key) {
+            Some(s) if s.holders.contains(holder) && s.epoch == epoch => Ok(()),
+            _ => Err(crate::FaultError::new(
+                crate::Fault::Conflict,
+                format!("{}: epoch {epoch} of {holder} is not current", key.name),
+            )),
+        }
+    }
+
+    /// Revoke every holder of `key` without their cooperation (hung or
+    /// gone). The epoch stays; the next grant increases it.
+    pub fn fence(&self, key: &ResourceKey) -> Vec<Holder> {
+        self.lock()
+            .get_mut(key)
+            .map(|s| std::mem::take(&mut s.holders).into_iter().collect())
+            .unwrap_or_default()
     }
 
     /// Release `key` held by `holder`; whether it was held.

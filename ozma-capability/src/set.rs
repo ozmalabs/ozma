@@ -26,15 +26,12 @@ pub struct ReservedRoute {
 
 impl ReservedRoute {
     pub fn shape(&self) -> RouteShape<'_> {
-        RouteShape {
-            path: &self.path,
-            methods: self.methods.as_deref(),
-        }
+        RouteShape::any(&self.path, self.methods.as_deref())
     }
 }
 
-/// What the core itself serves: its ABI, contracts, topics and reserved
-/// routes.
+/// What the core itself serves: its ABI, contracts, topics, reserved
+/// routes and (ABI 1.1) its own host names, which no Host claim may cover.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CoreDescriptor {
@@ -42,18 +39,39 @@ pub struct CoreDescriptor {
     pub contracts: Vec<Provided>,
     pub topics: Vec<TopicRef>,
     pub reserved_routes: Vec<ReservedRoute>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hosts: Vec<String>,
 }
 
+/// Keys of a published core table (`capabilities/core/core.json`) that
+/// document the core contract and are not part of the core table the set
+/// rules use. [`CoreDescriptor::from_value`] ignores them, and any key
+/// starting with `$`; every other unknown key is refused, so a misspelt
+/// rule key cannot pass silently.
+pub const CORE_DOCUMENTATION_KEYS: [&str; 4] = ["a3_inventory_sha256", "routes", "extension_points", "fallback_routes"];
+
 impl CoreDescriptor {
-    /// Parse a core table. The draft-1 `reserved_prefixes` form is refused.
+    /// Parse a core table, as the SDK vectors and `core.json` publish it:
+    /// `contract`, `contracts`, `topics`, `reserved_routes` and optional
+    /// `hosts`; documentation keys ([`CORE_DOCUMENTATION_KEYS`], `$...`) are
+    /// ignored. The draft-1 `reserved_prefixes` form is refused.
     pub fn from_value(value: &Value) -> Result<Self, ManifestError> {
         if value.get("reserved_prefixes").is_some() {
             return Err(rule(
                 "core reserved_prefixes is replaced by reserved_routes (path templates)",
             ));
         }
-        let core: CoreDescriptor = serde_json::from_value(value.clone())
+        let mut table = value.clone();
+        if let Value::Object(map) = &mut table {
+            map.retain(|k, _| !k.starts_with('$') && !CORE_DOCUMENTATION_KEYS.contains(&k.as_str()));
+        }
+        let core: CoreDescriptor = serde_json::from_value(table)
             .map_err(|e| ManifestError::Schema(e.to_string()))?;
+        for h in &core.hosts {
+            if !crate::naming::valid_host_pattern(h) || h.starts_with("*.") {
+                return Err(ManifestError::Schema(format!("core host {h}")));
+            }
+        }
         for r in &core.reserved_routes {
             if !crate::naming::valid_path_template(&r.path) {
                 return Err(ManifestError::Schema(format!("core route path {}", r.path)));
@@ -63,15 +81,75 @@ impl CoreDescriptor {
     }
 }
 
-/// Local policy for `auth: none` routes:
-/// `{"unauthenticated": {cap: {"write_routes": [ids]}}}`. A capability not
-/// listed may expose none; a listed one may expose read routes and the
-/// write routes listed by ID. The default is empty.
+/// Core-local policy (`local-policy.json`), every key of it:
+///
+/// * `unauthenticated`: `{cap: {"write_routes": [ids]}}`. A capability not
+///   listed may expose no `auth: none` route; a listed one may expose read
+///   routes and the write routes listed by ID.
+/// * `host_leases`: `{cap: [lease ids]}`, the `host-network` and
+///   `host-service` leases admitted (ABI 1.1).
+/// * `host_routes`: `{cap: [host or *.suffix]}`, the Host claims admitted.
+/// * `node_credentials`, `client_certificates`: `{cap: [route ids]}`,
+///   transitional listings for 1.0 manifests; a 1.1 manifest declares route
+///   `principals` and `client_cert` instead, and a listing of its routes is
+///   refused.
+/// * `browser_session`: `{cap: [route ids]}` authenticated by the browser
+///   session cookie (each must require authentication).
+/// * `set_cookie`: `{cap: [route ids]}` whose `set-cookie` the edge
+///   forwards, for the names in `set_cookie_names` (`{cap: [names]}`).
+/// * `cors`: allowed origins, credentials and preflight `max_age`.
+///
+/// `schema` and keys starting with `$` are documentation. Any other key is
+/// refused when the policy is parsed. Listings for capabilities that are
+/// not in the set are not checked (a deployment's policy may name
+/// capabilities it has not loaded). The default is empty.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RoutePolicy {
     #[serde(default)]
     pub unauthenticated: BTreeMap<String, UnauthenticatedAllowance>,
+    #[serde(default)]
+    pub host_leases: BTreeMap<String, Vec<String>>,
+    #[serde(default)]
+    pub host_routes: BTreeMap<String, Vec<String>>,
+    #[serde(default)]
+    pub node_credentials: BTreeMap<String, Vec<String>>,
+    #[serde(default)]
+    pub client_certificates: BTreeMap<String, Vec<String>>,
+    #[serde(default)]
+    pub browser_session: BTreeMap<String, Vec<String>>,
+    #[serde(default)]
+    pub set_cookie: BTreeMap<String, Vec<String>>,
+    #[serde(default)]
+    pub set_cookie_names: BTreeMap<String, Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cors: Option<CorsPolicy>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schema: Option<String>,
+}
+
+/// Core-local CORS policy, applied only at the edge.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CorsPolicy {
+    #[serde(default)]
+    pub origins: Vec<String>,
+    #[serde(default)]
+    pub credentials: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_age: Option<u64>,
+}
+
+impl RoutePolicy {
+    /// Parse a policy document; documentation keys (`$comment`, `schema`)
+    /// are allowed, any other unknown key is refused.
+    pub fn from_value(value: &Value) -> Result<Self, ManifestError> {
+        let mut v = value.clone();
+        if let Value::Object(map) = &mut v {
+            map.retain(|k, _| !k.starts_with('$'));
+        }
+        serde_json::from_value(v).map_err(|e| ManifestError::Schema(format!("local policy: {e}")))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -81,7 +159,74 @@ pub struct UnauthenticatedAllowance {
     pub write_routes: Vec<String>,
 }
 
-/// Check a manifest's `auth: none` routes against local policy.
+/// Whether every host a claim matches is matched by a policy pattern.
+pub fn host_within(claim: &str, pattern: &str) -> bool {
+    if claim == pattern {
+        return true;
+    }
+    match pattern.strip_prefix('*') {
+        Some(suffix) => claim.strip_prefix("*.").unwrap_or(claim).ends_with(suffix),
+        None => false,
+    }
+}
+
+/// Whether a request's Host (any case, port removed) matches a claim.
+pub fn host_matches(pattern: &str, host: &str) -> bool {
+    let mut host = host.to_ascii_lowercase();
+    if host.starts_with('[') {
+        if let Some(end) = host.find(']') {
+            host.truncate(end + 1);
+        }
+    } else if host.matches(':').count() == 1 {
+        if let Some((h, _)) = host.rsplit_once(':') {
+            host = h.to_string();
+        }
+    }
+    match pattern.strip_prefix('*') {
+        Some(suffix) => host.ends_with(suffix) && host.len() > suffix.len(),
+        None => host == pattern,
+    }
+}
+
+/// The claim the edge hands `host` to: an exact name beats a wildcard and
+/// a longer wildcard suffix a shorter one.
+pub fn resolve_host<'a, O>(claims: &'a [(O, crate::manifest::HostRoute)], host: &str) -> Option<&'a (O, crate::manifest::HostRoute)> {
+    claims
+        .iter()
+        .filter(|(_, c)| host_matches(&c.host, host))
+        .max_by_key(|(_, c)| (!c.host.starts_with("*."), c.host.len()))
+}
+
+fn is_cookie_name(n: &str) -> bool {
+    !n.is_empty() && n.bytes().all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b))
+}
+
+fn is_origin(o: &str) -> bool {
+    let Some((scheme, rest)) = o.split_once("://") else {
+        return false;
+    };
+    matches!(scheme, "http" | "https") && !rest.is_empty() && !rest.contains('/') && !rest.contains(char::is_whitespace)
+}
+
+/// Check the policy's own shape (cookie names, CORS origins).
+pub fn check_policy_document(policy: &RoutePolicy) -> Result<(), ManifestError> {
+    for (cap, names) in &policy.set_cookie_names {
+        if let Some(n) = names.iter().find(|n| !is_cookie_name(n)) {
+            return Err(rule(format!("local policy set_cookie_names for {cap}: {n:?} is not a cookie name")));
+        }
+    }
+    if let Some(c) = &policy.cors {
+        if let Some(o) = c.origins.iter().find(|o| !is_origin(o)) {
+            return Err(rule(format!("local policy cors: {o:?} is not an origin")));
+        }
+        if c.max_age.is_some_and(|a| a > 86_400) {
+            return Err(rule("local policy cors max_age over 86400"));
+        }
+    }
+    Ok(())
+}
+
+/// Check a manifest against every key of local policy that names it.
 pub fn check_route_policy(m: &Manifest, policy: &RoutePolicy) -> Result<(), ManifestError> {
     let allowed = policy.unauthenticated.get(&m.id);
     for route in m.routes.iter().filter(|r| r.is_unauthenticated()) {
@@ -95,6 +240,90 @@ pub fn check_route_policy(m: &Manifest, policy: &RoutePolicy) -> Result<(), Mani
             return Err(rule(format!(
                 "{}: unauthenticated write route {} is not listed by local policy",
                 m.id, route.id
+            )));
+        }
+    }
+    if let Some(allowed) = policy.unauthenticated.get(&m.id) {
+        for id in &allowed.write_routes {
+            match m.route(id) {
+                Some(r) if r.is_unauthenticated() => {}
+                Some(_) => {
+                    return Err(rule(format!(
+                        "{}: local policy unauthenticated lists route {id}, which requires authentication",
+                        m.id
+                    )))
+                }
+                None => return Err(rule(format!("{}: local policy unauthenticated names unknown route {id}", m.id))),
+            }
+        }
+    }
+    let route_ids: BTreeSet<&str> = m.routes.iter().map(|r| r.id.as_str()).collect();
+    for (key, field, listing) in [
+        ("node_credentials", "principals", &policy.node_credentials),
+        ("client_certificates", "client_cert", &policy.client_certificates),
+    ] {
+        let Some(ids) = listing.get(&m.id) else { continue };
+        if m.contract.minor >= 1 {
+            // Revision 4: route principals and client_cert replace the
+            // core-local listings for 1.1 manifests.
+            let listed: BTreeSet<&str> = ids.iter().map(String::as_str).filter(|i| route_ids.contains(i)).collect();
+            if !listed.is_empty() {
+                return Err(rule(format!(
+                    "{}: local policy {key} lists {}; an ABI 1.1 manifest declares route {field} instead",
+                    m.id,
+                    listed.into_iter().collect::<Vec<_>>().join(", ")
+                )));
+            }
+        }
+        if let Some(id) = ids.iter().find(|i| !route_ids.contains(i.as_str())) {
+            return Err(rule(format!("{}: local policy {key} names unknown route {id}", m.id)));
+        }
+    }
+    if let Some(ids) = policy.browser_session.get(&m.id) {
+        for id in ids {
+            match m.route(id) {
+                Some(r) if !r.is_unauthenticated() => {}
+                Some(_) => {
+                    return Err(rule(format!(
+                        "{}: local policy browser_session lists route {id}, which must require authentication",
+                        m.id
+                    )))
+                }
+                None => return Err(rule(format!("{}: local policy browser_session names unknown route {id}", m.id))),
+            }
+        }
+    }
+    if let Some(ids) = policy.set_cookie.get(&m.id) {
+        for id in ids {
+            match m.route(id) {
+                Some(r) if r.kind == crate::manifest::RouteKind::Http => {}
+                Some(_) => return Err(rule(format!("{}: local policy set_cookie lists websocket route {id}", m.id))),
+                None => return Err(rule(format!("{}: local policy set_cookie names unknown route {id}", m.id))),
+            }
+        }
+    }
+    let leases = policy.host_leases.get(&m.id);
+    for lease in m.resources.iter().filter(|l| l.kind.is_host_provider()) {
+        if !leases.is_some_and(|ls| ls.contains(&lease.id)) {
+            return Err(rule(format!(
+                "{}: {} lease {} is not admitted by local policy",
+                m.id,
+                lease.kind.as_str(),
+                lease.id
+            )));
+        }
+    }
+    for id in leases.into_iter().flatten() {
+        if !m.resources.iter().any(|l| &l.id == id && l.kind.is_host_provider()) {
+            return Err(rule(format!("{}: local policy host_leases names {id}, which is not a host-provider lease", m.id)));
+        }
+    }
+    let patterns = policy.host_routes.get(&m.id).map(Vec::as_slice).unwrap_or(&[]);
+    for claim in m.host_routes() {
+        if !patterns.iter().any(|p| host_within(&claim.host, p)) {
+            return Err(rule(format!(
+                "{}: host route {} claims {}, which local policy does not allow",
+                m.id, claim.id, claim.host
             )));
         }
     }
@@ -233,6 +462,7 @@ pub fn verify_set(
             }
         }
     }
+    check_policy_document(rules.policy)?;
     let mut owned: Vec<(&str, &crate::manifest::Route)> = Vec::new();
     for m in manifests {
         check_route_policy(m, rules.policy)?;
@@ -255,6 +485,23 @@ pub fn verify_set(
             }
         }
         owned.extend(m.routes.iter().map(|r| (m.id.as_str(), r)));
+    }
+    let mut claimed: BTreeMap<&str, &str> = BTreeMap::new();
+    for m in manifests {
+        for claim in m.host_routes() {
+            if let Some(h) = core.hosts.iter().find(|h| host_matches(&claim.host, h)) {
+                return Err(rule(format!(
+                    "{}: host route {} claims controller host {h}",
+                    m.id, claim.id
+                )));
+            }
+            if let Some(other) = claimed.insert(&claim.host, &m.id) {
+                return Err(rule(format!(
+                    "{}: host route {} {} is also claimed by {other}",
+                    m.id, claim.id, claim.host
+                )));
+            }
+        }
     }
     let mut publishers: BTreeMap<TopicRef, String> = core
         .topics

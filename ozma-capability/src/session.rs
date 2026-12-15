@@ -247,6 +247,7 @@ impl Chunk {
             chunk: self.kind(),
             data_b64,
             close_code,
+            continues: None,
         }
     }
 
@@ -331,13 +332,59 @@ impl StreamOut {
     /// deadline the stream is abandoned: `close` 1011 is sent and the caller
     /// treats the exchange as `uncertain`.
     pub async fn send(self: &Arc<Self>, port: &dyn StreamPort, chunk: Chunk) -> Result<(), StreamError> {
+        let seq = self.reserve(port, chunk.kind()).await?;
+        self.write(port, &chunk.to_payload(&self.stream, seq)).await
+    }
+
+    /// Send one WebSocket message (a `Text` or `Binary` chunk) on a route
+    /// whose `max_message_bytes` is `max_message_bytes`, on a connection
+    /// that negotiated `minor`: one chunk up to 32 KiB; with ABI 1.1,
+    /// fragments with `continues` up to the limit; over the limit the
+    /// socket closes with 1009 and the result is `Ok(false)`.
+    pub async fn send_message(
+        self: &Arc<Self>,
+        port: &dyn StreamPort,
+        chunk: Chunk,
+        max_message_bytes: u64,
+        minor: u32,
+    ) -> Result<bool, StreamError> {
+        let (kind, bytes) = match chunk {
+            Chunk::Text(t) => (ChunkKind::Text, Bytes::from(t.into_bytes())),
+            Chunk::Binary(b) => (ChunkKind::Binary, b),
+            other => {
+                self.send(port, other).await?;
+                return Ok(true);
+            }
+        };
+        match crate::wire::websocket_message(bytes.len(), max_message_bytes, minor) {
+            crate::wire::MessagePlan::TooBig => {
+                let _ = self.send(port, Chunk::Close(Some(crate::streams::CLOSE_TOO_BIG))).await;
+                Ok(false)
+            }
+            crate::wire::MessagePlan::Send => {
+                let seq = self.reserve(port, kind).await?;
+                self.write(port, &raw_payload(&self.stream, seq, kind, &bytes, false)).await?;
+                Ok(true)
+            }
+            crate::wire::MessagePlan::Fragments(n) => {
+                for (i, piece) in bytes.chunks(crate::wire::INLINE_BODY_BYTES).enumerate() {
+                    let seq = self.reserve(port, kind).await?;
+                    self.write(port, &raw_payload(&self.stream, seq, kind, piece, i + 1 < n)).await?;
+                }
+                Ok(true)
+            }
+        }
+    }
+
+    /// Wait for window space and reserve the next sequence number. Past the
+    /// acknowledgement deadline the stream is abandoned.
+    async fn reserve(self: &Arc<Self>, port: &dyn StreamPort, kind: ChunkKind) -> Result<u64, StreamError> {
         enum Step {
             Go(u64),
             Wait(u64),
             Fail(StreamError),
             Abandon,
         }
-        let kind = chunk.kind();
         let seq = loop {
             let notified = self.notify.notified();
             let step = {
@@ -375,12 +422,13 @@ impl StreamOut {
                 }
             }
         };
-        self.write(port, &chunk, seq).await
+        Ok(seq)
     }
 
-    async fn write(self: &Arc<Self>, port: &dyn StreamPort, chunk: &Chunk, seq: u64) -> Result<(), StreamError> {
+    async fn write(self: &Arc<Self>, port: &dyn StreamPort, payload: &StreamPayload) -> Result<(), StreamError> {
         let request_id = port.next_id();
-        let env = RequestEnvelope::new(request_id.clone(), Request::Stream(chunk.to_payload(&self.stream, seq)));
+        let seq = payload.seq;
+        let env = RequestEnvelope::new(request_id.clone(), Request::Stream(payload.clone()));
         port.register(&request_id, Waiter::StreamAck(self.clone(), seq));
         if port.writer().request(&env).await.is_err() {
             port.unregister(&request_id);
@@ -402,7 +450,7 @@ impl StreamOut {
                 StreamSend::Blocked => return,
             }
         };
-        let _ = self.write(port, &Chunk::Close(Some(CLOSE_ABORTED)), seq).await;
+        let _ = self.write(port, &Chunk::Close(Some(CLOSE_ABORTED)).to_payload(&self.stream, seq)).await;
     }
 
     /// End the stream: `close` with an optional code, then wait until every
@@ -437,6 +485,19 @@ impl StreamOut {
         }
         drop(s);
         self.notify.notify_waiters();
+    }
+}
+
+/// A `text` or `binary` stream payload from raw bytes (a fragment of a
+/// text message need not be UTF-8 on its own).
+fn raw_payload(stream: &str, seq: u64, kind: ChunkKind, bytes: &[u8], continues: bool) -> StreamPayload {
+    StreamPayload {
+        stream: stream.to_string(),
+        seq,
+        chunk: kind,
+        data_b64: Some(b64_encode(bytes)),
+        close_code: None,
+        continues: continues.then_some(true),
     }
 }
 

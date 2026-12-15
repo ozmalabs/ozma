@@ -9,7 +9,7 @@
 //! contracts and publishes events through the core.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -52,7 +52,15 @@ pub struct CapabilityRuntime {
     rules: Rules,
     receipts: Arc<Mutex<Receipts>>,
     ids: Arc<IdGen>,
+    /// The highest contract minor this runtime offers in `hello` (1: ABI
+    /// 1.1, revision 4). Never below the manifest's minor.
+    offer_minor: AtomicU32,
+    /// Leases granted in the last `register` (ABI 1.1).
+    leases: Mutex<Vec<crate::wire::LeaseGrant>>,
 }
+
+/// The contract minor the Rust capability end implements.
+pub const CLIENT_MINOR: u32 = 1;
 
 impl CapabilityRuntime {
     pub fn new(manifest: Arc<Manifest>, capability: Arc<dyn Capability>) -> Arc<Self> {
@@ -66,7 +74,27 @@ impl CapabilityRuntime {
             rules,
             receipts: Arc::new(Mutex::new(Receipts::new(600_000))),
             ids: Arc::new(IdGen::random("k")),
+            offer_minor: AtomicU32::new(CLIENT_MINOR),
+            leases: Mutex::new(Vec::new()),
         })
+    }
+
+    /// Offer at most `minor` in `hello` (for example 0 to speak ABI 1.0
+    /// to a 1.1 core). The manifest's own minor is always offered at least.
+    pub fn set_offer_minor(&self, minor: u32) {
+        self.offer_minor.store(minor, Ordering::Relaxed);
+    }
+
+    fn offered(&self) -> crate::manifest::Abi {
+        let m = self.manifest.contract;
+        let minor = self.offer_minor.load(Ordering::Relaxed).min(CLIENT_MINOR).max(m.minor);
+        crate::manifest::Abi { major: m.major, minor }
+    }
+
+    /// The leases the core granted in `register` (ABI 1.1; empty on 1.0,
+    /// where delivery is core-local).
+    pub fn leases(&self) -> Vec<crate::wire::LeaseGrant> {
+        lock(&self.leases).clone()
     }
 
     pub fn manifest(&self) -> &Arc<Manifest> {
@@ -80,11 +108,24 @@ impl CapabilityRuntime {
         socket: impl AsRef<std::path::Path>,
         launch_handle: &str,
     ) -> Result<Connection, FaultError> {
-        let stream = tokio::net::UnixStream::connect(socket.as_ref())
-            .await
-            .map_err(|e| FaultError::new(Fault::Unavailable, format!("connect: {e}")))?;
-        let endpoint = crate::transport::unix::framed(stream, &self.manifest.id);
-        self.connect_endpoint(endpoint, launch_handle).await
+        // Offer the highest minor first; a core that serves only an older
+        // one answers `unsupported` and closes, so connect again offering
+        // each lower minor down to the manifest's.
+        let top = self.offered();
+        let mut minor = top.minor;
+        loop {
+            let stream = tokio::net::UnixStream::connect(socket.as_ref())
+                .await
+                .map_err(|e| FaultError::new(Fault::Unavailable, format!("connect: {e}")))?;
+            let endpoint = crate::transport::unix::framed(stream, &self.manifest.id);
+            match self.connect_offering(endpoint, launch_handle, minor, None).await {
+                Err(e) if e.fault == Fault::Unsupported && minor > self.manifest.contract.minor => {
+                    debug!(capability = %self.manifest.id, minor, "core refused contract minor; offering a lower one");
+                    minor -= 1;
+                }
+                other => return other,
+            }
+        }
     }
 
     /// Read `OZMA_CAPABILITY_SOCKET` and `OZMA_CAPABILITY_LAUNCH_HANDLE`,
@@ -102,7 +143,37 @@ impl CapabilityRuntime {
         endpoint: Endpoint,
         launch_handle: &str,
     ) -> Result<Connection, FaultError> {
+        let minor = self.offered().minor;
+        self.connect_offering(endpoint, launch_handle, minor, None).await
+    }
+
+    /// Reconnect a generation whose connection was lost (a controller
+    /// restart) with `hello.readmit` (ABI 1.1): `generation` is the one the
+    /// handle is bound to and `phase` the state the worker was in. The
+    /// readmitted connection starts in `registered`; instance receipts are
+    /// kept. Readmit needs ABI 1.1, so this offers minor 1.
+    pub async fn reconnect_endpoint(
+        self: &Arc<Self>,
+        endpoint: Endpoint,
+        launch_handle: &str,
+        readmit: crate::wire::Readmit,
+    ) -> Result<Connection, FaultError> {
+        let minor = self.offered().minor.max(1);
+        self.connect_offering(endpoint, launch_handle, minor, Some(readmit)).await
+    }
+
+    async fn connect_offering(
+        self: &Arc<Self>,
+        endpoint: Endpoint,
+        launch_handle: &str,
+        minor: u32,
+        readmit: Option<crate::wire::Readmit>,
+    ) -> Result<Connection, FaultError> {
         let Endpoint { tx, rx } = endpoint;
+        let offered = crate::manifest::Abi {
+            major: self.manifest.contract.major,
+            minor,
+        };
         let (closed_tx, closed_rx) = watch::channel(false);
         let inner = Arc::new(Inner {
             runtime: self.clone(),
@@ -117,18 +188,22 @@ impl CapabilityRuntime {
             connection: CONNECTIONS.fetch_add(1, Ordering::Relaxed),
             window: AtomicU64::new(8),
             closed: closed_tx,
+            offered,
+            readmit,
+            minor: AtomicU32::new(0),
+            assemblers: Mutex::new(HashMap::new()),
         });
         let reader = inner.clone();
         crate::spawn_named(&format!("ozma-capability-session-{}", self.manifest.id), async move {
             reader.read_loop(rx).await;
         });
-        let offered = self.manifest.contract;
         let request_id = self.ids.next();
         let env = RequestEnvelope::new(
             request_id.clone(),
             Request::Hello(HelloPayload {
                 contract: offered,
                 launch_handle: launch_handle.to_string(),
+                readmit,
             }),
         );
         let (tx, rx) = oneshot::channel();
@@ -254,6 +329,8 @@ impl CoreClient {
                 timeout_ms,
                 on_behalf_of: options.on_behalf_of,
                 context: None,
+                streamed: None,
+                response_stream: None,
             }),
         );
         let value = self.inner.request(env, Sent::Rpc, timeout_ms).await?;
@@ -287,12 +364,22 @@ impl CoreClient {
     pub fn capability(&self) -> &str {
         &self.inner.runtime.manifest.id
     }
+
+    /// The leases the core granted in `register` (ABI 1.1; empty on 1.0).
+    pub fn leases(&self) -> Vec<crate::wire::LeaseGrant> {
+        self.inner.runtime.leases()
+    }
+
+    /// The contract minor this connection negotiated.
+    pub fn minor(&self) -> u32 {
+        self.inner.minor.load(Ordering::Relaxed)
+    }
 }
 
 struct InflightTask {
     abort: tokio::task::AbortHandle,
     effect: Arc<crate::capability::EffectSignal>,
-    receipt: Option<(ReceiptScope, [u8; 32])>,
+    receipt: Option<(ReceiptScope, crate::canonical::Digest)>,
     /// Whether this request counts for drain (lifecycle frames do not).
     drains: bool,
 }
@@ -311,6 +398,13 @@ struct Inner {
     connection: u64,
     window: AtomicU64,
     closed: watch::Sender<bool>,
+    /// The ABI offered in `hello` and the negotiated minor.
+    offered: crate::manifest::Abi,
+    /// The `hello.readmit` sent, if this connection is a reconnect.
+    readmit: Option<crate::wire::Readmit>,
+    minor: AtomicU32,
+    /// WebSocket messages from the core being reassembled (ABI 1.1).
+    assemblers: Mutex<HashMap<String, crate::wire::MessageAssembler>>,
 }
 
 /// Where the frames of an inbound stream go.
@@ -437,9 +531,17 @@ impl Inner {
             return;
         };
         let runtime = &self.runtime;
-        if hello.capability != runtime.manifest.id || hello.contract != runtime.manifest.contract {
+        if hello.capability != runtime.manifest.id || hello.contract != self.offered {
             return;
         }
+        // A readmit must be answered readmitted, for its own generation; a
+        // plain hello never is.
+        match (self.readmit, hello.readmitted) {
+            (Some(r), Some(true)) if r.generation == hello.generation => {}
+            (None, None) => {}
+            _ => return,
+        }
+        self.minor.store(hello.contract.minor, Ordering::Relaxed);
         {
             let mut receipts = lock(&runtime.receipts);
             if receipts.ttl_ms() != hello.receipt_ttl_ms {
@@ -448,12 +550,18 @@ impl Inner {
         }
         self.window.store(u64::from(hello.stream_window), Ordering::Relaxed);
         *lock(&self.streams) = StreamReceiver::new(hello.stream_window as usize);
-        *lock(&self.lifecycle) = Some(Lifecycle::new(hello.generation));
+        *lock(&self.lifecycle) = Some(if self.readmit.is_some() {
+            // Readmitted: registered, whatever phase it was in.
+            Lifecycle::at(hello.generation, LifecycleState::Registered)
+        } else {
+            Lifecycle::new(hello.generation)
+        });
     }
 
     async fn on_frame(self: &Arc<Self>, body: &[u8]) -> Result<(), String> {
         let runtime = &self.runtime;
-        match check_core_request(body, &runtime.manifest, &runtime.rules) {
+        let minor = self.minor.load(Ordering::Relaxed);
+        match check_core_request(body, &runtime.manifest, &runtime.rules, minor) {
             Err(CapabilityFrameError::NotARequest) => {
                 let Ok(Envelope::Response(response)) = parse_envelope(body) else {
                     return Err("unparseable response".into());
@@ -503,12 +611,41 @@ impl Inner {
                     Ok(Disposition::Consume) => self.feed(&env.request_id, p).await,
                 }
             }
+            Request::Lifecycle(p) if p.phase == Phase::Ping => {
+                // Liveness probe: answered by the dispatcher, no state
+                // change, no receipt, no capability code.
+                let checked = lock(&self.lifecycle)
+                    .as_ref()
+                    .map(|l| l.check(Phase::Ping, p.generation))
+                    .unwrap_or_else(|| Err(FaultError::new(Fault::Unavailable, "not bound")));
+                let result = checked.map(|_| Value::Object(Map::new())).map_err(|f| f.fault);
+                let _ = self.writer.respond(&env.request_id, &result).await;
+            }
             Request::Lifecycle(p) => {
+                if p.phase == Phase::Register && self.minor.load(Ordering::Relaxed) >= 1 {
+                    // ABI 1.1: the grants must match the manifest before the
+                    // register handler runs (an inbound check, no receipt).
+                    let leases = p.leases.clone().unwrap_or_default();
+                    if let Err(f) = crate::wire::check_lease_grants(&self.runtime.manifest, &leases) {
+                        warn!(capability = %self.runtime.manifest.id, %f, "register leases refused");
+                        let _ = self.writer.respond(&env.request_id, &Err(f.fault)).await;
+                        return;
+                    }
+                    *lock(&self.runtime.leases) = leases;
+                }
                 let p = p.clone();
                 let me = self.clone();
                 crate::spawn_named("ozma-capability-lifecycle", async move {
                     me.on_lifecycle(env, p).await;
                 });
+            }
+            Request::Rpc(p) if p.is_streamed() => {
+                // A streamed request body: no Rust handler takes one yet.
+                self.drop_body(&env.request_id);
+                let _ = self
+                    .writer
+                    .respond(&env.request_id, &Err(Fault::Unsupported))
+                    .await;
             }
             Request::Http(_) | Request::Rpc(_) | Request::Event(_) => self.on_call(env).await,
             Request::Hello(_) => {}
@@ -516,13 +653,48 @@ impl Inner {
     }
 
     async fn feed(self: &Arc<Self>, request_id: &str, p: &crate::wire::StreamPayload) {
-        let chunk = match Chunk::from_payload(p) {
-            Ok(c) => c,
-            Err(f) => {
+        use crate::wire::Assembled;
+        let assembled = {
+            let mut asm = lock(&self.assemblers);
+            asm.get_mut(&p.stream).map(|a| {
+                p.data_b64
+                    .as_deref()
+                    .map(crate::wire::b64_decode)
+                    .transpose()
+                    .and_then(|d| a.feed(p.chunk, &d.unwrap_or_default(), p.continues()))
+            })
+        };
+        let chunk = match assembled {
+            None => match Chunk::from_payload(p) {
+                Ok(c) => c,
+                Err(f) => {
+                    let _ = self.writer.respond(request_id, &Err(f.fault)).await;
+                    return;
+                }
+            },
+            Some(Err(f)) => {
                 let _ = self.writer.respond(request_id, &Err(f.fault)).await;
                 return;
             }
+            Some(Ok(Assembled::Fragment)) => {
+                lock(&self.streams).consumed(&p.stream);
+                let _ = self.writer.respond(request_id, &ack_value()).await;
+                return;
+            }
+            Some(Ok(Assembled::Message(crate::wire::ChunkKind::Text, b))) => match String::from_utf8(b.to_vec()) {
+                Ok(t) => Chunk::Text(t),
+                Err(_) => {
+                    let _ = self.writer.respond(request_id, &Err(Fault::InvalidRequest)).await;
+                    return;
+                }
+            },
+            Some(Ok(Assembled::Message(_, b))) => Chunk::Binary(b),
+            Some(Ok(Assembled::TooBig)) => Chunk::Close(Some(CLOSE_TOO_BIG)),
+            Some(Ok(Assembled::Discarded | Assembled::Closed)) => Chunk::Close(p.close_code),
         };
+        if matches!(chunk, Chunk::Close(_)) {
+            lock(&self.assemblers).remove(&p.stream);
+        }
         let me = self.clone();
         let stream = p.stream.clone();
         let rid = request_id.to_string();
@@ -820,6 +992,7 @@ impl Inner {
                     principal: None,
                     scopes: None,
                     session: None,
+                    auth_method: None,
                 });
                 let r = capability
                     .rpc(
@@ -949,7 +1122,17 @@ impl Inner {
                 }
                 // Open the inbound side before the 101 goes out.
                 let (tx, inbound) = ChunkStream::channel(self.window());
-                lock(&self.streams).open(stream);
+                {
+                    let mut streams = lock(&self.streams);
+                    streams.open(stream);
+                    streams.set_kind(stream, crate::streams::StreamKind::Websocket);
+                }
+                let minor = self.minor.load(Ordering::Relaxed);
+                let limit = match (&route_limit(&self.runtime.manifest, &p.route), minor) {
+                    (Some(l), 1..) => *l,
+                    _ => crate::wire::WEBSOCKET_MESSAGE_BYTES,
+                };
+                lock(&self.assemblers).insert(stream.to_string(), crate::wire::MessageAssembler::new(limit));
                 lock(&self.feeds).insert(
                     stream.to_string(),
                     Feed {
@@ -960,7 +1143,7 @@ impl Inner {
                         end: None,
                     },
                 );
-                (Ok(head(json!({}))), Some(Streamer::WebSocket(stream.to_string(), inbound, run, p.timeout_ms)))
+                (Ok(head(json!({}))), Some(Streamer::WebSocket(stream.to_string(), inbound, run, p.timeout_ms, limit)))
             }
             _ if status == 101 => (crate::wire::handler_error_result(Operation::Http), None),
             ResponseBody::Full(bytes) if bytes.len() <= INLINE_BODY_BYTES => {
@@ -978,11 +1161,18 @@ impl Inner {
     }
 }
 
+/// A WebSocket route's `max_message_bytes`.
+fn route_limit(m: &Manifest, route: &str) -> Option<u64> {
+    m.route(route).map(crate::manifest::Route::max_message_bytes)
+}
+
 /// Sends a response body or runs a WebSocket after the result went out.
 enum Streamer {
     Bytes(String, Bytes, u64),
     Channel(String, mpsc::Receiver<Bytes>, u64),
-    WebSocket(String, ChunkStream, crate::capability::WsHandler, u64),
+    /// Stream, inbound messages, handler, acknowledgement deadline, and the
+    /// route's `max_message_bytes`.
+    WebSocket(String, ChunkStream, crate::capability::WsHandler, u64, u64),
 }
 
 impl Streamer {
@@ -1009,29 +1199,35 @@ impl Streamer {
                 }
                 let _ = out.finish(&*inner, None).await;
             }
-            Streamer::WebSocket(stream, inbound, run, ack_ms) => {
+            Streamer::WebSocket(stream, inbound, run, ack_ms, limit) => {
                 let out = StreamOut::new(&stream, window, ack_ms);
                 lock(&inner.open_websockets).insert(stream.clone());
                 let (tx, mut rx) = mpsc::channel::<WsMessage>(window.max(1));
                 let socket = WebSocket { rx: inbound, tx };
                 let app = crate::spawn_named("ozma-capability-websocket", run(socket));
                 let mut code = None;
+                let minor = inner.minor.load(Ordering::Relaxed);
                 while let Some(message) = rx.recv().await {
                     let chunk = match message {
-                        WsMessage::Text(t) if t.len() <= INLINE_BODY_BYTES => Chunk::Text(t),
-                        WsMessage::Binary(b) if b.len() <= INLINE_BODY_BYTES => Chunk::Binary(b),
+                        WsMessage::Text(t) => Chunk::Text(t),
+                        WsMessage::Binary(b) => Chunk::Binary(b),
                         WsMessage::Close(c) => {
                             code = Some(c.unwrap_or(1000));
                             break;
                         }
-                        _ => {
-                            code = Some(CLOSE_TOO_BIG);
-                            break;
-                        }
                     };
-                    if out.send(&*inner, chunk).await.is_err() {
-                        app.abort();
-                        return;
+                    match out.send_message(&*inner, chunk, limit, minor).await {
+                        Ok(true) => {}
+                        Ok(false) => {
+                            // Over max_message_bytes: closed with 1009.
+                            app.abort();
+                            lock(&inner.open_websockets).remove(&stream);
+                            return;
+                        }
+                        Err(_) => {
+                            app.abort();
+                            return;
+                        }
                     }
                 }
                 lock(&inner.open_websockets).remove(&stream);

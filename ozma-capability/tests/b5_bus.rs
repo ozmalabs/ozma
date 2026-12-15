@@ -28,6 +28,7 @@ fn user(scopes: &[Scope]) -> Option<Authenticated> {
         principal: Principal { kind: PrincipalKind::User, id: PrincipalId::new("alice").unwrap() },
         scopes: scopes.to_vec(),
         session: SessionId::new("sess-1"),
+        auth_method: None,
     })
 }
 
@@ -41,6 +42,8 @@ fn get(path: &str, auth: Option<Authenticated>) -> HttpCall {
         content_length: None,
         auth,
         request_id: None,
+        upgrade: false,
+        client_cert: None,
     }
 }
 
@@ -567,7 +570,7 @@ impl RawPeer {
         });
         let peer = Arc::new(RawPeer { out, inbound: tokio::sync::Mutex::new(in_rx), pending, held_drain, next: AtomicU64::new(1) });
         let hello = peer
-            .request("hello", json!({"contract": {"major": 1, "minor": 0}, "launch_handle": handle}))
+            .request("hello", json!({"contract": {"major": 1, "minor": 1}, "launch_handle": handle}))
             .await;
         assert!(hello["Ok"]["generation"].is_u64(), "hello: {hello}");
         peer
@@ -624,9 +627,21 @@ impl RawPeer {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn on_behalf_of_is_checked_by_the_host_per_generation() {
     init_tracing();
-    let Some(fix) = Fixture::load(Options::default()).await else { return };
+    let Some(probe) = inputs() else { return };
+    let target = obo_target(&probe).cap;
+    let patched = target.clone();
+    let options = Options {
+        patch: Some(Box::new(move |cap, m| {
+            if cap == patched {
+                allow_overlap(m);
+            }
+        })),
+        ..Default::default()
+    };
+    let Some(fix) = Fixture::load(options).await else { return };
     let inputs = fix.inputs.clone();
     let t = obo_target(&inputs);
+    assert_eq!(t.cap, target);
     let dir = tempfile::tempdir().unwrap();
     let socket = dir.path().join("b5.sock");
     fix.host.serve_unix(&socket).unwrap();
@@ -635,7 +650,7 @@ async fn on_behalf_of_is_checked_by_the_host_per_generation() {
 
     // Generation 2 of the capability is a raw peer; it keeps drain pending
     // so its in-flight request stays in flight after generation 3 serves.
-    let t2 = fix.host.admit(&fix.next_version(&t.cap, "1.0.1", |_| {})).unwrap();
+    let t2 = fix.host.admit(&fix.next_version(&t.cap, "1.0.1", allow_overlap)).unwrap();
     let host = fix.host.clone();
     let tk = t2.clone();
     let activation = tokio::spawn(async move { host.activate(&tk).await });
@@ -674,7 +689,7 @@ async fn on_behalf_of_is_checked_by_the_host_per_generation() {
     }
 
     // Generation 3 serves; generation 2 drains with the request still held.
-    let t3 = fix.host.admit(&fix.next_version(&t.cap, "1.0.2", |_| {})).unwrap();
+    let t3 = fix.host.admit(&fix.next_version(&t.cap, "1.0.2", allow_overlap)).unwrap();
     let host = fix.host.clone();
     let tk = t3.clone();
     let activation = tokio::spawn(async move { host.activate(&tk).await });
@@ -724,6 +739,7 @@ async fn hot_update_fences_provider_generations() {
         patch: Some(Box::new(move |cap, m| {
             if cap == target {
                 m["lifecycle"] = json!({"drain_timeout_ms": DRAIN_MS});
+                allow_overlap(m);
             }
         })),
         ..Default::default()
@@ -776,7 +792,10 @@ async fn hot_update_fences_provider_generations() {
         (ok, failed)
     });
 
-    let doc2 = fix.next_version(&provider, "1.0.1", |m| m["lifecycle"] = json!({"drain_timeout_ms": DRAIN_MS}));
+    let doc2 = fix.next_version(&provider, "1.0.1", |m| {
+        m["lifecycle"] = json!({"drain_timeout_ms": DRAIN_MS});
+        allow_overlap(m);
+    });
     let t2 = fix.host.admit(&doc2).unwrap();
     let new = Stub::new(&provider, &format!("{provider}@{}", t2.generation), fix.schemas.clone(), fix.rec.clone());
     attach(&fix.host, &inputs, &t2, new.clone());
@@ -784,7 +803,7 @@ async fn hot_update_fences_provider_generations() {
     let swapped = std::time::Instant::now();
     assert_eq!(
         activation,
-        ozma_capability::host::Activation::Serving { generation: t2.generation, replaced: Some(g1) }
+        ozma_capability::host::Activation::Serving { generation: t2.generation, replaced: Some(g1), unavailable_ms: None }
     );
     // Calls planned after the swap go to the new generation; let the
     // background calls dispatched before it settle first.
@@ -834,7 +853,7 @@ async fn hot_update_fences_provider_generations() {
     let after_fence = client.call(&contract, 1, &method, args.clone()).await;
     assert_eq!(after_fence.as_ref().err().map(|e| e.fault), Some(Fault::Unavailable), "{after_fence:?}");
     // A new generation serves again.
-    let t3 = fix.host.admit(&fix.next_version(&provider, "1.0.2", |_| {})).unwrap();
+    let t3 = fix.host.admit(&fix.next_version(&provider, "1.0.2", allow_overlap)).unwrap();
     let third = Stub::new(&provider, &format!("{provider}@{}", t3.generation), fix.schemas.clone(), fix.rec.clone());
     attach(&fix.host, &inputs, &t3, third.clone());
     fix.host.activate(&t3).await.unwrap();

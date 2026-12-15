@@ -52,6 +52,7 @@ fn user(scopes: &[Scope]) -> Option<Authenticated> {
         },
         scopes: scopes.to_vec(),
         session: SessionId::new("sess-1"),
+        auth_method: None,
     })
 }
 
@@ -69,6 +70,8 @@ fn call(method: Method, path: &str, body: CallBody, auth: Option<Authenticated>)
         content_length: None,
         auth,
         request_id: None,
+        upgrade: false,
+        client_cert: None,
     }
 }
 
@@ -372,7 +375,7 @@ async fn hot_update_with_requests_in_flight() {
     let activation = host.activate(&t2).await.unwrap();
     assert_eq!(
         activation,
-        ozma_capability::host::Activation::Serving { generation: t2.generation, replaced: Some(t1.generation) }
+        ozma_capability::host::Activation::Serving { generation: t2.generation, replaced: Some(t1.generation), unavailable_ms: None }
     );
     // New requests go to v2 immediately.
     let (_, body) = body_of(host.http(call(Method::Get, "/api/v1/echo/x", CallBody::Empty, user(&[Scope::Read]))).await).await;
@@ -635,7 +638,7 @@ mod unix_socket {
         s.read_exact(&mut b).await.unwrap();
         let hello: Value = serde_json::from_slice(&b).unwrap();
         let mut both = frame(json!({"protocol_version": 1, "request_id": hello["request_id"], "result": {"Ok": {
-            "contract": {"major": 1, "minor": 0}, "capability": "echo", "generation": 4,
+            "contract": hello["payload"]["contract"], "capability": "echo", "generation": 4,
             "max_frame_bytes": 65536, "receipt_ttl_ms": 600000, "stream_window": 8}}}));
         both.extend(frame(json!({"protocol_version": 1, "request_id": "r-1", "operation": "lifecycle",
             "payload": {"phase": "register", "generation": 4, "timeout_ms": 1000}})));
@@ -700,11 +703,11 @@ async fn readmit_reserve_and_fence_before_connect() {
     assert!(!host.handle_valid(&t.launch_handle));
 
     // Re-admission keeps the recorded generation and handle.
-    let r = host.readmit(&doc, 7, "lh-recorded-handle-0001").unwrap();
+    let r = host.readmit(&doc, 7, "lh-recorded-handle-0001", false).unwrap();
     assert_eq!((r.generation, r.launch_handle.as_str()), (7, "lh-recorded-handle-0001"));
-    assert!(host.readmit(&doc, 7, "lh-recorded-handle-0002").is_err(), "known generation");
-    assert!(host.readmit(&doc, 0, "lh-recorded-handle-0003").is_err());
-    assert!(host.readmit(&doc, 8, "no-prefix").is_err());
+    assert!(host.readmit(&doc, 7, "lh-recorded-handle-0002", false).is_err(), "known generation");
+    assert!(host.readmit(&doc, 0, "lh-recorded-handle-0003", false).is_err());
+    assert!(host.readmit(&doc, 8, "no-prefix", false).is_err());
     let closed = host.connection_closed("adopt", 7);
     assert!(closed.is_none(), "not connected yet");
     let conn = host.connect_in_process(&r, Arc::new(Nothing)).await.unwrap();

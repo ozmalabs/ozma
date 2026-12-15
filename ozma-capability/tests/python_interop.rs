@@ -136,6 +136,7 @@ async fn python_worker_against_rust_host() {
         principal: Principal { kind: PrincipalKind::User, id: PrincipalId::new("alice").unwrap() },
         scopes: vec![Scope::Admin],
         session: SessionId::new("s-1"),
+        auth_method: None,
     });
     let (tx, rx) = tokio::sync::mpsc::channel(2);
     tokio::spawn(async move {
@@ -151,6 +152,8 @@ async fn python_worker_against_rust_host() {
             content_length: Some(40_000),
             auth,
             request_id: None,
+            upgrade: false,
+            client_cert: None,
         })
         .await;
     let HttpOutcome::Response { status, body: ReplyBody::Bytes(body), .. } = outcome else {

@@ -3,7 +3,7 @@
 //! `capability-wire-v1.json`) through the crate.
 //!
 //! The vectors are read from `$OZMA_CAPABILITY_VECTORS` or, by default, the
-//! A4 worktree next to this one (`../../sdk-a4/conformance/golden`). When
+//! A4 worktree next to this one (`../../sdk-a44/conformance/golden`). When
 //! neither exists the tests print why and pass without running.
 
 mod common;
@@ -15,7 +15,7 @@ use ozma_capability::fault::{fault_name, http_status, parse_fault, Fault, FAULTS
 use ozma_capability::lifecycle::{Fence, FenceVerdict, Lifecycle};
 use ozma_capability::manifest::{Manifest, ManifestDocument, ManifestError, Method};
 use ozma_capability::protocol::{
-    check_context, check_core_request, check_on_behalf_of, route_rpc, Binding,
+    check_context, check_core_request, check_on_behalf_of, route_rpc, Binding, HandleGate,
     CapabilityFrameError, CoreConnection, InflightAuthority, ProviderState, ReceiveError, Received,
 };
 use ozma_capability::receipts::{needs_receipt, receipt_scope, Begin, ReceiptScope, Receipts};
@@ -364,8 +364,8 @@ fn route_precedence_is_total() {
     for a in &paths {
         for b in &paths {
             let same_shape = matcher.conflict(
-                RouteShape { path: a, methods: None },
-                RouteShape { path: b, methods: None },
+                RouteShape::any(a, None),
+                RouteShape::any(b, None),
             );
             if !same_shape && ozma_capability::routes::overlaps(a, b) {
                 assert_ne!(matcher.precedence(a), matcher.precedence(b), "{a} {b}");
@@ -553,7 +553,7 @@ fn frames() {
         let (outcome, value): (String, Option<Value>) = if row["sender"] == "core" {
             match wire::split_frame(&data) {
                 Err(_) => ("close".into(), None),
-                Ok((body, _)) => match check_core_request(body, &audio, &rules) {
+                Ok((body, _)) => match check_core_request(body, &audio, &rules, 0) {
                     Ok(Some(_)) | Err(CapabilityFrameError::NotARequest) => ("accept".into(), None),
                     Ok(None) => ("discard".into(), None),
                     Err(CapabilityFrameError::Close(_)) => ("close".into(), None),
@@ -580,8 +580,8 @@ fn frames() {
             let lookup = |h: &str| handles.get(h).cloned();
             let a = audio.clone();
             let manifest_of = move |_: &Binding| Some(a.clone());
-            match conn.receive(&data, &lookup, &manifest_of) {
-                Ok(Received::Hello { result, .. }) => ("accept".into(), Some(serde_json::to_value(result).unwrap())),
+            match conn.receive(&data, &HandleGate { handles: &lookup, manifests: &manifest_of }) {
+                Ok(Received::Hello(h)) => ("accept".into(), Some(serde_json::to_value(&h.result).unwrap())),
                 Ok(Received::Request(_)) => ("accept".into(), None),
                 Ok(Received::Response { invalid: true, .. }) => ("backend_unavailable".into(), None),
                 Ok(Received::Response { .. }) => ("accept".into(), None),
@@ -911,6 +911,8 @@ fn on_behalf_of() {
                     principal: v.get("principal").map(|p| serde_json::from_value(p.clone()).unwrap()),
                     scopes: v.get("scopes").map(|p| serde_json::from_value(p.clone()).unwrap()),
                     session: v.get("session").map(|p| serde_json::from_value(p.clone()).unwrap()),
+                    auth_method: None,
+                    deadline_ms: None,
                 },
             )
         })
@@ -998,8 +1000,8 @@ fn revocation() {
                 let a = audio.clone();
                 let manifest_of = move |_: &Binding| Some(a.clone());
                 let conn = conns.get_mut(step["connection"].as_str().unwrap()).unwrap();
-                let (outcome, generation) = match conn.receive(&data, &lookup, &manifest_of) {
-                    Ok(Received::Hello { result, .. }) => ("accept".to_string(), Some(result.generation)),
+                let (outcome, generation) = match conn.receive(&data, &HandleGate { handles: &lookup, manifests: &manifest_of }) {
+                    Ok(Received::Hello(h)) => ("accept".to_string(), Some(h.result.generation)),
                     Ok(_) => ("accept".to_string(), None),
                     Err(ReceiveError::Close(_)) => ("close".to_string(), None),
                     Err(ReceiveError::Refuse(r)) => (fault_name(r.fault.fault).to_string(), None),
@@ -1093,7 +1095,7 @@ fn inbound_order() {
         for p in path {
             lifecycle.apply(*p, lifecycle.generation()).unwrap();
         }
-        let got: Value = match check_core_request(text.as_bytes(), &manifest, &rules) {
+        let got: Value = match check_core_request(text.as_bytes(), &manifest, &rules, 0) {
             Err(CapabilityFrameError::Refuse(_, f)) => json!({"Err": fault_name(f.fault)}),
             Ok(Some(env)) => {
                 let route = match &env.request {
@@ -1171,7 +1173,7 @@ fn publish_checks_schema_before_declaration() {
         let manifest_of = move |_: &Binding| Some(a.clone());
         let mut data = (text.len() as u32).to_be_bytes().to_vec();
         data.extend_from_slice(text.as_bytes());
-        match conn.receive(&data, &lookup, &manifest_of) {
+        match conn.receive(&data, &HandleGate { handles: &lookup, manifests: &manifest_of }) {
             Err(ReceiveError::Refuse(r)) => assert_eq!(r.fault.fault, expect),
             other => panic!("{other:?}"),
         }

@@ -24,12 +24,17 @@ use tracing::{debug, info, warn};
 
 use crate::capability::{Capability, WsMessage};
 use crate::client::CapabilityRuntime;
-use crate::context::{Caller, CoreLiteral, Delegated, EventContext, HttpContext, Principal, Publisher, RpcContext, SessionId};
-use crate::fault::{Fault, FaultError};
-use crate::manifest::{Abi, Manifest, ManifestDocument, ManifestError, Method, Route, TopicRef};
-use crate::protocol::{
-    check_on_behalf_of, Binding, CoreConnection, InflightAuthority, ReceiveError, Received,
+use crate::context::{
+    AuthMethod, Caller, ClientCert, CoreLiteral, Delegated, EventContext, HttpContext, Principal, Publisher,
+    RpcContext, SessionId,
 };
+use crate::fault::{Fault, FaultError};
+use crate::manifest::{Abi, Manifest, ManifestDocument, ManifestError, Method, Route, RouteKind, TopicRef};
+use crate::protocol::{
+    check_on_behalf_of, Binding, CoreConnection, HelloGate, InflightAuthority, ReceiveError, Received,
+};
+use crate::streams::StreamKind;
+use crate::wire::{Assembled, ChunkKind, CoreReceipts, LeaseGrant, MessageAssembler};
 use crate::receipts::{Begin, ReceiptScope, Receipts};
 use crate::routes::{resolve, Resolution, RouteShape};
 use crate::scopes::Scope;
@@ -51,8 +56,247 @@ use crate::Rules;
 /// WebSocket close code when the principal's session or credential is revoked.
 pub const CLOSE_POLICY: u16 = 1008;
 
-/// Headers the core removes before forwarding.
-pub const STRIPPED_HEADERS: [&str; 3] = ["authorization", "cookie", "proxy-authorization"];
+/// Credential headers the core removes before forwarding, on every route
+/// (a client-supplied `x-ozma-client-cert` included, so legacy code that
+/// read it cannot be fooled).
+pub const STRIPPED_HEADERS: [&str; 4] = ["authorization", "cookie", "proxy-authorization", "x-ozma-client-cert"];
+
+/// Hop-by-hop headers, removed from requests and responses; body framing
+/// is the wire's.
+pub const HOP_BY_HOP: [&str; 7] = ["connection", "keep-alive", "proxy-connection", "te", "trailer", "transfer-encoding", "upgrade"];
+
+/// Headers the edge forwards from a client request: credential and
+/// hop-by-hop headers and every name starting with `ozma-` are removed on
+/// every route; names are lowercased.
+pub fn edge_request_headers(headers: impl IntoIterator<Item = (String, String)>) -> Vec<(String, String)> {
+    headers
+        .into_iter()
+        .map(|(n, v)| (n.to_ascii_lowercase(), v))
+        .filter(|(n, _)| !STRIPPED_HEADERS.contains(&n.as_str()) && !HOP_BY_HOP.contains(&n.as_str()) && !n.starts_with("ozma-"))
+        .collect()
+}
+
+/// The forwarded query: on a WebSocket route the edge authenticates the
+/// upgrade by a `token` query parameter and removes every one; on an `http`
+/// route `token` is an ordinary parameter.
+pub fn edge_query(query: &str, kind: RouteKind) -> String {
+    if kind != RouteKind::Websocket {
+        return query.to_string();
+    }
+    query
+        .split('&')
+        .filter(|p| !p.is_empty() && p.split('=').next() != Some("token"))
+        .collect::<Vec<_>>()
+        .join("&")
+}
+
+/// Whether the edge forwards one `set-cookie`: a name the capability may
+/// set, `Secure`, `HttpOnly`, `SameSite` `Lax` or `Strict`, and no `Domain`.
+pub fn set_cookie_allowed(value: &str, names: &[String]) -> bool {
+    let mut parts = value.split(';').map(str::trim);
+    let name = parts.next().unwrap_or("").split('=').next().unwrap_or("").trim();
+    let mut secure = false;
+    let mut http_only = false;
+    let mut same_site_ok = false;
+    let mut domain = false;
+    for part in parts {
+        let (k, v) = part.split_once('=').map_or((part, ""), |(k, v)| (k.trim(), v.trim()));
+        match k.to_ascii_lowercase().as_str() {
+            "secure" => secure = true,
+            "httponly" => http_only = true,
+            "samesite" => same_site_ok = v.eq_ignore_ascii_case("lax") || v.eq_ignore_ascii_case("strict"),
+            "domain" => domain = true,
+            _ => {}
+        }
+    }
+    names.iter().any(|n| n == name) && secure && http_only && same_site_ok && !domain
+}
+
+/// Headers the edge forwards from a capability's `http` result: hop-by-hop
+/// headers, `ozma-*` (instructions to the edge) and `content-length` (the
+/// edge's own) are removed; `set-cookie` only on routes local policy lists
+/// under `set_cookie` for the capability, for the names in
+/// `set_cookie_names`.
+pub fn edge_response_headers(
+    capability: &str,
+    route_id: &str,
+    headers: Vec<(String, String)>,
+    policy: &RoutePolicy,
+) -> Vec<(String, String)> {
+    let listed = policy.set_cookie.get(capability).is_some_and(|r| r.iter().any(|r| r == route_id));
+    let names = policy.set_cookie_names.get(capability).map(Vec::as_slice).unwrap_or(&[]);
+    headers
+        .into_iter()
+        .filter(|(n, v)| {
+            let n = n.to_ascii_lowercase();
+            if HOP_BY_HOP.contains(&n.as_str()) || n.starts_with("ozma-") || n == "content-length" {
+                return false;
+            }
+            if n == "set-cookie" {
+                let ok = listed && set_cookie_allowed(v, names);
+                if !ok {
+                    debug!(capability, route = route_id, "set-cookie dropped at the edge");
+                }
+                return ok;
+            }
+            true
+        })
+        .collect()
+}
+
+/// What the core does with a connection whose `hello` it refused. A4.5
+/// defines whether a worker may send another hello; until then the core
+/// closes the connection ([`HelloRefusal::Close`]). `Retry` keeps it open
+/// for up to `attempts` refused hellos (the reference checker's model).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HelloRefusal {
+    Close,
+    Retry { attempts: u32 },
+}
+
+/// The liveness probe (ABI 1.1 `ping`, `health` on 1.0): enabled by
+/// default, every `ping_interval_ms` of the manifest with `ping_timeout_ms`;
+/// the overrides replace both for every capability (tests).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LivenessConfig {
+    pub enabled: bool,
+    pub interval: Option<Duration>,
+    pub timeout: Option<Duration>,
+}
+
+impl Default for LivenessConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            interval: None,
+            timeout: None,
+        }
+    }
+}
+
+/// A generation whose leases are granted, as a [`LeaseProvider`] sees it.
+#[derive(Debug, Clone)]
+pub struct LeaseHolder<'a> {
+    pub capability: &'a str,
+    pub generation: u64,
+    pub manifest: &'a Manifest,
+    /// The contract minor the generation's connection negotiated: on 1.1
+    /// the records travel in `register`; on 1.0 delivery is core-local.
+    pub minor: u32,
+}
+
+/// Grants, releases and fences the leases of capability generations
+/// (A4.4 Resources). The host calls [`LeaseProvider::grant`] right before
+/// `register` (in a hand-off, after the previous generation released), and
+/// delivers the records in `register` on a 1.1 connection; on a 1.0
+/// connection delivery is core-local. Exclusive leases carry an epoch.
+pub trait LeaseProvider: Send + Sync + 'static {
+    /// Every lease of the manifest, granted to the generation: one record
+    /// per lease request, none missing and none added. `overlap` says
+    /// whether another generation of the capability may still hold the
+    /// leases that allow overlap (a hot update without hand-off).
+    fn grant(&self, holder: &LeaseHolder<'_>, overlap: bool) -> Result<Vec<LeaseGrant>, FaultError>;
+    /// A generation readmitted after a core restart keeps its leases as
+    /// granted (not delivered again). The default does nothing.
+    fn restore(&self, _holder: &LeaseHolder<'_>) -> Result<(), FaultError> {
+        Ok(())
+    }
+    /// The generation unregistered: release what it holds.
+    fn release(&self, capability: &str, generation: u64);
+    /// The generation is hung or gone: revoke without its cooperation.
+    fn fence(&self, capability: &str, generation: u64) {
+        self.release(capability, generation)
+    }
+}
+
+/// Maps a manifest lease to a host resource and the record field the
+/// worker receives, for [`TableLeases`].
+pub type LeaseResolver = dyn Fn(&Manifest, &crate::manifest::Lease) -> Result<(crate::leases::ResourceKey, LeaseGrant), FaultError> + Send + Sync;
+
+/// A [`LeaseProvider`] over the host [`crate::leases::LeaseTable`]: each
+/// generation is a holder `<capability>/g<generation>`; exclusive leases
+/// get the table's epoch. The resolver picks the resource and the record
+/// field; [`TableLeases::placeholder`] gives development values (storage
+/// under a root directory, settings by name, a loopback port, opaque
+/// handles, the manifest's own egress destination).
+pub struct TableLeases {
+    pub table: crate::leases::LeaseTable,
+    resolver: Box<LeaseResolver>,
+}
+
+impl TableLeases {
+    pub fn new(table: crate::leases::LeaseTable, resolver: Box<LeaseResolver>) -> Self {
+        Self { table, resolver }
+    }
+
+    /// Development values; storage paths under `root`.
+    pub fn placeholder(table: crate::leases::LeaseTable, root: std::path::PathBuf) -> Self {
+        Self::new(
+            table,
+            Box::new(move |m, l| {
+                use crate::manifest::LeaseKind;
+                let key = crate::leases::ResourceKey::new(l.kind, format!("{}/{}", m.id, l.id));
+                let mut g = LeaseGrant::new(l.id.clone(), l.kind);
+                match l.kind {
+                    LeaseKind::Storage | LeaseKind::Device => {
+                        g.path = Some(root.join(&m.id).join(&l.id).display().to_string());
+                    }
+                    LeaseKind::Setting => g.name = Some(l.name.clone()),
+                    LeaseKind::Port => g.address = Some("127.0.0.1:0".into()),
+                    LeaseKind::Secret | LeaseKind::HostNetwork | LeaseKind::HostService => {
+                        g.handle = Some(format!("lease-{}", crate::session::random_token(12)));
+                    }
+                    LeaseKind::Network => {
+                        g.egress = Some(
+                            l.egress
+                                .as_ref()
+                                .and_then(|e| {
+                                    Some(crate::wire::EgressDestination {
+                                        protocol: e.protocol?,
+                                        host: e.host.clone()?,
+                                        port: e.port?,
+                                    })
+                                })
+                                .into_iter()
+                                .collect(),
+                        );
+                    }
+                }
+                Ok((key, g))
+            }),
+        )
+    }
+
+    fn holder(capability: &str, generation: u64) -> crate::leases::Holder {
+        crate::leases::Holder::new(capability, format!("g{generation}"))
+    }
+}
+
+impl LeaseProvider for TableLeases {
+    fn grant(&self, h: &LeaseHolder<'_>, overlap: bool) -> Result<Vec<LeaseGrant>, FaultError> {
+        use crate::manifest::{LeaseUse, Overlap};
+        let holder = Self::holder(h.capability, h.generation);
+        let mut out = Vec::new();
+        for lease in &h.manifest.resources {
+            let (key, mut record) = (self.resolver)(h.manifest, lease)?;
+            let conflict = |e: crate::leases::LeaseError| FaultError::new(Fault::Conflict, e.to_string());
+            let grant = match lease.use_ {
+                LeaseUse::Shared => self.table.grant(&key, LeaseUse::Shared, &holder).map_err(conflict)?,
+                LeaseUse::Exclusive if overlap && lease.overlap() == Overlap::Allow => {
+                    self.table.grant_overlapping(&key, &holder).map_err(conflict)?
+                }
+                LeaseUse::Exclusive => self.table.grant(&key, LeaseUse::Exclusive, &holder).map_err(conflict)?,
+            };
+            record.epoch = (lease.use_ == LeaseUse::Exclusive).then_some(grant.epoch.max(1));
+            out.push(record);
+        }
+        Ok(out)
+    }
+
+    fn release(&self, capability: &str, generation: u64) {
+        self.table.release_all(&Self::holder(capability, generation));
+    }
+}
 
 /// Host configuration.
 #[derive(Clone)]
@@ -68,6 +312,24 @@ pub struct HostConfig {
     pub connect_timeout: Duration,
     /// Peer UIDs allowed on the Unix socket. `None`: the core's own UID.
     pub allowed_uids: Option<Vec<u32>>,
+    /// What happens after a refused `hello` (default: close).
+    pub hello_refusal: HelloRefusal,
+    pub liveness: LivenessConfig,
+    /// Lease grants and their delivery in `register` (ABI 1.1).
+    pub leases: Arc<dyn LeaseProvider>,
+    /// After a core restart, how long a `hello` with a launch handle the
+    /// host does not know yet is held for the workload backend to readmit
+    /// it ([`Host::readmit`]) before it is refused; ends early at
+    /// [`Host::end_readmission`]. Zero: refused at once.
+    pub readmission_window: Duration,
+    /// Whether this core still holds the receipts of requests that
+    /// readmitted generations sent before its restart (it does not persist
+    /// them: `lost`).
+    pub core_receipts: CoreReceipts,
+    /// Capabilities whose `set-cookie` response headers the edge forwards
+    /// unfiltered: core-local and transitional, for the legacy capability
+    /// that still serves the old controller's own login (removed with it).
+    pub set_cookie_passthrough: std::collections::BTreeSet<String>,
 }
 
 impl HostConfig {
@@ -81,6 +343,15 @@ impl HostConfig {
             event_queue: 256,
             connect_timeout: Duration::from_secs(10),
             allowed_uids: None,
+            hello_refusal: HelloRefusal::Close,
+            liveness: LivenessConfig::default(),
+            leases: Arc::new(TableLeases::placeholder(
+                crate::leases::LeaseTable::new(),
+                std::env::temp_dir().join("ozma-capability-leases"),
+            )),
+            readmission_window: Duration::ZERO,
+            core_receipts: CoreReceipts::Lost,
+            set_cookie_passthrough: Default::default(),
         }
     }
 
@@ -98,6 +369,9 @@ pub struct CoreCall {
     pub method: String,
     pub args: Map<String, Value>,
     pub delegated: Option<Delegated>,
+    /// The time the caller still waits, capped by an `on_behalf_of`
+    /// request's remaining deadline (A4.5).
+    pub timeout_ms: u64,
 }
 
 /// The core's own contracts (`org.ozma.controller.core` and similar).
@@ -173,6 +447,14 @@ struct Generation {
     connected_rx: Option<oneshot::Receiver<()>>,
     /// Fenced by the workload backend: no connection may bind any more.
     fenced: bool,
+    /// The core holds a registration record: the generation reached
+    /// `register` (in this process, or as the workload backend recorded it
+    /// before a restart). A reconnect must then say `readmit`.
+    registered_record: bool,
+    /// Admitted from the backend's record after a core restart.
+    recorded: bool,
+    /// The current connection was readmitted (`hello.readmit`).
+    readmitted: bool,
 }
 
 #[derive(Default)]
@@ -210,6 +492,10 @@ struct State {
     next_generation: u64,
     capabilities: BTreeMap<String, CapabilityEntry>,
     handles: HashMap<String, Binding>,
+    /// Holds on `register` per capability ([`Host::hold_registration`]).
+    holds: HashMap<String, watch::Sender<u32>>,
+    /// Unavailability of the last hand-off per capability, in ms.
+    handoff_ms: HashMap<String, u64>,
 }
 
 /// The capability host. Cheap to clone.
@@ -227,6 +513,12 @@ struct HostInner {
     receipts: Mutex<Receipts>,
     bus: Bus,
     socket: Mutex<Option<std::path::PathBuf>>,
+    /// Signalled when a launch handle is issued or the readmission window
+    /// ends.
+    handles_changed: Notify,
+    readmission_open: AtomicBool,
+    /// Signalled when a generation starts serving.
+    serving_changed: Notify,
 }
 
 /// Authenticated caller, as the edge's auth layer established it.
@@ -236,6 +528,8 @@ pub struct Authenticated {
     /// Granted scopes, unexpanded.
     pub scopes: Vec<Scope>,
     pub session: Option<SessionId>,
+    /// How the edge authenticated the principal (sent on 1.1 connections).
+    pub auth_method: Option<AuthMethod>,
 }
 
 /// Request body handed to [`Host::http`].
@@ -262,6 +556,11 @@ pub struct HttpCall {
     /// A client-chosen request ID for retries (receipt replay); otherwise
     /// the core assigns a fresh one.
     pub request_id: Option<String>,
+    /// A WebSocket upgrade request (decides between an `http` and a
+    /// `websocket` route on one template).
+    pub upgrade: bool,
+    /// The TLS client certificate the edge verified, if any.
+    pub client_cert: Option<ClientCert>,
 }
 
 /// A WebSocket accepted by a capability.
@@ -269,6 +568,10 @@ pub struct WsPipe {
     pub to_capability: mpsc::Sender<WsMessage>,
     pub from_capability: ChunkStream,
     pub headers: Vec<(String, String)>,
+    /// The largest client message the capability takes (the route's
+    /// `max_message_bytes` on a 1.1 connection, 32 KiB on 1.0); a larger
+    /// one closes the socket with 1009.
+    pub max_message_bytes: u64,
 }
 
 impl std::fmt::Debug for WsPipe {
@@ -301,6 +604,9 @@ pub enum HttpOutcome {
     MethodNotAllowed,
     Unauthenticated,
     PayloadTooLarge,
+    /// Bad body framing (repeated or malformed `content-length`, or one
+    /// with `transfer-encoding`): 400 before dispatch.
+    BadRequest,
     Fault(Fault),
 }
 
@@ -326,6 +632,9 @@ struct Subscriber {
     notify: Notify,
 }
 
+/// One subscriber's queue. `dropped` counts every event the subscriber
+/// lost since its last delivery: queue overflow, a failed delivery
+/// (fault, timeout, lost connection) and events that could not wait for it.
 #[derive(Default)]
 struct SubscriberQueue {
     events: VecDeque<BusEvent>,
@@ -337,6 +646,7 @@ struct LocalSubscriber {
     subscription: TopicRef,
     tx: mpsc::Sender<LocalEvent>,
     seq: u64,
+    dropped: u64,
 }
 
 #[derive(Default)]
@@ -348,8 +658,66 @@ struct Bus {
 /// Result of starting a generation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Activation {
-    /// Serving; `replaced` is the generation it took over from.
-    Serving { generation: u64, replaced: Option<u64> },
+    /// Serving; `replaced` is the generation it took over from. After a
+    /// hand-off, `unavailable_ms` is how long the capability answered
+    /// `unavailable` (from stopping dispatch to N until N+1 served).
+    Serving {
+        generation: u64,
+        replaced: Option<u64>,
+        unavailable_ms: Option<u64>,
+    },
+}
+
+/// A hold on `register` for a capability ([`Host::hold_registration`]);
+/// dropping it releases the hold.
+pub struct RegistrationHold {
+    tx: watch::Sender<u32>,
+}
+
+impl Drop for RegistrationHold {
+    fn drop(&mut self) {
+        self.tx.send_modify(|n| *n = n.saturating_sub(1));
+    }
+}
+
+/// The host's view of the reconnect rules (see [`HelloGate`]).
+struct HostGate<'a> {
+    inner: &'a HostInner,
+}
+
+impl HelloGate for HostGate<'_> {
+    fn binding(&self, launch_handle: &str) -> Option<Binding> {
+        lock(&self.inner.state).handles.get(launch_handle).cloned()
+    }
+
+    fn manifest(&self, b: &Binding) -> Option<Arc<Manifest>> {
+        lock(&self.inner.state)
+            .capabilities
+            .get(&b.capability)
+            .and_then(|c| c.generations.get(&b.generation))
+            .map(|g| g.manifest.clone())
+    }
+
+    fn connected(&self, b: &Binding) -> bool {
+        lock(&self.inner.state)
+            .capabilities
+            .get(&b.capability)
+            .and_then(|c| c.generations.get(&b.generation))
+            .and_then(|g| g.conn.as_ref())
+            .is_some_and(|c| !c.closed.load(Ordering::SeqCst))
+    }
+
+    fn registered(&self, b: &Binding) -> Option<bool> {
+        lock(&self.inner.state)
+            .capabilities
+            .get(&b.capability)
+            .and_then(|c| c.generations.get(&b.generation))
+            .map(|g| g.registered_record)
+    }
+
+    fn core_receipts(&self) -> CoreReceipts {
+        self.inner.config.core_receipts
+    }
 }
 
 impl Host {
@@ -365,8 +733,82 @@ impl Host {
                 receipts: Mutex::new(Receipts::new(ttl)),
                 bus: Bus::default(),
                 socket: Mutex::new(None),
+                handles_changed: Notify::new(),
+                readmission_open: AtomicBool::new(true),
+                serving_changed: Notify::new(),
             }),
         }
+    }
+
+    /// End the readmission window early (every recorded generation was
+    /// readmitted or fenced): `hello`s with unknown handles are refused.
+    pub fn end_readmission(&self) {
+        self.inner.readmission_open.store(false, Ordering::SeqCst);
+        self.inner.handles_changed.notify_waiters();
+    }
+
+    /// Hold `register` for every generation of `capability` until the hold
+    /// is dropped: a generation may connect and say `hello` (early hello),
+    /// then waits. The controller uses it to start the next owner before it
+    /// stops the current one, shortening the hand-off window.
+    pub fn hold_registration(&self, capability: &str) -> RegistrationHold {
+        let mut state = lock(&self.inner.state);
+        let tx = state.holds.entry(capability.to_string()).or_insert_with(|| watch::channel(0).0).clone();
+        tx.send_modify(|n| *n += 1);
+        RegistrationHold { tx }
+    }
+
+    /// How long the last hand-off of `capability` answered `unavailable`.
+    pub fn last_handoff_ms(&self, capability: &str) -> Option<u64> {
+        lock(&self.inner.state).handoff_ms.get(capability).copied()
+    }
+
+    /// Whether a generation's connection is bound (its `hello` accepted).
+    pub fn connected(&self, capability: &str, generation: u64) -> bool {
+        HostGate { inner: &self.inner }.connected(&Binding {
+            capability: capability.into(),
+            generation,
+        })
+    }
+
+    /// The negotiated contract minor of a generation's connection.
+    pub fn negotiated_minor(&self, capability: &str, generation: u64) -> Option<u32> {
+        self.conn_of(capability, generation).ok().map(|c| c.minor)
+    }
+
+    /// Admit a set of new capabilities at once: every signature is
+    /// verified, then the loaded set plus all of them is checked as one
+    /// set, so capabilities that subscribe exactly to each other's topics
+    /// (or are listed in any order) are admitted together. Returns the
+    /// tickets in dependency-first order. Nothing is admitted if any check
+    /// fails. An update of a loaded capability goes through [`Host::admit`].
+    pub fn admit_set(&self, docs: &[ManifestDocument]) -> Result<Vec<Ticket>, HostError> {
+        for d in docs {
+            self.inner.verifier.verify(d)?;
+        }
+        let rules = &self.inner.config.rules;
+        let set_rules = SetRules {
+            routes: &*rules.routes,
+            topics: &*rules.topics,
+            policy: &self.inner.config.route_policy,
+        };
+        let manifests: Vec<Arc<Manifest>> = docs.iter().map(|d| Arc::new(d.manifest.clone())).collect();
+        let mut state = lock(&self.inner.state);
+        if let Some(m) = manifests.iter().find(|m| state.capabilities.contains_key(&m.id)) {
+            return Err(FaultError::new(Fault::Conflict, format!("{} is already loaded; admit an update instead", m.id)).into());
+        }
+        let loaded: Vec<Arc<Manifest>> = state.capabilities.values().filter_map(|c| c.loaded().cloned()).collect();
+        let mut set: Vec<&Manifest> = loaded.iter().map(|m| &**m).collect();
+        set.extend(manifests.iter().map(|m| &**m));
+        let plan = verify_set(&set, &self.inner.config.core, &set_rules)?;
+        let mut tickets = Vec::new();
+        for id in &plan.order {
+            let Some(manifest) = manifests.iter().find(|m| &m.id == id) else { continue };
+            tickets.push(Self::insert_generation(&mut state, manifest.clone(), None)?);
+        }
+        drop(state);
+        self.inner.handles_changed.notify_waiters();
+        Ok(tickets)
     }
 
     pub fn config(&self) -> &HostConfig {
@@ -384,13 +826,24 @@ impl Host {
     /// workload backend still owns (re-adoption after a core restart): the
     /// same checks as [`Host::admit`], but with the generation number and
     /// launch handle the backend recorded, so the running worker can bind
-    /// again with the handle it already holds. The generation must be unknown
-    /// to this host; later generations are numbered above it.
-    pub fn readmit(&self, doc: &ManifestDocument, generation: u64, launch_handle: &str) -> Result<Ticket, HostError> {
+    /// again with the handle it already holds. `registered` is the
+    /// backend's record of whether the generation reached `register`: a
+    /// registered generation reconnects only with `hello.readmit` (ABI 1.1)
+    /// and continues in `registered` (health, then serve) without its
+    /// leases being delivered again; one that had not registered connects
+    /// with a plain `hello`. The generation must be unknown to this host;
+    /// later generations are numbered above it.
+    pub fn readmit(&self, doc: &ManifestDocument, generation: u64, launch_handle: &str, registered: bool) -> Result<Ticket, HostError> {
         if generation == 0 || !launch_handle.starts_with("lh-") || launch_handle.len() < 8 {
             return Err(FaultError::new(Fault::InvalidRequest, "invalid generation or launch handle").into());
         }
-        self.admit_with(doc, Some((generation, launch_handle.to_string())))
+        let ticket = self.admit_with(doc, Some((generation, launch_handle.to_string())))?;
+        if let Ok(g) = self.generation_mut(&mut lock(&self.inner.state), &ticket.capability, generation) {
+            g.registered_record = registered;
+            g.recorded = true;
+        }
+        self.inner.handles_changed.notify_waiters();
+        Ok(ticket)
     }
 
     /// Number later generations above `at_least`. A core that restarts calls
@@ -432,6 +885,13 @@ impl Host {
             set.push(&manifest);
             verify_set(&set, &self.inner.config.core, &set_rules)?;
         }
+        let ticket = Self::insert_generation(&mut state, manifest, assigned)?;
+        drop(state);
+        self.inner.handles_changed.notify_waiters();
+        Ok(ticket)
+    }
+
+    fn insert_generation(state: &mut State, manifest: Arc<Manifest>, assigned: Option<(u64, String)>) -> Result<Ticket, HostError> {
         let (generation, launch_handle) = match assigned {
             Some((generation, handle)) => {
                 let known = state
@@ -465,6 +925,9 @@ impl Host {
                     connected: Some(tx),
                     connected_rx: Some(rx),
                     fenced: false,
+                    registered_record: false,
+                    recorded: false,
+                    readmitted: false,
                 },
             );
         state.handles.insert(
@@ -497,8 +960,16 @@ impl Host {
 
     /// Connect an in-process Rust capability to an admitted generation.
     pub fn attach_in_process(&self, ticket: &Ticket, capability: Arc<dyn Capability>) -> Arc<CapabilityRuntime> {
+        self.attach_in_process_at(ticket, capability, self.inner.config.abi().minor)
+    }
+
+    /// [`Host::attach_in_process`] offering at most contract minor `minor`:
+    /// 0 for a capability whose grants the core hands over in-process
+    /// (Rust values, core-local delivery) rather than in `register`.
+    pub fn attach_in_process_at(&self, ticket: &Ticket, capability: Arc<dyn Capability>, minor: u32) -> Arc<CapabilityRuntime> {
         let runtime = CapabilityRuntime::with_rules(ticket.manifest.clone(), capability, self.inner.config.rules.clone());
-        self.attach_runtime(ticket, runtime.clone());
+        runtime.set_offer_minor(minor.min(self.inner.config.abi().minor));
+        self.attach_prepared(ticket, runtime.clone());
         runtime
     }
 
@@ -510,6 +981,7 @@ impl Host {
         capability: Arc<dyn Capability>,
     ) -> Result<crate::client::Connection, FaultError> {
         let runtime = CapabilityRuntime::with_rules(ticket.manifest.clone(), capability, self.inner.config.rules.clone());
+        runtime.set_offer_minor(self.inner.config.abi().minor);
         let (core_end, cap_end) = crate::transport::in_process();
         let host = self.clone();
         crate::spawn_named(&format!("ozma-capability-host-{}", ticket.capability), async move {
@@ -521,6 +993,11 @@ impl Host {
     /// Connect an existing runtime (for example one that keeps its instance
     /// receipts across generations) to an admitted generation.
     pub fn attach_runtime(&self, ticket: &Ticket, runtime: Arc<CapabilityRuntime>) {
+        runtime.set_offer_minor(self.inner.config.abi().minor);
+        self.attach_prepared(ticket, runtime);
+    }
+
+    fn attach_prepared(&self, ticket: &Ticket, runtime: Arc<CapabilityRuntime>) {
         let (core_end, cap_end) = crate::transport::in_process();
         let host = self.clone();
         crate::spawn_named(&format!("ozma-capability-host-{}", ticket.capability), async move {
@@ -579,55 +1056,91 @@ impl Host {
         }))
     }
 
+    /// The launch handle of a frame that is a `hello`, if any.
+    fn hello_handle(body: &[u8]) -> Option<String> {
+        match crate::wire::parse_envelope(body).ok()? {
+            crate::wire::Envelope::Request {
+                operation: crate::wire::Operation::Hello,
+                payload,
+                ..
+            } => payload.get("launch_handle")?.as_str().map(str::to_string),
+            _ => None,
+        }
+    }
+
+    /// While the readmission window is open, wait for the workload backend
+    /// to readmit the generation a `hello`'s unknown handle belongs to.
+    async fn await_handle(&self, body: &[u8]) {
+        let window = self.inner.config.readmission_window;
+        if window.is_zero() {
+            return;
+        }
+        let Some(handle) = Self::hello_handle(body) else { return };
+        let until = Instant::now() + window;
+        loop {
+            let changed = self.inner.handles_changed.notified();
+            if lock(&self.inner.state).handles.contains_key(&handle) || !self.inner.readmission_open.load(Ordering::SeqCst) {
+                return;
+            }
+            if tokio::time::timeout_at(until, changed).await.is_err() {
+                return;
+            }
+        }
+    }
+
     async fn serve_connection(&self, endpoint: Endpoint, peer: Option<ozma_broker_contracts::PeerCredentials>) {
         let Endpoint { tx, mut rx } = endpoint;
         let config = &self.inner.config;
         let writer = Writer::new(tx);
         let mut proto = CoreConnection::new(config.abi(), config.receipt_ttl_ms, config.stream_window);
-        // Hello.
-        let first = match tokio::time::timeout(config.connect_timeout, rx.recv()).await {
-            Ok(Some(Ok(body))) => body,
-            _ => return,
-        };
-        let inner = self.inner.clone();
-        let lookup = |h: &str| lock(&inner.state).handles.get(h).cloned();
-        let manifest_of = |b: &Binding| {
-            lock(&inner.state)
-                .capabilities
-                .get(&b.capability)
-                .and_then(|c| c.generations.get(&b.generation))
-                .map(|g| g.manifest.clone())
-        };
-        let (binding, hello_id, result) = match proto.receive_body(&first, &lookup, &manifest_of) {
-            Ok(Received::Hello {
-                request_id,
-                result,
-                binding,
-            }) => (binding, request_id, result),
-            Err(ReceiveError::Refuse(r)) => {
-                let _ = writer.respond(&r.request_id, &Err(r.fault.fault)).await;
-                // A refused hello leaves the connection unbound; close it.
-                writer.close();
-                return;
+        let mut refused = 0u32;
+        // Hello (again after a refusal only under `HelloRefusal::Retry`).
+        let accepted = loop {
+            let first = match tokio::time::timeout(config.connect_timeout, rx.recv()).await {
+                Ok(Some(Ok(body))) => body,
+                _ => return,
+            };
+            self.await_handle(&first).await;
+            let decided = proto.receive_body(&first, &HostGate { inner: &self.inner });
+            match decided {
+                Ok(Received::Hello(h)) => break h,
+                Err(ReceiveError::Refuse(r)) => {
+                    let _ = writer.respond(&r.request_id, &Err(r.fault.fault)).await;
+                    debug!(fault = %r.fault, "hello refused");
+                    refused += 1;
+                    match config.hello_refusal {
+                        HelloRefusal::Retry { attempts } if refused < attempts => continue,
+                        // A refused hello leaves the connection unbound; close it.
+                        _ => {
+                            writer.close();
+                            return;
+                        }
+                    }
+                }
+                _ => {
+                    writer.close();
+                    return;
+                }
             }
-            _ => {
-                writer.close();
-                return;
-            }
         };
+        let binding = accepted.binding.clone();
+        let readmitted = accepted.hello.readmit.is_some();
         let Some(manifest) = proto.manifest.clone() else {
             writer.close();
             return;
         };
+        let minor = proto.minor;
         let (closed_tx, _) = watch::channel(false);
         let conn = Arc::new(Conn {
             closed_tx,
             binding: binding.clone(),
             manifest,
+            minor,
             writer,
             proto: Mutex::new(proto),
             waiters: Outstanding::default(),
             feeds: Mutex::new(HashMap::new()),
+            assemblers: Mutex::new(HashMap::new()),
             authority: Mutex::new(HashMap::new()),
             websockets: Mutex::new(HashMap::new()),
             closed: AtomicBool::new(false),
@@ -640,33 +1153,50 @@ impl Host {
                 .get_mut(&binding.capability)
                 .and_then(|c| c.generations.get_mut(&binding.generation))
             {
-                Some(g) if g.conn.is_none() && !g.fenced && g.phase != GenerationPhase::Unregistered => {
+                Some(g)
+                    if g.conn.as_ref().is_none_or(|c| c.closed.load(Ordering::SeqCst))
+                        && !g.fenced
+                        && g.phase != GenerationPhase::Unregistered =>
+                {
+                    let resumed = g.connected.is_none() && readmitted;
                     g.conn = Some(conn.clone());
-                    Some(g.connected.take())
+                    g.readmitted = readmitted;
+                    Some((g.connected.take(), resumed))
                 }
                 _ => None,
             }
         };
-        let Some(connected) = bound else {
+        let Some((connected, resumed)) = bound else {
             // One connection per generation.
-            let _ = conn.writer.respond(&hello_id, &Err(Fault::Conflict)).await;
+            let _ = conn.writer.respond(&accepted.request_id, &Err(Fault::Conflict)).await;
             conn.close();
             return;
         };
-        let hello = serde_json::to_value(&result).unwrap_or(Value::Null);
-        let _ = conn.writer.respond(&hello_id, &Ok(hello)).await;
+        let hello = serde_json::to_value(&accepted.result).unwrap_or(Value::Null);
+        let _ = conn.writer.respond(&accepted.request_id, &Ok(hello)).await;
         // Only now may `activate` send `register`: the hello reply must be
         // on the wire first.
         if let Some(tx) = connected {
             let _ = tx.send(());
         }
-        debug!(capability = %binding.capability, generation = binding.generation, pid = peer.map(|p| p.pid), "capability connected");
+        info!(capability = %binding.capability, generation = binding.generation, minor, readmitted, pid = peer.map(|p| p.pid), "capability connected");
+        if resumed {
+            // A worker that lost its connection to this core process and
+            // reconnected: it continues in registered; health, then serve.
+            let host = self.clone();
+            let c = conn.clone();
+            crate::spawn_named("ozma-capability-resume", async move {
+                host.resume(c).await;
+            });
+        }
+        self.start_liveness(&conn);
+        let gate = HostGate { inner: &self.inner };
         while let Some(frame) = rx.recv().await {
             let Ok(body) = frame else { break };
             if conn.closed.load(Ordering::SeqCst) {
                 break;
             }
-            let received = lock(&conn.proto).receive_body(&body, &lookup, &manifest_of);
+            let received = lock(&conn.proto).receive_body(&body, &gate);
             match received {
                 Err(ReceiveError::Close(reason)) => {
                     warn!(capability = %binding.capability, %reason, "closing capability connection");
@@ -675,15 +1205,104 @@ impl Host {
                 Err(ReceiveError::Refuse(r)) => {
                     let _ = conn.writer.respond(&r.request_id, &Err(r.fault.fault)).await;
                 }
-                Ok(Received::Discard) | Ok(Received::Hello { .. }) => {}
+                Ok(Received::Discard) | Ok(Received::Hello(_)) => {}
                 Ok(Received::Response { request_id, result, .. }) => {
                     conn.waiters.resolve(&request_id, result);
                 }
-                Ok(Received::Request(env)) => self.on_capability_request(&conn, env),
+                Ok(Received::Request(env)) => self.on_capability_request(&conn, *env),
             }
         }
         conn.lost();
         warn!(capability = %binding.capability, generation = binding.generation, "capability connection lost; its routes answer unavailable");
+    }
+
+    /// A readmitted connection of a generation this host had serving:
+    /// health, then serve again.
+    async fn resume(&self, conn: Arc<Conn>) {
+        let b = conn.binding.clone();
+        let health_ms = conn.manifest.health_timeout_ms();
+        let ok = self.lifecycle(&conn, Phase::Health, health_ms).await.is_ok()
+            && self.lifecycle(&conn, Phase::Serve, health_ms).await.is_ok();
+        if ok {
+            self.set_phase(&b.capability, b.generation, GenerationPhase::Serving);
+            self.inner.serving_changed.notify_waiters();
+            info!(capability = %b.capability, generation = b.generation, "readmitted generation serving again");
+        } else {
+            warn!(capability = %b.capability, generation = b.generation, "readmitted generation failed health; closing");
+            conn.lost();
+        }
+    }
+
+    /// The liveness probe of one connection: every `ping_interval_ms` a
+    /// `ping` (ABI 1.1) or `health` (1.0, once registered) with
+    /// `ping_timeout_ms`. A reply clears the miss count; after two
+    /// consecutive misses the connection is hung: the core stops
+    /// dispatching to the generation, resolves its outstanding requests as
+    /// `uncertain`, closes the connection (the workload backend, watching
+    /// [`Host::connection_closed`], fences the worker before any
+    /// replacement starts) and fences its leases.
+    fn start_liveness(&self, conn: &Arc<Conn>) {
+        let cfg = self.inner.config.liveness;
+        if !cfg.enabled {
+            return;
+        }
+        let interval = cfg.interval.unwrap_or(Duration::from_millis(conn.manifest.ping_interval_ms()));
+        let timeout = cfg.timeout.unwrap_or(Duration::from_millis(conn.manifest.ping_timeout_ms()));
+        let host = self.clone();
+        let conn = conn.clone();
+        crate::spawn_named("ozma-capability-liveness", async move {
+            let mut misses = 0u32;
+            let mut closed = conn.closed_tx.subscribe();
+            loop {
+                tokio::select! {
+                    _ = tokio::time::sleep(interval) => {}
+                    _ = closed.wait_for(|c| *c) => return,
+                }
+                if conn.closed.load(Ordering::SeqCst) {
+                    return;
+                }
+                let b = &conn.binding;
+                let phase = if conn.minor >= 1 {
+                    Phase::Ping
+                } else {
+                    match host.phase(&b.capability, b.generation) {
+                        Some(GenerationPhase::Registered | GenerationPhase::Serving | GenerationPhase::Draining) => Phase::Health,
+                        _ => continue,
+                    }
+                };
+                let timeout_ms = (timeout.as_millis() as u64).clamp(1, MAX_TIMEOUT_MS);
+                match host.lifecycle(&conn, phase, timeout_ms).await {
+                    Err(e) if e.fault == Fault::Uncertain => {
+                        if conn.closed.load(Ordering::SeqCst) {
+                            return;
+                        }
+                        misses += 1;
+                        warn!(capability = %b.capability, generation = b.generation, misses, "liveness probe missed");
+                    }
+                    _ => misses = 0,
+                }
+                if misses >= crate::wire::PING_MISSES {
+                    warn!(capability = %b.capability, generation = b.generation, "capability connection is hung; fencing it");
+                    host.hung(&conn);
+                    return;
+                }
+            }
+        });
+    }
+
+    /// A hung connection: stop dispatching, fence outstanding requests as
+    /// `uncertain`, close, fence the generation's leases.
+    fn hung(&self, conn: &Arc<Conn>) {
+        let b = conn.binding.clone();
+        if let Ok(g) = self.generation_mut(&mut lock(&self.inner.state), &b.capability, b.generation) {
+            g.fenced = true;
+            g.connected.take();
+        }
+        let lost = conn.lost();
+        if !lost.is_empty() {
+            warn!(capability = %b.capability, generation = b.generation, ?lost, "hung generation fenced; outstanding requests are uncertain");
+        }
+        self.inner.config.leases.fence(&b.capability, b.generation);
     }
 
     fn on_capability_request(&self, conn: &Arc<Conn>, env: RequestEnvelope) {
@@ -692,11 +1311,14 @@ impl Host {
             // Delivery is ordered per publisher and topic: publish in the
             // order the frames arrived, not from a task per frame.
             Request::Event(_) => self.publish_in_order(conn, env),
-            Request::Rpc(_) => {
+            Request::Rpc(p) => {
+                // A streamed call's body frames may follow at once: attach
+                // its feed before reading the next frame.
+                let body = p.is_streamed().then(|| conn.attach_feed(&env.request_id));
                 let host = self.clone();
                 let conn = conn.clone();
                 crate::spawn_named("ozma-capability-host-request", async move {
-                    host.serve_capability_request(conn, env).await;
+                    host.serve_capability_request(conn, env, body).await;
                 });
             }
             _ => {}
@@ -738,14 +1360,15 @@ impl Host {
         }
     }
 
-    async fn serve_capability_request(&self, conn: Arc<Conn>, env: RequestEnvelope) {
+    async fn serve_capability_request(&self, conn: Arc<Conn>, env: RequestEnvelope, body: Option<ChunkStream>) {
         let caller = Caller {
             capability: conn.binding.capability.clone(),
             generation: conn.binding.generation,
         };
         let timeout_ms = env.request.timeout_ms().unwrap_or(EVENT_TIMEOUT_MS);
         let deadline = Instant::now() + Duration::from_millis(timeout_ms);
-        // Checks with no receipt: routing (unavailable, denied) and on_behalf_of.
+        // Checks with no receipt: routing (unavailable, denied, unsupported)
+        // and on_behalf_of.
         let plan = match &env.request {
             Request::Rpc(p) => self.plan_rpc(&conn, p),
             Request::Event(_) => Ok(Plan::Publish),
@@ -754,6 +1377,9 @@ impl Host {
         let plan = match plan {
             Ok(p) => p,
             Err(f) => {
+                if body.is_some() {
+                    conn.drop_feed(&env.request_id);
+                }
                 let _ = conn.writer.respond(&env.request_id, &Err(f.fault)).await;
                 return;
             }
@@ -761,14 +1387,24 @@ impl Host {
         let scope = ReceiptScope::Instance(caller.capability.clone());
         let digest = env.digest();
         let begin = lock(&self.inner.receipts).begin(&scope, &env.request_id, digest, now_ms());
-        let result = match begin {
-            Begin::Replay(r) => r,
-            Begin::Wait(w) => match crate::receipts::wait_result(w, deadline).await {
-                Some(r) => r,
-                None => return,
-            },
+        let (result, relay) = match begin {
+            Begin::Replay(r) => {
+                if body.is_some() {
+                    conn.drop_feed(&env.request_id);
+                }
+                (r, None)
+            }
+            Begin::Wait(w) => {
+                if body.is_some() {
+                    conn.drop_feed(&env.request_id);
+                }
+                match crate::receipts::wait_result(w, deadline).await {
+                    Some(r) => (r, None),
+                    None => return,
+                }
+            }
             Begin::Run => {
-                let result = self.execute(&caller, &env, plan, deadline).await;
+                let (result, relay) = self.execute(&caller, &env, plan, deadline, body).await;
                 if result == Err(Fault::Uncertain) {
                     // The forwarded outcome is unknown. Keep no receipt here,
                     // so a retry re-forwards with the same forwarded ID and
@@ -777,11 +1413,16 @@ impl Host {
                 } else {
                     lock(&self.inner.receipts).commit(&scope, &env.request_id, digest, result.clone(), now_ms());
                 }
-                result
+                (result, relay)
             }
         };
-        if Instant::now() < deadline {
-            let _ = conn.writer.respond(&env.request_id, &result).await;
+        if Instant::now() < deadline && conn.writer.respond(&env.request_id, &result).await.is_ok() {
+            if let Some(relay) = relay {
+                // The streamed result is on the wire: relay its body.
+                crate::spawn_named("ozma-capability-rpc-relay", relay.run(conn.clone(), env.request_id.clone()));
+            }
+        } else if let Some(relay) = relay {
+            relay.abort();
         }
     }
 
@@ -794,6 +1435,10 @@ impl Host {
             }
             None => None,
         };
+        let obo_deadline = p
+            .on_behalf_of
+            .as_ref()
+            .and_then(|obo| lock(&conn.authority).get(obo).and_then(|r| r.deadline_ms));
         if self
             .inner
             .config
@@ -802,7 +1447,11 @@ impl Host {
             .iter()
             .any(|c| c.contract == p.contract && c.major == p.major)
         {
-            return Ok(Plan::Core(delegated));
+            if p.is_streamed() {
+                // No core method takes a request body.
+                return Err(FaultError::new(Fault::Unsupported, format!("{}.{} takes no streamed body", p.contract, p.method)));
+            }
+            return Ok(Plan::Core(delegated, obo_deadline));
         }
         let state = lock(&self.inner.state);
         let provider = state.capabilities.iter().find_map(|(id, c)| {
@@ -810,7 +1459,11 @@ impl Host {
             m.provides_contract(&p.contract, p.major).then(|| (id.clone(), conn))
         });
         match provider {
-            Some((_, conn)) => Ok(Plan::Forward(conn, delegated)),
+            Some((_, provider)) => {
+                // ABI gating toward the provider: unsupported before dispatch.
+                crate::protocol::forwarded_rpc(p.clone(), provider.minor)?;
+                Ok(Plan::Forward(provider, delegated))
+            }
             None => Err(FaultError::new(
                 Fault::Unavailable,
                 format!("no serving provider of {}/{}", p.contract, p.major),
@@ -818,7 +1471,14 @@ impl Host {
         }
     }
 
-    async fn execute(&self, caller: &Caller, env: &RequestEnvelope, plan: Plan, deadline: Instant) -> WireResult {
+    async fn execute(
+        &self,
+        caller: &Caller,
+        env: &RequestEnvelope,
+        plan: Plan,
+        deadline: Instant,
+        body: Option<ChunkStream>,
+    ) -> (WireResult, Option<Relay>) {
         match (&env.request, plan) {
             (Request::Event(p), Plan::Publish) => {
                 self.inner.bus_publish(
@@ -827,9 +1487,14 @@ impl Host {
                     p.major,
                     p.data.clone(),
                 );
-                ack_value()
+                (ack_value(), None)
             }
-            (Request::Rpc(p), Plan::Core(delegated)) => {
+            (Request::Rpc(p), Plan::Core(delegated, obo_deadline)) => {
+                let mut until = deadline;
+                if let Some(d) = obo_deadline {
+                    let left = d.saturating_sub(now_ms());
+                    until = until.min(Instant::now() + Duration::from_millis(left));
+                }
                 let call = CoreCall {
                     caller: caller.clone(),
                     contract: p.contract.clone(),
@@ -837,11 +1502,13 @@ impl Host {
                     method: p.method.clone(),
                     args: p.args.clone(),
                     delegated,
+                    timeout_ms: until.saturating_duration_since(Instant::now()).as_millis().max(1) as u64,
                 };
-                match tokio::time::timeout_at(deadline, self.inner.core_service.call(call)).await {
+                let r = match tokio::time::timeout_at(until, self.inner.core_service.call(call)).await {
                     Ok(r) => r.map_err(|e| e.fault),
                     Err(_) => Err(Fault::Uncertain),
-                }
+                };
+                (r, None)
             }
             (Request::Rpc(p), Plan::Forward(provider, delegated)) => {
                 let forwarded = forwarded_id(&caller.capability, &env.request_id);
@@ -850,7 +1517,12 @@ impl Host {
                     principal: delegated.as_ref().map(|d| d.principal.clone()),
                     scopes: delegated.as_ref().map(|d| d.scopes.clone()),
                     session: delegated.as_ref().and_then(|d| d.session.clone()),
+                    auth_method: delegated.as_ref().and_then(|d| d.auth_method),
                 };
+                let timeout_ms = deadline
+                    .saturating_duration_since(Instant::now())
+                    .as_millis()
+                    .clamp(1, u128::from(MAX_TIMEOUT_MS)) as u64;
                 if let Some(d) = &delegated {
                     lock(&provider.authority).insert(
                         forwarded.clone(),
@@ -862,43 +1534,107 @@ impl Host {
                             principal: Some(d.principal.clone()),
                             scopes: Some(d.scopes.clone()),
                             session: d.session.clone(),
+                            auth_method: d.auth_method,
+                            deadline_ms: Some(now_ms() + timeout_ms),
                         },
                     );
                 }
-                let timeout_ms = deadline
-                    .saturating_duration_since(Instant::now())
-                    .as_millis()
-                    .clamp(1, u128::from(MAX_TIMEOUT_MS)) as u64;
-                let out = RequestEnvelope::new(
-                    forwarded.clone(),
-                    Request::Rpc(RpcPayload {
-                        contract: p.contract.clone(),
-                        major: p.major,
-                        method: p.method.clone(),
-                        args: p.args.clone(),
-                        timeout_ms,
-                        on_behalf_of: None,
-                        context: Some(context),
-                    }),
-                );
-                let r = provider.call(out, Sent::Rpc, timeout_ms).await;
+                let payload = RpcPayload {
+                    contract: p.contract.clone(),
+                    major: p.major,
+                    method: p.method.clone(),
+                    args: p.args.clone(),
+                    timeout_ms,
+                    on_behalf_of: None,
+                    context: Some(context),
+                    streamed: p.streamed,
+                    response_stream: p.response_stream,
+                };
+                let payload = match crate::protocol::forwarded_rpc(payload, provider.minor) {
+                    Ok(p) => p,
+                    Err(f) => return (Err(f.fault), None),
+                };
+                let accepts_stream = payload.accepts_stream();
+                let out = RequestEnvelope::new(forwarded.clone(), Request::Rpc(payload));
+                // The provider's response stream may start with its answer.
+                let response = accepts_stream.then(|| provider.open_feed(&forwarded, StreamKind::Rpc));
+                let sent = if accepts_stream { Sent::RpcStream } else { Sent::Rpc };
+                let r = match body {
+                    None => provider.call(out, sent, timeout_ms).await,
+                    Some(body) => {
+                        // Relay the call's body per hop: the provider's own
+                        // window and acknowledgements, the call's timeout
+                        // as the acknowledgement deadline.
+                        let (tx, rx) = oneshot::channel();
+                        lock(&provider.proto).outstanding.insert(forwarded.clone(), sent.clone());
+                        provider.waiters.insert(&forwarded, sent, Waiter::Result(tx));
+                        if provider.writer.request(&out).await.is_err() {
+                            provider.forget(&forwarded);
+                            Err(Fault::Unavailable)
+                        } else {
+                            let pump_conn = provider.clone();
+                            let stream = forwarded.clone();
+                            crate::spawn_named("ozma-capability-rpc-body", async move {
+                                relay_body(pump_conn, stream, body, timeout_ms).await;
+                            });
+                            match tokio::time::timeout(Duration::from_millis(timeout_ms), rx).await {
+                                Ok(Ok(r)) => r,
+                                Ok(Err(_)) => Err(Fault::Uncertain),
+                                Err(_) => {
+                                    provider.forget(&forwarded);
+                                    Err(Fault::Uncertain)
+                                }
+                            }
+                        }
+                    }
+                };
                 lock(&provider.authority).remove(&forwarded);
-                r
+                let streamed = matches!(&r, Ok(v) if v.get("streamed") == Some(&Value::Bool(true)));
+                let relay = match (response, streamed) {
+                    (Some(chunks), true) => Some(Relay {
+                        provider: provider.clone(),
+                        stream: forwarded.clone(),
+                        chunks,
+                        until: deadline + Duration::from_millis(provider.manifest.drain_timeout_ms()),
+                        ack_timeout_ms: timeout_ms,
+                    }),
+                    (Some(_), false) => {
+                        provider.close_feed(&forwarded);
+                        None
+                    }
+                    _ => None,
+                };
+                (r, relay)
             }
-            _ => Err(Fault::InvalidRequest),
+            _ => (Err(Fault::InvalidRequest), None),
         }
     }
 
-    /// Run register → health → serve on an admitted generation. For an
-    /// update, the previous generation keeps serving until the new one is
-    /// healthy; then the route table swaps in one step and the old one
-    /// drains and unregisters. On failure the new generation is unregistered
-    /// and the old one keeps serving (rollback).
+    /// Run register → health → serve on an admitted generation.
+    ///
+    /// For an update whose leases all allow overlap, the previous
+    /// generation keeps serving until the new one is healthy; then the
+    /// route table swaps in one step and the old one drains and
+    /// unregisters. On failure the new generation is unregistered and the
+    /// old one keeps serving (rollback).
+    ///
+    /// When any lease forbids overlap (A4.4; the default for exclusive
+    /// storage, device, port and host leases, 1.0 manifests too), the update
+    /// is a hand-off, so there is never a second holder: N+1 connects and
+    /// says `hello` holding no leases (it may have been started early, while
+    /// N serves); then the core stops dispatching to N (its routes,
+    /// contracts and topics answer `unavailable`), drains and unregisters N
+    /// and releases its leases (or fences them if N does not answer), and
+    /// only then grants the leases to N+1 with increased epochs and sends it
+    /// `register` with them, `health` and `serve`. If N+1 fails, it is
+    /// unregistered and its leases released; the capability stays
+    /// unavailable until the caller starts a new generation of the previous
+    /// version, which gets the next epochs.
     pub async fn activate(&self, ticket: &Ticket) -> Result<Activation, HostError> {
         let result = self.start_generation(ticket).await;
         match result {
-            Ok(replaced) => {
-                if let Some(old) = replaced {
+            Ok((replaced, unavailable_ms, retired)) => {
+                if let (Some(old), false) = (replaced, retired) {
                     let host = self.clone();
                     let capability = ticket.capability.clone();
                     crate::spawn_named("ozma-capability-retire", async move {
@@ -908,6 +1644,7 @@ impl Host {
                 Ok(Activation::Serving {
                     generation: ticket.generation,
                     replaced,
+                    unavailable_ms,
                 })
             }
             Err(e) => {
@@ -919,7 +1656,15 @@ impl Host {
         }
     }
 
-    async fn start_generation(&self, ticket: &Ticket) -> Result<Option<u64>, HostError> {
+    async fn wait_registration_holds(&self, capability: &str) {
+        let rx = lock(&self.inner.state).holds.get(capability).map(|tx| tx.subscribe());
+        if let Some(mut rx) = rx {
+            let _ = rx.wait_for(|n| *n == 0).await;
+        }
+    }
+
+    /// `(replaced, unavailable_ms, replaced already retired)`.
+    async fn start_generation(&self, ticket: &Ticket) -> Result<(Option<u64>, Option<u64>, bool), HostError> {
         let rx = {
             let mut state = lock(&self.inner.state);
             let g = self.generation_mut(&mut state, &ticket.capability, ticket.generation)?;
@@ -930,10 +1675,69 @@ impl Host {
                 return Err(FaultError::new(Fault::Unavailable, "capability did not connect").into());
             }
         }
+        self.wait_registration_holds(&ticket.capability).await;
         let conn = self.conn_of(&ticket.capability, ticket.generation)?;
         let health_ms = ticket.manifest.health_timeout_ms();
-        self.lifecycle(&conn, Phase::Register, health_ms).await?;
-        self.set_phase(&ticket.capability, ticket.generation, GenerationPhase::Registered);
+        let (previous, readmitted) = {
+            let state = lock(&self.inner.state);
+            let entry = state.capabilities.get(&ticket.capability);
+            let previous = entry.and_then(|e| e.active).filter(|a| *a != ticket.generation);
+            let previous = previous.map(|a| (a, entry.and_then(|e| e.generations.get(&a)).map(|g| g.manifest.clone())));
+            let readmitted = entry
+                .and_then(|e| e.generations.get(&ticket.generation))
+                .is_some_and(|g| g.readmitted);
+            (previous, readmitted)
+        };
+        let handoff = previous.as_ref().is_some_and(|(_, m)| {
+            ticket.manifest.needs_handoff() || m.as_ref().is_some_and(|m| m.needs_handoff())
+        });
+        let mut window_start = None;
+        if handoff {
+            let (old, _) = previous.clone().unwrap_or_default();
+            // Stop dispatching to N: the route table points at N+1, which
+            // does not serve yet, so the capability's routes, contracts and
+            // topics answer unavailable (events wait in their queues).
+            {
+                let mut state = lock(&self.inner.state);
+                if let Some(entry) = state.capabilities.get_mut(&ticket.capability) {
+                    entry.active = Some(ticket.generation);
+                    if let Some(g) = entry.generations.get_mut(&old) {
+                        g.phase = GenerationPhase::Draining;
+                    }
+                }
+            }
+            window_start = Some(std::time::Instant::now());
+            info!(capability = %ticket.capability, from = old, to = ticket.generation, "lease hand-off: N stopped");
+            self.retire(&ticket.capability, old).await;
+        }
+        if readmitted {
+            // Readmitted after a core restart: it continues in registered,
+            // its leases stay as granted.
+            let holder = LeaseHolder {
+                capability: &ticket.capability,
+                generation: ticket.generation,
+                manifest: &ticket.manifest,
+                minor: conn.minor,
+            };
+            self.inner.config.leases.restore(&holder)?;
+        } else {
+            let holder = LeaseHolder {
+                capability: &ticket.capability,
+                generation: ticket.generation,
+                manifest: &ticket.manifest,
+                minor: conn.minor,
+            };
+            let grants = self.inner.config.leases.grant(&holder, previous.is_some() && !handoff)?;
+            let leases = (conn.minor >= 1 && !ticket.manifest.resources.is_empty()).then_some(grants);
+            self.lifecycle_with(&conn, Phase::Register, health_ms, leases).await?;
+        }
+        {
+            let mut state = lock(&self.inner.state);
+            if let Ok(g) = self.generation_mut(&mut state, &ticket.capability, ticket.generation) {
+                g.phase = GenerationPhase::Registered;
+                g.registered_record = true;
+            }
+        }
         self.lifecycle(&conn, Phase::Health, health_ms).await?;
         self.lifecycle(&conn, Phase::Serve, health_ms).await?;
         // Atomic swap of the route table, providers and subscriptions.
@@ -943,29 +1747,40 @@ impl Host {
                 .capabilities
                 .get_mut(&ticket.capability)
                 .ok_or_else(|| FaultError::new(Fault::NotFound, "capability removed"))?;
-            let old = entry.active.replace(ticket.generation);
+            let old = entry.active.replace(ticket.generation).filter(|o| *o != ticket.generation);
             if let Some(g) = entry.generations.get_mut(&ticket.generation) {
                 g.phase = GenerationPhase::Serving;
             }
             if let Some(g) = old.and_then(|o| entry.generations.get_mut(&o)) {
                 g.phase = GenerationPhase::Draining;
             }
-            old
+            old.or(previous.as_ref().map(|(a, _)| *a))
         };
+        let unavailable_ms = window_start.map(|t| t.elapsed().as_millis() as u64);
+        if let Some(ms) = unavailable_ms {
+            lock(&self.inner.state).handoff_ms.insert(ticket.capability.clone(), ms);
+            info!(capability = %ticket.capability, generation = ticket.generation, unavailable_ms = ms, "lease hand-off complete");
+        }
         self.inner.ensure_subscriber(&ticket.capability, self.clone());
+        self.inner.serving_changed.notify_waiters();
         info!(capability = %ticket.capability, generation = ticket.generation, ?replaced, "capability serving");
-        Ok(replaced)
+        Ok((replaced, unavailable_ms, handoff))
     }
 
     async fn lifecycle(&self, conn: &Arc<Conn>, phase: Phase, timeout_ms: u64) -> Result<Value, FaultError> {
-        let env = RequestEnvelope::new(
-            self.inner.ids.next(),
-            Request::Lifecycle(LifecyclePayload {
-                phase,
-                generation: conn.binding.generation,
-                timeout_ms: timeout_ms.clamp(1, MAX_TIMEOUT_MS),
-            }),
-        );
+        self.lifecycle_with(conn, phase, timeout_ms, None).await
+    }
+
+    async fn lifecycle_with(
+        &self,
+        conn: &Arc<Conn>,
+        phase: Phase,
+        timeout_ms: u64,
+        leases: Option<Vec<LeaseGrant>>,
+    ) -> Result<Value, FaultError> {
+        let mut payload = LifecyclePayload::new(phase, conn.binding.generation, timeout_ms.clamp(1, MAX_TIMEOUT_MS));
+        payload.leases = leases;
+        let env = RequestEnvelope::new(self.inner.ids.next(), Request::Lifecycle(payload));
         conn.call(env, Sent::Lifecycle(phase), timeout_ms)
             .await
             .map_err(|f| FaultError::new(f, format!("lifecycle {phase:?} failed")))
@@ -988,28 +1803,41 @@ impl Host {
     }
 
     async fn unregister_generation(&self, capability: &str, generation: u64) {
+        let mut answered = false;
         if let Ok(conn) = self.conn_of(capability, generation) {
-            let _ = self.lifecycle(&conn, Phase::Unregister, 5_000).await;
+            answered = self.lifecycle(&conn, Phase::Unregister, 5_000).await.is_ok();
             conn.fence();
             conn.close();
         }
-        let mut state = lock(&self.inner.state);
-        let handle = state
-            .capabilities
-            .get_mut(capability)
-            .and_then(|c| {
-                if c.active == Some(generation) {
-                    c.active = None;
-                }
-                c.generations.get_mut(&generation)
-            })
-            .map(|g| {
-                g.phase = GenerationPhase::Unregistered;
-                g.conn = None;
-                g.handle.clone()
-            });
-        if let Some(h) = handle {
-            state.handles.remove(&h);
+        let handle = {
+            let mut state = lock(&self.inner.state);
+            let handle = state
+                .capabilities
+                .get_mut(capability)
+                .and_then(|c| {
+                    if c.active == Some(generation) {
+                        c.active = None;
+                    }
+                    c.generations.get_mut(&generation)
+                })
+                .map(|g| {
+                    g.phase = GenerationPhase::Unregistered;
+                    g.registered_record = false;
+                    g.conn = None;
+                    g.handle.clone()
+                });
+            if let Some(h) = &handle {
+                state.handles.remove(h);
+            }
+            handle
+        };
+        if handle.is_some() {
+            // Release its leases; a generation that did not answer is fenced.
+            if answered {
+                self.inner.config.leases.release(capability, generation);
+            } else {
+                self.inner.config.leases.fence(capability, generation);
+            }
         }
         info!(capability, generation, "capability generation unregistered; launch handle revoked");
     }
@@ -1136,6 +1964,7 @@ impl Host {
             g.connected.take();
             g.conn.clone()
         };
+        self.inner.config.leases.fence(capability, generation);
         match conn {
             Some(c) => {
                 let fenced = c.lost();
@@ -1191,6 +2020,7 @@ impl Host {
             subscription,
             tx,
             seq: 0,
+            dropped: 0,
         });
         rx
     }
@@ -1243,7 +2073,14 @@ impl Host {
     /// connected), or no route. The edge asks before dispatch, for example
     /// to choose how to treat credentials.
     pub fn route_owner(&self, method: Method, path: &str) -> RouteLookup {
-        match self.resolve_route(method, path) {
+        self.route_owner_for(method, path, false)
+    }
+
+    /// [`Host::route_owner`] for a request that is (`upgrade`) or is not a
+    /// WebSocket upgrade (ABI 1.1: an `http` and a `websocket` route may
+    /// share a template).
+    pub fn route_owner_for(&self, method: Method, path: &str, upgrade: bool) -> RouteLookup {
+        match self.resolve_route(method, path, upgrade) {
             Resolved::NotFound => RouteLookup::NotFound,
             Resolved::MethodNotAllowed => RouteLookup::MethodNotAllowed,
             Resolved::Core { route, .. } => RouteLookup::Core { route },
@@ -1256,7 +2093,7 @@ impl Host {
         }
     }
 
-    fn resolve_route(&self, method: Method, path: &str) -> Resolved {
+    fn resolve_route(&self, method: Method, path: &str, upgrade: bool) -> Resolved {
         let rules = &self.inner.config.rules;
         #[derive(Clone)]
         enum Owner {
@@ -1273,7 +2110,12 @@ impl Host {
                 .filter_map(|(id, c)| {
                     let a = c.active?;
                     let g = c.generations.get(&a)?;
-                    let conn = g.conn.clone().filter(|conn| !conn.closed.load(Ordering::SeqCst));
+                    // Not serving yet (a hand-off in progress) or gone:
+                    // its routes answer unavailable.
+                    let conn = g
+                        .conn
+                        .clone()
+                        .filter(|conn| !conn.closed.load(Ordering::SeqCst) && g.phase == GenerationPhase::Serving);
                     Some((id.clone(), a, g.manifest.clone(), conn))
                 })
                 .collect()
@@ -1288,7 +2130,7 @@ impl Host {
                 candidates.push((Owner::Capability(id.clone(), *g, i), r.shape()));
             }
         }
-        let owner = match resolve(&*rules.routes, candidates, method, path) {
+        let owner = match crate::routes::resolve_request(&*rules.routes, candidates, method, path, upgrade) {
             Resolution::NotFound => return Resolved::NotFound,
             Resolution::MethodNotAllowed => return Resolved::MethodNotAllowed,
             Resolution::Route(Owner::Core(route), params) => return Resolved::Core { route, params },
@@ -1309,27 +2151,46 @@ impl Host {
     /// Dispatch one edge request.
     pub async fn http(&self, call: HttpCall) -> HttpOutcome {
         let rules = &self.inner.config.rules;
-        let (generation, manifest, conn, index) = match self.resolve_route(call.method, &call.path) {
+        let resolved = self.resolve_route(call.method, &call.path, call.upgrade);
+        let (capability, generation, manifest, conn, index) = match resolved {
             Resolved::NotFound => return HttpOutcome::NotFound,
             Resolved::MethodNotAllowed => return HttpOutcome::MethodNotAllowed,
             Resolved::Core { route, params } => return HttpOutcome::Core { route, params },
             Resolved::Capability { conn: None, .. } => return HttpOutcome::Fault(Fault::Unavailable),
             Resolved::Capability {
+                capability,
                 generation,
                 manifest,
                 conn: Some(conn),
                 index,
-                ..
-            } => (generation, manifest, conn, index),
+            } => (capability, generation, manifest, conn, index),
         };
+        let _ = capability;
         let route = manifest.routes[index].clone();
-        let context = match (&call.auth, route.is_unauthenticated()) {
+        // Body framing (revision 4 item 4): 400 or 413 before dispatch.
+        match crate::wire::edge_request_body(&call.headers, route.max_body_bytes) {
+            Some(400) => return HttpOutcome::BadRequest,
+            Some(_) => return HttpOutcome::PayloadTooLarge,
+            None => {}
+        }
+        let client_cert = call.client_cert.clone().filter(|_| route.client_cert.is_some());
+        if route.client_cert == Some(crate::manifest::ClientCertMode::Required) && client_cert.is_none() {
+            return HttpOutcome::Unauthenticated;
+        }
+        let mut context = match (&call.auth, route.is_unauthenticated()) {
             (_, true) => HttpContext::anonymous(),
             (None, false) => return HttpOutcome::Unauthenticated,
+            // A credential of a kind the route does not list is 401.
+            (Some(auth), false) if !route.accepts(auth.principal.kind) => return HttpOutcome::Unauthenticated,
             (Some(auth), false) => {
-                HttpContext::authenticated(auth.principal.clone(), auth.scopes.clone(), auth.session.clone())
+                let mut c = HttpContext::authenticated(auth.principal.clone(), auth.scopes.clone(), auth.session.clone());
+                c.auth_method = auth.auth_method;
+                c
             }
         };
+        context.client_cert = client_cert;
+        // A 1.0 connection never carries a 1.1 field.
+        let context = context.for_minor(conn.minor);
         // The same check the capability end repeats (scope hierarchy).
         if let Err(f) = crate::protocol::check_context(&route, &context, rules.scopes) {
             return HttpOutcome::Fault(f.fault);
@@ -1355,12 +2216,7 @@ impl Host {
         request_id: String,
         call: HttpCall,
     ) -> HttpOutcome {
-        let headers: Vec<(String, String)> = call
-            .headers
-            .into_iter()
-            .map(|(n, v)| (n.to_ascii_lowercase(), v))
-            .filter(|(n, _)| !STRIPPED_HEADERS.contains(&n.as_str()))
-            .collect();
+        let mut headers = edge_request_headers(call.headers);
         let (body_b64, stream_body) = match call.body {
             CallBody::Empty => (None, None),
             CallBody::Bytes(b) if b.len() <= INLINE_BODY_BYTES => (Some(crate::wire::b64_encode(&b)), None),
@@ -1371,6 +2227,17 @@ impl Host {
             }
             CallBody::Stream(rx) => (None, Some(rx)),
         };
+        // A forwarded request carries at most one content-length, and one
+        // that matches its inline body.
+        if let Some(b) = &body_b64 {
+            if headers.iter().any(|(n, _)| n == "content-length") {
+                let len = crate::wire::b64_decode(b).map(|d| d.len()).unwrap_or(0);
+                headers.retain(|(n, _)| n != "content-length");
+                headers.push(("content-length".into(), len.to_string()));
+            }
+        } else if stream_body.is_none() {
+            headers.retain(|(n, v)| n != "content-length" || v.trim_start_matches('0').is_empty());
+        }
         let timeout_ms = route.timeout_ms();
         let env = RequestEnvelope::new(
             request_id.clone(),
@@ -1378,7 +2245,7 @@ impl Host {
                 route: route.id.clone(),
                 method: call.method,
                 path: call.path,
-                query: Some(call.query),
+                query: Some(edge_query(&call.query, route.kind)),
                 headers,
                 body_b64,
                 streamed: stream_body.as_ref().map(|_| true),
@@ -1396,16 +2263,24 @@ impl Host {
                 principal: context.principal.clone(),
                 scopes: context.scopes.clone(),
                 session: context.session.clone(),
+                auth_method: context.auth_method,
+                deadline_ms: Some(now_ms() + timeout_ms),
             },
         );
         // Open the response side before the capability can answer.
-        let response_stream = conn.open_feed(&request_id);
+        let stream_kind = if route.kind == RouteKind::Websocket { StreamKind::Websocket } else { StreamKind::Http };
+        let response_stream = conn.open_feed(&request_id, stream_kind);
+        if route.kind == RouteKind::Websocket {
+            let limit = if conn.minor >= 1 { route.max_message_bytes() } else { crate::wire::WEBSOCKET_MESSAGE_BYTES };
+            lock(&conn.assemblers).insert(request_id.clone(), MessageAssembler::new(limit));
+        }
         let sent = Sent::Http(route.kind);
         let (tx, rx) = oneshot::channel();
         lock(&conn.proto).outstanding.insert(request_id.clone(), sent.clone());
         conn.waiters.insert(&request_id, sent, Waiter::Result(tx));
         if conn.writer.request(&env).await.is_err() {
             conn.forget(&request_id);
+            conn.close_feed(&request_id);
             return HttpOutcome::Fault(Fault::Unavailable);
         }
         if let Some(body) = stream_body {
@@ -1444,20 +2319,40 @@ impl Host {
             conn.close_feed(&request_id);
             return HttpOutcome::Fault(Fault::BackendUnavailable);
         };
+        let mut result = result;
+        if result.status != 101 {
+            // What the edge forwards to the client (revision 4 item 16).
+            let capability = &conn.binding.capability;
+            let raw = std::mem::take(&mut result.headers);
+            let cookies: Vec<(String, String)> = if self.inner.config.set_cookie_passthrough.contains(capability) {
+                raw.iter().filter(|(n, _)| n.eq_ignore_ascii_case("set-cookie")).cloned().collect()
+            } else {
+                Vec::new()
+            };
+            result.headers = edge_response_headers(capability, &route.id, raw, &self.inner.config.route_policy);
+            if !cookies.is_empty() {
+                result.headers.retain(|(n, _)| !n.eq_ignore_ascii_case("set-cookie"));
+                result.headers.extend(cookies);
+            }
+        }
         if result.status == 101 {
             let (to_tx, to_rx) = mpsc::channel(conn.window);
             lock(&conn.websockets).insert(request_id.clone(), (context.session.clone(), to_tx.clone()));
             let pump_conn = conn.clone();
             let stream = request_id.clone();
+            let max_message_bytes = route.max_message_bytes();
             crate::spawn_named("ozma-capability-ws-out", async move {
-                pump_websocket(pump_conn, stream, to_rx, timeout_ms).await;
+                pump_websocket(pump_conn, stream, to_rx, timeout_ms, max_message_bytes).await;
             });
+            let max_message_bytes = if conn.minor >= 1 { route.max_message_bytes() } else { crate::wire::WEBSOCKET_MESSAGE_BYTES };
             return HttpOutcome::WebSocket(WsPipe {
                 to_capability: to_tx,
                 from_capability: response_stream,
                 headers: result.headers,
+                max_message_bytes,
             });
         }
+        lock(&conn.assemblers).remove(&request_id);
         if result.streamed == Some(true) {
             return HttpOutcome::Response {
                 status: result.status,
@@ -1502,9 +2397,82 @@ fn forwarded_id(caller: &str, request_id: &str) -> String {
 }
 
 enum Plan {
-    Core(Option<Delegated>),
+    /// A core contract; the `on_behalf_of` request's deadline (now_ms clock).
+    Core(Option<Delegated>, Option<u64>),
     Forward(Arc<Conn>, Option<Delegated>),
     Publish,
+}
+
+/// A provider's streamed `rpc` result, relayed per hop to the caller once
+/// the caller has the answer: the provider's chunks on the core's own
+/// stream ID toward it, re-sent on the caller's request ID with the
+/// caller's window and acknowledgements. Capped like late work: it must end
+/// by the call's deadline plus the provider's `drain_timeout_ms`, then both
+/// sides get `close` 1011.
+struct Relay {
+    provider: Arc<Conn>,
+    stream: String,
+    chunks: ChunkStream,
+    until: Instant,
+    ack_timeout_ms: u64,
+}
+
+impl Relay {
+    async fn run(mut self, caller: Arc<Conn>, stream: String) {
+        let out = StreamOut::new(&stream, caller.window, self.ack_timeout_ms);
+        loop {
+            let next = tokio::time::timeout_at(self.until, self.chunks.recv()).await;
+            match next {
+                Ok(Some(Chunk::Data(b))) => {
+                    if out.send(&*caller, Chunk::Data(b)).await.is_err() {
+                        // The caller abandoned: stop the provider's stream.
+                        self.provider.close_feed(&self.stream);
+                        return;
+                    }
+                }
+                Ok(Some(Chunk::Close(code))) => {
+                    let _ = out.finish(&*caller, code).await;
+                    return;
+                }
+                Ok(Some(_)) | Ok(None) => {
+                    let _ = out.finish(&*caller, Some(CLOSE_ABORTED)).await;
+                    return;
+                }
+                Err(_) => {
+                    warn!(stream = %stream, "streamed rpc result passed its late-work limit; aborted");
+                    self.provider.close_feed(&self.stream);
+                    let _ = out.finish(&*caller, Some(CLOSE_ABORTED)).await;
+                    return;
+                }
+            }
+        }
+    }
+
+    fn abort(self) {
+        self.provider.close_feed(&self.stream);
+    }
+}
+
+/// Relay a streamed call's body from the caller to the provider, per hop.
+async fn relay_body(provider: Arc<Conn>, stream: String, mut body: ChunkStream, ack_timeout_ms: u64) {
+    let out = StreamOut::new(&stream, provider.window, ack_timeout_ms);
+    loop {
+        match body.recv().await {
+            Some(Chunk::Data(b)) => {
+                if out.send(&*provider, Chunk::Data(b)).await.is_err() {
+                    return;
+                }
+            }
+            Some(Chunk::Close(code)) => {
+                let _ = out.finish(&*provider, code).await;
+                return;
+            }
+            Some(_) | None => {
+                let _ = out.finish(&*provider, Some(CLOSE_ABORTED)).await;
+                return;
+            }
+        }
+    }
 }
 
 async fn pump_request_body(
@@ -1543,29 +2511,38 @@ async fn pump_request_body(
     }
 }
 
-async fn pump_websocket(conn: Arc<Conn>, stream: String, rx: mpsc::Receiver<WsMessage>, ack_timeout_ms: u64) {
-    pump_websocket_inner(&conn, &stream, rx, ack_timeout_ms).await;
+async fn pump_websocket(conn: Arc<Conn>, stream: String, rx: mpsc::Receiver<WsMessage>, ack_timeout_ms: u64, max_message_bytes: u64) {
+    pump_websocket_inner(&conn, &stream, rx, ack_timeout_ms, max_message_bytes).await;
     conn.websocket_closed(&stream);
 }
 
-async fn pump_websocket_inner(conn: &Arc<Conn>, stream: &str, mut rx: mpsc::Receiver<WsMessage>, ack_timeout_ms: u64) {
+/// Client messages toward the capability: one chunk up to 32 KiB, with ABI
+/// 1.1 fragments up to the route's `max_message_bytes`; a larger message
+/// closes the socket with 1009.
+async fn pump_websocket_inner(
+    conn: &Arc<Conn>,
+    stream: &str,
+    mut rx: mpsc::Receiver<WsMessage>,
+    ack_timeout_ms: u64,
+    max_message_bytes: u64,
+) {
     let conn = conn.clone();
     let out = StreamOut::new(stream, conn.window, ack_timeout_ms);
     while let Some(message) = rx.recv().await {
         let chunk = match message {
-            WsMessage::Text(t) if t.len() <= INLINE_BODY_BYTES => Chunk::Text(t),
-            WsMessage::Binary(b) if b.len() <= INLINE_BODY_BYTES => Chunk::Binary(b),
+            WsMessage::Text(t) => Chunk::Text(t),
+            WsMessage::Binary(b) => Chunk::Binary(b),
             WsMessage::Close(code) => {
+                // From the close's arrival at the core, the upgrade can no
+                // longer be named.
+                conn.websocket_closed(stream);
                 let _ = out.finish(&*conn, Some(code.unwrap_or(1000))).await;
                 return;
             }
-            _ => {
-                let _ = out.finish(&*conn, Some(CLOSE_TOO_BIG)).await;
-                return;
-            }
         };
-        if out.send(&*conn, chunk).await.is_err() {
-            return;
+        match out.send_message(&*conn, chunk, max_message_bytes, conn.minor).await {
+            Ok(true) => {}
+            Ok(false) | Err(_) => return,
         }
     }
     let _ = out.finish(&*conn, Some(1000)).await;
@@ -1584,12 +2561,14 @@ impl HostInner {
             major,
             data: data.clone(),
         };
-        // Fan out: every subscribing capability gets its own copy.
+        // Fan out: every subscribing capability gets its own copy. A
+        // subscriber that is loaded but not serving right now (a hand-off,
+        // a restart) keeps the event in its bounded queue.
         let targets: Vec<String> = lock(&self.state)
             .capabilities
             .iter()
             .filter_map(|(id, c)| {
-                let (_, _, m) = c.active_conn()?;
+                let m = c.loaded()?;
                 m.events.subscribe.iter().any(|s| topics.matches(s, &t)).then(|| id.clone())
             })
             .collect();
@@ -1614,9 +2593,8 @@ impl HostInner {
                 let context = EventContext {
                     publisher: publisher.clone(),
                     seq: l.seq,
-                    dropped: None,
+                    dropped: (l.dropped > 0).then_some(l.dropped),
                 };
-                l.seq += 1;
                 if l.tx
                     .try_send(LocalEvent {
                         topic: topic.into(),
@@ -1626,7 +2604,12 @@ impl HostInner {
                     })
                     .is_err()
                 {
+                    // Counted, and reported in `dropped` on the next delivery.
+                    l.dropped += 1;
                     warn!(topic, "local event subscriber full; event dropped");
+                } else {
+                    l.seq += 1;
+                    l.dropped = 0;
                 }
             }
         }
@@ -1650,9 +2633,27 @@ impl HostInner {
 }
 
 /// One delivery task per subscribing capability: ordered, acknowledged,
-/// with `seq` and `dropped` per subscriber.
+/// with `seq` and `dropped` per subscriber. Every lost event counts in the
+/// next delivery's `dropped`: queue overflow, a delivery that failed (a
+/// fault, its deadline, a lost connection), or one the subscriber refused.
+/// While the subscriber is loaded but not serving, events wait in the
+/// queue (whose overflow counts).
 async fn deliver_events(host: Host, capability: String, sub: Arc<Subscriber>) {
     loop {
+        let serving = host.inner.serving_changed.notified();
+        let conn = lock(&host.inner.state)
+            .capabilities
+            .get(&capability)
+            .and_then(CapabilityEntry::active_conn);
+        let Some((_, conn, _)) = conn else {
+            if !lock(&host.inner.bus.subscribers).contains_key(&capability) {
+                return;
+            }
+            // Not serving: wait until something serves (or poll, in case
+            // the capability was unloaded).
+            let _ = tokio::time::timeout(Duration::from_millis(250), serving).await;
+            continue;
+        };
         let next = {
             let mut q = lock(&sub.queue);
             q.events.pop_front().map(|e| {
@@ -1667,14 +2668,6 @@ async fn deliver_events(host: Host, capability: String, sub: Arc<Subscriber>) {
                 return;
             }
             sub.notify.notified().await;
-            continue;
-        };
-        let conn = lock(&host.inner.state)
-            .capabilities
-            .get(&capability)
-            .and_then(CapabilityEntry::active_conn);
-        let Some((_, conn, _)) = conn else {
-            debug!(%capability, topic = %event.topic, "subscriber not serving; event dropped");
             continue;
         };
         let env = RequestEnvelope::new(
@@ -1692,7 +2685,10 @@ async fn deliver_events(host: Host, capability: String, sub: Arc<Subscriber>) {
             }),
         );
         if let Err(f) = conn.call(env, Sent::Event, EVENT_TIMEOUT_MS).await {
-            debug!(%capability, topic = %event.topic, ?f, "event delivery failed");
+            debug!(%capability, topic = %event.topic, ?f, "event delivery failed; counted in dropped");
+            let mut q = lock(&sub.queue);
+            // The lost event, plus what its delivery would have reported.
+            q.dropped += 1 + dropped;
         }
     }
 }
@@ -1746,10 +2742,15 @@ pub struct Conn {
     closed_tx: watch::Sender<bool>,
     binding: Binding,
     manifest: Arc<Manifest>,
+    /// The negotiated contract minor.
+    minor: u32,
     writer: Writer,
     proto: Mutex<CoreConnection>,
     waiters: Outstanding,
     feeds: Mutex<HashMap<String, mpsc::Sender<(Chunk, Ack)>>>,
+    /// WebSocket messages from the capability being reassembled (ABI 1.1
+    /// fragments), per stream.
+    assemblers: Mutex<HashMap<String, MessageAssembler>>,
     /// Requests the core has in flight to this generation, for on_behalf_of.
     authority: Mutex<HashMap<String, InflightAuthority>>,
     /// Open WebSockets: session and the sender toward the capability.
@@ -1802,25 +2803,93 @@ impl Conn {
         }
     }
 
-    fn open_feed(&self, stream: &str) -> ChunkStream {
+    fn open_feed(&self, stream: &str, kind: StreamKind) -> ChunkStream {
         let (tx, rx) = ChunkStream::channel(self.window);
-        lock(&self.proto).streams.open(stream);
+        {
+            let mut proto = lock(&self.proto);
+            proto.streams.open(stream);
+            proto.streams.set_kind(stream, kind);
+        }
         lock(&self.feeds).insert(stream.to_string(), tx);
         rx
+    }
+
+    /// A feed for a stream the protocol state already opened (a streamed
+    /// call's body).
+    fn attach_feed(&self, stream: &str) -> ChunkStream {
+        let (tx, rx) = ChunkStream::channel(self.window);
+        lock(&self.feeds).insert(stream.to_string(), tx);
+        rx
+    }
+
+    /// Acknowledge and drop the rest of a stream (a refused or replayed
+    /// streamed call).
+    fn drop_feed(&self, stream: &str) {
+        lock(&self.feeds).remove(stream);
+        lock(&self.proto).streams.drop_stream(stream);
     }
 
     fn close_feed(&self, stream: &str) {
         lock(&self.proto).streams.close(stream);
         lock(&self.feeds).remove(stream);
+        lock(&self.assemblers).remove(stream);
     }
 
     fn feed(self: &Arc<Self>, request_id: &str, p: &crate::wire::StreamPayload) {
-        let chunk = match Chunk::from_payload(p) {
-            Ok(c) => c,
-            Err(f) => {
-                self.writer.respond_soon(request_id, Err(f.fault));
+        // WebSocket messages from the capability: reassemble fragments.
+        let assembled = {
+            let mut asm = lock(&self.assemblers);
+            match asm.get_mut(&p.stream) {
+                Some(a) => {
+                    let data = match p.data_b64.as_deref().map(crate::wire::b64_decode).transpose() {
+                        Ok(d) => d.unwrap_or_default(),
+                        Err(f) => {
+                            self.writer.respond_soon(request_id, Err(f.fault));
+                            return;
+                        }
+                    };
+                    match a.feed(p.chunk, &data, p.continues()) {
+                        Ok(r) => Some(r),
+                        Err(f) => {
+                            self.writer.respond_soon(request_id, Err(f.fault));
+                            return;
+                        }
+                    }
+                }
+                None => None,
+            }
+        };
+        let chunk = match assembled {
+            None => match Chunk::from_payload(p) {
+                Ok(c) => c,
+                Err(f) => {
+                    self.writer.respond_soon(request_id, Err(f.fault));
+                    return;
+                }
+            },
+            Some(Assembled::Fragment) => {
+                // Consumed into the message being reassembled.
+                lock(&self.proto).streams.consumed(&p.stream);
+                self.writer.respond_soon(request_id, ack_value());
                 return;
             }
+            Some(Assembled::Message(ChunkKind::Text, bytes)) => match String::from_utf8(bytes.to_vec()) {
+                Ok(t) => Chunk::Text(t),
+                Err(_) => {
+                    self.writer.respond_soon(request_id, Err(Fault::InvalidRequest));
+                    return;
+                }
+            },
+            Some(Assembled::Message(_, bytes)) => Chunk::Binary(bytes),
+            Some(Assembled::TooBig) => {
+                // Past max_message_bytes: close the socket with 1009 both ways.
+                lock(&self.assemblers).remove(&p.stream);
+                if let Some((_, to_capability)) = lock(&self.websockets).get(&p.stream).cloned() {
+                    let _ = to_capability.try_send(WsMessage::Close(Some(CLOSE_TOO_BIG)));
+                }
+                Chunk::Close(Some(CLOSE_TOO_BIG))
+            }
+            Some(Assembled::Discarded | Assembled::Closed) => Chunk::Close(p.close_code),
         };
         let me = self.clone();
         let stream = p.stream.clone();
@@ -1839,6 +2908,7 @@ impl Conn {
         if closing {
             feeds.remove(&p.stream);
             drop(feeds);
+            lock(&self.assemblers).remove(&p.stream);
             self.websocket_closed(&p.stream);
         }
     }
@@ -1873,6 +2943,7 @@ impl Conn {
     fn fence(&self) -> Vec<String> {
         lock(&self.proto).outstanding.clear();
         lock(&self.feeds).clear();
+        lock(&self.assemblers).clear();
         self.waiters.fail_all(Fault::Uncertain)
     }
 

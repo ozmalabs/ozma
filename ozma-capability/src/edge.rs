@@ -170,6 +170,8 @@ impl Edge {
                 content_length,
                 auth,
                 request_id,
+                upgrade: upgrade.is_some(),
+                client_cert: None,
             })
             .await;
         match outcome {
@@ -186,6 +188,7 @@ impl Edge {
             HttpOutcome::MethodNotAllowed => status(StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed"),
             HttpOutcome::Unauthenticated => status(StatusCode::UNAUTHORIZED, "unauthenticated"),
             HttpOutcome::PayloadTooLarge => status(StatusCode::PAYLOAD_TOO_LARGE, "request body too large"),
+            HttpOutcome::BadRequest => status(StatusCode::BAD_REQUEST, "invalid_request"),
             HttpOutcome::Fault(f) => fault(f),
         }
     }
@@ -306,13 +309,15 @@ async fn bridge(socket: AxumWebSocket, pipe: WsPipe) {
     let WsPipe {
         to_capability,
         mut from_capability,
+        max_message_bytes,
         ..
     } = pipe;
+    let fits = move |n: usize| n as u64 <= max_message_bytes;
     let inbound = crate::spawn_named("ozma-capability-edge-ws-in", async move {
         while let Some(Ok(message)) = source.next().await {
             let m = match message {
-                Message::Text(t) if t.len() <= INLINE_BODY_BYTES => WsMessage::Text(t),
-                Message::Binary(b) if b.len() <= INLINE_BODY_BYTES => WsMessage::Binary(Bytes::from(b)),
+                Message::Text(t) if fits(t.len()) => WsMessage::Text(t),
+                Message::Binary(b) if fits(b.len()) => WsMessage::Binary(Bytes::from(b)),
                 Message::Text(_) | Message::Binary(_) => {
                     let _ = to_capability.send(WsMessage::Close(Some(crate::streams::CLOSE_TOO_BIG))).await;
                     return;

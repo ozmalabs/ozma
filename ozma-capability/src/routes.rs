@@ -15,7 +15,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::manifest::{Method, ALL_METHODS};
+use crate::manifest::{Method, RouteKind, ALL_METHODS};
 
 /// One template segment.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -25,7 +25,8 @@ pub enum Segment<'a> {
     Tail(&'a str),
 }
 
-/// Parse a template (already syntax-checked by [`crate::naming`]).
+/// Parse a template (already syntax-checked by [`crate::naming`]). A
+/// trailing slash (and the root `/`) is a final empty static segment.
 pub fn template(path: &str) -> Vec<Segment<'_>> {
     path.split('/')
         .skip(1)
@@ -51,9 +52,23 @@ pub type Params = BTreeMap<String, String>;
 pub struct RouteShape<'a> {
     pub path: &'a str,
     pub methods: Option<&'a [Method]>,
+    /// `None` for a core reserved route, which reserves both kinds.
+    pub kind: Option<RouteKind>,
 }
 
-impl RouteShape<'_> {
+impl<'a> RouteShape<'a> {
+    /// A shape of either kind (core reserved routes, tests).
+    pub fn any(path: &'a str, methods: Option<&'a [Method]>) -> Self {
+        Self { path, methods, kind: None }
+    }
+
+    fn same_kind(&self, other: &RouteShape<'_>) -> bool {
+        match (self.kind, other.kind) {
+            (Some(a), Some(b)) => a == b,
+            _ => true,
+        }
+    }
+
     fn has(&self, m: Method) -> bool {
         self.methods.is_none_or(|ms| ms.contains(&m))
     }
@@ -92,6 +107,22 @@ fn shape(path: &str) -> Vec<Option<&str>> {
         .collect()
 }
 
+/// Whether two templates have the same shape (equal after dropping
+/// parameter names).
+pub fn same_shape(a: &str, b: &str) -> bool {
+    shape(a) == shape(b)
+}
+
+/// `(ends in a trailing slash, segments without it)`.
+fn split_slash<'a>(mut t: Vec<Segment<'a>>) -> (bool, Vec<Segment<'a>>) {
+    if t.last() == Some(&Segment::Static("")) {
+        t.pop();
+        (true, t)
+    } else {
+        (false, t)
+    }
+}
+
 fn overlap(a: &[Segment<'_>], b: &[Segment<'_>]) -> bool {
     match (a.first(), b.first()) {
         (Some(Segment::Tail(_)), _) => !b.is_empty(),
@@ -105,14 +136,25 @@ fn overlap(a: &[Segment<'_>], b: &[Segment<'_>]) -> bool {
 
 /// Whether some concrete path matches both templates, ignoring precedence.
 pub fn overlaps(a: &str, b: &str) -> bool {
-    overlap(&template(a), &template(b))
+    let (sa, ta) = split_slash(template(a));
+    let (sb, tb) = split_slash(template(b));
+    sa == sb && overlap(&ta, &tb)
 }
 
 impl RouteMatcher for TemplateMatcher {
     fn matches(&self, template_path: &str, path: &str) -> Option<Params> {
         let path = path.split('?').next().unwrap_or("");
-        let have: Vec<&str> = path.split('/').skip(1).collect();
-        let want = template(template_path);
+        let mut have: Vec<&str> = path.split('/').skip(1).collect();
+        // A template ending in `/` (the root included) matches only a raw
+        // path ending in `/`, and one without only a path without.
+        let (want_slash, want) = split_slash(template(template_path));
+        let have_slash = have.last() == Some(&"");
+        if want_slash != have_slash {
+            return None;
+        }
+        if have_slash {
+            have.pop();
+        }
         let mut params = Params::new();
         for (i, seg) in want.iter().enumerate() {
             match seg {
@@ -150,7 +192,8 @@ impl RouteMatcher for TemplateMatcher {
     }
 
     fn conflict(&self, a: RouteShape<'_>, b: RouteShape<'_>) -> bool {
-        shape(a.path) == shape(b.path) && a.shares_method(&b)
+        // ABI 1.1: an http and a websocket route may share a template.
+        shape(a.path) == shape(b.path) && a.shares_method(&b) && a.same_kind(&b)
     }
 
     fn core_conflict(&self, core: RouteShape<'_>, route: RouteShape<'_>) -> bool {
@@ -158,7 +201,8 @@ impl RouteMatcher for TemplateMatcher {
             return false;
         }
         if matches!(template(core.path).last(), Some(Segment::Tail(_))) {
-            return overlaps(core.path, route.path);
+            // A core tail reserves its subtree, trailing slashes included.
+            return overlaps(core.path, route.path) || overlaps(&format!("{}/", core.path), route.path);
         }
         shape(core.path) == shape(route.path)
     }
@@ -183,7 +227,24 @@ pub fn resolve<'a, O: Clone>(
     method: Method,
     path: &str,
 ) -> Resolution<O> {
-    let mut best: Option<(O, Params, Vec<u8>)> = None;
+    resolve_request(matcher, candidates, method, path, false)
+}
+
+/// [`resolve`] for a request that is (`upgrade`) or is not a WebSocket
+/// upgrade. ABI 1.1: when an `http` and a `websocket` route share the
+/// winning template, an upgrade takes the `websocket` route and any other
+/// request the `http` route; a template with one kind of route takes the
+/// request either way.
+pub fn resolve_request<'a, O: Clone>(
+    matcher: &dyn RouteMatcher,
+    candidates: impl IntoIterator<Item = (O, RouteShape<'a>)>,
+    method: Method,
+    path: &str,
+    upgrade: bool,
+) -> Resolution<O> {
+    let want = if upgrade { RouteKind::Websocket } else { RouteKind::Http };
+    let fits = |k: Option<RouteKind>| k.unwrap_or(want) == want;
+    let mut best: Option<(O, Params, Vec<u8>, bool)> = None;
     let mut seen = false;
     for (owner, route) in candidates {
         let Some(params) = matcher.matches(route.path, path) else {
@@ -194,12 +255,17 @@ pub fn resolve<'a, O: Clone>(
             continue;
         }
         let rank = matcher.precedence(route.path);
-        if best.as_ref().is_none_or(|(_, _, r)| rank > *r) {
-            best = Some((owner, params, rank));
+        let fit = fits(route.kind);
+        let better = match &best {
+            None => true,
+            Some((_, _, r, f)) => rank > *r || (rank == *r && fit && !*f),
+        };
+        if better {
+            best = Some((owner, params, rank, fit));
         }
     }
     match best {
-        Some((owner, params, _)) => Resolution::Route(owner, params),
+        Some((owner, params, _, _)) => Resolution::Route(owner, params),
         None if seen => Resolution::MethodNotAllowed,
         None => Resolution::NotFound,
     }
@@ -227,5 +293,16 @@ mod tests {
         assert!(m.precedence("/a/me") > m.precedence("/a/{id}"));
         assert!(m.precedence("/a/{id}") > m.precedence("/a/{p:path}"));
         assert!(overlaps("/api/v1/auth/{r:path}", "/api/v1/auth/oidc"));
+        // ABI 1.1 root and trailing-slash templates.
+        assert!(m.matches("/", "/").is_some());
+        assert!(m.matches("/", "/x").is_none());
+        assert!(m.matches("/a/", "/a/").is_some());
+        assert!(m.matches("/a/", "/a").is_none());
+        assert!(m.matches("/a", "/a/").is_none());
+        assert_eq!(m.matches("/p/{r:path}/", "/p/a/b/").unwrap()["r"], "a/b");
+        assert!(m.matches("/p/{r:path}/", "/p/").is_none());
+        assert!(m.matches("/p/{r:path}/", "/p/a//b/").is_none());
+        assert!(m.matches("/p/{r:path}", "/p/a/").is_none());
+        assert!(m.matches("/a/{x}", "/a//").is_none());
     }
 }

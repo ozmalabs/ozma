@@ -3,11 +3,11 @@
 //! envelope, typed payloads and the classification rules both ends apply.
 //!
 //! A frame is a 4-byte big-endian length (1 to 65536) and that many bytes of
-//! strict JSON (duplicate keys, `NaN`, `Infinity` and invalid UTF-8 refused,
-//! via `ozma-broker-contracts`' [`StrictJson`]).
+//! strict JSON (duplicate keys, `NaN`, `Infinity`, invalid UTF-8 and number
+//! tokens over 1024 characters refused). Values keep their member order and
+//! exact numbers (serde_json `preserve_order`, `arbitrary_precision`).
 
 use base64::Engine;
-use ozma_broker_contracts::StrictJson;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
@@ -30,6 +30,19 @@ pub const MAX_TIMEOUT_MS: u64 = 300_000;
 pub const MAX_GENERATION: u64 = (1 << 53) - 1;
 pub const ENV_SOCKET: &str = "OZMA_CAPABILITY_SOCKET";
 pub const ENV_LAUNCH_HANDLE: &str = "OZMA_CAPABILITY_LAUNCH_HANDLE";
+/// The contract ABI this crate implements (revision 4).
+pub const ABI_1_1: Abi = Abi { major: 1, minor: 1 };
+/// Liveness probe defaults (ABI 1.1, `lifecycle.ping_interval_ms` and
+/// `ping_timeout_ms`), and how many consecutive misses make a connection hung.
+pub const PING_INTERVAL_MS: u64 = 10_000;
+pub const PING_TIMEOUT_MS: u64 = 5_000;
+pub const PING_MISSES: u32 = 2;
+/// Default and largest WebSocket message (ABI 1.1 `max_message_bytes`). On a
+/// 1.0 connection a message is one chunk of at most [`INLINE_BODY_BYTES`].
+pub const WEBSOCKET_MESSAGE_BYTES: u64 = 32 * 1024;
+pub const MAX_MESSAGE_BYTES: u64 = 16 * 1024 * 1024;
+/// A `content-length` value is 1 to 16 ASCII digits (2^53 - 1 fits).
+pub const CONTENT_LENGTH_DIGITS: usize = 16;
 
 /// Why a frame was not accepted.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -58,9 +71,72 @@ fn invalid(msg: impl Into<String>) -> FaultError {
 /// numbers, no trailing bytes.
 pub fn strict_parse(body: &[u8]) -> Result<Value, FrameError> {
     let text = std::str::from_utf8(body).map_err(|e| close(format!("not UTF-8: {e}")))?;
-    serde_json::from_str::<StrictJson>(text)
-        .map(|s| s.0)
-        .map_err(|e| close(format!("not strict JSON: {e}")))
+    // Two passes: the first refuses duplicate keys at any depth without
+    // building a value; the second builds the value with serde_json, which
+    // keeps member order and exact number tokens. (The broker crate's
+    // `StrictJson` visitor builds numbers from `u64`/`f64`, which under
+    // `arbitrary_precision` would turn every number into an object.)
+    serde_json::from_str::<NoDuplicates>(text).map_err(|e| close(format!("not strict JSON: {e}")))?;
+    let value = serde_json::from_str::<Value>(text).map_err(|e| close(format!("not strict JSON: {e}")))?;
+    if !crate::canonical::numbers_within_limit(&value) {
+        return Err(close(format!(
+            "a number token exceeds {} characters",
+            crate::canonical::MAX_NUMBER_CHARS
+        )));
+    }
+    Ok(value)
+}
+
+/// Deserializes any JSON, refusing duplicate object keys at every depth.
+struct NoDuplicates;
+
+impl<'de> Deserialize<'de> for NoDuplicates {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        impl<'de> serde::de::Visitor<'de> for V {
+            type Value = NoDuplicates;
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("JSON")
+            }
+            fn visit_bool<E>(self, _: bool) -> Result<NoDuplicates, E> {
+                Ok(NoDuplicates)
+            }
+            fn visit_i64<E>(self, _: i64) -> Result<NoDuplicates, E> {
+                Ok(NoDuplicates)
+            }
+            fn visit_u64<E>(self, _: u64) -> Result<NoDuplicates, E> {
+                Ok(NoDuplicates)
+            }
+            fn visit_f64<E: serde::de::Error>(self, v: f64) -> Result<NoDuplicates, E> {
+                if v.is_finite() {
+                    Ok(NoDuplicates)
+                } else {
+                    Err(E::custom("non-finite number"))
+                }
+            }
+            fn visit_str<E>(self, _: &str) -> Result<NoDuplicates, E> {
+                Ok(NoDuplicates)
+            }
+            fn visit_unit<E>(self) -> Result<NoDuplicates, E> {
+                Ok(NoDuplicates)
+            }
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut seq: A) -> Result<NoDuplicates, A::Error> {
+                while seq.next_element::<NoDuplicates>()?.is_some() {}
+                Ok(NoDuplicates)
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> Result<NoDuplicates, A::Error> {
+                let mut seen = std::collections::HashSet::new();
+                while let Some(key) = map.next_key::<String>()? {
+                    if !seen.insert(key) {
+                        return Err(serde::de::Error::custom("duplicate JSON object key"));
+                    }
+                    map.next_value::<NoDuplicates>()?;
+                }
+                Ok(NoDuplicates)
+            }
+        }
+        d.deserialize_any(V)
+    }
 }
 
 /// Split one length-prefixed frame from `data`: `(body, rest)`.
@@ -86,6 +162,12 @@ pub fn check_length(length: usize) -> Result<(), FrameError> {
 
 /// Encode a value as one frame. A sender never writes a frame over 64 KiB.
 pub fn encode_frame(value: &Value) -> Result<Vec<u8>, FaultError> {
+    if !crate::canonical::numbers_within_limit(value) {
+        return Err(invalid(format!(
+            "a number token exceeds {} characters",
+            crate::canonical::MAX_NUMBER_CHARS
+        )));
+    }
     let body = serde_json::to_vec(value).map_err(|e| invalid(e.to_string()))?;
     if body.is_empty() || body.len() > MAX_FRAME_BYTES {
         return Err(FaultError::new(
@@ -161,6 +243,35 @@ impl Operation {
 pub struct HelloPayload {
     pub contract: Abi,
     pub launch_handle: String,
+    /// ABI 1.1: reconnect of a running generation after a controller restart.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub readmit: Option<Readmit>,
+}
+
+/// The state a reconnecting worker was in (ABI 1.1 `hello.readmit.phase`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReadmitPhase {
+    Registered,
+    Serving,
+    Draining,
+}
+
+/// `hello.readmit` (ABI 1.1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Readmit {
+    pub generation: u64,
+    pub phase: ReadmitPhase,
+}
+
+/// Whether the core still holds the receipts of requests a readmitted
+/// generation sent before the reconnect.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CoreReceipts {
+    Kept,
+    Lost,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -205,6 +316,15 @@ pub struct StreamPayload {
     pub data_b64: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub close_code: Option<u16>,
+    /// ABI 1.1: a WebSocket message fragment; the message continues.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub continues: Option<bool>,
+}
+
+impl StreamPayload {
+    pub fn continues(&self) -> bool {
+        self.continues == Some(true)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -219,6 +339,22 @@ pub struct RpcPayload {
     pub on_behalf_of: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context: Option<RpcContext>,
+    /// ABI 1.1: the call's body follows as `data` stream frames.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub streamed: Option<bool>,
+    /// ABI 1.1: the caller accepts a streamed result.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub response_stream: Option<bool>,
+}
+
+impl RpcPayload {
+    pub fn is_streamed(&self) -> bool {
+        self.streamed == Some(true)
+    }
+
+    pub fn accepts_stream(&self) -> bool {
+        self.response_stream == Some(true)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -241,6 +377,9 @@ pub enum Phase {
     Serve,
     Drain,
     Unregister,
+    /// ABI 1.1 liveness probe: every state after hello, no state change,
+    /// no receipt.
+    Ping,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -249,6 +388,148 @@ pub struct LifecyclePayload {
     pub phase: Phase,
     pub generation: u64,
     pub timeout_ms: u64,
+    /// ABI 1.1, `register` only: every lease of the manifest, granted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub leases: Option<Vec<LeaseGrant>>,
+}
+
+impl LifecyclePayload {
+    pub fn new(phase: Phase, generation: u64, timeout_ms: u64) -> Self {
+        Self {
+            phase,
+            generation,
+            timeout_ms,
+            leases: None,
+        }
+    }
+}
+
+/// One resolved egress destination of a `network` lease grant.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EgressDestination {
+    pub protocol: crate::manifest::EgressProtocol,
+    pub host: String,
+    pub port: u32,
+}
+
+/// A granted lease (ABI 1.1 `leaseGrant`): `{id, kind}` with the field of
+/// its kind and, on an exclusive lease, `epoch`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LeaseGrant {
+    pub id: String,
+    pub kind: crate::manifest::LeaseKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub epoch: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handle: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub egress: Option<Vec<EgressDestination>>,
+}
+
+impl LeaseGrant {
+    /// A grant of `id` of `kind` with no fields yet.
+    pub fn new(id: impl Into<String>, kind: crate::manifest::LeaseKind) -> Self {
+        Self {
+            id: id.into(),
+            kind,
+            epoch: None,
+            path: None,
+            name: None,
+            handle: None,
+            address: None,
+            egress: None,
+        }
+    }
+
+    /// The one field a grant of each kind carries.
+    pub fn field_of(kind: crate::manifest::LeaseKind) -> &'static str {
+        use crate::manifest::LeaseKind::*;
+        match kind {
+            Storage | Device => "path",
+            Setting => "name",
+            Secret | HostNetwork | HostService => "handle",
+            Port => "address",
+            Network => "egress",
+        }
+    }
+
+    fn fields(&self) -> Vec<&'static str> {
+        let mut f = Vec::new();
+        if self.path.is_some() {
+            f.push("path");
+        }
+        if self.name.is_some() {
+            f.push("name");
+        }
+        if self.handle.is_some() {
+            f.push("handle");
+        }
+        if self.address.is_some() {
+            f.push("address");
+        }
+        if self.egress.is_some() {
+            f.push("egress");
+        }
+        f
+    }
+
+    fn well_formed(&self) -> bool {
+        naming::valid_id(&self.id)
+            && self.epoch.is_none_or(|e| (1..=MAX_GENERATION).contains(&e))
+            && self.path.as_ref().is_none_or(|p| !p.is_empty() && p.len() <= 4096)
+            && self.name.as_deref().is_none_or(valid_text)
+            && self.handle.as_deref().is_none_or(naming::valid_launch_handle)
+            && self.address.as_ref().is_none_or(|a| !a.is_empty() && a.chars().count() <= 256)
+            && self.egress.as_ref().is_none_or(|e| {
+                e.len() <= 256 && e.iter().all(|d| !d.host.is_empty() && d.host.len() <= 253 && (1..=65535).contains(&d.port))
+            })
+    }
+}
+
+/// The capability's check of `register` `leases` (ABI 1.1): one grant per
+/// lease request of the manifest and nothing else, of the requested kind,
+/// with that kind's field and no other, and an epoch exactly on exclusive
+/// leases. `invalid_request` otherwise, before the register handler runs.
+pub fn check_lease_grants(manifest: &crate::manifest::Manifest, leases: &[LeaseGrant]) -> Result<(), FaultError> {
+    let mut want: Vec<&str> = manifest.resources.iter().map(|r| r.id.as_str()).collect();
+    let mut have: Vec<&str> = leases.iter().map(|g| g.id.as_str()).collect();
+    want.sort_unstable();
+    have.sort_unstable();
+    let unique = {
+        let mut h = have.clone();
+        h.dedup();
+        h.len() == have.len()
+    };
+    if want != have || !unique {
+        return Err(invalid(format!("register grants {have:?}, the manifest requests {want:?}")));
+    }
+    for grant in leases {
+        let Some(request) = manifest.resources.iter().find(|r| r.id == grant.id) else {
+            return Err(invalid(format!("lease {} is not requested", grant.id)));
+        };
+        if grant.kind != request.kind {
+            return Err(invalid(format!("lease {} granted as another kind than requested", grant.id)));
+        }
+        if grant.fields() != [LeaseGrant::field_of(grant.kind)] {
+            return Err(invalid(format!(
+                "lease {} carries {} and nothing else",
+                grant.id,
+                LeaseGrant::field_of(grant.kind)
+            )));
+        }
+        if grant.epoch.is_some() != (request.use_ == crate::manifest::LeaseUse::Exclusive) {
+            return Err(invalid(format!("lease {}: an epoch exactly on exclusive leases", grant.id)));
+        }
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -260,6 +541,26 @@ pub struct HelloResult {
     pub max_frame_bytes: u64,
     pub receipt_ttl_ms: u64,
     pub stream_window: u32,
+    /// ABI 1.1: the generation was readmitted; the connection starts in
+    /// `registered` (`phase`), and `core_receipts` says whether the core
+    /// still holds the receipts of requests it sent before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub readmitted: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phase: Option<ReadmitPhase>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub core_receipts: Option<CoreReceipts>,
+}
+
+impl HelloResult {
+    /// The schema: `readmitted` (true), `phase` (`registered`) and
+    /// `core_receipts` appear together or not at all.
+    pub fn well_formed(&self) -> bool {
+        matches!(
+            (self.readmitted, self.phase, self.core_receipts),
+            (None, None, None) | (Some(true), Some(ReadmitPhase::Registered), Some(_))
+        )
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -364,7 +665,7 @@ impl RequestEnvelope {
         self.request.operation()
     }
 
-    pub fn digest(&self) -> [u8; 32] {
+    pub fn digest(&self) -> crate::canonical::Digest {
         crate::canonical::request_digest(self.operation().as_str(), &self.payload)
     }
 
@@ -592,6 +893,10 @@ fn validate_request(request: &Request) -> Result<(), FaultError> {
     match request {
         Request::Hello(p) => {
             check(valid_major(p.contract.major) && p.contract.minor <= 65535, "hello contract")?;
+            check(
+                p.readmit.is_none_or(|r| (1..=MAX_GENERATION).contains(&r.generation)),
+                "readmit generation",
+            )?;
             check(naming::valid_launch_handle(&p.launch_handle), "launch_handle")
         }
         Request::Http(p) => {
@@ -618,6 +923,11 @@ fn validate_request(request: &Request) -> Result<(), FaultError> {
             check(naming::valid_request_id(&p.stream), "stream")?;
             check(p.seq <= MAX_GENERATION, "seq")?;
             check(p.close_code.is_none_or(|c| (1000..=4999).contains(&c)), "close_code")?;
+            check(p.continues.is_none_or(|c| c), "continues")?;
+            check(
+                !p.continues() || matches!(p.chunk, ChunkKind::Text | ChunkKind::Binary),
+                "continues only on text and binary chunks",
+            )?;
             if p.chunk == ChunkKind::Close {
                 check(p.data_b64.is_none(), "close carries no data")
             } else {
@@ -637,7 +947,10 @@ fn validate_request(request: &Request) -> Result<(), FaultError> {
                 p.on_behalf_of.as_deref().is_none_or(naming::valid_request_id),
                 "on_behalf_of",
             )?;
+            check(p.streamed.is_none_or(|s| s), "streamed")?;
+            check(p.response_stream.is_none_or(|s| s), "response_stream")?;
             if let Some(c) = &p.context {
+                check(c.well_formed(), "context")?;
                 check(valid_caller(&c.caller), "caller")?;
                 check(c.scopes.as_deref().is_none_or(valid_scopes), "scopes")?;
                 check(
@@ -661,6 +974,11 @@ fn validate_request(request: &Request) -> Result<(), FaultError> {
         }
         Request::Lifecycle(p) => {
             check((1..=MAX_GENERATION).contains(&p.generation), "generation")?;
+            check(p.leases.is_none() || p.phase == Phase::Register, "leases only in register")?;
+            check(
+                p.leases.as_ref().is_none_or(|l| l.len() <= 128 && l.iter().all(LeaseGrant::well_formed)),
+                "leases",
+            )?;
             check(valid_timeout(p.timeout_ms), "timeout_ms")
         }
     }
@@ -673,6 +991,8 @@ pub enum Sent {
     Http(crate::manifest::RouteKind),
     Stream,
     Rpc,
+    /// An `rpc` sent with `response_stream` (ABI 1.1): its result may be streamed.
+    RpcStream,
     Event,
     Lifecycle(Phase),
 }
@@ -695,7 +1015,8 @@ pub fn checked_response(response: &ResponseEnvelope, sent: &Sent) -> Option<Wire
         RawResult::Ok(v) => {
             let ok = match sent {
                 Sent::Hello => de::<HelloResult>(v).is_ok_and(|h| {
-                    h.max_frame_bytes == MAX_FRAME_BYTES as u64
+                    h.well_formed()
+                        && h.max_frame_bytes == MAX_FRAME_BYTES as u64
                         && h.receipt_ttl_ms >= 1
                         && (1..=64).contains(&h.stream_window)
                         && naming::valid_id(&h.capability)
@@ -704,7 +1025,10 @@ pub fn checked_response(response: &ResponseEnvelope, sent: &Sent) -> Option<Wire
                 Sent::Lifecycle(Phase::Health) => de::<HealthResult>(v)
                     .is_ok_and(|h| h.healthy && h.detail.as_ref().is_none_or(|d| d.chars().count() <= 512)),
                 Sent::Stream | Sent::Event | Sent::Lifecycle(_) => de::<Ack>(v).is_ok(),
-                Sent::Rpc => true,
+                // A streamed result (top-level `streamed`) answers only a
+                // call that accepts one, and then `streamed` is true.
+                Sent::Rpc => v.get("streamed").is_none(),
+                Sent::RpcStream => v.get("streamed").is_none_or(|s| s == &Value::Bool(true)),
             };
             ok.then(|| Ok(v.clone()))
         }
@@ -731,7 +1055,132 @@ pub fn check_http_result(r: &HttpResult, kind: crate::manifest::RouteKind) -> bo
         || (kind == crate::manifest::RouteKind::Websocket
             && r.body_b64.is_none()
             && r.streamed.is_none());
-    status_ok && body_ok && upgrade_ok
+    status_ok && body_ok && upgrade_ok && check_body_headers(&r.headers, r.body_b64.as_deref(), r.streamed == Some(true)).is_ok()
+}
+
+/// The ABI 1.1 fields a request uses. A connection that negotiated 1.0
+/// never carries one: the sender leaves them out and the receiver answers
+/// one with `invalid_request` ([`check_abi`]).
+pub fn abi_features(request: &Request) -> Vec<&'static str> {
+    let mut used = Vec::new();
+    match request {
+        Request::Hello(p) if p.readmit.is_some() => used.push("hello readmit"),
+        Request::Http(p) => {
+            if p.context.auth_method.is_some() {
+                used.push("http context auth_method");
+            }
+            if p.context.client_cert.is_some() {
+                used.push("http context client_cert");
+            }
+        }
+        Request::Rpc(p) => {
+            if p.context.as_ref().is_some_and(|c| c.auth_method.is_some()) {
+                used.push("rpc context auth_method");
+            }
+            if p.streamed.is_some() {
+                used.push("rpc streamed");
+            }
+            if p.response_stream.is_some() {
+                used.push("rpc response_stream");
+            }
+        }
+        Request::Stream(p) if p.continues.is_some() => used.push("stream continues"),
+        Request::Lifecycle(p) => {
+            if p.phase == Phase::Ping {
+                used.push("lifecycle ping");
+            }
+            if p.leases.is_some() {
+                used.push("lifecycle leases");
+            }
+        }
+        _ => {}
+    }
+    used
+}
+
+/// `invalid_request` for an ABI 1.1 field on a connection that negotiated
+/// minor 0.
+pub fn check_abi(request: &Request, minor: u32) -> Result<(), FaultError> {
+    if minor >= 1 {
+        return Ok(());
+    }
+    let used = abi_features(request);
+    if used.is_empty() {
+        Ok(())
+    } else {
+        Err(invalid(format!("{} needs contract ABI 1.1", used.join(", "))))
+    }
+}
+
+/// `content-length` against the body of a forwarded request or an `http`
+/// result (revision 4, item 4; applies on 1.0 connections too):
+/// `transfer-encoding` is never forwarded; `content-length` repeated (two
+/// fields or a list) or not 1 to 16 ASCII digits is refused; an inline
+/// body must have exactly the declared length; a non-zero length needs an
+/// inline or a streamed body. Returns the declared length.
+pub fn check_body_headers(
+    headers: &[(String, String)],
+    body_b64: Option<&str>,
+    streamed: bool,
+) -> Result<Option<u64>, FaultError> {
+    if headers.iter().any(|(n, _)| n == "transfer-encoding") {
+        return Err(invalid("transfer-encoding is not forwarded"));
+    }
+    let mut values = headers.iter().filter(|(n, _)| n == "content-length").map(|(_, v)| v.as_str());
+    let Some(value) = values.next() else {
+        return Ok(None);
+    };
+    if values.next().is_some() {
+        return Err(invalid("repeated content-length"));
+    }
+    let declared = parse_content_length(value).ok_or_else(|| invalid(format!("malformed content-length {value:?}")))?;
+    match body_b64 {
+        Some(b) => {
+            let actual = b64_decode(b)?.len() as u64;
+            if actual != declared {
+                return Err(invalid(format!("content-length {declared} but the inline body has {actual} bytes")));
+            }
+        }
+        None if !streamed && declared != 0 => {
+            return Err(invalid(format!("content-length {declared} without a body")));
+        }
+        None => {}
+    }
+    Ok(Some(declared))
+}
+
+/// A `content-length` value: 1 to 16 ASCII digits (leading zeros allowed).
+pub fn parse_content_length(value: &str) -> Option<u64> {
+    if value.is_empty() || value.len() > CONTENT_LENGTH_DIGITS || !value.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    value.parse().ok()
+}
+
+/// What the edge answers before dispatch for a client request's body
+/// framing, or `None` to forward: 400 for a repeated or malformed
+/// `content-length` or one sent with `transfer-encoding`; 413 for a
+/// declared length over the route's `max_body_bytes`. `headers` are the
+/// client's, any case.
+pub fn edge_request_body(headers: &[(String, String)], max_body_bytes: Option<u64>) -> Option<u16> {
+    let lengths: Vec<&str> = headers
+        .iter()
+        .filter(|(n, _)| n.eq_ignore_ascii_case("content-length"))
+        .map(|(_, v)| v.trim())
+        .collect();
+    let chunked = headers.iter().any(|(n, _)| n.eq_ignore_ascii_case("transfer-encoding"));
+    if (!lengths.is_empty() && chunked) || lengths.len() > 1 {
+        return Some(400);
+    }
+    if let Some(v) = lengths.first() {
+        let Some(declared) = parse_content_length(v) else {
+            return Some(400);
+        };
+        if max_body_bytes.is_some_and(|m| declared > m) {
+            return Some(413);
+        }
+    }
+    None
 }
 
 /// Parse one frame body into an envelope.
@@ -799,9 +1248,95 @@ pub fn drain_frame_timeout_ms(drain_timeout_ms: u64) -> u64 {
 }
 
 /// One WebSocket message is one chunk of at most 32 KiB; a larger one closes
-/// the socket with 1009.
+/// the socket with 1009 (ABI 1.0; see [`websocket_message`] for 1.1).
 pub fn websocket_message_fits(size: usize) -> bool {
     size <= INLINE_BODY_BYTES
+}
+
+/// How a side forwards a WebSocket message of `size` bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MessagePlan {
+    /// One chunk.
+    Send,
+    /// ABI 1.1: this many chunks of the same kind, all but the last with
+    /// `continues`, each at most 32 KiB.
+    Fragments(usize),
+    /// Over the limit: close the socket with 1009.
+    TooBig,
+}
+
+/// [`MessagePlan`] for a message on a route with `max_message_bytes` on a
+/// connection that negotiated `minor` (1.0 keeps the 32 KiB limit).
+pub fn websocket_message(size: usize, max_message_bytes: u64, minor: u32) -> MessagePlan {
+    let limit = if minor >= 1 { max_message_bytes } else { WEBSOCKET_MESSAGE_BYTES };
+    if size as u64 > limit {
+        MessagePlan::TooBig
+    } else if size <= INLINE_BODY_BYTES {
+        MessagePlan::Send
+    } else {
+        MessagePlan::Fragments(size.div_ceil(INLINE_BODY_BYTES))
+    }
+}
+
+/// What a [`MessageAssembler`] makes of one chunk.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Assembled {
+    /// The message continues.
+    Fragment,
+    /// A whole message: its kind and bytes.
+    Message(ChunkKind, bytes::Bytes),
+    /// The message passed `max_message_bytes`: close with 1009.
+    TooBig,
+    /// A close ended a partial message, which is discarded.
+    Discarded,
+    /// A close with no message in progress.
+    Closed,
+}
+
+/// The receiver of WebSocket messages on one stream direction (ABI 1.1
+/// fragments): reassembles `continues` chunks up to `max_message_bytes`.
+#[derive(Debug, Clone)]
+pub struct MessageAssembler {
+    limit: u64,
+    kind: Option<ChunkKind>,
+    buf: Vec<u8>,
+}
+
+impl MessageAssembler {
+    pub fn new(max_message_bytes: u64) -> Self {
+        Self {
+            limit: max_message_bytes,
+            kind: None,
+            buf: Vec::new(),
+        }
+    }
+
+    /// Feed one chunk. A chunk of the other kind before a message ends is
+    /// `invalid_request`.
+    pub fn feed(&mut self, kind: ChunkKind, data: &[u8], continues: bool) -> Result<Assembled, FaultError> {
+        if kind == ChunkKind::Close {
+            let partial = self.kind.take().is_some();
+            self.buf.clear();
+            return Ok(if partial { Assembled::Discarded } else { Assembled::Closed });
+        }
+        if let Some(k) = self.kind {
+            if k != kind {
+                return Err(invalid("a chunk of another kind inside a WebSocket message"));
+            }
+        }
+        if (self.buf.len() + data.len()) as u64 > self.limit {
+            self.kind = None;
+            self.buf.clear();
+            return Ok(Assembled::TooBig);
+        }
+        self.buf.extend_from_slice(data);
+        if continues {
+            self.kind = Some(kind);
+            return Ok(Assembled::Fragment);
+        }
+        self.kind = None;
+        Ok(Assembled::Message(kind, bytes::Bytes::from(std::mem::take(&mut self.buf))))
+    }
 }
 
 /// The 413 result a capability returns once a streamed body passes
@@ -857,6 +1392,23 @@ pub enum LateWork {
     /// At deadline + `drain_timeout_ms`: cancel; the receipt follows the
     /// cancellation rules.
     Cancel,
+}
+
+/// A streamed response (an `http` body or, ABI 1.1, an `rpc` result) still
+/// running after its answer: it may stream until the request's late-work
+/// limit (deadline + `drain_timeout_ms`), then the sender ends it with
+/// `close` 1011 and its receipt is `uncertain`. A WebSocket is not capped.
+pub fn response_stream_running(
+    request: &Request,
+    received_ms: u64,
+    now_ms: u64,
+    drain_timeout_ms: u64,
+    websocket: bool,
+) -> bool {
+    if websocket {
+        return true;
+    }
+    late_work(request, received_ms, now_ms, drain_timeout_ms) != LateWork::Cancel
 }
 
 pub fn late_work(request: &Request, received_ms: u64, now_ms: u64, drain_timeout_ms: u64) -> LateWork {

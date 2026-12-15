@@ -81,7 +81,7 @@ started, with its recorded number and launch handle, for re-adoption) and
 ## Tests
 
 `cargo test -p ozma-capability` runs the SDK vectors from
-`$OZMA_CAPABILITY_VECTORS` (default `../../sdk-a4/conformance/golden`) and a
+`$OZMA_CAPABILITY_VECTORS` (default `../../sdk-a44/conformance/golden`) and a
 Python worker interop test using `$OZMA_CAPABILITY_PYTHON` /
 `$OZMA_CAPABILITY_PYTHON_SRC` (default the sdk-b2 venv); both skip with a
 message when absent.

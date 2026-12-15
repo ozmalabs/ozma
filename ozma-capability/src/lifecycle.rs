@@ -37,6 +37,7 @@ pub fn phase_rule(phase: Phase) -> (&'static [LifecycleState], Option<LifecycleS
         Phase::Serve => (&[Registered], Some(Serving)),
         Phase::Drain => (&[Registered, Serving], Some(Draining)),
         Phase::Unregister => (&[Bound, Registered, Serving, Draining], Some(Unregistered)),
+        Phase::Ping => (&[Bound, Registered, Serving, Draining], None),
     }
 }
 
@@ -92,6 +93,23 @@ impl Lifecycle {
             self.state = after;
         }
         Ok(())
+    }
+
+    /// ABI 1.1: the generation was re-adopted on a new connection after a
+    /// controller restart. It continues in `registered` whatever state it
+    /// was in (`registered`, `serving`, `draining`); its instance receipts
+    /// stay. `conflict` from any other state.
+    pub fn readmit(&mut self) -> Result<(), FaultError> {
+        if !matches!(self.state, LifecycleState::Registered | LifecycleState::Serving | LifecycleState::Draining) {
+            return Err(FaultError::new(Fault::Conflict, format!("readmit while {}", self.state.as_str())));
+        }
+        self.state = LifecycleState::Registered;
+        Ok(())
+    }
+
+    /// A lifecycle at `state` (a reconnecting worker's last state).
+    pub fn at(generation: u64, state: LifecycleState) -> Self {
+        Self { generation, state }
     }
 
     /// New `http`, `rpc` and `event` requests run only while serving.

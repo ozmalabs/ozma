@@ -40,6 +40,7 @@ impl Authenticator for HeaderAuth {
             },
             scopes,
             session: SessionId::new("s-1"),
+            auth_method: None,
         })
     }
 }

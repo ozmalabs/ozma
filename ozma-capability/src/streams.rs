@@ -88,6 +88,16 @@ struct Inbound {
     next_seq: u64,
     unacked: usize,
     drop: bool,
+    kind: Option<StreamKind>,
+}
+
+/// What a stream carries, once known: an HTTP body, WebSocket messages, or
+/// (ABI 1.1) a streamed rpc body.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum StreamKind {
+    Http,
+    Websocket,
+    Rpc,
 }
 
 /// What the receiver does with an accepted frame.
@@ -120,8 +130,21 @@ impl StreamReceiver {
                 next_seq,
                 unacked,
                 drop: false,
+                kind: None,
             },
         );
+    }
+
+    /// Record what a stream carries, which decides the chunk kinds it
+    /// accepts.
+    pub fn set_kind(&mut self, stream: &str, kind: StreamKind) {
+        if let Some(s) = self.streams.get_mut(stream) {
+            s.kind = Some(kind);
+        }
+    }
+
+    pub fn kind(&self, stream: &str) -> Option<StreamKind> {
+        self.streams.get(stream).and_then(|s| s.kind)
     }
 
     /// Mark a stream's remaining frames to be acknowledged and dropped.
@@ -150,6 +173,21 @@ impl StreamReceiver {
                 Fault::InvalidRequest,
                 format!("stream {} expected seq {}", p.stream, s.next_seq),
             ));
+        }
+        match s.kind {
+            Some(StreamKind::Http | StreamKind::Rpc) if matches!(p.chunk, ChunkKind::Text | ChunkKind::Binary) => {
+                return Err(FaultError::new(
+                    Fault::InvalidRequest,
+                    format!("{:?} chunk on a body stream", p.chunk),
+                ));
+            }
+            Some(StreamKind::Http | StreamKind::Rpc) if p.continues.is_some() => {
+                return Err(FaultError::new(Fault::InvalidRequest, "continues is for WebSocket messages"));
+            }
+            Some(StreamKind::Websocket) if p.chunk == ChunkKind::Data => {
+                return Err(FaultError::new(Fault::InvalidRequest, "data chunk on a WebSocket stream"));
+            }
+            _ => {}
         }
         if p.chunk != ChunkKind::Close && s.unacked >= self.window {
             return Err(FaultError::new(

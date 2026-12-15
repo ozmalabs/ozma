@@ -15,6 +15,7 @@ use std::collections::HashMap;
 use serde_json::Value;
 use tokio::sync::watch;
 
+use crate::canonical::{Digest, DigestVersion};
 use crate::fault::Fault;
 use crate::wire::{Operation, WireResult};
 
@@ -56,8 +57,16 @@ enum State {
 
 #[derive(Debug)]
 struct Row {
+    /// The digest version the row was recorded under, and its digest.
+    version: DigestVersion,
     digest: [u8; 32],
     state: State,
+}
+
+impl Row {
+    fn matches(&self, d: &Digest) -> bool {
+        self.digest == d.get(self.version)
+    }
 }
 
 /// What `begin` decided.
@@ -136,7 +145,7 @@ impl Receipts {
         });
     }
 
-    pub fn begin(&mut self, scope: &ReceiptScope, request_id: &str, digest: [u8; 32], now_ms: u64) -> Begin {
+    pub fn begin(&mut self, scope: &ReceiptScope, request_id: &str, digest: Digest, now_ms: u64) -> Begin {
         self.expire(now_ms);
         let key = (scope.clone(), request_id.to_string());
         // The sweep is periodic; the row this request names expires exactly.
@@ -149,13 +158,21 @@ impl Receipts {
                 self.rows.insert(
                     key,
                     Row {
-                        digest,
+                        version: DigestVersion::V2,
+                        digest: digest.v2,
                         state: State::Pending(tx),
                     },
                 );
                 Begin::Run
             }
-            Some(row) if row.digest != digest => Begin::Replay(Err(Fault::Conflict)),
+            Some(row) if !row.matches(&digest) => Begin::Replay(Err(Fault::Conflict)),
+            // A v1 row matched, but v1 rounded a number of this request: a
+            // retry cannot be told from a collision.
+            Some(Row {
+                version: DigestVersion::V1,
+                state: State::Done { .. },
+                ..
+            }) if !digest.v1_exact => Begin::Replay(Err(Fault::Uncertain)),
             Some(Row {
                 state: State::Pending(tx),
                 ..
@@ -167,7 +184,28 @@ impl Receipts {
         }
     }
 
-    pub fn commit(&mut self, scope: &ReceiptScope, request_id: &str, digest: [u8; 32], result: WireResult, now_ms: u64) {
+    /// A committed receipt read back from persistent state, recorded under
+    /// `version` (`digest` is that version's bytes).
+    pub fn restore(
+        &mut self,
+        scope: &ReceiptScope,
+        request_id: &str,
+        version: DigestVersion,
+        digest: [u8; 32],
+        result: WireResult,
+        expires_ms: u64,
+    ) {
+        self.rows.insert(
+            (scope.clone(), request_id.to_string()),
+            Row {
+                version,
+                digest,
+                state: State::Done { result, expires_ms },
+            },
+        );
+    }
+
+    pub fn commit(&mut self, scope: &ReceiptScope, request_id: &str, digest: Digest, result: WireResult, now_ms: u64) {
         let key = (scope.clone(), request_id.to_string());
         if let Some(Row {
             state: State::Pending(tx),
@@ -179,7 +217,8 @@ impl Receipts {
         self.rows.insert(
             key,
             Row {
-                digest,
+                version: DigestVersion::V2,
+                digest: digest.v2,
                 state: State::Done {
                     result,
                     expires_ms: now_ms + self.ttl_ms,
@@ -188,7 +227,7 @@ impl Receipts {
         );
     }
 
-    pub fn cancel(&mut self, scope: &ReceiptScope, request_id: &str, digest: [u8; 32], effect_started: bool, now_ms: u64) {
+    pub fn cancel(&mut self, scope: &ReceiptScope, request_id: &str, digest: Digest, effect_started: bool, now_ms: u64) {
         if effect_started {
             self.commit(scope, request_id, digest, Err(Fault::Uncertain), now_ms);
             return;
@@ -241,11 +280,33 @@ mod tests {
     fn expiry_is_exact_between_sweeps() {
         let scope = ReceiptScope::Instance("c".into());
         let mut r = Receipts::new(100);
-        assert!(matches!(r.begin(&scope, "a", [1; 32], 0), Begin::Run));
-        r.commit(&scope, "a", [1; 32], Ok(Value::Null), 0);
+        let d = |b: u8| Digest { v2: [b; 32], v1: [b; 32], v1_exact: true };
+        assert!(matches!(r.begin(&scope, "a", d(1), 0), Begin::Run));
+        r.commit(&scope, "a", d(1), Ok(Value::Null), 0);
         // The sweep at 0 set the next one to 1000; these do not sweep.
-        assert!(matches!(r.begin(&scope, "a", [1; 32], 99), Begin::Replay(Ok(Value::Null))));
-        assert!(matches!(r.begin(&scope, "a", [2; 32], 99), Begin::Replay(Err(Fault::Conflict))));
-        assert!(matches!(r.begin(&scope, "a", [2; 32], 100), Begin::Run));
+        assert!(matches!(r.begin(&scope, "a", d(1), 99), Begin::Replay(Ok(Value::Null))));
+        assert!(matches!(r.begin(&scope, "a", d(2), 99), Begin::Replay(Err(Fault::Conflict))));
+        assert!(matches!(r.begin(&scope, "a", d(2), 100), Begin::Run));
+    }
+
+    /// A v1-persisted receipt is compared under v1; a retry whose numbers
+    /// v1 rounded learns uncertain instead of a replay.
+    #[test]
+    fn v1_rows_compare_under_v1() {
+        let scope = ReceiptScope::Instance("c".into());
+        let mut r = Receipts::new(1000);
+        let a: Value = serde_json::from_str(r#"{"args":{"q":9007199254740993}}"#).unwrap();
+        let b: Value = serde_json::from_str(r#"{"args":{"q":9007199254740992}}"#).unwrap();
+        let (da, db) = (crate::canonical::request_digest("rpc", &a), crate::canonical::request_digest("rpc", &b));
+        r.restore(&scope, "x", DigestVersion::V1, db.v1, Ok(Value::Null), 500);
+        // v1 wrote both requests as the same double: a retry of either
+        // cannot be told from a collision.
+        assert!(matches!(r.begin(&scope, "x", da, 0), Begin::Replay(Err(Fault::Uncertain))));
+        assert!(matches!(r.begin(&scope, "x", db, 0), Begin::Replay(Err(Fault::Uncertain))));
+        // A v1 row whose request v1 wrote exactly replays.
+        let c: Value = serde_json::from_str(r#"{"args":{"q":5}}"#).unwrap();
+        let dc = crate::canonical::request_digest("rpc", &c);
+        r.restore(&scope, "y", DigestVersion::V1, dc.v1, Ok(Value::Null), 500);
+        assert!(matches!(r.begin(&scope, "y", dc, 0), Begin::Replay(Ok(Value::Null))));
     }
 }

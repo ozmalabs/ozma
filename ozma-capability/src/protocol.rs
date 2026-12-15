@@ -18,10 +18,11 @@ use crate::manifest::{Abi, Manifest, Method, Route};
 use crate::routes::RouteMatcher;
 use crate::scopes::ScopeRule;
 use crate::topics::TopicMatcher;
-use crate::streams::{Disposition, StreamReceiver};
+use crate::streams::{Disposition, StreamKind, StreamReceiver};
 use crate::wire::{
-    checked_response, parse_request, split_frame, Envelope, FrameError, HelloResult, Operation,
-    Request, RequestEnvelope, Sender, Sent, WireResult, MAX_FRAME_BYTES,
+    check_abi, checked_response, parse_request, split_frame, CoreReceipts, Envelope, FrameError,
+    HelloPayload, HelloResult, Operation, ReadmitPhase, Request, RequestEnvelope, Sender, Sent,
+    WireResult, MAX_FRAME_BYTES,
 };
 
 /// A launch handle's binding: one capability and generation.
@@ -95,13 +96,9 @@ pub fn check_sender(env: &RequestEnvelope, sender: Sender) -> Result<(), FaultEr
 #[derive(Debug, Clone, PartialEq)]
 pub enum Received {
     /// `hello` accepted: reply with `result`; the connection is bound.
-    Hello {
-        request_id: String,
-        result: HelloResult,
-        binding: Binding,
-    },
+    Hello(Box<HelloAccepted>),
     /// A request from the bound capability, checked.
-    Request(RequestEnvelope),
+    Request(Box<RequestEnvelope>),
     /// A response to a request the core sent, checked against it.
     Response {
         request_id: String,
@@ -112,6 +109,123 @@ pub enum Received {
     },
     /// Drop without a reply.
     Discard,
+}
+
+/// An accepted `hello`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HelloAccepted {
+    pub request_id: String,
+    pub result: HelloResult,
+    pub binding: Binding,
+    pub hello: HelloPayload,
+}
+
+/// What the core knows when it decides a `hello`: launch handles, the
+/// manifests they are bound to and, for the reconnect rules of ABI 1.1,
+/// which generations have an open connection and which reached `register`
+/// (the workload backend's durable record).
+pub trait HelloGate {
+    fn binding(&self, launch_handle: &str) -> Option<Binding>;
+    fn manifest(&self, binding: &Binding) -> Option<Arc<Manifest>>;
+    /// Whether the generation already has an open connection.
+    fn connected(&self, _binding: &Binding) -> bool {
+        false
+    }
+    /// Whether the core holds a registration record for the generation.
+    /// `None`: this gate keeps no records (no reconnect rules; a `readmit`
+    /// is `conflict`).
+    fn registered(&self, _binding: &Binding) -> Option<bool> {
+        None
+    }
+    /// Whether the core still holds the receipts of requests the generation
+    /// sent before a reconnect.
+    fn core_receipts(&self) -> CoreReceipts {
+        CoreReceipts::Lost
+    }
+}
+
+/// A [`HelloGate`] over two closures (handles and manifests), without
+/// reconnect records.
+pub struct HandleGate<'a> {
+    pub handles: &'a dyn Fn(&str) -> Option<Binding>,
+    pub manifests: &'a dyn Fn(&Binding) -> Option<Arc<Manifest>>,
+}
+
+impl HelloGate for HandleGate<'_> {
+    fn binding(&self, launch_handle: &str) -> Option<Binding> {
+        (self.handles)(launch_handle)
+    }
+
+    fn manifest(&self, binding: &Binding) -> Option<Arc<Manifest>> {
+        (self.manifests)(binding)
+    }
+}
+
+/// The `hello` decision (revision 4), in order: an unknown handle is
+/// `denied`; `readmit` offering minor 0 is `invalid_request`; another major
+/// or a newer minor is `unsupported`, and so is a minor below the
+/// manifest's; a `readmit` generation other than the handle's is `denied`;
+/// then, where the gate keeps records, a generation with an open connection
+/// is `conflict`, a plain hello for a registered generation is `conflict`
+/// (a reconnect must say so) and a `readmit` without a registration record
+/// is `conflict`. Returns the binding, the negotiated ABI and, for an
+/// accepted readmit, the receipt state to report.
+pub fn decide_hello(
+    core_abi: Abi,
+    hello: &HelloPayload,
+    gate: &dyn HelloGate,
+) -> Result<(Binding, Abi, Option<CoreReceipts>), FaultError> {
+    let Some(binding) = gate.binding(&hello.launch_handle) else {
+        return Err(FaultError::new(Fault::Denied, "unknown launch handle"));
+    };
+    if hello.readmit.is_some() && hello.contract.minor < 1 {
+        return Err(FaultError::new(Fault::InvalidRequest, "hello readmit needs contract ABI 1.1"));
+    }
+    let contract = negotiate(core_abi, hello.contract)?;
+    if let Some(m) = gate.manifest(&binding) {
+        if contract.minor < m.contract.minor {
+            return Err(FaultError::new(
+                Fault::Unsupported,
+                format!("the manifest declares contract minor {}", m.contract.minor),
+            ));
+        }
+    }
+    if let Some(r) = &hello.readmit {
+        if r.generation != binding.generation {
+            return Err(FaultError::new(
+                Fault::Denied,
+                format!("launch handle is bound to generation {}", binding.generation),
+            ));
+        }
+    }
+    match gate.registered(&binding) {
+        Some(registered) => {
+            if gate.connected(&binding) {
+                return Err(FaultError::new(
+                    Fault::Conflict,
+                    format!("generation {} already has an open connection", binding.generation),
+                ));
+            }
+            if hello.readmit.is_none() && registered {
+                return Err(FaultError::new(
+                    Fault::Conflict,
+                    format!("generation {} is registered; reconnect with readmit", binding.generation),
+                ));
+            }
+            if hello.readmit.is_some() && !registered {
+                return Err(FaultError::new(
+                    Fault::Conflict,
+                    format!("generation {} has no registration to readmit", binding.generation),
+                ));
+            }
+        }
+        None if hello.readmit.is_some() => {
+            return Err(FaultError::new(Fault::Conflict, "no registration record to readmit"));
+        }
+        None => {}
+    }
+    let receipts = hello.readmit.is_some().then(|| gate.core_receipts());
+    Ok((binding, contract, receipts))
 }
 
 /// The fault to answer a request with (not for responses).
@@ -138,6 +252,8 @@ pub struct CoreConnection {
     pub stream_window: u32,
     pub manifest: Option<Arc<Manifest>>,
     pub bound: Option<Binding>,
+    /// The negotiated contract minor (0 until bound).
+    pub minor: u32,
     pub closed: bool,
     /// Request IDs the core sent and awaits, with what they were.
     pub outstanding: HashMap<String, Sent>,
@@ -153,6 +269,7 @@ impl CoreConnection {
             stream_window,
             manifest: None,
             bound: None,
+            minor: 0,
             closed: false,
             outstanding: HashMap::new(),
             streams: StreamReceiver::new(stream_window as usize),
@@ -160,26 +277,38 @@ impl CoreConnection {
     }
 
     /// Classify one frame (length prefix included).
-    pub fn receive(
-        &mut self,
-        frame: &[u8],
-        handles: &dyn Fn(&str) -> Option<Binding>,
-        manifest_of: &dyn Fn(&Binding) -> Option<Arc<Manifest>>,
-    ) -> Result<Received, ReceiveError> {
+    pub fn receive(&mut self, frame: &[u8], gate: &dyn HelloGate) -> Result<Received, ReceiveError> {
         let (body, rest) = split_frame(frame).map_err(to_close)?;
         if !rest.is_empty() {
             return Err(ReceiveError::Close("bytes after frame".into()));
         }
-        self.receive_body(body, handles, manifest_of)
+        self.receive_body(body, gate)
+    }
+
+    /// Bind the connection after an accepted hello (see [`decide_hello`]).
+    pub fn bind(&mut self, binding: Binding, contract: Abi, manifest: Option<Arc<Manifest>>) {
+        self.manifest = manifest;
+        self.minor = contract.minor;
+        self.bound = Some(binding);
+    }
+
+    /// The `hello` result for a binding.
+    pub fn hello_result(&self, binding: &Binding, contract: Abi, readmitted: Option<CoreReceipts>) -> HelloResult {
+        HelloResult {
+            contract,
+            capability: binding.capability.clone(),
+            generation: binding.generation,
+            max_frame_bytes: MAX_FRAME_BYTES as u64,
+            receipt_ttl_ms: self.receipt_ttl_ms,
+            stream_window: self.stream_window,
+            readmitted: readmitted.map(|_| true),
+            phase: readmitted.map(|_| ReadmitPhase::Registered),
+            core_receipts: readmitted,
+        }
     }
 
     /// Classify one frame body.
-    pub fn receive_body(
-        &mut self,
-        body: &[u8],
-        handles: &dyn Fn(&str) -> Option<Binding>,
-        manifest_of: &dyn Fn(&Binding) -> Option<Arc<Manifest>>,
-    ) -> Result<Received, ReceiveError> {
+    pub fn receive_body(&mut self, body: &[u8], gate: &dyn HelloGate) -> Result<Received, ReceiveError> {
         if self.closed {
             return Err(ReceiveError::Close("connection revoked".into()));
         }
@@ -196,6 +325,23 @@ impl CoreConnection {
                     return Ok(Received::Discard);
                 };
                 let checked = checked_response(&response, &sent);
+                if let Some(Ok(v)) = &checked {
+                    // A streamed answer opens the stream of its kind.
+                    let streamed = v.get("streamed") == Some(&serde_json::Value::Bool(true));
+                    match &sent {
+                        Sent::Http(crate::manifest::RouteKind::Websocket) if v.get("status") == Some(&101.into()) => {
+                            self.streams.set_kind(&response.request_id, StreamKind::Websocket);
+                        }
+                        Sent::Http(_) if streamed => self.streams.set_kind(&response.request_id, StreamKind::Http),
+                        Sent::RpcStream if streamed => {
+                            if !self.streams.is_open(&response.request_id) {
+                                self.streams.open(&response.request_id);
+                            }
+                            self.streams.set_kind(&response.request_id, StreamKind::Rpc);
+                        }
+                        _ => {}
+                    }
+                }
                 Ok(Received::Response {
                     request_id: response.request_id,
                     sent,
@@ -235,24 +381,16 @@ impl CoreConnection {
                     let Request::Hello(hello) = &env.request else {
                         return Err(ReceiveError::Close("first frame must be hello".into()));
                     };
-                    let Some(binding) = handles(&hello.launch_handle) else {
-                        return Err(refuse(FaultError::new(Fault::Denied, "unknown launch handle")));
-                    };
-                    let contract = negotiate(self.core_abi, hello.contract).map_err(refuse)?;
-                    self.manifest = manifest_of(&binding);
-                    self.bound = Some(binding.clone());
-                    return Ok(Received::Hello {
+                    let (binding, contract, readmitted) = decide_hello(self.core_abi, hello, gate).map_err(refuse)?;
+                    let manifest = gate.manifest(&binding);
+                    let result = self.hello_result(&binding, contract, readmitted);
+                    self.bind(binding.clone(), contract, manifest);
+                    return Ok(Received::Hello(Box::new(HelloAccepted {
                         request_id: env.request_id,
-                        result: HelloResult {
-                            contract,
-                            capability: binding.capability.clone(),
-                            generation: binding.generation,
-                            max_frame_bytes: MAX_FRAME_BYTES as u64,
-                            receipt_ttl_ms: self.receipt_ttl_ms,
-                            stream_window: self.stream_window,
-                        },
+                        result,
                         binding,
-                    });
+                        hello: hello.clone(),
+                    })));
                 };
                 let _ = binding;
                 if env.operation() == Operation::Hello {
@@ -262,6 +400,7 @@ impl CoreConnection {
                     )));
                 }
                 check_sender(&env, Sender::Capability).map_err(refuse)?;
+                check_abi(&env.request, self.minor).map_err(refuse)?;
                 if let Some(m) = &self.manifest {
                     match &env.request {
                         Request::Rpc(p) => check_call(m, &p.contract, p.major, &p.method).map_err(refuse)?,
@@ -274,12 +413,18 @@ impl CoreConnection {
                         _ => {}
                     }
                 }
+                if let Request::Rpc(p) = &env.request {
+                    if p.is_streamed() {
+                        self.streams.open(&env.request_id);
+                        self.streams.set_kind(&env.request_id, StreamKind::Rpc);
+                    }
+                }
                 if let Request::Stream(p) = &env.request {
                     match self.streams.receive(p).map_err(refuse)? {
                         Disposition::Consume | Disposition::Drop => {}
                     }
                 }
-                Ok(Received::Request(env))
+                Ok(Received::Request(Box::new(env)))
             }
         }
     }
@@ -299,6 +444,7 @@ pub fn check_core_request(
     body: &[u8],
     manifest: &Manifest,
     rules: &crate::Rules,
+    minor: u32,
 ) -> Result<Option<RequestEnvelope>, CapabilityFrameError> {
     let envelope = crate::wire::parse_envelope(body).map_err(|e| match e {
         FrameError::Fault(f) => CapabilityFrameError::Close(f.to_string()),
@@ -321,6 +467,7 @@ pub fn check_core_request(
         Err(FrameError::Fault(f)) => return Err(CapabilityFrameError::Refuse(rid, f)),
     };
     check_sender(&env, Sender::Core).map_err(|f| CapabilityFrameError::Refuse(rid.clone(), f))?;
+    check_abi(&env.request, minor).map_err(|f| CapabilityFrameError::Refuse(rid.clone(), f))?;
     check_inbound(manifest, &env, rules.scopes, &*rules.routes, &*rules.topics)
         .map_err(|f| CapabilityFrameError::Refuse(rid, f))?;
     Ok(Some(env))
@@ -339,6 +486,14 @@ pub enum CapabilityFrameError {
 /// no principal (`invalid_request` otherwise); any other route needs a
 /// principal (`denied`) granted the route's scope or a higher one (`denied`).
 pub fn check_context(route: &Route, context: &HttpContext, scopes: ScopeRule) -> Result<(), FaultError> {
+    use crate::manifest::ClientCertMode;
+    if context.client_cert.is_some() && route.client_cert.is_none() {
+        return Err(FaultError::new(
+            Fault::InvalidRequest,
+            format!("route {} does not take a client certificate", route.id),
+        ));
+    }
+    let cert_missing = route.client_cert == Some(ClientCertMode::Required) && context.client_cert.is_none();
     if route.is_unauthenticated() {
         if context.principal.is_some() || context.scopes.is_some() {
             return Err(FaultError::new(
@@ -346,14 +501,34 @@ pub fn check_context(route: &Route, context: &HttpContext, scopes: ScopeRule) ->
                 format!("route {} is unauthenticated but the context has a principal", route.id),
             ));
         }
+        if cert_missing {
+            return Err(FaultError::new(Fault::Denied, format!("route {} needs a client certificate", route.id)));
+        }
         return Ok(());
     }
-    let (Some(_), Some(granted)) = (&context.principal, &context.scopes) else {
+    let (Some(principal), Some(granted)) = (&context.principal, &context.scopes) else {
         return Err(FaultError::new(
             Fault::Denied,
             format!("route {} needs an authenticated principal", route.id),
         ));
     };
+    if context.auth_method == Some(crate::context::AuthMethod::NodeCredential)
+        && principal.kind != crate::context::PrincipalKind::Node
+    {
+        return Err(FaultError::new(
+            Fault::InvalidRequest,
+            "node_credential authenticates only a node principal",
+        ));
+    }
+    if !route.accepts(principal.kind) {
+        return Err(FaultError::new(
+            Fault::Denied,
+            format!("route {} does not accept a {:?} principal", route.id, principal.kind),
+        ));
+    }
+    if cert_missing {
+        return Err(FaultError::new(Fault::Denied, format!("route {} needs a client certificate", route.id)));
+    }
     let required = route.scope.unwrap_or(crate::scopes::Scope::Admin);
     if !scopes.satisfies(granted, required) {
         return Err(FaultError::new(
@@ -391,9 +566,11 @@ pub fn check_inbound(
                     format!("{} does not match route {}", p.path, route.id),
                 ));
             }
-            // Precedence among this capability's own routes.
+            // Precedence among this capability's own routes (an upgrade
+            // takes the websocket route of a shared template).
             let own = manifest.routes.iter().map(|r| (r.id.as_str(), r.shape()));
-            match crate::routes::resolve(routes, own, p.method, &p.path) {
+            let upgrade = route.kind == crate::manifest::RouteKind::Websocket;
+            match crate::routes::resolve_request(routes, own, p.method, &p.path, upgrade) {
                 crate::routes::Resolution::Route(id, _) if id == route.id => {}
                 _ => {
                     return Err(FaultError::new(
@@ -402,6 +579,7 @@ pub fn check_inbound(
                     ))
                 }
             }
+            crate::wire::check_body_headers(&p.headers, p.body_b64.as_deref(), p.is_streamed())?;
             check_context(route, &p.context, scopes)?;
         }
         Request::Rpc(p) if !manifest.provides_contract(&p.contract, p.major) => {
@@ -435,6 +613,10 @@ pub struct InflightAuthority {
     pub principal: Option<crate::context::Principal>,
     pub scopes: Option<Vec<crate::scopes::Scope>>,
     pub session: Option<crate::context::SessionId>,
+    pub auth_method: Option<crate::context::AuthMethod>,
+    /// The request's deadline on the core's millisecond clock, which caps
+    /// calls made on its behalf.
+    pub deadline_ms: Option<u64>,
 }
 
 /// Allowed for an `http` or `rpc` request that carries a principal (an
@@ -464,6 +646,7 @@ pub fn check_on_behalf_of(
             principal: principal.clone(),
             scopes: scopes.clone(),
             session: row.session.clone(),
+            auth_method: row.auth_method,
         }),
         _ => Err(deny(format!("{request_id} carries no principal"))),
     }
@@ -498,6 +681,26 @@ pub fn route_rpc(
             format!("no serving provider of {contract}/{major}"),
         )),
     }
+}
+
+/// ABI 1.1 gating of a call toward a provider that negotiated
+/// `provider_minor`: a streamed call to a 1.0 provider is `unsupported`
+/// before dispatch, and `response_stream` is removed toward it (it answers
+/// inline). Returns the payload to forward.
+pub fn forwarded_rpc(mut payload: crate::wire::RpcPayload, provider_minor: u32) -> Result<crate::wire::RpcPayload, FaultError> {
+    if provider_minor < 1 {
+        if payload.is_streamed() {
+            return Err(FaultError::new(
+                Fault::Unsupported,
+                "the provider negotiated ABI 1.0 and takes no streamed rpc",
+            ));
+        }
+        payload.response_stream = None;
+        if let Some(c) = &mut payload.context {
+            c.auth_method = None;
+        }
+    }
+    Ok(payload)
 }
 
 /// Method parse helper for edge adapters.
