@@ -43,7 +43,7 @@ pub fn receipt_scope(operation: Operation, instance: &str, connection: u64) -> R
 pub fn replayable(result: &WireResult) -> WireResult {
     match result {
         Ok(Value::Object(m)) if m.get("streamed") == Some(&Value::Bool(true)) => {
-            Err(Fault::Uncertain)
+            Err(Fault::Uncertain.into())
         }
         other => other.clone(),
     }
@@ -165,14 +165,14 @@ impl Receipts {
                 );
                 Begin::Run
             }
-            Some(row) if !row.matches(&digest) => Begin::Replay(Err(Fault::Conflict)),
+            Some(row) if !row.matches(&digest) => Begin::Replay(Err(Fault::Conflict.into())),
             // A v1 row matched, but v1 rounded a number of this request: a
             // retry cannot be told from a collision.
             Some(Row {
                 version: DigestVersion::V1,
                 state: State::Done { .. },
                 ..
-            }) if !digest.v1_exact => Begin::Replay(Err(Fault::Uncertain)),
+            }) if !digest.v1_exact => Begin::Replay(Err(Fault::Uncertain.into())),
             Some(Row {
                 state: State::Pending(tx),
                 ..
@@ -229,7 +229,7 @@ impl Receipts {
 
     pub fn cancel(&mut self, scope: &ReceiptScope, request_id: &str, digest: Digest, effect_started: bool, now_ms: u64) {
         if effect_started {
-            self.commit(scope, request_id, digest, Err(Fault::Uncertain), now_ms);
+            self.commit(scope, request_id, digest, Err(Fault::Uncertain.into()), now_ms);
             return;
         }
         let key = (scope.clone(), request_id.to_string());
@@ -240,7 +240,7 @@ impl Receipts {
         {
             // Waiters learn nothing ran; they resolve as uncertain at their
             // own deadline or retry.
-            tx.send_replace(Some(Err(Fault::Uncertain)));
+            tx.send_replace(Some(Err(Fault::Uncertain.into())));
         }
     }
 
@@ -299,7 +299,7 @@ mod tests {
         r.commit(&scope, "a", d(1), Ok(Value::Null), 0);
         // The sweep at 0 set the next one to 1000; these do not sweep.
         assert!(matches!(r.begin(&scope, "a", d(1), 99), Begin::Replay(Ok(Value::Null))));
-        assert!(matches!(r.begin(&scope, "a", d(2), 99), Begin::Replay(Err(Fault::Conflict))));
+        assert!(matches!(r.begin(&scope, "a", d(2), 99), Begin::Replay(Err(crate::wire::WireFault { fault: Fault::Conflict, code: None }))));
         assert!(matches!(r.begin(&scope, "a", d(2), 100), Begin::Run));
     }
 
@@ -315,8 +315,8 @@ mod tests {
         r.restore(&scope, "x", DigestVersion::V1, db.v1, Ok(Value::Null), 500);
         // v1 wrote both requests as the same double: a retry of either
         // cannot be told from a collision.
-        assert!(matches!(r.begin(&scope, "x", da, 0), Begin::Replay(Err(Fault::Uncertain))));
-        assert!(matches!(r.begin(&scope, "x", db, 0), Begin::Replay(Err(Fault::Uncertain))));
+        assert!(matches!(r.begin(&scope, "x", da, 0), Begin::Replay(Err(crate::wire::WireFault { fault: Fault::Uncertain, code: None }))));
+        assert!(matches!(r.begin(&scope, "x", db, 0), Begin::Replay(Err(crate::wire::WireFault { fault: Fault::Uncertain, code: None }))));
         // A v1 row whose request v1 wrote exactly replays.
         let c: Value = serde_json::from_str(r#"{"args":{"q":5}}"#).unwrap();
         let dc = crate::canonical::request_digest("rpc", &c);

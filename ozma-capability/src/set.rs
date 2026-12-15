@@ -122,6 +122,20 @@ pub struct RoutePolicy {
     pub set_cookie: BTreeMap<String, Vec<String>>,
     #[serde(default)]
     pub set_cookie_names: BTreeMap<String, Vec<String>>,
+    /// Revision 5: `set_cookie` routes that may set cookies without
+    /// `Secure` on a request received over plain http.
+    #[serde(default)]
+    pub set_cookie_insecure: BTreeMap<String, Vec<String>>,
+    /// Revision 5: each credential route (ABI 1.2) by ID.
+    #[serde(default)]
+    pub credential_routes: BTreeMap<String, Vec<String>>,
+    /// Revision 7: each `browser_session: optional` route (ABI 1.4) by ID;
+    /// for a manifest below 1.4 the inert interim form.
+    #[serde(default)]
+    pub browser_session_optional: BTreeMap<String, Vec<String>>,
+    /// Revision 5: named egress profiles, destinations in host or range form.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub egress_profiles: Option<BTreeMap<String, Vec<crate::manifest::Egress>>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cors: Option<CorsPolicy>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -302,6 +316,56 @@ pub fn check_route_policy(m: &Manifest, policy: &RoutePolicy) -> Result<(), Mani
             }
         }
     }
+    if let Some(ids) = policy.set_cookie_insecure.get(&m.id) {
+        let listed = policy.set_cookie.get(&m.id);
+        for id in ids {
+            if m.route(id).is_none() {
+                return Err(rule(format!("{}: local policy set_cookie_insecure names unknown route {id}", m.id)));
+            }
+            if !listed.is_some_and(|l| l.contains(id)) {
+                return Err(rule(format!(
+                    "{}: local policy set_cookie_insecure lists route {id}, which set_cookie does not list",
+                    m.id
+                )));
+            }
+        }
+    }
+    let listed: BTreeSet<&str> =
+        policy.credential_routes.get(&m.id).into_iter().flatten().map(String::as_str).collect();
+    for route in m.routes.iter().filter(|r| r.credential.is_some()) {
+        if !listed.contains(route.id.as_str()) {
+            return Err(rule(format!(
+                "{}: credential route {} is not listed by local policy credential_routes",
+                m.id, route.id
+            )));
+        }
+    }
+    let listed: BTreeSet<&str> =
+        policy.browser_session_optional.get(&m.id).into_iter().flatten().map(String::as_str).collect();
+    for route in m.routes.iter().filter(|r| r.optional_session()) {
+        if !listed.contains(route.id.as_str()) {
+            return Err(rule(format!(
+                "{}: browser_session optional route {} is not listed by local policy browser_session_optional",
+                m.id, route.id
+            )));
+        }
+    }
+    if m.contract.minor >= 4 {
+        let fields: BTreeSet<&str> = m.routes.iter().filter(|r| r.optional_session()).map(|r| r.id.as_str()).collect();
+        let stray: Vec<&str> = listed.difference(&fields).copied().collect();
+        if !stray.is_empty() {
+            return Err(rule(format!(
+                "{}: local policy browser_session_optional lists {}; an ABI 1.4 manifest declares route browser_session instead",
+                m.id,
+                stray.join(", ")
+            )));
+        }
+    }
+    if policy.egress_profiles.is_some() {
+        for lease in m.resources.iter().filter(|l| l.kind == crate::manifest::LeaseKind::Network) {
+            resolve_egress(m, lease, policy)?;
+        }
+    }
     let leases = policy.host_leases.get(&m.id);
     for lease in m.resources.iter().filter(|l| l.kind.is_host_provider()) {
         if !leases.is_some_and(|ls| ls.contains(&lease.id)) {
@@ -328,6 +392,40 @@ pub fn check_route_policy(m: &Manifest, policy: &RoutePolicy) -> Result<(), Mani
         }
     }
     Ok(())
+}
+
+/// The destinations a `network` lease is granted: its own, or its profile's
+/// from local policy `egress_profiles`. A profile without a definition is
+/// refused when the policy defines profiles; one that resolves to a range
+/// needs an ABI 1.2 manifest, since only a 1.2 connection carries a range.
+pub fn resolve_egress(
+    m: &Manifest,
+    lease: &crate::manifest::Lease,
+    policy: &RoutePolicy,
+) -> Result<Vec<crate::manifest::Egress>, ManifestError> {
+    let Some(egress) = &lease.egress else { return Ok(Vec::new()) };
+    let Some(profile) = &egress.profile else { return Ok(vec![egress.clone()]) };
+    let Some(destinations) = policy.egress_profiles.as_ref().and_then(|p| p.get(profile)) else {
+        return Err(rule(format!(
+            "{}: lease {} egress profile {profile} is not defined by local policy",
+            m.id, lease.id
+        )));
+    };
+    for d in destinations {
+        if d.profile.is_some() || !crate::manifest::valid_egress_shape(d) {
+            return Err(rule(format!("local policy egress profile {profile}: a destination is a host form or a range")));
+        }
+        if d.is_range() {
+            crate::manifest::check_egress_range(&format!("egress profile {profile}"), d)?;
+            if m.contract.minor < 2 {
+                return Err(rule(format!(
+                    "{}: lease {} egress profile {profile} resolves to a range, which needs contract ABI 1.2",
+                    m.id, lease.id
+                )));
+            }
+        }
+    }
+    Ok(destinations.clone())
 }
 
 fn rule(msg: impl Into<String>) -> ManifestError {

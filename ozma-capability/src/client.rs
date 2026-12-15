@@ -59,8 +59,13 @@ pub struct CapabilityRuntime {
     leases: Mutex<Vec<crate::wire::LeaseGrant>>,
 }
 
+/// Detail of the `unsupported` a hello attempt ends with when the core
+/// closed the connection instead of answering (a revision 4 core after a
+/// refusal), followed by the minor that was refused.
+const CLOSED_AT_MINOR: &str = "connection closed after refusing minor ";
+
 /// The contract minor the Rust capability end implements.
-pub const CLIENT_MINOR: u32 = 1;
+pub const CLIENT_MINOR: u32 = 4;
 
 impl CapabilityRuntime {
     pub fn new(manifest: Arc<Manifest>, capability: Arc<dyn Capability>) -> Arc<Self> {
@@ -108,9 +113,10 @@ impl CapabilityRuntime {
         socket: impl AsRef<std::path::Path>,
         launch_handle: &str,
     ) -> Result<Connection, FaultError> {
-        // Offer the highest minor first; a core that serves only an older
-        // one answers `unsupported` and closes, so connect again offering
-        // each lower minor down to the manifest's.
+        // Offer the highest minor first. A revision 5 core keeps the
+        // connection open after `unsupported` and this end offers each
+        // lower minor on it; a revision 4 core closes it, and then this end
+        // connects again offering the next lower minor.
         let top = self.offered();
         let mut minor = top.minor;
         loop {
@@ -119,9 +125,13 @@ impl CapabilityRuntime {
                 .map_err(|e| FaultError::new(Fault::Unavailable, format!("connect: {e}")))?;
             let endpoint = crate::transport::unix::framed(stream, &self.manifest.id);
             match self.connect_offering(endpoint, launch_handle, minor, None).await {
-                Err(e) if e.fault == Fault::Unsupported && minor > self.manifest.contract.minor => {
-                    debug!(capability = %self.manifest.id, minor, "core refused contract minor; offering a lower one");
-                    minor -= 1;
+                Err(e) if e.fault == Fault::Unsupported && e.detail.starts_with(CLOSED_AT_MINOR) => {
+                    let at: u32 = e.detail[CLOSED_AT_MINOR.len()..].parse().unwrap_or(minor);
+                    if at <= self.manifest.contract.minor {
+                        return Err(e);
+                    }
+                    debug!(capability = %self.manifest.id, minor = at, "core closed after refusing the contract minor; reconnecting with a lower one");
+                    minor = at - 1;
                 }
                 other => return other,
             }
@@ -188,8 +198,9 @@ impl CapabilityRuntime {
             connection: CONNECTIONS.fetch_add(1, Ordering::Relaxed),
             window: AtomicU64::new(8),
             closed: closed_tx,
-            offered,
+            offered: Mutex::new(offered),
             readmit,
+            core_receipts: Mutex::new(None),
             minor: AtomicU32::new(0),
             assemblers: Mutex::new(HashMap::new()),
         });
@@ -197,32 +208,72 @@ impl CapabilityRuntime {
         crate::spawn_named(&format!("ozma-capability-session-{}", self.manifest.id), async move {
             reader.read_loop(rx).await;
         });
-        let request_id = self.ids.next();
-        let env = RequestEnvelope::new(
-            request_id.clone(),
-            Request::Hello(HelloPayload {
-                contract: offered,
-                launch_handle: launch_handle.to_string(),
-                readmit,
-            }),
-        );
-        let (tx, rx) = oneshot::channel();
-        inner.outstanding.insert(&request_id, Sent::Hello, Waiter::Result(tx));
-        inner.writer.request(&env).await?;
-        let result = match tokio::time::timeout(HELLO_TIMEOUT, rx).await {
-            Ok(Ok(r)) => r,
-            _ => {
-                inner.outstanding.forget(&request_id);
-                inner.shutdown("hello timed out");
-                return Err(FaultError::new(Fault::Uncertain, "hello timed out"));
-            }
-        };
-        let hello: HelloResult = match result {
-            Ok(v) => serde_json::from_value(v)
-                .map_err(|e| FaultError::new(Fault::BackendUnavailable, e.to_string()))?,
-            Err(f) => {
-                inner.shutdown("hello refused");
-                return Err(FaultError::new(f, "hello refused"));
+        // Revision 5: a refused hello leaves the connection open and
+        // unbound, so an `unsupported` minor is followed by a hello offering
+        // the next lower one on the same connection (a pre-connected socket
+        // cannot reconnect), up to the core's four attempts.
+        let deadline = tokio::time::Instant::now() + HELLO_TIMEOUT;
+        let mut minor = minor;
+        let mut attempts = 0u32;
+        let (hello, offered) = loop {
+            attempts += 1;
+            let offered = crate::manifest::Abi { major: self.manifest.contract.major, minor };
+            *lock(&inner.offered) = offered;
+            let request_id = self.ids.next();
+            let env = RequestEnvelope::new(
+                request_id.clone(),
+                Request::Hello(HelloPayload {
+                    contract: offered,
+                    launch_handle: launch_handle.to_string(),
+                    readmit,
+                }),
+            );
+            let (tx, rx) = oneshot::channel();
+            inner.outstanding.insert(&request_id, Sent::Hello, Waiter::Result(tx));
+            inner.writer.request(&env).await?;
+            let result = match tokio::time::timeout_at(deadline, rx).await {
+                Ok(Ok(r)) => r,
+                Ok(Err(_)) => {
+                    // The core closed the connection (a revision 4 core
+                    // after a refusal): the caller reconnects lower.
+                    inner.shutdown("hello connection closed");
+                    if attempts == 1 {
+                        return Err(FaultError::new(Fault::Unavailable, "connection closed before hello was answered"));
+                    }
+                    return Err(FaultError::new(Fault::Unsupported, format!("{CLOSED_AT_MINOR}{}", minor + 1)));
+                }
+                Err(_) => {
+                    inner.outstanding.forget(&request_id);
+                    inner.shutdown("hello timed out");
+                    return Err(FaultError::new(Fault::Uncertain, "hello timed out"));
+                }
+            };
+            match result {
+                Ok(v) => match serde_json::from_value::<HelloResult>(v) {
+                    Ok(h) if h.check_at(h.contract.minor) => break (h, offered),
+                    _ => {
+                        inner.shutdown("invalid hello result");
+                        return Err(FaultError::new(Fault::BackendUnavailable, "invalid hello result"));
+                    }
+                },
+                Err(f) if f.fault == Fault::Unsupported
+                    && minor > self.manifest.contract.minor
+                    && attempts < crate::protocol::MAX_HELLO_ATTEMPTS
+                    && !inner.writer.is_closed() =>
+                {
+                    debug!(capability = %self.manifest.id, minor, "core refused contract minor; offering a lower one");
+                    minor -= 1;
+                }
+                Err(f) if f.fault == Fault::Unsupported && minor > self.manifest.contract.minor => {
+                    // The core's last answered attempt: it closes now, and
+                    // a caller with an address reconnects lower.
+                    inner.shutdown("hello refused");
+                    return Err(FaultError::new(Fault::Unsupported, format!("{CLOSED_AT_MINOR}{minor}")));
+                }
+                Err(f) => {
+                    inner.shutdown("hello refused");
+                    return Err(FaultError::new(f.fault, "hello refused"));
+                }
             }
         };
         if hello.capability != self.manifest.id || hello.contract != offered || lock(&inner.lifecycle).is_none() {
@@ -398,8 +449,11 @@ struct Inner {
     connection: u64,
     window: AtomicU64,
     closed: watch::Sender<bool>,
-    /// The ABI offered in `hello` and the negotiated minor.
-    offered: crate::manifest::Abi,
+    /// The ABI offered in the latest `hello` and the negotiated minor.
+    offered: Mutex<crate::manifest::Abi>,
+    /// What the hello result said about the core's receipts of earlier
+    /// requests (revision 5; `lost` when a 1.1 plain hello says nothing).
+    core_receipts: Mutex<Option<crate::wire::CoreReceipts>>,
     /// The `hello.readmit` sent, if this connection is a reconnect.
     readmit: Option<crate::wire::Readmit>,
     minor: AtomicU32,
@@ -440,7 +494,8 @@ fn deadline_after(ms: u64) -> Instant {
 
 fn handler_result(operation: Operation, error: HandlerError) -> WireResult {
     match error {
-        HandlerError::Fault(f) => Err(f.fault),
+        // The fault and its code; the code goes out only on a 1.3 connection.
+        HandlerError::Fault(f) => Err(f.into()),
         HandlerError::Failed(detail) => {
             warn!(operation = operation.as_str(), %detail, "capability handler failed");
             crate::wire::handler_error_result(operation)
@@ -462,7 +517,12 @@ impl Inner {
         }
         match tokio::time::timeout(Duration::from_millis(timeout_ms), rx).await {
             Ok(Ok(Ok(v))) => Ok(v),
-            Ok(Ok(Err(f))) => Err(FaultError::new(f, format!("{} refused", env.request_id))),
+            Ok(Ok(Err(f))) => {
+                let code = f.code.clone();
+                let mut e = FaultError::new(f.fault, format!("{} refused", env.request_id));
+                e.code = code;
+                Err(e)
+            }
             Ok(Err(_)) => Err(FaultError::new(Fault::Uncertain, "connection closed")),
             Err(_) => {
                 self.outstanding.forget(&env.request_id);
@@ -531,7 +591,7 @@ impl Inner {
             return;
         };
         let runtime = &self.runtime;
-        if hello.capability != runtime.manifest.id || hello.contract != self.offered {
+        if hello.capability != runtime.manifest.id || hello.contract != *lock(&self.offered) || !hello.check_at(hello.contract.minor) {
             return;
         }
         // A readmit must be answered readmitted, for its own generation; a
@@ -542,6 +602,8 @@ impl Inner {
             _ => return,
         }
         self.minor.store(hello.contract.minor, Ordering::Relaxed);
+        self.writer.set_minor(hello.contract.minor);
+        *lock(&self.core_receipts) = Some(hello.reconnect_core_receipts());
         {
             let mut receipts = lock(&runtime.receipts);
             if receipts.ttl_ms() != hello.receipt_ttl_ms {
@@ -566,6 +628,8 @@ impl Inner {
                 let Ok(Envelope::Response(response)) = parse_envelope(body) else {
                     return Err("unparseable response".into());
                 };
+                // Below 1.3 a result with a fault code is not an envelope.
+                response.check_minor(minor).map_err(|e| e.to_string())?;
                 if let Some(sent) = self.outstanding.sent(&response.request_id) {
                     let result = check_response(&response, &sent);
                     if matches!(sent, Sent::Hello) {
@@ -583,7 +647,7 @@ impl Inner {
             Err(CapabilityFrameError::Close(reason)) => Err(reason),
             Err(CapabilityFrameError::Refuse(rid, fault)) => {
                 debug!(%rid, %fault, "refusing core request");
-                self.writer.respond(&rid, &Err(fault.fault)).await.map_err(|e| e.to_string())
+                self.writer.respond(&rid, &Err(fault.fault.into())).await.map_err(|e| e.to_string())
             }
             Ok(None) => Ok(()),
             Ok(Some(env)) => {
@@ -602,7 +666,7 @@ impl Inner {
                 let checked = lock(&self.streams).receive(p);
                 match checked {
                     Err(f) => {
-                        let _ = self.writer.respond(&env.request_id, &Err(f.fault)).await;
+                        let _ = self.writer.respond(&env.request_id, &Err(f.fault.into())).await;
                     }
                     Ok(Disposition::Drop) => {
                         lock(&self.streams).consumed(&p.stream);
@@ -618,17 +682,22 @@ impl Inner {
                     .as_ref()
                     .map(|l| l.check(Phase::Ping, p.generation))
                     .unwrap_or_else(|| Err(FaultError::new(Fault::Unavailable, "not bound")));
-                let result = checked.map(|_| Value::Object(Map::new())).map_err(|f| f.fault);
+                let result = checked.map(|_| Value::Object(Map::new())).map_err(|f| f.fault.into());
                 let _ = self.writer.respond(&env.request_id, &result).await;
             }
             Request::Lifecycle(p) => {
                 if p.phase == Phase::Register && self.minor.load(Ordering::Relaxed) >= 1 {
                     // ABI 1.1: the grants must match the manifest before the
                     // register handler runs (an inbound check, no receipt).
+                    // Revision 5: without leases for a manifest with resources
+                    // the register fails; at 1.2 network grants report
+                    // enforcement.
+                    let minor = self.minor.load(Ordering::Relaxed);
+                    let checked = crate::wire::check_lease_grants_at(&self.runtime.manifest, p.leases.as_deref(), minor);
                     let leases = p.leases.clone().unwrap_or_default();
-                    if let Err(f) = crate::wire::check_lease_grants(&self.runtime.manifest, &leases) {
+                    if let Err(f) = checked {
                         warn!(capability = %self.runtime.manifest.id, %f, "register leases refused");
-                        let _ = self.writer.respond(&env.request_id, &Err(f.fault)).await;
+                        let _ = self.writer.respond(&env.request_id, &Err(f.fault.into())).await;
                         return;
                     }
                     *lock(&self.runtime.leases) = leases;
@@ -644,7 +713,7 @@ impl Inner {
                 self.drop_body(&env.request_id);
                 let _ = self
                     .writer
-                    .respond(&env.request_id, &Err(Fault::Unsupported))
+                    .respond(&env.request_id, &Err(Fault::Unsupported.into()))
                     .await;
             }
             Request::Http(_) | Request::Rpc(_) | Request::Event(_) => self.on_call(env).await,
@@ -668,12 +737,12 @@ impl Inner {
             None => match Chunk::from_payload(p) {
                 Ok(c) => c,
                 Err(f) => {
-                    let _ = self.writer.respond(request_id, &Err(f.fault)).await;
+                    let _ = self.writer.respond(request_id, &Err(f.fault.into())).await;
                     return;
                 }
             },
             Some(Err(f)) => {
-                let _ = self.writer.respond(request_id, &Err(f.fault)).await;
+                let _ = self.writer.respond(request_id, &Err(f.fault.into())).await;
                 return;
             }
             Some(Ok(Assembled::Fragment)) => {
@@ -684,7 +753,7 @@ impl Inner {
             Some(Ok(Assembled::Message(crate::wire::ChunkKind::Text, b))) => match String::from_utf8(b.to_vec()) {
                 Ok(t) => Chunk::Text(t),
                 Err(_) => {
-                    let _ = self.writer.respond(request_id, &Err(Fault::InvalidRequest)).await;
+                    let _ = self.writer.respond(request_id, &Err(Fault::InvalidRequest.into())).await;
                     return;
                 }
             },
@@ -781,7 +850,7 @@ impl Inner {
             }
         };
         if let Err(f) = applied {
-            return Err(f.fault);
+            return Err(f.fault.into());
         }
         let deadline = deadline_after(p.timeout_ms);
         match p.phase {
@@ -805,10 +874,10 @@ impl Inner {
         let cx = Cx::new(request_id.to_string(), deadline, CoreClient { inner: self.clone() });
         let handled = tokio::time::timeout_at(deadline, self.runtime.capability.lifecycle(p.phase, &cx)).await;
         match handled {
-            Err(_) => Err(Fault::Unavailable),
+            Err(_) => Err(Fault::Unavailable.into()),
             Ok(Err(e)) => Err(match e {
-                HandlerError::Fault(f) => f.fault,
-                HandlerError::Failed(_) => Fault::Unavailable,
+                HandlerError::Fault(f) => f.into(),
+                HandlerError::Failed(_) => Fault::Unavailable.into(),
             }),
             Ok(Ok(detail)) if p.phase == Phase::Health => {
                 let mut v = json!({"healthy": true});
@@ -872,7 +941,7 @@ impl Inner {
             if streamed_body {
                 self.drop_body(&env.request_id);
             }
-            let _ = self.writer.respond(&env.request_id, &Err(f.fault)).await;
+            let _ = self.writer.respond(&env.request_id, &Err(f.fault.into())).await;
             return;
         }
         // Open the request body stream before the core sends its frames.
@@ -1010,7 +1079,7 @@ impl Inner {
             }
             Request::Event(p) => {
                 let Some(context) = p.context.clone() else {
-                    return (Err(Fault::InvalidRequest), None);
+                    return (Err(Fault::InvalidRequest.into()), None);
                 };
                 let r = capability
                     .event(
@@ -1030,7 +1099,7 @@ impl Inner {
                 )
             }
             Request::Http(p) => self.run_http(p, body, too_large, route, cx).await,
-            _ => (Err(Fault::InvalidRequest), None),
+            _ => (Err(Fault::InvalidRequest.into()), None),
         }
     }
 
@@ -1046,7 +1115,7 @@ impl Inner {
             (Some(b), _) => b,
             (None, Some(b64)) => match crate::wire::b64_decode(b64) {
                 Ok(bytes) => Body::Inline(Bytes::from(bytes)),
-                Err(f) => return (Err(f.fault), None),
+                Err(f) => return (Err(f.fault.into()), None),
             },
             (None, None) => Body::Empty,
         };
@@ -1082,11 +1151,11 @@ impl Inner {
             Ok(o) => o,
             Err(BodyEnd::TooLarge) => {
                 let r = body_limit_result(u64::MAX, Some(0)).map(|r| serde_json::to_value(r).unwrap_or(Value::Null));
-                return (r.ok_or(Fault::BackendUnavailable), None);
+                return (r.ok_or(Fault::BackendUnavailable.into()), None);
             }
             // An aborted body is not run as if complete: uncertain, kept as
             // the receipt.
-            Err(_) => return (Err(Fault::Uncertain), None),
+            Err(_) => return (Err(Fault::Uncertain.into()), None),
         };
         let response = match outcome {
             Ok(r) => r,
@@ -1238,5 +1307,17 @@ impl Streamer {
                 lock(&inner.streams).close(&stream);
             }
         }
+    }
+}
+
+/// What a capability does with work in flight when its connection is lost
+/// (revision 5): receipted work continues (under the late-work cap, its
+/// result going only to its receipt) when the worker will reconnect;
+/// everything else is cancelled. No reply is sent for either.
+pub fn on_connection_loss(receipted: bool, will_reconnect: bool) -> &'static str {
+    if receipted && will_reconnect {
+        "continue"
+    } else {
+        "cancel"
     }
 }

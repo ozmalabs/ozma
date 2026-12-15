@@ -49,7 +49,7 @@ pub fn repo_dir() -> PathBuf {
 pub fn sdk_dir() -> PathBuf {
     match std::env::var_os("OZMA_B5_SDK") {
         Some(p) => PathBuf::from(p),
-        None => PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../sdk-a44"),
+        None => PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../sdk-a47"),
     }
 }
 

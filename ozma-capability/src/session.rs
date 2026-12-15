@@ -84,13 +84,26 @@ pub fn secret_token(bytes: usize) -> Result<String, FaultError> {
 #[derive(Clone, Debug)]
 pub struct Writer {
     tx: Arc<Mutex<Option<FrameTx>>>,
+    /// The connection's negotiated minor (0 until hello): fault codes go
+    /// out only at 1.3 ([`crate::wire::result_at`]).
+    minor: Arc<std::sync::atomic::AtomicU32>,
 }
 
 impl Writer {
     pub fn new(tx: FrameTx) -> Self {
         Self {
             tx: Arc::new(Mutex::new(Some(tx))),
+            minor: Arc::new(std::sync::atomic::AtomicU32::new(0)),
         }
+    }
+
+    /// Record the negotiated minor once hello is answered.
+    pub fn set_minor(&self, minor: u32) {
+        self.minor.store(minor, Ordering::Relaxed);
+    }
+
+    pub fn minor(&self) -> u32 {
+        self.minor.load(Ordering::Relaxed)
     }
 
     fn sender(&self) -> Option<FrameTx> {
@@ -120,15 +133,22 @@ impl Writer {
     /// Send a response. A result too large for one frame is answered with
     /// `resource_exhausted` instead; a sender never writes a frame over 64 KiB.
     pub async fn respond(&self, request_id: &str, result: &WireResult) -> Result<(), FaultError> {
-        let frame = match encode_response(request_id, result) {
+        // A relayed result or a replayed receipt loses its fault code on a
+        // connection below 1.3; the receipt itself keeps it.
+        let result = crate::wire::result_at(result, self.minor());
+        let frame = match encode_response(request_id, &result) {
             Ok(f) => f,
-            Err(_) => encode_response(request_id, &Err(Fault::ResourceExhausted))?,
+            // A result that cannot be one frame is resource_exhausted; one
+            // holding a number token over 1024 characters is a handler error.
+            Err(e) if e.fault == Fault::ResourceExhausted => encode_response(request_id, &Err(Fault::ResourceExhausted.into()))?,
+            Err(_) => encode_response(request_id, &Err(Fault::BackendUnavailable.into()))?,
         };
         self.send_frame(frame).await
     }
 
     /// Respond without awaiting (used from drop paths).
     pub fn respond_soon(&self, request_id: &str, result: WireResult) {
+        let result = crate::wire::result_at(&result, self.minor());
         let frame = match encode_response(request_id, &result) {
             Ok(f) => f,
             Err(_) => return,
@@ -194,9 +214,9 @@ impl Outstanding {
         for (id, (_, waiter)) in drained {
             match waiter {
                 Waiter::Result(tx) => {
-                    let _ = tx.send(Err(fault));
+                    let _ = tx.send(Err(fault.into()));
                 }
-                Waiter::StreamAck(stream, seq) => stream.acked(seq, Err(fault)),
+                Waiter::StreamAck(stream, seq) => stream.acked(seq, Err(fault.into())),
             }
             ids.push(id);
         }
@@ -320,7 +340,7 @@ impl StreamOut {
             Err(f) => {
                 s.sender.ack(seq);
                 if s.failed.is_none() {
-                    s.failed = Some(StreamError::Refused(f));
+                    s.failed = Some(StreamError::Refused(f.fault));
                 }
             }
         }

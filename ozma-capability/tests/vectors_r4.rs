@@ -203,7 +203,7 @@ fn frames() {
             let gate = Handles { handles: &handles, manifest: manifest.clone() };
             match conn.receive(&frame(text), &gate) {
                 Ok(Received::Response { invalid: true, .. }) => "backend_unavailable".into(),
-                Ok(Received::Response { result: Err(f), .. }) => fault_name(f).into(),
+                Ok(Received::Response { result: Err(f), .. }) => fault_name(f.fault).into(),
                 Ok(_) => "accept".into(),
                 Err(ReceiveError::Close(_)) => "close".into(),
                 Err(ReceiveError::Refuse(r)) => fault_name(r.fault.fault).into(),
@@ -344,7 +344,7 @@ fn begin_label(b: Begin) -> Value {
 fn wire_result(v: &Value) -> WireResult {
     match (v.get("Ok"), v.get("Err")) {
         (Some(ok), _) => Ok(ok.clone()),
-        (_, Some(e)) => Err(ozma_capability::fault::parse_fault(e.as_str().unwrap()).unwrap()),
+        (_, Some(e)) => Err(ozma_capability::fault::parse_fault(e.as_str().unwrap()).unwrap().into()),
         _ => panic!("{v}"),
     }
 }

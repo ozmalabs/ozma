@@ -190,6 +190,7 @@ impl Edge {
             HttpOutcome::PayloadTooLarge => status(StatusCode::PAYLOAD_TOO_LARGE, "request body too large"),
             HttpOutcome::BadRequest => status(StatusCode::BAD_REQUEST, "invalid_request"),
             HttpOutcome::Fault(f) => fault(f),
+            HttpOutcome::Coded(f, code) => coded_fault(f, &code),
         }
     }
 }
@@ -256,6 +257,26 @@ fn status(code: StatusCode, detail: &str) -> Response {
 pub fn fault(f: Fault) -> Response {
     let code = StatusCode::from_u16(http_status(f)).unwrap_or(StatusCode::BAD_GATEWAY);
     (code, axum::Json(error_body(f))).into_response()
+}
+
+/// A fault with its ABI 1.3 code: `{"detail": "<fault>", "code": "<code>"}`.
+pub fn coded_fault(f: Fault, code: &str) -> Response {
+    let status = StatusCode::from_u16(http_status(f)).unwrap_or(StatusCode::BAD_GATEWAY);
+    let mut body = error_body(f);
+    body["code"] = serde_json::Value::String(code.to_string());
+    (status, axum::Json(body)).into_response()
+}
+
+/// `(status, body)` the edge answers for a fault result under a profile:
+/// the profile's body for the status, with a fault code (ABI 1.3) added as
+/// a top-level `"code"` member under either profile.
+pub fn edge_fault(profile: ErrorProfile, fault: &crate::wire::WireFault, scope: Option<crate::scopes::Scope>) -> (u16, serde_json::Value) {
+    let status = http_status(fault.fault);
+    let mut body = edge_error_body(profile, status, scope);
+    if let (Some(code), Some(map)) = (&fault.code, body.as_object_mut()) {
+        map.insert("code".into(), serde_json::Value::String(code.clone()));
+    }
+    (status, body)
 }
 
 fn stream_body(body: Body) -> mpsc::Receiver<Result<Bytes, ()>> {
