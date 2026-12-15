@@ -15,12 +15,12 @@
         "commit": "8d3fff4c9",
         "status": "impl"
       },
-      "a3_inventory_sha256": "434842ecd7e31b1377083fffac277ab279d7cead4c13f18cc2cafc60fc6dd1bc",
+      "a3_inventory_sha256": "f1c5021806f7c2fcc98ee5a10deddd07df59c7c36042c3ae66db1ac95d483b07",
       "a3_inputs_sha256": {
-        "docs/controller-migration/ownership-map.json": "d8dbcfe326f81bf9e227eeab4837e1cc5edb931ce35719586b7bb76b33006974",
-        "docs/controller-migration/capability-map.json": "a41e19a3c0b2e0a7ac7bde8b56f50f602593093338683c48f616fbee5136d0e3",
-        "docs/controller-migration/callback-graph.json": "40f49eca2d19c8a98533b4e6e75b22ca95aedffe3f0dc7d1ed7bbc09b6bcd3eb",
-        "docs/controller-migration/openapi-working-tree.json": "a9f43e49d6ba5ef0649746096d6f84b20bee4d2220854e0b732366bc7322c1c6"
+        "docs/controller-migration/ownership-map.json": "5784f33ff1d0c0d8fc614ff172e837ade50d0b79ea1b3c06189a90b6d96890bd",
+        "docs/controller-migration/capability-map.json": "4d2a4512c41c8b981673ae63abe8ba655978c9ac966bd6c50ca38d13c931ccdb",
+        "docs/controller-migration/callback-graph.json": "7bb70d208cd2417e8d97eec8ff6e9aef72a83359cef7499143f2556122d9763f",
+        "docs/controller-migration/openapi-working-tree.json": "20e214a7e4ddd38b0b57f205893bf640d911f04bf688a040ea0b9a741fbda356"
       },
       "generator_sha256": "ad4f2f2a7d07b95d0a442d636c4050e47d989601ebd7c94c87619825ea9615aa",
       "middleware_sha256": {
@@ -29,8 +29,8 @@
         "_required_scope": "20c5e416213a4fa1d0bca21f52a5e31c941890f7e9ca61474649cb73f3093c0f"
       },
       "outputs_sha256": {
-        "contract.md": "edf260c59579db099f5af027e7294f3b299b420f732035d99f0b5dc7463272d8",
-        "contract.schema.json": "ebf338ea988f2e5fd61ada2b1095385ffbae2ddf8bffb29e000aa7a11b85b65b",
+        "contract.md": "fe83f640bee99ea8d226f5de054739c59ab54c794751d54785aeef5a1a032ea7",
+        "contract.schema.json": "3580f1be1d6d9f044c6bac846b592741d50d648c8b08a7855255d137c7136fe2",
         "manifest.json": "7fbc40f7cf99518053843a5f252a76582021fcc6350d6c41ce5f218907d073af"
       }
     },
@@ -47,12 +47,12 @@
         "commit": "07ca5a121",
         "status": "impl"
       },
-      "a3_inventory_sha256": "434842ecd7e31b1377083fffac277ab279d7cead4c13f18cc2cafc60fc6dd1bc",
+      "a3_inventory_sha256": "f1c5021806f7c2fcc98ee5a10deddd07df59c7c36042c3ae66db1ac95d483b07",
       "a3_inputs_sha256": {
-        "docs/controller-migration/ownership-map.json": "d8dbcfe326f81bf9e227eeab4837e1cc5edb931ce35719586b7bb76b33006974",
-        "docs/controller-migration/capability-map.json": "a41e19a3c0b2e0a7ac7bde8b56f50f602593093338683c48f616fbee5136d0e3",
-        "docs/controller-migration/callback-graph.json": "40f49eca2d19c8a98533b4e6e75b22ca95aedffe3f0dc7d1ed7bbc09b6bcd3eb",
-        "docs/controller-migration/openapi-working-tree.json": "a9f43e49d6ba5ef0649746096d6f84b20bee4d2220854e0b732366bc7322c1c6"
+        "docs/controller-migration/ownership-map.json": "5784f33ff1d0c0d8fc614ff172e837ade50d0b79ea1b3c06189a90b6d96890bd",
+        "docs/controller-migration/capability-map.json": "4d2a4512c41c8b981673ae63abe8ba655978c9ac966bd6c50ca38d13c931ccdb",
+        "docs/controller-migration/callback-graph.json": "7bb70d208cd2417e8d97eec8ff6e9aef72a83359cef7499143f2556122d9763f",
+        "docs/controller-migration/openapi-working-tree.json": "20e214a7e4ddd38b0b57f205893bf640d911f04bf688a040ea0b9a741fbda356"
       },
       "generator_sha256": "ad4f2f2a7d07b95d0a442d636c4050e47d989601ebd7c94c87619825ea9615aa",
       "middleware_sha256": {
@@ -61,8 +61,8 @@
         "_required_scope": "20c5e416213a4fa1d0bca21f52a5e31c941890f7e9ca61474649cb73f3093c0f"
       },
       "outputs_sha256": {
-        "contract.md": "30c4ff9cc0e7be304e3f4fd480d20c7b57f5bb7687700b750b75c1cd4568712e",
-        "contract.schema.json": "99b95311095d5ba0067c33bcbc633671625176133e4fe9c7372c052d4680e5ed",
+        "contract.md": "9627dbb281de7dd9f1b6a1d616e8d6336ef6e9b92c4adbc2b88fc197feab5fc0",
+        "contract.schema.json": "cfd3e2b5ea87794473277271265049c72c4ea472a04ecbbea6536b0e78e264b8",
         "manifest.json": "1742189ee6abd4446fe0e8c72850225a62c41e775bcc81f7ed62704c754176ca"
       }
     },
@@ -80,12 +80,12 @@
         "commit": "ed7ec2d09",
         "status": "impl"
       },
-      "a3_inventory_sha256": "434842ecd7e31b1377083fffac277ab279d7cead4c13f18cc2cafc60fc6dd1bc",
+      "a3_inventory_sha256": "f1c5021806f7c2fcc98ee5a10deddd07df59c7c36042c3ae66db1ac95d483b07",
       "a3_inputs_sha256": {
-        "docs/controller-migration/ownership-map.json": "d8dbcfe326f81bf9e227eeab4837e1cc5edb931ce35719586b7bb76b33006974",
-        "docs/controller-migration/capability-map.json": "a41e19a3c0b2e0a7ac7bde8b56f50f602593093338683c48f616fbee5136d0e3",
-        "docs/controller-migration/callback-graph.json": "40f49eca2d19c8a98533b4e6e75b22ca95aedffe3f0dc7d1ed7bbc09b6bcd3eb",
-        "docs/controller-migration/openapi-working-tree.json": "a9f43e49d6ba5ef0649746096d6f84b20bee4d2220854e0b732366bc7322c1c6"
+        "docs/controller-migration/ownership-map.json": "5784f33ff1d0c0d8fc614ff172e837ade50d0b79ea1b3c06189a90b6d96890bd",
+        "docs/controller-migration/capability-map.json": "4d2a4512c41c8b981673ae63abe8ba655978c9ac966bd6c50ca38d13c931ccdb",
+        "docs/controller-migration/callback-graph.json": "7bb70d208cd2417e8d97eec8ff6e9aef72a83359cef7499143f2556122d9763f",
+        "docs/controller-migration/openapi-working-tree.json": "20e214a7e4ddd38b0b57f205893bf640d911f04bf688a040ea0b9a741fbda356"
       },
       "generator_sha256": "ad4f2f2a7d07b95d0a442d636c4050e47d989601ebd7c94c87619825ea9615aa",
       "middleware_sha256": {
@@ -94,8 +94,8 @@
         "_required_scope": "20c5e416213a4fa1d0bca21f52a5e31c941890f7e9ca61474649cb73f3093c0f"
       },
       "outputs_sha256": {
-        "contract.md": "3a9716b79ca483c73cb942e514039f8905047877af8e9e7644146099b8111ce2",
-        "contract.schema.json": "8c586379a452fe3d18b4bed74c05c876dd67a6134f732e9be48a47ad44430612",
+        "contract.md": "872dc040cc601c5266b733350f2f2d267ef4da7512d0a5f6f8c1cc7c0092af40",
+        "contract.schema.json": "5b6f871daa96de63e0960eda7c7969553ed78c55e7046f133aa1ec2d38ea780b",
         "manifest.json": "d51dbd286931582b400ac8d3cdd39436c492d59b15eebdf190185db40f981892"
       }
     },
@@ -120,12 +120,12 @@
         "commit": "aaa51281b",
         "status": "impl"
       },
-      "a3_inventory_sha256": "434842ecd7e31b1377083fffac277ab279d7cead4c13f18cc2cafc60fc6dd1bc",
+      "a3_inventory_sha256": "f1c5021806f7c2fcc98ee5a10deddd07df59c7c36042c3ae66db1ac95d483b07",
       "a3_inputs_sha256": {
-        "docs/controller-migration/ownership-map.json": "d8dbcfe326f81bf9e227eeab4837e1cc5edb931ce35719586b7bb76b33006974",
-        "docs/controller-migration/capability-map.json": "a41e19a3c0b2e0a7ac7bde8b56f50f602593093338683c48f616fbee5136d0e3",
-        "docs/controller-migration/callback-graph.json": "40f49eca2d19c8a98533b4e6e75b22ca95aedffe3f0dc7d1ed7bbc09b6bcd3eb",
-        "docs/controller-migration/openapi-working-tree.json": "a9f43e49d6ba5ef0649746096d6f84b20bee4d2220854e0b732366bc7322c1c6"
+        "docs/controller-migration/ownership-map.json": "5784f33ff1d0c0d8fc614ff172e837ade50d0b79ea1b3c06189a90b6d96890bd",
+        "docs/controller-migration/capability-map.json": "4d2a4512c41c8b981673ae63abe8ba655978c9ac966bd6c50ca38d13c931ccdb",
+        "docs/controller-migration/callback-graph.json": "7bb70d208cd2417e8d97eec8ff6e9aef72a83359cef7499143f2556122d9763f",
+        "docs/controller-migration/openapi-working-tree.json": "20e214a7e4ddd38b0b57f205893bf640d911f04bf688a040ea0b9a741fbda356"
       },
       "generator_sha256": "ad4f2f2a7d07b95d0a442d636c4050e47d989601ebd7c94c87619825ea9615aa",
       "middleware_sha256": {
@@ -134,8 +134,8 @@
         "_required_scope": "20c5e416213a4fa1d0bca21f52a5e31c941890f7e9ca61474649cb73f3093c0f"
       },
       "outputs_sha256": {
-        "contract.md": "a61e767dc59e19fdd3b3943525228bb60961cc4d29fe23fc0f13bf6f19a2cf8d",
-        "contract.schema.json": "e6f58deb9a1c47083173411083e39c164ccab5b556b05cbb1aae363637cb90f3",
+        "contract.md": "273afb287a55a1fa77d175044666c5b3fed8760c01467bda835152668979a4f8",
+        "contract.schema.json": "9143cdc1b793472be60c4cda0ac0ab71eceaaa9b9a741423f23e941014821e74",
         "manifest.json": "10e9c8b725badb90e9082418c1c8c82d29d7fc8dd44a9bab001a71c81514b254"
       }
     },
@@ -153,12 +153,12 @@
         "commit": "3df345f0e",
         "status": "impl"
       },
-      "a3_inventory_sha256": "434842ecd7e31b1377083fffac277ab279d7cead4c13f18cc2cafc60fc6dd1bc",
+      "a3_inventory_sha256": "f1c5021806f7c2fcc98ee5a10deddd07df59c7c36042c3ae66db1ac95d483b07",
       "a3_inputs_sha256": {
-        "docs/controller-migration/ownership-map.json": "d8dbcfe326f81bf9e227eeab4837e1cc5edb931ce35719586b7bb76b33006974",
-        "docs/controller-migration/capability-map.json": "a41e19a3c0b2e0a7ac7bde8b56f50f602593093338683c48f616fbee5136d0e3",
-        "docs/controller-migration/callback-graph.json": "40f49eca2d19c8a98533b4e6e75b22ca95aedffe3f0dc7d1ed7bbc09b6bcd3eb",
-        "docs/controller-migration/openapi-working-tree.json": "a9f43e49d6ba5ef0649746096d6f84b20bee4d2220854e0b732366bc7322c1c6"
+        "docs/controller-migration/ownership-map.json": "5784f33ff1d0c0d8fc614ff172e837ade50d0b79ea1b3c06189a90b6d96890bd",
+        "docs/controller-migration/capability-map.json": "4d2a4512c41c8b981673ae63abe8ba655978c9ac966bd6c50ca38d13c931ccdb",
+        "docs/controller-migration/callback-graph.json": "7bb70d208cd2417e8d97eec8ff6e9aef72a83359cef7499143f2556122d9763f",
+        "docs/controller-migration/openapi-working-tree.json": "20e214a7e4ddd38b0b57f205893bf640d911f04bf688a040ea0b9a741fbda356"
       },
       "generator_sha256": "ad4f2f2a7d07b95d0a442d636c4050e47d989601ebd7c94c87619825ea9615aa",
       "middleware_sha256": {
@@ -167,22 +167,22 @@
         "_required_scope": "20c5e416213a4fa1d0bca21f52a5e31c941890f7e9ca61474649cb73f3093c0f"
       },
       "outputs_sha256": {
-        "contract.md": "64bfe9b36f08eea6aa8fcc7293f29a2da5767c642c84ec1c64502ef85453d3b4",
-        "contract.schema.json": "ecc29804721f6c9fc728b7fab9083ee3d0fdbd2c21a9a9abe18ce71a5d472e5b",
+        "contract.md": "72b6a376cdaf2b1e1038a56468934a6eb210a782991db193e3c3fa6193351112",
+        "contract.schema.json": "bd81a5bcbad40f01bdc77abaa00079a513126eec1122d4479225f6849628f67e",
         "manifest.json": "d2c6f8a588a215bdb12e1eca65efc4c3ca8c4a4a0608f9f0e66b2493f56a5607"
       }
     },
     "core": {
-      "overrides_sha256": "0a4cf1dbf6d36de9a00d2650ef353c3053e52d1dc1ee354ba478954d677f7d9e",
+      "overrides_sha256": "3e26c9d6a64d3753406b64d3cbf5a2004c9fe896d12b294df8e44177a901e9a4",
       "routes": 68,
       "operations": 78,
       "issues": 0,
-      "a3_inventory_sha256": "434842ecd7e31b1377083fffac277ab279d7cead4c13f18cc2cafc60fc6dd1bc",
+      "a3_inventory_sha256": "f1c5021806f7c2fcc98ee5a10deddd07df59c7c36042c3ae66db1ac95d483b07",
       "a3_inputs_sha256": {
-        "docs/controller-migration/ownership-map.json": "d8dbcfe326f81bf9e227eeab4837e1cc5edb931ce35719586b7bb76b33006974",
-        "docs/controller-migration/capability-map.json": "a41e19a3c0b2e0a7ac7bde8b56f50f602593093338683c48f616fbee5136d0e3",
-        "docs/controller-migration/callback-graph.json": "40f49eca2d19c8a98533b4e6e75b22ca95aedffe3f0dc7d1ed7bbc09b6bcd3eb",
-        "docs/controller-migration/openapi-working-tree.json": "a9f43e49d6ba5ef0649746096d6f84b20bee4d2220854e0b732366bc7322c1c6"
+        "docs/controller-migration/ownership-map.json": "5784f33ff1d0c0d8fc614ff172e837ade50d0b79ea1b3c06189a90b6d96890bd",
+        "docs/controller-migration/capability-map.json": "4d2a4512c41c8b981673ae63abe8ba655978c9ac966bd6c50ca38d13c931ccdb",
+        "docs/controller-migration/callback-graph.json": "7bb70d208cd2417e8d97eec8ff6e9aef72a83359cef7499143f2556122d9763f",
+        "docs/controller-migration/openapi-working-tree.json": "20e214a7e4ddd38b0b57f205893bf640d911f04bf688a040ea0b9a741fbda356"
       },
       "generator_sha256": "ad4f2f2a7d07b95d0a442d636c4050e47d989601ebd7c94c87619825ea9615aa",
       "middleware_sha256": {
@@ -191,9 +191,9 @@
         "_required_scope": "20c5e416213a4fa1d0bca21f52a5e31c941890f7e9ca61474649cb73f3093c0f"
       },
       "outputs_sha256": {
-        "contract.md": "4d773b2c54812efe34b8b27f9702cd994634721c5bb85797e0bd88e686f7b238",
-        "contract.schema.json": "fd42010fe4a9a61d9729a04997b3e15edd2c8d652b08fbe3d47ee77d87e6dd04",
-        "core.json": "41cb69db7e53c32460d631464314a7b7f0294a8bc7cb91d9257cae9fb7421ab1"
+        "contract.md": "d61b50d0d87ae990a1d8b64881801e44087fe02824f176e06f4b46f8a8a2b50b",
+        "contract.schema.json": "20c5cdf85c701625c46412f2d5d7bade648029f6f159181aaffd2594ba0bf4c2",
+        "core.json": "452a583c1771fb28cd6816b2e81875fdc2a8ebe4ae6926add8cd7e05e9c3d72d"
       }
     },
     "discovery": {
@@ -209,12 +209,12 @@
         "commit": "a4f028cb7",
         "status": "impl"
       },
-      "a3_inventory_sha256": "434842ecd7e31b1377083fffac277ab279d7cead4c13f18cc2cafc60fc6dd1bc",
+      "a3_inventory_sha256": "f1c5021806f7c2fcc98ee5a10deddd07df59c7c36042c3ae66db1ac95d483b07",
       "a3_inputs_sha256": {
-        "docs/controller-migration/ownership-map.json": "d8dbcfe326f81bf9e227eeab4837e1cc5edb931ce35719586b7bb76b33006974",
-        "docs/controller-migration/capability-map.json": "a41e19a3c0b2e0a7ac7bde8b56f50f602593093338683c48f616fbee5136d0e3",
-        "docs/controller-migration/callback-graph.json": "40f49eca2d19c8a98533b4e6e75b22ca95aedffe3f0dc7d1ed7bbc09b6bcd3eb",
-        "docs/controller-migration/openapi-working-tree.json": "a9f43e49d6ba5ef0649746096d6f84b20bee4d2220854e0b732366bc7322c1c6"
+        "docs/controller-migration/ownership-map.json": "5784f33ff1d0c0d8fc614ff172e837ade50d0b79ea1b3c06189a90b6d96890bd",
+        "docs/controller-migration/capability-map.json": "4d2a4512c41c8b981673ae63abe8ba655978c9ac966bd6c50ca38d13c931ccdb",
+        "docs/controller-migration/callback-graph.json": "7bb70d208cd2417e8d97eec8ff6e9aef72a83359cef7499143f2556122d9763f",
+        "docs/controller-migration/openapi-working-tree.json": "20e214a7e4ddd38b0b57f205893bf640d911f04bf688a040ea0b9a741fbda356"
       },
       "generator_sha256": "ad4f2f2a7d07b95d0a442d636c4050e47d989601ebd7c94c87619825ea9615aa",
       "middleware_sha256": {
@@ -223,8 +223,8 @@
         "_required_scope": "20c5e416213a4fa1d0bca21f52a5e31c941890f7e9ca61474649cb73f3093c0f"
       },
       "outputs_sha256": {
-        "contract.md": "9de38dc0ecc7655a3f98ae839110df46b3857e91913d005dabf2ce096d29bb8e",
-        "contract.schema.json": "f435d8dfd6560baf9880ede39b483b74656aec1608f82312b4acb3eb0d276576",
+        "contract.md": "e30361c2be0623b371225be89c2285c6e8d2717f7410b12e28d6d85b379368ad",
+        "contract.schema.json": "30618f6ecbb5e7554e22a653b9f0aae795f5be6a1e3ecc8de62da3c4c62a8a81",
         "manifest.json": "0520ca2e68504867d342c3868521a35c59409a3be3cea0539fd259966727bffa"
       }
     },
@@ -236,12 +236,12 @@
       "route_set_equal": true,
       "issues": 0,
       "reviewed": 0,
-      "a3_inventory_sha256": "434842ecd7e31b1377083fffac277ab279d7cead4c13f18cc2cafc60fc6dd1bc",
+      "a3_inventory_sha256": "f1c5021806f7c2fcc98ee5a10deddd07df59c7c36042c3ae66db1ac95d483b07",
       "a3_inputs_sha256": {
-        "docs/controller-migration/ownership-map.json": "d8dbcfe326f81bf9e227eeab4837e1cc5edb931ce35719586b7bb76b33006974",
-        "docs/controller-migration/capability-map.json": "a41e19a3c0b2e0a7ac7bde8b56f50f602593093338683c48f616fbee5136d0e3",
-        "docs/controller-migration/callback-graph.json": "40f49eca2d19c8a98533b4e6e75b22ca95aedffe3f0dc7d1ed7bbc09b6bcd3eb",
-        "docs/controller-migration/openapi-working-tree.json": "a9f43e49d6ba5ef0649746096d6f84b20bee4d2220854e0b732366bc7322c1c6"
+        "docs/controller-migration/ownership-map.json": "5784f33ff1d0c0d8fc614ff172e837ade50d0b79ea1b3c06189a90b6d96890bd",
+        "docs/controller-migration/capability-map.json": "4d2a4512c41c8b981673ae63abe8ba655978c9ac966bd6c50ca38d13c931ccdb",
+        "docs/controller-migration/callback-graph.json": "7bb70d208cd2417e8d97eec8ff6e9aef72a83359cef7499143f2556122d9763f",
+        "docs/controller-migration/openapi-working-tree.json": "20e214a7e4ddd38b0b57f205893bf640d911f04bf688a040ea0b9a741fbda356"
       },
       "generator_sha256": "ad4f2f2a7d07b95d0a442d636c4050e47d989601ebd7c94c87619825ea9615aa",
       "middleware_sha256": {
@@ -250,8 +250,8 @@
         "_required_scope": "20c5e416213a4fa1d0bca21f52a5e31c941890f7e9ca61474649cb73f3093c0f"
       },
       "outputs_sha256": {
-        "contract.md": "0c3d5268800051106340a7a46b526cf89cdb6380d5043c6b723416d00c9f705c",
-        "contract.schema.json": "7ddfba2898c1e798defb10c1d3fdcd9e9bec4cbca684deac96c0020d529a8f9a",
+        "contract.md": "c0e8c4fb5cbcc0fa86618e42ca46052ba03b9b7f080ff2d39b27fe5c967301d8",
+        "contract.schema.json": "2d3be0255bf6035adc1e3bdad208173f3da4b702569cf5b33c882a1d99320738",
         "manifest.json": "8706bb7c3e5461049e9e6a09e95990397e084b1b652528ebb0b48a8a2294bbc3"
       }
     },
@@ -273,12 +273,12 @@
         "commit": "5001350f7",
         "status": "impl"
       },
-      "a3_inventory_sha256": "434842ecd7e31b1377083fffac277ab279d7cead4c13f18cc2cafc60fc6dd1bc",
+      "a3_inventory_sha256": "f1c5021806f7c2fcc98ee5a10deddd07df59c7c36042c3ae66db1ac95d483b07",
       "a3_inputs_sha256": {
-        "docs/controller-migration/ownership-map.json": "d8dbcfe326f81bf9e227eeab4837e1cc5edb931ce35719586b7bb76b33006974",
-        "docs/controller-migration/capability-map.json": "a41e19a3c0b2e0a7ac7bde8b56f50f602593093338683c48f616fbee5136d0e3",
-        "docs/controller-migration/callback-graph.json": "40f49eca2d19c8a98533b4e6e75b22ca95aedffe3f0dc7d1ed7bbc09b6bcd3eb",
-        "docs/controller-migration/openapi-working-tree.json": "a9f43e49d6ba5ef0649746096d6f84b20bee4d2220854e0b732366bc7322c1c6"
+        "docs/controller-migration/ownership-map.json": "5784f33ff1d0c0d8fc614ff172e837ade50d0b79ea1b3c06189a90b6d96890bd",
+        "docs/controller-migration/capability-map.json": "4d2a4512c41c8b981673ae63abe8ba655978c9ac966bd6c50ca38d13c931ccdb",
+        "docs/controller-migration/callback-graph.json": "7bb70d208cd2417e8d97eec8ff6e9aef72a83359cef7499143f2556122d9763f",
+        "docs/controller-migration/openapi-working-tree.json": "20e214a7e4ddd38b0b57f205893bf640d911f04bf688a040ea0b9a741fbda356"
       },
       "generator_sha256": "ad4f2f2a7d07b95d0a442d636c4050e47d989601ebd7c94c87619825ea9615aa",
       "middleware_sha256": {
@@ -287,18 +287,18 @@
         "_required_scope": "20c5e416213a4fa1d0bca21f52a5e31c941890f7e9ca61474649cb73f3093c0f"
       },
       "outputs_sha256": {
-        "contract.md": "76884a9f3a2e1ac4258d694d5f6fe47c1f767094c47b162fb7bb77d0b85930a6",
-        "contract.schema.json": "8d7d7006da09f16251f7ad0a77b06d20d941a4f34eaedd754adfb5c78acce4e6",
+        "contract.md": "b5ec60d3a1099516875746f6141f27daed0a450f7ca9ab61e1ad987e70171b6d",
+        "contract.schema.json": "f3187415fd511a6e821f7c03bd60c62058c4640dd746eb72e46150bc6a5556de",
         "manifest.json": "da66ca881dedad92841a908c8ffdee0541e553e872f89ddc22de0f9bb6869633"
       }
     },
     "identity-services": {
-      "overrides_sha256": "6159eef27a2551f0719aebf8dd84965fd57d6099d970038cddcc0d681360e274",
+      "overrides_sha256": "d64d43b6bd14eb19e3bffb40dc8be9d433adac6286aa1f5fa9d9ddbe8f0e59ff",
       "contract_minor": 4,
       "routes": 10,
       "operations": 12,
       "route_set_equal": true,
-      "issues": 2,
+      "issues": 3,
       "reviewed": 0,
       "resolved_issues": 4,
       "moved_to_core": [
@@ -322,12 +322,12 @@
         "commit": "62882cde7",
         "status": "impl"
       },
-      "a3_inventory_sha256": "434842ecd7e31b1377083fffac277ab279d7cead4c13f18cc2cafc60fc6dd1bc",
+      "a3_inventory_sha256": "f1c5021806f7c2fcc98ee5a10deddd07df59c7c36042c3ae66db1ac95d483b07",
       "a3_inputs_sha256": {
-        "docs/controller-migration/ownership-map.json": "d8dbcfe326f81bf9e227eeab4837e1cc5edb931ce35719586b7bb76b33006974",
-        "docs/controller-migration/capability-map.json": "a41e19a3c0b2e0a7ac7bde8b56f50f602593093338683c48f616fbee5136d0e3",
-        "docs/controller-migration/callback-graph.json": "40f49eca2d19c8a98533b4e6e75b22ca95aedffe3f0dc7d1ed7bbc09b6bcd3eb",
-        "docs/controller-migration/openapi-working-tree.json": "a9f43e49d6ba5ef0649746096d6f84b20bee4d2220854e0b732366bc7322c1c6"
+        "docs/controller-migration/ownership-map.json": "5784f33ff1d0c0d8fc614ff172e837ade50d0b79ea1b3c06189a90b6d96890bd",
+        "docs/controller-migration/capability-map.json": "4d2a4512c41c8b981673ae63abe8ba655978c9ac966bd6c50ca38d13c931ccdb",
+        "docs/controller-migration/callback-graph.json": "7bb70d208cd2417e8d97eec8ff6e9aef72a83359cef7499143f2556122d9763f",
+        "docs/controller-migration/openapi-working-tree.json": "20e214a7e4ddd38b0b57f205893bf640d911f04bf688a040ea0b9a741fbda356"
       },
       "generator_sha256": "ad4f2f2a7d07b95d0a442d636c4050e47d989601ebd7c94c87619825ea9615aa",
       "middleware_sha256": {
@@ -336,13 +336,13 @@
         "_required_scope": "20c5e416213a4fa1d0bca21f52a5e31c941890f7e9ca61474649cb73f3093c0f"
       },
       "outputs_sha256": {
-        "contract.md": "ddfcebb1678b6447cefdc9d0b2f86db309a2245c51de1520c15bb0cc5ac254b3",
-        "contract.schema.json": "59e17177c4f9cd3a0d59ed440ecab35e916c7b7926b98f1f9c8559594a4ce7fd",
-        "manifest.json": "7b554b77a0de566db0fc95487a3ff0a693bd565709b176a10c357ed98935d886"
+        "contract.md": "60deed2b516e86febf862dba786dfd78e93495fe10bd35f715345284ef1db528",
+        "contract.schema.json": "5866de0475facf75c50a07fd8c4efcbd930d2fa5801ecf0fd67900b750b6ad79",
+        "manifest.json": "fbbf2f71697adad4938317b146fa84ba6248716acee1452cf6913cd15a034b29"
       }
     },
     "input": {
-      "overrides_sha256": "21916b5b72a938c483289782e26e6da8b843b6211aa36a27b2bbcf23b1bca559",
+      "overrides_sha256": "7483d8d285fc2afa4ead4c7a3af91e4e070fe7b5adc237e09fa844a8c0f1485d",
       "contract_minor": 1,
       "routes": 28,
       "operations": 28,
@@ -354,12 +354,12 @@
         "commit": "08ba68cbe",
         "status": "impl"
       },
-      "a3_inventory_sha256": "434842ecd7e31b1377083fffac277ab279d7cead4c13f18cc2cafc60fc6dd1bc",
+      "a3_inventory_sha256": "f1c5021806f7c2fcc98ee5a10deddd07df59c7c36042c3ae66db1ac95d483b07",
       "a3_inputs_sha256": {
-        "docs/controller-migration/ownership-map.json": "d8dbcfe326f81bf9e227eeab4837e1cc5edb931ce35719586b7bb76b33006974",
-        "docs/controller-migration/capability-map.json": "a41e19a3c0b2e0a7ac7bde8b56f50f602593093338683c48f616fbee5136d0e3",
-        "docs/controller-migration/callback-graph.json": "40f49eca2d19c8a98533b4e6e75b22ca95aedffe3f0dc7d1ed7bbc09b6bcd3eb",
-        "docs/controller-migration/openapi-working-tree.json": "a9f43e49d6ba5ef0649746096d6f84b20bee4d2220854e0b732366bc7322c1c6"
+        "docs/controller-migration/ownership-map.json": "5784f33ff1d0c0d8fc614ff172e837ade50d0b79ea1b3c06189a90b6d96890bd",
+        "docs/controller-migration/capability-map.json": "4d2a4512c41c8b981673ae63abe8ba655978c9ac966bd6c50ca38d13c931ccdb",
+        "docs/controller-migration/callback-graph.json": "7bb70d208cd2417e8d97eec8ff6e9aef72a83359cef7499143f2556122d9763f",
+        "docs/controller-migration/openapi-working-tree.json": "20e214a7e4ddd38b0b57f205893bf640d911f04bf688a040ea0b9a741fbda356"
       },
       "generator_sha256": "ad4f2f2a7d07b95d0a442d636c4050e47d989601ebd7c94c87619825ea9615aa",
       "middleware_sha256": {
@@ -368,8 +368,8 @@
         "_required_scope": "20c5e416213a4fa1d0bca21f52a5e31c941890f7e9ca61474649cb73f3093c0f"
       },
       "outputs_sha256": {
-        "contract.md": "2f66b37b907be9054192770c05cbb89c74bcb774fc0c82dd0a039e4f66769d51",
-        "contract.schema.json": "211eb58678c0241d6a54c690569526aaaa7259ff5a09591649ad3626cd65d6d1",
+        "contract.md": "dde3bc336f28fa4cad365e5f7de8f44027e2ad1471856760f41c21e042bd1624",
+        "contract.schema.json": "f838d0175e06022b8ba765e426b816ee40e96275664ef5c3253395221e47f059",
         "manifest.json": "616d01b91bf66d6ef44b85aaab4f6fdc22ccf3700160651ad2168c75dc2236c9"
       }
     },
@@ -379,7 +379,7 @@
       "routes": 128,
       "operations": 130,
       "route_set_equal": true,
-      "issues": 12,
+      "issues": 13,
       "reviewed": 0,
       "local_policy": {
         "set_cookie": [
@@ -403,13 +403,13 @@
         {
           "library": "ozma-media-probe",
           "replaces_requirement": "video-streams",
-          "contract_requirement_dropped": true
+          "contract_requirement_dropped": false
         }
       ],
       "fixtures": {
         "m0/acquisition.json": "cbb65a34f3fe3e1fd939fdff1fdfd6975c0b0629ca4a37767b721367f3c9ef1d",
-        "m0/catalog.json": "02b5fcc1d134cef60700d7b88d3dc2a11813ede2c289c9fa0099f82b33bc4124",
-        "m0/coverage.json": "bc509f0434a104afee25a9bb8ed4ce8e30b13ab31fd18e6538fb4c07f4cb2e83",
+        "m0/catalog.json": "6cd53a121f7d4b96f7e9694bf27bf0ef677babfe7d724119456f33787b464aa1",
+        "m0/coverage.json": "55b2b77a717b24a595107d88536188d8bca5cbd51223c82dc7f88ccce6005ca5",
         "m0/decisions.json": "2e69eb554a75a5f379529aa480f144063f62832622f6712003064c0d42fccbf9",
         "m0/durability.json": "ddf6a9a63ccb18d8c4a17327ecc15e603042ad962d9f6adada9ab44fc000a466",
         "m0/hls.json": "24916884445b87332bb6ebc90e77d0e7584c7edfa7dccedce894ae2569f908e5",
@@ -421,12 +421,12 @@
         "m0/rust-wire-parity.json": "5771328c04e682f7a024d27b96f734d80368e40d8b28aec977f508afe8a78907",
         "m0/seerr-feed.json": "5ea786e848c44e99760e3496e0bc60d83526721e24195a65783a4364d31ea575"
       },
-      "a3_inventory_sha256": "434842ecd7e31b1377083fffac277ab279d7cead4c13f18cc2cafc60fc6dd1bc",
+      "a3_inventory_sha256": "f1c5021806f7c2fcc98ee5a10deddd07df59c7c36042c3ae66db1ac95d483b07",
       "a3_inputs_sha256": {
-        "docs/controller-migration/ownership-map.json": "d8dbcfe326f81bf9e227eeab4837e1cc5edb931ce35719586b7bb76b33006974",
-        "docs/controller-migration/capability-map.json": "a41e19a3c0b2e0a7ac7bde8b56f50f602593093338683c48f616fbee5136d0e3",
-        "docs/controller-migration/callback-graph.json": "40f49eca2d19c8a98533b4e6e75b22ca95aedffe3f0dc7d1ed7bbc09b6bcd3eb",
-        "docs/controller-migration/openapi-working-tree.json": "a9f43e49d6ba5ef0649746096d6f84b20bee4d2220854e0b732366bc7322c1c6"
+        "docs/controller-migration/ownership-map.json": "5784f33ff1d0c0d8fc614ff172e837ade50d0b79ea1b3c06189a90b6d96890bd",
+        "docs/controller-migration/capability-map.json": "4d2a4512c41c8b981673ae63abe8ba655978c9ac966bd6c50ca38d13c931ccdb",
+        "docs/controller-migration/callback-graph.json": "7bb70d208cd2417e8d97eec8ff6e9aef72a83359cef7499143f2556122d9763f",
+        "docs/controller-migration/openapi-working-tree.json": "20e214a7e4ddd38b0b57f205893bf640d911f04bf688a040ea0b9a741fbda356"
       },
       "generator_sha256": "ad4f2f2a7d07b95d0a442d636c4050e47d989601ebd7c94c87619825ea9615aa",
       "middleware_sha256": {
@@ -435,10 +435,10 @@
         "_required_scope": "20c5e416213a4fa1d0bca21f52a5e31c941890f7e9ca61474649cb73f3093c0f"
       },
       "outputs_sha256": {
-        "contract.md": "a8c9ed5bdb95af97075a43ff22741f7f69324a9ac9229ffe5a289d702f0360e7",
-        "contract.schema.json": "1b67c0468e2f17c5872b213b484c004577edc511a444a92024da6bd223d8728d",
-        "inventory.json": "90dbc1305193b037d1e3b140bf282c28cd10406cf353d3fde66278e944c84365",
-        "manifest.json": "58d57ea1c5a013801ba5eec79e05f9eeef904726484eb1dab830fd7522351588"
+        "contract.md": "9dd8e4ec13463e68976ee05bc2d5b454057fffcfd611a7c1c06cdf4cba9b70e4",
+        "contract.schema.json": "7239416e570ba007cf2ad5a2b4efa14ce6285ee3f8f48e68273c453338fd0ff3",
+        "inventory.json": "ef34802d740909b3701568947c75480beace2821d2b2266ec8195d879baf8d29",
+        "manifest.json": "185b2ca413594fd92856b73312bcb4ba6ba8879ef8c719a31668cd3662996ae5"
       }
     },
     "mesh-connect": {
@@ -455,12 +455,12 @@
         "commit": "4929e3b60",
         "status": "impl"
       },
-      "a3_inventory_sha256": "434842ecd7e31b1377083fffac277ab279d7cead4c13f18cc2cafc60fc6dd1bc",
+      "a3_inventory_sha256": "f1c5021806f7c2fcc98ee5a10deddd07df59c7c36042c3ae66db1ac95d483b07",
       "a3_inputs_sha256": {
-        "docs/controller-migration/ownership-map.json": "d8dbcfe326f81bf9e227eeab4837e1cc5edb931ce35719586b7bb76b33006974",
-        "docs/controller-migration/capability-map.json": "a41e19a3c0b2e0a7ac7bde8b56f50f602593093338683c48f616fbee5136d0e3",
-        "docs/controller-migration/callback-graph.json": "40f49eca2d19c8a98533b4e6e75b22ca95aedffe3f0dc7d1ed7bbc09b6bcd3eb",
-        "docs/controller-migration/openapi-working-tree.json": "a9f43e49d6ba5ef0649746096d6f84b20bee4d2220854e0b732366bc7322c1c6"
+        "docs/controller-migration/ownership-map.json": "5784f33ff1d0c0d8fc614ff172e837ade50d0b79ea1b3c06189a90b6d96890bd",
+        "docs/controller-migration/capability-map.json": "4d2a4512c41c8b981673ae63abe8ba655978c9ac966bd6c50ca38d13c931ccdb",
+        "docs/controller-migration/callback-graph.json": "7bb70d208cd2417e8d97eec8ff6e9aef72a83359cef7499143f2556122d9763f",
+        "docs/controller-migration/openapi-working-tree.json": "20e214a7e4ddd38b0b57f205893bf640d911f04bf688a040ea0b9a741fbda356"
       },
       "generator_sha256": "ad4f2f2a7d07b95d0a442d636c4050e47d989601ebd7c94c87619825ea9615aa",
       "middleware_sha256": {
@@ -469,8 +469,8 @@
         "_required_scope": "20c5e416213a4fa1d0bca21f52a5e31c941890f7e9ca61474649cb73f3093c0f"
       },
       "outputs_sha256": {
-        "contract.md": "5350758c7a4e8b7cb59650cceb5ee72bca4e26ef73a6bc6b6eacd700aa2cd358",
-        "contract.schema.json": "5aa34c6a7ef34a044ee470d8bdceb517a10c2142370de15ffdfc93d378a83fc1",
+        "contract.md": "be351bf6bcede14476b5ee0bd5694922d1793355b87e0e09c790851a0eedc1f8",
+        "contract.schema.json": "321230c088c380bb6f821aad9a414cbdb8bc71227ecfb8968dbd091a95d968fe",
         "manifest.json": "0a89cc2f379bfeb7bbb1041ee76bee8b5c5ce7c4cfa193ee04b2f4d764d7e600"
       }
     },
@@ -494,12 +494,12 @@
         "GET /api/v1/saas/vendor-risk",
         "PATCH /api/v1/saas/config"
       ],
-      "a3_inventory_sha256": "434842ecd7e31b1377083fffac277ab279d7cead4c13f18cc2cafc60fc6dd1bc",
+      "a3_inventory_sha256": "f1c5021806f7c2fcc98ee5a10deddd07df59c7c36042c3ae66db1ac95d483b07",
       "a3_inputs_sha256": {
-        "docs/controller-migration/ownership-map.json": "d8dbcfe326f81bf9e227eeab4837e1cc5edb931ce35719586b7bb76b33006974",
-        "docs/controller-migration/capability-map.json": "a41e19a3c0b2e0a7ac7bde8b56f50f602593093338683c48f616fbee5136d0e3",
-        "docs/controller-migration/callback-graph.json": "40f49eca2d19c8a98533b4e6e75b22ca95aedffe3f0dc7d1ed7bbc09b6bcd3eb",
-        "docs/controller-migration/openapi-working-tree.json": "a9f43e49d6ba5ef0649746096d6f84b20bee4d2220854e0b732366bc7322c1c6"
+        "docs/controller-migration/ownership-map.json": "5784f33ff1d0c0d8fc614ff172e837ade50d0b79ea1b3c06189a90b6d96890bd",
+        "docs/controller-migration/capability-map.json": "4d2a4512c41c8b981673ae63abe8ba655978c9ac966bd6c50ca38d13c931ccdb",
+        "docs/controller-migration/callback-graph.json": "7bb70d208cd2417e8d97eec8ff6e9aef72a83359cef7499143f2556122d9763f",
+        "docs/controller-migration/openapi-working-tree.json": "20e214a7e4ddd38b0b57f205893bf640d911f04bf688a040ea0b9a741fbda356"
       },
       "generator_sha256": "ad4f2f2a7d07b95d0a442d636c4050e47d989601ebd7c94c87619825ea9615aa",
       "middleware_sha256": {
@@ -508,8 +508,8 @@
         "_required_scope": "20c5e416213a4fa1d0bca21f52a5e31c941890f7e9ca61474649cb73f3093c0f"
       },
       "outputs_sha256": {
-        "contract.md": "99084ab6f60c8f7191eb0fb6d3b065510005e14c642c1fba7225c0bf8bf7796a",
-        "contract.schema.json": "70e1ec80c8b58ee56121695b48943e610cb7117800e5b4a904342af35b32e52b",
+        "contract.md": "3e53488db79d88c829f3d98a4b792bbb3e408bef5534f1a23723061d06ce03ce",
+        "contract.schema.json": "40b7b6e475b95239c18a27caf0fd7cda610eb72637cd138477bb47227de76f3f",
         "manifest.json": "2238f62224d01b4259c958c06e4ebfe2876cbff97edaab23635fa9f2d46ec7f0"
       }
     },
@@ -522,12 +522,12 @@
       "issues": 1,
       "reviewed": 0,
       "resolved_issues": 2,
-      "a3_inventory_sha256": "434842ecd7e31b1377083fffac277ab279d7cead4c13f18cc2cafc60fc6dd1bc",
+      "a3_inventory_sha256": "f1c5021806f7c2fcc98ee5a10deddd07df59c7c36042c3ae66db1ac95d483b07",
       "a3_inputs_sha256": {
-        "docs/controller-migration/ownership-map.json": "d8dbcfe326f81bf9e227eeab4837e1cc5edb931ce35719586b7bb76b33006974",
-        "docs/controller-migration/capability-map.json": "a41e19a3c0b2e0a7ac7bde8b56f50f602593093338683c48f616fbee5136d0e3",
-        "docs/controller-migration/callback-graph.json": "40f49eca2d19c8a98533b4e6e75b22ca95aedffe3f0dc7d1ed7bbc09b6bcd3eb",
-        "docs/controller-migration/openapi-working-tree.json": "a9f43e49d6ba5ef0649746096d6f84b20bee4d2220854e0b732366bc7322c1c6"
+        "docs/controller-migration/ownership-map.json": "5784f33ff1d0c0d8fc614ff172e837ade50d0b79ea1b3c06189a90b6d96890bd",
+        "docs/controller-migration/capability-map.json": "4d2a4512c41c8b981673ae63abe8ba655978c9ac966bd6c50ca38d13c931ccdb",
+        "docs/controller-migration/callback-graph.json": "7bb70d208cd2417e8d97eec8ff6e9aef72a83359cef7499143f2556122d9763f",
+        "docs/controller-migration/openapi-working-tree.json": "20e214a7e4ddd38b0b57f205893bf640d911f04bf688a040ea0b9a741fbda356"
       },
       "generator_sha256": "ad4f2f2a7d07b95d0a442d636c4050e47d989601ebd7c94c87619825ea9615aa",
       "middleware_sha256": {
@@ -536,8 +536,8 @@
         "_required_scope": "20c5e416213a4fa1d0bca21f52a5e31c941890f7e9ca61474649cb73f3093c0f"
       },
       "outputs_sha256": {
-        "contract.md": "cb5779cde12efd42a154cd06ed17c3136cc8b73a887a4c7871e0a8022ed43591",
-        "contract.schema.json": "18b285d7c930d2b306036b15899545468a3a521263e7dde0cefde53e8fa52b4b",
+        "contract.md": "20c983c72dca30935c3fec09a6fd166c43f357bb99698e1343bb571eea0da6a6",
+        "contract.schema.json": "a2ab83f145221771a83a77d1db8f564fd47ac374034061c7f8206c34585553df",
         "manifest.json": "ff2c00d6cacea82905210eeba41757ca1ab2faa7c23b6b0b746f47844a9ff7eb"
       }
     },
@@ -555,12 +555,12 @@
         "commit": "e5af47c06",
         "status": "impl"
       },
-      "a3_inventory_sha256": "434842ecd7e31b1377083fffac277ab279d7cead4c13f18cc2cafc60fc6dd1bc",
+      "a3_inventory_sha256": "f1c5021806f7c2fcc98ee5a10deddd07df59c7c36042c3ae66db1ac95d483b07",
       "a3_inputs_sha256": {
-        "docs/controller-migration/ownership-map.json": "d8dbcfe326f81bf9e227eeab4837e1cc5edb931ce35719586b7bb76b33006974",
-        "docs/controller-migration/capability-map.json": "a41e19a3c0b2e0a7ac7bde8b56f50f602593093338683c48f616fbee5136d0e3",
-        "docs/controller-migration/callback-graph.json": "40f49eca2d19c8a98533b4e6e75b22ca95aedffe3f0dc7d1ed7bbc09b6bcd3eb",
-        "docs/controller-migration/openapi-working-tree.json": "a9f43e49d6ba5ef0649746096d6f84b20bee4d2220854e0b732366bc7322c1c6"
+        "docs/controller-migration/ownership-map.json": "5784f33ff1d0c0d8fc614ff172e837ade50d0b79ea1b3c06189a90b6d96890bd",
+        "docs/controller-migration/capability-map.json": "4d2a4512c41c8b981673ae63abe8ba655978c9ac966bd6c50ca38d13c931ccdb",
+        "docs/controller-migration/callback-graph.json": "7bb70d208cd2417e8d97eec8ff6e9aef72a83359cef7499143f2556122d9763f",
+        "docs/controller-migration/openapi-working-tree.json": "20e214a7e4ddd38b0b57f205893bf640d911f04bf688a040ea0b9a741fbda356"
       },
       "generator_sha256": "ad4f2f2a7d07b95d0a442d636c4050e47d989601ebd7c94c87619825ea9615aa",
       "middleware_sha256": {
@@ -569,8 +569,8 @@
         "_required_scope": "20c5e416213a4fa1d0bca21f52a5e31c941890f7e9ca61474649cb73f3093c0f"
       },
       "outputs_sha256": {
-        "contract.md": "0884c5450e1aff479a5370c2b89a2537338a5ec4a059758b29a4a4555a93dcd5",
-        "contract.schema.json": "72ccfd575c8fe1d42e0e9b46efee589bd0c45ba9597e1acc7e017d1589288b20",
+        "contract.md": "f2fdfb07ef79345b8116e9af452ca551f114a353a5accb8393e80a93eb0b6a70",
+        "contract.schema.json": "bbfcad57cb28f8fe5665e853036b74b2dcc45ba7351b24a73fa700fdbc563394",
         "manifest.json": "c25e938d76d2f26b2a96fa565282fe396f6f7d2bcba874338a56ff59b782897c"
       }
     },
@@ -587,12 +587,12 @@
         "commit": "aec270d8d",
         "status": "impl"
       },
-      "a3_inventory_sha256": "434842ecd7e31b1377083fffac277ab279d7cead4c13f18cc2cafc60fc6dd1bc",
+      "a3_inventory_sha256": "f1c5021806f7c2fcc98ee5a10deddd07df59c7c36042c3ae66db1ac95d483b07",
       "a3_inputs_sha256": {
-        "docs/controller-migration/ownership-map.json": "d8dbcfe326f81bf9e227eeab4837e1cc5edb931ce35719586b7bb76b33006974",
-        "docs/controller-migration/capability-map.json": "a41e19a3c0b2e0a7ac7bde8b56f50f602593093338683c48f616fbee5136d0e3",
-        "docs/controller-migration/callback-graph.json": "40f49eca2d19c8a98533b4e6e75b22ca95aedffe3f0dc7d1ed7bbc09b6bcd3eb",
-        "docs/controller-migration/openapi-working-tree.json": "a9f43e49d6ba5ef0649746096d6f84b20bee4d2220854e0b732366bc7322c1c6"
+        "docs/controller-migration/ownership-map.json": "5784f33ff1d0c0d8fc614ff172e837ade50d0b79ea1b3c06189a90b6d96890bd",
+        "docs/controller-migration/capability-map.json": "4d2a4512c41c8b981673ae63abe8ba655978c9ac966bd6c50ca38d13c931ccdb",
+        "docs/controller-migration/callback-graph.json": "7bb70d208cd2417e8d97eec8ff6e9aef72a83359cef7499143f2556122d9763f",
+        "docs/controller-migration/openapi-working-tree.json": "20e214a7e4ddd38b0b57f205893bf640d911f04bf688a040ea0b9a741fbda356"
       },
       "generator_sha256": "ad4f2f2a7d07b95d0a442d636c4050e47d989601ebd7c94c87619825ea9615aa",
       "middleware_sha256": {
@@ -601,13 +601,13 @@
         "_required_scope": "20c5e416213a4fa1d0bca21f52a5e31c941890f7e9ca61474649cb73f3093c0f"
       },
       "outputs_sha256": {
-        "contract.md": "ab3301d0d23fe5793947f1cb57f26bdc2f5dcbe17f6c128cc008101b302557a5",
-        "contract.schema.json": "155661c64bb36e0104e29d1ec574ab016180f8618d9cb397a967d22538842359",
+        "contract.md": "0c1432ad0638b7a86229b5eaf0445a9b382b4fdc735fedc71aab46c122230ce1",
+        "contract.schema.json": "392a46127268702a210a0e4e8e4b8a7d43759509a46dcc319a2df6b1531eba03",
         "manifest.json": "0dc1159c20ed95928b1b41f6d766463f57ef52b17ba8ea3ef2ec99e4206227a2"
       }
     },
     "plugins": {
-      "overrides_sha256": "50be0aec20b80a148dbed38f25eb67222637c9225a9ecbf6d9a1630529eefe82",
+      "overrides_sha256": "2d71b552a8fea211bc36133805dc97ff9d64df3f1f554e096e384f153b7aa867",
       "contract_minor": 1,
       "routes": 0,
       "operations": 0,
@@ -615,12 +615,12 @@
       "issues": 2,
       "reviewed": 0,
       "resolved_issues": 1,
-      "a3_inventory_sha256": "434842ecd7e31b1377083fffac277ab279d7cead4c13f18cc2cafc60fc6dd1bc",
+      "a3_inventory_sha256": "f1c5021806f7c2fcc98ee5a10deddd07df59c7c36042c3ae66db1ac95d483b07",
       "a3_inputs_sha256": {
-        "docs/controller-migration/ownership-map.json": "d8dbcfe326f81bf9e227eeab4837e1cc5edb931ce35719586b7bb76b33006974",
-        "docs/controller-migration/capability-map.json": "a41e19a3c0b2e0a7ac7bde8b56f50f602593093338683c48f616fbee5136d0e3",
-        "docs/controller-migration/callback-graph.json": "40f49eca2d19c8a98533b4e6e75b22ca95aedffe3f0dc7d1ed7bbc09b6bcd3eb",
-        "docs/controller-migration/openapi-working-tree.json": "a9f43e49d6ba5ef0649746096d6f84b20bee4d2220854e0b732366bc7322c1c6"
+        "docs/controller-migration/ownership-map.json": "5784f33ff1d0c0d8fc614ff172e837ade50d0b79ea1b3c06189a90b6d96890bd",
+        "docs/controller-migration/capability-map.json": "4d2a4512c41c8b981673ae63abe8ba655978c9ac966bd6c50ca38d13c931ccdb",
+        "docs/controller-migration/callback-graph.json": "7bb70d208cd2417e8d97eec8ff6e9aef72a83359cef7499143f2556122d9763f",
+        "docs/controller-migration/openapi-working-tree.json": "20e214a7e4ddd38b0b57f205893bf640d911f04bf688a040ea0b9a741fbda356"
       },
       "generator_sha256": "ad4f2f2a7d07b95d0a442d636c4050e47d989601ebd7c94c87619825ea9615aa",
       "middleware_sha256": {
@@ -629,9 +629,9 @@
         "_required_scope": "20c5e416213a4fa1d0bca21f52a5e31c941890f7e9ca61474649cb73f3093c0f"
       },
       "outputs_sha256": {
-        "contract.md": "806b2326e38382beb777bdfc3dc6e68f48e8d939d914d4061ade783a871dc11f",
-        "contract.schema.json": "ed5e6602db47bf21922b083cfae7811b6c969410251444f450c80625f0c1326a",
-        "manifest.json": "12b27c450968576e6b0176bb11c02c1ea3bbb88140f78170e9e383afc69b6622"
+        "contract.md": "d97124c29f9414ce9ccfdb0351418e70ebd702531de145905910394591d4e2d0",
+        "contract.schema.json": "7b5668c0ff3f18d8c0fa53bd079ff3c8366a2903cdad417035e22b1d697e40ad",
+        "manifest.json": "f906fab20d8e7c82619c0346845e628132ee81ef9755dbb6cde83fe6c10e785a"
       }
     },
     "power-devices": {
@@ -648,12 +648,12 @@
         "commit": "c224ec8e6",
         "status": "impl"
       },
-      "a3_inventory_sha256": "434842ecd7e31b1377083fffac277ab279d7cead4c13f18cc2cafc60fc6dd1bc",
+      "a3_inventory_sha256": "f1c5021806f7c2fcc98ee5a10deddd07df59c7c36042c3ae66db1ac95d483b07",
       "a3_inputs_sha256": {
-        "docs/controller-migration/ownership-map.json": "d8dbcfe326f81bf9e227eeab4837e1cc5edb931ce35719586b7bb76b33006974",
-        "docs/controller-migration/capability-map.json": "a41e19a3c0b2e0a7ac7bde8b56f50f602593093338683c48f616fbee5136d0e3",
-        "docs/controller-migration/callback-graph.json": "40f49eca2d19c8a98533b4e6e75b22ca95aedffe3f0dc7d1ed7bbc09b6bcd3eb",
-        "docs/controller-migration/openapi-working-tree.json": "a9f43e49d6ba5ef0649746096d6f84b20bee4d2220854e0b732366bc7322c1c6"
+        "docs/controller-migration/ownership-map.json": "5784f33ff1d0c0d8fc614ff172e837ade50d0b79ea1b3c06189a90b6d96890bd",
+        "docs/controller-migration/capability-map.json": "4d2a4512c41c8b981673ae63abe8ba655978c9ac966bd6c50ca38d13c931ccdb",
+        "docs/controller-migration/callback-graph.json": "7bb70d208cd2417e8d97eec8ff6e9aef72a83359cef7499143f2556122d9763f",
+        "docs/controller-migration/openapi-working-tree.json": "20e214a7e4ddd38b0b57f205893bf640d911f04bf688a040ea0b9a741fbda356"
       },
       "generator_sha256": "ad4f2f2a7d07b95d0a442d636c4050e47d989601ebd7c94c87619825ea9615aa",
       "middleware_sha256": {
@@ -662,8 +662,8 @@
         "_required_scope": "20c5e416213a4fa1d0bca21f52a5e31c941890f7e9ca61474649cb73f3093c0f"
       },
       "outputs_sha256": {
-        "contract.md": "c8e77d2d66a42ef06653c1a97ffaa41cd47d573babb4bf86a36945a2f76ee03a",
-        "contract.schema.json": "5cdc066a1a4b038aec132ec45a5c6dbdead6e1136bd3c6ead59d27c87d05cd96",
+        "contract.md": "f467a119485fe3b5d764d33673999ebf4b803f3416fd35f385d1e6a709233f50",
+        "contract.schema.json": "a01e12423df6ae641735ba7a05b7309253d5eabad625674e71ec76adf9ccbbe6",
         "manifest.json": "4cb142c7eab7b8df9804abb23218cf9d6311e4b43d7e2b33d128625c68258c12"
       }
     },
@@ -681,12 +681,12 @@
         "commit": "239f8301b",
         "status": "impl"
       },
-      "a3_inventory_sha256": "434842ecd7e31b1377083fffac277ab279d7cead4c13f18cc2cafc60fc6dd1bc",
+      "a3_inventory_sha256": "f1c5021806f7c2fcc98ee5a10deddd07df59c7c36042c3ae66db1ac95d483b07",
       "a3_inputs_sha256": {
-        "docs/controller-migration/ownership-map.json": "d8dbcfe326f81bf9e227eeab4837e1cc5edb931ce35719586b7bb76b33006974",
-        "docs/controller-migration/capability-map.json": "a41e19a3c0b2e0a7ac7bde8b56f50f602593093338683c48f616fbee5136d0e3",
-        "docs/controller-migration/callback-graph.json": "40f49eca2d19c8a98533b4e6e75b22ca95aedffe3f0dc7d1ed7bbc09b6bcd3eb",
-        "docs/controller-migration/openapi-working-tree.json": "a9f43e49d6ba5ef0649746096d6f84b20bee4d2220854e0b732366bc7322c1c6"
+        "docs/controller-migration/ownership-map.json": "5784f33ff1d0c0d8fc614ff172e837ade50d0b79ea1b3c06189a90b6d96890bd",
+        "docs/controller-migration/capability-map.json": "4d2a4512c41c8b981673ae63abe8ba655978c9ac966bd6c50ca38d13c931ccdb",
+        "docs/controller-migration/callback-graph.json": "7bb70d208cd2417e8d97eec8ff6e9aef72a83359cef7499143f2556122d9763f",
+        "docs/controller-migration/openapi-working-tree.json": "20e214a7e4ddd38b0b57f205893bf640d911f04bf688a040ea0b9a741fbda356"
       },
       "generator_sha256": "ad4f2f2a7d07b95d0a442d636c4050e47d989601ebd7c94c87619825ea9615aa",
       "middleware_sha256": {
@@ -695,13 +695,13 @@
         "_required_scope": "20c5e416213a4fa1d0bca21f52a5e31c941890f7e9ca61474649cb73f3093c0f"
       },
       "outputs_sha256": {
-        "contract.md": "b7500fd56cb953366dc00986688f8a029d393a70897ae033b7e285a047a52bb5",
-        "contract.schema.json": "64c44eda1d33832a6f06726742fde3341dcf27b973071a98a6109d6bc1b9cb2f",
+        "contract.md": "07bf301b7b7c79fac7d8cf34c653a45829badd97606c822d92af9be5c1c37d1f",
+        "contract.schema.json": "38fef010abd8bd833d74e1da36be14237693943d642538ad401c24d8675ccef3",
         "manifest.json": "a6ea767c7915019e7c2db2cefeb13d1754b8905a89f60b2d8ccfbe2404964182"
       }
     },
     "rpa-vision": {
-      "overrides_sha256": "7599f3f7911d2efd5ef08e125dfb02000d7344290d02a88ca38ee2d1a2043196",
+      "overrides_sha256": "6a4d6d1d99b612d0718fe4931ee7e418f000abce42e7ebb367c9eec513b7022e",
       "contract_minor": 0,
       "routes": 44,
       "operations": 45,
@@ -713,15 +713,15 @@
       ],
       "port": {
         "branch": "controller-migration/r-rpa-vision",
-        "commit": "89237e361",
+        "commit": "9bceb2a32",
         "status": "in-progress"
       },
-      "a3_inventory_sha256": "434842ecd7e31b1377083fffac277ab279d7cead4c13f18cc2cafc60fc6dd1bc",
+      "a3_inventory_sha256": "f1c5021806f7c2fcc98ee5a10deddd07df59c7c36042c3ae66db1ac95d483b07",
       "a3_inputs_sha256": {
-        "docs/controller-migration/ownership-map.json": "d8dbcfe326f81bf9e227eeab4837e1cc5edb931ce35719586b7bb76b33006974",
-        "docs/controller-migration/capability-map.json": "a41e19a3c0b2e0a7ac7bde8b56f50f602593093338683c48f616fbee5136d0e3",
-        "docs/controller-migration/callback-graph.json": "40f49eca2d19c8a98533b4e6e75b22ca95aedffe3f0dc7d1ed7bbc09b6bcd3eb",
-        "docs/controller-migration/openapi-working-tree.json": "a9f43e49d6ba5ef0649746096d6f84b20bee4d2220854e0b732366bc7322c1c6"
+        "docs/controller-migration/ownership-map.json": "5784f33ff1d0c0d8fc614ff172e837ade50d0b79ea1b3c06189a90b6d96890bd",
+        "docs/controller-migration/capability-map.json": "4d2a4512c41c8b981673ae63abe8ba655978c9ac966bd6c50ca38d13c931ccdb",
+        "docs/controller-migration/callback-graph.json": "7bb70d208cd2417e8d97eec8ff6e9aef72a83359cef7499143f2556122d9763f",
+        "docs/controller-migration/openapi-working-tree.json": "20e214a7e4ddd38b0b57f205893bf640d911f04bf688a040ea0b9a741fbda356"
       },
       "generator_sha256": "ad4f2f2a7d07b95d0a442d636c4050e47d989601ebd7c94c87619825ea9615aa",
       "middleware_sha256": {
@@ -730,9 +730,9 @@
         "_required_scope": "20c5e416213a4fa1d0bca21f52a5e31c941890f7e9ca61474649cb73f3093c0f"
       },
       "outputs_sha256": {
-        "contract.md": "8620c65536f9f98ff8043d0420accc16b789c7c3f85c6e5385d7a82c6f331386",
-        "contract.schema.json": "55f87764ccc9f09562e03c8ccef88b7736faf10142e0501b839b52710e727087",
-        "manifest.json": "2f70016600af18a862266a518f48e0a5b1f36fd249649db676d52ca71f866b57"
+        "contract.md": "31a0740cc6cfcb7622cd816de01e9a309ba1f883e53c571ea0438bd1337cf813",
+        "contract.schema.json": "a2b5840d6123b26185c411daad82c44b10ea8e91f7b198c8e55cce36fcb5856d",
+        "manifest.json": "475f38806455d7cc9dc510094287586b458484d0bfbf16cf5d75bbce17acce8a"
       }
     },
     "screens": {
@@ -749,12 +749,12 @@
         "commit": "4a840333b",
         "status": "impl"
       },
-      "a3_inventory_sha256": "434842ecd7e31b1377083fffac277ab279d7cead4c13f18cc2cafc60fc6dd1bc",
+      "a3_inventory_sha256": "f1c5021806f7c2fcc98ee5a10deddd07df59c7c36042c3ae66db1ac95d483b07",
       "a3_inputs_sha256": {
-        "docs/controller-migration/ownership-map.json": "d8dbcfe326f81bf9e227eeab4837e1cc5edb931ce35719586b7bb76b33006974",
-        "docs/controller-migration/capability-map.json": "a41e19a3c0b2e0a7ac7bde8b56f50f602593093338683c48f616fbee5136d0e3",
-        "docs/controller-migration/callback-graph.json": "40f49eca2d19c8a98533b4e6e75b22ca95aedffe3f0dc7d1ed7bbc09b6bcd3eb",
-        "docs/controller-migration/openapi-working-tree.json": "a9f43e49d6ba5ef0649746096d6f84b20bee4d2220854e0b732366bc7322c1c6"
+        "docs/controller-migration/ownership-map.json": "5784f33ff1d0c0d8fc614ff172e837ade50d0b79ea1b3c06189a90b6d96890bd",
+        "docs/controller-migration/capability-map.json": "4d2a4512c41c8b981673ae63abe8ba655978c9ac966bd6c50ca38d13c931ccdb",
+        "docs/controller-migration/callback-graph.json": "7bb70d208cd2417e8d97eec8ff6e9aef72a83359cef7499143f2556122d9763f",
+        "docs/controller-migration/openapi-working-tree.json": "20e214a7e4ddd38b0b57f205893bf640d911f04bf688a040ea0b9a741fbda356"
       },
       "generator_sha256": "ad4f2f2a7d07b95d0a442d636c4050e47d989601ebd7c94c87619825ea9615aa",
       "middleware_sha256": {
@@ -763,8 +763,8 @@
         "_required_scope": "20c5e416213a4fa1d0bca21f52a5e31c941890f7e9ca61474649cb73f3093c0f"
       },
       "outputs_sha256": {
-        "contract.md": "849b6d1b49be728bbb75cc556ac0b63ec7105426718adccf649b25a857205925",
-        "contract.schema.json": "6f5b6775b4ae58cd6f4c5d7f94de01466c013fb03a2472d50fc850b87e0a2cfc",
+        "contract.md": "2472b51fe1881f61cb86b4396adad7f73e835cf76e32c95c2bbb63a43b493cce",
+        "contract.schema.json": "ec06e9424df3c474efb6f3ba33537d678f0a280f50c81af743744748d7a14468",
         "manifest.json": "247e4387d8f909e1d8fb8387d9f335b28112c4f55c2b1598d5f58b8764d48468"
       }
     },
@@ -777,12 +777,12 @@
       "issues": 0,
       "reviewed": 1,
       "resolved_issues": 1,
-      "a3_inventory_sha256": "434842ecd7e31b1377083fffac277ab279d7cead4c13f18cc2cafc60fc6dd1bc",
+      "a3_inventory_sha256": "f1c5021806f7c2fcc98ee5a10deddd07df59c7c36042c3ae66db1ac95d483b07",
       "a3_inputs_sha256": {
-        "docs/controller-migration/ownership-map.json": "d8dbcfe326f81bf9e227eeab4837e1cc5edb931ce35719586b7bb76b33006974",
-        "docs/controller-migration/capability-map.json": "a41e19a3c0b2e0a7ac7bde8b56f50f602593093338683c48f616fbee5136d0e3",
-        "docs/controller-migration/callback-graph.json": "40f49eca2d19c8a98533b4e6e75b22ca95aedffe3f0dc7d1ed7bbc09b6bcd3eb",
-        "docs/controller-migration/openapi-working-tree.json": "a9f43e49d6ba5ef0649746096d6f84b20bee4d2220854e0b732366bc7322c1c6"
+        "docs/controller-migration/ownership-map.json": "5784f33ff1d0c0d8fc614ff172e837ade50d0b79ea1b3c06189a90b6d96890bd",
+        "docs/controller-migration/capability-map.json": "4d2a4512c41c8b981673ae63abe8ba655978c9ac966bd6c50ca38d13c931ccdb",
+        "docs/controller-migration/callback-graph.json": "7bb70d208cd2417e8d97eec8ff6e9aef72a83359cef7499143f2556122d9763f",
+        "docs/controller-migration/openapi-working-tree.json": "20e214a7e4ddd38b0b57f205893bf640d911f04bf688a040ea0b9a741fbda356"
       },
       "generator_sha256": "ad4f2f2a7d07b95d0a442d636c4050e47d989601ebd7c94c87619825ea9615aa",
       "middleware_sha256": {
@@ -791,8 +791,8 @@
         "_required_scope": "20c5e416213a4fa1d0bca21f52a5e31c941890f7e9ca61474649cb73f3093c0f"
       },
       "outputs_sha256": {
-        "contract.md": "6e5cc6de5d7f1688de7e57e94f1e6ba41ba30359aaf90b9c3b33a9e8c3bf254b",
-        "contract.schema.json": "a46af9102791c8beba9ace4d86d624b7ed6b087147207ea9b7ef2d5b1fda7fd1",
+        "contract.md": "41f450128c3bde4f7329b5f0748f9c7906f0295c625adea66b984e0312bbc19e",
+        "contract.schema.json": "c4b704018cf982218c45ca1da94611c57f3bd115c94f3dbe41c5f84f5d9bfb9d",
         "manifest.json": "5dbc3c3eb2011a8d2ade7f70a45f5f137853fc99f16c96739bf8115bf867aa85"
       }
     },
@@ -805,12 +805,12 @@
       "issues": 5,
       "reviewed": 2,
       "resolved_issues": 2,
-      "a3_inventory_sha256": "434842ecd7e31b1377083fffac277ab279d7cead4c13f18cc2cafc60fc6dd1bc",
+      "a3_inventory_sha256": "f1c5021806f7c2fcc98ee5a10deddd07df59c7c36042c3ae66db1ac95d483b07",
       "a3_inputs_sha256": {
-        "docs/controller-migration/ownership-map.json": "d8dbcfe326f81bf9e227eeab4837e1cc5edb931ce35719586b7bb76b33006974",
-        "docs/controller-migration/capability-map.json": "a41e19a3c0b2e0a7ac7bde8b56f50f602593093338683c48f616fbee5136d0e3",
-        "docs/controller-migration/callback-graph.json": "40f49eca2d19c8a98533b4e6e75b22ca95aedffe3f0dc7d1ed7bbc09b6bcd3eb",
-        "docs/controller-migration/openapi-working-tree.json": "a9f43e49d6ba5ef0649746096d6f84b20bee4d2220854e0b732366bc7322c1c6"
+        "docs/controller-migration/ownership-map.json": "5784f33ff1d0c0d8fc614ff172e837ade50d0b79ea1b3c06189a90b6d96890bd",
+        "docs/controller-migration/capability-map.json": "4d2a4512c41c8b981673ae63abe8ba655978c9ac966bd6c50ca38d13c931ccdb",
+        "docs/controller-migration/callback-graph.json": "7bb70d208cd2417e8d97eec8ff6e9aef72a83359cef7499143f2556122d9763f",
+        "docs/controller-migration/openapi-working-tree.json": "20e214a7e4ddd38b0b57f205893bf640d911f04bf688a040ea0b9a741fbda356"
       },
       "generator_sha256": "ad4f2f2a7d07b95d0a442d636c4050e47d989601ebd7c94c87619825ea9615aa",
       "middleware_sha256": {
@@ -819,13 +819,13 @@
         "_required_scope": "20c5e416213a4fa1d0bca21f52a5e31c941890f7e9ca61474649cb73f3093c0f"
       },
       "outputs_sha256": {
-        "contract.md": "1bb5f92d55f59ebd69540a0f21e653083e8ddb2af0de87a770bcc3cf0b669f43",
-        "contract.schema.json": "6bad471e7bb8bafd419ad41456dc0842f1a8c59479a073911916cc88346a8b42",
+        "contract.md": "b44d3437bb665ae8cdd516aedbfd18b0043018013e398b652f6a4fa6ec3b0136",
+        "contract.schema.json": "724bf2f1cd1150c5aa931e7412cba7a2748520491cde278e414bdc3e27d3a44a",
         "manifest.json": "e88a1cb9295b0c70daa031f894c6e34d52b4c2637ba82d1de0312f4fce29d475"
       }
     },
     "video-streams": {
-      "overrides_sha256": "e924604e15d011374ac2d294a13ae15be515d547fd35ab1c90e77caeba4aefcd",
+      "overrides_sha256": "4aa10f4ab3ee4fd16174f14af2ee75e55264330fb6853bdfbc95b338799324e2",
       "contract_minor": 3,
       "routes": 51,
       "operations": 52,
@@ -845,12 +845,12 @@
           "api_sha256": "f5d433ffdd70838cfc5d19238da9cc1953c80bcb71af794698acc3794a54cb41"
         }
       },
-      "a3_inventory_sha256": "434842ecd7e31b1377083fffac277ab279d7cead4c13f18cc2cafc60fc6dd1bc",
+      "a3_inventory_sha256": "f1c5021806f7c2fcc98ee5a10deddd07df59c7c36042c3ae66db1ac95d483b07",
       "a3_inputs_sha256": {
-        "docs/controller-migration/ownership-map.json": "d8dbcfe326f81bf9e227eeab4837e1cc5edb931ce35719586b7bb76b33006974",
-        "docs/controller-migration/capability-map.json": "a41e19a3c0b2e0a7ac7bde8b56f50f602593093338683c48f616fbee5136d0e3",
-        "docs/controller-migration/callback-graph.json": "40f49eca2d19c8a98533b4e6e75b22ca95aedffe3f0dc7d1ed7bbc09b6bcd3eb",
-        "docs/controller-migration/openapi-working-tree.json": "a9f43e49d6ba5ef0649746096d6f84b20bee4d2220854e0b732366bc7322c1c6"
+        "docs/controller-migration/ownership-map.json": "5784f33ff1d0c0d8fc614ff172e837ade50d0b79ea1b3c06189a90b6d96890bd",
+        "docs/controller-migration/capability-map.json": "4d2a4512c41c8b981673ae63abe8ba655978c9ac966bd6c50ca38d13c931ccdb",
+        "docs/controller-migration/callback-graph.json": "7bb70d208cd2417e8d97eec8ff6e9aef72a83359cef7499143f2556122d9763f",
+        "docs/controller-migration/openapi-working-tree.json": "20e214a7e4ddd38b0b57f205893bf640d911f04bf688a040ea0b9a741fbda356"
       },
       "generator_sha256": "ad4f2f2a7d07b95d0a442d636c4050e47d989601ebd7c94c87619825ea9615aa",
       "middleware_sha256": {
@@ -859,8 +859,8 @@
         "_required_scope": "20c5e416213a4fa1d0bca21f52a5e31c941890f7e9ca61474649cb73f3093c0f"
       },
       "outputs_sha256": {
-        "contract.md": "7b711e0df7576900d4af810ed95c441502af1c21ed792b8a0a260c1bfef6b848",
-        "contract.schema.json": "04b364620bcb93ec688a195f4b618f3d3307906fdfe4603d2117de142c4fb66a",
+        "contract.md": "9196416f0eb725bce3f807234f5739b79dccb5019b42feb9aa577aabbe2f485f",
+        "contract.schema.json": "d4528b39a7d80a5b20dfed0b6e571a35126b24352777e04f41d6c177e4ca35ff",
         "manifest.json": "4f8e805553c5f5dd0c843c41683c88d1313db4b6103adeca21e87a11f36f7274"
       }
     },
@@ -873,12 +873,12 @@
       "issues": 1,
       "reviewed": 0,
       "resolved_issues": 2,
-      "a3_inventory_sha256": "434842ecd7e31b1377083fffac277ab279d7cead4c13f18cc2cafc60fc6dd1bc",
+      "a3_inventory_sha256": "f1c5021806f7c2fcc98ee5a10deddd07df59c7c36042c3ae66db1ac95d483b07",
       "a3_inputs_sha256": {
-        "docs/controller-migration/ownership-map.json": "d8dbcfe326f81bf9e227eeab4837e1cc5edb931ce35719586b7bb76b33006974",
-        "docs/controller-migration/capability-map.json": "a41e19a3c0b2e0a7ac7bde8b56f50f602593093338683c48f616fbee5136d0e3",
-        "docs/controller-migration/callback-graph.json": "40f49eca2d19c8a98533b4e6e75b22ca95aedffe3f0dc7d1ed7bbc09b6bcd3eb",
-        "docs/controller-migration/openapi-working-tree.json": "a9f43e49d6ba5ef0649746096d6f84b20bee4d2220854e0b732366bc7322c1c6"
+        "docs/controller-migration/ownership-map.json": "5784f33ff1d0c0d8fc614ff172e837ade50d0b79ea1b3c06189a90b6d96890bd",
+        "docs/controller-migration/capability-map.json": "4d2a4512c41c8b981673ae63abe8ba655978c9ac966bd6c50ca38d13c931ccdb",
+        "docs/controller-migration/callback-graph.json": "7bb70d208cd2417e8d97eec8ff6e9aef72a83359cef7499143f2556122d9763f",
+        "docs/controller-migration/openapi-working-tree.json": "20e214a7e4ddd38b0b57f205893bf640d911f04bf688a040ea0b9a741fbda356"
       },
       "generator_sha256": "ad4f2f2a7d07b95d0a442d636c4050e47d989601ebd7c94c87619825ea9615aa",
       "middleware_sha256": {
@@ -887,8 +887,8 @@
         "_required_scope": "20c5e416213a4fa1d0bca21f52a5e31c941890f7e9ca61474649cb73f3093c0f"
       },
       "outputs_sha256": {
-        "contract.md": "48376f59f5a1762372215301941b7c5612daf9f9b81ba8acc8ee486a88356e2a",
-        "contract.schema.json": "d572bfbd05354a2f1adb15f2646da37304e99df794f4d856c178216fdea77d25",
+        "contract.md": "249edb1bf8654169466dc61b9ce9eb29fe33a5d81cc8332b3b64598e1a82434f",
+        "contract.schema.json": "ee639a3c578225a8c5da078d815917c62de8e2226dce94c6378e50e44a3ead91",
         "manifest.json": "077e319cf868f87a3887dbf9ce0790e9c348e6e760168ee23a7f92c3e17b6bfa"
       }
     }

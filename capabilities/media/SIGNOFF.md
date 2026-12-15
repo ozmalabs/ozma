@@ -8,20 +8,21 @@ then updates `overrides.json`, regenerates and closes MEDIA-SIGNOFF.
 Review this generation:
 
 - A3 controller inventory SHA-256
-  `2932c913ff9460e96d1dd2b89c0c07f12aab123d5afd4218c192e8e4d1179395`.
-  **Stale:** the live controller tree currently hashes to
-  `8e71de09a071`; rerun the A3 inventory generators and review the changed
-  inventory before sign-off.
+  `434842ecd7e31b1377083fffac277ab279d7cead4c13f18cc2cafc60fc6dd1bc`.
+  `capability_map.py --check` and `manifest_gen.py --check --cap media` pass
+  against this inventory.
 - Contract: [`contract.md`](contract.md), [`manifest.json`](manifest.json),
   [`contract.schema.json`](contract.schema.json), generated from
   [`overrides.json`](overrides.json). `capabilities/index.json` (`media`) holds the
   output digests.
-- Contract revision: A4.5, SDK `6e56c97` (revision 5). The manifest is ABI 1.2
-  because it uses route `credential`.
-- Current checks: M0 `capture.py --check` passes; the media manifest
-  regenerates, but `manifest_gen.py --check --cap media` fails because the
-  controller inventory is stale. The former A4.5 verification results do not
-  qualify this regenerated output.
+- Contract revision: A4.7, SDK `2586adaccb712aefdc99db633269e4d4011c9750`
+  (revision 7), ABI 1.4. The generated contract still uses singular
+  `context.credential`; it cannot represent the direct-stream fallback vectors.
+- Current checks: M0 `capture.py --check`, `capability_map.py --check`, and
+  `manifest_gen.py --check --cap media` pass. This updates fixture and
+  inventory provenance only; the direct-stream credential contract remains
+  incompatible with M0 fallback vectors, and broader facade auth review stays
+  open.
 
 Sign-off: media Codex, date: ____________ (record the revision of this file.)
 
@@ -210,7 +211,9 @@ shared `media.*` definitions). The principal scope is never a payload field.
 - [ ] Your 13 M0 fixtures are copied byte-for-byte into `fixtures/m0/`.
   `fixtures/PROVENANCE.json` records the source, the SHA-256 of each copy and
   of `capture.py` and README, the capture command, and inventory hash
-  `2932c913…`. The generator fails when a copy no longer matches its digest.
+  `434842ec…`. The refreshed `catalog.json`, `hls.json`, and `coverage.json`
+  digests match their M0 sources. The generator fails when a copy no longer
+  matches its digest.
   `docs/media-migration/` was not modified.
 - [ ] The open matrix from `coverage.json` `contract_handoff_open` maps to
   issues: route scope/fault vectors and remaining receiver outcomes (MEDIA-SIGNOFF

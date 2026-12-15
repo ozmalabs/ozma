@@ -133,6 +133,7 @@ MODULE_TABLE: dict[str, tuple[str, str]] = {
     "codec_manager": ("video-streams", P),
     "display_capture": ("video-streams", P),
     "edid": ("video-streams", P),
+    "gpu_order": ("video-streams", "DECISION: CUDA PCI ordering for NVENC ffmpeg children (pure helper); also imported by media's media_hls"),
     "overlay_sources": ("video-streams", "DECISION: PiP video overlays composited onto the capture stream"),
     "routing": ("video-streams", "DECISION: media routing graph and ffmpeg pipelines; not needed by every capability"),
     "rtp_receiver": ("video-streams", P),

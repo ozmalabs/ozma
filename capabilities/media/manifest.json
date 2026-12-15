@@ -33,6 +33,11 @@
           "users.authenticate",
           "users.get"
         ]
+      },
+      {
+        "contract": "org.ozma.controller.video-streams",
+        "major": 1,
+        "min_minor": 0
       }
     ],
     "routes": [

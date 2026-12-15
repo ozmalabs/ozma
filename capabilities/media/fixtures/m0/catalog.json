@@ -10763,6 +10763,146 @@
       "route": "GET /emby/Items/{item_id}/Images/{image_type}"
     },
     {
+      "id": "compat.wireguard-fallthrough-non-uuid-nested-user-item-user",
+      "principal": "wireguard-source-fallback",
+      "request": {
+        "expected": "WireGuard-authenticated compatibility fallthrough exposes no useful result",
+        "query": null,
+        "source": "10.200.1.2"
+      },
+      "response": {
+        "json": {
+          "detail": "User not found"
+        },
+        "json_text_key_order": "{\"detail\":\"User not found\"}",
+        "status": 404
+      },
+      "route": "GET /Users/{user_id}/Items/{item_id}"
+    },
+    {
+      "id": "compat.wireguard-fallthrough-non-uuid-nested-user-item-user-emby",
+      "principal": "wireguard-source-fallback",
+      "request": {
+        "expected": "WireGuard-authenticated compatibility fallthrough exposes no useful result",
+        "query": null,
+        "source": "10.200.1.2"
+      },
+      "response": {
+        "json": {
+          "detail": "User not found"
+        },
+        "json_text_key_order": "{\"detail\":\"User not found\"}",
+        "status": 404
+      },
+      "route": "GET /emby/Users/{user_id}/Items/{item_id}"
+    },
+    {
+      "id": "compat.wireguard-fallthrough-non-uuid-nested-user-item-item",
+      "principal": "wireguard-source-fallback",
+      "request": {
+        "expected": "WireGuard-authenticated compatibility fallthrough exposes no useful result",
+        "query": null,
+        "source": "10.200.1.2"
+      },
+      "response": {
+        "json": {
+          "detail": "User not found"
+        },
+        "json_text_key_order": "{\"detail\":\"User not found\"}",
+        "status": 404
+      },
+      "route": "GET /Users/{user_id}/Items/{item_id}"
+    },
+    {
+      "id": "compat.wireguard-fallthrough-non-uuid-nested-user-item-item-emby",
+      "principal": "wireguard-source-fallback",
+      "request": {
+        "expected": "WireGuard-authenticated compatibility fallthrough exposes no useful result",
+        "query": null,
+        "source": "10.200.1.2"
+      },
+      "response": {
+        "json": {
+          "detail": "User not found"
+        },
+        "json_text_key_order": "{\"detail\":\"User not found\"}",
+        "status": 404
+      },
+      "route": "GET /emby/Users/{user_id}/Items/{item_id}"
+    },
+    {
+      "id": "compat.wireguard-fallthrough-non-uuid-nested-user-data-item",
+      "principal": "wireguard-source-fallback",
+      "request": {
+        "expected": "WireGuard-authenticated compatibility fallthrough exposes no useful result",
+        "query": null,
+        "source": "10.200.1.2"
+      },
+      "response": {
+        "json": {
+          "detail": "User not found"
+        },
+        "json_text_key_order": "{\"detail\":\"User not found\"}",
+        "status": 404
+      },
+      "route": "GET /Users/{user_id}/Items/{item_id}/UserData"
+    },
+    {
+      "id": "compat.wireguard-fallthrough-non-uuid-nested-user-data-item-emby",
+      "principal": "wireguard-source-fallback",
+      "request": {
+        "expected": "WireGuard-authenticated compatibility fallthrough exposes no useful result",
+        "query": null,
+        "source": "10.200.1.2"
+      },
+      "response": {
+        "json": {
+          "detail": "User not found"
+        },
+        "json_text_key_order": "{\"detail\":\"User not found\"}",
+        "status": 404
+      },
+      "route": "GET /emby/Users/{user_id}/Items/{item_id}/UserData"
+    },
+    {
+      "id": "compat.wireguard-fallthrough-non-uuid-useritems-item",
+      "principal": "wireguard-source-fallback",
+      "request": {
+        "expected": "WireGuard-authenticated compatibility fallthrough exposes no useful result",
+        "query": {
+          "userId": "<viewer-id>"
+        },
+        "source": "10.200.1.2"
+      },
+      "response": {
+        "json": {
+          "detail": "Media catalog is not bound to this user"
+        },
+        "json_text_key_order": "{\"detail\":\"Media catalog is not bound to this user\"}",
+        "status": 403
+      },
+      "route": "GET /UserItems/{item_id}/UserData"
+    },
+    {
+      "id": "compat.wireguard-fallthrough-non-uuid-useritems-item-emby",
+      "principal": "wireguard-source-fallback",
+      "request": {
+        "expected": "WireGuard-authenticated compatibility fallthrough exposes no useful result",
+        "query": {
+          "userId": "<viewer-id>"
+        },
+        "source": "10.200.1.2"
+      },
+      "response": {
+        "json": {
+          "detail": "Media catalog is not bound to this user"
+        },
+        "json_text_key_order": "{\"detail\":\"Media catalog is not bound to this user\"}",
+        "status": 403
+      },
+      "route": "GET /emby/UserItems/{item_id}/UserData"
+    },
+    {
       "id": "compat.login-lowercase",
       "principal": "anonymous",
       "request": {
@@ -12429,6 +12569,162 @@
       "route": "GET /emby/Items/{item_id}/Images/{image_type}"
     },
     {
+      "id": "compat.non-uuid-nested-user-item-user-path-controller-jwt",
+      "principal": "controller-jwt-fallback",
+      "request": {
+        "expected": "legacy Ozma-auth fallthrough returns no useful Jellyfin result",
+        "headers": {
+          "Authorization": "Bearer <controller-jwt>"
+        },
+        "query": null
+      },
+      "response": {
+        "json": {
+          "detail": "User not found"
+        },
+        "json_text_key_order": "{\"detail\":\"User not found\"}",
+        "status": 404
+      },
+      "route": "GET /Users/{user_id}/Items/{item_id}"
+    },
+    {
+      "id": "compat.emby-non-uuid-nested-user-item-user-path-controller-jwt",
+      "principal": "controller-jwt-fallback",
+      "request": {
+        "expected": "legacy Ozma-auth fallthrough returns no useful Jellyfin result",
+        "headers": {
+          "Authorization": "Bearer <controller-jwt>"
+        },
+        "query": null
+      },
+      "response": {
+        "json": {
+          "detail": "User not found"
+        },
+        "json_text_key_order": "{\"detail\":\"User not found\"}",
+        "status": 404
+      },
+      "route": "GET /emby/Users/{user_id}/Items/{item_id}"
+    },
+    {
+      "id": "compat.non-uuid-nested-user-item-item-path-controller-jwt",
+      "principal": "controller-jwt-fallback",
+      "request": {
+        "expected": "legacy Ozma-auth fallthrough returns no useful Jellyfin result",
+        "headers": {
+          "Authorization": "Bearer <controller-jwt>"
+        },
+        "query": null
+      },
+      "response": {
+        "json": {
+          "detail": "Item not found"
+        },
+        "json_text_key_order": "{\"detail\":\"Item not found\"}",
+        "status": 404
+      },
+      "route": "GET /Users/{user_id}/Items/{item_id}"
+    },
+    {
+      "id": "compat.emby-non-uuid-nested-user-item-item-path-controller-jwt",
+      "principal": "controller-jwt-fallback",
+      "request": {
+        "expected": "legacy Ozma-auth fallthrough returns no useful Jellyfin result",
+        "headers": {
+          "Authorization": "Bearer <controller-jwt>"
+        },
+        "query": null
+      },
+      "response": {
+        "json": {
+          "detail": "Item not found"
+        },
+        "json_text_key_order": "{\"detail\":\"Item not found\"}",
+        "status": 404
+      },
+      "route": "GET /emby/Users/{user_id}/Items/{item_id}"
+    },
+    {
+      "id": "compat.non-uuid-nested-user-data-item-path-controller-jwt",
+      "principal": "controller-jwt-fallback",
+      "request": {
+        "expected": "legacy Ozma-auth fallthrough returns no useful Jellyfin result",
+        "headers": {
+          "Authorization": "Bearer <controller-jwt>"
+        },
+        "query": null
+      },
+      "response": {
+        "json": {
+          "detail": "Item not found"
+        },
+        "json_text_key_order": "{\"detail\":\"Item not found\"}",
+        "status": 404
+      },
+      "route": "GET /Users/{user_id}/Items/{item_id}/UserData"
+    },
+    {
+      "id": "compat.emby-non-uuid-nested-user-data-item-path-controller-jwt",
+      "principal": "controller-jwt-fallback",
+      "request": {
+        "expected": "legacy Ozma-auth fallthrough returns no useful Jellyfin result",
+        "headers": {
+          "Authorization": "Bearer <controller-jwt>"
+        },
+        "query": null
+      },
+      "response": {
+        "json": {
+          "detail": "Item not found"
+        },
+        "json_text_key_order": "{\"detail\":\"Item not found\"}",
+        "status": 404
+      },
+      "route": "GET /emby/Users/{user_id}/Items/{item_id}/UserData"
+    },
+    {
+      "id": "compat.non-uuid-useritems-item-path-controller-jwt",
+      "principal": "controller-jwt-fallback",
+      "request": {
+        "expected": "legacy Ozma-auth fallthrough returns no useful Jellyfin result",
+        "headers": {
+          "Authorization": "Bearer <controller-jwt>"
+        },
+        "query": {
+          "userId": "<viewer-id>"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "Item not found"
+        },
+        "json_text_key_order": "{\"detail\":\"Item not found\"}",
+        "status": 404
+      },
+      "route": "GET /UserItems/{item_id}/UserData"
+    },
+    {
+      "id": "compat.emby-non-uuid-useritems-item-path-controller-jwt",
+      "principal": "controller-jwt-fallback",
+      "request": {
+        "expected": "legacy Ozma-auth fallthrough returns no useful Jellyfin result",
+        "headers": {
+          "Authorization": "Bearer <controller-jwt>"
+        },
+        "query": {
+          "userId": "<viewer-id>"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "Item not found"
+        },
+        "json_text_key_order": "{\"detail\":\"Item not found\"}",
+        "status": 404
+      },
+      "route": "GET /emby/UserItems/{item_id}/UserData"
+    },
+    {
       "id": "compat.shape-fallback-valid-x-emby-00",
       "principal": "media-browser-viewer-fallback",
       "request": {
@@ -12595,6 +12891,170 @@
       "route": "GET /emby/Items/{item_id}/Images/{image_type}"
     },
     {
+      "id": "compat.shape-fallback-valid-x-emby-08",
+      "principal": "media-browser-viewer-fallback",
+      "request": {
+        "expected": "valid MediaBrowser token receives no useful result for shape-ambiguous route",
+        "headers": {
+          "X-Emby-Token": "<media-browser-token>"
+        },
+        "query": null
+      },
+      "response": {
+        "json": {
+          "auth_enabled": true,
+          "error": "Authentication required"
+        },
+        "json_text_key_order": "{\"error\":\"Authentication required\",\"auth_enabled\":true}",
+        "status": 401
+      },
+      "route": "GET /Users/{user_id}/Items/{item_id}"
+    },
+    {
+      "id": "compat.shape-fallback-valid-x-emby-09",
+      "principal": "media-browser-viewer-fallback",
+      "request": {
+        "expected": "valid MediaBrowser token receives no useful result for shape-ambiguous route",
+        "headers": {
+          "X-Emby-Token": "<media-browser-token>"
+        },
+        "query": null
+      },
+      "response": {
+        "json": {
+          "auth_enabled": true,
+          "error": "Authentication required"
+        },
+        "json_text_key_order": "{\"error\":\"Authentication required\",\"auth_enabled\":true}",
+        "status": 401
+      },
+      "route": "GET /emby/Users/{user_id}/Items/{item_id}"
+    },
+    {
+      "id": "compat.shape-fallback-valid-x-emby-10",
+      "principal": "media-browser-viewer-fallback",
+      "request": {
+        "expected": "valid MediaBrowser token receives no useful result for shape-ambiguous route",
+        "headers": {
+          "X-Emby-Token": "<media-browser-token>"
+        },
+        "query": null
+      },
+      "response": {
+        "json": {
+          "auth_enabled": true,
+          "error": "Authentication required"
+        },
+        "json_text_key_order": "{\"error\":\"Authentication required\",\"auth_enabled\":true}",
+        "status": 401
+      },
+      "route": "GET /Users/{user_id}/Items/{item_id}"
+    },
+    {
+      "id": "compat.shape-fallback-valid-x-emby-11",
+      "principal": "media-browser-viewer-fallback",
+      "request": {
+        "expected": "valid MediaBrowser token receives no useful result for shape-ambiguous route",
+        "headers": {
+          "X-Emby-Token": "<media-browser-token>"
+        },
+        "query": null
+      },
+      "response": {
+        "json": {
+          "auth_enabled": true,
+          "error": "Authentication required"
+        },
+        "json_text_key_order": "{\"error\":\"Authentication required\",\"auth_enabled\":true}",
+        "status": 401
+      },
+      "route": "GET /emby/Users/{user_id}/Items/{item_id}"
+    },
+    {
+      "id": "compat.shape-fallback-valid-x-emby-12",
+      "principal": "media-browser-viewer-fallback",
+      "request": {
+        "expected": "valid MediaBrowser token receives no useful result for shape-ambiguous route",
+        "headers": {
+          "X-Emby-Token": "<media-browser-token>"
+        },
+        "query": null
+      },
+      "response": {
+        "json": {
+          "auth_enabled": true,
+          "error": "Authentication required"
+        },
+        "json_text_key_order": "{\"error\":\"Authentication required\",\"auth_enabled\":true}",
+        "status": 401
+      },
+      "route": "GET /Users/{user_id}/Items/{item_id}/UserData"
+    },
+    {
+      "id": "compat.shape-fallback-valid-x-emby-13",
+      "principal": "media-browser-viewer-fallback",
+      "request": {
+        "expected": "valid MediaBrowser token receives no useful result for shape-ambiguous route",
+        "headers": {
+          "X-Emby-Token": "<media-browser-token>"
+        },
+        "query": null
+      },
+      "response": {
+        "json": {
+          "auth_enabled": true,
+          "error": "Authentication required"
+        },
+        "json_text_key_order": "{\"error\":\"Authentication required\",\"auth_enabled\":true}",
+        "status": 401
+      },
+      "route": "GET /emby/Users/{user_id}/Items/{item_id}/UserData"
+    },
+    {
+      "id": "compat.shape-fallback-valid-x-emby-14",
+      "principal": "media-browser-viewer-fallback",
+      "request": {
+        "expected": "valid MediaBrowser token receives no useful result for shape-ambiguous route",
+        "headers": {
+          "X-Emby-Token": "<media-browser-token>"
+        },
+        "query": {
+          "userId": "<viewer-id>"
+        }
+      },
+      "response": {
+        "json": {
+          "auth_enabled": true,
+          "error": "Authentication required"
+        },
+        "json_text_key_order": "{\"error\":\"Authentication required\",\"auth_enabled\":true}",
+        "status": 401
+      },
+      "route": "GET /UserItems/{item_id}/UserData"
+    },
+    {
+      "id": "compat.shape-fallback-valid-x-emby-15",
+      "principal": "media-browser-viewer-fallback",
+      "request": {
+        "expected": "valid MediaBrowser token receives no useful result for shape-ambiguous route",
+        "headers": {
+          "X-Emby-Token": "<media-browser-token>"
+        },
+        "query": {
+          "userId": "<viewer-id>"
+        }
+      },
+      "response": {
+        "json": {
+          "auth_enabled": true,
+          "error": "Authentication required"
+        },
+        "json_text_key_order": "{\"error\":\"Authentication required\",\"auth_enabled\":true}",
+        "status": 401
+      },
+      "route": "GET /emby/UserItems/{item_id}/UserData"
+    },
+    {
       "id": "compat.shape-fallback-valid-authorization-00",
       "principal": "media-browser-viewer-fallback",
       "request": {
@@ -12759,6 +13219,170 @@
         "status": 401
       },
       "route": "GET /emby/Items/{item_id}/Images/{image_type}"
+    },
+    {
+      "id": "compat.shape-fallback-valid-authorization-08",
+      "principal": "media-browser-viewer-fallback",
+      "request": {
+        "expected": "valid MediaBrowser token receives no useful result for shape-ambiguous route",
+        "headers": {
+          "Authorization": "MediaBrowser Client=\"Ozma\", Device=\"Ozma Controller\", DeviceId=\"ozma-controller\", Version=\"1.0.0\", Token=\"<media-browser-token>\""
+        },
+        "query": null
+      },
+      "response": {
+        "json": {
+          "auth_enabled": true,
+          "error": "Authentication required"
+        },
+        "json_text_key_order": "{\"error\":\"Authentication required\",\"auth_enabled\":true}",
+        "status": 401
+      },
+      "route": "GET /Users/{user_id}/Items/{item_id}"
+    },
+    {
+      "id": "compat.shape-fallback-valid-authorization-09",
+      "principal": "media-browser-viewer-fallback",
+      "request": {
+        "expected": "valid MediaBrowser token receives no useful result for shape-ambiguous route",
+        "headers": {
+          "Authorization": "MediaBrowser Client=\"Ozma\", Device=\"Ozma Controller\", DeviceId=\"ozma-controller\", Version=\"1.0.0\", Token=\"<media-browser-token>\""
+        },
+        "query": null
+      },
+      "response": {
+        "json": {
+          "auth_enabled": true,
+          "error": "Authentication required"
+        },
+        "json_text_key_order": "{\"error\":\"Authentication required\",\"auth_enabled\":true}",
+        "status": 401
+      },
+      "route": "GET /emby/Users/{user_id}/Items/{item_id}"
+    },
+    {
+      "id": "compat.shape-fallback-valid-authorization-10",
+      "principal": "media-browser-viewer-fallback",
+      "request": {
+        "expected": "valid MediaBrowser token receives no useful result for shape-ambiguous route",
+        "headers": {
+          "Authorization": "MediaBrowser Client=\"Ozma\", Device=\"Ozma Controller\", DeviceId=\"ozma-controller\", Version=\"1.0.0\", Token=\"<media-browser-token>\""
+        },
+        "query": null
+      },
+      "response": {
+        "json": {
+          "auth_enabled": true,
+          "error": "Authentication required"
+        },
+        "json_text_key_order": "{\"error\":\"Authentication required\",\"auth_enabled\":true}",
+        "status": 401
+      },
+      "route": "GET /Users/{user_id}/Items/{item_id}"
+    },
+    {
+      "id": "compat.shape-fallback-valid-authorization-11",
+      "principal": "media-browser-viewer-fallback",
+      "request": {
+        "expected": "valid MediaBrowser token receives no useful result for shape-ambiguous route",
+        "headers": {
+          "Authorization": "MediaBrowser Client=\"Ozma\", Device=\"Ozma Controller\", DeviceId=\"ozma-controller\", Version=\"1.0.0\", Token=\"<media-browser-token>\""
+        },
+        "query": null
+      },
+      "response": {
+        "json": {
+          "auth_enabled": true,
+          "error": "Authentication required"
+        },
+        "json_text_key_order": "{\"error\":\"Authentication required\",\"auth_enabled\":true}",
+        "status": 401
+      },
+      "route": "GET /emby/Users/{user_id}/Items/{item_id}"
+    },
+    {
+      "id": "compat.shape-fallback-valid-authorization-12",
+      "principal": "media-browser-viewer-fallback",
+      "request": {
+        "expected": "valid MediaBrowser token receives no useful result for shape-ambiguous route",
+        "headers": {
+          "Authorization": "MediaBrowser Client=\"Ozma\", Device=\"Ozma Controller\", DeviceId=\"ozma-controller\", Version=\"1.0.0\", Token=\"<media-browser-token>\""
+        },
+        "query": null
+      },
+      "response": {
+        "json": {
+          "auth_enabled": true,
+          "error": "Authentication required"
+        },
+        "json_text_key_order": "{\"error\":\"Authentication required\",\"auth_enabled\":true}",
+        "status": 401
+      },
+      "route": "GET /Users/{user_id}/Items/{item_id}/UserData"
+    },
+    {
+      "id": "compat.shape-fallback-valid-authorization-13",
+      "principal": "media-browser-viewer-fallback",
+      "request": {
+        "expected": "valid MediaBrowser token receives no useful result for shape-ambiguous route",
+        "headers": {
+          "Authorization": "MediaBrowser Client=\"Ozma\", Device=\"Ozma Controller\", DeviceId=\"ozma-controller\", Version=\"1.0.0\", Token=\"<media-browser-token>\""
+        },
+        "query": null
+      },
+      "response": {
+        "json": {
+          "auth_enabled": true,
+          "error": "Authentication required"
+        },
+        "json_text_key_order": "{\"error\":\"Authentication required\",\"auth_enabled\":true}",
+        "status": 401
+      },
+      "route": "GET /emby/Users/{user_id}/Items/{item_id}/UserData"
+    },
+    {
+      "id": "compat.shape-fallback-valid-authorization-14",
+      "principal": "media-browser-viewer-fallback",
+      "request": {
+        "expected": "valid MediaBrowser token receives no useful result for shape-ambiguous route",
+        "headers": {
+          "Authorization": "MediaBrowser Client=\"Ozma\", Device=\"Ozma Controller\", DeviceId=\"ozma-controller\", Version=\"1.0.0\", Token=\"<media-browser-token>\""
+        },
+        "query": {
+          "userId": "<viewer-id>"
+        }
+      },
+      "response": {
+        "json": {
+          "auth_enabled": true,
+          "error": "Authentication required"
+        },
+        "json_text_key_order": "{\"error\":\"Authentication required\",\"auth_enabled\":true}",
+        "status": 401
+      },
+      "route": "GET /UserItems/{item_id}/UserData"
+    },
+    {
+      "id": "compat.shape-fallback-valid-authorization-15",
+      "principal": "media-browser-viewer-fallback",
+      "request": {
+        "expected": "valid MediaBrowser token receives no useful result for shape-ambiguous route",
+        "headers": {
+          "Authorization": "MediaBrowser Client=\"Ozma\", Device=\"Ozma Controller\", DeviceId=\"ozma-controller\", Version=\"1.0.0\", Token=\"<media-browser-token>\""
+        },
+        "query": {
+          "userId": "<viewer-id>"
+        }
+      },
+      "response": {
+        "json": {
+          "auth_enabled": true,
+          "error": "Authentication required"
+        },
+        "json_text_key_order": "{\"error\":\"Authentication required\",\"auth_enabled\":true}",
+        "status": 401
+      },
+      "route": "GET /emby/UserItems/{item_id}/UserData"
     },
     {
       "id": "compat.public-info",
@@ -14683,6 +15307,95 @@
       "route": "POST /Items/{item_id}/PlaybackInfo"
     },
     {
+      "id": "compat.playback-info-cross-principal-denied",
+      "principal": "media-browser-viewer",
+      "request": {
+        "expected": "playback-info user must match the token principal",
+        "headers": {
+          "X-Emby-Token": "<media-browser-token>"
+        },
+        "json": {
+          "DeviceProfile": {
+            "DirectPlayProfiles": [
+              {
+                "AudioCodec": "aac",
+                "Container": "mp4",
+                "Type": "Video",
+                "VideoCodec": "h264"
+              }
+            ]
+          },
+          "UserId": "{other_user_id}"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "User not found"
+        },
+        "json_text_key_order": "{\"detail\":\"User not found\"}",
+        "status": 404
+      },
+      "route": "POST /Items/{item_id}/PlaybackInfo"
+    },
+    {
+      "id": "compat.playback-info-source-id-mismatch-denied",
+      "principal": "media-browser-viewer",
+      "request": {
+        "expected": "media source id must match the routed item id",
+        "headers": {
+          "X-Emby-Token": "<media-browser-token>"
+        },
+        "json": {
+          "DeviceProfile": {
+            "DirectPlayProfiles": [
+              {
+                "AudioCodec": "aac",
+                "Container": "mp4",
+                "Type": "Video",
+                "VideoCodec": "h264"
+              }
+            ]
+          },
+          "MediaSourceId": "{other_item_id}",
+          "UserId": "{user_id}"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "Media source is unavailable"
+        },
+        "json_text_key_order": "{\"detail\":\"Media source is unavailable\"}",
+        "status": 404
+      },
+      "route": "POST /Items/{item_id}/PlaybackInfo"
+    },
+    {
+      "id": "compat.playback-info-no-compatible-stream",
+      "principal": "media-browser-viewer",
+      "request": {
+        "expected": "incompatible profile receives no media source",
+        "headers": {
+          "X-Emby-Token": "<media-browser-token>"
+        },
+        "json": {
+          "DeviceProfile": {},
+          "EnableDirectPlay": false,
+          "EnableTranscoding": false,
+          "UserId": "{user_id}"
+        }
+      },
+      "response": {
+        "json": {
+          "ErrorCode": "NoCompatibleStream",
+          "MediaSources": [],
+          "PlaySessionId": "<opaque-id>"
+        },
+        "json_text_key_order": "{\"MediaSources\":[],\"PlaySessionId\":\"<opaque-id>\",\"ErrorCode\":\"NoCompatibleStream\"}",
+        "status": 200
+      },
+      "route": "POST /Items/{item_id}/PlaybackInfo"
+    },
+    {
       "id": "compat.direct-stream-range",
       "principal": "media-browser-viewer",
       "request": {
@@ -14960,6 +15673,95 @@
           "PlaySessionId": "<opaque-id>"
         },
         "json_text_key_order": "{\"MediaSources\":[{\"Id\":\"<opaque-id>\",\"Name\":\"Example Movie\",\"Container\":\"mp4\",\"Protocol\":\"Http\",\"RequiredHttpHeaders\":[],\"Path\":\"http://testserver/Videos/<opaque-id>/stream?Static=true&MediaSourceId=<opaque-id>&PlaySessionId=<opaque-id>&api_key=<ticket>\",\"Type\":\"Default\",\"IsRemote\":false,\"SupportsDirectPlay\":true,\"SupportsDirectStream\":false,\"SupportsTranscoding\":false,\"RequiresOpening\":false,\"MediaStreams\":[{\"Type\":\"Video\",\"Index\":0,\"Codec\":\"h264\",\"Width\":640,\"Height\":360,\"IsDefault\":true},{\"Type\":\"Audio\",\"Index\":1,\"Codec\":\"aac\",\"Language\":null,\"DisplayTitle\":\"aac\",\"Channels\":2}],\"RunTimeTicks\":100000000,\"StreamUrl\":\"/Videos/<opaque-id>/stream?Static=true&MediaSourceId=<opaque-id>&PlaySessionId=<opaque-id>&api_key=<ticket>\",\"DirectStreamUrl\":\"/Videos/<opaque-id>/stream?Static=true&MediaSourceId=<opaque-id>&PlaySessionId=<opaque-id>&api_key=<ticket>\"}],\"PlaySessionId\":\"<opaque-id>\",\"ErrorCode\":null}",
+        "status": 200
+      },
+      "route": "POST /Items/{item_id}/PlaybackInfo"
+    },
+    {
+      "id": "compat.authorization.playback-info-cross-principal-denied",
+      "principal": "media-browser-viewer",
+      "request": {
+        "expected": "playback-info user must match the token principal",
+        "headers": {
+          "Authorization": "MediaBrowser Client=\"Ozma\", Device=\"Ozma Controller\", DeviceId=\"ozma-controller\", Version=\"1.0.0\", Token=\"<media-browser-token>\""
+        },
+        "json": {
+          "DeviceProfile": {
+            "DirectPlayProfiles": [
+              {
+                "AudioCodec": "aac",
+                "Container": "mp4",
+                "Type": "Video",
+                "VideoCodec": "h264"
+              }
+            ]
+          },
+          "UserId": "{other_user_id}"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "User not found"
+        },
+        "json_text_key_order": "{\"detail\":\"User not found\"}",
+        "status": 404
+      },
+      "route": "POST /Items/{item_id}/PlaybackInfo"
+    },
+    {
+      "id": "compat.authorization.playback-info-source-id-mismatch-denied",
+      "principal": "media-browser-viewer",
+      "request": {
+        "expected": "media source id must match the routed item id",
+        "headers": {
+          "Authorization": "MediaBrowser Client=\"Ozma\", Device=\"Ozma Controller\", DeviceId=\"ozma-controller\", Version=\"1.0.0\", Token=\"<media-browser-token>\""
+        },
+        "json": {
+          "DeviceProfile": {
+            "DirectPlayProfiles": [
+              {
+                "AudioCodec": "aac",
+                "Container": "mp4",
+                "Type": "Video",
+                "VideoCodec": "h264"
+              }
+            ]
+          },
+          "MediaSourceId": "{other_item_id}",
+          "UserId": "{user_id}"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "Media source is unavailable"
+        },
+        "json_text_key_order": "{\"detail\":\"Media source is unavailable\"}",
+        "status": 404
+      },
+      "route": "POST /Items/{item_id}/PlaybackInfo"
+    },
+    {
+      "id": "compat.authorization.playback-info-no-compatible-stream",
+      "principal": "media-browser-viewer",
+      "request": {
+        "expected": "incompatible profile receives no media source",
+        "headers": {
+          "Authorization": "MediaBrowser Client=\"Ozma\", Device=\"Ozma Controller\", DeviceId=\"ozma-controller\", Version=\"1.0.0\", Token=\"<media-browser-token>\""
+        },
+        "json": {
+          "DeviceProfile": {},
+          "EnableDirectPlay": false,
+          "EnableTranscoding": false,
+          "UserId": "{user_id}"
+        }
+      },
+      "response": {
+        "json": {
+          "ErrorCode": "NoCompatibleStream",
+          "MediaSources": [],
+          "PlaySessionId": "<opaque-id>"
+        },
+        "json_text_key_order": "{\"MediaSources\":[],\"PlaySessionId\":\"<opaque-id>\",\"ErrorCode\":\"NoCompatibleStream\"}",
         "status": 200
       },
       "route": "POST /Items/{item_id}/PlaybackInfo"
@@ -15247,6 +16049,95 @@
       "route": "POST /emby/Items/{item_id}/PlaybackInfo"
     },
     {
+      "id": "compat.emby.playback-info-cross-principal-denied",
+      "principal": "media-browser-viewer",
+      "request": {
+        "expected": "playback-info user must match the token principal",
+        "headers": {
+          "X-Emby-Token": "<media-browser-token>"
+        },
+        "json": {
+          "DeviceProfile": {
+            "DirectPlayProfiles": [
+              {
+                "AudioCodec": "aac",
+                "Container": "mp4",
+                "Type": "Video",
+                "VideoCodec": "h264"
+              }
+            ]
+          },
+          "UserId": "{other_user_id}"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "User not found"
+        },
+        "json_text_key_order": "{\"detail\":\"User not found\"}",
+        "status": 404
+      },
+      "route": "POST /emby/Items/{item_id}/PlaybackInfo"
+    },
+    {
+      "id": "compat.emby.playback-info-source-id-mismatch-denied",
+      "principal": "media-browser-viewer",
+      "request": {
+        "expected": "media source id must match the routed item id",
+        "headers": {
+          "X-Emby-Token": "<media-browser-token>"
+        },
+        "json": {
+          "DeviceProfile": {
+            "DirectPlayProfiles": [
+              {
+                "AudioCodec": "aac",
+                "Container": "mp4",
+                "Type": "Video",
+                "VideoCodec": "h264"
+              }
+            ]
+          },
+          "MediaSourceId": "{other_item_id}",
+          "UserId": "{user_id}"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "Media source is unavailable"
+        },
+        "json_text_key_order": "{\"detail\":\"Media source is unavailable\"}",
+        "status": 404
+      },
+      "route": "POST /emby/Items/{item_id}/PlaybackInfo"
+    },
+    {
+      "id": "compat.emby.playback-info-no-compatible-stream",
+      "principal": "media-browser-viewer",
+      "request": {
+        "expected": "incompatible profile receives no media source",
+        "headers": {
+          "X-Emby-Token": "<media-browser-token>"
+        },
+        "json": {
+          "DeviceProfile": {},
+          "EnableDirectPlay": false,
+          "EnableTranscoding": false,
+          "UserId": "{user_id}"
+        }
+      },
+      "response": {
+        "json": {
+          "ErrorCode": "NoCompatibleStream",
+          "MediaSources": [],
+          "PlaySessionId": "<opaque-id>"
+        },
+        "json_text_key_order": "{\"MediaSources\":[],\"PlaySessionId\":\"<opaque-id>\",\"ErrorCode\":\"NoCompatibleStream\"}",
+        "status": 200
+      },
+      "route": "POST /emby/Items/{item_id}/PlaybackInfo"
+    },
+    {
       "id": "compat.emby.direct-stream-range",
       "principal": "media-browser-viewer",
       "request": {
@@ -15529,6 +16420,95 @@
       "route": "POST /emby/Items/{item_id}/PlaybackInfo"
     },
     {
+      "id": "compat.emby.authorization.playback-info-cross-principal-denied",
+      "principal": "media-browser-viewer",
+      "request": {
+        "expected": "playback-info user must match the token principal",
+        "headers": {
+          "Authorization": "MediaBrowser Client=\"Ozma\", Device=\"Ozma Controller\", DeviceId=\"ozma-controller\", Version=\"1.0.0\", Token=\"<media-browser-token>\""
+        },
+        "json": {
+          "DeviceProfile": {
+            "DirectPlayProfiles": [
+              {
+                "AudioCodec": "aac",
+                "Container": "mp4",
+                "Type": "Video",
+                "VideoCodec": "h264"
+              }
+            ]
+          },
+          "UserId": "{other_user_id}"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "User not found"
+        },
+        "json_text_key_order": "{\"detail\":\"User not found\"}",
+        "status": 404
+      },
+      "route": "POST /emby/Items/{item_id}/PlaybackInfo"
+    },
+    {
+      "id": "compat.emby.authorization.playback-info-source-id-mismatch-denied",
+      "principal": "media-browser-viewer",
+      "request": {
+        "expected": "media source id must match the routed item id",
+        "headers": {
+          "Authorization": "MediaBrowser Client=\"Ozma\", Device=\"Ozma Controller\", DeviceId=\"ozma-controller\", Version=\"1.0.0\", Token=\"<media-browser-token>\""
+        },
+        "json": {
+          "DeviceProfile": {
+            "DirectPlayProfiles": [
+              {
+                "AudioCodec": "aac",
+                "Container": "mp4",
+                "Type": "Video",
+                "VideoCodec": "h264"
+              }
+            ]
+          },
+          "MediaSourceId": "{other_item_id}",
+          "UserId": "{user_id}"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "Media source is unavailable"
+        },
+        "json_text_key_order": "{\"detail\":\"Media source is unavailable\"}",
+        "status": 404
+      },
+      "route": "POST /emby/Items/{item_id}/PlaybackInfo"
+    },
+    {
+      "id": "compat.emby.authorization.playback-info-no-compatible-stream",
+      "principal": "media-browser-viewer",
+      "request": {
+        "expected": "incompatible profile receives no media source",
+        "headers": {
+          "Authorization": "MediaBrowser Client=\"Ozma\", Device=\"Ozma Controller\", DeviceId=\"ozma-controller\", Version=\"1.0.0\", Token=\"<media-browser-token>\""
+        },
+        "json": {
+          "DeviceProfile": {},
+          "EnableDirectPlay": false,
+          "EnableTranscoding": false,
+          "UserId": "{user_id}"
+        }
+      },
+      "response": {
+        "json": {
+          "ErrorCode": "NoCompatibleStream",
+          "MediaSources": [],
+          "PlaySessionId": "<opaque-id>"
+        },
+        "json_text_key_order": "{\"MediaSources\":[],\"PlaySessionId\":\"<opaque-id>\",\"ErrorCode\":\"NoCompatibleStream\"}",
+        "status": 200
+      },
+      "route": "POST /emby/Items/{item_id}/PlaybackInfo"
+    },
+    {
       "id": "compat.emby.authorization.direct-stream-range",
       "principal": "media-browser-viewer",
       "request": {
@@ -15739,6 +16719,898 @@
         },
         "json_text_key_order": "{\"error\":\"Authentication required\",\"auth_enabled\":true}",
         "status": 401
+      },
+      "route": "GET /emby/Videos/{item_id}/hls/{play_session_id}/{hls_session_id}/{asset_path}"
+    },
+    {
+      "id": "compat.hls-playback-info",
+      "principal": "media-browser-viewer",
+      "request": {
+        "headers": {
+          "X-Emby-Token": "<media-browser-token>"
+        },
+        "json": {
+          "DeviceProfile": {
+            "TranscodingProfiles": [
+              {
+                "AudioCodec": "aac",
+                "Container": "ts",
+                "Protocol": "hls",
+                "Type": "Video",
+                "VideoCodec": "h264"
+              }
+            ]
+          },
+          "EnableDirectPlay": false,
+          "EnableTranscoding": true,
+          "UserId": "{user_id}"
+        }
+      },
+      "response": {
+        "json": {
+          "ErrorCode": null,
+          "MediaSources": [
+            {
+              "Container": "mp4",
+              "DirectStreamUrl": "/Videos/<opaque-id>/hls/<opaque-id>/<opaque-id>/master.m3u8?PlaySessionId=<opaque-id>&api_key=<ticket>",
+              "Id": "<opaque-id>",
+              "IsRemote": false,
+              "MediaStreams": [
+                {
+                  "Codec": "h264",
+                  "Height": 240,
+                  "Index": 0,
+                  "IsDefault": true,
+                  "Type": "Video",
+                  "Width": 320
+                },
+                {
+                  "Channels": 1,
+                  "Codec": "aac",
+                  "DisplayTitle": "und - aac",
+                  "Index": 1,
+                  "IsDefault": true,
+                  "Language": "und",
+                  "Type": "Audio"
+                }
+              ],
+              "Name": "HLS Fixture",
+              "Path": "http://testserver/Videos/<opaque-id>/hls/<opaque-id>/<opaque-id>/master.m3u8?PlaySessionId=<opaque-id>&api_key=<ticket>",
+              "Protocol": "Http",
+              "RequiredHttpHeaders": [],
+              "RequiresOpening": false,
+              "RunTimeTicks": 20000000,
+              "StreamUrl": "/Videos/<opaque-id>/hls/<opaque-id>/<opaque-id>/master.m3u8?PlaySessionId=<opaque-id>&api_key=<ticket>",
+              "SupportsDirectPlay": false,
+              "SupportsDirectStream": false,
+              "SupportsTranscoding": true,
+              "Type": "Default"
+            }
+          ],
+          "PlaySessionId": "<opaque-id>"
+        },
+        "json_text_key_order": "{\"MediaSources\":[{\"Id\":\"<opaque-id>\",\"Name\":\"HLS Fixture\",\"Container\":\"mp4\",\"Protocol\":\"Http\",\"RequiredHttpHeaders\":[],\"Path\":\"http://testserver/Videos/<opaque-id>/hls/<opaque-id>/<opaque-id>/master.m3u8?PlaySessionId=<opaque-id>&api_key=<ticket>\",\"Type\":\"Default\",\"IsRemote\":false,\"SupportsDirectPlay\":false,\"SupportsDirectStream\":false,\"SupportsTranscoding\":true,\"RequiresOpening\":false,\"MediaStreams\":[{\"Type\":\"Video\",\"Index\":0,\"Codec\":\"h264\",\"Width\":320,\"Height\":240,\"IsDefault\":true},{\"Type\":\"Audio\",\"Index\":1,\"Codec\":\"aac\",\"Language\":\"und\",\"DisplayTitle\":\"und - aac\",\"Channels\":1,\"IsDefault\":true}],\"RunTimeTicks\":20000000,\"StreamUrl\":\"/Videos/<opaque-id>/hls/<opaque-id>/<opaque-id>/master.m3u8?PlaySessionId=<opaque-id>&api_key=<ticket>\",\"DirectStreamUrl\":\"/Videos/<opaque-id>/hls/<opaque-id>/<opaque-id>/master.m3u8?PlaySessionId=<opaque-id>&api_key=<ticket>\"}],\"PlaySessionId\":\"<opaque-id>\",\"ErrorCode\":null}",
+        "status": 200
+      },
+      "route": "POST /Items/{item_id}/PlaybackInfo"
+    },
+    {
+      "id": "compat.hls-invalid-ticket-denied",
+      "principal": "media-browser-viewer",
+      "request": {
+        "expected": "valid MediaBrowser token cannot replace the scoped HLS playback ticket",
+        "headers": {
+          "X-Emby-Token": "<media-browser-token>"
+        },
+        "query": {
+          "PlaySessionId": "{play_session_id}",
+          "api_key": "<invalid-ticket>"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "A scoped playback ticket is required"
+        },
+        "json_text_key_order": "{\"detail\":\"A scoped playback ticket is required\"}",
+        "status": 401
+      },
+      "route": "GET /Videos/{item_id}/hls/{play_session_id}/{hls_session_id}/{asset_path}"
+    },
+    {
+      "id": "compat.hls-master-authorized",
+      "principal": "media-browser-viewer",
+      "request": {
+        "expected": "scoped HLS ticket authorizes the asset without a MediaBrowser header",
+        "query": {
+          "PlaySessionId": "{play_session_id}",
+          "api_key": "<ticket>"
+        }
+      },
+      "response": {
+        "playlist": {
+          "content_type": "application/vnd.apple.mpegurl",
+          "normalized_sha256": "e1d050f533b3b0e7d52873796ba538bb8b801e133ad6cdb087828bd49fe1186f",
+          "normalized_size_bytes": 224,
+          "normalized_utf8": "#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-STREAM-INF:BANDWIDTH=510400,RESOLUTION=320x240,CODECS=\"avc1.64000c,mp4a.40.2\"\n/Videos/<item-id>/hls/<play-session>/<hls-session>/240p/index.m3u8?api_key=<ticket>&PlaySessionId=<play-session>\n\n"
+        },
+        "status": 200
+      },
+      "route": "GET /Videos/{item_id}/hls/{play_session_id}/{hls_session_id}/{asset_path}"
+    },
+    {
+      "id": "compat.hls-invalid-ticket-other-viewer-denied",
+      "principal": "media-browser-viewer-cross-principal",
+      "request": {
+        "expected": "an unrelated MediaBrowser token cannot replace the scoped HLS ticket",
+        "headers": {
+          "X-Emby-Token": "<other-viewer-token>"
+        },
+        "query": {
+          "PlaySessionId": "{play_session_id}",
+          "api_key": "<invalid-ticket>"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "A scoped playback ticket is required"
+        },
+        "json_text_key_order": "{\"detail\":\"A scoped playback ticket is required\"}",
+        "status": 401
+      },
+      "route": "GET /Videos/{item_id}/hls/{play_session_id}/{hls_session_id}/{asset_path}"
+    },
+    {
+      "id": "compat.hls-variant-authorized",
+      "principal": "media-browser-viewer",
+      "request": {
+        "headers": {
+          "X-Emby-Token": "<media-browser-token>"
+        },
+        "query": {
+          "PlaySessionId": "{play_session_id}",
+          "api_key": "<ticket>"
+        }
+      },
+      "response": {
+        "playlist": {
+          "content_type": "application/vnd.apple.mpegurl",
+          "normalized_sha256": "614cf81c9be471a658a571224c5633af7862419e8039e98013feaa81aeff4c3a",
+          "normalized_size_bytes": 278,
+          "normalized_utf8": "#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-INDEPENDENT-SEGMENTS\n#EXTINF:2.000000,\n/Videos/<item-id>/hls/<play-session>/<hls-session>/240p/segment_00000.ts?api_key=<ticket>&PlaySessionId=<play-session>\n#EXT-X-ENDLIST\n"
+        },
+        "status": 200
+      },
+      "route": "GET /Videos/{item_id}/hls/{play_session_id}/{hls_session_id}/{asset_path}"
+    },
+    {
+      "id": "compat.hls-segment-authorized",
+      "principal": "media-browser-viewer",
+      "request": {
+        "headers": {
+          "X-Emby-Token": "<media-browser-token>"
+        },
+        "query": {
+          "PlaySessionId": "{play_session_id}",
+          "api_key": "<ticket>"
+        }
+      },
+      "response": {
+        "binary": {
+          "content_type": "video/mp2t",
+          "sha256": "6b215e0d571ec3dbb08a39c51e05e81e1724ae18e6cacec815be9b7365e61392",
+          "size_bytes": 59972
+        },
+        "status": 200
+      },
+      "route": "GET /Videos/{item_id}/hls/{play_session_id}/{hls_session_id}/{asset_path}"
+    },
+    {
+      "id": "compat.hls-session-stopped",
+      "principal": "media-browser-viewer",
+      "request": {
+        "headers": {
+          "X-Emby-Token": "<media-browser-token>"
+        },
+        "json": {
+          "IsPaused": false,
+          "ItemId": "{item_id}",
+          "PlaySessionId": "{play_session_id}",
+          "PositionTicks": 0
+        }
+      },
+      "response": {
+        "status": 204
+      },
+      "route": "POST /Sessions/Playing/Stopped"
+    },
+    {
+      "id": "compat.hls-denied-after-stop",
+      "principal": "media-browser-viewer",
+      "request": {
+        "expected": "stopped playback session cannot serve its HLS package",
+        "headers": {
+          "X-Emby-Token": "<media-browser-token>"
+        },
+        "query": {
+          "PlaySessionId": "{play_session_id}",
+          "api_key": "<ticket>"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "Playback session is unavailable"
+        },
+        "json_text_key_order": "{\"detail\":\"Playback session is unavailable\"}",
+        "status": 404
+      },
+      "route": "GET /Videos/{item_id}/hls/{play_session_id}/{hls_session_id}/{asset_path}"
+    },
+    {
+      "id": "compat.authorization.hls-playback-info",
+      "principal": "media-browser-viewer",
+      "request": {
+        "headers": {
+          "Authorization": "MediaBrowser Client=\"Ozma\", Device=\"Ozma Controller\", DeviceId=\"ozma-controller\", Version=\"1.0.0\", Token=\"<media-browser-token>\""
+        },
+        "json": {
+          "DeviceProfile": {
+            "TranscodingProfiles": [
+              {
+                "AudioCodec": "aac",
+                "Container": "ts",
+                "Protocol": "hls",
+                "Type": "Video",
+                "VideoCodec": "h264"
+              }
+            ]
+          },
+          "EnableDirectPlay": false,
+          "EnableTranscoding": true,
+          "UserId": "{user_id}"
+        }
+      },
+      "response": {
+        "json": {
+          "ErrorCode": null,
+          "MediaSources": [
+            {
+              "Container": "mp4",
+              "DirectStreamUrl": "/Videos/<opaque-id>/hls/<opaque-id>/<opaque-id>/master.m3u8?PlaySessionId=<opaque-id>&api_key=<ticket>",
+              "Id": "<opaque-id>",
+              "IsRemote": false,
+              "MediaStreams": [
+                {
+                  "Codec": "h264",
+                  "Height": 240,
+                  "Index": 0,
+                  "IsDefault": true,
+                  "Type": "Video",
+                  "Width": 320
+                },
+                {
+                  "Channels": 1,
+                  "Codec": "aac",
+                  "DisplayTitle": "und - aac",
+                  "Index": 1,
+                  "IsDefault": true,
+                  "Language": "und",
+                  "Type": "Audio"
+                }
+              ],
+              "Name": "HLS Fixture",
+              "Path": "http://testserver/Videos/<opaque-id>/hls/<opaque-id>/<opaque-id>/master.m3u8?PlaySessionId=<opaque-id>&api_key=<ticket>",
+              "Protocol": "Http",
+              "RequiredHttpHeaders": [],
+              "RequiresOpening": false,
+              "RunTimeTicks": 20000000,
+              "StreamUrl": "/Videos/<opaque-id>/hls/<opaque-id>/<opaque-id>/master.m3u8?PlaySessionId=<opaque-id>&api_key=<ticket>",
+              "SupportsDirectPlay": false,
+              "SupportsDirectStream": false,
+              "SupportsTranscoding": true,
+              "Type": "Default"
+            }
+          ],
+          "PlaySessionId": "<opaque-id>"
+        },
+        "json_text_key_order": "{\"MediaSources\":[{\"Id\":\"<opaque-id>\",\"Name\":\"HLS Fixture\",\"Container\":\"mp4\",\"Protocol\":\"Http\",\"RequiredHttpHeaders\":[],\"Path\":\"http://testserver/Videos/<opaque-id>/hls/<opaque-id>/<opaque-id>/master.m3u8?PlaySessionId=<opaque-id>&api_key=<ticket>\",\"Type\":\"Default\",\"IsRemote\":false,\"SupportsDirectPlay\":false,\"SupportsDirectStream\":false,\"SupportsTranscoding\":true,\"RequiresOpening\":false,\"MediaStreams\":[{\"Type\":\"Video\",\"Index\":0,\"Codec\":\"h264\",\"Width\":320,\"Height\":240,\"IsDefault\":true},{\"Type\":\"Audio\",\"Index\":1,\"Codec\":\"aac\",\"Language\":\"und\",\"DisplayTitle\":\"und - aac\",\"Channels\":1,\"IsDefault\":true}],\"RunTimeTicks\":20000000,\"StreamUrl\":\"/Videos/<opaque-id>/hls/<opaque-id>/<opaque-id>/master.m3u8?PlaySessionId=<opaque-id>&api_key=<ticket>\",\"DirectStreamUrl\":\"/Videos/<opaque-id>/hls/<opaque-id>/<opaque-id>/master.m3u8?PlaySessionId=<opaque-id>&api_key=<ticket>\"}],\"PlaySessionId\":\"<opaque-id>\",\"ErrorCode\":null}",
+        "status": 200
+      },
+      "route": "POST /Items/{item_id}/PlaybackInfo"
+    },
+    {
+      "id": "compat.authorization.hls-invalid-ticket-denied",
+      "principal": "media-browser-viewer",
+      "request": {
+        "expected": "valid MediaBrowser token cannot replace the scoped HLS playback ticket",
+        "headers": {
+          "Authorization": "MediaBrowser Client=\"Ozma\", Device=\"Ozma Controller\", DeviceId=\"ozma-controller\", Version=\"1.0.0\", Token=\"<media-browser-token>\""
+        },
+        "query": {
+          "PlaySessionId": "{play_session_id}",
+          "api_key": "<invalid-ticket>"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "A scoped playback ticket is required"
+        },
+        "json_text_key_order": "{\"detail\":\"A scoped playback ticket is required\"}",
+        "status": 401
+      },
+      "route": "GET /Videos/{item_id}/hls/{play_session_id}/{hls_session_id}/{asset_path}"
+    },
+    {
+      "id": "compat.authorization.hls-master-authorized",
+      "principal": "media-browser-viewer",
+      "request": {
+        "expected": "scoped HLS ticket authorizes the asset without a MediaBrowser header",
+        "query": {
+          "PlaySessionId": "{play_session_id}",
+          "api_key": "<ticket>"
+        }
+      },
+      "response": {
+        "playlist": {
+          "content_type": "application/vnd.apple.mpegurl",
+          "normalized_sha256": "e1d050f533b3b0e7d52873796ba538bb8b801e133ad6cdb087828bd49fe1186f",
+          "normalized_size_bytes": 224,
+          "normalized_utf8": "#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-STREAM-INF:BANDWIDTH=510400,RESOLUTION=320x240,CODECS=\"avc1.64000c,mp4a.40.2\"\n/Videos/<item-id>/hls/<play-session>/<hls-session>/240p/index.m3u8?api_key=<ticket>&PlaySessionId=<play-session>\n\n"
+        },
+        "status": 200
+      },
+      "route": "GET /Videos/{item_id}/hls/{play_session_id}/{hls_session_id}/{asset_path}"
+    },
+    {
+      "id": "compat.authorization.hls-invalid-ticket-other-viewer-denied",
+      "principal": "media-browser-viewer-cross-principal",
+      "request": {
+        "expected": "an unrelated MediaBrowser token cannot replace the scoped HLS ticket",
+        "headers": {
+          "X-Emby-Token": "<other-viewer-token>"
+        },
+        "query": {
+          "PlaySessionId": "{play_session_id}",
+          "api_key": "<invalid-ticket>"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "A scoped playback ticket is required"
+        },
+        "json_text_key_order": "{\"detail\":\"A scoped playback ticket is required\"}",
+        "status": 401
+      },
+      "route": "GET /Videos/{item_id}/hls/{play_session_id}/{hls_session_id}/{asset_path}"
+    },
+    {
+      "id": "compat.authorization.hls-variant-authorized",
+      "principal": "media-browser-viewer",
+      "request": {
+        "headers": {
+          "Authorization": "MediaBrowser Client=\"Ozma\", Device=\"Ozma Controller\", DeviceId=\"ozma-controller\", Version=\"1.0.0\", Token=\"<media-browser-token>\""
+        },
+        "query": {
+          "PlaySessionId": "{play_session_id}",
+          "api_key": "<ticket>"
+        }
+      },
+      "response": {
+        "playlist": {
+          "content_type": "application/vnd.apple.mpegurl",
+          "normalized_sha256": "614cf81c9be471a658a571224c5633af7862419e8039e98013feaa81aeff4c3a",
+          "normalized_size_bytes": 278,
+          "normalized_utf8": "#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-INDEPENDENT-SEGMENTS\n#EXTINF:2.000000,\n/Videos/<item-id>/hls/<play-session>/<hls-session>/240p/segment_00000.ts?api_key=<ticket>&PlaySessionId=<play-session>\n#EXT-X-ENDLIST\n"
+        },
+        "status": 200
+      },
+      "route": "GET /Videos/{item_id}/hls/{play_session_id}/{hls_session_id}/{asset_path}"
+    },
+    {
+      "id": "compat.authorization.hls-segment-authorized",
+      "principal": "media-browser-viewer",
+      "request": {
+        "headers": {
+          "Authorization": "MediaBrowser Client=\"Ozma\", Device=\"Ozma Controller\", DeviceId=\"ozma-controller\", Version=\"1.0.0\", Token=\"<media-browser-token>\""
+        },
+        "query": {
+          "PlaySessionId": "{play_session_id}",
+          "api_key": "<ticket>"
+        }
+      },
+      "response": {
+        "binary": {
+          "content_type": "video/mp2t",
+          "sha256": "6b215e0d571ec3dbb08a39c51e05e81e1724ae18e6cacec815be9b7365e61392",
+          "size_bytes": 59972
+        },
+        "status": 200
+      },
+      "route": "GET /Videos/{item_id}/hls/{play_session_id}/{hls_session_id}/{asset_path}"
+    },
+    {
+      "id": "compat.authorization.hls-session-stopped",
+      "principal": "media-browser-viewer",
+      "request": {
+        "headers": {
+          "Authorization": "MediaBrowser Client=\"Ozma\", Device=\"Ozma Controller\", DeviceId=\"ozma-controller\", Version=\"1.0.0\", Token=\"<media-browser-token>\""
+        },
+        "json": {
+          "IsPaused": false,
+          "ItemId": "{item_id}",
+          "PlaySessionId": "{play_session_id}",
+          "PositionTicks": 0
+        }
+      },
+      "response": {
+        "status": 204
+      },
+      "route": "POST /Sessions/Playing/Stopped"
+    },
+    {
+      "id": "compat.authorization.hls-denied-after-stop",
+      "principal": "media-browser-viewer",
+      "request": {
+        "expected": "stopped playback session cannot serve its HLS package",
+        "headers": {
+          "Authorization": "MediaBrowser Client=\"Ozma\", Device=\"Ozma Controller\", DeviceId=\"ozma-controller\", Version=\"1.0.0\", Token=\"<media-browser-token>\""
+        },
+        "query": {
+          "PlaySessionId": "{play_session_id}",
+          "api_key": "<ticket>"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "Playback session is unavailable"
+        },
+        "json_text_key_order": "{\"detail\":\"Playback session is unavailable\"}",
+        "status": 404
+      },
+      "route": "GET /Videos/{item_id}/hls/{play_session_id}/{hls_session_id}/{asset_path}"
+    },
+    {
+      "id": "compat.emby.hls-playback-info",
+      "principal": "media-browser-viewer",
+      "request": {
+        "headers": {
+          "X-Emby-Token": "<media-browser-token>"
+        },
+        "json": {
+          "DeviceProfile": {
+            "TranscodingProfiles": [
+              {
+                "AudioCodec": "aac",
+                "Container": "ts",
+                "Protocol": "hls",
+                "Type": "Video",
+                "VideoCodec": "h264"
+              }
+            ]
+          },
+          "EnableDirectPlay": false,
+          "EnableTranscoding": true,
+          "UserId": "{user_id}"
+        }
+      },
+      "response": {
+        "json": {
+          "ErrorCode": null,
+          "MediaSources": [
+            {
+              "Container": "mp4",
+              "DirectStreamUrl": "/Videos/<opaque-id>/hls/<opaque-id>/<opaque-id>/master.m3u8?PlaySessionId=<opaque-id>&api_key=<ticket>",
+              "Id": "<opaque-id>",
+              "IsRemote": false,
+              "MediaStreams": [
+                {
+                  "Codec": "h264",
+                  "Height": 240,
+                  "Index": 0,
+                  "IsDefault": true,
+                  "Type": "Video",
+                  "Width": 320
+                },
+                {
+                  "Channels": 1,
+                  "Codec": "aac",
+                  "DisplayTitle": "und - aac",
+                  "Index": 1,
+                  "IsDefault": true,
+                  "Language": "und",
+                  "Type": "Audio"
+                }
+              ],
+              "Name": "HLS Fixture",
+              "Path": "http://testserver/Videos/<opaque-id>/hls/<opaque-id>/<opaque-id>/master.m3u8?PlaySessionId=<opaque-id>&api_key=<ticket>",
+              "Protocol": "Http",
+              "RequiredHttpHeaders": [],
+              "RequiresOpening": false,
+              "RunTimeTicks": 20000000,
+              "StreamUrl": "/Videos/<opaque-id>/hls/<opaque-id>/<opaque-id>/master.m3u8?PlaySessionId=<opaque-id>&api_key=<ticket>",
+              "SupportsDirectPlay": false,
+              "SupportsDirectStream": false,
+              "SupportsTranscoding": true,
+              "Type": "Default"
+            }
+          ],
+          "PlaySessionId": "<opaque-id>"
+        },
+        "json_text_key_order": "{\"MediaSources\":[{\"Id\":\"<opaque-id>\",\"Name\":\"HLS Fixture\",\"Container\":\"mp4\",\"Protocol\":\"Http\",\"RequiredHttpHeaders\":[],\"Path\":\"http://testserver/Videos/<opaque-id>/hls/<opaque-id>/<opaque-id>/master.m3u8?PlaySessionId=<opaque-id>&api_key=<ticket>\",\"Type\":\"Default\",\"IsRemote\":false,\"SupportsDirectPlay\":false,\"SupportsDirectStream\":false,\"SupportsTranscoding\":true,\"RequiresOpening\":false,\"MediaStreams\":[{\"Type\":\"Video\",\"Index\":0,\"Codec\":\"h264\",\"Width\":320,\"Height\":240,\"IsDefault\":true},{\"Type\":\"Audio\",\"Index\":1,\"Codec\":\"aac\",\"Language\":\"und\",\"DisplayTitle\":\"und - aac\",\"Channels\":1,\"IsDefault\":true}],\"RunTimeTicks\":20000000,\"StreamUrl\":\"/Videos/<opaque-id>/hls/<opaque-id>/<opaque-id>/master.m3u8?PlaySessionId=<opaque-id>&api_key=<ticket>\",\"DirectStreamUrl\":\"/Videos/<opaque-id>/hls/<opaque-id>/<opaque-id>/master.m3u8?PlaySessionId=<opaque-id>&api_key=<ticket>\"}],\"PlaySessionId\":\"<opaque-id>\",\"ErrorCode\":null}",
+        "status": 200
+      },
+      "route": "POST /emby/Items/{item_id}/PlaybackInfo"
+    },
+    {
+      "id": "compat.emby.hls-invalid-ticket-denied",
+      "principal": "media-browser-viewer",
+      "request": {
+        "expected": "valid MediaBrowser token cannot replace the scoped HLS playback ticket",
+        "headers": {
+          "X-Emby-Token": "<media-browser-token>"
+        },
+        "query": {
+          "PlaySessionId": "{play_session_id}",
+          "api_key": "<invalid-ticket>"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "A scoped playback ticket is required"
+        },
+        "json_text_key_order": "{\"detail\":\"A scoped playback ticket is required\"}",
+        "status": 401
+      },
+      "route": "GET /emby/Videos/{item_id}/hls/{play_session_id}/{hls_session_id}/{asset_path}"
+    },
+    {
+      "id": "compat.emby.hls-master-authorized",
+      "principal": "media-browser-viewer",
+      "request": {
+        "expected": "scoped HLS ticket authorizes the asset without a MediaBrowser header",
+        "query": {
+          "PlaySessionId": "{play_session_id}",
+          "api_key": "<ticket>"
+        }
+      },
+      "response": {
+        "playlist": {
+          "content_type": "application/vnd.apple.mpegurl",
+          "normalized_sha256": "e1d050f533b3b0e7d52873796ba538bb8b801e133ad6cdb087828bd49fe1186f",
+          "normalized_size_bytes": 224,
+          "normalized_utf8": "#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-STREAM-INF:BANDWIDTH=510400,RESOLUTION=320x240,CODECS=\"avc1.64000c,mp4a.40.2\"\n/Videos/<item-id>/hls/<play-session>/<hls-session>/240p/index.m3u8?api_key=<ticket>&PlaySessionId=<play-session>\n\n"
+        },
+        "status": 200
+      },
+      "route": "GET /emby/Videos/{item_id}/hls/{play_session_id}/{hls_session_id}/{asset_path}"
+    },
+    {
+      "id": "compat.emby.hls-invalid-ticket-other-viewer-denied",
+      "principal": "media-browser-viewer-cross-principal",
+      "request": {
+        "expected": "an unrelated MediaBrowser token cannot replace the scoped HLS ticket",
+        "headers": {
+          "X-Emby-Token": "<other-viewer-token>"
+        },
+        "query": {
+          "PlaySessionId": "{play_session_id}",
+          "api_key": "<invalid-ticket>"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "A scoped playback ticket is required"
+        },
+        "json_text_key_order": "{\"detail\":\"A scoped playback ticket is required\"}",
+        "status": 401
+      },
+      "route": "GET /emby/Videos/{item_id}/hls/{play_session_id}/{hls_session_id}/{asset_path}"
+    },
+    {
+      "id": "compat.emby.hls-variant-authorized",
+      "principal": "media-browser-viewer",
+      "request": {
+        "headers": {
+          "X-Emby-Token": "<media-browser-token>"
+        },
+        "query": {
+          "PlaySessionId": "{play_session_id}",
+          "api_key": "<ticket>"
+        }
+      },
+      "response": {
+        "playlist": {
+          "content_type": "application/vnd.apple.mpegurl",
+          "normalized_sha256": "614cf81c9be471a658a571224c5633af7862419e8039e98013feaa81aeff4c3a",
+          "normalized_size_bytes": 278,
+          "normalized_utf8": "#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-INDEPENDENT-SEGMENTS\n#EXTINF:2.000000,\n/Videos/<item-id>/hls/<play-session>/<hls-session>/240p/segment_00000.ts?api_key=<ticket>&PlaySessionId=<play-session>\n#EXT-X-ENDLIST\n"
+        },
+        "status": 200
+      },
+      "route": "GET /emby/Videos/{item_id}/hls/{play_session_id}/{hls_session_id}/{asset_path}"
+    },
+    {
+      "id": "compat.emby.hls-segment-authorized",
+      "principal": "media-browser-viewer",
+      "request": {
+        "headers": {
+          "X-Emby-Token": "<media-browser-token>"
+        },
+        "query": {
+          "PlaySessionId": "{play_session_id}",
+          "api_key": "<ticket>"
+        }
+      },
+      "response": {
+        "binary": {
+          "content_type": "video/mp2t",
+          "sha256": "6b215e0d571ec3dbb08a39c51e05e81e1724ae18e6cacec815be9b7365e61392",
+          "size_bytes": 59972
+        },
+        "status": 200
+      },
+      "route": "GET /emby/Videos/{item_id}/hls/{play_session_id}/{hls_session_id}/{asset_path}"
+    },
+    {
+      "id": "compat.emby.hls-session-stopped",
+      "principal": "media-browser-viewer",
+      "request": {
+        "headers": {
+          "X-Emby-Token": "<media-browser-token>"
+        },
+        "json": {
+          "IsPaused": false,
+          "ItemId": "{item_id}",
+          "PlaySessionId": "{play_session_id}",
+          "PositionTicks": 0
+        }
+      },
+      "response": {
+        "status": 204
+      },
+      "route": "POST /emby/Sessions/Playing/Stopped"
+    },
+    {
+      "id": "compat.emby.hls-denied-after-stop",
+      "principal": "media-browser-viewer",
+      "request": {
+        "expected": "stopped playback session cannot serve its HLS package",
+        "headers": {
+          "X-Emby-Token": "<media-browser-token>"
+        },
+        "query": {
+          "PlaySessionId": "{play_session_id}",
+          "api_key": "<ticket>"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "Playback session is unavailable"
+        },
+        "json_text_key_order": "{\"detail\":\"Playback session is unavailable\"}",
+        "status": 404
+      },
+      "route": "GET /emby/Videos/{item_id}/hls/{play_session_id}/{hls_session_id}/{asset_path}"
+    },
+    {
+      "id": "compat.emby.authorization.hls-playback-info",
+      "principal": "media-browser-viewer",
+      "request": {
+        "headers": {
+          "Authorization": "MediaBrowser Client=\"Ozma\", Device=\"Ozma Controller\", DeviceId=\"ozma-controller\", Version=\"1.0.0\", Token=\"<media-browser-token>\""
+        },
+        "json": {
+          "DeviceProfile": {
+            "TranscodingProfiles": [
+              {
+                "AudioCodec": "aac",
+                "Container": "ts",
+                "Protocol": "hls",
+                "Type": "Video",
+                "VideoCodec": "h264"
+              }
+            ]
+          },
+          "EnableDirectPlay": false,
+          "EnableTranscoding": true,
+          "UserId": "{user_id}"
+        }
+      },
+      "response": {
+        "json": {
+          "ErrorCode": null,
+          "MediaSources": [
+            {
+              "Container": "mp4",
+              "DirectStreamUrl": "/Videos/<opaque-id>/hls/<opaque-id>/<opaque-id>/master.m3u8?PlaySessionId=<opaque-id>&api_key=<ticket>",
+              "Id": "<opaque-id>",
+              "IsRemote": false,
+              "MediaStreams": [
+                {
+                  "Codec": "h264",
+                  "Height": 240,
+                  "Index": 0,
+                  "IsDefault": true,
+                  "Type": "Video",
+                  "Width": 320
+                },
+                {
+                  "Channels": 1,
+                  "Codec": "aac",
+                  "DisplayTitle": "und - aac",
+                  "Index": 1,
+                  "IsDefault": true,
+                  "Language": "und",
+                  "Type": "Audio"
+                }
+              ],
+              "Name": "HLS Fixture",
+              "Path": "http://testserver/Videos/<opaque-id>/hls/<opaque-id>/<opaque-id>/master.m3u8?PlaySessionId=<opaque-id>&api_key=<ticket>",
+              "Protocol": "Http",
+              "RequiredHttpHeaders": [],
+              "RequiresOpening": false,
+              "RunTimeTicks": 20000000,
+              "StreamUrl": "/Videos/<opaque-id>/hls/<opaque-id>/<opaque-id>/master.m3u8?PlaySessionId=<opaque-id>&api_key=<ticket>",
+              "SupportsDirectPlay": false,
+              "SupportsDirectStream": false,
+              "SupportsTranscoding": true,
+              "Type": "Default"
+            }
+          ],
+          "PlaySessionId": "<opaque-id>"
+        },
+        "json_text_key_order": "{\"MediaSources\":[{\"Id\":\"<opaque-id>\",\"Name\":\"HLS Fixture\",\"Container\":\"mp4\",\"Protocol\":\"Http\",\"RequiredHttpHeaders\":[],\"Path\":\"http://testserver/Videos/<opaque-id>/hls/<opaque-id>/<opaque-id>/master.m3u8?PlaySessionId=<opaque-id>&api_key=<ticket>\",\"Type\":\"Default\",\"IsRemote\":false,\"SupportsDirectPlay\":false,\"SupportsDirectStream\":false,\"SupportsTranscoding\":true,\"RequiresOpening\":false,\"MediaStreams\":[{\"Type\":\"Video\",\"Index\":0,\"Codec\":\"h264\",\"Width\":320,\"Height\":240,\"IsDefault\":true},{\"Type\":\"Audio\",\"Index\":1,\"Codec\":\"aac\",\"Language\":\"und\",\"DisplayTitle\":\"und - aac\",\"Channels\":1,\"IsDefault\":true}],\"RunTimeTicks\":20000000,\"StreamUrl\":\"/Videos/<opaque-id>/hls/<opaque-id>/<opaque-id>/master.m3u8?PlaySessionId=<opaque-id>&api_key=<ticket>\",\"DirectStreamUrl\":\"/Videos/<opaque-id>/hls/<opaque-id>/<opaque-id>/master.m3u8?PlaySessionId=<opaque-id>&api_key=<ticket>\"}],\"PlaySessionId\":\"<opaque-id>\",\"ErrorCode\":null}",
+        "status": 200
+      },
+      "route": "POST /emby/Items/{item_id}/PlaybackInfo"
+    },
+    {
+      "id": "compat.emby.authorization.hls-invalid-ticket-denied",
+      "principal": "media-browser-viewer",
+      "request": {
+        "expected": "valid MediaBrowser token cannot replace the scoped HLS playback ticket",
+        "headers": {
+          "Authorization": "MediaBrowser Client=\"Ozma\", Device=\"Ozma Controller\", DeviceId=\"ozma-controller\", Version=\"1.0.0\", Token=\"<media-browser-token>\""
+        },
+        "query": {
+          "PlaySessionId": "{play_session_id}",
+          "api_key": "<invalid-ticket>"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "A scoped playback ticket is required"
+        },
+        "json_text_key_order": "{\"detail\":\"A scoped playback ticket is required\"}",
+        "status": 401
+      },
+      "route": "GET /emby/Videos/{item_id}/hls/{play_session_id}/{hls_session_id}/{asset_path}"
+    },
+    {
+      "id": "compat.emby.authorization.hls-master-authorized",
+      "principal": "media-browser-viewer",
+      "request": {
+        "expected": "scoped HLS ticket authorizes the asset without a MediaBrowser header",
+        "query": {
+          "PlaySessionId": "{play_session_id}",
+          "api_key": "<ticket>"
+        }
+      },
+      "response": {
+        "playlist": {
+          "content_type": "application/vnd.apple.mpegurl",
+          "normalized_sha256": "e1d050f533b3b0e7d52873796ba538bb8b801e133ad6cdb087828bd49fe1186f",
+          "normalized_size_bytes": 224,
+          "normalized_utf8": "#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-STREAM-INF:BANDWIDTH=510400,RESOLUTION=320x240,CODECS=\"avc1.64000c,mp4a.40.2\"\n/Videos/<item-id>/hls/<play-session>/<hls-session>/240p/index.m3u8?api_key=<ticket>&PlaySessionId=<play-session>\n\n"
+        },
+        "status": 200
+      },
+      "route": "GET /emby/Videos/{item_id}/hls/{play_session_id}/{hls_session_id}/{asset_path}"
+    },
+    {
+      "id": "compat.emby.authorization.hls-invalid-ticket-other-viewer-denied",
+      "principal": "media-browser-viewer-cross-principal",
+      "request": {
+        "expected": "an unrelated MediaBrowser token cannot replace the scoped HLS ticket",
+        "headers": {
+          "X-Emby-Token": "<other-viewer-token>"
+        },
+        "query": {
+          "PlaySessionId": "{play_session_id}",
+          "api_key": "<invalid-ticket>"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "A scoped playback ticket is required"
+        },
+        "json_text_key_order": "{\"detail\":\"A scoped playback ticket is required\"}",
+        "status": 401
+      },
+      "route": "GET /emby/Videos/{item_id}/hls/{play_session_id}/{hls_session_id}/{asset_path}"
+    },
+    {
+      "id": "compat.emby.authorization.hls-variant-authorized",
+      "principal": "media-browser-viewer",
+      "request": {
+        "headers": {
+          "Authorization": "MediaBrowser Client=\"Ozma\", Device=\"Ozma Controller\", DeviceId=\"ozma-controller\", Version=\"1.0.0\", Token=\"<media-browser-token>\""
+        },
+        "query": {
+          "PlaySessionId": "{play_session_id}",
+          "api_key": "<ticket>"
+        }
+      },
+      "response": {
+        "playlist": {
+          "content_type": "application/vnd.apple.mpegurl",
+          "normalized_sha256": "614cf81c9be471a658a571224c5633af7862419e8039e98013feaa81aeff4c3a",
+          "normalized_size_bytes": 278,
+          "normalized_utf8": "#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-INDEPENDENT-SEGMENTS\n#EXTINF:2.000000,\n/Videos/<item-id>/hls/<play-session>/<hls-session>/240p/segment_00000.ts?api_key=<ticket>&PlaySessionId=<play-session>\n#EXT-X-ENDLIST\n"
+        },
+        "status": 200
+      },
+      "route": "GET /emby/Videos/{item_id}/hls/{play_session_id}/{hls_session_id}/{asset_path}"
+    },
+    {
+      "id": "compat.emby.authorization.hls-segment-authorized",
+      "principal": "media-browser-viewer",
+      "request": {
+        "headers": {
+          "Authorization": "MediaBrowser Client=\"Ozma\", Device=\"Ozma Controller\", DeviceId=\"ozma-controller\", Version=\"1.0.0\", Token=\"<media-browser-token>\""
+        },
+        "query": {
+          "PlaySessionId": "{play_session_id}",
+          "api_key": "<ticket>"
+        }
+      },
+      "response": {
+        "binary": {
+          "content_type": "video/mp2t",
+          "sha256": "6b215e0d571ec3dbb08a39c51e05e81e1724ae18e6cacec815be9b7365e61392",
+          "size_bytes": 59972
+        },
+        "status": 200
+      },
+      "route": "GET /emby/Videos/{item_id}/hls/{play_session_id}/{hls_session_id}/{asset_path}"
+    },
+    {
+      "id": "compat.emby.authorization.hls-session-stopped",
+      "principal": "media-browser-viewer",
+      "request": {
+        "headers": {
+          "Authorization": "MediaBrowser Client=\"Ozma\", Device=\"Ozma Controller\", DeviceId=\"ozma-controller\", Version=\"1.0.0\", Token=\"<media-browser-token>\""
+        },
+        "json": {
+          "IsPaused": false,
+          "ItemId": "{item_id}",
+          "PlaySessionId": "{play_session_id}",
+          "PositionTicks": 0
+        }
+      },
+      "response": {
+        "status": 204
+      },
+      "route": "POST /emby/Sessions/Playing/Stopped"
+    },
+    {
+      "id": "compat.emby.authorization.hls-denied-after-stop",
+      "principal": "media-browser-viewer",
+      "request": {
+        "expected": "stopped playback session cannot serve its HLS package",
+        "headers": {
+          "Authorization": "MediaBrowser Client=\"Ozma\", Device=\"Ozma Controller\", DeviceId=\"ozma-controller\", Version=\"1.0.0\", Token=\"<media-browser-token>\""
+        },
+        "query": {
+          "PlaySessionId": "{play_session_id}",
+          "api_key": "<ticket>"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "Playback session is unavailable"
+        },
+        "json_text_key_order": "{\"detail\":\"Playback session is unavailable\"}",
+        "status": 404
       },
       "route": "GET /emby/Videos/{item_id}/hls/{play_session_id}/{hls_session_id}/{asset_path}"
     },

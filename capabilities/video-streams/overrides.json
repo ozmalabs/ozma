@@ -46,7 +46,7 @@
     },
     {
       "id": "VS-SNAPSHOT",
-      "text": "legacy `StreamManager.get_snapshot` returns JPEG bytes to remote-access (terminal bridge, clipboard OCR, remote view) and rpa-vision; `stream.get_snapshot` here returns a data-plane reference instead (`rpc.stream.get_snapshot.response`), which nothing serves yet. Callers and the reference format need agreement with remote-access and rpa-vision in their K-x."
+      "text": "legacy `StreamManager.get_snapshot` returns JPEG bytes to remote-access (terminal bridge, clipboard OCR, remote view) and rpa-vision; `stream.get_snapshot` here returns a data-plane reference instead (`rpc.stream.get_snapshot.response`), which nothing serves yet. Callers and the reference format need agreement with remote-access and rpa-vision in their K-x. `display_capture.get_frame_ref` (GEN-9, RV-FRAME-REF) uses the same reference for capture-card frames; rpa-vision fetches it under its `capture-media` lease."
     },
     {
       "id": "VS-INPUT-CYCLE",
@@ -313,6 +313,53 @@
         "additionalProperties": {
           "$ref": "#/$defs/video-streams.display_source"
         }
+      }
+    },
+    "display_capture.get_frame_ref": {
+      "consumers": [
+        "rpa-vision"
+      ],
+      "description": "Where to fetch the current frame of a capture source (RV-FRAME-REF, from R-rpa-vision). Legacy has no such method: rpa-vision read HLS segments of `controller/static/captures/<id>/` from disk (`api.py:9795`, VS-STATIC). The answer is a short-lived reference on the video-streams data plane, as for `stream.get_snapshot` (VS-SNAPSHOT), fetched under the caller's `capture-media` network lease (profile `video-streams-media`); no frame crosses capability IPC. `available: false` when the source is unknown, not capturing or has no frame yet.",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "source_id"
+        ],
+        "properties": {
+          "source_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "`DisplaySource.id` from `display_capture.list_sources`."
+          }
+        }
+      },
+      "response": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "available"
+        ],
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "content_type": {
+            "enum": [
+              "image/jpeg",
+              "image/png"
+            ]
+          },
+          "url": {
+            "type": "string",
+            "description": "single-use URL on the video-streams data plane (VS-MEDIA-ROUTES listener)"
+          },
+          "expires_ms": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "x-ozma-todo": "VS-SNAPSHOT: reference format and the media listener (VS-MEDIA-ROUTES) are not served yet"
       }
     },
     "codec_manager.get_config": {

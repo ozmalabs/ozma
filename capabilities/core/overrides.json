@@ -2779,7 +2779,8 @@
           }
         },
         "machine_class": {
-          "type": "string"
+          "type": "string",
+          "description": "`workstation`, `server`, `kiosk` or `camera` (legacy `state.MACHINE_CLASSES`), default `workstation`. rpa-vision's approval mode depends on it (`agent_engine.py:219`: `server` and `kiosk` need approval). Kept a string, not an enum: legacy mDNS discovery (`discovery.py:230`, `discovery_engine.py:431`) stores any TXT value, while cores from C7 replace a value outside the four with `workstation` at registration and upsert; a consumer must accept any string from a legacy core and only the four from a C7 core."
         },
         "display_outputs": {
           "type": "array",
@@ -2834,10 +2835,13 @@
           "description": "User ID in `shared_with` -> permission `use`, `manage` or `admin` (`state.py:105`); `{}` when unshared. Always sent from minor 4. Keys are the same user IDs as `shared_with` (local users; their qualification follows `shared_with`)."
         },
         "vnc_host": {
-          "type": "string"
+          "type": "string",
+          "minLength": 1,
+          "description": "VNC host of a VNC-driven node (`NodeInfo.vnc_host`, `state.py:155`); omitted when unset, never empty. rpa-vision's agent and video-streams connect to `vnc_host:vnc_port` under their `mesh-node-vnc` leases; input's route target uses the same pair (`focus.route_current`)."
         },
         "vnc_port": {
-          "type": "integer"
+          "type": "integer",
+          "description": "VNC port (`NodeInfo.vnc_port`, `state.py:157`); omitted when unset or 0, as legacy `to_dict` does."
         },
         "stream_url": {
           "type": "string"

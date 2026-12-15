@@ -14,6 +14,7 @@
   "requires_methods": {
     "core": {
       "methods": [
+        "identity.public_keys",
         "identity.sign",
         "secrets.close",
         "secrets.open",
@@ -23,7 +24,7 @@
         "settings.get",
         "users.get"
       ],
-      "reason": "`users.get` for `/auth/userinfo` (`idp.py:451`, `email` from minor 5) and to confirm federation links, `sessions.create` after a federated login (IDS-SESSION-OWNER), `secrets.open` with the key form `jwt` and `identity.sign` domain `oidc-id-token-v1` for ID tokens (OIDC-ID-TOKEN-DOMAIN), `secrets.open` on the Vaultwarden leases with `secrets.seal`/`secrets.unseal`/`secrets.close` for the sealed admin token and SSO client secret (SEALED-SECRET-FORMAT), `settings.get` for the `settings` lease. No longer: `users.authenticate` and `identity.public_keys` (the core serves login and JWKS) and `extensions.register` (no `auth.browser_session` point)",
+      "reason": "`users.get` for `/auth/userinfo` (`idp.py:451`, `email` from minor 5) and to confirm federation links, `sessions.create` after a federated login (IDS-SESSION-OWNER), `secrets.open` with the key form `jwt` and `identity.sign` domain `oidc-id-token-v1` for ID tokens (OIDC-ID-TOKEN-DOMAIN), `secrets.open` on the Vaultwarden leases with `secrets.seal`/`secrets.unseal`/`secrets.close` for the sealed admin token and SSO client secret (SEALED-SECRET-FORMAT), `settings.get` for the `settings` lease. `identity.public_keys` (any caller) for the JWT ring in OIDC discovery and JWKS documents the port still builds (B1.2 found the call; GEN-9). Not `users.authenticate`: the core allows only remote-access and media to call it and serves password login itself (IDS-SESSION-OWNER), see IDS-PORT-LOGIN. No longer `extensions.register` (no `auth.browser_session` point)",
       "min_minor": 5,
       "min_minor_reason": "`identity.sign` domain `oidc-id-token-v1`, the `jwt` key form and `userView.email` are minor 5"
     }
@@ -125,6 +126,10 @@
     {
       "id": "VAULT-BACKUP-PATHS",
       "text": "`GET /api/v1/vault/backup-paths` returns host paths (`db.sqlite3`, `attachments`, `rsa_key.pem`, ...) for the backup schedule. Under leases storage-backup cannot read identity-services' storage by path. Proposal: storage-backup asks each capability for a backup snapshot handle (a storage-backup extension point or RPC), or the `vault-data` storage lease is shared read-only with storage-backup by local policy. `rsa_key.pem` is key material and should then be sealed with `secrets.seal` before it leaves the capability."
+    },
+    {
+      "id": "IDS-PORT-LOGIN",
+      "text": "B1.2 (B5 against the live set) found the identity-services port (`62882cde7`, `src/core.rs:95`, `122`) calling core `users.authenticate` and `identity.public_keys`, neither listed in its `requires`. The port predates IDS-SESSION-OWNER (GEN-7): it still serves `POST /auth/login` (`users.authenticate`) and `GET /auth/jwks` (`identity.public_keys`), which the contract gives to the core. GEN-9 lists `identity.public_keys` (any capability may call it). `users.authenticate` is not listed: the core's caller allow-list is remote-access and media (A4-GRANT, minor 5), so the call is `denied` and widening the allow-list would undo IDS-SESSION-OWNER. Conflict to resolve in the port refresh before `R-identity-services.cut`: drop the port's login handler (the core serves `/auth/login`) and its `users.authenticate` call; or, if the plan reverses IDS-SESSION-OWNER, change the core allow-list and this list together."
     }
   ],
   "events": {

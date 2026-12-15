@@ -12,8 +12,8 @@ Machine-readable edges: `callback-graph.json` in this directory.
 
 Result: **pass**.
 
-- Modules assigned: 368; unassigned: 0.
-- Edges: 363 (54 event, 139 rpc, 79 shared-state, 91 import). Every cross-capability event and RPC is listed below with its producer and consumers.
+- Modules assigned: 369; unassigned: 0.
+- Edges: 364 (54 event, 139 rpc, 79 shared-state, 92 import). Every cross-capability event and RPC is listed below with its producer and consumers.
 - Raw capability graph: 1 cycle(s) (strongly connected components).
 - After resolutions RES-01..RES-15: 0 cycle(s) in the code graph, 0 in the corrected plan table, 0 unresolved core -> capability edge(s).
 
@@ -268,7 +268,7 @@ Module-level mutable globals or singleton accessors imported across capabilities
 | home-iot | screens | hardware_parity_api -> display_importers.registry: import_source (`controller/hardware_parity_api.py:18`) | - |
 | input | core | hid -> config: Config (`controller/hid.py:34`)<br>hid -> state: AppState (`controller/hid.py:33`)<br>hid -> transport: PKT_KEYBOARD,PKT_MOUSE,PKT_MOUSE_REL (`controller/hid.py:35`) | - |
 | media | core | media_catalog_runtime -> auth: AuthContext (`controller/media_catalog_runtime.py:21`) | - |
-| media | video-streams | jellyfin_compat -> routing.probe: probe_local_file (`controller/jellyfin_compat.py:1512`)<br>media_hls -> routing.ffmpeg_provider: FfmpegBuildInventory,discover_ffmpeg_build (`controller/media_hls.py:22`)<br>media_hls -> routing.formats: SubtitleFormat,VideoFormat (`controller/media_hls.py:21`)<br>media_hls -> routing.probe: ProbeError,probe_local_file,run_bounded_output (`controller/media_hls.py:23`) | - |
+| media | video-streams | jellyfin_compat -> routing.probe: probe_local_file (`controller/jellyfin_compat.py:1512`)<br>media_hls -> gpu_order: nvenc_child_environment (`controller/media_hls.py:21`)<br>media_hls -> routing.ffmpeg_provider: FfmpegBuildInventory,discover_ffmpeg_build (`controller/media_hls.py:23`)<br>media_hls -> routing.formats: SubtitleFormat,VideoFormat (`controller/media_hls.py:22`)<br>media_hls -> routing.probe: ProbeError,probe_local_file,run_bounded_output (`controller/media_hls.py:24`) | - |
 | mesh-connect | core | mesh_intelligence -> node_auth: node_api_headers_for_state (`controller/mesh_intelligence.py:47`)<br>mobile_enrollment -> auth: AuthContext,SCOPE_ADMIN (`controller/mobile_enrollment.py:37`)<br>pairing -> key_at_rest: CONTROLLER_IDENTITY_KEY_PURPOSE,KeyAtRestError,MASTER_KEY... (`controller/pairing.py:37`)<br>pairing -> transport: EphemeralKeyPair,IdentityKeyPair (`controller/pairing.py:43`)<br>wg_peering -> api_origin: parse_https_origin (`controller/wg_peering.py:56`) | - |
 | msp-it | core | onboarding -> state: AppState (`controller/onboarding.py:17`)<br>ota_envelope -> transport: IdentityKeyPair (`controller/ota_envelope.py:63`)<br>scripts.generate_ota_key -> transport: IdentityKeyPair (`controller/scripts/generate_ota_key.py:30`)<br>scripts.sign_release -> transport: IdentityKeyPair (`controller/scripts/sign_release.py:111`)<br>update_manager -> transport: IdentityKeyPair (`controller/update_manager.py:67`) | - |
 | msp-it | screens | node_component_distribution -> asset_trust: domain_separated_v2_message (`controller/node_component_distribution.py:42`) | RES-14 |

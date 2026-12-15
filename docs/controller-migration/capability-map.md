@@ -15,12 +15,12 @@ python3 tools/controller_migration/capability_map.py --check   # fails if inputs
 ## Inventory
 
 - ozma HEAD: `d6e7d653728b6174a34d6c07e556f8682bbe3425` (the working tree has uncommitted changes; the hash below covers them).
-- Controller files parsed: 369; inventory SHA-256: `434842ecd7e31b1377083fffac277ab279d7cead4c13f18cc2cafc60fc6dd1bc`.
+- Controller files parsed: 370; inventory SHA-256: `f1c5021806f7c2fcc98ee5a10deddd07df59c7c36042c3ae66db1ac95d483b07`.
 - Method: sha256 over sorted lines '<repo-relative path>\t<sha256>\n' of every controller/**/*.py outside tests/, __pycache__/, node_modules/ (working-tree contents, including modified and untracked files).
 - `docs/openapi-controller.json` SHA-256: `e8e821b086b20e3d2cc0a703c1fffd19272a40a36a733d85487ff0f2e9c7322d`.
-- `docs/controller-migration/openapi-working-tree.json` SHA-256: `a9f43e49d6ba5ef0649746096d6f84b20bee4d2220854e0b732366bc7322c1c6`.
+- `docs/controller-migration/openapi-working-tree.json` SHA-256: `20e214a7e4ddd38b0b57f205893bf640d911f04bf688a040ea0b9a741fbda356`.
 - Generators:
-  - `tools/controller_migration/capability_map.py`: `7e95501f36bd27ec1f0b5b59b5f58d8c77b57c32e6e92a0714946ed44742bd92`
+  - `tools/controller_migration/capability_map.py`: `efd5542ae44d23de3c35c2c5432bf7996571bbaecfd805a0f1d2d712f5ab5969`
   - `tools/controller_migration/ownership_map.py`: `e710332a07243c9aa3a6f8e93aab00fdcfa2e245184852551a79065b5c6ae363`
   - `tools/controller_migration/callback_graph.py`: `621156ec8e4b7dbe138bd6414d0e0385771e7820003ce52ff1b226713bc834d5`
   - `tools/controller_migration/openapi_working_tree.py`: `02375317914e66f6164962396d8e607a6d1efbf7e129fba27fdff44668a2663a`
@@ -31,7 +31,7 @@ python3 tools/controller_migration/capability_map.py --check   # fails if inputs
 Result: **PASS**.
 
 - OpenAPI union: 963 paths (923 pinned, 40 working-tree-only, 0 pinned paths absent from the working tree). Paths with exactly one owner: 963.
-- Modules: 368 (incl. sub-package modules); unassigned: 0; table problems: 0; explicit splits: `hardware_parity_api`, `mobile_enrollment`, `spatial_runtime`.
+- Modules: 369 (incl. sub-package modules); unassigned: 0; table problems: 0; explicit splits: `hardware_parity_api`, `mobile_enrollment`, `spatial_runtime`.
 - Final capability dependency graph cycles: 0.
 - Core -> capability: 0 unresolved code edges (A2), 0 core-owned routes needing rpc to a capability (A1). Core-owned routes that reach capabilities use events, core extension points or the aggregator pattern instead (see `ownership-map.md`).
 
@@ -108,13 +108,14 @@ One row per top-level module or package; sub-package modules inherit (no excepti
 | `vban` | plan |
 | `wifi_audio_receiver` | plan |
 
-### video-streams (8 rows, 47 union paths)
+### video-streams (9 rows, 47 union paths)
 
 | Module | Reason |
 |---|---|
 | `codec_manager` | plan |
 | `display_capture` | plan |
 | `edid` | plan |
+| `gpu_order` | DECISION: CUDA PCI ordering for NVENC ffmpeg children (pure helper); also imported by media's media_hls |
 | `overlay_sources` | DECISION: PiP video overlays composited onto the capture stream |
 | `routing` (22 modules) | DECISION: media routing graph and ffmpeg pipelines; not needed by every capability |
 | `rtp_receiver` | plan |

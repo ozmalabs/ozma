@@ -2,13 +2,13 @@
   "generator": "tools/controller_migration/ownership_map.py",
   "inventory": {
     "ozma_head": "d6e7d653728b6174a34d6c07e556f8682bbe3425",
-    "controller_files": 369,
-    "controller_inventory_sha256": "434842ecd7e31b1377083fffac277ab279d7cead4c13f18cc2cafc60fc6dd1bc",
+    "controller_files": 370,
+    "controller_inventory_sha256": "f1c5021806f7c2fcc98ee5a10deddd07df59c7c36042c3ae66db1ac95d483b07",
     "inventory_method": "sha256 over sorted lines '<repo-relative path>\\t<sha256>\\n' of every controller/**/*.py outside tests/, __pycache__/, node_modules/ (working-tree contents, including modified and untracked files)",
     "openapi_pinned_sha256": "e8e821b086b20e3d2cc0a703c1fffd19272a40a36a733d85487ff0f2e9c7322d",
-    "openapi_working_tree_sha256": "a9f43e49d6ba5ef0649746096d6f84b20bee4d2220854e0b732366bc7322c1c6",
+    "openapi_working_tree_sha256": "20e214a7e4ddd38b0b57f205893bf640d911f04bf688a040ea0b9a741fbda356",
     "generator_sha256": {
-      "tools/controller_migration/capability_map.py": "7e95501f36bd27ec1f0b5b59b5f58d8c77b57c32e6e92a0714946ed44742bd92",
+      "tools/controller_migration/capability_map.py": "efd5542ae44d23de3c35c2c5432bf7996571bbaecfd805a0f1d2d712f5ab5969",
       "tools/controller_migration/ownership_map.py": "e710332a07243c9aa3a6f8e93aab00fdcfa2e245184852551a79065b5c6ae363",
       "tools/controller_migration/callback_graph.py": "621156ec8e4b7dbe138bd6414d0e0385771e7820003ce52ff1b226713bc834d5",
       "tools/controller_migration/openapi_working_tree.py": "02375317914e66f6164962396d8e607a6d1efbf7e129fba27fdff44668a2663a",
@@ -709,6 +709,10 @@
     "gaming": {
       "capability": "broadcast",
       "path": "controller/gaming/"
+    },
+    "gpu_order": {
+      "capability": "video-streams",
+      "path": "controller/gpu_order.py"
     },
     "gql": {
       "capability": "core",

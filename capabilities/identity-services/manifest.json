@@ -26,6 +26,7 @@
         "major": 1,
         "min_minor": 5,
         "methods": [
+          "identity.public_keys",
           "identity.sign",
           "secrets.close",
           "secrets.open",

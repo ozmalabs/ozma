@@ -45,13 +45,28 @@
         "egress": {
           "profile": "proxied-service-backends"
         }
+      },
+      {
+        "id": "settings",
+        "kind": "setting",
+        "name": "plugins",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "share-backend-keys",
+        "kind": "secret",
+        "name": "plugins.share-backend-admin-keys",
+        "use": "exclusive",
+        "access": "read"
       }
     ]
   },
   "resource_notes": [
     "`plugin-dir`: the plugin packages and their `manifest.json` files (legacy `controller/plugins/`, read by `PluginManager.load_all`).",
-    "`share-backends`: the `*-share` plugins call each shared service's admin API at `{protocol}://{target_host}:{target_port}` from the service proxy registry (`httpx`, 10 s timeout). Destinations are known only at run time, so the lease names the egress profile `proxied-service-backends`, which local policy defines (network-services' registered services). The backend admin keys come from the service record (`service._admin_api_key`); with leases they become secret handles owned by network-services or media.",
-    "No ports, devices or settings of its own; the `media-router` and `ocelot-cognition` plugins read `Config` keys that belong to media and voice."
+    "`share-backends`: the `*-share` plugins call each shared service's admin API at `{protocol}://{target_host}:{target_port}` from the service proxy registry (`httpx`, 10 s timeout). Destinations are known only at run time, so the lease names the egress profile `proxied-service-backends`, which local policy defines (network-services' registered services). The backend admin keys come from the service record (`service._admin_api_key`).",
+    "`settings` (GEN-9, from C7): `settings.get` is served only under a `setting` lease (keys `plugins.<name>`, SETTINGS-KEY-NAMESPACE), so without it every call was `denied`. It holds the plugin configuration the packages read from `Config` today (`getattr(ozma.config, ...)` in `media-router` and `ocelot-cognition`) until PLUG-DORMANT moves those packages to media and voice, whose keys they are. Read-only.",
+    "`share-backend-keys` (GEN-9, from C7): `secrets.open {lease}` needs a `secret` lease of the caller's manifest, so without it every call was `denied`. It holds the `*-share` plugins' sealed backend admin keys (today `service._admin_api_key`); `read` because the plugins only unseal them. If PLUG-DORMANT moves the share filters behind their owning capabilities (Jellyfin through media, Frigate through cameras, Home Assistant through home-iot), the lease goes with them."
   ],
   "open_issues": [
     {
@@ -65,7 +80,7 @@
   ],
   "events": {},
   "overlap_reasons": {
-    "plugin-dir": "Read-only: the capability only reads plugin packages from its storage area and never writes it, so two generations can hold it at once without a hand-off; its other lease (`share-backends`, network) allows overlap by default, so plugins keeps the overlapping hot update without an unavailability window."
+    "plugin-dir": "Read-only: the capability only reads plugin packages from its storage area and never writes it, so two generations can hold it at once without a hand-off; its other leases (`share-backends`, network; `settings`, setting; `share-backend-keys`, secret) allow overlap by default, so plugins keeps the overlapping hot update without an unavailability window."
   },
   "resolved_issues": [
     {

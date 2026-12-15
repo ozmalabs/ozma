@@ -63,6 +63,20 @@
         "egress": {
           "profile": "proxied-service-backends"
         }
+      },
+      {
+        "id": "settings",
+        "kind": "setting",
+        "name": "plugins",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "share-backend-keys",
+        "kind": "secret",
+        "name": "plugins.share-backend-admin-keys",
+        "use": "exclusive",
+        "access": "read"
       }
     ],
     "dispatch": {

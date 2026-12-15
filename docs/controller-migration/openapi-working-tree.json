@@ -568,6 +568,11 @@
             "title": "Codec",
             "type": "string"
           },
+          "gpu_index": {
+            "default": 0,
+            "title": "Gpu Index",
+            "type": "integer"
+          },
           "hw_accel": {
             "default": "auto",
             "title": "Hw Accel",

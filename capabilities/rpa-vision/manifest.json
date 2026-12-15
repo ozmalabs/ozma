@@ -32,7 +32,6 @@
           "nodes.get",
           "nodes.http",
           "nodes.list",
-          "secrets.open",
           "settings.get"
         ]
       },
@@ -67,6 +66,7 @@
         "major": 1,
         "min_minor": 0,
         "methods": [
+          "display_capture.get_frame_ref",
           "display_capture.list_sources"
         ]
       }
@@ -480,6 +480,10 @@
           "major": 1
         },
         {
+          "topic": "org.ozma.controller.rpa-vision.agent.approvals.status",
+          "major": 1
+        },
+        {
           "topic": "org.ozma.controller.rpa-vision.ocr.trigger",
           "major": 1
         },
@@ -503,23 +507,9 @@
         "access": "read-write"
       },
       {
-        "id": "models",
-        "kind": "storage",
-        "name": "rpa-vision/models",
-        "use": "exclusive",
-        "access": "read-write"
-      },
-      {
         "id": "settings",
         "kind": "setting",
         "name": "rpa-vision",
-        "use": "exclusive",
-        "access": "read"
-      },
-      {
-        "id": "vision-keys",
-        "kind": "secret",
-        "name": "rpa-vision/vision-providers",
         "use": "exclusive",
         "access": "read"
       },
@@ -551,6 +541,16 @@
         "access": "read-write",
         "egress": {
           "profile": "vision-providers"
+        }
+      },
+      {
+        "id": "capture-media",
+        "kind": "network",
+        "name": "capture-card frames on video-streams' media listener (RV-FRAME-REF)",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "video-streams-media"
         }
       }
     ],
