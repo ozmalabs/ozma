@@ -1,0 +1,216 @@
+{
+  "schema": "org.ozma.controller-capability/1",
+  "manifest": {
+    "id": "identity-services",
+    "version": "0.1.0",
+    "contract": {
+      "major": 1,
+      "minor": 1
+    },
+    "implementation": "python-process",
+    "origin": {
+      "kind": "in-tree"
+    },
+    "entrypoint": "controller.idp:IdentityProvider",
+    "worker_group": "legacy",
+    "provides": [
+      {
+        "contract": "org.ozma.controller.identity-services",
+        "major": 1,
+        "minor": 0
+      }
+    ],
+    "requires": [
+      {
+        "contract": "org.ozma.controller.core",
+        "major": 1,
+        "min_minor": 4,
+        "methods": [
+          "extensions.register",
+          "identity.public_keys",
+          "secrets.open",
+          "settings.get",
+          "users.authenticate",
+          "users.get"
+        ]
+      }
+    ],
+    "routes": [
+      {
+        "id": "well-known.openid-configuration.public",
+        "path": "/.well-known/openid-configuration",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http"
+      },
+      {
+        "id": "vault.backup-paths.read",
+        "path": "/api/v1/vault/backup-paths",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "vault.oidc.admin",
+        "path": "/api/v1/vault/oidc",
+        "methods": [
+          "POST"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "vault.status.read",
+        "path": "/api/v1/vault/status",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "auth.callback.provider.public",
+        "path": "/auth/callback/{provider}",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http"
+      },
+      {
+        "id": "auth.jwks.public",
+        "path": "/auth/jwks",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http"
+      },
+      {
+        "id": "auth.login.public",
+        "path": "/auth/login",
+        "methods": [
+          "GET",
+          "POST"
+        ],
+        "auth": "none",
+        "kind": "http"
+      },
+      {
+        "id": "auth.login.provider.public",
+        "path": "/auth/login/{provider}",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http"
+      },
+      {
+        "id": "auth.logout.read",
+        "path": "/auth/logout",
+        "methods": [
+          "POST"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "auth.token.public",
+        "path": "/auth/token",
+        "methods": [
+          "POST"
+        ],
+        "auth": "none",
+        "kind": "http"
+      },
+      {
+        "id": "auth.userinfo.read",
+        "path": "/auth/userinfo",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      }
+    ],
+    "events": {
+      "publish": [],
+      "subscribe": []
+    },
+    "resources": [
+      {
+        "id": "settings",
+        "kind": "setting",
+        "name": "identity-services",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "idp-config",
+        "kind": "storage",
+        "name": "identity-services/idp",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "vault-data",
+        "kind": "storage",
+        "name": "identity-services/vaultwarden-data",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "vault-admin-token",
+        "kind": "secret",
+        "name": "identity-services.vaultwarden-admin-token",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "vault-oidc-client-secret",
+        "kind": "secret",
+        "name": "identity-services.vaultwarden-oidc-client-secret",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "docker",
+        "kind": "device",
+        "name": "/var/run/docker.sock",
+        "use": "shared",
+        "share_within": "mesh",
+        "access": "read-write"
+      },
+      {
+        "id": "vault-http",
+        "kind": "port",
+        "name": "tcp:127.0.0.1:8222 (vaultwarden_port, published by the container)",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "vault-health",
+        "kind": "network",
+        "name": "Vaultwarden container health checks",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "protocol": "http",
+          "host": "127.0.0.1",
+          "port": 8222
+        }
+      }
+    ],
+    "dispatch": {
+      "template": {
+        "id": "controller.identity-services",
+        "revision": "1"
+      },
+      "instance_key": "singleton"
+    }
+  }
+}

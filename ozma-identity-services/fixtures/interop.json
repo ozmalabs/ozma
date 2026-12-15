@@ -1,0 +1,79 @@
+{
+ "jwt_seed_hex": "0927f20950fa618861b58fd231a464ee82d0e79a508ce436ac25d30302be25da",
+ "jwt_public_key_b64": "HpG+MCCpussDtJph81FL6sFTOa1J87g3+uV8m6y5hJs=",
+ "jwks": {
+  "keys": [
+   {
+    "kty": "OKP",
+    "crv": "Ed25519",
+    "use": "sig",
+    "kid": "92c00d1e69622250",
+    "x": "HpG-MCCpussDtJph81FL6sFTOa1J87g3-uV8m6y5hJs"
+   }
+  ]
+ },
+ "jwks_text": "{\"keys\":[{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"use\":\"sig\",\"kid\":\"92c00d1e69622250\",\"x\":\"HpG-MCCpussDtJph81FL6sFTOa1J87g3-uV8m6y5hJs\"}]}",
+ "controller_jwt": "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI3NDY2NGQ5My03ZDE0LTQ5ZjUtYmVkZi03YTM4NTk1OTdmNzciLCJzY29wZXMiOlsicmVhZCIsIndyaXRlIiwiYWRtaW4iXSwiaWF0IjoxNzk3MzE0MzI3LCJleHAiOjE3OTc0MDA3Mjd9.Tnj2KfYwz0rW-S_g2TOQJAwYFNjTKlKzP21JgcipdtEXvA1feDpjFHOXPKgqbaWE7BICoyyWRbg_FOjUHOKLBg",
+ "controller_jwt_claims": {
+  "sub": "74664d93-7d14-49f5-bedf-7a3859597f77",
+  "scopes": [
+   "read",
+   "write",
+   "admin"
+  ],
+  "iat": 1797314327,
+  "exp": 1797400727
+ },
+ "sessions": {
+  "alice": "nrDX_is3-t25aSFVnEU6Hsq7JGcvBRcvWADBiii6GX8",
+  "alice2": "ARrds1R3GJJuNAt9VTzZNbKLZcW7TDuNfL5N6WGnuK0",
+  "bob": "QLdZkPLul97MyKtgHfvwe_zP8rkmxyj51xIigLb2wv4",
+  "gus": "HTIFR-JAWzu4AtZubDmBBplYPnLRIfXH4qDk5o9a9wI",
+  "bob2": "NKfvB7AlTKbQ-5SnU2naFrG_rIMNdxtLBOx4DIX9LH8",
+  "h_alice": "s3imUqfR0YBM3j6QhpSq65jR1vaYDBPT6zFHoiKjwR8"
+ },
+ "set_cookies": {
+  "alice": "ozma_session=nrDX_is3-t25aSFVnEU6Hsq7JGcvBRcvWADBiii6GX8; HttpOnly; Max-Age=3600; Path=/; SameSite=lax",
+  "alice2": "ozma_session=ARrds1R3GJJuNAt9VTzZNbKLZcW7TDuNfL5N6WGnuK0; HttpOnly; Max-Age=3600; Path=/; SameSite=lax",
+  "bob": "ozma_session=QLdZkPLul97MyKtgHfvwe_zP8rkmxyj51xIigLb2wv4; HttpOnly; Max-Age=3600; Path=/; SameSite=lax",
+  "gus": "ozma_session=HTIFR-JAWzu4AtZubDmBBplYPnLRIfXH4qDk5o9a9wI; HttpOnly; Max-Age=3600; Path=/; SameSite=lax",
+  "bob2": "ozma_session=NKfvB7AlTKbQ-5SnU2naFrG_rIMNdxtLBOx4DIX9LH8; HttpOnly; Max-Age=3600; Path=/; SameSite=lax",
+  "h_alice": "ozma_session=s3imUqfR0YBM3j6QhpSq65jR1vaYDBPT6zFHoiKjwR8; HttpOnly; Max-Age=3600; Path=/; SameSite=lax; Secure"
+ },
+ "external": {
+  "claims": {
+   "iss": "https://idp.example.test",
+   "aud": "cid",
+   "sub": "ext-1",
+   "nonce": "n-1",
+   "iat": 1700000000,
+   "exp": 4102444800,
+   "email": "a@example.test",
+   "email_verified": true
+  },
+  "tokens": {
+   "RS256": "eyJhbGciOiJSUzI1NiIsImtpZCI6InJzYS0xIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2lkcC5leGFtcGxlLnRlc3QiLCJhdWQiOiJjaWQiLCJzdWIiOiJleHQtMSIsIm5vbmNlIjoibi0xIiwiaWF0IjoxNzAwMDAwMDAwLCJleHAiOjQxMDI0NDQ4MDAsImVtYWlsIjoiYUBleGFtcGxlLnRlc3QiLCJlbWFpbF92ZXJpZmllZCI6dHJ1ZX0.MyRYk1PeE_DbgbwV9VmCsGDM80Ltk1cuK33oCJwDfUjjeRUXWYP5l8F_zViYXqLVwfQviyAI5TnvOJyCvJwNbkpVohfdsXPywYM-bGCdqnCJDt4C46bWMMYrLOqzMTrEN7IhDsbyMT9vg7NVFKm7EeS7zvb76BmssViWWKGpHBIzn8oaXkYgqMMnpxSBH7-S1C1i6LM9bWP8WOUXh09QhQd0duli4Vzj__nM_206-l7BMqKlgT8NomQIXwcWkBi0fa0Fzx37hWT3UAj5I_Tz9uCmm6KZZQYBobZGRnj8tGyUL51cdIb71sX4WeggxLAA3XgZYjnS73MxSnRmPq70Zg",
+   "ES256": "eyJhbGciOiJFUzI1NiIsImtpZCI6ImVjLTEiLCJ0eXAiOiJKV1QifQ.eyJpc3MiOiJodHRwczovL2lkcC5leGFtcGxlLnRlc3QiLCJhdWQiOiJjaWQiLCJzdWIiOiJleHQtMSIsIm5vbmNlIjoibi0xIiwiaWF0IjoxNzAwMDAwMDAwLCJleHAiOjQxMDI0NDQ4MDAsImVtYWlsIjoiYUBleGFtcGxlLnRlc3QiLCJlbWFpbF92ZXJpZmllZCI6dHJ1ZX0.z0_fEsERLo0zq8PvWXRmilPzeVSJL27kpXltZOPozQgYa43tYwS1qvhm0279IDgwNs0JVeX4ZgIP46twgZBz0A"
+  },
+  "jwks": {
+   "keys": [
+    {
+     "kty": "RSA",
+     "kid": "rsa-1",
+     "use": "sig",
+     "alg": "RS256",
+     "n": "pB0fSIOZTkGvWVKOWpDQ9OYpf-SVMwsI5iSkdpEbI_VPHq2EcTeuUB1mdBOrtdHV3b75KV-JO21svJAzbSFNoUphvgD1pc4b_UYWfJRfyNGLIbDugKisdmnyko6q-TmYo2sdxe224Xq3YbgMYv6UMvU60MA_rJS5x3eBca2Smffw337w79jjUN35Wzm7y5wqt1bh4etKQyR13iwxbyhDtf8qpGzM5gVx8WGQ7v7k3vyg0YoDCvXREciGj3RhkLaQiRL2r1eCdNQmQ5z2WFXAj0CxWUoiuij9O-d5_aiwCkknAaYj-W111xHHPCIjbFwtDTk7P5IHtuY9Dj10kGKXWQ",
+     "e": "AQAB"
+    },
+    {
+     "kty": "EC",
+     "kid": "ec-1",
+     "use": "sig",
+     "crv": "P-256",
+     "x": "CvYFyfUKPOCVgDuNjHuAsVwN4jBV_DZCk9ahx7p8JPg",
+     "y": "VRRYSYIM-xk8trhUbp3gWfd3rzmrR9QSd-YZyRlkc6g"
+    }
+   ]
+  }
+ }
+}
