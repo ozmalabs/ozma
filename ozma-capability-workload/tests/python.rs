@@ -85,11 +85,7 @@ fn python_worker_start_crash_restart_stop() {
     let rt = runtime();
     rt.block_on(async {
         let host = host(&fix);
-        // Room for restarts caused by the SDK race described below.
-        let mut cfg = sup_config();
-        cfg.restart.max_restarts = 20;
-        cfg.restart.max_backoff = Duration::from_millis(500);
-        let sup = supervisor(&fix, &host, vec![spec], native_config(&fix), cfg);
+        let sup = supervisor(&fix, &host, vec![spec], native_config(&fix), sup_config());
         let s = sup.start(doc).await.unwrap();
         assert_eq!(s.state, InstanceState::Running, "{:?}", sup.history("pyw"));
         let pid = pid_of(&host, "pyw").await;
@@ -112,12 +108,6 @@ fn python_worker_start_crash_restart_stop() {
         assert_eq!(sup.status("pyw").unwrap().state, InstanceState::Stopped);
         tokio::time::sleep(Duration::from_millis(50)).await;
         assert!(!alive(pid2));
-        // Two starts are expected. The sdk-b2 Python session can close on
-        // `register` when it reads it in the same buffer as the hello reply
-        // ("request before hello was answered"); the supervisor then fences
-        // and restarts, so under load there may be more. None survive.
-        let starts = fix.starts("pyw");
-        assert!(starts.len() >= 2, "{:?}", sup.history("pyw"));
-        assert!(starts.iter().all(|p| !alive(*p)));
+        assert_eq!(fix.starts("pyw").len(), 2);
     });
 }
