@@ -72,13 +72,14 @@ pub fn core_subscriptions() -> Vec<&'static str> {
 
 /// The core contract methods the legacy launcher calls (the registry
 /// client of main.py's `AppState` and `ScenarioManager`, C6's shim).
-pub const LEGACY_CORE_METHODS: [&str; 9] = [
+pub const LEGACY_CORE_METHODS: [&str; 10] = [
     "focus.activate",
     "focus.active",
     "focus.set_scenario",
     "legacy.audit.append",
     "legacy.nodes.snapshot",
     "nodes.get",
+    "nodes.http",
     "nodes.list",
     "nodes.remove",
     "nodes.upsert",
@@ -99,7 +100,7 @@ pub fn manifest(artifact_sha256: &str) -> Value {
         "worker_group": LEGACY_ID,
         "provides": [],
         "requires": [{
-            "contract": crate::core_service::CORE_CONTRACT, "major": 1, "min_minor": 0,
+            "contract": crate::core_service::CORE_CONTRACT, "major": 1, "min_minor": 4,
             "methods": LEGACY_CORE_METHODS
         }],
         "routes": routes(),
@@ -238,6 +239,12 @@ mod tests {
         let doc = document(&launcher_digest()).unwrap();
         ozma_capability::set::check_route_policy(&doc.manifest, &route_policy()).unwrap();
         assert!(ozma_capability::set::check_route_policy(&doc.manifest, &RoutePolicy::default()).is_err());
+        let requirement = &doc.manifest.requires[0];
+        assert_eq!(requirement.min_minor, 4);
+        assert!(requirement
+            .methods
+            .as_ref()
+            .is_some_and(|methods| methods.iter().any(|m| m == "nodes.http")));
     }
 
     #[test]

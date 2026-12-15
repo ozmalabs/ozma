@@ -3904,6 +3904,28 @@ async def test_metrics_poller_omits_header_without_token(fake_node):
     assert "authorization" not in fake_node.requests[-1]["headers"]
 
 
+async def test_metrics_poller_uses_core_node_gateway_in_capability_mode():
+    state = AppState()
+    calls = []
+
+    class Response:
+        status_code = 200
+        content = b'{"cpu_temp": 42.5}'
+
+    async def node_http(node_id, method, path, **kwargs):
+        calls.append((node_id, method, path, kwargs))
+        return Response()
+
+    state.core_node_http = node_http
+    node = _node(_unused_port())
+    collector = MetricsCollector(state)
+    source = MetricSource(id=NODE_ID, name="fake")
+
+    assert await collector._fetch_agent(node, source) is True
+    assert calls == [(NODE_ID, "GET", "/agent/metrics", {"timeout": 2.0})]
+    assert source.metrics["cpu_temp"] == 42.5
+
+
 def test_config_reads_node_api_token_from_env(monkeypatch):
     monkeypatch.setenv("OZMA_NODE_API_TOKEN", TOKEN)
     assert Config.from_env().node_api_token == TOKEN

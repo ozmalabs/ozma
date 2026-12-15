@@ -1,0 +1,106 @@
+# SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
+
+import asyncio
+import base64
+import json
+from types import SimpleNamespace
+
+import pytest
+
+from core_node_http import request
+from mesh_intelligence import MeshIntelligence
+
+pytestmark = pytest.mark.unit
+
+
+async def test_node_http_encodes_request_and_decodes_response():
+    seen = []
+
+    async def call(method, args):
+        seen.append((method, args))
+        return {
+            "status": 201,
+            "headers": [["Content-Type", "application/json"]],
+            "body_b64": base64.b64encode(b'{"accepted":true}').decode("ascii"),
+        }
+
+    response = await request(
+        call,
+        "node-1",
+        "POST",
+        "/agent/metrics",
+        headers={"Content-Type": "application/json"},
+        body=b'{"sample":1}',
+    )
+
+    assert seen == [("nodes.http", {
+        "node_id": "node-1",
+        "method": "POST",
+        "path": "/agent/metrics",
+        "port": "api",
+        "headers": [["Content-Type", "application/json"]],
+        "body_b64": base64.b64encode(b'{"sample":1}').decode("ascii"),
+    })]
+    assert response.status_code == 201
+    assert response.headers == {"content-type": "application/json"}
+    assert response.json() == {"accepted": True}
+
+
+@pytest.mark.parametrize("headers", [
+    {"Authorization": "Bearer secret"},
+    {"cookie": "session=secret"},
+    {"X-Test": "ok\r\nAuthorization: Bearer secret"},
+])
+async def test_node_http_rejects_credential_and_injected_headers(headers):
+    async def call(*_args):
+        pytest.fail("invalid request reached the core")
+
+    with pytest.raises(ValueError):
+        await request(call, "node-1", "GET", "/status", headers=headers)
+
+
+async def test_node_http_rejects_oversized_inline_body_and_absolute_url():
+    async def call(*_args):
+        pytest.fail("invalid request reached the core")
+
+    with pytest.raises(ValueError, match="32 KiB"):
+        await request(call, "node-1", "POST", "/data", body=b"x" * (32 * 1024 + 1))
+    with pytest.raises(ValueError, match="absolute-path"):
+        await request(call, "node-1", "GET", "http://127.0.0.1/status")
+
+
+async def test_node_http_enforces_call_deadline():
+    async def call(*_args):
+        await asyncio.sleep(0.1)
+        return {"status": 200}
+
+    with pytest.raises(asyncio.TimeoutError):
+        await request(call, "node-1", "GET", "/status", timeout=0.001)
+
+
+async def test_mesh_intelligence_uses_core_gateway_for_node_reports():
+    state = SimpleNamespace(nodes={"node-1": SimpleNamespace(
+        id="node-1", api_port=7381, host="127.0.0.1")})
+    calls = []
+    documents = {
+        "/node/status": {"host_surfaces": []},
+        "/self": {"memory": {"rss_bytes": 10, "virtual_bytes": 20}, "uptime_seconds": 30},
+        "/agent/metrics": {"cpu_usage": 25, "ram_used": 25, "ram_total": 100},
+    }
+
+    async def node_http(node_id, method, path, **_kwargs):
+        calls.append((node_id, method, path))
+        return SimpleNamespace(status_code=200, content=json.dumps(documents[path]).encode())
+
+    state.core_node_http = node_http
+    mesh = MeshIntelligence(state)
+    await mesh._collect_mesh_state()
+
+    assert calls == [
+        ("node-1", "GET", "/node/status"),
+        ("node-1", "GET", "/self"),
+        ("node-1", "GET", "/agent/metrics"),
+    ]
+    report = mesh.get_mesh_state()[0]
+    assert report["cpu_pct"] == 25
+    assert report["mem_pct"] == 25

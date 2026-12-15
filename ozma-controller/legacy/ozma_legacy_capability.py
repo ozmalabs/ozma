@@ -613,9 +613,23 @@ class CoreRegistryShim:
         result = await self.session.call(CORE_CONTRACT, 1, method, args or {})
         return _plain(result)
 
+    async def node_http(self, node_id, method, path, *, port='api', headers=None,
+                        body=None, timeout=5.0):
+        """Call a registered node through the core-owned node gateway.
+
+        This is intentionally an inline, bounded request API. Media and other
+        large or long-lived responses must use a scoped credential handle or
+        the core edge-forward path instead of being buffered here.
+        """
+        from core_node_http import request
+        return await request(self.call, node_id, method, path, port=port,
+                             headers=headers, body=body, timeout=timeout)
+
     async def attach(self, session):
         """Connected: replay what main.py did before, then mirror the core."""
         self.session = session
+        if self.app_state is not None:
+            self.app_state.core_node_http = self.node_http
         pending, self._pending = self._pending, []
         for method, args in pending:
             try:
@@ -670,6 +684,7 @@ class CoreRegistryShim:
         import dataclasses
         import state as state_module
         st = self.app_state
+        st.core_node_http = self.node_http
         fields = {f.name for f in dataclasses.fields(state_module.NodeInfo)}
         mirror = {}
         for record in snap.get('nodes') or []:

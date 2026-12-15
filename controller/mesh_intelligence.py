@@ -262,32 +262,39 @@ class MeshIntelligence:
 
             try:
                 loop = asyncio.get_running_loop()
-                url = _node_api_url(node, "/node/status")
                 t_start = time.monotonic()
-                headers = node_api_headers_for_state(node, self._state)
-                def _fetch(u=url, h=headers):
-                    req = urllib.request.Request(u, headers=h)
-                    with urllib.request.urlopen(req, timeout=5) as r:
-                        return json.loads(r.read())
-                data = await loop.run_in_executor(None, _fetch)
+
+                async def _fetch(path):
+                    core_request = getattr(self._state, "core_node_http", None)
+                    if core_request is not None:
+                        response = await core_request(node_id, "GET", path, timeout=5.0)
+                        if response.status_code < 200 or response.status_code >= 300:
+                            raise RuntimeError(f"node returned HTTP {response.status_code}")
+                        return json.loads(response.content)
+
+                    url = _node_api_url(node, path)
+                    headers = node_api_headers_for_state(node, self._state)
+
+                    def _direct():
+                        req = urllib.request.Request(url, headers=headers)
+                        with urllib.request.urlopen(req, timeout=5) as r:
+                            return json.loads(r.read())
+
+                    return await loop.run_in_executor(None, _direct)
+
+                data = await _fetch("/node/status")
                 ms.rtt_ms = (time.monotonic() - t_start) * 1000
 
                 if "host_surfaces" in data:
                     # Rust /node/status is a connection document. Fetch its
                     # explicit /self report and expose only fields that report
                     # actually measures; the other mesh metrics stay unknown.
-                    self_url = _node_api_url(node, "/self")
                     try:
-                        self_data = await loop.run_in_executor(
-                            None, lambda u=self_url, h=headers: _fetch(u, h)
-                        )
+                        self_data = await _fetch("/self")
                     except Exception:
                         self_data = {}
-                    metrics_url = _node_api_url(node, "/agent/metrics")
                     try:
-                        metrics = await loop.run_in_executor(
-                            None, lambda u=metrics_url, h=headers: _fetch(u, h)
-                        )
+                        metrics = await _fetch("/agent/metrics")
                     except Exception:
                         metrics = {}
                     if not isinstance(metrics, dict):
