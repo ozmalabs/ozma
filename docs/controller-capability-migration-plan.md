@@ -634,9 +634,14 @@ Default paths per tier:
   admission test, and the C1 core-auth integration test pass. The expanded
   gateway, rollback and clipboard suite passes (468 Python tests); the full
   node-proxy suite passes (420 tests), including direct-Python streaming
-  rollback and core-forward marker coverage. C6.1 remains open for removing
-  `legacy.nodes.snapshot` after its consumers move to `nodes.*`, and for the
-  full C6 gate.
+  rollback and core-forward marker coverage. Capability mode no longer reads
+  the node-token file or reconstructs node bearer headers; Python rollback
+  keeps its own token store. Core minor 6 adds `nodeView.registered_host`, and
+  the legacy registry shim now mirrors `nodes.list` plus `focus.active` rather
+  than the transitional `legacy.nodes.snapshot`. The snapshot method is
+  removed from the core dispatcher and legacy manifest. This metadata contract
+  step is implemented on `controller-migration/c6-1-node-gateway`; C6.1 remains
+  open for the full authenticated-caller audit and C6 gate.
   The C6.1 branch now includes the B1.2 ABI 1.4 host series (`ce83eaa8f`…
   `0361e2029`) and request-bound serial/video/MJPEG edge forwarding
   (`771ca387e`). The capability host vectors, B5 suites, revision 4–7 tests,
