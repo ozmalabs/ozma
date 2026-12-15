@@ -96,3 +96,13 @@ async fn other_routes_set_no_cookie() {
     assert_eq!(a.status, 200);
     assert!(a.raw_set_cookies().is_empty());
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn redirect_targets_stay_relative() {
+    let h = Harness::scenario("https").await;
+    for (target, location) in [("/\\evil.example", "/%5Cevil.example"), ("//evil.example", "/"), ("/ok?a=1&b=\"2\"", "/ok?a=1&b=%222%22"), ("/\r\nSet-Cookie: x=1", "/%0D%0ASet-Cookie:%20x=1")] {
+        let a = h.post_form("/auth/login", &urlencode([("username", "alice"), ("password", "correct horse+1"), ("redirect_to", target)])).await;
+        assert_eq!(a.status, 303);
+        assert_eq!(a.raw_header("location"), Some(location), "{target:?}");
+    }
+}
