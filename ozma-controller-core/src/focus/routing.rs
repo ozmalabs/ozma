@@ -58,7 +58,9 @@ pub fn route_of(state: &PersistedState) -> Option<InputTarget> {
 /// Implemented by the input capability / HID path.
 ///
 /// `route_changed` is called with the registry's lock held, in commit order,
-/// after the change is persisted and its events are published. `epoch`
+/// after the change is installed and its events are published. For a
+/// focus-only change that is before the state file is written (C3.1); for a
+/// registry change (a removal, a re-registration) it is after. `epoch`
 /// increases by one per delivery. The implementation must only record the
 /// new route (swap a pointer, store an atomic); it must not block, perform
 /// I/O or call back into the registry or the focus owner.

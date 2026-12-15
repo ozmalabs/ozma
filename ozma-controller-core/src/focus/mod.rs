@@ -5,14 +5,62 @@
 //! `focus.activate`; scenario definitions stay in automation).
 //!
 //! A focus switch is a routing change only. USB never moves: the switch
-//! updates the persisted focus, publishes `focus.changed` and hands the new
-//! destination address to the [`InputRouting`] hook. Nothing here, nor in
-//! the crate, reaches a USB gadget, configfs or a node's USB state.
+//! updates focus, publishes `focus.changed` and hands the new destination
+//! address to the [`InputRouting`] hook. Nothing here, nor in the crate,
+//! reaches a USB gadget, configfs or a node's USB state.
 //!
 //! [`FocusOwner`] is the single writer of focus. Focus is stored with the
 //! node registry in one persisted state (D4), so focus and the node list are
 //! always consistent, and `nodes.remove` clearing the active node goes
 //! through the same transitions ([`state`]).
+//!
+//! ## Persistence: route first, write after (C3.1)
+//!
+//! Decision (plan item C3.1, reversible). With the C3 rule (persist, then
+//! install and deliver) a persisted switch took p50 7.5 ms, p99 19.7 ms,
+//! max 42.5 ms in a release build, nearly all of it fsync, against p50 6 µs
+//! and p99 22 µs in memory. So:
+//!
+//! * **Focus-only changes** (`focus.activate`, [`FocusOwner::set_unbound_scenario`])
+//!   are installed, `focus.changed` is published and the input route is
+//!   delivered at once; the state file is written afterwards by the
+//!   registry's single writer thread. The writer coalesces bursts: the
+//!   latest state wins, at most one write is in flight, and the next write
+//!   starts right after the current one when focus changed meanwhile. A burst
+//!   of 1000 switches costs a handful of writes.
+//! * **Registry changes** (registration, upsert, tokens, removal, node
+//!   fields) keep the C2 rule: written, then installed; memory never runs
+//!   ahead of disk. A change that touches focus and anything else follows
+//!   this stricter rule. Removing the active node is one, so its cleared
+//!   focus is on disk before `nodes.remove` returns.
+//! * **Crash**: the last switches before a crash may be lost. Focus
+//!   recovers to the node of the last completed write (the file is replaced
+//!   by atomic rename, so it is never torn), and the input hook gets that
+//!   route when it attaches. Every registry change acknowledged before the
+//!   crash is in the file.
+//! * **Shutdown**: [`crate::nodes::NodeRegistry::flush`] (and dropping the
+//!   registry) writes the pending focus, so a clean restart keeps the last
+//!   switch.
+//!
+//! How the two writers stay ordered: one state snapshot in one file with a
+//! generation counter ([`crate::nodes::store::PersistedState::generation`]),
+//! not separate files. Every change takes the next generation under the
+//! registry lock, and every write, from either path, goes through one file
+//! lock that skips a snapshot not newer than the file. A registry commit is
+//! built on the in-memory state, which already holds the newest focus, so it
+//! cannot write an older focus; a focus snapshot taken before a registry
+//! commit is older than that commit's file, so it is skipped and cannot
+//! clobber it. Separate files (focus in its own file) were rejected: focus
+//! refers to nodes, so after a crash the two files could disagree (focus on
+//! a node whose removal was saved), recovery would need a cross-file
+//! consistency rule, and the Python-layout export and D4 tests would read
+//! two sources. The cost of one file is that a focus write rewrites the
+//! whole registry state, which coalescing keeps to a few writes per burst,
+//! and that a registry commit can wait for an in-flight focus write (one
+//! fsync) before its own.
+//!
+//! A failed asynchronous write is logged and retried with backoff (100 ms up
+//! to 5 s); memory keeps the new focus, and `flush` returns the error.
 //!
 //! | ID | Python | Here |
 //! |---|---|---|
@@ -64,7 +112,10 @@ pub enum FocusError {
     NotFound(String),
     #[error("invalid request: {0}")]
     InvalidRequest(String),
-    /// The change could not be persisted; nothing changed.
+    /// The change could not be persisted; nothing changed. Only changes
+    /// that are written before they are installed (a combined focus and
+    /// registry change) can fail this way; focus-only changes are written
+    /// asynchronously (C3.1).
     #[error("focus not persisted")]
     NotPersisted,
 }

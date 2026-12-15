@@ -4,7 +4,10 @@
 //! These are the only functions that write [`Focus`]. They run inside the
 //! registry's commit (`NodeRegistry::commit`), so focus, the node list and
 //! the tokens are persisted together in one fsync'd file (D4) and a focus
-//! change can never refer to a node the same commit removed.
+//! change can never refer to a node the same commit removed. `switch` and
+//! `unbound_scenario` change focus only and are written asynchronously;
+//! `node_removed` runs inside a removal and is written before it returns
+//! (C3.1, [`crate::focus`]).
 //!
 //! Rules:
 //!

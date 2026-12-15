@@ -30,6 +30,7 @@ pub mod protocol;
 pub mod registration;
 pub mod registry;
 pub mod store;
+pub(crate) mod writer;
 pub mod tokens;
 
 pub use auth::{AuthDisabled, Authenticator, Principal, Scope, StaticTokens};
@@ -41,7 +42,7 @@ pub use protocol::{negotiate_protocol, PROTOCOL_MAJOR, PROTOCOL_MINOR};
 pub use registration::{NodeRegistration, RegisterRequest};
 pub use registry::{
     FallbackToken, Focus, NodeBearer, NodeError, NodeRegistry, RegisterOutcome, RegistryConfig,
-    RotateOutcome,
+    PersistStats, RotateOutcome,
 };
 pub use store::{PythonLayout, StateFile};
 pub use tokens::{TokenMetadata, TokenSource, TokenStore};

@@ -7,6 +7,11 @@
 //! and the directory is fsync'd, so a crash leaves either the old or the new
 //! state and never a partial file.
 //!
+//! Focus-only changes are written asynchronously by the registry's writer
+//! thread; everything else is written before it is installed
+//! ([`super::registry`], C3.1). The file always holds one complete state
+//! snapshot, tagged with its [`PersistedState::generation`].
+//!
 //! A file that exists but cannot be parsed is an error, not an empty
 //! registry: silently starting empty would drop revocation tombstones.
 //!
@@ -81,6 +86,16 @@ pub struct PersistedState {
     pub meta: BTreeMap<String, NodeMeta>,
     #[serde(default)]
     pub layout: LayoutFlags,
+    /// Change counter (C3.1): increases by one with every state change, so
+    /// a snapshot of a later generation contains every earlier change. The
+    /// file's writers use it to never replace a newer file with an older
+    /// snapshot (`nodes::writer`). 0 in files written before C3.1.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub generation: u64,
+}
+
+fn is_zero(n: &u64) -> bool {
+    *n == 0
 }
 
 /// Python-layout files, as JSON values.

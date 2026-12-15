@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Switch-path latency: from the `focus.activate` call to the return, which
-//! covers validation, the persisted write, `focus.changed` publication and
-//! the input-route delivery.
+//! covers validation, the in-memory install, `focus.changed` publication and
+//! the input-route delivery. Since C3.1 the state-file write of a focus-only
+//! change happens after the return, on the registry's writer thread, so it is
+//! not part of the sample.
 
 use std::collections::VecDeque;
 use std::sync::Mutex;

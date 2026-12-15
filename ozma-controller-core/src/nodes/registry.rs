@@ -1,12 +1,31 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! The node registry: `AppState` node lifecycle, tokens and focus.
 //!
-//! All state sits behind one mutex. A mutation runs on a copy; the copy is
-//! persisted (when a state file is configured) and only then installed, so
-//! memory never runs ahead of disk. Events are published after the install,
-//! still under the lock, so subscribers see them in state order.
-//! Heartbeats only move `last_seen`; they mark the state dirty instead of
-//! writing, and the next write or [`NodeRegistry::flush`] stores it.
+//! All state sits behind one mutex. A mutation runs on a copy and gets the
+//! next [`PersistedState::generation`]. Events are published after the
+//! install, still under the lock, so subscribers see them in state order.
+//!
+//! Persistence (when a state file is configured) has two rules (C3.1):
+//!
+//! * A change that touches anything besides focus (registration, upsert,
+//!   tokens, removal, node fields) is persisted and only then installed, so
+//!   for the registry memory never runs ahead of disk (C2). A change that
+//!   touches focus *and* something else follows this rule too; removing the
+//!   active node is one.
+//! * A focus-only change (a switch, an unbound scenario) is installed, its
+//!   `focus.changed` published and its input route delivered at once; the
+//!   writer thread persists it afterwards. See [`crate::focus`] for the
+//!   decision and its crash semantics.
+//!
+//! Heartbeats only move `last_seen`; they advance the generation without
+//! waking the writer, and the next write or [`NodeRegistry::flush`] stores
+//! them.
+//!
+//! Every write goes through one `Persister` (`nodes::writer`), which skips
+//! a snapshot that is not newer than the file. That keeps a late focus write from
+//! clobbering a newer registry commit; and since a registry commit is built
+//! on the in-memory state, which holds the newest focus, it never writes an
+//! older focus. Dropping the registry stops the writer and flushes.
 //!
 //! Focus lives in the same state and is written only by [`crate::focus`]
 //! (through [`NodeRegistry::commit`]). After a commit that changes the input
@@ -14,7 +33,9 @@
 //! the lock, so deliveries follow commit order.
 
 use std::io;
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
+use std::thread::JoinHandle;
+use std::time::Duration;
 
 use serde_json::{json, Map, Value};
 
@@ -25,6 +46,7 @@ use super::info::{int_set, str_set, NodeInfo, MACHINE_CLASSES};
 use super::registration::{NodeRegistration, ValidationIssue};
 use super::store::{NodeMeta, PersistedState, PythonLayout, StateFile, STATE_VERSION};
 use super::tokens::{ct_eq, generate_token, TokenMetadata, TokenSource};
+use super::writer::Persister;
 use crate::focus::routing::{route_of, InputRouting};
 
 pub use super::store::Focus;
@@ -108,19 +130,101 @@ pub struct RotateOutcome {
     pub metadata: TokenMetadata,
 }
 
+/// Persistence counters ([`NodeRegistry::persist_stats`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PersistStats {
+    /// Generation of the in-memory state.
+    pub generation: u64,
+    /// Generation of the state file (equal to `generation` once everything
+    /// is written; always equal without a state file).
+    pub durable_generation: u64,
+    /// Completed file writes since open.
+    pub writes: u64,
+}
+
 struct Inner {
     state: PersistedState,
-    dirty: bool,
     /// Input-route deliveries so far.
     route_epoch: u64,
+    /// A focus-only change waits for the writer thread.
+    pending: bool,
+    shutdown: bool,
+}
+
+struct Shared {
+    inner: Mutex<Inner>,
+    /// Wakes the writer thread (`pending` or `shutdown` set).
+    wake: Condvar,
+}
+
+impl Shared {
+    fn lock(&self) -> MutexGuard<'_, Inner> {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner())
+    }
 }
 
 pub struct NodeRegistry {
-    inner: Mutex<Inner>,
+    shared: Arc<Shared>,
     config: RegistryConfig,
     sink: Arc<dyn CoreEventSink>,
-    file: Option<StateFile>,
+    persister: Option<Arc<Persister>>,
+    writer: Mutex<Option<JoinHandle<()>>>,
     routing: OnceLock<Arc<dyn InputRouting>>,
+}
+
+/// Whether `next` differs from `old` in focus only (the generation aside).
+/// Destructured so a new persisted field has to be classified here.
+fn focus_only(old: &PersistedState, next: &PersistedState) -> bool {
+    let PersistedState {
+        version,
+        nodes,
+        focus: _,
+        tokens,
+        meta,
+        layout,
+        generation: _,
+    } = next;
+    *version == old.version && *nodes == old.nodes && *tokens == old.tokens && *meta == old.meta && *layout == old.layout
+}
+
+const WRITE_RETRY_MIN: Duration = Duration::from_millis(100);
+const WRITE_RETRY_MAX: Duration = Duration::from_secs(5);
+
+/// The focus writer: one write in flight at most; after it, the next one
+/// starts at once if focus changed meanwhile, with the latest state (a burst
+/// of switches coalesces into a few writes). A failed write is retried with
+/// backoff; [`NodeRegistry::flush`] reports the error.
+fn run_writer(shared: Arc<Shared>, persister: Arc<Persister>) {
+    let mut retry = WRITE_RETRY_MIN;
+    loop {
+        let snapshot = {
+            let mut g = shared.lock();
+            while !g.pending && !g.shutdown {
+                g = shared.wake.wait(g).unwrap_or_else(|e| e.into_inner());
+            }
+            if g.shutdown {
+                return;
+            }
+            g.pending = false;
+            g.state.clone()
+        };
+        #[cfg(test)]
+        persister.pause(super::writer::Stage::Snapshot, snapshot.generation);
+        match persister.write(&snapshot) {
+            Ok(_) => retry = WRITE_RETRY_MIN,
+            Err(e) => {
+                tracing::error!(error = %e, generation = snapshot.generation, "focus state not persisted; retrying");
+                let mut g = shared.lock();
+                g.pending = true;
+                let (g, _) = shared
+                    .wake
+                    .wait_timeout_while(g, retry, |g| !g.shutdown)
+                    .unwrap_or_else(|e| e.into_inner());
+                drop(g);
+                retry = (retry * 2).min(WRITE_RETRY_MAX);
+            }
+        }
+    }
 }
 
 const PERMISSION_LEVELS: &[&str] = &["use", "manage", "admin", "owner"];
@@ -309,15 +413,32 @@ impl NodeRegistry {
             version: STATE_VERSION,
             ..Default::default()
         });
-        Ok(NodeRegistry {
+        let shared = Arc::new(Shared {
             inner: Mutex::new(Inner {
-                state,
-                dirty: false,
                 route_epoch: 0,
+                pending: false,
+                shutdown: false,
+                state,
             }),
+            wake: Condvar::new(),
+        });
+        let (persister, writer) = match file {
+            Some(file) => {
+                let p = Arc::new(Persister::new(file, shared.lock().state.generation));
+                let (s, w) = (shared.clone(), p.clone());
+                let handle = std::thread::Builder::new()
+                    .name("ozma-core-state-writer".into())
+                    .spawn(move || run_writer(s, w))?;
+                (Some(p), Some(handle))
+            }
+            None => (None, None),
+        };
+        Ok(NodeRegistry {
+            shared,
             config,
             sink,
-            file,
+            persister,
+            writer: Mutex::new(writer),
             routing: OnceLock::new(),
         })
     }
@@ -332,7 +453,7 @@ impl NodeRegistry {
     }
 
     fn lock(&self) -> MutexGuard<'_, Inner> {
-        self.inner.lock().unwrap_or_else(|e| e.into_inner())
+        self.shared.lock()
     }
 
     /// Attach the input path (once, at startup). It receives the current
@@ -347,10 +468,11 @@ impl NodeRegistry {
         Ok(())
     }
 
-    /// Run `f` on a copy of the state; persist the copy, install it, publish
+    /// Run `f` on a copy of the state; persist the copy (a focus-only
+    /// change: hand it to the writer thread instead), install it, publish
     /// the events `f` queued and deliver a changed input route. An error
-    /// from `f` or from persisting leaves the state untouched and publishes
-    /// nothing.
+    /// from `f` or from a synchronous persist leaves the state untouched and
+    /// publishes nothing.
     pub(crate) fn commit<R, E>(
         &self,
         f: impl FnOnce(&mut PersistedState, &mut Vec<CoreEvent>) -> Result<R, E>,
@@ -360,11 +482,16 @@ impl NodeRegistry {
         let mut next = g.state.clone();
         let mut out = Vec::new();
         let r = f(&mut next, &mut out)?;
-        if next != g.state || g.dirty {
-            if let Some(file) = &self.file {
-                file.save(&next).map_err(persist_error)?;
+        if next != g.state {
+            next.generation = g.state.generation + 1;
+            if let Some(p) = &self.persister {
+                if focus_only(&g.state, &next) {
+                    g.pending = true;
+                    self.shared.wake.notify_one();
+                } else {
+                    p.write(&next).map_err(persist_error)?;
+                }
             }
-            g.dirty = false;
         }
         let route = self.routing.get().map(|r| (r, route_of(&g.state), route_of(&next)));
         g.state = next;
@@ -387,16 +514,41 @@ impl NodeRegistry {
         self.commit(f, NodeError::persist)
     }
 
-    /// Write a pending heartbeat-only change.
+    /// Write everything not yet on disk: a pending focus change or
+    /// heartbeats. Returns once the file holds at least the state as of the
+    /// call. Shutdown calls this (dropping the registry does too).
     pub fn flush(&self) -> io::Result<()> {
-        let mut g = self.lock();
-        if g.dirty {
-            if let Some(file) = &self.file {
-                file.save(&g.state)?;
+        let Some(p) = &self.persister else {
+            return Ok(());
+        };
+        let snapshot = {
+            let g = self.lock();
+            if g.state.generation <= p.stats().0 {
+                return Ok(());
             }
-            g.dirty = false;
+            g.state.clone()
+        };
+        p.write(&snapshot).map(|_| ())
+    }
+
+    pub fn persist_stats(&self) -> PersistStats {
+        let generation = self.lock().state.generation;
+        let (durable_generation, writes) = match &self.persister {
+            Some(p) => p.stats(),
+            None => (generation, 0),
+        };
+        PersistStats {
+            generation,
+            durable_generation,
+            writes,
         }
-        Ok(())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_write_hook(&self, hook: super::writer::Hook) {
+        if let Some(p) = &self.persister {
+            *p.hook.lock().unwrap() = Some(hook);
+        }
     }
 
     // ── Queries ─────────────────────────────────────────────────────────────
@@ -598,7 +750,7 @@ impl NodeRegistry {
             return Err(NodeError::not_found());
         };
         node.last_seen = monotonic_seconds();
-        g.dirty = true;
+        g.state.generation += 1;
         self.sink.publish(&event(
             events::NODE_HEARTBEAT,
             json!({"node_id": node_id, "at_ms": wall_ms()}),
@@ -853,6 +1005,21 @@ impl NodeRegistry {
     }
 }
 
+impl Drop for NodeRegistry {
+    /// Stop the writer thread and write what it had not written yet.
+    fn drop(&mut self) {
+        self.lock().shutdown = true;
+        self.shared.wake.notify_all();
+        let handle = self.writer.get_mut().unwrap_or_else(|e| e.into_inner()).take();
+        if let Some(h) = handle {
+            let _ = h.join();
+        }
+        if let Err(e) = self.flush() {
+            tracing::error!(error = %e, "node registry state not flushed on shutdown");
+        }
+    }
+}
+
 fn truthy(v: &Value) -> bool {
     match v {
         Value::Null => false,
@@ -872,5 +1039,168 @@ impl Principal {
         } else {
             self.user_id.clone()
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! Forced interleavings of the focus writer and registry commits (C3.1).
+    use std::sync::mpsc;
+    use std::time::Instant;
+
+    use super::super::events::NullSink;
+    use super::super::writer::Stage;
+    use super::*;
+    use crate::focus::{FocusOwner, NoRouting};
+
+    const A: &str = "a";
+    const B: &str = "b";
+
+    fn open(dir: &std::path::Path) -> Arc<NodeRegistry> {
+        Arc::new(NodeRegistry::open(RegistryConfig::default(), Arc::new(NullSink), Some(StateFile::in_state_dir(dir))).unwrap())
+    }
+
+    fn add(reg: &NodeRegistry, id: &str) {
+        reg.upsert(NodeRegistration {
+            node: NodeInfo::new(id, "192.0.2.1"),
+            api_token: String::new(),
+        })
+        .unwrap();
+    }
+
+    fn on_disk(dir: &std::path::Path) -> PersistedState {
+        StateFile::in_state_dir(dir).load().unwrap().unwrap()
+    }
+
+    fn ids(st: &PersistedState) -> Vec<&str> {
+        st.nodes.iter().map(|n| n.id.as_str()).collect()
+    }
+
+    /// Pauses the first call at `stage` made by the writer thread until the
+    /// returned sender is used; reports the pause on the returned receiver.
+    fn pause_writer_once(reg: &NodeRegistry, stage: Stage) -> (mpsc::Receiver<u64>, mpsc::Sender<()>) {
+        let (paused_tx, paused_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel::<()>();
+        let once = Mutex::new(Some((paused_tx, release_rx)));
+        reg.set_write_hook(Arc::new(move |s, generation| {
+            if s != stage || std::thread::current().name() != Some("ozma-core-state-writer") {
+                return;
+            }
+            let taken = once.lock().unwrap().take();
+            if let Some((paused, release)) = taken {
+                paused.send(generation).unwrap();
+                release.recv().unwrap();
+            }
+        }));
+        (paused_rx, release_tx)
+    }
+
+    fn settle(reg: &NodeRegistry) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while reg.persist_stats().durable_generation < reg.persist_stats().generation {
+            assert!(Instant::now() < deadline, "writer did not catch up");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    #[test]
+    fn a_stale_focus_snapshot_never_clobbers_a_newer_registry_commit() {
+        let dir = tempfile::tempdir().unwrap();
+        let reg = open(dir.path());
+        add(&reg, A);
+        add(&reg, B);
+        let focus = FocusOwner::new(reg.clone(), Arc::new(NoRouting));
+        let (paused, release) = pause_writer_once(&reg, Stage::Snapshot);
+
+        focus.activate(A, Some("one")).unwrap();
+        let stale = paused.recv().unwrap(); // the writer holds a snapshot of focus A
+        focus.activate(B, Some("two")).unwrap();
+        // Focus-only: memory moved, the file did not.
+        assert_eq!(reg.focus().active_node_id.as_deref(), Some(B));
+        assert_eq!(on_disk(dir.path()).focus.active_node_id, None);
+
+        add(&reg, "c"); // registry commit: written before it returns
+        let file = on_disk(dir.path());
+        assert_eq!(ids(&file), [A, B, "c"]);
+        assert_eq!(file.focus.active_node_id.as_deref(), Some(B), "the commit carries the newest focus");
+        assert_eq!(file.focus.scenario_id.as_deref(), Some("two"));
+        assert!(file.generation > stale);
+
+        release.send(()).unwrap();
+        settle(&reg);
+        reg.flush().unwrap();
+        let file = on_disk(dir.path());
+        assert_eq!(ids(&file), [A, B, "c"], "the stale focus write was skipped");
+        assert_eq!(file.focus.active_node_id.as_deref(), Some(B));
+        assert_eq!(file.generation, reg.persist_stats().generation);
+    }
+
+    #[test]
+    fn a_registry_commit_waits_for_an_in_flight_focus_write_and_lands_after_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let reg = open(dir.path());
+        add(&reg, A);
+        add(&reg, B);
+        let focus = FocusOwner::new(reg.clone(), Arc::new(NoRouting));
+        let (paused, release) = pause_writer_once(&reg, Stage::Locked);
+
+        focus.activate(A, None).unwrap();
+        let in_flight = paused.recv().unwrap(); // the writer holds the file lock
+        let r = reg.clone();
+        let remove = std::thread::spawn(move || r.remove(B, false).unwrap());
+        std::thread::sleep(Duration::from_millis(50));
+        assert!(!remove.is_finished(), "the registry commit waits for the file");
+
+        release.send(()).unwrap();
+        assert!(remove.join().unwrap());
+        let file = on_disk(dir.path());
+        assert_eq!(ids(&file), [A], "the removal is on disk when it returns");
+        assert_eq!(file.focus.active_node_id.as_deref(), Some(A));
+        assert_eq!(file.generation, in_flight + 1);
+    }
+
+    #[test]
+    fn removing_the_active_node_is_persisted_before_it_returns() {
+        let dir = tempfile::tempdir().unwrap();
+        let reg = open(dir.path());
+        add(&reg, A);
+        let focus = FocusOwner::new(reg.clone(), Arc::new(NoRouting));
+        // Hold the writer so the focus switch is only in memory.
+        let (paused, release) = pause_writer_once(&reg, Stage::Snapshot);
+        focus.activate(A, Some("bound")).unwrap();
+        paused.recv().unwrap();
+        reg.remove(A, false).unwrap();
+        let file = on_disk(dir.path());
+        assert!(file.nodes.is_empty());
+        assert_eq!(file.focus, Focus::default(), "focus and its bound scenario cleared on disk");
+        assert_eq!(reg.persist_stats().durable_generation, reg.persist_stats().generation);
+        release.send(()).unwrap();
+    }
+
+    #[test]
+    fn heartbeats_wait_for_the_next_write() {
+        let dir = tempfile::tempdir().unwrap();
+        let reg = open(dir.path());
+        add(&reg, A);
+        let writes = reg.persist_stats().writes;
+        reg.heartbeat(A).unwrap();
+        std::thread::sleep(Duration::from_millis(20));
+        let s = reg.persist_stats();
+        assert_eq!(s.writes, writes, "a heartbeat does not wake the writer");
+        assert!(s.durable_generation < s.generation);
+        reg.flush().unwrap();
+        assert_eq!(reg.persist_stats().durable_generation, reg.persist_stats().generation);
+    }
+
+    #[test]
+    fn focus_only_classification() {
+        let mut old = PersistedState::default();
+        old.nodes.push(NodeInfo::new(A, "192.0.2.1"));
+        let mut next = old.clone();
+        next.focus.active_node_id = Some(A.into());
+        next.generation = 7;
+        assert!(focus_only(&old, &next));
+        next.nodes.clear();
+        assert!(!focus_only(&old, &next), "focus and nodes together are a registry change");
     }
 }
