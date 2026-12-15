@@ -51,6 +51,35 @@ async def test_node_http_encodes_request_and_decodes_response():
     assert response.json() == {"accepted": True}
 
 
+async def test_session_init_uses_core_gateway_without_node_credential():
+    from main import _send_node_session_init
+
+    calls = []
+
+    async def node_http(node_id, method, path, **kwargs):
+        calls.append((node_id, method, path, kwargs))
+        return SimpleNamespace(status_code=200, content=b"accept-record")
+
+    state = SimpleNamespace(core_node_http=node_http)
+    node = SimpleNamespace(id="node-1", host="192.0.2.1", api_port=7381)
+
+    accepted = await _send_node_session_init(state, node, b"init-record")
+
+    assert accepted == b"accept-record"
+    assert calls == [
+        (
+            "node-1",
+            "POST",
+            "/session/init",
+            {
+                "headers": {"Content-Type": "application/octet-stream"},
+                "body": b"init-record",
+                "timeout": 5.0,
+            },
+        )
+    ]
+
+
 @pytest.mark.parametrize("headers", [
     {"Authorization": "Bearer secret"},
     {"cookie": "session=secret"},
