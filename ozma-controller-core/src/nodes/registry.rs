@@ -651,6 +651,9 @@ impl NodeRegistry {
         let auth = self.config.auth_enabled;
         self.mutate(|st, out| {
             let NodeRegistration { mut node, api_token } = reg;
+            if node.registration_source.is_empty() {
+                node.registration_source = "direct".into();
+            }
             let id = node.id.clone();
             let index = st.nodes.iter().position(|n| n.id == id);
             if let Some(i) = index {
@@ -819,6 +822,84 @@ impl NodeRegistry {
                 out.push(token_event(node_id, "forgotten", "cleanup"));
             }
             Ok(index.is_some())
+        })
+    }
+
+    /// `nodes.update_display_outputs` (core minor 3): replace the cached
+    /// `display_outputs` of one node; nothing else changes. Publishes
+    /// `node.updated` with `fields: ["display_outputs"]` when the value
+    /// changed. Returns whether it changed and the node.
+    pub fn update_display_outputs(&self, node_id: &str, outputs: Vec<Map<String, Value>>) -> Result<(bool, NodeInfo), NodeError> {
+        self.mutate(|st, out| {
+            let active = st.focus.active_node_id.clone();
+            let node = st.nodes.iter_mut().find(|n| n.id == node_id).ok_or_else(NodeError::not_found)?;
+            let changed = node.display_outputs != outputs;
+            if changed {
+                node.display_outputs = outputs;
+                out.push(updated_event(node, &["display_outputs"], active.as_deref()));
+            }
+            Ok((changed, node.clone()))
+        })
+    }
+
+    /// `nodes.update_audio_ports` (core minor 4): `Some(None)` clears a
+    /// port, `None` keeps it. Publishes `node.updated` with the changed
+    /// fields when a value changed.
+    pub fn update_audio_ports(
+        &self,
+        node_id: &str,
+        audio_vban_port: Option<Option<i64>>,
+        mic_vban_port: Option<Option<i64>>,
+    ) -> Result<(bool, NodeInfo), NodeError> {
+        self.mutate(|st, out| {
+            let active = st.focus.active_node_id.clone();
+            let node = st.nodes.iter_mut().find(|n| n.id == node_id).ok_or_else(NodeError::not_found)?;
+            let mut fields = Vec::new();
+            if let Some(v) = audio_vban_port {
+                if node.audio_vban_port != v {
+                    node.audio_vban_port = v;
+                    fields.push("audio_vban_port");
+                }
+            }
+            if let Some(v) = mic_vban_port {
+                if node.mic_vban_port != v {
+                    node.mic_vban_port = v;
+                    fields.push("mic_vban_port");
+                }
+            }
+            if !fields.is_empty() {
+                out.push(updated_event(node, &fields, active.as_deref()));
+            }
+            Ok((!fields.is_empty(), node.clone()))
+        })
+    }
+
+    /// NODE-LIVENESS (core minor 3): evict nodes not refreshed in time, by
+    /// `registration_source`: `mdns` and `auto_configure` after two requery
+    /// intervals without `nodes.upsert`, `direct` and `phone` after six
+    /// without a heartbeat or re-registration. Each eviction publishes
+    /// `node.removed` with `reason: evicted` (and `focus.changed` when the
+    /// node was active). Returns the evicted IDs.
+    pub fn evict_stale(&self, requery_interval_s: f64) -> Result<Vec<String>, NodeError> {
+        let now = monotonic_seconds();
+        let stale = |n: &NodeInfo| {
+            let factor = match n.source() {
+                "mdns" | "auto_configure" => 2.0,
+                _ => 6.0,
+            };
+            now - n.last_seen > factor * requery_interval_s
+        };
+        if !self.lock().state.nodes.iter().any(stale) {
+            return Ok(Vec::new());
+        }
+        self.mutate(|st, out| {
+            let gone: Vec<String> = st.nodes.iter().filter(|n| stale(n)).map(|n| n.id.clone()).collect();
+            st.nodes.retain(|n| !gone.contains(&n.id));
+            for id in &gone {
+                out.push(event(events::NODE_REMOVED, json!({"node_id": id, "reason": "evicted"})));
+                out.extend(crate::focus::state::node_removed(st, id));
+            }
+            Ok(gone)
         })
     }
 

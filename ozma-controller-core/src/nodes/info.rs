@@ -83,6 +83,12 @@ pub struct NodeInfo {
     pub owner_user_id: String,
     #[serde(default)]
     pub direct_registered: bool,
+    /// How the node entered the registry (`nodeView.registration_source`,
+    /// core minor 3, NODE-LIVENESS): `direct`, `mdns`, `auto_configure` or
+    /// `phone`. Empty in state written before C7: derived from
+    /// `direct_registered`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub registration_source: String,
     #[serde(default = "default_one")]
     pub seat_count: i64,
     #[serde(default)]
@@ -153,6 +159,7 @@ impl NodeInfo {
             frigate_port: None,
             owner_user_id: String::new(),
             direct_registered: false,
+            registration_source: String::new(),
             seat_count: 1,
             seat_config: Map::new(),
             owner_id: String::new(),
@@ -289,16 +296,42 @@ impl NodeInfo {
         d
     }
 
-    /// The core contract `nodeView`.
+    /// `registration_source`, derived for records written before C7.
+    pub fn source(&self) -> &str {
+        match self.registration_source.as_str() {
+            "" if self.direct_registered => "direct",
+            "" => "mdns",
+            s => s,
+        }
+    }
+
+    /// Milliseconds since the last registration, heartbeat or upsert.
+    pub fn last_seen_age_ms(&self) -> u64 {
+        ((super::clock::monotonic_seconds() - self.last_seen).max(0.0) * 1000.0) as u64
+    }
+
+    /// The core contract `nodeView` (minor 5): `to_dict()` plus
+    /// `hid_active`, `stream_port` and `stream_path`, `last_seen_age_ms` and
+    /// `registration_source` (minor 3), and always `seat_count`,
+    /// `seat_config`, `share_permissions`, `parent_node_id` and `api_port`
+    /// (minor 4, 0 when the node declares no API port).
     pub fn view(&self, active_node_id: Option<&str>) -> Map<String, Value> {
         let mut d = self.legacy_dict();
         d.insert("hid_active".into(), json!(active_node_id == Some(self.id.as_str())));
-        if let Some(port) = int_set(self.stream_port) {
+        if let Some(port) = int_set(self.stream_port).filter(|p| (1..=65535).contains(p)) {
             d.insert("stream_port".into(), json!(port));
         }
         if let Some(path) = str_set(&self.stream_path) {
             d.insert("stream_path".into(), json!(path));
         }
+        d.insert("last_seen_age_ms".into(), json!(self.last_seen_age_ms()));
+        d.insert("registration_source".into(), json!(self.source()));
+        d.insert("seat_count".into(), json!(self.seat_count.max(1)));
+        d.insert("seat_config".into(), Value::Object(self.seat_config.clone()));
+        d.insert("share_permissions".into(), Value::Object(self.share_permissions.clone()));
+        let parent = (!self.parent_node_id.is_empty()).then(|| self.parent_node_id.clone());
+        d.insert("parent_node_id".into(), json!(parent));
+        d.insert("api_port".into(), json!(self.api_port.filter(|p| (0..=65535).contains(p)).unwrap_or(0)));
         d
     }
 }

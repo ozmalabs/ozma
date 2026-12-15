@@ -64,6 +64,9 @@ pub const REGISTRATION_RESPONSE_KEYS: &[&str] = &[
     "mesh_ca_fingerprint",
     "mesh_ca_serial",
     "mesh_ca_not_after",
+    // Minor 4 (K-core.5, MC-REG-METHOD).
+    "mesh_ca_expires_at",
+    "previous_ca_not_after",
 ];
 
 /// Input to a `node.registration.response` contributor.

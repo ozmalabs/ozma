@@ -314,6 +314,7 @@ impl RegisterRequest {
         node.frigate_host = opt_str(&self.frigate_host);
         node.frigate_port = digits(&self.frigate_port);
         node.direct_registered = true;
+        node.registration_source = "direct".into();
         node.vm_guest_ip = opt_str(&self.vm_guest_ip);
         node.pci_devices = pci_devices;
         node.seat_id = self.seat_id.trim().to_string();
