@@ -634,8 +634,9 @@ Default paths per tier:
   admission test, and the C1 core-auth integration test pass. The expanded
   gateway, rollback and clipboard suite passes (468 Python tests); the full
   node-proxy suite passes (420 tests), including direct-Python streaming
-  rollback and core-forward marker coverage. C6.1 remains open for the
-  remaining caller audit, token mirror/snapshot removal and full C6 gate.
+  rollback and core-forward marker coverage. C6.1 remains open for removing
+  `legacy.nodes.snapshot` after its consumers move to `nodes.*`, and for the
+  full C6 gate.
   The C6.1 branch now includes the B1.2 ABI 1.4 host series (`ce83eaa8f`…
   `0361e2029`) and request-bound serial/video/MJPEG edge forwarding
   (`771ca387e`). The capability host vectors, B5 suites, revision 4–7 tests,
@@ -643,10 +644,13 @@ Default paths per tier:
   A caller audit also fixed a remote-screenshot error path that could fall
   back to Python's node-token mirror after core gateway failure
   (`486e67acd`); focused success and failure cases pass.
-  The core registry shim now scrubs `NodeInfo.api_token` instead of
-  repopulating it from the read-only store (`9af4c2879`). That store remains
-  only for inbound legacy-route identity compatibility; its removal still
-  depends on finishing that caller migration.
+  The core registry shim scrubs `NodeInfo.api_token` (`9af4c2879`); the
+  capability worker now disables token-file loading and mutation, and no
+  longer reconstructs node bearer headers (`e0d0c2ff3`). Node principals use
+  the request context and component-update credentials retain their separate
+  route credential path. The `CoreIdentityShim` script passes, core-auth
+  integration passes, and 54 targeted Python rollback/component-credential
+  tests pass.
 - C8 core mDNS gate **passed** on `controller-migration/c8-core-mdns`
   (`1cb2b0852` records the result; implementation `b8885e87a`). Private
   loopback multicast verified one signed core announcement, node feed,
