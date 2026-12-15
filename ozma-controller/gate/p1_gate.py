@@ -103,7 +103,7 @@ PROBES = [
     ('bigint-delete', 'write', 'DELETE', f'{G}/desks/desk-big', None, None, {}),
 ]
 # Run last: these leave the legacy and Python grids broken in memory.
-# Python accepts NaN in a body and stores it; it sets a DeskInfo method from a PUT body.
+# Python sets a DeskInfo method from a PUT body (NaN first, while saves still work).
 LAST_PROBES = [
     ('nan-register', 'write', 'POST', f'{G}/desks', None, f'{{"id": "desk-nan", "host": "{DESK_B}", "priority": NaN}}', {}),
     ('nan-list', 'read', 'GET', f'{G}/desks', None, None, {}),
@@ -125,10 +125,11 @@ EXPECTED_PROBE_DIFFS = {
                     'Python\'s order.'),
     'bigint-get': ('residual (Rust)', 'Integers beyond 64 bits: Python keeps them exact, the Rust grid stores them '
                    'as f64 (serde_json without arbitrary_precision).'),
-    'nan-register': ('residual (Rust)', 'Python `json.loads` accepts `NaN` and stores it (then every listing is a '
-                     '500); the Rust grid rejects the body with 500 at once and stores nothing.'),
-    'nan-list': ('residual (Rust)', 'Follows from nan-register: the legacy and Python grids cannot render the Desk '
-                 '(500), the Rust grid never stored it.'),
+    'nan-register': ('residual (Rust)', 'Python `json.loads` accepts `NaN`: the legacy and Python grids store the '
+                     'Desk (and FastAPI renders the value as `null`); the Rust grid rejects the body with 500 and '
+                     'stores nothing.'),
+    'nan-list': ('residual (Rust)', 'Follows from nan-register: the listing has `desk-nan` with `priority: null` in '
+                 'the legacy and Python grids, not in the Rust grid.'),
     'put-method-attribute': ('residual (Rust)', 'Setting a DeskInfo method (`to_dict`) through PUT: Python sets it, '
                              'then fails on save (500) and the Desk stays broken in memory; Rust answers 500 '
                              'without changing anything.'),

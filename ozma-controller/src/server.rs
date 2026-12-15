@@ -377,7 +377,7 @@ struct GridPlan {
 }
 
 /// Environment the grid workers get besides their fixed variables.
-const GRID_ENV_ALLOW: [&str; 8] = ["PATH", "LANG", "LC_ALL", "TZ", "HOME", "PYTHONUSERBASE", "PYTHONHASHSEED", "RUST_LOG"];
+const GRID_ENV_ALLOW: [&str; 9] = ["PATH", "LANG", "LC_ALL", "TZ", "HOME", "PYTHONUSERBASE", "PYTHONHASHSEED", "RUST_LOG", "NO_COLOR"];
 
 impl GridPlan {
     fn prepare(config: &Config, core: &CoreConfig, layout: &Layout, key: &DevKey) -> anyhow::Result<Self> {
