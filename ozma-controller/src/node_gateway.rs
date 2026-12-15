@@ -26,11 +26,12 @@
 //!   [`GATEWAY_PROFILE`]) at `gateway_url` = `http://127.0.0.1:<port>/n/<handle>`;
 //!   `<gateway_url><node path>` is fetched from the node with the token
 //!   added, both bodies streamed.
-//! * The edge forward ([`ozma_capability::host::NodeForward`]): a capability
-//!   answering a request with `ozma-node-forward: <handle>` and
+//! * The edge forward ([`ozma_capability::host::NodeForwarder`]): a
+//!   capability answering a request with `ozma-node-forward: <handle>` and
 //!   `ozma-node-path` gets the node's answer streamed to the client by the
-//!   edge, for a handle opened `for_request` that request. A node 401 or 403
-//!   is never relayed (502, A4.5).
+//!   edge, for a handle opened `for_request` that request. The host renders
+//!   it under the route's `forward` policy; a node 401 or 403 is never
+//!   relayed (502, A4.5).
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
@@ -46,7 +47,7 @@ use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
 use bytes::Bytes;
 use futures_util::StreamExt;
-use ozma_capability::host::{CoreReply, Host, HttpOutcome, NodeForward, NodeForwardRequest, ReplyBody};
+use ozma_capability::host::{CoreReply, Host, NodeFetch, NodeForwardRequest, NodeForwarder};
 use ozma_capability::manifest::Method;
 use ozma_capability::session::{Ack, Chunk, ChunkStream};
 use ozma_capability::{Fault, FaultError};
@@ -544,33 +545,69 @@ async fn gateway(State(access): State<Arc<NodeAccess>>, Path(params): Path<HashM
     }
 }
 
+/// The node's body as the host's edge-forward feed, cut (an error item)
+/// when the handle is revoked.
+fn forward_feed(
+    mut node: impl futures_util::Stream<Item = Result<Bytes, reqwest::Error>> + Send + Unpin + 'static,
+    mut cut: watch::Receiver<bool>,
+) -> tokio::sync::mpsc::Receiver<Result<Bytes, ()>> {
+    let (tx, rx) = tokio::sync::mpsc::channel::<Result<Bytes, ()>>(8);
+    tokio::spawn(async move {
+        loop {
+            tokio::select! {
+                n = node.next() => match n {
+                    Some(r) => {
+                        let end = r.is_err();
+                        if tx.send(r.map_err(|_| ())).await.is_err() || end {
+                            return;
+                        }
+                    }
+                    None => return,
+                },
+                _ = revoked(&mut cut) => {
+                    let _ = tx.send(Err(())).await;
+                    return;
+                }
+            }
+        }
+    });
+    rx
+}
+
+/// The edge forward (ABI 1.2, B1.2's `NodeForwarder`): the host renders
+/// the node's answer under the route's `forward` policy (a node 401/403 is
+/// always 502, A4.5); this fetches it with a handle opened `for_request`
+/// the answered request, by the capability and generation that opened it.
 #[async_trait]
-impl NodeForward for NodeAccess {
-    async fn forward(&self, r: NodeForwardRequest) -> HttpOutcome {
+impl NodeForwarder for NodeAccess {
+    async fn fetch(&self, r: NodeForwardRequest) -> NodeFetch {
         let method = r.method.as_str();
+        if !r.path.starts_with('/') {
+            warn!(capability = %r.capability, request_id = %r.request_id, "edge forward with a relative node path");
+            return NodeFetch::Unreachable;
+        }
         let Some(h) = self.use_handle(&r.handle, method, &r.path, Some((&r.capability, r.generation, &r.request_id))) else {
             warn!(capability = %r.capability, request_id = %r.request_id, "edge forward with an invalid node credential");
-            return HttpOutcome::Fault(Fault::BackendUnavailable);
+            return NodeFetch::Unreachable;
         };
-        if !r.path.starts_with('/') {
-            return HttpOutcome::Fault(Fault::BackendUnavailable);
-        }
-        match self.fetch(&h, method, &r.path, Vec::new(), None).await {
-            // A4.5: node 401/403 are never relayed.
-            Ok((401 | 403, _, _)) => HttpOutcome::Fault(Fault::BackendUnavailable),
+        let headers = r
+            .headers
+            .into_iter()
+            .filter(|(n, _)| {
+                let n = n.to_ascii_lowercase();
+                !HOP.contains(&n.as_str()) && !CREDENTIAL_HEADERS.contains(&n.as_str())
+            })
+            .collect();
+        match self.fetch(&h, method, &r.path, headers, None).await {
             Ok((status, headers, resp)) => {
-                let headers = headers
-                    .into_iter()
-                    .filter(|(n, _)| !n.starts_with("ozma-") && n != "set-cookie")
-                    .collect();
                 let body = if method == "HEAD" {
-                    ReplyBody::Bytes(Bytes::new())
+                    tokio::sync::mpsc::channel(1).1
                 } else {
-                    ReplyBody::Stream(chunked(resp.bytes_stream(), Bytes::new(), Some(h.revoked.subscribe())))
+                    forward_feed(resp.bytes_stream(), h.revoked.subscribe())
                 };
-                HttpOutcome::Response { status, headers, body }
+                NodeFetch::Response { status, headers, body }
             }
-            Err(_) => HttpOutcome::Fault(Fault::BackendUnavailable),
+            Err(_) => NodeFetch::Unreachable,
         }
     }
 }

@@ -15,7 +15,7 @@ use serde_json::{json, Value};
 fn golden(name: &str) -> Option<Value> {
     let dir = std::env::var_os("OZMA_CAPABILITY_VECTORS")
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../sdk-a44/conformance/golden"));
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../sdk-a47/conformance/golden"));
     match std::fs::read(dir.join(name)) {
         Ok(b) => Some(serde_json::from_slice(&b).unwrap()),
         Err(e) => {

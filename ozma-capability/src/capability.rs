@@ -133,6 +133,22 @@ impl Cx {
     pub(crate) fn effect_signal(&self) -> Arc<EffectSignal> {
         self.effect.clone()
     }
+
+    /// The `timeout_ms` of a call made while handling this request
+    /// (revision 5): the caller's bound (default 30000 ms), at most this
+    /// request's remaining time less the reply margin; `uncertain` with no
+    /// time left.
+    pub fn call_timeout_ms(&self, requested_ms: Option<u64>) -> Result<u64, FaultError> {
+        let remaining = self.deadline.saturating_duration_since(Instant::now()).as_millis() as u64;
+        crate::wire::call_timeout_ms(requested_ms, Some((0, remaining)), 0)
+    }
+
+    /// Call a required contract while handling this request, bounded by the
+    /// request's remaining time.
+    pub async fn call(&self, contract: &str, major: u32, method: &str, args: serde_json::Value) -> Result<serde_json::Value, FaultError> {
+        let options = crate::client::CallOptions { timeout_ms: Some(self.call_timeout_ms(None)?), ..Default::default() };
+        self.core.call_with(contract, major, method, args, options).await.map(|(v, _)| v)
+    }
 }
 
 impl std::fmt::Debug for Cx {
@@ -338,13 +354,16 @@ impl HttpResponse {
 }
 
 /// A routed `rpc` call.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct RpcRequest {
     pub contract: String,
     pub major: u32,
     pub method: String,
     pub args: Map<String, Value>,
     pub context: RpcContext,
+    /// A streamed request body (ABI 1.1 `streamed`), bounded by
+    /// [`Capability::rpc_body_limit`].
+    pub body: Option<Body>,
 }
 
 /// An event delivery.
@@ -375,6 +394,15 @@ pub trait Capability: Send + Sync + 'static {
     async fn rpc(&self, request: RpcRequest, cx: Cx) -> Result<Value, HandlerError> {
         let _ = (request, cx);
         Err(Fault::Unsupported.into())
+    }
+
+    /// This provider's own limit on a streamed `rpc` request body (not a
+    /// manifest field; revision 5). Past it the runtime answers
+    /// `resource_exhausted` at once, keeps no receipt, and acknowledges and
+    /// drops the frames that still arrive. `None`: unbounded.
+    fn rpc_body_limit(&self, contract: &str, method: &str) -> Option<u64> {
+        let _ = (contract, method);
+        None
     }
 
     async fn event(&self, event: EventDelivery, cx: Cx) -> Result<(), HandlerError> {

@@ -30,6 +30,7 @@
 //!   in front of the core services.
 
 pub mod auth;
+pub mod browser_session;
 pub mod catalog;
 pub mod config;
 pub mod contract;

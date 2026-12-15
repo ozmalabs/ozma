@@ -68,6 +68,9 @@ pub fn error_body(fault: Fault) -> Value {
 pub struct FaultError {
     pub fault: Fault,
     pub detail: String,
+    /// ABI 1.3 fault code (`[a-z0-9_.]{1,64}`), sent beside the fault on a
+    /// 1.3 connection only. The detail never crosses the wire; the code does.
+    pub code: Option<String>,
 }
 
 impl FaultError {
@@ -75,7 +78,31 @@ impl FaultError {
         Self {
             fault,
             detail: detail.into(),
+            code: None,
         }
+    }
+
+    /// Attach a fault code. One that breaks the grammar is never sent.
+    pub fn with_code(mut self, code: impl Into<String>) -> Self {
+        self.code = Some(code.into());
+        self
+    }
+}
+
+impl From<FaultError> for crate::wire::WireFault {
+    fn from(e: FaultError) -> Self {
+        match e.code {
+            Some(c) => crate::wire::WireFault::coded(e.fault, c),
+            None => e.fault.into(),
+        }
+    }
+}
+
+impl From<crate::wire::WireFault> for FaultError {
+    fn from(w: crate::wire::WireFault) -> Self {
+        let mut e = FaultError::from(w.fault);
+        e.code = w.code;
+        e
     }
 }
 

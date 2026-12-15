@@ -2,6 +2,8 @@
 //! Shared test helpers.
 #![allow(dead_code)]
 
+pub mod r5;
+
 use std::path::PathBuf;
 
 use serde_json::Value;
@@ -11,7 +13,7 @@ use serde_json::Value;
 pub fn golden_dir() -> PathBuf {
     match std::env::var_os("OZMA_CAPABILITY_VECTORS") {
         Some(p) => PathBuf::from(p),
-        None => PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../sdk-a44/conformance/golden"),
+        None => PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../sdk-a47/conformance/golden"),
     }
 }
 

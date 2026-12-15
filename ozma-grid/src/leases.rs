@@ -171,7 +171,7 @@ impl LeaseGrant {
                         .egress
                         .iter()
                         .flatten()
-                        .map(|d| format!("{}:{}", d.host, d.port))
+                        .flat_map(egress_rules)
                         .collect();
                     g.egress.insert(r.id.clone(), EgressGrant { profile: String::new(), allow });
                 }
@@ -179,6 +179,26 @@ impl LeaseGrant {
             }
         }
         g
+    }
+}
+
+/// The allow rules of one granted destination: `host:port`, or for an
+/// ABI 1.2 range `cidr:port` per listed port (`cidr:*` for every port).
+fn egress_rules(d: &ozma_capability::wire::EgressDestination) -> Vec<String> {
+    use ozma_capability::manifest::PortSpec;
+    match (&d.host, d.port, &d.cidr) {
+        (Some(h), Some(p), _) => vec![format!("{h}:{p}")],
+        (_, _, Some(c)) => d
+            .ports
+            .iter()
+            .flatten()
+            .flat_map(|p| match *p {
+                PortSpec::Range(r) if r.from <= 1 && r.to >= 65535 => vec![format!("{c}:*")],
+                PortSpec::Range(r) => (r.from..=r.to).map(|p| format!("{c}:{p}")).collect(),
+                PortSpec::One(p) => vec![format!("{c}:{p}")],
+            })
+            .collect(),
+        _ => Vec::new(),
     }
 }
 

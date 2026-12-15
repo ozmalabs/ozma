@@ -20,8 +20,9 @@ Before the app sees a request, :class:`EdgeScope` restores what the core's
 edge carried: ``scope["client"]`` and ``scope["server"]`` from the TCP
 addresses the edge saw, the raw path of requests the edge forwarded on a
 tunnel path, and on the capability-credential routes only the
-``authorization`` header the handler checks itself
-(``x-ozma-legacy-credential-authorization``). The edge removes any
+``authorization`` header the handler checks itself, from
+``context.credential`` (ABI 1.2 route ``credential``; INT-1's
+``x-ozma-legacy-credential-authorization`` carrier is retired). The edge removes any
 client-sent ``x-ozma-legacy-*`` header, so only the core sets them. B3's
 transitional credential pass-through is gone (INT-1): the core authenticates
 every request.
@@ -124,7 +125,6 @@ async def _read_frame_then_yield(reader):
 wire.read_frame = _read_frame_then_yield
 
 CARRIER = b'x-ozma-legacy-'
-CREDENTIAL = b'x-ozma-legacy-credential-'
 TUNNELS = ('/_ozma/legacy/ws', '/_ozma/legacy/http', '/_ozma/legacy/ws/write', '/_ozma/legacy/http/credential',
            '/_ozma/legacy/http/read', '/_ozma/legacy/http/write', '/_ozma/legacy/http/admin', '/_ozma/legacy/grant')
 CAPABILITY_CONTROL = '/_ozma/legacy/capability'
@@ -316,18 +316,32 @@ async def core_bridge(receive, send):
         await _answer(send, 200, {'err': {'fault': 'invalid_request', 'message': str(error)}})
 
 
+def _route_credential(scope):
+    """The ``authorization`` value of a credential route (ABI 1.2), from
+    ``context.credential``; None elsewhere. Never logged."""
+    try:
+        from ozma_capability.asgi import capability_context
+        credential = capability_context(scope).credential
+    except (KeyError, AttributeError, TypeError):
+        return None
+    if credential is None or credential.source != 'header' or credential.name != 'authorization':
+        return None
+    return credential.value.encode('latin-1', 'replace')
+
+
 def restore_scope(scope):
     """The ASGI scope as uvicorn would have built it for the original request."""
-    headers, credentials, meta = [], [], {}
+    headers, meta = [], {}
     for name, value in scope['headers']:
-        if name.startswith(CREDENTIAL):
-            credentials.append((name[len(CREDENTIAL):], value))
-        elif name.startswith(CARRIER):
+        if name.startswith(CARRIER):
             meta[name[len(CARRIER):]] = value
         else:
             headers.append((name, value))
+    credential = _route_credential(scope)
+    if credential is not None:
+        headers.append((b'authorization', credential))
     scope = dict(scope)
-    scope['headers'] = headers + credentials
+    scope['headers'] = headers
     raw = meta.get(b'raw-path')
     if raw is not None:
         scope['raw_path'] = raw
@@ -963,8 +977,7 @@ class EdgeScope:
                     return
         token = None
         if scope['type'] in ('http', 'websocket'):
-            meta = {n[len(CARRIER):]: v for n, v in scope['headers']
-                    if n.startswith(CARRIER) and not n.startswith(CREDENTIAL)}
+            meta = {n[len(CARRIER):]: v for n, v in scope['headers'] if n.startswith(CARRIER)}
             scope = restore_scope(scope)
             if scope['path'] in TUNNELS and scope.get('raw_path', b'').decode('latin-1') in TUNNELS:
                 # A tunnel path without its carrier never comes from the edge.

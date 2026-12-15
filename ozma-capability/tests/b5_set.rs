@@ -132,8 +132,13 @@ fn cases(inputs: &Inputs, signed: &Signed) -> Vec<Case> {
     let mut no_remote = policy.clone();
     no_remote["unauthenticated"].as_object_mut().unwrap().remove("remote-access");
     out.push(Case { name: "auth-none-capability-not-in-policy", docs: all(&base), core: core.clone(), policy: no_remote });
+    // The live listing less one of its routes (B1.2: since GEN-7 the
+    // logout route is the core's, so a fixed list would name a route the
+    // manifest no longer has).
     let mut fewer = policy.clone();
-    fewer["unauthenticated"]["identity-services"]["write_routes"] = json!(["auth.logout.public", "auth.token.public"]);
+    if let Some(Value::Array(ids)) = fewer["unauthenticated"]["identity-services"].get_mut("write_routes") {
+        ids.pop();
+    }
     out.push(Case { name: "auth-none-write-route-not-listed", docs: all(&base), core: core.clone(), policy: fewer });
     let mut legacy_core = core.clone();
     legacy_core["reserved_prefixes"] = json!(["/api/v1/auth"]);

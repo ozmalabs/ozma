@@ -229,6 +229,188 @@ pub struct Route {
     /// (default 32768).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_message_bytes: Option<u64>,
+    /// ABI 1.2: a credential the handler verifies itself, which the edge
+    /// forwards only as `context.credential`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credential: Option<RouteCredential>,
+    /// ABI 1.2: how the edge renders an `ozma-node-forward` answer
+    /// (`pass_typed` is ABI 1.3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forward: Option<Forward>,
+    /// ABI 1.4: the optional browser session on an `auth: none` route.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub browser_session: Option<BrowserSession>,
+}
+
+/// `browser_session` on a route (ABI 1.4); `optional` is the one value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BrowserSession {
+    Optional,
+}
+
+/// Where the edge looks for a route credential.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CredentialIn {
+    Header,
+    Query,
+}
+
+impl CredentialIn {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            CredentialIn::Header => "header",
+            CredentialIn::Query => "query",
+        }
+    }
+}
+
+/// `scheme` of a header credential source.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CredentialScheme {
+    Bearer,
+}
+
+/// One source of a route credential (ABI 1.2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CredentialSource {
+    #[serde(rename = "in")]
+    pub in_: CredentialIn,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scheme: Option<CredentialScheme>,
+}
+
+/// Route `credential` (ABI 1.2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RouteCredential {
+    pub kind: String,
+    pub sources: Vec<CredentialSource>,
+}
+
+/// `forward.errors`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ForwardErrors {
+    #[default]
+    Map,
+    Relay,
+}
+
+/// `forward.headers`: node headers kept and headers added, in order.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ForwardHeaders {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keep: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub add: Option<serde_json::Map<String, Value>>,
+}
+
+/// A status or an inclusive range `{from, to}` of a typed-error matcher.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum StatusSpec {
+    One(u32),
+    Range(StatusRange),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StatusRange {
+    pub from: u32,
+    pub to: u32,
+}
+
+impl StatusSpec {
+    pub fn contains(&self, status: u16) -> bool {
+        let s = u32::from(status);
+        match *self {
+            StatusSpec::One(v) => v == s,
+            StatusSpec::Range(r) => r.from <= s && s <= r.to,
+        }
+    }
+}
+
+/// JSON types of the typed-error predicate subset.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum JsonType {
+    String,
+    Integer,
+    Number,
+    Boolean,
+    Null,
+    Object,
+    Array,
+}
+
+impl JsonType {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            JsonType::String => "string",
+            JsonType::Integer => "integer",
+            JsonType::Number => "number",
+            JsonType::Boolean => "boolean",
+            JsonType::Null => "null",
+            JsonType::Object => "object",
+            JsonType::Array => "array",
+        }
+    }
+}
+
+fn present<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Value>, D::Error> {
+    Value::deserialize(d).map(Some)
+}
+
+/// A property schema of a typed-error body predicate (ABI 1.3).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TypedProperty {
+    #[serde(rename = "type", default, skip_serializing_if = "Option::is_none")]
+    pub type_: Option<JsonType>,
+    /// Present even when its value is `null`.
+    #[serde(rename = "const", default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    pub const_: Option<Value>,
+    #[serde(rename = "enum", default, skip_serializing_if = "Option::is_none")]
+    pub enum_: Option<Vec<Value>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pattern: Option<String>,
+}
+
+/// A typed-error body predicate: `{"type": "object", "required", "properties"}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TypedBody {
+    #[serde(rename = "type")]
+    pub type_: String,
+    pub required: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub properties: Option<std::collections::BTreeMap<String, TypedProperty>>,
+}
+
+/// One matcher of `forward.pass_typed` (ABI 1.3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TypedMatcher {
+    pub status: Vec<StatusSpec>,
+    pub body: TypedBody,
+}
+
+/// Route `forward` (ABI 1.2).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Forward {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub errors: Option<ForwardErrors>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub headers: Option<ForwardHeaders>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pass_typed: Option<Vec<TypedMatcher>>,
 }
 
 /// A principal kind a route accepts (`service` never reaches an `http` route).
@@ -274,6 +456,11 @@ impl Route {
 
     pub fn is_unauthenticated(&self) -> bool {
         self.auth == Some(Auth::None)
+    }
+
+    /// Whether the edge takes an optional browser session here (ABI 1.4).
+    pub fn optional_session(&self) -> bool {
+        self.browser_session == Some(BrowserSession::Optional)
     }
 
     /// A WebSocket route, or one listing a method other than GET, HEAD and
@@ -424,8 +611,8 @@ pub enum EgressProtocol {
     Https,
 }
 
-/// `{protocol, host, port}` or `{profile}`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// `{protocol, host, port}`, `{protocol, cidr, ports}` (ABI 1.2) or `{profile}`.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Egress {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -434,8 +621,143 @@ pub struct Egress {
     pub host: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub port: Option<u32>,
+    /// ABI 1.2 range: a network in CIDR notation, host bits zero.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cidr: Option<String>,
+    /// ABI 1.2 range: ports or inclusive ranges.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ports: Option<Vec<PortSpec>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub profile: Option<String>,
+}
+
+impl Egress {
+    /// Whether this is an ABI 1.2 range destination.
+    pub fn is_range(&self) -> bool {
+        self.cidr.is_some()
+    }
+}
+
+/// A port or an inclusive range `{from, to}` of an egress range.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum PortSpec {
+    One(u32),
+    Range(PortRange),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PortRange {
+    pub from: u32,
+    pub to: u32,
+}
+
+impl PortSpec {
+    pub fn contains(&self, port: u32) -> bool {
+        match *self {
+            PortSpec::One(p) => p == port,
+            PortSpec::Range(r) => r.from <= port && port <= r.to,
+        }
+    }
+}
+
+/// A parsed CIDR network: address and prefix length, host bits zero.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Cidr {
+    pub addr: std::net::IpAddr,
+    pub prefix: u8,
+}
+
+impl Cidr {
+    /// Parse `a.b.c.d/n` or `v6/n`; `Err` names why (prefix too long, host bits set).
+    pub fn parse(s: &str) -> Result<Cidr, String> {
+        let (a, p) = s.split_once('/').ok_or_else(|| format!("cidr {s:?}: no prefix length"))?;
+        let addr: std::net::IpAddr = a.parse().map_err(|_| format!("cidr {s:?}: {a} is not an IP address"))?;
+        if p.is_empty() || !p.bytes().all(|b| b.is_ascii_digit()) || (p.len() > 1 && p.starts_with('0')) {
+            return Err(format!("cidr {s:?}: {p} is not a valid netmask"));
+        }
+        let prefix: u32 = p.parse().map_err(|_| format!("cidr {s:?}: {p} is not a valid netmask"))?;
+        let bits = if addr.is_ipv4() { 32 } else { 128 };
+        if prefix > bits {
+            return Err(format!("cidr {s:?}: {p} is not a valid netmask"));
+        }
+        let value = Self::bits(addr);
+        let mask = if prefix == 0 { 0 } else { u128::MAX << (128 - prefix) };
+        let value_aligned = value << (128 - bits);
+        if value_aligned & !mask != 0 {
+            return Err(format!("cidr {s:?}: {s} has host bits set"));
+        }
+        Ok(Cidr { addr, prefix: prefix as u8 })
+    }
+
+    fn bits(addr: std::net::IpAddr) -> u128 {
+        match addr {
+            std::net::IpAddr::V4(a) => u128::from(u32::from(a)),
+            std::net::IpAddr::V6(a) => u128::from(a),
+        }
+    }
+
+    /// Whether `addr` (same family) is in the network.
+    pub fn contains(&self, addr: std::net::IpAddr) -> bool {
+        if addr.is_ipv4() != self.addr.is_ipv4() {
+            return false;
+        }
+        let bits = if addr.is_ipv4() { 32 } else { 128 };
+        let shift = 128 - bits;
+        let mask = if self.prefix == 0 { 0 } else { u128::MAX << (128 - u32::from(self.prefix)) };
+        ((Self::bits(addr) << shift) & mask) == ((Self::bits(self.addr) << shift) & mask)
+    }
+}
+
+/// The revision 5 range checks beyond the schema: a parseable network with
+/// host bits zero, port ranges that ascend.
+pub fn check_egress_range(where_: &str, e: &Egress) -> Result<(), ManifestError> {
+    if let Some(c) = &e.cidr {
+        Cidr::parse(c).map_err(|m| rule(format!("{where_}: {m}")))?;
+    }
+    for p in e.ports.iter().flatten() {
+        if let PortSpec::Range(r) = p {
+            if r.from > r.to {
+                return Err(rule(format!("{where_}: port range {}-{} is empty", r.from, r.to)));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The schema shape of one egress destination (host form, range or profile).
+pub fn valid_egress_shape(e: &Egress) -> bool {
+    match (e.protocol, &e.host, e.port, &e.cidr, &e.ports, &e.profile) {
+        (Some(_), Some(host), Some(port), None, None, None) => naming::valid_egress_host(host) && (1..=65535).contains(&port),
+        (Some(_), None, None, Some(cidr), Some(ports), None) => valid_cidr_text(cidr) && valid_ports(ports),
+        (None, None, None, None, None, Some(profile)) => naming::valid_id(profile),
+        _ => false,
+    }
+}
+
+/// The schema's `cidr` pattern and length.
+fn valid_cidr_text(c: &str) -> bool {
+    if c.len() > 49 {
+        return false;
+    }
+    let Some((a, p)) = c.split_once('/') else { return false };
+    let v4 = {
+        let parts: Vec<&str> = a.split('.').collect();
+        parts.len() == 4
+            && parts.iter().all(|x| (1..=3).contains(&x.len()) && x.bytes().all(|b| b.is_ascii_digit()))
+            && (1..=2).contains(&p.len())
+    };
+    let v6 = !a.is_empty() && a.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b) || b == b':' || b == b'.') && (1..=3).contains(&p.len());
+    p.bytes().all(|b| b.is_ascii_digit()) && (v4 || v6)
+}
+
+fn valid_ports(ports: &[PortSpec]) -> bool {
+    (1..=16).contains(&ports.len())
+        && ports.iter().all(|p| match *p {
+            PortSpec::One(v) => (1..=65535).contains(&v),
+            PortSpec::Range(r) => (1..=65535).contains(&r.from) && (1..=65535).contains(&r.to),
+        })
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -692,6 +1014,160 @@ fn max_items<T>(v: &[T], max: usize, what: &str) -> Result<(), ManifestError> {
     Ok(())
 }
 
+fn credential_schema(r: &Route, c: &RouteCredential) -> Result<(), ManifestError> {
+    let kind = c.kind.as_bytes();
+    let kind_ok = !kind.is_empty()
+        && kind.len() <= 64
+        && (kind[0].is_ascii_lowercase() || kind[0].is_ascii_digit())
+        && kind.iter().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'_' || *b == b'-');
+    if !kind_ok {
+        return Err(schema(format!("route {}: credential kind", r.id)));
+    }
+    if c.sources.is_empty() || c.sources.len() > 4 {
+        return Err(schema(format!("route {}: credential sources must hold 1 to 4 entries", r.id)));
+    }
+    for src in &c.sources {
+        let n = src.name.as_bytes();
+        if n.is_empty() || n.len() > 64 || !n.iter().all(|b| b.is_ascii_alphanumeric() || b"._~-".contains(b)) {
+            return Err(schema(format!("route {}: credential source name", r.id)));
+        }
+        if src.in_ == CredentialIn::Query && src.scheme.is_some() {
+            return Err(schema(format!("route {}: scheme is for header sources", r.id)));
+        }
+    }
+    Ok(())
+}
+
+fn forward_header_name(n: &str) -> bool {
+    let b = n.as_bytes();
+    !b.is_empty()
+        && b.len() <= 64
+        && (b[0].is_ascii_lowercase() || b[0].is_ascii_digit())
+        && b.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'-')
+}
+
+/// A `const` or `enum` value of the predicate subset: a string of at most
+/// 256 characters, an integer within ±(2^53 − 1), a boolean or null.
+fn typed_scalar(v: &Value) -> bool {
+    const MAX: f64 = 9_007_199_254_740_991.0;
+    match v {
+        Value::String(s) => s.chars().count() <= 256,
+        Value::Bool(_) | Value::Null => true,
+        Value::Number(n) => {
+            if let Some(i) = n.as_i64() {
+                i.unsigned_abs() <= MAX as u64
+            } else if n.as_u64().is_some() {
+                false
+            } else {
+                n.as_f64().is_some_and(|f| f.is_finite() && f.fract() == 0.0 && f.abs() <= MAX)
+            }
+        }
+        _ => false,
+    }
+}
+
+/// The schema's `pattern` grammar: `^lit` or `^(lit|lit...)` with up to
+/// eight literals of `[A-Za-z0-9_-]` and `\.`, each 1 to 64 units.
+pub fn valid_typed_pattern(p: &str) -> bool {
+    fn literal(s: &str) -> bool {
+        let b = s.as_bytes();
+        let (mut i, mut units) = (0, 0);
+        while i < b.len() {
+            if b[i] == b'\\' {
+                if b.get(i + 1) != Some(&b'.') {
+                    return false;
+                }
+                i += 2;
+            } else if b[i].is_ascii_alphanumeric() || b[i] == b'_' || b[i] == b'-' {
+                i += 1;
+            } else {
+                return false;
+            }
+            units += 1;
+        }
+        (1..=64).contains(&units)
+    }
+    let Some(body) = p.strip_prefix('^') else { return false };
+    match body.strip_prefix('(').and_then(|r| r.strip_suffix(')')) {
+        Some(inner) => {
+            let alts: Vec<&str> = inner.split('|').collect();
+            alts.len() <= 8 && alts.iter().all(|a| literal(a))
+        }
+        None => literal(body),
+    }
+}
+
+fn forward_schema(r: &Route, f: &Forward) -> Result<(), ManifestError> {
+    let bad = |what: &str| schema(format!("route {}: forward {what}", r.id));
+    if let Some(h) = &f.headers {
+        if let Some(keep) = &h.keep {
+            let unique: BTreeSet<_> = keep.iter().collect();
+            if keep.len() > 32 || unique.len() != keep.len() || !keep.iter().all(|n| forward_header_name(n)) {
+                return Err(bad("headers keep"));
+            }
+        }
+        if let Some(add) = &h.add {
+            if add.len() > 16
+                || !add.iter().all(|(n, v)| forward_header_name(n) && v.as_str().is_some_and(|s| s.chars().count() <= 1024))
+            {
+                return Err(bad("headers add"));
+            }
+        }
+    }
+    if let Some(pt) = &f.pass_typed {
+        if pt.is_empty() || pt.len() > 8 {
+            return Err(bad("pass_typed must hold 1 to 8 matchers"));
+        }
+        for m in pt {
+            if m.status.is_empty() || m.status.len() > 16 {
+                return Err(bad("pass_typed status must hold 1 to 16 entries"));
+            }
+            for st in &m.status {
+                let ok = match *st {
+                    StatusSpec::One(v) => (400..=599).contains(&v) && v != 401 && v != 403,
+                    StatusSpec::Range(x) => (400..=599).contains(&x.from) && (400..=599).contains(&x.to),
+                };
+                if !ok {
+                    return Err(bad("pass_typed status"));
+                }
+            }
+            let b = &m.body;
+            let unique: BTreeSet<_> = b.required.iter().collect();
+            if b.type_ != "object"
+                || b.required.is_empty()
+                || b.required.len() > 16
+                || unique.len() != b.required.len()
+                || !b.required.iter().all(|n| (1..=64).contains(&n.chars().count()))
+            {
+                return Err(bad("pass_typed body"));
+            }
+            for (name, prop) in b.properties.iter().flatten() {
+                if !(1..=64).contains(&name.chars().count()) {
+                    return Err(bad("pass_typed property name"));
+                }
+                if prop.type_.is_none() && prop.const_.is_none() && prop.enum_.is_none() && prop.pattern.is_none() {
+                    return Err(bad("pass_typed property schema is empty"));
+                }
+                if prop.const_.as_ref().is_some_and(|v| !typed_scalar(v)) {
+                    return Err(bad("pass_typed const"));
+                }
+                if let Some(e) = &prop.enum_ {
+                    if e.is_empty() || e.len() > 16 || !e.iter().all(typed_scalar) {
+                        return Err(bad("pass_typed enum"));
+                    }
+                }
+                if prop.pattern.as_deref().is_some_and(|p| !valid_typed_pattern(p)) {
+                    return Err(bad("pass_typed pattern"));
+                }
+            }
+            if b.properties.as_ref().is_some_and(|p| p.len() > 16) {
+                return Err(bad("pass_typed properties"));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// What the JSON schema checks beyond the serde shape.
 pub fn validate_schema(m: &Manifest, signatures: &[SignatureDoc]) -> Result<(), ManifestError> {
     if !naming::valid_id(&m.id) {
@@ -810,6 +1286,20 @@ pub fn validate_schema(m: &Manifest, signatures: &[SignatureDoc]) -> Result<(), 
                 return Err(schema(format!("route {}: max_message_bytes is for websocket routes", r.id)));
             }
         }
+        if let Some(c) = &r.credential {
+            credential_schema(r, c)?;
+        }
+        if let Some(f) = &r.forward {
+            forward_schema(r, f)?;
+        }
+        if r.browser_session.is_some()
+            && (r.auth != Some(Auth::None) || r.kind != RouteKind::Http || r.methods.iter().any(|m| !m.is_safe()))
+        {
+            return Err(schema(format!(
+                "route {}: browser_session needs auth none, kind http and only GET, HEAD and OPTIONS",
+                r.id
+            )));
+        }
     }
     if let Some(claims) = &m.host_routes {
         max_items(claims, 64, "host routes")?;
@@ -840,15 +1330,8 @@ pub fn validate_schema(m: &Manifest, signatures: &[SignatureDoc]) -> Result<(), 
             return Err(schema("network leases are read-write"));
         }
         if let Some(e) = &l.egress {
-            let destination = match (e.protocol, &e.host, e.port, &e.profile) {
-                (Some(_), Some(host), Some(port), None) => {
-                    naming::valid_egress_host(host) && (1..=65535).contains(&port)
-                }
-                (None, None, None, Some(profile)) => naming::valid_id(profile),
-                _ => false,
-            };
-            if !destination {
-                return Err(schema("egress must be {protocol, host, port} or {profile}"));
+            if !valid_egress_shape(e) {
+                return Err(schema("egress must be {protocol, host, port}, {protocol, cidr, ports} or {profile}"));
             }
         }
     }
@@ -962,6 +1445,32 @@ pub fn validate_rules(m: &Manifest, matcher: &dyn RouteMatcher) -> Result<(), Ma
             )));
         }
     }
+    for (minor, used) in [(2, abi12_manifest_features(m)), (3, abi13_manifest_features(m)), (4, abi14_manifest_features(m))] {
+        if m.contract.minor < minor && !used.is_empty() {
+            return Err(rule(format!(
+                "{}: uses ABI 1.{minor} ({}) but declares contract {}",
+                m.id,
+                used.join("; "),
+                m.contract
+            )));
+        }
+    }
+    for r in &m.routes {
+        if r.browser_session.is_some() {
+            check_optional_session(&m.id, r)?;
+        }
+        if r.credential.is_some() {
+            check_credential_route(&m.id, r)?;
+        }
+        if r.forward.is_some() {
+            check_forward_policy(&m.id, r)?;
+        }
+    }
+    for l in &m.resources {
+        if let Some(e) = l.egress.as_ref().filter(|e| e.is_range()) {
+            check_egress_range(&format!("{}: lease {}", m.id, l.id), e)?;
+        }
+    }
     if m.ping_timeout_ms() >= m.ping_interval_ms() {
         return Err(rule(format!("{}: ping_timeout_ms must be less than ping_interval_ms", m.id)));
     }
@@ -1027,4 +1536,196 @@ pub fn abi_manifest_features(m: &Manifest) -> Vec<String> {
         }
     }
     used
+}
+
+/// The ABI 1.2 fields a manifest uses: route `credential` and `forward`,
+/// egress ranges.
+pub fn abi12_manifest_features(m: &Manifest) -> Vec<String> {
+    let mut used = Vec::new();
+    for r in &m.routes {
+        if r.credential.is_some() {
+            used.push(format!("route {} credential", r.id));
+        }
+        if r.forward.is_some() {
+            used.push(format!("route {} forward", r.id));
+        }
+    }
+    for l in &m.resources {
+        if l.egress.as_ref().is_some_and(Egress::is_range) {
+            used.push(format!("lease {} egress range", l.id));
+        }
+    }
+    used
+}
+
+/// The ABI 1.3 fields a manifest uses: route `forward.pass_typed`.
+pub fn abi13_manifest_features(m: &Manifest) -> Vec<String> {
+    m.routes
+        .iter()
+        .filter(|r| r.forward.as_ref().is_some_and(|f| f.pass_typed.is_some()))
+        .map(|r| format!("route {} forward pass_typed", r.id))
+        .collect()
+}
+
+/// The ABI 1.4 fields a manifest uses: route `browser_session`.
+pub fn abi14_manifest_features(m: &Manifest) -> Vec<String> {
+    m.routes.iter().filter(|r| r.browser_session.is_some()).map(|r| format!("route {} browser_session", r.id)).collect()
+}
+
+/// Route `browser_session` (ABI 1.4): only on `auth: none` `http` routes
+/// whose methods are all safe, since a browser sends the cookie cross-site.
+pub fn check_optional_session(capability: &str, r: &Route) -> Result<(), ManifestError> {
+    let at = format!("{capability}: route {} browser_session", r.id);
+    if r.auth != Some(Auth::None) {
+        return Err(rule(format!("{at} needs auth none; an authenticated route uses local policy browser_session")));
+    }
+    if r.kind != RouteKind::Http {
+        return Err(rule(format!("{at} is for http routes")));
+    }
+    if r.methods.iter().any(|m| !m.is_safe()) {
+        return Err(rule(format!("{at} allows only GET, HEAD and OPTIONS")));
+    }
+    Ok(())
+}
+
+/// Header names that are never a credential source.
+pub const CREDENTIAL_SOURCE_FORBIDDEN: [&str; 13] = [
+    "cookie",
+    "proxy-authorization",
+    "x-ozma-client-cert",
+    "host",
+    "content-length",
+    "content-type",
+    "connection",
+    "keep-alive",
+    "proxy-connection",
+    "te",
+    "trailer",
+    "transfer-encoding",
+    "upgrade",
+];
+
+/// Route `credential` (ABI 1.2): never a credential the edge consumes
+/// itself; sources unique, header names lowercase.
+pub fn check_credential_route(capability: &str, r: &Route) -> Result<(), ManifestError> {
+    let Some(c) = &r.credential else { return Ok(()) };
+    let mut seen = BTreeSet::new();
+    for src in &c.sources {
+        let name = src.name.as_str();
+        let at = format!("{capability}: route {} credential source {} {name}", r.id, src.in_.as_str());
+        if !seen.insert((src.in_, name)) {
+            return Err(rule(format!("{at} is repeated")));
+        }
+        match src.in_ {
+            CredentialIn::Header => {
+                if name != name.to_ascii_lowercase() {
+                    return Err(rule(format!("{at} must be lowercase")));
+                }
+                if CREDENTIAL_SOURCE_FORBIDDEN.contains(&name) || name.starts_with("ozma-") {
+                    return Err(rule(format!("{at} is not a credential source")));
+                }
+                if name == "authorization" && !r.is_unauthenticated() {
+                    return Err(rule(format!(
+                        "{at}: the edge authenticates the principal with authorization; only an auth none route may take it as a credential"
+                    )));
+                }
+            }
+            CredentialIn::Query => {
+                if name == "token" && r.kind == RouteKind::Websocket && !r.is_unauthenticated() {
+                    return Err(rule(format!("{at}: the edge authenticates the upgrade with ?token=")));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Node response headers `forward` may keep by default.
+pub const FORWARD_HEADERS_DEFAULT: [&str; 7] =
+    ["content-type", "cache-control", "etag", "last-modified", "content-range", "accept-ranges", "content-disposition"];
+
+/// Header names `forward.headers` may never keep or add.
+pub fn forward_header_forbidden(name: &str) -> bool {
+    const FORBIDDEN: [&str; 14] = [
+        "set-cookie",
+        "www-authenticate",
+        "proxy-authenticate",
+        "content-length",
+        "authorization",
+        "cookie",
+        "proxy-authorization",
+        "connection",
+        "keep-alive",
+        "proxy-connection",
+        "te",
+        "trailer",
+        "transfer-encoding",
+        "upgrade",
+    ];
+    FORBIDDEN.contains(&name) || name.starts_with("ozma-") || name.starts_with("access-control-")
+}
+
+/// JSON Schema's type test for one of the subset's types: `integer` is any
+/// number with a zero fractional part (`1.0` included).
+pub fn json_type_is(v: &Value, t: JsonType) -> bool {
+    match (t, v) {
+        (JsonType::String, Value::String(_))
+        | (JsonType::Boolean, Value::Bool(_))
+        | (JsonType::Null, Value::Null)
+        | (JsonType::Object, Value::Object(_))
+        | (JsonType::Array, Value::Array(_))
+        | (JsonType::Number, Value::Number(_)) => true,
+        (JsonType::Integer, Value::Number(n)) => crate::canonical::number_is_integral(n),
+        _ => false,
+    }
+}
+
+/// Route `forward` (ABI 1.2): http routes only; `keep` and `add` never
+/// name a credential, cookie, challenge, hop-by-hop, `ozma-` or CORS
+/// header. `pass_typed` (ABI 1.3) only with `errors: map`, never 401 or
+/// 403, ranges ascending, `pattern` only on a string property.
+pub fn check_forward_policy(capability: &str, r: &Route) -> Result<(), ManifestError> {
+    let Some(f) = &r.forward else { return Ok(()) };
+    let at = format!("{capability}: route {} forward", r.id);
+    if r.kind != RouteKind::Http {
+        return Err(rule(format!("{at} is for http routes")));
+    }
+    if let Some(h) = &f.headers {
+        let names = h.keep.iter().flatten().map(String::as_str).chain(h.add.iter().flat_map(|a| a.keys().map(String::as_str)));
+        for name in names {
+            if forward_header_forbidden(name) {
+                return Err(rule(format!("{at} header {name} is not allowed")));
+            }
+        }
+    }
+    let Some(pt) = &f.pass_typed else { return Ok(()) };
+    if f.errors.unwrap_or_default() != ForwardErrors::Map {
+        return Err(rule(format!("{at} pass_typed needs errors map; relay passes every node error")));
+    }
+    for (i, m) in pt.iter().enumerate() {
+        for st in &m.status {
+            match *st {
+                StatusSpec::One(v) if v == 401 || v == 403 => {
+                    return Err(rule(format!("{at} pass_typed {i} lists {v}: a node 401 or 403 is never passed")))
+                }
+                StatusSpec::Range(x) if x.from > x.to => {
+                    return Err(rule(format!("{at} pass_typed {i} range {}-{} is empty", x.from, x.to)))
+                }
+                _ => {}
+            }
+        }
+        for (name, prop) in m.body.properties.iter().flatten() {
+            if prop.pattern.is_some() && prop.type_ != Some(JsonType::String) {
+                return Err(rule(format!("{at} pass_typed {i} property {name}: pattern needs type string")));
+            }
+            if let Some(t) = prop.type_ {
+                for v in prop.const_.iter().chain(prop.enum_.iter().flatten()) {
+                    if !json_type_is(v, t) {
+                        return Err(rule(format!("{at} pass_typed {i} property {name}: {v} is not of type {}", t.as_str())));
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
 }

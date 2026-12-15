@@ -142,6 +142,16 @@ pub trait HelloGate {
     fn core_receipts(&self) -> CoreReceipts {
         CoreReceipts::Lost
     }
+    /// What a plain ABI 1.2 hello reports: `kept` for a first connection
+    /// of a generation unless the core restarted with its receipts lost
+    /// (revision 5). By default the core's receipt state for a generation
+    /// it knows of, else `kept`.
+    fn plain_core_receipts(&self, binding: &Binding) -> CoreReceipts {
+        match self.registered(binding) {
+            Some(_) => self.core_receipts(),
+            None => CoreReceipts::Kept,
+        }
+    }
 }
 
 /// A [`HelloGate`] over two closures (handles and manifests), without
@@ -259,7 +269,14 @@ pub struct CoreConnection {
     pub outstanding: HashMap<String, Sent>,
     /// Streams from the capability (response bodies, WebSocket messages).
     pub streams: StreamReceiver,
+    /// Refused hellos on this unbound connection (revision 5: at most
+    /// [`MAX_HELLO_ATTEMPTS`], then the connection closes).
+    pub refused_hellos: u32,
 }
+
+/// Refused hellos the core answers on one connection; it closes the
+/// connection after replying to the last one (revision 5).
+pub const MAX_HELLO_ATTEMPTS: u32 = 4;
 
 impl CoreConnection {
     pub fn new(core_abi: Abi, receipt_ttl_ms: u64, stream_window: u32) -> Self {
@@ -273,6 +290,7 @@ impl CoreConnection {
             closed: false,
             outstanding: HashMap::new(),
             streams: StreamReceiver::new(stream_window as usize),
+            refused_hellos: 0,
         }
     }
 
@@ -292,8 +310,21 @@ impl CoreConnection {
         self.bound = Some(binding);
     }
 
-    /// The `hello` result for a binding.
+    /// The `hello` result for a binding. `readmitted` is the receipt state
+    /// of an accepted readmit; `receipts` the core's receipt state, which
+    /// every ABI 1.2 result carries (revision 5).
     pub fn hello_result(&self, binding: &Binding, contract: Abi, readmitted: Option<CoreReceipts>) -> HelloResult {
+        self.hello_result_with(binding, contract, readmitted, CoreReceipts::Kept)
+    }
+
+    /// [`Self::hello_result`] with the receipt state a plain 1.2 hello reports.
+    pub fn hello_result_with(
+        &self,
+        binding: &Binding,
+        contract: Abi,
+        readmitted: Option<CoreReceipts>,
+        receipts: CoreReceipts,
+    ) -> HelloResult {
         HelloResult {
             contract,
             capability: binding.capability.clone(),
@@ -303,8 +334,17 @@ impl CoreConnection {
             stream_window: self.stream_window,
             readmitted: readmitted.map(|_| true),
             phase: readmitted.map(|_| ReadmitPhase::Registered),
-            core_receipts: readmitted,
+            core_receipts: readmitted.or((contract.minor >= 2).then_some(receipts)),
         }
+    }
+
+    /// Whether `id` names a stream open on this connection in either
+    /// direction: one the capability sends, or an `http` or `rpc` exchange
+    /// the core started and still awaits (revision 5, one ID space).
+    pub fn stream_id_open(&self, id: &str) -> bool {
+        self.streams.is_open(id)
+            || self.streams.kind(id).is_some()
+            || matches!(self.outstanding.get(id), Some(Sent::Http(_) | Sent::HttpHead | Sent::Rpc | Sent::RpcStream))
     }
 
     /// Classify one frame body.
@@ -321,6 +361,8 @@ impl CoreConnection {
                 if self.bound.is_none() {
                     return Err(ReceiveError::Close("first frame must be hello".into()));
                 }
+                // Below 1.3 a result with a code is not an envelope.
+                response.check_minor(self.minor).map_err(to_close)?;
                 let Some(sent) = self.outstanding.remove(&response.request_id) else {
                     return Ok(Received::Discard);
                 };
@@ -346,7 +388,7 @@ impl CoreConnection {
                     request_id: response.request_id,
                     sent,
                     invalid: checked.is_none(),
-                    result: checked.unwrap_or(Err(Fault::BackendUnavailable)),
+                    result: checked.unwrap_or(Err(Fault::BackendUnavailable.into())),
                 })
             }
             Envelope::Request {
@@ -381,9 +423,20 @@ impl CoreConnection {
                     let Request::Hello(hello) = &env.request else {
                         return Err(ReceiveError::Close("first frame must be hello".into()));
                     };
-                    let (binding, contract, readmitted) = decide_hello(self.core_abi, hello, gate).map_err(refuse)?;
+                    let (binding, contract, readmitted) = match decide_hello(self.core_abi, hello, gate) {
+                        Ok(d) => d,
+                        Err(f) => {
+                            // A refused hello leaves the connection open and
+                            // unbound, up to MAX_HELLO_ATTEMPTS refusals.
+                            self.refused_hellos += 1;
+                            if self.refused_hellos >= MAX_HELLO_ATTEMPTS {
+                                self.closed = true;
+                            }
+                            return Err(refuse(f));
+                        }
+                    };
                     let manifest = gate.manifest(&binding);
-                    let result = self.hello_result(&binding, contract, readmitted);
+                    let result = self.hello_result_with(&binding, contract, readmitted, gate.plain_core_receipts(&binding));
                     self.bind(binding.clone(), contract, manifest);
                     return Ok(Received::Hello(Box::new(HelloAccepted {
                         request_id: env.request_id,
@@ -401,6 +454,12 @@ impl CoreConnection {
                 }
                 check_sender(&env, Sender::Capability).map_err(refuse)?;
                 check_abi(&env.request, self.minor).map_err(refuse)?;
+                if matches!(env.operation(), Operation::Http | Operation::Rpc) && self.stream_id_open(&env.request_id) {
+                    return Err(refuse(FaultError::new(
+                        Fault::Conflict,
+                        format!("{} names an open stream on this connection", env.request_id),
+                    )));
+                }
                 if let Some(m) = &self.manifest {
                     match &env.request {
                         Request::Rpc(p) => check_call(m, &p.contract, p.major, &p.method).map_err(refuse)?,
@@ -494,6 +553,46 @@ pub fn check_context(route: &Route, context: &HttpContext, scopes: ScopeRule) ->
         ));
     }
     let cert_missing = route.client_cert == Some(ClientCertMode::Required) && context.client_cert.is_none();
+    if let Some(got) = &context.credential {
+        let Some(declared) = &route.credential else {
+            return Err(FaultError::new(Fault::InvalidRequest, format!("route {} takes no credential", route.id)));
+        };
+        if got.kind != declared.kind || !declared.sources.iter().any(|s| s.in_ == got.in_ && s.name == got.name) {
+            return Err(FaultError::new(
+                Fault::InvalidRequest,
+                format!("route {} credential does not match its declaration", route.id),
+            ));
+        }
+    }
+    if let Some(flag) = context.auth_failed {
+        if !route.optional_session() {
+            return Err(FaultError::new(
+                Fault::InvalidRequest,
+                format!("route {} takes no optional browser session", route.id),
+            ));
+        }
+        if !flag || context.principal.is_some() {
+            return Err(FaultError::new(Fault::InvalidRequest, "auth_failed is true and only without a principal"));
+        }
+    }
+    if route.is_unauthenticated() && route.optional_session() && context.principal.is_some() {
+        // Revision 7: exactly a browser-session user principal, with its
+        // session and current scopes; no scope check (the route has none).
+        let ok = context.principal.as_ref().is_some_and(|p| p.kind == crate::context::PrincipalKind::User)
+            && context.auth_method == Some(crate::context::AuthMethod::BrowserSession)
+            && context.session.is_some()
+            && context.scopes.as_ref().is_some_and(|s| !s.is_empty());
+        if !ok {
+            return Err(FaultError::new(
+                Fault::InvalidRequest,
+                format!("route {} admits only a browser-session user principal", route.id),
+            ));
+        }
+        if cert_missing {
+            return Err(FaultError::new(Fault::Denied, format!("route {} needs a client certificate", route.id)));
+        }
+        return Ok(());
+    }
     if route.is_unauthenticated() {
         if context.principal.is_some() || context.scopes.is_some() {
             return Err(FaultError::new(
@@ -750,4 +849,14 @@ pub fn exchange_call(x: &Exchange) -> Result<Option<String>, FaultError> {
         None => {}
     }
     Ok(Some(x.request_id.clone()))
+}
+
+/// One stream ID space per connection (revision 5): an `http` or `rpc`
+/// request whose ID names a stream open on the connection, in either
+/// direction, is answered `conflict` as an inbound check (no receipt).
+pub fn check_stream_id(operation: &str, request_id: &str, open: &dyn Fn(&str) -> bool) -> Result<(), FaultError> {
+    if matches!(operation, "http" | "rpc") && open(request_id) {
+        return Err(FaultError::new(Fault::Conflict, format!("{request_id} names an open stream on this connection")));
+    }
+    Ok(())
 }

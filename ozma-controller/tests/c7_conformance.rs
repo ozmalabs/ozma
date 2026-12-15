@@ -383,7 +383,7 @@ async fn world() -> World {
     })
     .unwrap();
     let mut config = HostConfig::new(ozma_controller::legacy::core_descriptor());
-    config.node_forward = Some(nodes.clone());
+    config.node_forwarder = Some(nodes.clone());
     let host = Host::new(config, verifier(), core.clone());
     let _ = host_cell.set(host.clone());
     core.attach(&host);
@@ -881,7 +881,22 @@ async fn c7_core_contract_conformance() {
     assert_eq!(forwarded.1["target"], "/display/frame", "the node's answer reached the client");
     *w.stubs["remote-access"].plan.lock().unwrap() = Some(HttpPlan::Forward { node_id: "n1".into(), path: "/display/forbidden".into() });
     let out = w.host.http(get("/c7/remote-access", user(&[Scope::Read]))).await;
-    assert!(matches!(out, HttpOutcome::Fault(Fault::BackendUnavailable)), "outside the prefix or node 403: never relayed: {out:?}");
+    // A4.5 through B1.2's NodeForwarder (INT-2): a node 403 is 502
+    // `node_credential_rejected`, never relayed.
+    match &out {
+        HttpOutcome::Response { status: 502, body: ReplyBody::Bytes(b), .. } => {
+            let v: Value = serde_json::from_slice(b).unwrap();
+            assert_eq!(v["detail"]["code"], "node_credential_rejected", "{v}");
+        }
+        other => panic!("node 403: never relayed: {other:?}"),
+    }
+    // Outside the handle's prefix: the core refuses the handle, the edge
+    // answers 502 `Node unreachable` and the node sees nothing.
+    let before = w.node_log.lock().unwrap().seen.len();
+    *w.stubs["remote-access"].plan.lock().unwrap() = Some(HttpPlan::Forward { node_id: "n1".into(), path: "/other".into() });
+    let out = w.host.http(get("/c7/remote-access", user(&[Scope::Read]))).await;
+    assert!(matches!(out, HttpOutcome::Response { status: 502, .. }), "outside the prefix: {out:?}");
+    assert_eq!(w.node_log.lock().unwrap().seen.len(), before, "a refused handle reaches no node");
     *w.stubs["remote-access"].plan.lock().unwrap() = None;
     report.insert("gateway".into(), json!({"bearer_injected": true, "outside_prefix": 403, "wrong_method": 403, "after_revoke": 403, "edge_forward_status": forwarded.0}));
 
