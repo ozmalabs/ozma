@@ -24,16 +24,28 @@
 //! `legacy` only; it is not a manifest field or a contract change, and is
 //! removed at C1 when the core authenticates.
 //!
-//! Requests that resolve to a grid route (P1, [`crate::grid`]) go through
-//! the [`GridGate`] first. When the grid is served by the legacy capability
-//! they then take the path above. Otherwise none of 3 and 4 applies: no
-//! carrier header reaches the grid worker, the credentials stay in their
-//! headers for the authenticator (the legacy JWT shim, [`crate::auth`]),
-//! and the host strips them before forwarding. With `legacy_error_bodies`
-//! the edge answers missing credentials and missing scopes itself, with the
-//! legacy controller's bodies and scope rule. Every grid request is logged
-//! on target `ozma_controller::audit` with the implementation that served
-//! it and who answered.
+//! Requests that resolve to a route of a capability in the catalog
+//! ([`crate::selection`]) take the split path instead:
+//!
+//! * a CORS preflight for such a path is answered here from core-local
+//!   policy and never forwarded ([`crate::cors`], A4.4);
+//! * `HEAD` on a route that lists only `GET` is implicit (A4.4): the edge
+//!   forwards it as `GET` without an idempotency key and drops the body;
+//! * the request goes through the capability's [`Gate`]; when the legacy
+//!   capability serves it, it then takes the path above. Otherwise none of
+//!   3 and 4 applies: no carrier header reaches the worker, the credentials
+//!   stay in their headers for the authenticator (the legacy JWT shim,
+//!   [`crate::auth`]), and the host strips them before forwarding. The
+//!   edge asks the host who owns the route before dispatch and answers
+//!   `unavailable` unless it is the selected capability, so a split route
+//!   never falls through to the legacy tail without its credentials;
+//! * with `error_profile: legacy` the edge answers missing credentials and
+//!   missing scopes itself, with the legacy bodies and scope rule;
+//! * CORS is applied to every answer.
+//!
+//! Every such request is logged on target `ozma_controller::audit`
+//! (`<capability> request`) with the implementation that served it and who
+//! answered.
 
 use std::net::SocketAddr;
 
@@ -42,14 +54,18 @@ use axum::extract::Request;
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::serve::IncomingStream;
-use ozma_capability::edge::{Authenticator, Edge};
+use ozma_capability::edge::{AsyncAuthenticator, Edge};
+use ozma_capability::host::RouteLookup;
 use ozma_capability::manifest::Method;
 use ozma_capability::naming::valid_raw_path;
 use ozma_capability::Fault;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use crate::auth::legacy_has_scope;
-use crate::grid::{GridGate, GridRoute, GridRoutes, Implementation};
+use crate::config::ErrorProfile;
+use crate::cors::{is_preflight, CorsPolicy};
+use crate::selection::{Gate, Implementation, RouteTable, SplitRoute};
 
 pub use crate::legacy::{RAW_TUNNEL_PATH, TUNNEL_PREFIX, WS_TUNNEL_PATH};
 
@@ -94,18 +110,29 @@ pub struct ControllerEdge {
     pub edge: Edge,
     /// Transitional credential pass-through for the `legacy` capability.
     pub legacy_passthrough: bool,
-    /// Grid routing (P1); `None` keeps B3's behaviour.
-    pub grid: Option<GridEdge>,
+    /// Routing of catalog capabilities; `None` keeps B3's behaviour.
+    pub split: Option<SplitEdge>,
 }
 
-/// What the edge needs to route grid requests.
+/// What the edge needs to route catalog capabilities' requests.
 #[derive(Clone)]
-pub struct GridEdge {
-    pub routes: Arc<GridRoutes>,
-    pub gate: Arc<GridGate>,
+pub struct SplitEdge {
+    pub routes: Arc<RouteTable>,
+    /// Per capability ID.
+    pub gates: Arc<BTreeMap<String, Arc<Gate>>>,
     /// The authenticator the capability edge uses (the legacy JWT shim).
-    pub auth: Arc<dyn Authenticator>,
-    pub legacy_error_bodies: bool,
+    pub auth: Arc<dyn AsyncAuthenticator>,
+    pub profile: ErrorProfile,
+    pub cors: Arc<CorsPolicy>,
+}
+
+/// How a request is handled on the split path.
+enum SplitKind {
+    Route(SplitRoute),
+    /// Implicit HEAD on this GET route.
+    Head(SplitRoute),
+    /// A preflight for a path whose catalog routes serve these methods.
+    Preflight(String, Vec<Method>),
 }
 
 impl ControllerEdge {
@@ -122,9 +149,9 @@ impl ControllerEdge {
         if req.extensions().get::<ConnectInfo<ConnInfo>>().is_none() {
             req.extensions_mut().insert(ConnectInfo(conn));
         }
-        if let Some(grid) = &self.grid {
-            if let Some(route) = grid_route(grid, &req) {
-                return self.dispatch_grid(grid, route, conn, req).await;
+        if let Some(split) = &self.split {
+            if let Some(kind) = split_kind(split, &req) {
+                return self.dispatch_split(split, kind, conn, req).await;
             }
         }
         match self.prepare(conn, req) {
@@ -133,7 +160,7 @@ impl ControllerEdge {
         }
     }
 
-    async fn dispatch_grid(&self, grid: &GridEdge, route: GridRoute, conn: ConnInfo, req: Request) -> Response {
+    async fn dispatch_split(&self, split: &SplitEdge, kind: SplitKind, conn: ConnInfo, mut req: Request) -> Response {
         let method = req.method().to_string();
         let request_id = req
             .headers()
@@ -142,32 +169,63 @@ impl ControllerEdge {
             .filter(|k| ozma_capability::naming::valid_request_id(k))
             .unwrap_or("")
             .to_string();
-        let audit = |implementation, status, by| audit(&route, implementation, &method, &request_id, status, by);
-        let Some(pass) = grid.gate.enter() else {
-            audit(None, 503, "edge-gate");
-            return ozma_capability::edge::fault(Fault::Unavailable);
+        let request_headers = req.headers().clone();
+        let (route, head) = match kind {
+            SplitKind::Preflight(capability, methods) => {
+                let response = split.cors.preflight(&request_headers, &methods);
+                audit(&capability, "preflight", None, &method, &request_id, response.status().as_u16(), "edge-cors");
+                return response;
+            }
+            SplitKind::Route(r) => (r, false),
+            SplitKind::Head(r) => (r, true),
         };
+        let audit = |implementation, status, by| audit(&route.capability, &route.id, implementation, &method, &request_id, status, by);
+        let pass = split.gates.get(&route.capability).and_then(|g| g.enter());
+        let Some(pass) = pass else {
+            audit(None, 503, "edge-gate");
+            let mut r = ozma_capability::edge::fault(Fault::Unavailable);
+            split.cors.apply(&request_headers, &mut r);
+            return r;
+        };
+        if head {
+            // A4.4 implicit HEAD: forwarded as GET, keeps no receipt.
+            *req.method_mut() = axum::http::Method::GET;
+            req.headers_mut().remove("idempotency-key");
+        }
         let implementation = pass.implementation;
-        let (response, by) = if implementation == Implementation::Legacy {
+        let (mut response, by) = if implementation == Implementation::Legacy {
             match self.prepare(conn, req) {
                 Ok(req) => (self.edge.dispatch(req).await, "capability"),
                 Err(r) => (*r, "edge"),
             }
         } else {
-            match self.prepare_split(grid, &route, req) {
-                Ok(req) => (self.edge.dispatch(req).await, "capability"),
+            match self.prepare_split(split, &route, req).await {
+                Ok(req) => match self.edge.host.route_owner(Method::parse(req.method().as_str()).unwrap_or(Method::Get), req.uri().path()) {
+                    RouteLookup::Capability(o) if o.capability == route.capability => (self.edge.dispatch(req).await, "capability"),
+                    _ => (ozma_capability::edge::fault(Fault::Unavailable), "edge-owner"),
+                },
                 Err(r) => (*r, "edge-auth"),
             }
         };
+        if head {
+            // Keep the GET answer's length; the body goes.
+            use axum::body::HttpBody;
+            let exact = response.body().size_hint().exact();
+            if let (Some(n), false) = (exact, response.headers().contains_key(axum::http::header::CONTENT_LENGTH)) {
+                response.headers_mut().insert(axum::http::header::CONTENT_LENGTH, HeaderValue::from(n));
+            }
+            *response.body_mut() = axum::body::Body::empty();
+        }
+        split.cors.apply(&request_headers, &mut response);
         audit(Some(implementation), response.status().as_u16(), by);
         drop(pass);
         response
     }
 
-    /// A grid request for a capability other than `legacy`: spoofed carrier
-    /// headers removed, wire bounds checked, and with legacy error bodies
-    /// the legacy controller's credential and scope check.
-    fn prepare_split(&self, grid: &GridEdge, route: &GridRoute, mut req: Request) -> Result<Request, Box<Response>> {
+    /// A request for a capability other than `legacy`: spoofed carrier
+    /// headers removed, wire bounds checked, and with the legacy error
+    /// profile the legacy controller's credential and scope check.
+    async fn prepare_split(&self, split: &SplitEdge, route: &SplitRoute, mut req: Request) -> Result<Request, Box<Response>> {
         if req.uri().query().is_some_and(|q| q.chars().count() > MAX_QUERY_CHARS) {
             return Err(detail(StatusCode::URI_TOO_LONG, "query too long"));
         }
@@ -181,9 +239,9 @@ impl ControllerEdge {
             headers.remove(name);
         }
         check_head(req.headers(), req.uri())?;
-        if grid.legacy_error_bodies {
+        if split.profile == ErrorProfile::Legacy {
             let (parts, body) = req.into_parts();
-            match grid.auth.authenticate(&parts) {
+            match split.auth.authenticate(&parts).await {
                 None => return Err(Box::new(legacy_unauthenticated())),
                 Some(a) if !legacy_has_scope(&a.scopes, route.scope) => {
                     return Err(Box::new(legacy_scope_denied(route.scope)));
@@ -254,21 +312,38 @@ impl ControllerEdge {
     }
 }
 
-/// The grid route a request resolves to, if any. WebSocket upgrades and
+/// How a request takes the split path, if it does. WebSocket upgrades and
 /// paths no template can match stay on the legacy tunnels.
-fn grid_route(grid: &GridEdge, req: &Request) -> Option<GridRoute> {
+fn split_kind(split: &SplitEdge, req: &Request) -> Option<SplitKind> {
     let path = req.uri().path();
     if path.starts_with(TUNNEL_PREFIX) || !plain_path(path) || req.headers().contains_key(axum::http::header::UPGRADE) {
         return None;
     }
-    grid.routes.classify(Method::parse(req.method().as_str())?, path)
+    if is_preflight(req.method(), req.headers()) {
+        let (capability, methods) = split.routes.methods_at(path)?;
+        return Some(SplitKind::Preflight(capability, methods));
+    }
+    let method = Method::parse(req.method().as_str())?;
+    if let Some(r) = split.routes.classify(method, path) {
+        return Some(SplitKind::Route(r));
+    }
+    if method == Method::Head {
+        return split.routes.classify(Method::Get, path).map(SplitKind::Head);
+    }
+    None
 }
 
-fn audit(route: &GridRoute, implementation: Option<Implementation>, method: &str, request_id: &str, status: u16, answered_by: &str) {
+fn audit(
+    capability: &str,
+    route: &str,
+    implementation: Option<Implementation>,
+    method: &str,
+    request_id: &str,
+    status: u16,
+    answered_by: &str,
+) {
     let fault = match (answered_by, status) {
-        ("edge-gate", _) => "unavailable",
-        ("edge-auth", 401) => "unauthenticated",
-        ("edge-auth", 403) => "denied",
+        ("edge-gate" | "edge-owner", _) => "unavailable",
         (_, 401) => "unauthenticated",
         (_, 403) => "denied",
         (_, 503) => "unavailable",
@@ -276,9 +351,10 @@ fn audit(route: &GridRoute, implementation: Option<Implementation>, method: &str
         (_, 502) => "backend_unavailable",
         _ => "none",
     };
-    tracing::info!(target: "ozma_controller::audit", route = %route.id, method, request_id,
-        implementation = implementation.map(Implementation::as_str).unwrap_or("none"),
-        status, answered_by, fault, "grid request");
+    tracing::info!(target: "ozma_controller::audit", capability, route, method, request_id,
+        implementation = implementation.map(Implementation::holder).unwrap_or("none"),
+        selection = implementation.map(Implementation::as_str).unwrap_or("none"),
+        status, answered_by, fault, "{capability} request");
 }
 
 /// `auth_middleware`'s 401, keys in its order.
@@ -369,7 +445,7 @@ mod tests {
         ControllerEdge {
             edge: Edge::new(host, Arc::new(Anonymous)),
             legacy_passthrough: true,
-            grid: None,
+            split: None,
         }
     }
 

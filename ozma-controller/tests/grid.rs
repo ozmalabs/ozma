@@ -70,21 +70,40 @@ fn write_config(path: &Path, implementation: &str, storage: &Path, python: Optio
         .map(|b| format!("{b:02x}"))
         .collect();
     let controller_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../controller");
-    let cfg = json!({
-        "grid": {
-            "implementation": implementation,
-            "rust_mode": "in-process",
-            "python": python,
-            "controller_dir": controller_dir,
-            "storage": storage,
-            "settings": {"grid.name": "Test Grid"},
-            "egress": {"grid-desks": ["127.0.0.1/32:*"]},
-            "mdns": false,
-            "drain_timeout_ms": 5000
-        },
-        "auth": {"legacy_jwt": {"enabled": true, "public_key_hex": public}},
-        "legacy_error_bodies": compat
-    });
+    // `rust` and `compat` in P1's form (the `grid` section and
+    // `legacy_error_bodies`); every other implementation in B6's.
+    let cfg = if implementation == "rust" {
+        json!({
+            "grid": {
+                "implementation": implementation,
+                "rust_mode": "in-process",
+                "python": python,
+                "controller_dir": controller_dir,
+                "storage": storage,
+                "settings": {"grid.name": "Test Grid"},
+                "egress": {"grid-desks": ["127.0.0.1/32:*"]},
+                "mdns": false,
+                "drain_timeout_ms": 5000
+            },
+            "auth": {"legacy_jwt": {"enabled": true, "public_key_hex": public}},
+            "legacy_error_bodies": compat
+        })
+    } else {
+        json!({
+            "capabilities": {"grid": {
+                "implementation": implementation,
+                "python": python,
+                "controller_dir": controller_dir,
+                "storage": {"state": storage},
+                "settings": {"grid.name": "Test Grid"},
+                "egress": {"grid-desks": ["127.0.0.1/32:*"]},
+                "ports": {"mdns": false},
+                "drain_timeout_ms": 5000
+            }},
+            "auth": {"legacy_jwt": {"enabled": true, "public_key_hex": public}},
+            "error_profile": if compat { "legacy" } else { "a4" }
+        })
+    };
     std::fs::write(path, serde_json::to_vec_pretty(&cfg).unwrap()).unwrap();
 }
 
@@ -169,7 +188,7 @@ async fn grid_split_auth_and_switching() {
     let state = dir.path().join("state");
     let storage = dir.path().join("grid-storage");
     let cfg = dir.path().join("core.json");
-    write_config(&cfg, "rust", &storage, grid_py.as_deref(), true);
+    write_config(&cfg, "rust-inproc", &storage, grid_py.as_deref(), true);
     let controller = start(&state, &cfg, &py, &src).await;
     let base = format!("http://{}", controller.local_addr);
     let c = client();
@@ -233,11 +252,11 @@ async fn grid_split_auth_and_switching() {
     };
     tokio::time::sleep(Duration::from_millis(200)).await;
     let reload = controller.reload_handle();
-    let order: Vec<&str> = if grid_py.is_some() { vec!["python", "rust"] } else { vec!["rust"] };
+    let order: Vec<&str> = if grid_py.is_some() { vec!["python", "rust"] } else { vec![] };
     for imp in &order {
         write_config(&cfg, imp, &storage, grid_py.as_deref(), true);
         let report = reload.reload().await.unwrap();
-        assert!(report.in_flight_left_after_drain == 0, "{report:?}");
+        assert_eq!(report.switches["grid"].in_flight_left_after_drain, 0, "{report:?}");
         tokio::time::sleep(Duration::from_millis(300)).await;
         let (s, v) = send(&c, "GET", &format!("{base}/api/v1/grid/desks/d1"), Some(&read), None).await;
         assert_eq!((s, v["id"].as_str()), (200, Some("d1")), "after switching to {imp}: {v}");
@@ -267,7 +286,9 @@ async fn grid_split_auth_and_switching() {
     assert!(entries.iter().filter(|e| e["step"] == "serving").count() > order.len());
     // The lease marker names the last owner.
     let marker: Value = serde_json::from_slice(&std::fs::read(storage.join(".ozma-lease.json")).unwrap()).unwrap();
-    assert_eq!(marker["holder"], *order.last().unwrap());
+    assert_eq!(marker["holder"], "rust");
+    let epoch: u64 = std::fs::read_to_string(storage.join(".ozma-lease-epoch")).unwrap().trim().parse().unwrap();
+    assert_eq!(epoch, marker["epoch"].as_u64().unwrap(), "A4.4 epoch record follows the marker");
     controller.shutdown().await.unwrap();
 }
 
@@ -293,5 +314,37 @@ async fn a4_error_bodies_without_legacy_compatibility() {
     // The A4 scope hierarchy: write implies read.
     let (s, _) = send(&c, "GET", &format!("{base}/api/v1/grid/state"), Some(&token(&["write"], "w")), None).await;
     assert_eq!(s, 200);
+    // A4.4 implicit HEAD: the GET route's status and headers, no body.
+    let get = c.get(format!("{base}/api/v1/grid/state")).bearer_auth(token(&["read"], "r")).send().await.unwrap();
+    let get_len = get.headers()["content-length"].clone();
+    let r = c.head(format!("{base}/api/v1/grid/state")).bearer_auth(token(&["read"], "r")).send().await.unwrap();
+    assert_eq!((r.status().as_u16(), r.headers()["content-length"].clone()), (200, get_len));
+    assert!(r.bytes().await.unwrap().is_empty());
+    // CORS at the edge: preflights answered there, simple responses get the policy's headers.
+    let r = c
+        .request(reqwest::Method::OPTIONS, format!("{base}/api/v1/grid/desks/d"))
+        .header("origin", "http://example.test")
+        .header("access-control-request-method", "PUT")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 204);
+    assert_eq!(r.headers()["access-control-allow-methods"], "GET, HEAD, PUT, DELETE");
+    let r = c
+        .request(reqwest::Method::OPTIONS, format!("{base}/api/v1/grid/desks/d"))
+        .header("origin", "http://example.test")
+        .header("access-control-request-method", "PATCH")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!((r.status().as_u16(), r.headers().get("access-control-allow-origin")), (403, None));
+    let r = c
+        .get(format!("{base}/api/v1/grid/state"))
+        .bearer_auth(token(&["read"], "r"))
+        .header("origin", "http://example.test")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.headers()["access-control-allow-origin"], "*");
     controller.shutdown().await.unwrap();
 }

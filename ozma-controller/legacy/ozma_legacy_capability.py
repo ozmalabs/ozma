@@ -5,7 +5,7 @@
 Started by ``ozma-controller`` (plan node B3) with ``OZMA_CAPABILITY_SOCKET``
 and ``OZMA_CAPABILITY_LAUNCH_HANDLE`` in its environment::
 
-    python ozma_legacy_capability.py --manifest M --controller-dir D [--asgi-app MOD:ATTR] -- [main.py args]
+    python ozma_legacy_capability.py --manifest M --controller-dir D [--split-services JSON] [--asgi-app MOD:ATTR] -- [main.py args]
 
 It runs ``controller/main.py``'s own ``main()``, so configuration, every
 manager and background service, signal handling and the shutdown sequence
@@ -26,14 +26,27 @@ the edge forwarded on a tunnel path. The edge removes any client-sent
 
 ``--asgi-app MOD:ATTR`` serves that ASGI app instead of main.py (tests).
 
-Grid (plan node P1): ``main.GridService`` is replaced by
-:class:`SwitchableGrid`, which holds no grid state and answers ``503 Grid
-service not available`` (as ``build_app(grid=None)``) until the core hands
-it the grid storage lease on the control path ``/_ozma/legacy/grid``. The
-core does that only while core-local ``grid.implementation`` is ``legacy``,
-and takes it back before another implementation starts, so grid state has
-one owner. The edge refuses client requests under ``/_ozma/legacy/`` and
-strips client ``x-ozma-legacy-*`` headers, so only the core reaches it.
+Split-out capabilities (plan nodes P1, B6): ``--split-services JSON`` is the
+legacy exclusion table (``legacy/split_services.json``): per capability, the
+main.py service classes to replace. Each is replaced in main.py by a
+stand-in (:func:`switchable`) that records how main.py constructs it, holds
+no state, and answers ``503`` with the message ``build_app`` answers when the
+service is missing, until the core grants the legacy capability that
+capability's leases on the control path ``/_ozma/legacy/capability``. The
+core does that only while core-local
+``capabilities.<id>.implementation`` is ``legacy``, and takes them back
+before another implementation starts, so the capability's state has one
+owner. A grant builds the real service with main.py's arguments and the
+leased storage directories, checks the storage lease marker and fences the
+service's save method with it, then starts it.
+
+Registry bridge (B6): ``/_ozma/legacy/core`` runs the core contract's
+``nodes.*`` on main.py's ``AppState`` for split-out capabilities (the core
+does not own the node registry before the C lane), and puts events the core
+forwards onto ``state.events``.
+
+The edge refuses client requests under ``/_ozma/legacy/`` and strips client
+``x-ozma-legacy-*`` headers, so only the core reaches either path.
 """
 import asyncio
 import importlib
@@ -79,104 +92,222 @@ wire.read_frame = _read_frame_then_yield
 CARRIER = b'x-ozma-legacy-'
 CREDENTIAL = b'x-ozma-legacy-credential-'
 TUNNELS = ('/_ozma/legacy/ws', '/_ozma/legacy/http')
-GRID_CONTROL = '/_ozma/legacy/grid'
-GRID_MARKER = '.ozma-lease.json'
+CAPABILITY_CONTROL = '/_ozma/legacy/capability'
+CORE_BRIDGE = '/_ozma/legacy/core'
+MARKER = '.ozma-lease.json'
+
+# capability ID -> stand-ins main.py constructed.
+STANDINS = {}
+# Objects of main.py the bridge needs.
+LEGACY = {'state': None}
 
 
-class SwitchableGrid:
-    """``grid.GridService`` for main.py, owned by the core (see module docs).
+def switchable(capability, spec, real_cls):
+    """A stand-in class for ``real_cls`` (see the module docs)."""
 
-    main.py constructs it with the name, port and data directory it would
-    give ``GridService`` and calls ``start()``/``stop()``; ``start()`` does
-    nothing. While the core has given it the lease, every other attribute
-    is the real ``GridService``'s, built with main.py's name and port and
-    the leased directory. Otherwise attribute access raises the 503 the
-    handlers' ``_grid()`` raises when there is no grid.
-    """
+    class Standin:
+        def __init__(self, *args, **kwargs):
+            d = self.__dict__
+            d['_args'], d['_kwargs'] = args, kwargs
+            d['_inner'], d['_epochs'], d['_attrs'] = None, None, {}
+            STANDINS.setdefault(capability, []).append(self)
 
-    instance = None
+        def __getattr__(self, name):
+            inner = self.__dict__.get('_inner')
+            if inner is None:
+                from fastapi import HTTPException
+                raise HTTPException(503, spec['unavailable'])
+            return getattr(inner, name)
 
-    def __init__(self, name='Ozma Grid', port=7381, data_dir=None):
-        self.__dict__['_args'] = (name, port, data_dir)
-        self.__dict__['_inner'] = None
-        self.__dict__['_epoch'] = None
-        SwitchableGrid.instance = self
+        def __setattr__(self, name, value):
+            inner = self.__dict__.get('_inner')
+            self.__dict__['_attrs'][name] = value
+            if inner is not None:
+                setattr(inner, name, value)
 
-    def __getattr__(self, name):
-        inner = self.__dict__.get('_inner')
-        if inner is None:
-            from fastapi import HTTPException
-            raise HTTPException(503, 'Grid service not available')
-        return getattr(inner, name)
+        async def start(self):
+            log.info('%s: %s waits for the core to grant the %s leases', capability, real_cls.__name__, capability)
 
-    async def start(self):
-        log.info('grid: waiting for the core to grant the grid storage lease')
-
-    async def stop(self):
-        await self._release()
-
-    async def _activate(self, directory, epoch):
-        if self._inner is not None:
+        async def stop(self):
             await self._release()
-        import grid as grid_module
-        from pathlib import Path
-        name, port, _ = self._args
-        svc = grid_module.GridService(name=name, port=port, data_dir=Path(directory))
-        with open(os.path.join(directory, GRID_MARKER), 'rb') as f:
-            held = json.loads(f.read())
-        if held.get('holder') != 'legacy' or held.get('epoch') != epoch:
-            raise RuntimeError(f'lease marker {held} does not grant epoch {epoch} to legacy')
-        save = svc._save
 
-        def _save():
-            with open(os.path.join(directory, GRID_MARKER), 'rb') as f:
-                now = json.loads(f.read())
-            if now != held:
-                log.error('grid storage lease lost (held epoch %s, now %s); write refused', epoch, now)
-                raise RuntimeError('grid storage lease lost')
-            save()
-        svc._save = _save
-        await svc.start()
-        self.__dict__['_inner'] = svc
-        self.__dict__['_epoch'] = epoch
-        log.info('grid: storage lease epoch %s granted, serving from %s', epoch, directory)
+        async def _activate(self, leases):
+            if self.__dict__['_inner'] is not None:
+                await self._release()
+            from pathlib import Path
+            kwargs = dict(self.__dict__['_kwargs'])
+            held = {}
+            for resource, kwarg in spec.get('storage', {}).items():
+                grant = leases.get(resource)
+                if not grant:
+                    raise RuntimeError(f'no {resource} storage lease for {real_cls.__name__}')
+                directory = grant['path']
+                with open(os.path.join(directory, MARKER), 'rb') as f:
+                    marker = json.loads(f.read())
+                if marker.get('holder') != 'legacy' or marker.get('epoch') != grant['epoch']:
+                    raise RuntimeError(f'lease marker {marker} does not grant epoch {grant["epoch"]} to legacy')
+                held[directory] = marker
+                kwargs[kwarg] = Path(directory)
+            svc = real_cls(*self.__dict__['_args'], **kwargs)
+            fence = spec.get('fence')
+            if fence and held:
+                save = getattr(svc, fence)
 
-    async def _release(self):
-        svc = self.__dict__.get('_inner')
-        self.__dict__['_inner'] = None
-        self.__dict__['_epoch'] = None
-        if svc is not None:
-            await svc.stop()
-            log.info('grid: storage lease released')
+                def fenced(*a, **k):
+                    for directory, marker in held.items():
+                        with open(os.path.join(directory, MARKER), 'rb') as f:
+                            now = json.loads(f.read())
+                        if now != marker:
+                            log.error('%s storage lease lost (held epoch %s, now %s); write refused',
+                                      capability, marker.get('epoch'), now)
+                            raise RuntimeError(f'{capability} storage lease lost')
+                    return save(*a, **k)
+                setattr(svc, fence, fenced)
+            for name, value in self.__dict__['_attrs'].items():
+                setattr(svc, name, value)
+            await svc.start()
+            self.__dict__['_inner'] = svc
+            self.__dict__['_epochs'] = {k: v.get('epoch') for k, v in leases.items()}
+            log.info('%s: %s granted, leases %s', capability, real_cls.__name__, self.__dict__['_epochs'])
 
-    def status(self):
-        return {'active': self.__dict__.get('_inner') is not None, 'epoch': self.__dict__.get('_epoch')}
+        async def _release(self):
+            svc = self.__dict__.get('_inner')
+            self.__dict__['_inner'] = None
+            self.__dict__['_epochs'] = None
+            if svc is not None:
+                await svc.stop()
+                log.info('%s: %s released', capability, real_cls.__name__)
+
+        def _status(self):
+            return self.__dict__.get('_inner') is not None, self.__dict__.get('_epochs')
+
+    Standin.__name__ = Standin.__qualname__ = f'Switchable{real_cls.__name__}'
+    return Standin
 
 
-async def grid_control(receive, send):
+def install_standins(controller_main, table):
+    """Replace main.py's service classes named in the exclusion table."""
+    for capability, entry in table.items():
+        for spec in entry.get('switchable', []):
+            real = getattr(controller_main, spec['symbol'], None)
+            if real is None:
+                raise SystemExit(f'ozma_legacy_capability: main.py has no {spec["symbol"]} ({capability})')
+            setattr(controller_main, spec['symbol'], switchable(capability, spec, real))
+            log.info('%s: main.%s is switchable', capability, spec['symbol'])
+
+
+def record_state(controller_main):
+    """Keep main.py's AppState for the registry bridge."""
+    real = controller_main.AppState
+
+    class RecordedAppState(real):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            LEGACY['state'] = self
+
+    RecordedAppState.__name__ = RecordedAppState.__qualname__ = real.__name__
+    controller_main.AppState = RecordedAppState
+
+
+async def _read_json(receive):
     body = b''
     while True:
         message = await receive()
         body += message.get('body', b'')
         if not message.get('more_body'):
             break
-    request = json.loads(body or b'{}')
-    switch = SwitchableGrid.instance
-    status, out = 200, {'active': False, 'epoch': None, 'present': switch is not None}
-    try:
-        if switch is not None:
-            if request.get('own') is True:
-                await switch._activate(request['dir'], request['epoch'])
-            elif request.get('own') is False:
-                await switch._release()
-            out = {**switch.status(), 'present': True}
-    except Exception as error:  # noqa: BLE001 - reported to the core
-        log.exception('grid control failed')
-        status, out = 500, {'error': str(error), **(switch.status() if switch else {})}
+    return json.loads(body or b'{}')
+
+
+async def _answer(send, status, out):
     payload = json.dumps(out).encode()
     await send({'type': 'http.response.start', 'status': status,
                 'headers': [(b'content-type', b'application/json')]})
     await send({'type': 'http.response.body', 'body': payload})
+
+
+async def capability_control(receive, send):
+    request = await _read_json(receive)
+    capability = request.get('capability')
+    standins = STANDINS.get(capability, [])
+
+    def status():
+        states = [s._status() for s in standins]
+        active = bool(states) and all(a for a, _ in states)
+        return {'present': bool(standins), 'active': active,
+                'epochs': states[0][1] if states else None, 'services': len(standins)}
+
+    code, out = 200, None
+    try:
+        if request.get('own') is True:
+            for s in standins:
+                await s._activate(request.get('leases') or {})
+        elif request.get('own') is False:
+            for s in standins:
+                await s._release()
+        out = status()
+    except Exception as error:  # noqa: BLE001 - reported to the core
+        log.exception('%s control failed', capability)
+        for s in standins:
+            try:
+                await s._release()
+            except Exception:  # noqa: BLE001
+                log.exception('%s release after a failed grant', capability)
+        code, out = 500, {'error': str(error), **status()}
+    await _answer(send, code, out)
+
+
+def _node_view(node, state):
+    view = node.to_dict()
+    view['hid_active'] = state.active_node_id == node.id
+    for k in ('stream_port', 'stream_path'):
+        v = getattr(node, k, None)
+        if v is not None:
+            view[k] = v
+    return view
+
+
+async def core_bridge(receive, send):
+    """The core contract's nodes.* on main.py's AppState (see the module docs)."""
+    request = await _read_json(receive)
+    method, args = request.get('method'), request.get('args') or {}
+    state = LEGACY['state']
+    try:
+        if state is None:
+            raise LookupError('unavailable', 'the legacy registry is not built')
+        if method == 'nodes.list':
+            ok = {'nodes': [_node_view(n, state) for n in state.nodes.values()],
+                  'active_node_id': state.active_node_id}
+        elif method == 'nodes.get':
+            node = state.nodes.get(args['node_id'])
+            if node is None:
+                raise LookupError('not_found', f'no node {args["node_id"]}')
+            ok = _node_view(node, state)
+        elif method == 'nodes.upsert':
+            from state import NodeInfo
+            fields = dict(args['node'])
+            # What the legacy sources set: auto-configure registers directly.
+            fields['direct_registered'] = args['source'] == 'auto-configure'
+            node = NodeInfo(**fields)
+            new = node.id not in state.nodes
+            await state.add_node(node)
+            ok = {'new': new, 'node': _node_view(state.nodes[node.id], state)}
+        elif method == 'nodes.remove':
+            if args['node_id'] not in state.nodes:
+                raise LookupError('not_found', f'no node {args["node_id"]}')
+            await state.remove_node(args['node_id'])
+            ok = {}
+        elif method == 'legacy.events.put':
+            await state.events.put(dict(args['event']))
+            ok = {}
+        else:
+            raise LookupError('unsupported', f'{method}')
+        await _answer(send, 200, {'ok': ok})
+    except LookupError as error:
+        fault, message = error.args if len(error.args) == 2 else ('invalid_request', str(error))
+        await _answer(send, 200, {'err': {'fault': fault, 'message': message}})
+    except (TypeError, KeyError, ValueError) as error:
+        await _answer(send, 200, {'err': {'fault': 'invalid_request', 'message': str(error)}})
 
 
 def restore_scope(scope):
@@ -211,11 +342,16 @@ class EdgeScope:
         self.app = app
 
     async def __call__(self, scope, receive, send):
-        if scope['type'] == 'http' and scope['path'] == GRID_CONTROL:
-            control = dict(scope['headers']).get(b'x-ozma-legacy-control')
-            if control == b'grid' and dict(scope['headers']).get(b'x-ozma-legacy-raw-path') is None:
-                await grid_control(receive, send)
-                return
+        if scope['type'] == 'http' and scope['path'] in (CAPABILITY_CONTROL, CORE_BRIDGE):
+            headers = dict(scope['headers'])
+            control = headers.get(b'x-ozma-legacy-control')
+            if headers.get(b'x-ozma-legacy-raw-path') is None:
+                if control == b'capability' and scope['path'] == CAPABILITY_CONTROL:
+                    await capability_control(receive, send)
+                    return
+                if control == b'core' and scope['path'] == CORE_BRIDGE:
+                    await core_bridge(receive, send)
+                    return
         if scope['type'] in ('http', 'websocket'):
             scope = restore_scope(scope)
             if scope['path'] in TUNNELS and scope.get('raw_path', b'').decode('latin-1') in TUNNELS:
@@ -419,7 +555,7 @@ def parse_args(argv):
         own, rest = argv[:index], argv[index + 1:]
     else:
         own, rest = argv, []
-    options = {'--manifest': None, '--controller-dir': None, '--asgi-app': None}
+    options = {'--manifest': None, '--controller-dir': None, '--asgi-app': None, '--split-services': None}
     it = iter(own)
     for arg in it:
         if arg not in options:
@@ -444,7 +580,8 @@ def main(argv=None):
     import uvicorn
     controller_main = importlib.import_module('main')
     controller_main.uvicorn = uvicorn_shim(uvicorn, manifest_path)
-    controller_main.GridService = SwitchableGrid
+    install_standins(controller_main, json.loads(options['--split-services'] or '{}'))
+    record_state(controller_main)
     controller_main.main()
 
 

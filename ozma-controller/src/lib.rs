@@ -12,17 +12,26 @@
 //! * [`edge`]: tunnel paths and the transitional credential pass-through
 //!   (removed at C1);
 //! * [`server`]: startup, serving and ordered shutdown;
-//! * [`grid`] (P1): grid served by the legacy, Python or Rust capability,
-//!   switched with drain and fencing; [`auth`]: the legacy JWT shim for
-//!   split-out routes; [`core_service`]: the core's `settings.get`.
+//! * [`selection`] (B6, generalising P1): per-capability selection of
+//!   `legacy`, `python`, `rust-process` or `rust-inproc`, one switch
+//!   procedure (gate, drain, fence, lease hand-off, start, open);
+//!   [`catalog`]: what can be started for each capability ([`grid`],
+//!   discovery); [`delivery`]: lease plans and their delivery;
+//!   [`cors`]: CORS at the edge; [`auth`]: the legacy JWT shim for
+//!   split-out routes; [`core_service`]: the core's `settings.get` and the
+//!   bridged `nodes.*`.
 
 pub mod auth;
+pub mod catalog;
 pub mod config;
 pub mod core_service;
+pub mod cors;
+pub mod delivery;
 pub mod devkey;
 pub mod edge;
 pub mod grid;
 pub mod legacy;
+pub mod selection;
 pub mod server;
 
 pub use config::Config;

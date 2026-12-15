@@ -1,11 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Command line and environment configuration.
+//! Command line and environment configuration, and the core-local
+//! configuration file.
 
+use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::time::Duration;
 
 use clap::Parser;
+use serde_json::Value;
+
+use crate::cors::CorsPolicy;
+use crate::selection::{CapabilitySettings, Implementation};
 
 /// Production listen address: the controller API port.
 pub const DEFAULT_LISTEN: &str = "0.0.0.0:7380";
@@ -65,10 +71,11 @@ pub struct Config {
     pub stop_timeout_secs: u64,
 
     /// Core-local configuration file (JSON): which implementation serves
-    /// the capabilities split out of the legacy controller
-    /// (`{"grid": {"implementation": "legacy" | "python" | "rust"}}`), their
-    /// leases, and the legacy authentication shim. Re-read on SIGHUP, which
-    /// switches `grid.implementation` while the controller runs.
+    /// each capability (`{"capabilities": {"<id>": {"implementation":
+    /// "legacy" | "python" | "rust-process" | "rust-inproc"}}}`), their
+    /// leases, the legacy authentication shim, CORS and the error profile.
+    /// Re-read on SIGHUP, which switches every capability whose
+    /// implementation changed while the controller runs.
     #[arg(long, env = "OZMA_CONTROLLER_CORE_CONFIG")]
     pub core_config: Option<PathBuf>,
 
@@ -82,24 +89,102 @@ pub struct Config {
     pub controller_args: Vec<String>,
 }
 
-/// The core-local configuration file (`--core-config`).
+/// The edge's own error answers (A4.4 `error_profile`, core-local, applied
+/// only at the edge; capabilities always see A4 semantics).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ErrorProfile {
+    /// What legacy clients see: 401 `{"error": "Authentication required",
+    /// "auth_enabled": true}`, 403 `{"detail": {"code":
+    /// "insufficient_scope", ...}}`, 404 `{"detail": "Not Found"}`, 405
+    /// `{"detail": "Method Not Allowed"}`, and the legacy scope rule (admin
+    /// implies every scope, otherwise exact). Default.
+    #[default]
+    Legacy,
+    /// The A4 fault bodies and the scope hierarchy.
+    A4,
+}
+
+/// The core-local configuration file (`--core-config`), as written.
 #[derive(Debug, Clone, Default, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct CoreConfig {
+struct CoreConfigFile {
     #[serde(default)]
-    pub grid: crate::grid::GridSettings,
+    capabilities: BTreeMap<String, CapabilitySettings>,
+    /// P1's `grid` section (`implementation: legacy | python | rust` with
+    /// `rust_mode`), kept so P1 configurations and its gate run unchanged.
     #[serde(default)]
-    pub auth: AuthSettings,
-    /// Answer 401 and 403 for split-out routes with the legacy controller's
-    /// bodies (`{"error": "Authentication required", ...}`,
-    /// `{"detail": {"code": "insufficient_scope", ...}}`) and its scope
-    /// rule, instead of the A4 fault bodies. Default on until C1.
+    grid: Option<P1GridSettings>,
+    #[serde(default)]
+    auth: AuthSettings,
+    #[serde(default)]
+    error_profile: Option<ErrorProfile>,
+    /// P1's switch: `true` is `error_profile: legacy`, `false` is `a4`.
+    #[serde(default)]
+    legacy_error_bodies: Option<bool>,
+    #[serde(default)]
+    cors: Option<CorsPolicy>,
+}
+
+/// P1's `grid` section.
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct P1GridSettings {
+    #[serde(default = "p1_legacy")]
+    implementation: String,
+    #[serde(default)]
+    rust_mode: Option<String>,
+    #[serde(default)]
+    rust_worker: Option<PathBuf>,
+    #[serde(default)]
+    python: Option<PathBuf>,
+    #[serde(default)]
+    controller_dir: Option<PathBuf>,
+    #[serde(default)]
+    storage: Option<PathBuf>,
+    #[serde(default)]
+    settings: BTreeMap<String, Value>,
+    #[serde(default)]
+    egress: BTreeMap<String, Vec<String>>,
     #[serde(default = "default_true")]
-    pub legacy_error_bodies: bool,
+    mdns: bool,
+    #[serde(default = "crate::selection::default_drain")]
+    drain_timeout_ms: u64,
+}
+
+fn p1_legacy() -> String {
+    "legacy".into()
 }
 
 fn default_true() -> bool {
     true
+}
+
+impl P1GridSettings {
+    fn into_settings(self) -> anyhow::Result<CapabilitySettings> {
+        let implementation = match (self.implementation.as_str(), self.rust_mode.as_deref()) {
+            ("legacy", _) => Implementation::Legacy,
+            ("python", _) => Implementation::Python,
+            ("rust", None | Some("process")) => Implementation::RustProcess,
+            ("rust", Some("in-process")) => Implementation::RustInproc,
+            (i, m) => anyhow::bail!("grid.implementation {i:?} with rust_mode {m:?} is not valid"),
+        };
+        let mut s = CapabilitySettings {
+            implementation,
+            python: self.python,
+            rust_worker: self.rust_worker,
+            controller_dir: self.controller_dir,
+            settings: self.settings,
+            egress: self.egress,
+            drain_timeout_ms: self.drain_timeout_ms,
+            ..Default::default()
+        };
+        if let Some(dir) = self.storage {
+            s.storage.insert("state".into(), dir);
+        }
+        s.ports.insert("mdns".into(), self.mdns);
+        Ok(s)
+    }
 }
 
 #[derive(Debug, Clone, Default, serde::Deserialize)]
@@ -109,16 +194,60 @@ pub struct AuthSettings {
     pub legacy_jwt: Option<crate::auth::LegacyJwtConfig>,
 }
 
+/// The core-local configuration, resolved.
+#[derive(Debug, Clone, Default)]
+pub struct CoreConfig {
+    /// Per capability ID; capabilities not listed are `legacy`.
+    pub capabilities: BTreeMap<String, CapabilitySettings>,
+    pub auth: AuthSettings,
+    pub error_profile: ErrorProfile,
+    pub cors: CorsPolicy,
+}
+
 impl CoreConfig {
     pub fn load(path: Option<&std::path::Path>) -> anyhow::Result<Self> {
         let Some(path) = path else {
-            return Ok(Self {
-                legacy_error_bodies: true,
-                ..Default::default()
-            });
+            return Ok(Self::default());
         };
         let text = std::fs::read(path).map_err(|e| anyhow::anyhow!("core config {}: {e}", path.display()))?;
-        serde_json::from_slice(&text).map_err(|e| anyhow::anyhow!("core config {}: {e}", path.display()))
+        Self::parse(&text).map_err(|e| anyhow::anyhow!("core config {}: {e:#}", path.display()))
+    }
+
+    pub fn parse(text: &[u8]) -> anyhow::Result<Self> {
+        let file: CoreConfigFile = serde_json::from_slice(text)?;
+        let mut capabilities = file.capabilities;
+        if let Some(grid) = file.grid {
+            if capabilities.contains_key(crate::grid::GRID_ID) {
+                anyhow::bail!("give either grid (P1) or capabilities.grid, not both");
+            }
+            capabilities.insert(crate::grid::GRID_ID.into(), grid.into_settings()?);
+        }
+        for (id, s) in &capabilities {
+            crate::catalog::check_selectable(id, s.implementation)?;
+        }
+        let error_profile = match (file.error_profile, file.legacy_error_bodies) {
+            (Some(p), None) => p,
+            (None, Some(true)) | (None, None) => ErrorProfile::Legacy,
+            (None, Some(false)) => ErrorProfile::A4,
+            (Some(p), Some(b)) if (p == ErrorProfile::Legacy) == b => p,
+            (Some(_), Some(_)) => anyhow::bail!("error_profile and legacy_error_bodies disagree"),
+        };
+        Ok(Self {
+            capabilities,
+            auth: file.auth,
+            error_profile,
+            cors: file.cors.unwrap_or_default(),
+        })
+    }
+
+    /// The settings of `id` (defaults: `legacy`).
+    pub fn capability(&self, id: &str) -> CapabilitySettings {
+        self.capabilities.get(id).cloned().unwrap_or_default()
+    }
+
+    /// Whether any capability is served by something other than `legacy`.
+    pub fn any_split(&self) -> bool {
+        self.capabilities.values().any(|s| s.implementation != Implementation::Legacy)
     }
 }
 
@@ -148,5 +277,40 @@ impl Config {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn p1_grid_section_is_an_alias() {
+        let c = CoreConfig::parse(br#"{"grid": {"implementation": "rust", "rust_mode": "process", "storage": "/s", "mdns": false}, "legacy_error_bodies": true}"#).unwrap();
+        let g = c.capability("grid");
+        assert_eq!(g.implementation, Implementation::RustProcess);
+        assert_eq!(g.storage["state"], PathBuf::from("/s"));
+        assert!(!g.ports["mdns"]);
+        assert_eq!(c.error_profile, ErrorProfile::Legacy);
+        let c = CoreConfig::parse(br#"{"grid": {"implementation": "rust", "rust_mode": "in-process"}, "legacy_error_bodies": false}"#).unwrap();
+        assert_eq!((c.capability("grid").implementation, c.error_profile), (Implementation::RustInproc, ErrorProfile::A4));
+        assert!(CoreConfig::parse(br#"{"grid": {}, "capabilities": {"grid": {}}}"#).is_err());
+    }
+
+    #[test]
+    fn generic_selection() {
+        let c = CoreConfig::parse(
+            br#"{"capabilities": {"grid": {"implementation": "rust-inproc"}, "discovery": {"implementation": "python"},
+                 "audio": {"implementation": "legacy"}}, "error_profile": "a4"}"#,
+        )
+        .unwrap();
+        assert_eq!(c.capability("discovery").implementation, Implementation::Python);
+        assert_eq!(c.capability("media").implementation, Implementation::Legacy);
+        assert!(c.any_split());
+        // Known capability without that implementation; unknown capability.
+        assert!(CoreConfig::parse(br#"{"capabilities": {"audio": {"implementation": "python"}}}"#).is_err());
+        assert!(CoreConfig::parse(br#"{"capabilities": {"discovery": {"implementation": "rust-process"}}}"#).is_err());
+        assert!(CoreConfig::parse(br#"{"capabilities": {"nope": {}}}"#).is_err());
+        assert!(CoreConfig::parse(br#"{"error_profile": "a4", "legacy_error_bodies": true}"#).is_err());
     }
 }

@@ -7,23 +7,28 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use std::collections::BTreeMap;
+
 use anyhow::{bail, Context};
-use sha2::{Digest, Sha256};
-use ozma_capability::edge::{Anonymous, Edge};
-use ozma_capability::host::{Host, HostConfig, NoCoreService};
-use ozma_capability::manifest::ManifestDocument;
+use ozma_capability::edge::{Anonymous, AsyncAuthenticator, Blocking, Edge};
+use ozma_capability::host::{Host, HostConfig};
+use ozma_capability::leases::LeaseTable;
+use ozma_capability::manifest::{LeaseKind, ManifestDocument};
 use ozma_capability::signing::ManifestVerifier;
 use ozma_capability_workload::supervisor::{InstanceState, Supervisor, SupervisorConfig};
 use ozma_capability_workload::{LaunchRegistry, LaunchSpec, NativeConfig, NativeProcessBackend};
+use sha2::{Digest, Sha256};
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 use tracing::{error, info, warn};
 
+use crate::catalog::{Descriptor, CATALOG};
 use crate::config::{Config, CoreConfig};
+use crate::delivery::PlannedLease;
 use crate::devkey::{ensure_private_dir, DevKey};
-use crate::edge::{ConnInfo, ControllerEdge, GridEdge};
-use crate::grid::{GridManager, GridParts, GridRoutes, Implementation, RustMode};
+use crate::edge::{ConnInfo, ControllerEdge, SplitEdge};
 use crate::legacy;
+use crate::selection::{CapabilityManager, CapabilitySettings, Gate, Implementation, ManagerParts, RouteTable, SwitchReport};
 
 /// Longest Unix socket path (`sun_path` is 108 bytes with the NUL).
 const MAX_SOCKET_PATH: usize = 107;
@@ -37,30 +42,61 @@ pub struct Controller {
     pub supervisor: Supervisor,
     /// The legacy worker's stdout and stderr (appended by the supervisor).
     pub worker_log: PathBuf,
-    /// Grid selection (P1).
-    pub grid: Arc<GridManager>,
+    /// Selection per catalog capability (B6).
+    pub managers: BTreeMap<String, Arc<CapabilityManager>>,
+    /// The host lease table.
+    pub leases: LeaseTable,
     core_config: Option<PathBuf>,
     split_auth: bool,
     stop: watch::Sender<bool>,
     task: JoinHandle<anyhow::Result<()>>,
 }
 
-/// Re-reads the core-local configuration and applies `grid.implementation`.
+/// What a reload changed: per capability whose implementation changed.
+#[derive(Debug, Clone, Default, serde::Serialize)]
+pub struct ReloadReport {
+    pub switches: BTreeMap<String, SwitchReport>,
+}
+
+/// Re-reads the core-local configuration and applies
+/// `capabilities.<id>.implementation`.
 #[derive(Clone)]
 pub struct ReloadHandle {
-    grid: Arc<GridManager>,
+    managers: BTreeMap<String, Arc<CapabilityManager>>,
     path: Option<PathBuf>,
     auth: bool,
 }
 
 impl ReloadHandle {
-    pub async fn reload(&self) -> anyhow::Result<crate::grid::SwitchReport> {
+    /// Switch every capability whose implementation changed, one after
+    /// another (each with its own gate; the others keep serving).
+    pub async fn reload(&self) -> anyhow::Result<ReloadReport> {
         let config = CoreConfig::load(self.path.as_deref())?;
-        if config.grid.implementation != Implementation::Legacy && !self.auth {
-            bail!("grid.implementation={} needs auth.legacy_jwt, configured at start", config.grid.implementation);
+        if config.any_split() && !self.auth {
+            bail!("a split-out capability needs auth.legacy_jwt, configured at start");
         }
-        info!(implementation = %config.grid.implementation, "core config reloaded");
-        self.grid.switch(config.grid.implementation).await
+        let mut report = ReloadReport::default();
+        let mut first_error = None;
+        for (id, manager) in &self.managers {
+            let to = config.capability(id).implementation;
+            if manager.current().await == Some(to) {
+                continue;
+            }
+            info!(capability = %id, implementation = %to, "core config reloaded");
+            match manager.switch(to).await {
+                Ok(r) => {
+                    report.switches.insert(id.clone(), r);
+                }
+                Err(e) => {
+                    error!(capability = %id, "switch failed: {e:#}");
+                    first_error.get_or_insert(e);
+                }
+            }
+        }
+        match first_error {
+            Some(e) => Err(e),
+            None => Ok(report),
+        }
     }
 }
 
@@ -68,7 +104,7 @@ impl Controller {
     /// A handle that applies a changed core config (SIGHUP).
     pub fn reload_handle(&self) -> ReloadHandle {
         ReloadHandle {
-            grid: self.grid.clone(),
+            managers: self.managers.clone(),
             path: self.core_config.clone(),
             auth: self.split_auth,
         }
@@ -95,7 +131,7 @@ impl Controller {
 
 /// Paths under the state directory.
 struct Layout {
-    grid: PathBuf,
+    state: PathBuf,
     keys: PathBuf,
     launcher: PathBuf,
     manifest: PathBuf,
@@ -106,8 +142,13 @@ struct Layout {
 impl Layout {
     fn new(state: &Path) -> anyhow::Result<Self> {
         ensure_private_dir(state)?;
-        for d in ["keys", "legacy", "run", "workloads", "grid"] {
+        for d in ["keys", "legacy", "run", "workloads"] {
             ensure_private_dir(&state.join(d))?;
+        }
+        // One directory per catalog capability: signed manifests, worker
+        // scripts, the owner journal.
+        for d in &CATALOG {
+            ensure_private_dir(&state.join(d.id))?;
         }
         let socket = state.join("run").join("capability.sock");
         if socket.as_os_str().len() > MAX_SOCKET_PATH {
@@ -117,13 +158,17 @@ impl Layout {
             );
         }
         Ok(Self {
-            grid: state.join("grid"),
+            state: state.to_path_buf(),
             keys: state.join("keys"),
             launcher: state.join("legacy").join(legacy::LAUNCHER_FILE),
             manifest: state.join("legacy").join("manifest.json"),
             socket,
             workloads: state.join("workloads"),
         })
+    }
+
+    fn capability(&self, id: &str) -> PathBuf {
+        self.state.join(id)
     }
 
     fn worker_log(&self) -> PathBuf {
@@ -173,19 +218,37 @@ pub async fn start(config: Config) -> anyhow::Result<Controller> {
         bail!("legacy_passthrough applies only to the capability {}", legacy::LEGACY_ID);
     }
 
-    // Grid (P1): the manifests of the startable implementations, signed
-    // with the same development key, and the leases the core grants.
-    let grid_plan = GridPlan::prepare(&config, &core_config, &layout, &key)?;
+    // Catalog capabilities (B6): the manifests of the startable
+    // implementations, signed with the same development key, and the
+    // leases the core grants.
+    let mut plans = Vec::new();
+    for d in &CATALOG {
+        plans.push(CapabilityPlan::prepare(&config, &core_config, &layout, &key, d)?);
+    }
+    let auth = core_config.auth.legacy_jwt.as_ref().map(crate::auth::LegacyJwt::from_config).transpose()?;
+    if auth.is_none() && core_config.any_split() {
+        bail!(
+            "a capability other than legacy is selected, which needs auth.legacy_jwt in the core config: until C1 \
+             the edge authenticates split-out routes with the legacy controller's JWT rules"
+        );
+    }
 
     let verifier = ManifestVerifier::default_policy(&[trusted]).map_err(|e| anyhow::anyhow!("verifier: {e}"))?;
     let mut host_config = HostConfig::new(legacy::core_descriptor());
     host_config.route_policy = legacy::route_policy();
     host_config.connect_timeout = config.connect_timeout();
-    let core_service = crate::core_service::ControllerCore {
-        settings: grid_plan.core_settings(),
-    };
-    let host = Host::new(host_config, verifier, Arc::new(core_service));
-    let _ = NoCoreService;
+    let mut settings = crate::core_service::Settings::default();
+    for p in &plans {
+        settings.leases.insert(p.id.to_string(), p.setting_names.clone());
+        settings.values.insert(p.id.to_string(), p.settings.settings.clone());
+    }
+    let host_cell = Arc::new(std::sync::OnceLock::new());
+    let core_service = Arc::new(crate::core_service::ControllerCore {
+        settings,
+        host: host_cell.clone(),
+    });
+    let host = Host::new(host_config, verifier, core_service.clone());
+    let _ = host_cell.set(host.clone());
 
     // Bind first, so a busy port fails before the controller starts. The
     // listener accepts nothing until the legacy capability serves; clients
@@ -205,14 +268,16 @@ pub async fn start(config: Config) -> anyhow::Result<Controller> {
         );
     }
 
-    // B4's supervisor owns the worker: single-owner journal, start barrier,
-    // fencing before any restart, restart budget.
+    // B4's supervisor owns the workers: single-owner journal, start
+    // barrier, fencing before any restart, restart budget.
     let mut registry = LaunchRegistry::new();
     registry
         .register(worker_spec(&config, &layout, local_addr, &digest)?)
         .map_err(|e| anyhow::anyhow!("launch spec: {e}"))?;
-    for spec in grid_plan.specs.iter().cloned() {
-        registry.register(spec).map_err(|e| anyhow::anyhow!("grid launch spec: {e}"))?;
+    for p in &plans {
+        for spec in p.specs.iter().cloned() {
+            registry.register(spec).map_err(|e| anyhow::anyhow!("{} launch spec: {e}", p.id))?;
+        }
     }
     let mut native = NativeConfig::new(&layout.workloads);
     native.stop_grace = config.stop_timeout();
@@ -236,38 +301,38 @@ pub async fn start(config: Config) -> anyhow::Result<Controller> {
             );
         }
     };
-    let gate = Arc::new(crate::grid::GridGate::default());
-    let grid = GridManager::new(GridParts {
-        host: host.clone(),
-        supervisor: supervisor.clone(),
-        gate: gate.clone(),
-        settings: core_config.grid.clone(),
-        storage: grid_plan.storage.clone(),
-        state_dir: layout.grid.clone(),
-        python_doc: grid_plan.python_doc.clone(),
-        rust_doc: grid_plan.rust_doc.clone(),
-        leases: grid_plan.leases.clone(),
-    })?;
-    // Grid publishes no topics (manifest `events.publish` is empty; the host
-    // refuses any other publish). A core-local subscriber logs anything that
-    // still appears on the bus under the grid's namespace, for the P1 gate.
-    let mut grid_events = host.subscribe_local(
-        ozma_capability::manifest::TopicRef {
-            topic: "org.ozma.controller.grid.*".into(),
-            major: 1,
-        },
-        64,
-    );
-    tokio::spawn(async move {
-        while let Some(e) = grid_events.recv().await {
-            info!(target: "ozma_controller::audit", topic = %e.topic, major = e.major, "grid core-bus event");
+
+    let table = LeaseTable::new();
+    let mut managers = BTreeMap::new();
+    let mut gates = BTreeMap::new();
+    let mut references = Vec::new();
+    for p in plans {
+        let gate = Arc::new(Gate::default());
+        gates.insert(p.id.to_string(), gate.clone());
+        references.push(Arc::new(p.reference.manifest.clone()));
+        let m = CapabilityManager::new(ManagerParts {
+            id: p.id.to_string(),
+            host: host.clone(),
+            supervisor: supervisor.clone(),
+            gate,
+            settings: p.settings.clone(),
+            state_dir: layout.capability(p.id),
+            docs: p.docs,
+            leases: p.leases,
+            table: table.clone(),
+            inproc: p.descriptor.rust_inproc.map(|(f, _)| f),
+        })?;
+        spawn_bus_watch(&host, p.descriptor, core_service.clone());
+        managers.insert(p.id.to_string(), m);
+    }
+    for (id, m) in &managers {
+        let imp = core_config.capability(id).implementation;
+        if let Err(e) = m.start(imp).await {
+            let _ = supervisor.stop(legacy::LEGACY_ID).await;
+            socket_task.abort();
+            let _ = std::fs::remove_file(&layout.socket);
+            bail!("{id} ({imp}) did not start: {e:#}");
         }
-    });
-    if let Err(e) = grid.start(core_config.grid.implementation).await {
-        let _ = supervisor.stop(legacy::LEGACY_ID).await;
-        socket_task.abort();
-        let _ = std::fs::remove_file(&layout.socket);
-        bail!("grid ({}) did not start: {e:#}", core_config.grid.implementation);
     }
     if let Err(e) = supervisor.fence_unclaimed().await {
         warn!(%e, "fencing unclaimed workloads failed");
@@ -277,19 +342,21 @@ pub async fn start(config: Config) -> anyhow::Result<Controller> {
         log = %layout.worker_log().display(), "controller API serving through the legacy capability"
     );
 
-    let split_auth = grid_plan.auth.is_some();
-    let auth: Arc<dyn ozma_capability::edge::Authenticator> = match &grid_plan.auth {
-        Some(a) => Arc::new(a.clone()),
-        None => Arc::new(Anonymous),
+    let split_auth = auth.is_some();
+    let auth: Arc<dyn AsyncAuthenticator> = match auth {
+        Some(a) => Arc::new(Blocking(Arc::new(a))),
+        None => Arc::new(Blocking(Arc::new(Anonymous))),
     };
+    let legacy_doc = legacy::document(&legacy::launcher_digest())?;
     let edge = ControllerEdge {
-        edge: Edge::new(host.clone(), auth.clone()),
+        edge: Edge::with_async_auth(host.clone(), auth.clone()),
         legacy_passthrough: config.legacy_passthrough,
-        grid: Some(GridEdge {
-            routes: Arc::new(grid_plan.routes.clone()),
-            gate,
+        split: Some(SplitEdge {
+            routes: Arc::new(RouteTable::new(references, Arc::new(legacy_doc.manifest))),
+            gates: Arc::new(gates),
             auth,
-            legacy_error_bodies: core_config.legacy_error_bodies,
+            profile: core_config.error_profile,
+            cors: Arc::new(core_config.cors.clone()),
         }),
     };
     let (stop_tx, stop_rx) = watch::channel(false);
@@ -297,7 +364,7 @@ pub async fn start(config: Config) -> anyhow::Result<Controller> {
         listener,
         edge,
         supervisor: supervisor.clone(),
-        grid: grid.clone(),
+        managers: managers.clone(),
         stop: stop_rx,
         socket: layout.socket.clone(),
         socket_task,
@@ -307,12 +374,40 @@ pub async fn start(config: Config) -> anyhow::Result<Controller> {
         host,
         supervisor,
         worker_log: layout.worker_log(),
-        grid,
+        managers,
+        leases: table,
         core_config: config.core_config.clone(),
         split_auth,
         stop: stop_tx,
         task,
     })
+}
+
+/// A core-local subscriber on the capability's topics: logs each event
+/// (`<id> core-bus event`, for the gates) and forwards the topics the
+/// legacy event bus carried before ([`Descriptor::legacy_events`]) to the
+/// legacy controller's `state.events`, so its event WebSocket keeps them.
+fn spawn_bus_watch(host: &Host, d: &'static Descriptor, core: Arc<crate::core_service::ControllerCore>) {
+    let mut events = host.subscribe_local(
+        ozma_capability::manifest::TopicRef {
+            topic: format!("org.ozma.controller.{}.*", d.id),
+            major: 1,
+        },
+        64,
+    );
+    tokio::spawn(async move {
+        while let Some(e) = events.recv().await {
+            info!(target: "ozma_controller::audit", capability = d.id, topic = %e.topic, major = e.major, "{} core-bus event", d.id);
+            if let Some((_, kind)) = d.legacy_events.iter().find(|(t, _)| *t == e.topic) {
+                let mut event = serde_json::Map::new();
+                event.insert("type".into(), serde_json::json!(kind));
+                event.extend(e.data.clone());
+                if let Err(err) = core.bridge("legacy.events.put", serde_json::json!({"event": event}), d.id).await {
+                    warn!(topic = %e.topic, %err, "forwarding to the legacy event bus failed");
+                }
+            }
+        }
+    });
 }
 
 fn worker_spec(config: &Config, layout: &Layout, listen: SocketAddr, digest: &str) -> anyhow::Result<LaunchSpec> {
@@ -337,6 +432,10 @@ fn worker_spec(config: &Config, layout: &Layout, listen: SocketAddr, digest: &st
     if let Some(app) = &config.legacy_asgi_app {
         spec = spec.arg("--asgi-app").arg(app.as_str());
     }
+    // The legacy exclusion table: which main.py services the launcher
+    // replaces with stand-ins the core grants and takes back.
+    let table: serde_json::Value = serde_json::from_str(crate::catalog::SPLIT_SERVICES)?;
+    spec = spec.arg("--split-services").arg(table["capabilities"].to_string());
     spec = spec.arg("--");
     for a in &config.controller_args {
         spec = spec.arg(a.as_str());
@@ -363,147 +462,135 @@ fn worker_spec(config: &Config, layout: &Layout, listen: SocketAddr, digest: &st
     Ok(spec)
 }
 
-/// Everything grid needs that is prepared before the host starts.
-struct GridPlan {
-    storage: PathBuf,
-    python_doc: Option<ManifestDocument>,
-    rust_doc: Option<ManifestDocument>,
+/// Everything a catalog capability needs that is prepared before the host starts.
+struct CapabilityPlan {
+    id: &'static str,
+    descriptor: &'static Descriptor,
+    settings: CapabilitySettings,
+    reference: ManifestDocument,
+    docs: BTreeMap<Implementation, ManifestDocument>,
     specs: Vec<LaunchSpec>,
-    leases: ozma_grid::LeaseGrant,
-    routes: GridRoutes,
-    auth: Option<crate::auth::LegacyJwt>,
+    leases: Vec<PlannedLease>,
     setting_names: Vec<String>,
-    setting_values: std::collections::BTreeMap<String, serde_json::Value>,
 }
 
-/// Environment the grid workers get besides their fixed variables.
-const GRID_ENV_ALLOW: [&str; 9] = ["PATH", "LANG", "LC_ALL", "TZ", "HOME", "PYTHONUSERBASE", "PYTHONHASHSEED", "RUST_LOG", "NO_COLOR"];
+/// Environment the capability workers get besides their fixed variables.
+const WORKER_ENV_ALLOW: [&str; 9] = ["PATH", "LANG", "LC_ALL", "TZ", "HOME", "PYTHONUSERBASE", "PYTHONHASHSEED", "RUST_LOG", "NO_COLOR"];
 
-impl GridPlan {
-    fn prepare(config: &Config, core: &CoreConfig, layout: &Layout, key: &DevKey) -> anyhow::Result<Self> {
-        use crate::grid::{document, lease_grant, manifest_for};
-        let settings = &core.grid;
+impl CapabilityPlan {
+    fn prepare(config: &Config, core: &CoreConfig, layout: &Layout, key: &DevKey, d: &'static Descriptor) -> anyhow::Result<Self> {
+        let settings = core.capability(d.id);
+        let dir = layout.capability(d.id);
         let controller_dir = std::fs::canonicalize(&config.controller_dir)
             .with_context(|| format!("controller dir {}", config.controller_dir.display()))?;
-        // Default: where main.py keeps it (controller/grid_data), so the
-        // legacy, Python and Rust grids share the existing state. Without
-        // main.py (`--legacy-asgi-app`), under the core's state directory.
-        let storage = match &settings.storage {
-            Some(p) => p.clone(),
-            None if config.legacy_asgi_app.is_none() => controller_dir.join("grid_data"),
-            None => layout.grid.join("storage"),
-        };
-        let reference = document(manifest_for(Implementation::Rust, RustMode::Process, None)?)?;
-        let leases = lease_grant(&reference.manifest, settings, &storage);
-        let leases_json = serde_json::to_string(&leases)?;
-        let legacy_doc = legacy::document(&legacy::launcher_digest())?;
-        let routes = GridRoutes::new(Arc::new(reference.manifest.clone()), Arc::new(legacy_doc.manifest));
+        // Storage defaults to where main.py keeps it, so every
+        // implementation shares the existing state. Without main.py
+        // (`--legacy-asgi-app`), under the core's state directory.
+        let mut storage = BTreeMap::new();
+        for (res, rel) in d.legacy_storage {
+            let path = match settings.storage.get(*res) {
+                Some(p) => p.clone(),
+                None if config.legacy_asgi_app.is_none() => controller_dir.join(rel),
+                None => dir.join("storage").join(res),
+            };
+            storage.insert(res.to_string(), path);
+        }
+        let reference = d.reference()?;
+        let leases = crate::delivery::plan(&reference.manifest, &settings, &storage);
+        let leases_json = serde_json::to_string(&crate::delivery::env_grant(d.id, &leases))?;
         let sign = |m: serde_json::Value, name: &str| -> anyhow::Result<(ManifestDocument, PathBuf)> {
-            let mut doc = document(m)?;
+            let mut doc = crate::catalog::document(m)?;
             key.sign(&mut doc)?;
-            let doc = ManifestDocument::from_value(doc.to_value()).map_err(|e| anyhow::anyhow!("signed grid manifest: {e}"))?;
-            let path = layout.grid.join(name);
+            let doc = ManifestDocument::from_value(doc.to_value()).map_err(|e| anyhow::anyhow!("signed {} manifest: {e}", d.id))?;
+            let path = dir.join(name);
             write_private(&path, serde_json::to_vec_pretty(&doc.to_value())?.as_slice())?;
             Ok((doc, path))
         };
         let utf8 = |p: &Path| p.to_str().map(str::to_string).ok_or_else(|| anyhow::anyhow!("{} is not UTF-8", p.display()));
-        let allow = || -> Option<std::collections::BTreeSet<String>> { Some(GRID_ENV_ALLOW.iter().map(|s| s.to_string()).collect()) };
+        let allow = || -> Option<std::collections::BTreeSet<String>> { Some(WORKER_ENV_ALLOW.iter().map(|s| s.to_string()).collect()) };
         let mut specs = Vec::new();
+        let mut docs = BTreeMap::new();
 
-        // Python worker (S-grid): controller/grid.py through the B2 SDK.
-        let grid_dir = std::fs::canonicalize(settings.controller_dir.as_deref().unwrap_or(&config.controller_dir))?;
-        let python_doc = if grid_dir.join("grid.py").is_file() {
-            let script = layout.grid.join(crate::grid::PYTHON_WORKER_FILE);
-            write_private(&script, crate::grid::PYTHON_WORKER_SOURCE.as_bytes())?;
-            let digest = crate::devkey::hex(&Sha256::digest(crate::grid::PYTHON_WORKER_SOURCE.as_bytes()));
-            let (doc, path) = sign(manifest_for(Implementation::Python, RustMode::Process, Some(&digest))?, "manifest-python.json")?;
-            let python = resolve_program(settings.python.as_deref().unwrap_or(&config.python))?;
-            let mut spec = LaunchSpec::new(&digest, &python, &script)
-                .arg("-u")
-                .arg(utf8(&script)?)
-                .arg("--manifest")
-                .arg(utf8(&path)?)
-                .arg("--controller-dir")
-                .arg(utf8(&grid_dir)?)
-                .env(ozma_grid::leases::LEASES_ENV, leases_json.as_str())
-                // Never write bytecode next to the controller's grid.py.
-                .env("PYTHONDONTWRITEBYTECODE", "1");
-            if let Some(sdk) = &config.capability_sdk {
-                let sdk = std::fs::canonicalize(sdk)?;
-                spec = spec.env("PYTHONPATH", utf8(&sdk)?);
-            }
-            spec.env_allow = allow();
-            specs.push(spec);
-            Some(doc)
-        } else {
-            warn!(dir = %grid_dir.display(), "no grid.py: the python grid implementation is unavailable");
-            None
-        };
-
-        // Rust worker (R-grid.impl).
-        let rust_doc = match settings.rust_mode {
-            RustMode::InProcess => Some(sign(manifest_for(Implementation::Rust, RustMode::InProcess, None)?, "manifest-rust.json")?.0),
-            RustMode::Process => {
-                let binary = match &settings.rust_worker {
-                    Some(p) => p.clone(),
-                    None => std::env::current_exe()?
-                        .parent()
-                        .map(|d| d.join(crate::grid::RUST_WORKER_FILE))
-                        .unwrap_or_default(),
-                };
-                if binary.is_file() {
-                    let binary = std::fs::canonicalize(&binary)?;
-                    let digest = crate::devkey::hex(&Sha256::digest(std::fs::read(&binary)?));
-                    let (doc, path) = sign(manifest_for(Implementation::Rust, RustMode::Process, Some(&digest))?, "manifest-rust.json")?;
-                    let mut spec = LaunchSpec::new(&digest, &binary, &binary)
-                        .arg("--manifest")
-                        .arg(utf8(&path)?)
-                        .arg("--holder")
-                        .arg("rust")
-                        .env(ozma_grid::leases::LEASES_ENV, leases_json.as_str());
-                    spec.env_allow = allow();
-                    specs.push(spec);
-                    Some(doc)
-                } else {
-                    warn!(binary = %binary.display(), "no Rust grid worker: the rust grid implementation is unavailable");
-                    None
+        // Python worker (S-x): the legacy modules through the B2 SDK.
+        if let Some(py) = &d.python {
+            let module_dir = std::fs::canonicalize(settings.controller_dir.as_deref().unwrap_or(&config.controller_dir))?;
+            if py.needs.iter().all(|f| module_dir.join(f).is_file()) {
+                let script = dir.join(py.file);
+                write_private(&script, py.source.as_bytes())?;
+                let digest = crate::devkey::hex(&Sha256::digest(py.source.as_bytes()));
+                let (doc, path) = sign(d.manifest_for(Implementation::Python, Some(&digest))?, "manifest-python.json")?;
+                let python = resolve_program(settings.python.as_deref().unwrap_or(&config.python))?;
+                let mut spec = LaunchSpec::new(&digest, &python, &script)
+                    .arg("-u")
+                    .arg(utf8(&script)?)
+                    .arg("--manifest")
+                    .arg(utf8(&path)?)
+                    .arg("--controller-dir")
+                    .arg(utf8(&module_dir)?)
+                    .env(crate::delivery::LEASES_ENV, leases_json.as_str())
+                    // Never write bytecode next to the controller's modules.
+                    .env("PYTHONDONTWRITEBYTECODE", "1")
+                    // The API port the controller announces (discovery skips its own record).
+                    .env("OZMA_API_PORT", config.listen.port().to_string());
+                if let Some(sdk) = &config.capability_sdk {
+                    let sdk = std::fs::canonicalize(sdk)?;
+                    spec = spec.env("PYTHONPATH", utf8(&sdk)?);
                 }
+                spec.env_allow = allow();
+                specs.push(spec);
+                docs.insert(Implementation::Python, doc);
+            } else {
+                warn!(capability = d.id, dir = %module_dir.display(), needs = ?py.needs, "the python implementation is unavailable");
             }
-        };
-
-        let auth = core.auth.legacy_jwt.as_ref().map(crate::auth::LegacyJwt::from_config).transpose()?;
-        if auth.is_none() && settings.implementation != Implementation::Legacy {
-            bail!(
-                "grid.implementation={} needs auth.legacy_jwt in the core config: until C1 the edge authenticates \
-                 split-out routes with the legacy controller's JWT rules",
-                settings.implementation
-            );
         }
+
+        // Rust worker process (R-x.impl).
+        if let Some(file) = d.rust_process {
+            let binary = match &settings.rust_worker {
+                Some(p) => p.clone(),
+                None => std::env::current_exe()?.parent().map(|p| p.join(file)).unwrap_or_default(),
+            };
+            if binary.is_file() {
+                let binary = std::fs::canonicalize(&binary)?;
+                let digest = crate::devkey::hex(&Sha256::digest(std::fs::read(&binary)?));
+                let (doc, path) = sign(d.manifest_for(Implementation::RustProcess, Some(&digest))?, "manifest-rust.json")?;
+                let mut spec = LaunchSpec::new(&digest, &binary, &binary)
+                    .arg("--manifest")
+                    .arg(utf8(&path)?)
+                    .arg("--holder")
+                    .arg(Implementation::RustProcess.holder())
+                    .env(crate::delivery::LEASES_ENV, leases_json.as_str());
+                spec.env_allow = allow();
+                specs.push(spec);
+                docs.insert(Implementation::RustProcess, doc);
+            } else {
+                warn!(capability = d.id, binary = %binary.display(), "no Rust worker: the rust-process implementation is unavailable");
+            }
+        }
+
+        // In process.
+        if d.rust_inproc.is_some() {
+            let (doc, _) = sign(d.manifest_for(Implementation::RustInproc, None)?, "manifest-rust-inproc.json")?;
+            docs.insert(Implementation::RustInproc, doc);
+        }
+
         let setting_names = reference
             .manifest
             .resources
             .iter()
-            .filter(|r| r.kind == ozma_capability::manifest::LeaseKind::Setting)
+            .filter(|r| r.kind == LeaseKind::Setting)
             .map(|r| r.name.clone())
             .collect();
         Ok(Self {
-            storage,
-            python_doc,
-            rust_doc,
+            id: d.id,
+            descriptor: d,
+            settings,
+            reference,
+            docs,
             specs,
             leases,
-            routes,
-            auth,
             setting_names,
-            setting_values: settings.settings.clone(),
         })
-    }
-
-    fn core_settings(&self) -> crate::core_service::Settings {
-        let mut s = crate::core_service::Settings::default();
-        s.leases.insert(crate::grid::GRID_ID.into(), self.setting_names.clone());
-        s.values = self.setting_values.clone();
-        s
     }
 }
 
@@ -535,7 +622,7 @@ struct ServeParts {
     listener: tokio::net::TcpListener,
     edge: ControllerEdge,
     supervisor: Supervisor,
-    grid: Arc<GridManager>,
+    managers: BTreeMap<String, Arc<CapabilityManager>>,
     stop: watch::Receiver<bool>,
     socket: PathBuf,
     socket_task: JoinHandle<()>,
@@ -546,7 +633,7 @@ async fn serve(parts: ServeParts) -> anyhow::Result<()> {
         listener,
         edge,
         supervisor,
-        grid,
+        managers,
         mut stop,
         socket,
         socket_task,
@@ -588,8 +675,10 @@ async fn serve(parts: ServeParts) -> anyhow::Result<()> {
                 info!(state = ?s.state, generation = ?s.generation, restarts = s.restarts, "legacy worker");
                 if s.state == InstanceState::Running && s.generation != legacy_generation {
                     legacy_generation = s.generation;
-                    let grid = grid.clone();
-                    tokio::spawn(async move { grid.legacy_restarted().await });
+                    for m in managers.values() {
+                        let m = m.clone();
+                        tokio::spawn(async move { m.legacy_restarted().await });
+                    }
                 }
             }
         }
@@ -600,7 +689,9 @@ async fn serve(parts: ServeParts) -> anyhow::Result<()> {
     if !http.is_finished() && tokio::time::timeout(HTTP_GRACE, &mut http).await.is_err() {
         http.abort();
     }
-    grid.shutdown().await;
+    for m in managers.values() {
+        m.shutdown().await;
+    }
     // Drain, unregister, SIGTERM (main.py runs its shutdown), SIGKILL after
     // the stop timeout, confirmed exit.
     let budget = Duration::from_millis(legacy::DRAIN_TIMEOUT_MS) + Duration::from_secs(60);

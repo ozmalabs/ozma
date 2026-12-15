@@ -1,0 +1,278 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! Lease delivery: which leases a capability instance is granted, and how
+//! the grant reaches the worker (plan node B6).
+//!
+//! [`plan`] turns the manifest's lease requests and core-local policy into
+//! [`PlannedLease`]s: the host resource each lease takes in the core's
+//! [`LeaseTable`](ozma_capability::leases::LeaseTable) and the grant record
+//! in A4.4's shape ([`LeaseRecord`], `leaseGrant` in the wire schema).
+//!
+//! Transport. A4.4 (ABI 1.1) delivers the records in lifecycle `register`
+//! (`leases`, with `epoch` on exclusive leases). The host and every worker
+//! here negotiate ABI 1.0, where delivery is core-local, so this module is
+//! the only place that knows how a grant travels today:
+//!
+//! * process workers: [`EnvGrant`] JSON in [`LEASES_ENV`] (P1's format,
+//!   which `ozma-grid` and the Python workers parse); the epoch reaches
+//!   them through the storage marker the core writes before each start;
+//! * in-process: the same [`EnvGrant`] value.
+//!
+//! When the host negotiates 1.1, [`register_leases`] gives the `register`
+//! payload and the environment variable goes away; nothing else changes.
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+use ozma_capability::leases::ResourceKey;
+use ozma_capability::manifest::{LeaseKind, LeaseUse, Manifest};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+use crate::selection::CapabilitySettings;
+
+/// Environment variable carrying the [`EnvGrant`] to a process worker (ABI 1.0).
+pub const LEASES_ENV: &str = "OZMA_LEASES";
+
+/// P1's grant format (`ozma_grid::LeaseGrant`), per manifest resource ID.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EnvGrant {
+    pub capability: String,
+    #[serde(default)]
+    pub storage: BTreeMap<String, PathBuf>,
+    #[serde(default)]
+    pub settings: BTreeMap<String, String>,
+    #[serde(default)]
+    pub ports: BTreeMap<String, String>,
+    #[serde(default)]
+    pub egress: BTreeMap<String, EgressGrant>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EgressGrant {
+    pub profile: String,
+    /// `<ip>/<prefix>:<port>`, `<ip>:<port>` or `<host>:<port>`; port may be `*`.
+    pub allow: Vec<String>,
+}
+
+/// A4.4 `leaseGrant` (ABI 1.1): `{id, kind}` with the field of its kind
+/// and, on an exclusive lease, `epoch`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct LeaseRecord {
+    pub id: String,
+    pub kind: LeaseKind,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub epoch: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<PathBuf>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub egress: Option<Vec<Value>>,
+}
+
+/// One lease of an instance.
+#[derive(Debug, Clone)]
+pub struct PlannedLease {
+    pub id: String,
+    pub kind: LeaseKind,
+    pub use_: LeaseUse,
+    /// The host resource in the lease table.
+    pub key: ResourceKey,
+    /// Storage directory, settings name, port, or the egress rules.
+    pub value: LeaseValue,
+}
+
+#[derive(Debug, Clone)]
+pub enum LeaseValue {
+    Storage(PathBuf),
+    Setting(String),
+    Port(String),
+    Egress(EgressGrant),
+    /// A kind this core does not deliver yet (device, secret): planned so
+    /// the table records it, absent from the P1 transport.
+    Other(String),
+}
+
+/// `udp:5353 (mDNS multicast, ...)` → `udp:5353`: manifests label ports in
+/// free text; the first word is the port.
+fn port_name(name: &str) -> String {
+    name.split_whitespace().next().unwrap_or(name).to_string()
+}
+
+/// The leases of `manifest` under `settings`; `storage` maps each storage
+/// resource ID to its directory. Port leases that policy withholds
+/// (`ports.<id> = false`, P1's `mdns: false`) are not granted.
+pub fn plan(manifest: &Manifest, settings: &CapabilitySettings, storage: &BTreeMap<String, PathBuf>) -> Vec<PlannedLease> {
+    let mut out = Vec::new();
+    for r in &manifest.resources {
+        let (key, value) = match r.kind {
+            LeaseKind::Storage => {
+                let Some(dir) = storage.get(&r.id) else { continue };
+                (ResourceKey::new(r.kind, dir.display().to_string()), LeaseValue::Storage(dir.clone()))
+            }
+            LeaseKind::Setting => (ResourceKey::new(r.kind, r.name.clone()), LeaseValue::Setting(r.name.clone())),
+            LeaseKind::Port => {
+                if settings.ports.get(&r.id) == Some(&false) {
+                    continue;
+                }
+                let p = port_name(&r.name);
+                (ResourceKey::new(r.kind, p.clone()), LeaseValue::Port(p))
+            }
+            LeaseKind::Network => {
+                let profile = r
+                    .egress
+                    .as_ref()
+                    .and_then(|e| serde_json::to_value(e).ok())
+                    .and_then(|v| v.get("profile").and_then(Value::as_str).map(str::to_string))
+                    .unwrap_or_default();
+                // Without a profile in policy: every destination, as the
+                // legacy controller (no egress policy) does.
+                let allow = settings
+                    .egress
+                    .get(&profile)
+                    .cloned()
+                    .unwrap_or_else(|| vec!["0.0.0.0/0:*".into(), "::/0:*".into()]);
+                (
+                    ResourceKey::new(r.kind, format!("{}/{}", manifest.id, r.id)),
+                    LeaseValue::Egress(EgressGrant { profile, allow }),
+                )
+            }
+            _ => (ResourceKey::new(r.kind, r.name.clone()), LeaseValue::Other(r.name.clone())),
+        };
+        out.push(PlannedLease {
+            id: r.id.clone(),
+            kind: r.kind,
+            use_: r.use_,
+            key,
+            value,
+        });
+    }
+    out
+}
+
+/// The P1 transport of `leases`.
+pub fn env_grant(capability: &str, leases: &[PlannedLease]) -> EnvGrant {
+    let mut g = EnvGrant {
+        capability: capability.into(),
+        ..Default::default()
+    };
+    for l in leases {
+        match &l.value {
+            LeaseValue::Storage(d) => {
+                g.storage.insert(l.id.clone(), d.clone());
+            }
+            LeaseValue::Setting(n) => {
+                g.settings.insert(l.id.clone(), n.clone());
+            }
+            LeaseValue::Port(p) => {
+                g.ports.insert(l.id.clone(), p.clone());
+            }
+            LeaseValue::Egress(e) => {
+                g.egress.insert(l.id.clone(), e.clone());
+            }
+            LeaseValue::Other(_) => {}
+        }
+    }
+    g
+}
+
+/// The A4.4 `register` `leases` for `leases` at `epochs` (exclusive
+/// resources → current epoch). Returns the records and the egress rules
+/// A4.4 cannot express: its `egress` lists resolved `{protocol, host,
+/// port}` destinations, so a CIDR wider than one address or a wildcard
+/// port in a local egress profile has no record form.
+pub fn register_leases(leases: &[PlannedLease], epochs: &BTreeMap<ResourceKey, u64>) -> (Vec<LeaseRecord>, Vec<String>) {
+    let mut records = Vec::new();
+    let mut unexpressible = Vec::new();
+    for l in leases {
+        let mut r = LeaseRecord {
+            id: l.id.clone(),
+            kind: l.kind,
+            epoch: (l.use_ == LeaseUse::Exclusive).then(|| epochs.get(&l.key).copied().unwrap_or(0)),
+            path: None,
+            name: None,
+            address: None,
+            egress: None,
+        };
+        match &l.value {
+            LeaseValue::Storage(d) => r.path = Some(d.clone()),
+            LeaseValue::Setting(n) => r.name = Some(n.clone()),
+            LeaseValue::Port(p) => {
+                let port = p.rsplit(':').next().unwrap_or(p);
+                r.address = Some(format!("0.0.0.0:{port}"));
+            }
+            LeaseValue::Egress(e) => {
+                let mut dests = Vec::new();
+                for rule in &e.allow {
+                    let parsed = rule.rsplit_once(':').and_then(|(dest, port)| {
+                        let port: u16 = port.parse().ok()?;
+                        let host = match dest.split_once('/') {
+                            Some((ip, "32")) if ip.parse::<std::net::Ipv4Addr>().is_ok() => ip,
+                            Some((ip, "128")) if ip.parse::<std::net::Ipv6Addr>().is_ok() => ip,
+                            Some(_) => return None,
+                            None => dest,
+                        };
+                        Some(json!({"protocol": "tcp", "host": host, "port": port}))
+                    });
+                    match parsed {
+                        Some(d) => dests.push(d),
+                        None => unexpressible.push(format!("{}: {rule}", l.id)),
+                    }
+                }
+                r.egress = Some(dests);
+            }
+            LeaseValue::Other(n) => r.name = Some(n.clone()),
+        }
+        records.push(r);
+    }
+    (records, unexpressible)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::catalog::descriptor;
+
+    #[test]
+    fn grid_plan_matches_p1() {
+        let d = descriptor("grid").unwrap();
+        let m = d.reference().unwrap().manifest;
+        let mut s = CapabilitySettings::default();
+        let storage = BTreeMap::from([("state".to_string(), PathBuf::from("/x"))]);
+        let g = env_grant("grid", &plan(&m, &s, &storage));
+        assert_eq!(g.storage["state"], PathBuf::from("/x"));
+        assert_eq!(g.settings["settings"], "grid");
+        assert_eq!(g.ports["mdns"], "udp:5353");
+        assert_eq!(g.egress["desk-health"].profile, "grid-desks");
+        // The format ozma-grid parses.
+        let p1: ozma_grid::LeaseGrant = serde_json::from_value(serde_json::to_value(&g).unwrap()).unwrap();
+        assert!(p1.egress["desk-health"].allows("198.51.100.7", 7380, &[]));
+        s.ports.insert("mdns".into(), false);
+        s.egress.insert("grid-desks".into(), vec!["192.0.2.10/32:7380".into(), "192.0.2.0/24:7380".into()]);
+        let planned = plan(&m, &s, &storage);
+        let g = env_grant("grid", &planned);
+        assert!(!g.ports.contains_key("mdns"));
+        let epochs = BTreeMap::from([(planned[0].key.clone(), 7)]);
+        let (records, rest) = register_leases(&planned, &epochs);
+        let v = serde_json::to_value(&records).unwrap();
+        assert_eq!(v[0], json!({"id": "state", "kind": "storage", "epoch": 7, "path": "/x"}));
+        assert_eq!(v[1], json!({"id": "settings", "kind": "setting", "epoch": 0, "name": "grid"}));
+        assert_eq!(v[2]["egress"], json!([{"protocol": "tcp", "host": "192.0.2.10", "port": 7380}]));
+        assert_eq!(rest, vec!["desk-health: 192.0.2.0/24:7380".to_string()]);
+    }
+
+    #[test]
+    fn discovery_port_label() {
+        let d = descriptor("discovery").unwrap();
+        let m = d.reference().unwrap().manifest;
+        let storage = BTreeMap::from([("state".to_string(), PathBuf::from("/d"))]);
+        let p = plan(&m, &CapabilitySettings::default(), &storage);
+        let mdns = p.iter().find(|l| l.id == "mdns").unwrap();
+        assert_eq!(mdns.key, ResourceKey::new(LeaseKind::Port, "udp:5353"));
+        assert_eq!(mdns.use_, LeaseUse::Shared);
+    }
+}

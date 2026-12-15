@@ -1,0 +1,47 @@
+{
+  "$comment": "Legacy exclusion (plan node B6): for each capability that can be served outside the legacy controller, the main.py service objects the legacy launcher must stop owning while it is split out. `switchable` services are replaced in main.py by a stand-in that holds no state and answers 503 `unavailable` (the message build_app answers when the service is None) until the core grants the legacy capability that capability's leases; `retained` services keep running in the legacy controller, with the reason. Candidates come from `service_map.generated.json` (gen_service_map.py: main.py constructors x A3 MODULE_TABLE x api.py guards); this file is the reviewed selection, and `gen_service_map.py --check` fails when it disagrees with the candidates. How to add a capability: see ozma-controller/README.md, 'Splitting a further capability'.",
+  "capabilities": {
+    "grid": {
+      "switchable": [
+        {
+          "module": "grid",
+          "symbol": "GridService",
+          "variable": "grid_svc",
+          "build_app": "grid",
+          "unavailable": "Grid service not available",
+          "storage": {"state": "data_dir"},
+          "fence": "_save"
+        }
+      ],
+      "retained": []
+    },
+    "discovery": {
+      "switchable": [
+        {
+          "module": "auto_configure",
+          "symbol": "AutoConfigureManager",
+          "variable": "auto_configure_mgr",
+          "build_app": "auto_configure",
+          "unavailable": "Auto-configure not available",
+          "storage": {"state": "data_dir"},
+          "fence": "_save"
+        },
+        {
+          "module": "node_reconciler",
+          "symbol": "NodeReconciler",
+          "variable": "reconciler",
+          "build_app": "node_reconciler",
+          "unavailable": "Node reconciler not available"
+        }
+      ],
+      "retained": [
+        {
+          "module": "discovery",
+          "symbol": "DiscoveryService",
+          "variable": "discovery",
+          "reason": "Feeds the core node registry from mDNS (state.add_node/remove_node), announces the controller and runs the peer browser whose callbacks main.py wires into WireGuard peering (main.py:966-1052). Its contract replacements do not exist yet: the core does not serve nodes.* from its own registry (C lane), mesh-connect does not subscribe to discovery.peer.* (overrides.json notes), and identity.public_keys is not implemented. It owns no discovery lease exclusively (the mDNS port lease is shared). The split worker serves its one route, GET /api/v1/peers/discover, with its own unstarted DiscoveryService (a one-shot browse)."
+        }
+      ]
+    }
+  }
+}
