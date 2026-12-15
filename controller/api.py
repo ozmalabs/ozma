@@ -7817,6 +7817,44 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         api_port = getattr(node, "api_port", 0)
         if not api_port:
             raise HTTPException(status_code=503, detail="Node has no API port")
+        core_gateway_request = getattr(state, "core_node_gateway_request", None)
+        if core_gateway_request is not None:
+            import urllib.error
+
+            try:
+                payload = json.dumps(body).encode()
+                raw = await core_gateway_request(
+                    node.id,
+                    "POST",
+                    path,
+                    path_prefix=path.split("?", 1)[0],
+                    purpose="webrtc-signaling",
+                    timeout=10.0,
+                    body=payload,
+                    headers={"Content-Type": "application/json"},
+                )
+                return Response(
+                    content=raw, media_type="application/json", status_code=200
+                )
+            except urllib.error.HTTPError as error:
+                if error.code in (401, 403):
+                    raise HTTPException(
+                        status_code=502, detail=_node_auth_error(error.code)
+                    ) from error
+                content_type = (
+                    error.headers.get_content_type()
+                    if error.headers is not None
+                    else "application/json"
+                )
+                return Response(
+                    content=error.read(),
+                    media_type=content_type,
+                    status_code=error.code,
+                )
+            except Exception as error:
+                raise HTTPException(
+                    status_code=502, detail=f"Node unreachable: {error}"
+                ) from error
         import aiohttp as _aiohttp
         try:
             async with _aiohttp.ClientSession() as session:

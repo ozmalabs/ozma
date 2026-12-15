@@ -3469,6 +3469,46 @@ def test_webrtc_raw_proxy_passes_node_401_through(fake_node, tmp_path):
     assert TOKEN not in response.text
 
 
+def test_webrtc_signaling_uses_scoped_gateway_without_node_token(
+    fake_node, tmp_path
+):
+    calls = []
+
+    async def gateway(node_id, method, path, **kwargs):
+        calls.append((node_id, method, path, kwargs))
+        return b'{"type":"answer","sdp":"v=0"}'
+
+    app, state = _build_app(
+        fake_node.server_address[1], tmp_path,
+        global_token=TOKEN, node_token="node-secret",
+    )
+    state.core_node_gateway_request = gateway
+
+    response = _client(app).post(
+        f"/api/v1/streams/{NODE_ID}/webrtc?console=Console_2",
+        json={"type": "offer", "sdp": "v=0"},
+    )
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("application/json")
+    assert response.json() == {"type": "answer", "sdp": "v=0"}
+    assert calls == [
+        (
+            NODE_ID,
+            "POST",
+            "/webrtc/offer?console=Console_2",
+            {
+                "path_prefix": "/webrtc/offer",
+                "purpose": "webrtc-signaling",
+                "timeout": 10.0,
+                "body": b'{"type": "offer", "sdp": "v=0"}',
+                "headers": {"Content-Type": "application/json"},
+            },
+        )
+    ]
+    assert fake_node.requests == []
+
+
 def test_codec_proxy_passes_node_401_through(fake_node, tmp_path):
     fake_node.responder = lambda method, record: (
         401,
