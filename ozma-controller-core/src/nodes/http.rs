@@ -112,11 +112,7 @@ impl NodesHttp {
         if !self.auth.enabled() {
             return Ok(Principal::unauthenticated_all(source_ip));
         }
-        let header = headers.get("authorization").and_then(|v| v.to_str().ok()).unwrap_or("");
-        let principal = header
-            .strip_prefix("Bearer ")
-            .and_then(|token| self.auth.authenticate_bearer(token, source_ip));
-        match principal {
+        match self.auth.authenticate_request(headers, source_ip) {
             None => Err((
                 StatusCode::UNAUTHORIZED,
                 Json(json!({"error": "Authentication required", "auth_enabled": true})),

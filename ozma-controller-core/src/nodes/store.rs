@@ -17,12 +17,23 @@
 //!
 //! [`PythonLayout`] is the reverse export to the Python controller layout
 //! (`node_tokens.json`, `nodes_meta.json`) for C5 and for rollback.
+//!
+//! Node tokens at rest (INT-1, C4's node-token API): with a [`TokenSeal`]
+//! ([`StateFile::with_seal`]) every token entry is written as
+//! `{"sealed", "lookup", "source", "updated_at"}` and never as plain
+//! `token`; a plain entry from an older file is accepted on load and sealed
+//! on the next write. While the Python controller still reads
+//! `node_tokens.json` (until C6), [`StateFile::with_legacy_tokens`] also
+//! writes the plain Python-layout file after every save (a compatibility
+//! flag: off once Python is a client of the core for tokens), and
+//! [`StateFile::with_legacy_meta`] `nodes_meta.json` (rollback data).
 
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -161,22 +172,69 @@ pub fn atomic_write(path: &Path, bytes: &[u8], mode: u32) -> io::Result<()> {
     result
 }
 
+/// Seals node tokens at rest (the core key store's node-token API, C4).
+/// The sealed form is bound to the node ID.
+pub trait TokenSeal: Send + Sync {
+    /// `(sealed, lookup)`: the sealed token and a keyed lookup digest.
+    fn seal(&self, node_id: &str, token: &str) -> io::Result<(String, String)>;
+    fn unseal(&self, node_id: &str, sealed: &str) -> io::Result<String>;
+}
+
 /// The registry state file under a controller state directory.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct StateFile {
     path: PathBuf,
+    seal: Option<Arc<dyn TokenSeal>>,
+    /// Also write the plain Python-layout `node_tokens.json` here.
+    legacy_tokens: Option<PathBuf>,
+    /// Also write the Python-layout `nodes_meta.json` here.
+    legacy_meta: Option<PathBuf>,
+}
+
+impl std::fmt::Debug for StateFile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StateFile")
+            .field("path", &self.path)
+            .field("sealed", &self.seal.is_some())
+            .field("legacy_tokens", &self.legacy_tokens)
+            .field("legacy_meta", &self.legacy_meta)
+            .finish()
+    }
 }
 
 impl StateFile {
     /// `<state_dir>/core/nodes.json`.
     pub fn in_state_dir(state_dir: &Path) -> Self {
-        StateFile {
-            path: state_dir.join("core").join(STATE_FILE),
-        }
+        Self::at(state_dir.join("core").join(STATE_FILE))
     }
 
     pub fn at(path: impl Into<PathBuf>) -> Self {
-        StateFile { path: path.into() }
+        StateFile {
+            path: path.into(),
+            seal: None,
+            legacy_tokens: None,
+            legacy_meta: None,
+        }
+    }
+
+    /// Store node tokens sealed (see the module docs).
+    pub fn with_seal(mut self, seal: Arc<dyn TokenSeal>) -> Self {
+        self.seal = Some(seal);
+        self
+    }
+
+    /// Also write the plain Python-layout token file at `path` after every
+    /// save, once Python would have written it (compatibility flag).
+    pub fn with_legacy_tokens(mut self, path: impl Into<PathBuf>) -> Self {
+        self.legacy_tokens = Some(path.into());
+        self
+    }
+
+    /// Also write the Python-layout `nodes_meta.json` at `path` after every
+    /// save, once Python would have written it (same flag as the tokens).
+    pub fn with_legacy_meta(mut self, path: impl Into<PathBuf>) -> Self {
+        self.legacy_meta = Some(path.into());
+        self
     }
 
     pub fn path(&self) -> &Path {
@@ -190,8 +248,19 @@ impl StateFile {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
             Err(e) => return Err(e),
         };
-        let state: PersistedState = serde_json::from_slice(&raw)
-            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, format!("{}: {e}", self.path.display())))?;
+        let invalid = |e: String| io::Error::new(io::ErrorKind::InvalidData, format!("{}: {e}", self.path.display()));
+        let mut value: Value = serde_json::from_slice(&raw).map_err(|e| invalid(e.to_string()))?;
+        if let Some(nodes) = value.pointer_mut("/tokens/nodes").and_then(Value::as_object_mut) {
+            for (id, entry) in nodes.iter_mut() {
+                let Some(e) = entry.as_object_mut() else { continue };
+                let Some(sealed) = e.remove("sealed") else { continue };
+                e.remove("lookup");
+                let seal = self.seal.as_ref().ok_or_else(|| invalid(format!("token of {id} is sealed and no key store is configured")))?;
+                let sealed = sealed.as_str().ok_or_else(|| invalid(format!("token of {id}: sealed is not a string")))?;
+                e.insert("token".into(), Value::String(seal.unseal(id, sealed)?));
+            }
+        }
+        let state: PersistedState = serde_json::from_value(value).map_err(|e| invalid(e.to_string()))?;
         if state.version != STATE_VERSION {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
@@ -211,9 +280,33 @@ impl StateFile {
             fs::create_dir_all(dir)?;
             fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
         }
-        let mut bytes = serde_json::to_vec_pretty(state)?;
+        let mut value = serde_json::to_value(state)?;
+        if let Some(seal) = &self.seal {
+            if let Some(nodes) = value.pointer_mut("/tokens/nodes").and_then(Value::as_object_mut) {
+                for (id, entry) in nodes.iter_mut() {
+                    let Some(e) = entry.as_object_mut() else { continue };
+                    let Some(Value::String(token)) = e.remove("token") else { continue };
+                    let (sealed, lookup) = seal.seal(id, &token)?;
+                    e.insert("sealed".into(), Value::String(sealed));
+                    e.insert("lookup".into(), Value::String(lookup));
+                }
+            }
+        }
+        let mut bytes = serde_json::to_vec_pretty(&value)?;
         bytes.push(b'\n');
-        atomic_write(&self.path, &bytes, 0o600)
+        atomic_write(&self.path, &bytes, 0o600)?;
+        if self.legacy_tokens.is_some() || self.legacy_meta.is_some() {
+            let layout = PythonLayout::from_state(state);
+            if let (Some(path), Some(v)) = (&self.legacy_tokens, &layout.node_tokens) {
+                let mut bytes = serde_json::to_vec_pretty(v)?;
+                bytes.push(b'\n');
+                atomic_write(path, &bytes, 0o600)?;
+            }
+            if let (Some(path), Some(v)) = (&self.legacy_meta, &layout.nodes_meta) {
+                atomic_write(path, &serde_json::to_vec_pretty(v)?, 0o644)?;
+            }
+        }
+        Ok(())
     }
 }
 
@@ -244,6 +337,53 @@ mod tests {
             .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
             .collect();
         assert!(leftovers.is_empty());
+    }
+
+    /// A reversible stand-in for the key store's sealer.
+    struct Rot;
+
+    impl TokenSeal for Rot {
+        fn seal(&self, node_id: &str, token: &str) -> io::Result<(String, String)> {
+            Ok((format!("{node_id}|{}", token.chars().rev().collect::<String>()), format!("lookup-{}", token.len())))
+        }
+        fn unseal(&self, node_id: &str, sealed: &str) -> io::Result<String> {
+            let (n, t) = sealed.split_once('|').ok_or_else(|| io::Error::other("bad"))?;
+            if n != node_id {
+                return Err(io::Error::other("bound to another node"));
+            }
+            Ok(t.chars().rev().collect())
+        }
+    }
+
+    #[test]
+    fn sealed_tokens_and_the_legacy_plain_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let legacy = dir.path().join("node_tokens.json");
+        let file = StateFile::in_state_dir(dir.path()).with_seal(Arc::new(Rot)).with_legacy_tokens(&legacy);
+        let mut state = PersistedState {
+            version: STATE_VERSION,
+            ..Default::default()
+        };
+        state.tokens.set("n", "secret-token", TokenSource::Rotation, 1.5);
+        file.save(&state).unwrap();
+        // Not written before Python would have written it.
+        assert!(!legacy.exists());
+        let raw = fs::read_to_string(file.path()).unwrap();
+        assert!(!raw.contains("secret-token"), "token at rest in plain text: {raw}");
+        assert!(raw.contains("\"sealed\"") && raw.contains("\"lookup\""));
+        assert_eq!(file.load().unwrap().unwrap(), state);
+        // Without the key store a sealed file is an error, not an empty store.
+        assert!(StateFile::in_state_dir(dir.path()).load().is_err());
+        state.layout.node_tokens_written = true;
+        file.save(&state).unwrap();
+        let plain: Value = serde_json::from_slice(&fs::read(&legacy).unwrap()).unwrap();
+        assert_eq!(plain["nodes"]["n"]["token"], "secret-token");
+        assert_eq!(fs::metadata(&legacy).unwrap().permissions().mode() & 0o777, 0o600);
+        // A plain entry from an older file loads and is sealed on the next write.
+        StateFile::in_state_dir(dir.path()).save(&state).unwrap();
+        assert_eq!(file.load().unwrap().unwrap(), state);
+        file.save(&state).unwrap();
+        assert!(!fs::read_to_string(file.path()).unwrap().contains("secret-token"));
     }
 
     #[test]

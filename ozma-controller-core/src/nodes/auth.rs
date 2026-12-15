@@ -70,6 +70,17 @@ pub trait Authenticator: Send + Sync {
 
     /// The principal for a bearer credential, `None` when it is not valid.
     fn authenticate_bearer(&self, token: &str, source_ip: &str) -> Option<Principal>;
+
+    /// The principal for a request with auth enabled: by default its
+    /// `Authorization: Bearer` credential. The core's authenticator (C1)
+    /// overrides this to apply its whole rule set (WireGuard bypass, JWTs
+    /// checked against the user store).
+    fn authenticate_request(&self, headers: &axum::http::HeaderMap, source_ip: &str) -> Option<Principal> {
+        let header = headers.get("authorization").and_then(|v| v.to_str().ok()).unwrap_or("");
+        header
+            .strip_prefix("Bearer ")
+            .and_then(|token| self.authenticate_bearer(token, source_ip))
+    }
 }
 
 /// Auth disabled (Python `AuthConfig(enabled=False)`).
