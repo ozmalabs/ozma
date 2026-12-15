@@ -212,7 +212,11 @@ pub fn reserved_routes() -> Vec<Value> {
 pub fn core_descriptor() -> CoreDescriptor {
     let mut topics: Vec<&str> = CORE_USER_TOPICS.to_vec();
     topics.extend(crate::core_nodes::published_topics());
-    topics.extend([crate::core_settings::TOPIC_SETTINGS_CHANGED, crate::core_ext::TOPIC_RESOURCE_OWNER_CHANGED]);
+    topics.extend([
+        crate::core_settings::TOPIC_SETTINGS_CHANGED,
+        crate::core_ext::TOPIC_RESOURCE_OWNER_CHANGED,
+        crate::core_service::TOPIC_CAPABILITY_STATE_CHANGED,
+    ]);
     CoreDescriptor::from_value(&json!({
         "contract": {"major": 1, "minor": 4},
         "contracts": [{"contract": "org.ozma.controller.core", "major": 1, "minor": crate::contract::CORE_MINOR}],

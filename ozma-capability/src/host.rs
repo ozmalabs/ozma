@@ -653,6 +653,20 @@ struct HostInner {
     readmission_open: AtomicBool,
     /// Signalled when a generation starts serving.
     serving_changed: Notify,
+    /// Lifecycle state changes of generations ([`Host::state_changes`]).
+    state_changes: tokio::sync::broadcast::Sender<StateChange>,
+}
+
+/// A generation's lifecycle state changed (core topic
+/// `capability.state_changed`, `lifecycleState`): `registered` after
+/// `register`, `healthy` after `health`, `serving`, `draining`,
+/// `unregistered`, and `failed` when an activation fails (before its
+/// rollback unregisters it).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StateChange {
+    pub capability: String,
+    pub generation: u64,
+    pub state: &'static str,
 }
 
 /// Authenticated caller, as the edge's auth layer established it.
@@ -908,6 +922,7 @@ impl Host {
                 handles_changed: Notify::new(),
                 readmission_open: AtomicBool::new(true),
                 serving_changed: Notify::new(),
+                state_changes: tokio::sync::broadcast::channel(256).0,
             }),
         }
     }
@@ -1415,6 +1430,7 @@ impl Host {
             && self.lifecycle(&conn, Phase::Serve, health_ms).await.is_ok();
         if ok {
             self.set_phase(&b.capability, b.generation, GenerationPhase::Serving);
+            self.state_changed(&b.capability, b.generation, "serving");
             self.inner.serving_changed.notify_waiters();
             info!(capability = %b.capability, generation = b.generation, "readmitted generation serving again");
         } else {
@@ -1865,6 +1881,7 @@ impl Host {
             }
             Err(e) => {
                 warn!(capability = %ticket.capability, generation = ticket.generation, %e, "activation failed; rolling back");
+                self.state_changed(&ticket.capability, ticket.generation, "failed");
                 self.unregister_generation(&ticket.capability, ticket.generation).await;
                 self.forget_if_empty(&ticket.capability);
                 Err(e)
@@ -1922,6 +1939,7 @@ impl Host {
                     }
                 }
             }
+            self.state_changed(&ticket.capability, old, "draining");
             window_start = Some(std::time::Instant::now());
             info!(capability = %ticket.capability, from = old, to = ticket.generation, "lease hand-off: N stopped");
             self.retire(&ticket.capability, old).await;
@@ -1955,7 +1973,9 @@ impl Host {
                 g.registered_record = true;
             }
         }
+        self.state_changed(&ticket.capability, ticket.generation, "registered");
         self.lifecycle(&conn, Phase::Health, health_ms).await?;
+        self.state_changed(&ticket.capability, ticket.generation, "healthy");
         self.lifecycle(&conn, Phase::Serve, health_ms).await?;
         // Atomic swap of the route table, providers and subscriptions.
         let replaced = {
@@ -1968,8 +1988,14 @@ impl Host {
             if let Some(g) = entry.generations.get_mut(&ticket.generation) {
                 g.phase = GenerationPhase::Serving;
             }
+            let mut drained = None;
             if let Some(g) = old.and_then(|o| entry.generations.get_mut(&o)) {
                 g.phase = GenerationPhase::Draining;
+                drained = old;
+            }
+            self.state_changed(&ticket.capability, ticket.generation, "serving");
+            if let Some(o) = drained {
+                self.state_changed(&ticket.capability, o, "draining");
             }
             old.or(previous.as_ref().map(|(a, _)| *a))
         };
@@ -2043,6 +2069,9 @@ impl Host {
                     g.conn = None;
                     g.handle.clone()
                 });
+            if handle.is_some() {
+                self.state_changed(capability, generation, "unregistered");
+            }
             if let Some(h) = &handle {
                 state.handles.remove(h);
             }
@@ -2084,6 +2113,7 @@ impl Host {
                 if let Some(a) = entry.active.take() {
                     if let Some(g) = entry.generations.get_mut(&a) {
                         g.phase = GenerationPhase::Draining;
+                        self.state_changed(capability, a, "draining");
                     }
                 }
             }
@@ -2317,6 +2347,16 @@ impl Host {
         if let Ok(g) = self.generation_mut(&mut lock(&self.inner.state), capability, generation) {
             g.phase = phase;
         }
+    }
+
+    /// Lifecycle state changes from now on. A receiver that falls more
+    /// than 256 changes behind loses the oldest (`Lagged`).
+    pub fn state_changes(&self) -> tokio::sync::broadcast::Receiver<StateChange> {
+        self.inner.state_changes.subscribe()
+    }
+
+    fn state_changed(&self, capability: &str, generation: u64, state: &'static str) {
+        let _ = self.inner.state_changes.send(StateChange { capability: capability.to_string(), generation, state });
     }
 
     fn conn_of(&self, capability: &str, generation: u64) -> Result<Arc<Conn>, FaultError> {

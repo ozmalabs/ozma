@@ -203,7 +203,42 @@ impl ControllerCore {
     /// Give the key store its host (secret leases of serving manifests).
     pub fn attach(&self, host: &Host) {
         self.services.attach(host);
+        publish_state_changes(host);
     }
+}
+
+/// Core topic `capability.state_changed` (`{capability, generation,
+/// state}`), one event per lifecycle change the host reports.
+pub const TOPIC_CAPABILITY_STATE_CHANGED: &str = "org.ozma.controller.core.capability.state_changed";
+
+/// Publish the host's lifecycle changes on [`TOPIC_CAPABILITY_STATE_CHANGED`]
+/// (needs a Tokio runtime; without one nothing is published).
+fn publish_state_changes(host: &Host) {
+    let Ok(rt) = tokio::runtime::Handle::try_current() else {
+        tracing::warn!("no runtime: capability.state_changed is not published");
+        return;
+    };
+    let mut changes = host.state_changes();
+    let host = host.clone();
+    rt.spawn(async move {
+        loop {
+            let c = match changes.recv().await {
+                Ok(c) => c,
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(n)) => {
+                    tracing::warn!(lost = n, "capability.state_changed: lifecycle changes lost");
+                    continue;
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
+            };
+            let mut data = Map::new();
+            data.insert("capability".into(), json!(c.capability));
+            data.insert("generation".into(), json!(c.generation));
+            data.insert("state".into(), json!(c.state));
+            if let Err(e) = host.publish_core(TOPIC_CAPABILITY_STATE_CHANGED, 1, data) {
+                tracing::warn!(%e, capability = %c.capability, "capability.state_changed not published");
+            }
+        }
+    });
 }
 
 fn has_scope(d: Option<&ozma_capability::context::Delegated>, s: Scope) -> bool {
