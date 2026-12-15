@@ -227,12 +227,29 @@ class RGBOutputManager:
 
     async def _push_node(self, zone: RGBZone, color: RGB, effect: str = "solid") -> None:
         """Push colour to a node's onboard LEDs via HTTP API."""
-        import urllib.request
-        url = f"http://{zone.host}:{zone.port}/rgb/set"
         body = json.dumps({
             "color": list(color),
             "effect": effect,
         }).encode()
+        core_request = getattr(self._state, "core_node_http", None)
+        if core_request is not None:
+            try:
+                response = await core_request(
+                    zone.node_id,
+                    "POST",
+                    "/rgb/set",
+                    headers={"Content-Type": "application/json"},
+                    body=body,
+                    timeout=3.0,
+                )
+                if response.status_code < 200 or response.status_code >= 300:
+                    log.debug("RGB push to node %s returned HTTP %d", zone.node_id, response.status_code)
+            except Exception as e:
+                log.debug("RGB push to node %s failed: %s", zone.node_id, e)
+            return
+
+        import urllib.request
+        url = f"http://{zone.host}:{zone.port}/rgb/set"
         node = getattr(self._state, "nodes", {}).get(zone.node_id) if self._state else None
         headers = {"Content-Type": "application/json",
                    **node_api_headers_for_state(node, self._state)}

@@ -9,6 +9,7 @@ import pytest
 
 from core_node_http import request
 from mesh_intelligence import MeshIntelligence
+from rgb_outputs import RGBOutputManager, RGBZone
 
 pytestmark = pytest.mark.unit
 
@@ -104,3 +105,26 @@ async def test_mesh_intelligence_uses_core_gateway_for_node_reports():
     report = mesh.get_mesh_state()[0]
     assert report["cpu_pct"] == 25
     assert report["mem_pct"] == 25
+
+
+async def test_rgb_node_output_uses_core_gateway_in_capability_mode():
+    state = SimpleNamespace(core_node_http=None, nodes={})
+    calls = []
+
+    async def node_http(node_id, method, path, **kwargs):
+        calls.append((node_id, method, path, kwargs))
+        return SimpleNamespace(status_code=204)
+
+    state.core_node_http = node_http
+    manager = RGBOutputManager()
+    manager.set_state(state)
+    zone = RGBZone(id="node-n1", name="n1 LEDs", zone_type="node", node_id="n1")
+
+    await manager._push_node(zone, (1, 2, 3), "solid")
+
+    assert len(calls) == 1
+    node_id, method, path, kwargs = calls[0]
+    assert (node_id, method, path) == ("n1", "POST", "/rgb/set")
+    assert kwargs["headers"] == {"Content-Type": "application/json"}
+    assert json.loads(kwargs["body"]) == {"color": [1, 2, 3], "effect": "solid"}
+    assert kwargs["timeout"] == 3.0
