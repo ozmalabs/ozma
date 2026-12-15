@@ -643,6 +643,10 @@ Default paths per tier:
   A caller audit also fixed a remote-screenshot error path that could fall
   back to Python's node-token mirror after core gateway failure
   (`486e67acd`); focused success and failure cases pass.
+  The core registry shim now scrubs `NodeInfo.api_token` instead of
+  repopulating it from the read-only store (`9af4c2879`). That store remains
+  only for inbound legacy-route identity compatibility; its removal still
+  depends on finishing that caller migration.
 - C8 core mDNS gate **passed** on `controller-migration/c8-core-mdns`
   (`1cb2b0852` records the result; implementation `b8885e87a`). Private
   loopback multicast verified one signed core announcement, node feed,
