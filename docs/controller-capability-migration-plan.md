@@ -602,10 +602,10 @@ Default paths per tier:
   `controller-migration/c6-1-node-gateway` (`96b75a892`, `e3de136e7`,
   `871841ccd`, `a9b580702`, `f9d39ce1f`, `a89950204`, `b68ac3b74`,
   `a8344ef25`, `742045301`, `410fa01e9`, `f67875975`, `e016f5cee`,
-  `db4104cd6`). The
+  `db4104cd6`, `ff15a81ad`, `bebb5a94a`, `98271854d`). The
   Python adapter and the `device_metrics`, `mesh_intelligence`,
   `backup_status`, `rgb_outputs`, power, saved audio-route/mix-bus and
-  audio-media controls, declared-port agent UI hints, shared node API proxies,
+  audio-media controls, declared-port agent UI hints, shared node API proxies, seat reports, KVM JSON input,
   and audio JSON proxies now use `nodes.http` in capability mode. Large audio
   artwork uploads use a scoped gateway POST. Serial reads and terminal
   snapshots use one-use handles scoped to `/serial/read`, `/serial/buffer`,
