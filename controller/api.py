@@ -2384,7 +2384,11 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return await seat_groups.group_seats_with_node_reports(
             state.nodes.values(),
             seat_groups.fetch_node_seat_report,
-            fallback_token=_node_api_token,
+            fallback_token=(
+                "" if getattr(state, "core_node_http", None) is not None
+                else _node_api_token
+            ),
+            core_request=getattr(state, "core_node_http", None),
         )
 
     # ── Per-node bearer-token store / rotation ────────────────────────────────

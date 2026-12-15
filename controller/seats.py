@@ -295,6 +295,7 @@ async def fetch_node_seat_report(
     *,
     fallback_token: str = "",
     timeout: float = DEFAULT_NODE_SEAT_TIMEOUT,
+    core_request: Any = None,
 ) -> tuple[int, Any]:
     """Fetch a node's read-only persisted seat report.
 
@@ -307,6 +308,18 @@ async def fetch_node_seat_report(
     host = (getattr(node, "host", "") or "").strip()
     if not api_port or not host:
         return (0, None)
+    if core_request is not None:
+        try:
+            response = await core_request(
+                node.id, "GET", NODE_SEATS_PATH, timeout=timeout
+            )
+            try:
+                payload = json.loads(response.content or b"null")
+            except (ValueError, TypeError):
+                payload = response.text
+            return int(response.status_code), payload
+        except Exception as error:  # noqa: BLE001 - preserve typed transport failure
+            return (0, {"error": {"code": "node_unreachable", "message": str(error)}})
     url = f"http://{host}:{api_port}{NODE_SEATS_PATH}"
     headers = node_api_headers(node, fallback_token)
 
@@ -376,6 +389,7 @@ async def group_seats_with_node_reports(
     offline_after: float = DEFAULT_OFFLINE_AFTER,
     fallback_token: str = "",
     timeout: float = DEFAULT_NODE_SEAT_TIMEOUT,
+    core_request: Any = None,
 ) -> dict[str, Any]:
     """Group seats, consuming each node's read-only ``/api/v1/seats`` report.
 
@@ -394,7 +408,12 @@ async def group_seats_with_node_reports(
 
     results = await asyncio.gather(
         *(
-            fetch_report(node, fallback_token=fallback_token, timeout=timeout)
+            fetch_report(
+                node,
+                fallback_token=fallback_token,
+                timeout=timeout,
+                **({"core_request": core_request} if core_request is not None else {}),
+            )
             for node in node_list
         ),
         return_exceptions=True,
