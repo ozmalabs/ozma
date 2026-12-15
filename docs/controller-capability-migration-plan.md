@@ -611,10 +611,14 @@ Default paths per tier:
   capability mode. Large or streamed payloads use scoped gateway handles,
   including audio artwork, WebRTC signaling, screenshots, serial reads and
   soft-node stream frames. Direct Python whole-product rollback clients remain.
-  The declared-port UI hints path still has the legacy 7390 fallback when no
-  API port is declared. `pytest -q tests/unit/controller/test_core_node_http.py
+  Agent UI hints now select the core gateway's `agent` service when no API
+  port is declared; the gateway resolves that service to the legacy soft-node
+  port 7390. Focused Rust coverage verifies both declared-port and fallback
+  resolution. The focused Rust test and `pytest -q
+  tests/unit/controller/test_core_node_http.py
   tests/unit/controller/test_node_api_token_direct.py
-  tests/unit/controller/test_node_api_token_proxy.py` passes (462 tests),
+  tests/unit/controller/test_node_api_token_proxy.py` pass (Rust test plus
+  464 Python tests),
   covering core gateway use and direct Python rollback behavior.
   The caller inventory and remaining streaming/edge-forward work are in
   `ozma-controller/gate/C6.1-NODE-HTTP-INVENTORY.md`. C6.1 remains open until
