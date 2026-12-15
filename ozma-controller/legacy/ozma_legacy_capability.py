@@ -68,10 +68,8 @@ identity onto what ``controller/auth.py``'s users expect, without editing
   ``auth_method`` ``wireguard``, so the middleware's WireGuard branch follows
   the core (auth-disabled and WireGuard callers are user principals with
   ``auth_method`` ``none`` / ``wireguard`` and get no marker);
-* a node principal gets ``authorization: Bearer <its token>`` from the
-  controller's own token store (``controller`` → ``OZMA_NODE_API_TOKEN``), so
-  the node-token handlers (``_node_bearer_identity``, clipboard sync) check
-  it unchanged; the core sent only the node ID;
+* a node principal is available through the SDK request context; the core's
+  node bearer is never reconstructed or copied into an HTTP header in Python;
 * ``IdentityProvider.validate_session_from_request`` returns the user the
   core resolved from the ``ozma_session`` cookie (``x-ozma-legacy-session-user``);
 * ``users.UserManager`` re-reads ``users.json`` when the core replaced it,
@@ -492,32 +490,22 @@ class CoreIdentityShim:
         marker = secrets.token_urlsafe(32) if kind == 'user' and auth_method not in ('none', 'wireguard') else None
         return CoreIdentity(kind, pid, _expand(scopes), marker, session_user, auth_method)
 
-    def node_token(self, node_id):
-        if node_id == 'controller':
-            return os.environ.get('OZMA_NODE_API_TOKEN', '').strip()
-        store = getattr(self.app_state, 'node_tokens', None)
-        return store.get(node_id) if store is not None else ''
-
     def apply(self, scope, ident):
-        """Put the credential Python's own checks look for into the scope."""
+        """Expose user markers while keeping core node credentials in the core."""
         headers = [(n, v) for n, v in scope['headers'] if n not in (b'authorization',)]
         token = None
         if ident.kind == 'user':
             token = ident.marker
-        elif (ident.kind == 'node'
-              and scope.get('path', '') not in {
-                  '/api/v1/turn/credentials',
-                  '/api/v1/mesh/ca/revocations',
-              }
-              and not scope.get('path', '').startswith('/api/v1/clipboard/sync/nodes/')):
-            token = self.node_token(ident.id)
         if token:
             if scope['type'] == 'websocket':
                 qs = scope.get('query_string', b'')
                 extra = b'token=' + token.encode()
                 scope['query_string'] = qs + b'&' + extra if qs else extra
             headers.append((b'authorization', b'Bearer ' + token.encode()))
-        else:
+        elif ident.kind != 'node':
+            # Keep route-declared capability credentials (for example the
+            # component-update bearer) intact. Core node credentials are
+            # represented only by the authenticated principal.
             headers.extend((n, v) for n, v in scope['headers'] if n == b'authorization')
         scope['headers'] = headers
         return scope
@@ -587,9 +575,8 @@ class CoreRegistryShim:
       node), ``remove_node`` is ``nodes.remove``, ``set_active_node`` is
       ``focus.activate``; ``NodeInfo.api_token`` stays empty and the token
       setters do nothing (the core owns node tokens and serves token routes);
-    * ``node_tokens.NodeTokenStore``: read-only, re-read when the core
-      rewrites the plain ``node_tokens.json`` (``--legacy-node-tokens``), for
-      the remaining inbound legacy-route identity compatibility shim only;
+    * ``node_tokens.NodeTokenStore``: an empty compatibility facade; this
+      capability process neither loads nor writes the core-owned token file;
     * ``scenarios.ScenarioManager``: activation calls ``focus.activate
       {node_id, scenario_id}`` (or ``focus.set_scenario`` for a scenario
       with no bound node) first; ``not_found`` answers 409
@@ -809,40 +796,32 @@ class CoreRegistryShim:
         cls.set_active_node = set_active_node
         for name in ('set_node_token', 'clear_node_token', 'forget_node_token'):
             setattr(cls, name, token_setter(name))
-        self._read_only_tokens(node_tokens.NodeTokenStore)
+        self._disable_node_tokens(node_tokens.NodeTokenStore)
         self._scenarios(scenarios.ScenarioManager)
 
     @staticmethod
-    def _read_only_tokens(store_cls):
-        """Python reads node tokens from the file the core writes; never writes."""
+    def _disable_node_tokens(store_cls):
+        """Keep the Python token facade empty; credentials stay in Rust."""
 
-        def stamp(path):
-            try:
-                st = os.stat(path)
-            except OSError:
-                return None
-            return (st.st_ino, st.st_size, st.st_mtime_ns)
-
-        def refresh(self_):
-            current = stamp(self_._path)
-            if getattr(self_, '_ozma_stamp', _UNSET) != current:
-                with self_._lock:
-                    self_._nodes, self_._revoked = {}, set()
-                    self_._load()
-                self_._ozma_stamp = current
-
-        for name in ('get', 'has', 'find_by_token', 'is_revoked', 'metadata', 'node_ids'):
-            original = getattr(store_cls, name)
-
-            def method(self_, *args, _original=original, **kwargs):
-                refresh(self_)
-                return _original(self_, *args, **kwargs)
-            method.__name__ = name
-            setattr(store_cls, name, method)
+        def load(self_):
+            # AppState still constructs NodeTokenStore for whole-product Python
+            # mode. In this worker, prevent even transient loading of the
+            # core's compatibility file into the capability process.
+            self_._nodes = {}
+            self_._revoked = set()
 
         def save(self_):
-            log.warning('node token store write ignored: the core owns node tokens (%s)', self_._path)
+            log.warning('node token store write ignored: the Rust core owns node tokens')
+
+        def mutate(self_, *args, **kwargs):
+            log.warning('node token store mutation ignored: the Rust core owns node tokens')
+            return False
+
+        store_cls._load = load
         store_cls._save = save
+        store_cls.set = mutate
+        store_cls.clear = mutate
+        store_cls.forget = mutate
 
     def _scenarios(self, manager_cls):
         shim = self

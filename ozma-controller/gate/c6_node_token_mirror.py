@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regression check: the legacy capability never copies node tokens into NodeInfo.
+"""Regression checks: the capability never loads or forwards node API tokens.
 
 The capability SDK is stubbed because this exercises only CoreRegistryShim's
 snapshot projection; the actual Python controller NodeInfo model is imported.
@@ -8,8 +8,10 @@ snapshot projection; the actual Python controller NodeInfo model is imported.
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
 import sys
+import tempfile
 import types
 from pathlib import Path
 from types import SimpleNamespace
@@ -76,7 +78,41 @@ def main() -> None:
     assert node.api_token == "", "the registry shim copied a node token into NodeInfo"
     assert app_state.core_node_http == shim.node_http
     assert app_state.core_node_gateway_request == shim.node_gateway_request
-    print("PASS: NodeInfo token scrubbed; core node adapters installed")
+
+    # The capability worker's NodeTokenStore facade must not read, return, or
+    # rewrite the core-owned compatibility file.
+    from node_tokens import NodeTokenStore
+
+    shim._disable_node_tokens(NodeTokenStore)
+    with tempfile.TemporaryDirectory(prefix="c6-node-token-") as directory:
+        token_file = Path(directory) / "node_tokens.json"
+        original = json.dumps({"nodes": {"node-1": {"token": "stored-token"}}})
+        token_file.write_text(original)
+        store = NodeTokenStore(token_file)
+        assert store.get("node-1") == ""
+        assert store.find_by_token("stored-token") == ""
+        assert store.set("node-1", "new-token") is False
+        assert token_file.read_text() == original
+
+    identity = worker.CoreIdentityShim()
+    node_scope = {
+        "type": "http",
+        "path": "/api/v1/turn/credentials",
+        "headers": [(b"authorization", b"Bearer node-api-secret")],
+    }
+    identity.apply(node_scope, worker.CoreIdentity("node", "node-1", ("read",), None, None))
+    assert all(name != b"authorization" for name, _ in node_scope["headers"])
+
+    # A route-declared component credential is independent of the node API
+    # token and still reaches its capability handler.
+    component_scope = {
+        "type": "http",
+        "path": "/api/v1/node-components/nodes/node-1/catalog",
+        "headers": [(b"authorization", b"Bearer component-update-secret")],
+    }
+    identity.apply(component_scope, worker.CoreIdentity("none", "", (), None, None))
+    assert (b"authorization", b"Bearer component-update-secret") in component_scope["headers"]
+    print("PASS: node token store empty; node bearer stripped; component credential preserved")
 
 
 if __name__ == "__main__":
