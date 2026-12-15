@@ -5186,6 +5186,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "ozma-controller"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "clap",
+ "futures-util",
+ "getrandom 0.2.17",
+ "libc",
+ "ozma-capability",
+ "reqwest",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "tokio-tungstenite 0.24.0",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "ozma-crypto"
 version = "0.1.0"
 dependencies = [

@@ -1,0 +1,30 @@
+[package]
+name = "ozma-controller"
+version = "0.1.0"
+edition = "2021"
+description = "Rust controller core (plan node B3): axum edge that serves the controller API and forwards every route to the unchanged Python controller, run as the `legacy` capability."
+license = "AGPL-3.0-only"
+
+[[bin]]
+name = "ozma-controller"
+path = "src/main.rs"
+
+[dependencies]
+ozma-capability = { path = "../ozma-capability" }
+
+anyhow = { workspace = true }
+axum = { workspace = true, features = ["ws", "tokio", "http1"] }
+clap = { workspace = true }
+getrandom = { workspace = true }
+libc = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+
+[dev-dependencies]
+futures-util = { workspace = true }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+tempfile = { workspace = true }
+tokio-tungstenite = "0.24"
