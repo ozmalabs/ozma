@@ -7,8 +7,8 @@
 //!
 //! * [`legacy`]: the legacy manifest, local route policy and core table;
 //! * [`devkey`]: the development manifest-signing key (development only);
-//! * [`launcher`]: a minimal process launcher behind `WorkloadBackend`,
-//!   replaced by B4's backend;
+//! * worker supervision: `ozma-capability-workload` (B4's `Supervisor`
+//!   over `NativeProcessBackend`);
 //! * [`edge`]: tunnel paths and the transitional credential pass-through
 //!   (removed at C1);
 //! * [`server`]: startup, serving and ordered shutdown.
@@ -16,7 +16,6 @@
 pub mod config;
 pub mod devkey;
 pub mod edge;
-pub mod launcher;
 pub mod legacy;
 pub mod server;
 

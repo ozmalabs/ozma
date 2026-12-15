@@ -13,8 +13,6 @@ async fn main() -> anyhow::Result<()> {
         )
         .init();
     let config = Config::parse();
-    // `start` runs on the main thread, which lives until exit: the worker
-    // it spawns is tied to that thread by PR_SET_PDEATHSIG.
     let controller = ozma_controller::start(config).await?;
     controller.run_until(shutdown_signal()).await
 }

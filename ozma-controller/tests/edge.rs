@@ -189,6 +189,35 @@ async fn signed_manifest_and_key_files_are_private() {
     assert_eq!(doc["manifest"]["id"], "legacy");
     assert_eq!(doc["signatures"][0]["algorithm"], "ml-dsa-65");
     assert_eq!(doc["manifest"]["artifact_sha256"], ozma_controller::legacy::launcher_digest());
+    let status = controller.supervisor.status("legacy").unwrap();
+    assert_eq!(status.restarts, 0, "started without a restart (SDK hello race worked around)");
     controller.shutdown().await.unwrap();
     assert!(!state.path().join("run/capability.sock").exists(), "socket removed at shutdown");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn crashed_worker_is_restarted_by_the_supervisor() {
+    let state = tempfile::tempdir().unwrap();
+    let Some(controller) = start(state.path()).await else { return };
+    let base = format!("http://{}", controller.local_addr);
+    let c = client();
+    let first = controller.supervisor.status("legacy").unwrap();
+    let _ = c.post(format!("{base}/crash")).send().await;
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let mut saw_unavailable = false;
+    loop {
+        assert!(Instant::now() < deadline, "not served again within 60 s");
+        let status = controller.supervisor.status("legacy").unwrap();
+        match c.get(format!("{base}/echo")).send().await {
+            Ok(r) if r.status() == 200 && status.generation != first.generation => break,
+            Ok(r) if r.status() == 503 => saw_unavailable = true,
+            _ => {}
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let status = controller.supervisor.status("legacy").unwrap();
+    assert_eq!(status.restarts, 1);
+    assert!(status.generation > first.generation);
+    eprintln!("503 seen while restarting: {saw_unavailable}");
+    controller.shutdown().await.unwrap();
 }

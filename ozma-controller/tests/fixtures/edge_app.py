@@ -86,3 +86,10 @@ async def ws(websocket: WebSocket, name: str):
             await websocket.close(code=1000)
             return
         await websocket.send_text('echo:' + message)
+
+
+@app.post('/crash')
+async def crash():
+    import os
+    asyncio.get_running_loop().call_later(0.05, os._exit, 3)
+    return {'crashing': True}

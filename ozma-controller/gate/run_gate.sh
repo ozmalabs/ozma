@@ -99,6 +99,9 @@ run() {
     echo "$name ready after $((SECONDS - t0)) s"
     "$DRIVER" "$HERE/gate.py" collect --base "$BASE" --out "$GATE/$name.json" "$@"
     stop
+    if [[ "$mode" == edge ]]; then
+        cp "$GATE/core-state-$series/workloads/logs/legacy.log" "$GATE/$name.worker.log" 2>/dev/null || true
+    fi
     echo "$name stopped"
 }
 
