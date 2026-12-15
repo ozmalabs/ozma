@@ -55,6 +55,7 @@ members = [
     "ozma-capability",
     "ozma-capability-workload",
     "ozma-controller",
+    "ozma-grid",
     "ozma-zigbee",
 ]
 

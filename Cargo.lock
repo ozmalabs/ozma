@@ -5190,13 +5190,20 @@ name = "ozma-controller"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "async-trait",
  "axum",
+ "base64 0.22.1",
+ "bytes 1.11.1",
  "clap",
+ "ed25519-dalek",
  "futures-util",
  "getrandom 0.2.17",
+ "libc",
  "ozma-capability",
  "ozma-capability-workload",
+ "ozma-grid",
  "reqwest",
+ "serde",
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
@@ -5389,6 +5396,26 @@ dependencies = [
  "tempfile",
  "thiserror 1.0.69",
  "ttf-parser",
+]
+
+[[package]]
+name = "ozma-grid"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "bytes 1.11.1",
+ "form_urlencoded",
+ "libc",
+ "libmdns 0.9.1",
+ "ozma-capability",
+ "percent-encoding",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
