@@ -643,7 +643,10 @@ Default paths per tier:
   step is implemented on `controller-migration/c6-1-node-gateway`. The shim
   also clears the controller-wide node fallback from capability `AppState`,
   keeping missed rollback branches from attaching its bearer header; whole-
-  product Python mode retains the configured fallback. C6.1 remains
+  product Python mode retains the configured fallback. The caller audit found
+  the HLS manifest/segment proxy still using direct node HTTP; it now uses a
+  one-use `/stream` gateway handle in capability mode and keeps direct HTTP
+  only for whole-product rollback. C6.1 remains
   open for the full authenticated-caller audit and C6 gate.
   The C6.1 branch now includes the B1.2 ABI 1.4 host series (`ce83eaa8f`…
   `0361e2029`) and request-bound serial/video/MJPEG edge forwarding
