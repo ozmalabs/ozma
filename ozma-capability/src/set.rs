@@ -48,7 +48,11 @@ pub struct CoreDescriptor {
 /// rules use. [`CoreDescriptor::from_value`] ignores them, and any key
 /// starting with `$`; every other unknown key is refused, so a misspelt
 /// rule key cannot pass silently.
-pub const CORE_DOCUMENTATION_KEYS: [&str; 4] = ["a3_inventory_sha256", "routes", "extension_points", "fallback_routes"];
+/// `local_policy` is the core's policy for its own reserved routes
+/// (`set_cookie`, `set_cookie_insecure` of the core login routes), which
+/// the set rules do not use.
+pub const CORE_DOCUMENTATION_KEYS: [&str; 5] =
+    ["a3_inventory_sha256", "routes", "extension_points", "fallback_routes", "local_policy"];
 
 impl CoreDescriptor {
     /// Parse a core table, as the SDK vectors and `core.json` publish it:

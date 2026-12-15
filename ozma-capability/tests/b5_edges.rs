@@ -425,11 +425,23 @@ impl<'a> Model<'a> {
 
 /// Edges A2 records whose expression the generated contracts do not give,
 /// with what the contracts say instead. A change here is a finding.
-const KNOWN_NOT_EXPRESSIBLE: [(&str, &str, &str); 1] = [(
-    "cameras",
-    "core",
-    "event_queue=state.events",
-)];
+///
+/// B1.2 (live set at contract minor 4, GEN-7): besides B5's cameras edge,
+/// media imports four video-streams symbols without requiring
+/// video-streams, and identity-services' `auth.public_key` and
+/// `users.authenticate` edges reach core methods
+/// (`identity.public_keys`, `users.authenticate`) its requires methods do
+/// not list. Both are capability-set findings, not host behaviour; the
+/// host denies such a call at run time.
+const KNOWN_NOT_EXPRESSIBLE: [(&str, &str, &str); 7] = [
+    ("cameras", "core", "event_queue=state.events"),
+    ("video-streams", "media", "probe_local_file"),
+    ("video-streams", "media", "SubtitleFormat,VideoFormat"),
+    ("video-streams", "media", "FfmpegBuildInventory,discover_ffmpeg_build"),
+    ("video-streams", "media", "ProbeError,probe_local_file,run_bounded_output"),
+    ("core", "identity-services", "auth.public_key"),
+    ("core", "identity-services", "users.authenticate"),
+];
 
 #[test]
 fn every_a2_edge_is_accounted_for() {
