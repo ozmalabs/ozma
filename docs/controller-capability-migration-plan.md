@@ -614,7 +614,8 @@ Default paths per tier:
   Agent UI hints now select the core gateway's `agent` service when no API
   port is declared; the gateway resolves that service to the legacy soft-node
   port 7390. Focused Rust coverage verifies both declared-port and fallback
-  resolution. The focused Rust test and `pytest -q
+  resolution. `cargo test -p ozma-controller --test c7_conformance` passes.
+  The focused Rust test and `pytest -q
   tests/unit/controller/test_core_node_http.py
   tests/unit/controller/test_node_api_token_direct.py
   tests/unit/controller/test_node_api_token_proxy.py` pass (Rust test plus
@@ -624,7 +625,11 @@ Default paths per tier:
   `ozma-controller/gate/C6.1-NODE-HTTP-INVENTORY.md`. C6.1 remains open until
   all authenticated direct-node callers move off the capability path, token
   mirrors and the transitional node snapshot are removed, and the full C6 gate
-  passes before G-core.
+  passes before G-core. The audit also identifies inbound clipboard-sync node
+  authentication as a core identity dependency: it currently compares the
+  bearer against Python's `NodeInfo.api_token`, which `nodes.http` cannot
+  replace. Token-mirror removal remains blocked on a core identity operation
+  for that request path.
 - C8 core mDNS gate **passed** on `controller-migration/c8-core-mdns`
   (`1cb2b0852` records the result; implementation `b8885e87a`). Private
   loopback multicast verified one signed core announcement, node feed,
