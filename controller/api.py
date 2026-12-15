@@ -6116,6 +6116,33 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         api_port = getattr(node, "api_port", 0)
         if not api_port:
             raise HTTPException(status_code=503, detail="Node has no API port")
+        core_request = getattr(state, "core_node_http", None)
+        if core_request is not None:
+            try:
+                response = await core_request(
+                    node.id,
+                    "POST",
+                    path,
+                    headers={"Content-Type": "application/json"},
+                    body=json.dumps(body).encode(),
+                    timeout=5.0,
+                )
+                if response.status_code in (401, 403):
+                    raise HTTPException(
+                        status_code=502,
+                        detail=_node_auth_error(response.status_code),
+                    )
+                try:
+                    return json.loads(response.content or b"null")
+                except (ValueError, UnicodeDecodeError):
+                    raise HTTPException(
+                        status_code=502,
+                        detail=f"Node returned invalid JSON (HTTP {response.status_code})",
+                    )
+            except HTTPException:
+                raise
+            except Exception as error:
+                raise HTTPException(status_code=502, detail=str(error))
         # Use localhost for nodes on the same host (container --net=host)
         host = "127.0.0.1"
         import aiohttp as _aiohttp

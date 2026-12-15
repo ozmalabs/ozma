@@ -3738,6 +3738,43 @@ def test_json_input_proxy_maps_node_401_to_clear_error(fake_node, tmp_path):
     assert TOKEN not in response.text
 
 
+def test_json_input_proxy_uses_core_gateway_without_forwarding_node_token(
+    fake_node, tmp_path
+):
+    from types import SimpleNamespace
+
+    calls = []
+
+    async def node_http(node_id, method, path, **kwargs):
+        calls.append((node_id, method, path, kwargs))
+        return SimpleNamespace(status_code=200, content=b'{"ok":true}')
+
+    app, state = _build_app(
+        fake_node.server_address[1], tmp_path, global_token=TOKEN, node_token="node-secret"
+    )
+    state.core_node_http = node_http
+
+    response = _client(app).post(
+        f"/api/v1/nodes/{NODE_ID}/proxy/input/key", json={"key": "a"}
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"ok": True}
+    assert calls == [
+        (
+            NODE_ID,
+            "POST",
+            "/input/key",
+            {
+                "headers": {"Content-Type": "application/json"},
+                "body": b'{"key": "a"}',
+                "timeout": 5.0,
+            },
+        )
+    ]
+    assert "node-secret" not in response.text
+
+
 def test_remote_clipboard_write_requires_write_scope(fake_node, tmp_path, monkeypatch):
     from types import SimpleNamespace
 
