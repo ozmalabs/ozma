@@ -180,6 +180,8 @@ impl ControllerCore {
                 body: CallBody::Bytes(body),
                 auth: None,
                 request_id: None,
+                upgrade: false,
+                client_cert: None,
             })
             .await;
         let bytes = match outcome {

@@ -150,6 +150,10 @@ pub struct CapabilitySettings {
     pub ports: BTreeMap<String, bool>,
     #[serde(default = "default_drain")]
     pub drain_timeout_ms: u64,
+    /// How process workers receive their grants: in `register` (ABI 1.1,
+    /// default) or in `OZMA_LEASES` (1.0 workers).
+    #[serde(default)]
+    pub lease_delivery: crate::delivery::LeaseDelivery,
 }
 
 impl Default for CapabilitySettings {
@@ -496,6 +500,8 @@ impl CapabilityManager {
                 body: CallBody::Bytes(bytes),
                 auth: None,
                 request_id: None,
+                upgrade: false,
+                client_cert: None,
             })
             .await;
         match outcome {
@@ -764,7 +770,10 @@ impl CapabilityManager {
                 let factory = self.p.inproc.context("no in-process implementation")?;
                 let ticket = self.p.host.admit(&doc)?;
                 let cap = factory(self.env.clone(), i.holder())?;
-                self.p.host.attach_in_process(&ticket, cap);
+                // In process the grant is a Rust value (core-local
+                // delivery), so the generation speaks ABI 1.0 and gets no
+                // `register` leases.
+                self.p.host.attach_in_process_at(&ticket, cap, 0);
                 self.note_generation(ticket.generation, i);
                 if let Err(e) = self.p.host.activate(&ticket).await {
                     let _ = self.p.host.unload(&self.p.id).await;

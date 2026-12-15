@@ -84,7 +84,7 @@ pub struct Descriptor {
 fn grid_inproc(grant: EnvGrant, holder: &str) -> anyhow::Result<Arc<dyn Capability>> {
     let leases: ozma_grid::LeaseGrant = serde_json::from_value(serde_json::to_value(grant)?)?;
     Ok(Arc::new(ozma_grid::GridCapability::new(ozma_grid::GridConfig {
-        leases,
+        leases: Some(leases),
         holder: holder.into(),
     })))
 }

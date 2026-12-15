@@ -7,10 +7,11 @@ Started by ``ozma-controller`` through the workload backend when core-local
 
     python ozma_discovery_capability.py --manifest M --controller-dir D
 
-with ``OZMA_CAPABILITY_SOCKET``, ``OZMA_CAPABILITY_LAUNCH_HANDLE`` and the
-lease grant ``OZMA_LEASES`` (see ``ozma-controller/src/delivery.rs``) in its
-environment; all three leave the environment before any controller code
-runs.
+with ``OZMA_CAPABILITY_SOCKET`` and ``OZMA_CAPABILITY_LAUNCH_HANDLE`` in
+its environment (and, for an ABI 1.0 worker, the lease grant
+``OZMA_LEASES``, see ``ozma-controller/src/delivery.rs``); they leave the
+environment before any controller code runs. On ABI 1.1 the grant arrives
+in ``register`` (:func:`leases_from_register`).
 
 It imports ``controller/auto_configure.py``, ``node_reconciler.py`` and
 ``discovery.py`` unchanged and serves the nine discovery handlers of
@@ -59,6 +60,7 @@ from typing import Any
 from ozma_capability import Capability, read_launch_environment
 
 SOCKET, LAUNCH_HANDLE = read_launch_environment()
+# ABI 1.0 workers: the grant in the environment (P1); 1.1: in register.
 LEASES = json.loads(os.environ.pop('OZMA_LEASES', '{}'))
 
 log = logging.getLogger('ozma.discovery_capability')
@@ -321,6 +323,24 @@ def skip_self(svc):
     svc.discover_controllers = discover_controllers
 
 
+
+def leases_from_register(request):
+    """P1's grant shape from the ``register`` lease records (ABI 1.1). A port
+    the core withholds arrives with a ``:0`` address (no port) and counts as
+    not granted; an egress destination becomes a ``<host>:<port>`` rule."""
+    out = {'storage': {}, 'settings': {}, 'ports': {}, 'egress': {}}
+    for lease_id, lease in request.leases.items():
+        if lease.kind == 'storage':
+            out['storage'][lease_id] = lease.path
+        elif lease.kind == 'setting':
+            out['settings'][lease_id] = lease.name
+        elif lease.kind == 'port' and lease.address and not lease.address.endswith(':0'):
+            out['ports'][lease_id] = lease.address
+        elif lease.kind == 'network':
+            out['egress'][lease_id] = {'profile': '', 'allow': [f"{e['host']}:{e['port']}" for e in lease.egress]}
+    return out
+
+
 capability = Capability(ARGS.manifest, app=app)
 _tasks = []
 
@@ -330,6 +350,9 @@ async def _register(request):
     global auto_configure, node_reconciler, discovery
     if auto_configure is not None:
         return
+    if not LEASES:
+        # ABI 1.1: the grant arrives in register, not in the environment.
+        LEASES.update(leases_from_register(request))
     directory = LEASES.get('storage', {}).get('state')
     if not directory:
         raise RuntimeError('no storage lease for resource state')

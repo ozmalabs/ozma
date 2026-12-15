@@ -17,18 +17,32 @@
 //!   them through the storage marker the core writes before each start;
 //! * in-process: the same [`EnvGrant`] value.
 //!
-//! When the host negotiates 1.1, [`register_leases`] gives the `register`
-//! payload and the environment variable goes away; nothing else changes.
+//! On a connection that negotiated ABI 1.1 the host delivers the grants in
+//! `register` through [`ControllerLeases`] ([`register_leases`] gives the
+//! records, with the epochs [`crate::selection::CapabilityManager`]
+//! granted in the lease table). The environment variable is set only for
+//! workers configured with `lease_delivery: environment` (1.0 workers);
+//! an in-process generation gets its grant as a Rust value and speaks 1.0.
+//! A lease that core-local policy withholds (`ports.<id> = false`) cannot
+//! be delivered on 1.1, which grants every lease or none: such a worker is
+//! refused at `register`.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 
-use ozma_capability::leases::ResourceKey;
+use ozma_capability::fault::{Fault, FaultError};
+use ozma_capability::host::{LeaseHolder, LeaseProvider};
+use ozma_capability::leases::{LeaseTable, ResourceKey};
+use ozma_capability::wire::{EgressDestination, LeaseGrant};
 use ozma_capability::manifest::{LeaseKind, LeaseUse, Manifest};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::selection::CapabilitySettings;
+
+/// The `address` of a port lease record that core-local policy withholds.
+pub const WITHHELD_PORT: &str = "127.0.0.1:0";
 
 /// Environment variable carrying the [`EnvGrant`] to a process worker (ABI 1.0).
 pub const LEASES_ENV: &str = "OZMA_LEASES";
@@ -72,6 +86,125 @@ pub struct LeaseRecord {
     pub address: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub egress: Option<Vec<Value>>,
+}
+
+/// How the core-local configuration delivers a capability's grants to its
+/// process workers (`capabilities.<id>.lease_delivery`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LeaseDelivery {
+    /// ABI 1.1: in lifecycle `register` (default).
+    #[default]
+    Register,
+    /// ABI 1.0 workers: P1's [`EnvGrant`] in [`LEASES_ENV`].
+    Environment,
+}
+
+struct Planned {
+    leases: Vec<PlannedLease>,
+    delivery: LeaseDelivery,
+}
+
+/// The host's [`LeaseProvider`] in the controller. The capability manager
+/// grants each lease to an implementation in the shared [`LeaseTable`]
+/// (with a new epoch) before it starts it; at `register` this provider
+/// turns the plan and the table's current epochs into `leaseGrant` records.
+/// Release and fencing stay with the manager's switch procedure.
+#[derive(Clone, Default)]
+pub struct ControllerLeases {
+    table: LeaseTable,
+    plans: Arc<Mutex<BTreeMap<String, Planned>>>,
+}
+
+impl ControllerLeases {
+    pub fn new(table: LeaseTable) -> Self {
+        Self {
+            table,
+            plans: Arc::default(),
+        }
+    }
+
+    pub fn set_plan(&self, capability: &str, leases: Vec<PlannedLease>, delivery: LeaseDelivery) {
+        self.plans
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(capability.to_string(), Planned { leases, delivery });
+    }
+}
+
+impl LeaseProvider for ControllerLeases {
+    fn grant(&self, h: &LeaseHolder<'_>, _overlap: bool) -> Result<Vec<LeaseGrant>, FaultError> {
+        let plans = self.plans.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(plan) = plans.get(h.capability) else {
+            if h.manifest.resources.is_empty() {
+                return Ok(Vec::new());
+            }
+            return Err(FaultError::new(Fault::Unavailable, format!("{} has no lease plan", h.capability)));
+        };
+        if h.minor < 1 {
+            // ABI 1.0: delivery is core-local (in-process values, or the
+            // environment for workers configured for it).
+            if plan.delivery == LeaseDelivery::Register && !plan.leases.is_empty() {
+                tracing::info!(capability = h.capability, generation = h.generation, "ABI 1.0 generation: leases delivered core-locally, not in register");
+            }
+            return Ok(Vec::new());
+        }
+        // A port lease core-local policy withholds (`ports.<id> = false`)
+        // still needs a record, since ABI 1.1 delivers every lease: it gets
+        // the address `127.0.0.1:0` (no port), which the workers read as
+        // "not granted" (partial grants are an open A4.5 question). Any
+        // other lease without a plan cannot be granted.
+        let mut withheld = Vec::new();
+        for r in h.manifest.resources.iter().filter(|r| !plan.leases.iter().any(|l| l.id == r.id)) {
+            if r.kind != LeaseKind::Port {
+                return Err(FaultError::new(
+                    Fault::Unavailable,
+                    format!("lease {} of {} has no grant; ABI 1.1 delivers every lease", r.id, h.capability),
+                ));
+            }
+            let mut g = LeaseGrant::new(r.id.clone(), r.kind);
+            g.address = Some(WITHHELD_PORT.into());
+            g.epoch = (r.use_ == LeaseUse::Exclusive).then_some(1);
+            withheld.push(g);
+        }
+        let epochs: BTreeMap<ResourceKey, u64> = plan.leases.iter().map(|l| (l.key.clone(), self.table.epoch(&l.key))).collect();
+        let (records, unexpressible) = register_leases(&plan.leases, &epochs);
+        if !unexpressible.is_empty() {
+            tracing::warn!(capability = h.capability, ?unexpressible, "egress rules with no A4.4 record form are not delivered");
+        }
+        let mut out: Vec<LeaseGrant> = records
+            .into_iter()
+            .map(|r| record_to_grant(r, &plan.leases))
+            .collect::<Result<_, _>>()?;
+        out.extend(withheld);
+        Ok(out)
+    }
+
+    fn release(&self, _capability: &str, _generation: u64) {}
+}
+
+fn record_to_grant(r: LeaseRecord, plan: &[PlannedLease]) -> Result<LeaseGrant, FaultError> {
+    let mut g = LeaseGrant::new(r.id.clone(), r.kind);
+    g.epoch = r.epoch.map(|e| e.max(1));
+    g.path = r.path.map(|p| p.display().to_string());
+    g.address = r.address;
+    g.egress = r
+        .egress
+        .map(|e| e.into_iter().filter_map(|d| serde_json::from_value::<EgressDestination>(d).ok()).collect());
+    match r.kind {
+        LeaseKind::Secret | LeaseKind::HostNetwork | LeaseKind::HostService => {
+            // An opaque handle for the provider's operations.
+            let name = plan.iter().find(|l| l.id == r.id).map(|l| l.key.name.clone()).unwrap_or_default();
+            let hex: String = name.bytes().map(|b| format!("{b:02x}")).collect();
+            g.handle = Some(format!("lease-{hex}").chars().take(256).collect());
+        }
+        LeaseKind::Device => g.path = r.name.map(|n| format!("/dev/{n}")),
+        _ => g.name = r.name,
+    }
+    if g.handle.as_ref().is_some_and(|h| h.len() < 16) {
+        g.handle = g.handle.map(|h| format!("{h:-<16}"));
+    }
+    Ok(g)
 }
 
 /// One lease of an instance.

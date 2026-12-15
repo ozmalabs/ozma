@@ -78,7 +78,9 @@ pub const SERVER_HOST_HEADER: &str = "x-ozma-legacy-server-host";
 pub const SERVER_PORT_HEADER: &str = "x-ozma-legacy-server-port";
 
 /// Headers the host strips that the pass-through carries instead.
-pub const CREDENTIAL_HEADERS: [&str; 3] = ozma_capability::host::STRIPPED_HEADERS;
+/// (`x-ozma-client-cert` is stripped too but never carried: a client
+/// cannot supply it.)
+pub const CREDENTIAL_HEADERS: [&str; 3] = ["authorization", "cookie", "proxy-authorization"];
 
 /// Wire bounds (`org.ozma.capability-wire/1` http payload).
 pub const MAX_HEADERS: usize = 128;

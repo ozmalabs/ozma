@@ -101,13 +101,14 @@ pub fn route_policy() -> RoutePolicy {
     .expect("static route policy")
 }
 
-/// The core's side in B3: ABI 1.0 and the core contract name, no topics and
+/// The core's side: contract ABI 1.1 (revision 4; workers that offer 1.0
+/// negotiate 1.0 per connection) and the core contract name, no topics and
 /// no reserved routes. The generated `capabilities/core/core.json` reserves
 /// 56 routes the Rust core will serve from C1 on; in B3 the core serves
 /// none of them, so every one is forwarded to the legacy capability.
 pub fn core_descriptor() -> CoreDescriptor {
     CoreDescriptor::from_value(&json!({
-        "contract": {"major": 1, "minor": 0},
+        "contract": {"major": 1, "minor": 1},
         "contracts": [{"contract": "org.ozma.controller.core", "major": 1, "minor": 0}],
         "topics": [],
         "reserved_routes": []

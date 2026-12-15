@@ -237,6 +237,20 @@ pub async fn start(config: Config) -> anyhow::Result<Controller> {
     let mut host_config = HostConfig::new(legacy::core_descriptor());
     host_config.route_policy = legacy::route_policy();
     host_config.connect_timeout = config.connect_timeout();
+    // Lease grants: the managers grant in the shared table; the host
+    // delivers the records in `register` on 1.1 connections.
+    let table = LeaseTable::new();
+    let lease_provider = crate::delivery::ControllerLeases::new(table.clone());
+    for p in &plans {
+        lease_provider.set_plan(p.id, p.leases.clone(), p.settings.lease_delivery);
+    }
+    host_config.leases = Arc::new(lease_provider);
+    // After a restart, workers that kept running reconnect with readmit;
+    // hold their hellos until the supervisor has readmitted them.
+    host_config.readmission_window = config.connect_timeout();
+    // The legacy capability still serves the old controller's own login
+    // and its cookies (transitional, core-local; removed with it).
+    host_config.set_cookie_passthrough.insert(legacy::LEGACY_ID.to_string());
     let mut settings = crate::core_service::Settings::default();
     for p in &plans {
         settings.leases.insert(p.id.to_string(), p.setting_names.clone());
@@ -302,7 +316,6 @@ pub async fn start(config: Config) -> anyhow::Result<Controller> {
         }
     };
 
-    let table = LeaseTable::new();
     let mut managers = BTreeMap::new();
     let mut gates = BTreeMap::new();
     let mut references = Vec::new();
@@ -337,6 +350,8 @@ pub async fn start(config: Config) -> anyhow::Result<Controller> {
     if let Err(e) = supervisor.fence_unclaimed().await {
         warn!(%e, "fencing unclaimed workloads failed");
     }
+    // Every recorded worker was readmitted or fenced.
+    host.end_readmission();
     info!(
         listen = %local_addr, generation = ?status.generation, pid = ?status.pid, adopted = status.adopted,
         log = %layout.worker_log().display(), "controller API serving through the legacy capability"
@@ -497,7 +512,20 @@ impl CapabilityPlan {
         }
         let reference = d.reference()?;
         let leases = crate::delivery::plan(&reference.manifest, &settings, &storage);
-        let leases_json = serde_json::to_string(&crate::delivery::env_grant(d.id, &leases))?;
+        // P1's environment delivery, only for workers configured for it
+        // (ABI 1.0); 1.1 workers get their grants in `register`.
+        // Egress rules an A4.4 record cannot express (a CIDR wider than one
+        // address, a wildcard port: A4.5's egress ranges) keep the
+        // environment delivery as well, so the worker enforces the whole
+        // profile; the `register` records still carry what they can.
+        let (_, unexpressible) = crate::delivery::register_leases(&leases, &BTreeMap::new());
+        if !unexpressible.is_empty() {
+            warn!(capability = d.id, ?unexpressible, "egress rules without an A4.4 record form: the grant also goes in OZMA_LEASES");
+        }
+        let env_delivery = settings.lease_delivery == crate::delivery::LeaseDelivery::Environment || !unexpressible.is_empty();
+        let leases_json = env_delivery
+            .then(|| serde_json::to_string(&crate::delivery::env_grant(d.id, &leases)))
+            .transpose()?;
         let sign = |m: serde_json::Value, name: &str| -> anyhow::Result<(ManifestDocument, PathBuf)> {
             let mut doc = crate::catalog::document(m)?;
             key.sign(&mut doc)?;
@@ -527,7 +555,6 @@ impl CapabilityPlan {
                     .arg(utf8(&path)?)
                     .arg("--controller-dir")
                     .arg(utf8(&module_dir)?)
-                    .env(crate::delivery::LEASES_ENV, leases_json.as_str())
                     // Never write bytecode next to the controller's modules.
                     .env("PYTHONDONTWRITEBYTECODE", "1")
                     // The API port the controller announces (discovery skips its own record).
@@ -535,6 +562,9 @@ impl CapabilityPlan {
                 if let Some(sdk) = &config.capability_sdk {
                     let sdk = std::fs::canonicalize(sdk)?;
                     spec = spec.env("PYTHONPATH", utf8(&sdk)?);
+                }
+                if let Some(json) = &leases_json {
+                    spec = spec.env(crate::delivery::LEASES_ENV, json.as_str());
                 }
                 spec.env_allow = allow();
                 specs.push(spec);
@@ -558,8 +588,10 @@ impl CapabilityPlan {
                     .arg("--manifest")
                     .arg(utf8(&path)?)
                     .arg("--holder")
-                    .arg(Implementation::RustProcess.holder())
-                    .env(crate::delivery::LEASES_ENV, leases_json.as_str());
+                    .arg(Implementation::RustProcess.holder());
+                if let Some(json) = &leases_json {
+                    spec = spec.env(crate::delivery::LEASES_ENV, json.as_str());
+                }
                 spec.env_allow = allow();
                 specs.push(spec);
                 docs.insert(Implementation::RustProcess, doc);

@@ -3,8 +3,9 @@
 //!
 //! The grid as a process capability. Started by the controller's workload
 //! backend with `OZMA_CAPABILITY_SOCKET`, `OZMA_CAPABILITY_LAUNCH_HANDLE`
-//! and the lease grant in `OZMA_LEASES`; all three are removed from the
-//! environment before anything else runs. Serves until the core closes the
+//! and, for a 1.0 worker, the lease grant in `OZMA_LEASES`; all three are
+//! removed from the environment before anything else runs. On ABI 1.1 the
+//! grant arrives in `register`. Serves until the core closes the
 //! connection (unregister) or SIGTERM.
 
 use std::sync::Arc;
@@ -28,7 +29,7 @@ async fn main() -> anyhow::Result<()> {
     // Secrets and grants leave the environment first.
     let (socket, handle) = ozma_capability::wire::take_launch_environment()
         .map_err(|e| anyhow::anyhow!("launch environment: {e}"))?;
-    let leases = LeaseGrant::take_from_environment()?;
+    let leases = LeaseGrant::take_optional_from_environment()?;
     let args: Vec<String> = std::env::args().collect();
     let manifest_path = arg(&args, "--manifest").ok_or_else(|| anyhow::anyhow!("--manifest is required"))?;
     let holder = arg(&args, "--holder").unwrap_or_else(|| "rust".into());

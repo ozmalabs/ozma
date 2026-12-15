@@ -37,7 +37,9 @@ const CORE: &str = "org.ozma.controller.core";
 /// How the instance is configured by its host.
 #[derive(Debug, Clone)]
 pub struct GridConfig {
-    pub leases: LeaseGrant,
+    /// The grant delivered core-locally (ABI 1.0), or `None` to take the
+    /// `register` lease records (ABI 1.1).
+    pub leases: Option<LeaseGrant>,
     /// The holder name the core wrote into the storage lease marker.
     pub holder: String,
 }
@@ -84,7 +86,14 @@ impl GridCapability {
         if lock(&self.running).is_some() {
             return Ok(());
         }
-        let leases = &self.config.leases;
+        let delivered;
+        let leases = match &self.config.leases {
+            Some(l) => l,
+            None => {
+                delivered = LeaseGrant::from_records(crate::CAPABILITY_ID, &cx.core.leases());
+                &delivered
+            }
+        };
         let dir = leases
             .storage
             .get("state")

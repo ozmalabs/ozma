@@ -125,9 +125,60 @@ impl LeaseMarker {
 impl LeaseGrant {
     /// Read and remove [`LEASES_ENV`].
     pub fn take_from_environment() -> anyhow::Result<Self> {
-        let text = std::env::var(LEASES_ENV).map_err(|_| anyhow::anyhow!("{LEASES_ENV} is not set"))?;
+        Self::take_optional_from_environment()?.ok_or_else(|| anyhow::anyhow!("{LEASES_ENV} is not set"))
+    }
+
+    /// The grant in [`LEASES_ENV`] if the core delivers it there (ABI 1.0
+    /// workers), removing the variable; `None` when it delivers the grant in
+    /// `register` instead (ABI 1.1).
+    pub fn take_optional_from_environment() -> anyhow::Result<Option<Self>> {
+        let Ok(text) = std::env::var(LEASES_ENV) else {
+            return Ok(None);
+        };
         std::env::remove_var(LEASES_ENV);
-        serde_json::from_str(&text).map_err(|e| anyhow::anyhow!("{LEASES_ENV}: {e}"))
+        serde_json::from_str(&text).map(Some).map_err(|e| anyhow::anyhow!("{LEASES_ENV}: {e}"))
+    }
+
+    /// The grant from the `register` lease records (ABI 1.1), in this
+    /// crate's form. Port leases keep their record address; an egress
+    /// destination becomes an `<host>:<port>` rule.
+    pub fn from_records(capability: &str, records: &[ozma_capability::wire::LeaseGrant]) -> Self {
+        use ozma_capability::manifest::LeaseKind;
+        let mut g = Self {
+            capability: capability.into(),
+            ..Self::default()
+        };
+        for r in records {
+            match r.kind {
+                LeaseKind::Storage => {
+                    if let Some(p) = &r.path {
+                        g.storage.insert(r.id.clone(), PathBuf::from(p));
+                    }
+                }
+                LeaseKind::Setting => {
+                    if let Some(n) = &r.name {
+                        g.settings.insert(r.id.clone(), n.clone());
+                    }
+                }
+                LeaseKind::Port => {
+                    // `<host>:0` is a port the core withholds (no port).
+                    if let Some(a) = r.address.as_ref().filter(|a| !a.ends_with(":0")) {
+                        g.ports.insert(r.id.clone(), a.clone());
+                    }
+                }
+                LeaseKind::Network => {
+                    let allow = r
+                        .egress
+                        .iter()
+                        .flatten()
+                        .map(|d| format!("{}:{}", d.host, d.port))
+                        .collect();
+                    g.egress.insert(r.id.clone(), EgressGrant { profile: String::new(), allow });
+                }
+                _ => {}
+            }
+        }
+        g
     }
 }
 

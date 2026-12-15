@@ -31,7 +31,7 @@ use std::path::Path;
 use axum::extract::ConnectInfo;
 use base64::Engine;
 use ed25519_dalek::{Signature, Verifier, VerifyingKey};
-use ozma_capability::context::{Principal, PrincipalId, PrincipalKind};
+use ozma_capability::context::{AuthMethod, Principal, PrincipalId, PrincipalKind};
 use ozma_capability::edge::Authenticator;
 use ozma_capability::host::Authenticated;
 use ozma_capability::scopes::Scope;
@@ -144,7 +144,7 @@ impl LegacyJwt {
         Some(claims)
     }
 
-    fn all(id: &str) -> Option<Authenticated> {
+    fn all(id: &str, method: AuthMethod) -> Option<Authenticated> {
         Some(Authenticated {
             principal: Principal {
                 kind: PrincipalKind::User,
@@ -152,6 +152,7 @@ impl LegacyJwt {
             },
             scopes: ALL_SCOPES.to_vec(),
             session: None,
+            auth_method: Some(method),
         })
     }
 }
@@ -181,11 +182,11 @@ fn now() -> f64 {
 impl Authenticator for LegacyJwt {
     fn authenticate(&self, parts: &axum::http::request::Parts) -> Option<Authenticated> {
         if !self.enabled {
-            return Self::all("legacy:auth-disabled");
+            return Self::all("legacy:auth-disabled", AuthMethod::None);
         }
         if let Some(ConnectInfo(conn)) = parts.extensions.get::<ConnectInfo<ConnInfo>>() {
             if self.bypass.iter().any(|n| in_net(conn.peer.ip(), *n)) {
-                return Self::all("legacy:wireguard");
+                return Self::all("legacy:wireguard", AuthMethod::Wireguard);
             }
         }
         let header = parts.headers.get(axum::http::header::AUTHORIZATION)?.to_str().ok()?;
@@ -218,6 +219,7 @@ impl Authenticator for LegacyJwt {
             },
             scopes,
             session: None,
+            auth_method: Some(AuthMethod::Jwt),
         })
     }
 }
