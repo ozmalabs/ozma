@@ -87,6 +87,11 @@ pub struct Record {
     pub exit_code: Option<i32>,
     pub failure: Option<FailureCode>,
     pub updated_ms: u64,
+    /// Whether the generation reached `register` in the host: after a
+    /// controller restart such a worker reconnects only with
+    /// `hello.readmit` (ABI 1.1). Absent in records written before.
+    #[serde(default)]
+    pub registered: bool,
 }
 
 impl Record {
@@ -312,6 +317,7 @@ mod tests {
             boot_id: Some("b".into()),
             cgroup: None,
             launch_handle: Some(Secret("lh-secret".into())),
+            registered: false,
             socket: None,
             exit_code: None,
             failure: None,

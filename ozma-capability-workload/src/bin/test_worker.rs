@@ -136,16 +136,25 @@ async fn main() {
     );
     let reconnect_for = Duration::from_millis(opt("--reconnect-for").and_then(|v| v.parse().ok()).unwrap_or(30_000));
     let mut lost_at = Instant::now();
+    // After a lost ABI 1.1 connection of a registered generation, reconnect
+    // with hello.readmit (the controller restarted).
+    let mut readmit: Option<ozma_capability::wire::Readmit> = None;
     loop {
         match tokio::net::UnixStream::connect(&socket).await {
             Ok(stream) => {
                 SOCKET_FD.store(stream.as_raw_fd(), Ordering::SeqCst);
                 let endpoint = ozma_capability::transport::unix::framed(stream, &doc.manifest.id);
-                match runtime.connect_endpoint(endpoint, &handle).await {
+                let connected = match readmit {
+                    Some(r) => runtime.reconnect_endpoint(endpoint, &handle, r).await,
+                    None => runtime.connect_endpoint(endpoint, &handle).await,
+                };
+                match connected {
                     Ok(mut conn) => {
-                        eprintln!("worker: bound generation {}", conn.generation);
+                        eprintln!("worker: bound generation {}{}", conn.generation, if readmit.is_some() { " (readmitted)" } else { "" });
+                        let minor = conn.core.minor();
                         conn.closed().await;
-                        if conn.state() == Some(LifecycleState::Unregistered) {
+                        let state = conn.state();
+                        if state == Some(LifecycleState::Unregistered) {
                             eprintln!("worker: unregistered; exiting");
                             std::process::exit(0);
                         }
@@ -154,7 +163,19 @@ async fn main() {
                             // Stay alive without the core: a stale worker.
                             std::future::pending::<()>().await;
                         }
+                        use ozma_capability::wire::{Readmit, ReadmitPhase};
+                        let phase = match state {
+                            Some(LifecycleState::Registered) => Some(ReadmitPhase::Registered),
+                            Some(LifecycleState::Serving) => Some(ReadmitPhase::Serving),
+                            Some(LifecycleState::Draining) => Some(ReadmitPhase::Draining),
+                            _ => None,
+                        };
+                        readmit = phase.filter(|_| minor >= 1).map(|phase| Readmit { generation: conn.generation, phase });
                         lost_at = Instant::now();
+                    }
+                    Err(e) if e.fault == ozma_capability::Fault::Unsupported => {
+                        eprintln!("worker: core refused the contract minor; offering 1.0");
+                        runtime.set_offer_minor(0);
                     }
                     Err(e) => eprintln!("worker: hello refused: {e}"),
                 }

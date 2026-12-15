@@ -93,6 +93,8 @@ pub enum Claim {
         artifact_digest: String,
         launch_handle: String,
         pid: u32,
+        /// The generation reached `register` before the restart.
+        registered: bool,
     },
     /// Ownership or termination cannot be established; no replacement may
     /// start.
@@ -222,6 +224,19 @@ impl NativeProcessBackend {
 
     pub fn pid(&self, id: &WorkloadId) -> Option<u32> {
         self.records.get(id).and_then(|r| r.pid)
+    }
+
+    /// Record durably that a generation reached `register` (the
+    /// registration record readmit needs after a controller restart).
+    pub fn mark_registered(&mut self, id: &WorkloadId) -> Result<(), WorkloadError> {
+        let Some(mut r) = self.records.get(id).cloned() else {
+            return Err(WorkloadError::MissingWorkload);
+        };
+        if r.registered {
+            return Ok(());
+        }
+        r.registered = true;
+        self.store(r)
     }
 
     /// The enforcement this backend gives one launch spec.
@@ -754,6 +769,7 @@ mod linux {
                         artifact_digest: r.artifact_digest.clone(),
                         launch_handle: r.launch_handle.clone().map(|s| s.0).unwrap_or_default(),
                         pid: r.pid.unwrap_or_default(),
+                        registered: r.registered,
                     };
                 } else {
                     warn!(workload = id.as_str(), pid = ?r.pid, "fencing a recorded worker that cannot be adopted");
@@ -820,6 +836,7 @@ mod linux {
                 exit_code: None,
                 failure: None,
                 updated_ms: 0,
+                registered: false,
             };
             let fail = |this: &mut Self, mut record: Record, code: FailureCode, e: WorkloadError| {
                 record.state = RecordState::StartFailed;

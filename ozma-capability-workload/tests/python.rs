@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! A Python worker on the SDK's `ozma_capability` package (sdk-b2) under
-//! the supervisor: start, readiness, crash → restart, stop.
+//! the supervisor: start, readiness, crash → restart, stop; and, with ABI
+//! 1.1, re-adoption after a controller restart (`hello.readmit`).
 //!
 //! Python is `$OZMA_CAPABILITY_PYTHON` or the sdk-b2 venv next to this
 //! worktree; the package source is `$OZMA_CAPABILITY_PYTHON_SRC` or
@@ -15,7 +16,7 @@ use std::time::Duration;
 
 use common::*;
 use ozma_capability_workload::native::file_digest;
-use ozma_capability_workload::{InstanceState, LaunchSpec};
+use ozma_capability_workload::{InstanceState, LaunchSpec, SupervisorEvent};
 
 const WORKER: &str = r#"
 import asyncio, json, os, sys
@@ -109,5 +110,65 @@ fn python_worker_start_crash_restart_stop() {
         tokio::time::sleep(Duration::from_millis(50)).await;
         assert!(!alive(pid2));
         assert_eq!(fix.starts("pyw").len(), 2);
+    });
+}
+
+/// Controller restart with a Python worker that negotiated ABI 1.1: the
+/// worker keeps running, reconnects to the new controller's socket with
+/// `hello.readmit {generation, phase}`, and the new controller re-adopts it
+/// (same process, same generation, health then serve; no new spawn).
+#[test]
+fn python_worker_readopted_after_controller_restart() {
+    init_tracing();
+    let Some((py, src)) = python() else { return };
+    let fix = Fixture::new();
+    let script = fix.path("worker.py");
+    std::fs::write(&script, WORKER).unwrap();
+    let digest = file_digest(&script).unwrap();
+    let doc = signed(manifest("pyr", "python-process", &digest));
+    let manifest_path = fix.path("pyr.capability.json");
+    std::fs::write(&manifest_path, serde_json::to_vec(&doc.to_value()).unwrap()).unwrap();
+    let spec = || {
+        LaunchSpec::new(&digest, &py, &script)
+            .arg(script.display().to_string())
+            .arg(manifest_path.display().to_string())
+            .arg(fix.marker("pyr").display().to_string())
+            .env("PYTHONPATH", src.display().to_string())
+    };
+    let (pid, generation) = {
+        let rt = runtime();
+        let r = rt.block_on(async {
+            let host = host(&fix);
+            let sup = supervisor(&fix, &host, vec![spec()], native_config(&fix), sup_config());
+            let s = sup.start(doc.clone()).await.unwrap();
+            assert_eq!(s.state, InstanceState::Running, "{:?}", sup.history("pyr"));
+            let g = s.generation.unwrap();
+            assert_eq!(host.negotiated_minor("pyr", g), Some(1), "the Python SDK negotiates ABI 1.1");
+            let pid = pid_of(&host, "pyr").await;
+            sup.detach().await;
+            (pid, g)
+        });
+        // The controller process ends: its tasks and sockets go away.
+        rt.shutdown_timeout(Duration::from_secs(2));
+        r
+    };
+    assert!(alive(pid), "the worker survives the controller");
+    let rt = runtime();
+    rt.block_on(async {
+        let host = host(&fix);
+        let sup = supervisor(&fix, &host, vec![spec()], native_config(&fix), sup_config());
+        let s = sup.start(doc.clone()).await.unwrap();
+        assert_eq!(s.state, InstanceState::Running, "{:?}", sup.history("pyr"));
+        assert!(s.adopted, "re-adopted, not replaced: {:?}", sup.history("pyr"));
+        assert_eq!((s.pid, s.generation), (Some(pid), Some(generation)));
+        assert_eq!(sup.spawns("pyr").await.unwrap(), 0, "no new process");
+        assert_eq!(fix.starts("pyr"), vec![pid], "exactly one worker ever started");
+        assert_eq!(pid_of(&host, "pyr").await, pid, "the readmitted worker serves");
+        assert!(sup.history("pyr").contains(&SupervisorEvent::Adopted { generation, pid }));
+        // One connection per generation: the readmitted one is bound.
+        assert!(host.connected("pyr", generation));
+        sup.stop("pyr").await.unwrap();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(!alive(pid));
     });
 }

@@ -610,13 +610,17 @@ impl Run {
                 artifact_digest,
                 launch_handle,
                 pid,
+                registered,
             } => {
                 let readmitted = if artifact_digest != self.digest {
                     Err("recorded worker runs another artifact".to_string())
                 } else {
+                    // A worker that reached register reconnects with
+                    // hello.readmit (ABI 1.1) and is re-adopted, not
+                    // replaced; one that had not connects with a plain hello.
                     self.inner
                         .host
-                        .readmit(&self.doc, generation, &launch_handle)
+                        .readmit(&self.doc, generation, &launch_handle, registered)
                         .map_err(|e| e.to_string())
                 };
                 let result = match readmitted {
@@ -735,6 +739,11 @@ impl Run {
         };
         match result {
             Ok(_) => {
+                // Durable registration record for readmit after a restart.
+                let rid = id.clone();
+                if let Err(e) = self.backend(move |b| b.mark_registered(&rid)).await {
+                    warn!(capability = %self.capability, generation, %e, "could not record the registration");
+                }
                 if adopted {
                     self.event(SupervisorEvent::Adopted {
                         generation,

@@ -33,7 +33,7 @@ pub fn init_tracing() {
 
 pub fn core() -> CoreDescriptor {
     CoreDescriptor::from_value(&json!({
-        "contract": {"major": 1, "minor": 0},
+        "contract": {"major": 1, "minor": 1},
         "contracts": [{"contract": "org.ozma.controller.core", "major": 1, "minor": 0}],
         "topics": [],
         "reserved_routes": [{"id": "status", "path": "/api/v1/status", "methods": ["GET"]}]
@@ -204,6 +204,9 @@ pub fn native_config(fix: &Fixture) -> NativeConfig {
 pub fn host(fix: &Fixture) -> Host {
     let mut config = HostConfig::new(core());
     config.connect_timeout = Duration::from_secs(5);
+    // After a controller restart, hold reconnecting hellos until the
+    // supervisor has readmitted their generation.
+    config.readmission_window = Duration::from_secs(10);
     let host = Host::new(config, verifier(), Arc::new(NoCoreService));
     host.serve_unix(fix.socket()).unwrap();
     host
@@ -240,6 +243,7 @@ pub fn auth() -> Option<Authenticated> {
         },
         scopes: vec![Scope::Admin],
         session: SessionId::new("s-1"),
+        auth_method: None,
     })
 }
 
@@ -255,6 +259,8 @@ pub async fn get(host: &Host, cap: &str, op: &str, query: &str) -> Result<Value,
             content_length: None,
             auth: auth(),
             request_id: None,
+            upgrade: false,
+            client_cert: None,
         })
         .await;
     match outcome {
