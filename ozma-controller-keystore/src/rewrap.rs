@@ -4,8 +4,10 @@
 //! controller and the core stopped).
 //!
 //! Envelopes: the JWT key file (when it is an envelope; a raw operator key
-//! is reported and left alone), the key store root, and the mesh CA and
-//! controller identity keys in `mesh_registry.json`. Retired JWT keys hold
+//! is reported and left alone), the key store root, the mesh CA and
+//! controller identity keys in `mesh_registry.json`, and the X.509 mesh CA
+//! keys in `state/mesh-ca-x509/` (`current.json`, `previous.json` while it
+//! keeps a key; an interrupted CA rotation is recovered first). Retired JWT keys hold
 //! public keys only. The `key_store.py` blob and the audit key are not
 //! under this master.
 //!
@@ -167,6 +169,16 @@ pub fn rewrap(paths: &KeyPaths, new: NewMaster, pause_after: Option<u32>) -> Res
             None => report.skipped.push((path.clone(), "not an envelope (operator raw key)".into())),
         }
     }
+    let x509_dir = crate::mesh_x509::ca::dir(&paths.state_dir);
+    if !crate::mesh_x509::ca::slot_files(&x509_dir).is_empty() {
+        crate::mesh_x509::ca::recover(&x509_dir, &old)?;
+        for path in crate::mesh_x509::ca::slot_files(&x509_dir) {
+            match crate::mesh_x509::ca::rewrap_slot(&path, &old, &new_key)? {
+                Some(text) => staged.push((path, Zeroizing::new(text.into_bytes()))),
+                None => report.skipped.push((path, "holds no private key".into())),
+            }
+        }
+    }
     match registry::read(&paths.registry)? {
         Some(data) if registry::needs_master(&data) => {
             let out = registry::rewrap(&data, &old, &new_key)?;
@@ -238,6 +250,8 @@ fn verify_staged(paths: &KeyPaths, target: &Path, data: &[u8], new_key: &MasterK
         decrypt_private_key(&parse()?, ROOT_KEY_PURPOSE, new_key)?;
     } else if target == paths.registry {
         registry::load_keys(&parse()?, Some(new_key))?;
+    } else if target.parent() == Some(crate::mesh_x509::ca::dir(&paths.state_dir).as_path()) {
+        crate::mesh_x509::ca::verify_slot_bytes(data, new_key, &target.display().to_string())?;
     }
     Ok(())
 }
@@ -268,7 +282,15 @@ pub fn recover(paths: &KeyPaths) -> Result<Recovery, KeyError> {
         Ok(v) => serde_json::from_value(v).map_err(|e| KeyError::Invalid(format!("{}: {e}", journal_path.display())))?,
         Err(KeyError::Missing(_)) => {
             // No journal: nothing was committed; drop any staging leftovers.
-            let targets = [paths.jwt_key.clone(), paths.root_key(), paths.registry.clone(), paths.default_master_path()];
+            let x509 = crate::mesh_x509::ca::dir(&paths.state_dir);
+            let targets = [
+                paths.jwt_key.clone(),
+                paths.root_key(),
+                paths.registry.clone(),
+                paths.default_master_path(),
+                x509.join(crate::mesh_x509::ca::CURRENT),
+                x509.join(crate::mesh_x509::ca::PREVIOUS),
+            ];
             let mut n = 0;
             for t in &targets {
                 let s = sibling(t, STAGED);

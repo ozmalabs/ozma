@@ -29,6 +29,8 @@ pub const ED25519: &str = "ed25519";
 pub enum CoreKey {
     ControllerIdentity,
     MeshCa,
+    /// The X.509 mesh CA (ECDSA P-256, [`crate::mesh_x509`]).
+    MeshCaX509,
 }
 
 impl CoreKey {
@@ -36,6 +38,7 @@ impl CoreKey {
         match self {
             CoreKey::ControllerIdentity => "controller-identity",
             CoreKey::MeshCa => "mesh-ca",
+            CoreKey::MeshCaX509 => "mesh-ca-x509",
         }
     }
 
@@ -43,17 +46,19 @@ impl CoreKey {
         match s {
             "controller-identity" => Some(CoreKey::ControllerIdentity),
             "mesh-ca" => Some(CoreKey::MeshCa),
+            "mesh-ca-x509" => Some(CoreKey::MeshCaX509),
             _ => None,
         }
     }
 
     /// Capabilities allowed to open a signing handle for this key (contract
     /// `identity.sign`: msp-it and mesh-connect; mesh CA: mesh-connect,
-    /// which holds the certificate registry).
+    /// which holds the certificate registry; X.509 mesh CA: mesh-connect,
+    /// which holds the issuance ledger and revocations).
     pub fn allowed_callers(self) -> &'static [&'static str] {
         match self {
             CoreKey::ControllerIdentity => &["msp-it", "mesh-connect"],
-            CoreKey::MeshCa => &["mesh-connect"],
+            CoreKey::MeshCa | CoreKey::MeshCaX509 => &["mesh-connect"],
         }
     }
 }

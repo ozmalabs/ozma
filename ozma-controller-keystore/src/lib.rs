@@ -18,6 +18,9 @@
 //!   secret keys, the sealed-data format and [`secrets::NodeTokenSealer`];
 //! * [`handles`], [`service`]: scoped secret handles and the `secrets.*`
 //!   and `identity.*` methods of the core contract;
+//! * [`mesh_x509`]: the X.509 mesh CA (ECDSA P-256) of `mesh_ca.py`:
+//!   rotation with overlap, the `mesh-x509-tbs-v1` and
+//!   `mesh-revocation-feed-v1` signing policies, legacy import and export;
 //! * [`audit_key`]: the audit HMAC key;
 //! * [`rewrap`]: master key rotation with a crash-safe staged rewrite;
 //! * [`store`]: [`KeyStore`], tying them together.
@@ -42,8 +45,11 @@
 //!   `init_export` does);
 //! * plaintext from `secrets.unseal`, to the capability that sealed it.
 //!
-//! The JWT, controller identity, mesh CA and root private keys and both
-//! master keys never leave the crate.
+//! The JWT, controller identity, mesh CA (both) and root private keys, MAC
+//! keys and both master keys never leave the crate, except the operator's
+//! reverse export of the X.509 mesh CA to a legacy `OZMA_MESH_CA_DIR`
+//! ([`KeyStore::mesh_ca_x509_export`], plaintext PEM as `mesh_ca.py` reads
+//! it, for rollback).
 
 pub mod at_rest;
 pub mod audit_key;
@@ -52,6 +58,7 @@ pub mod error;
 pub mod fsio;
 pub mod handles;
 pub mod jwt_ring;
+pub mod mesh_x509;
 pub mod pyjson;
 pub mod registry;
 pub mod revocation;
@@ -61,6 +68,7 @@ pub mod service;
 pub mod signing;
 pub mod store;
 pub mod zk_store;
+mod util;
 
 pub use at_rest::{KeyPaths, MasterSource, MasterSpec};
 pub use error::KeyError;

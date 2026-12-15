@@ -43,6 +43,18 @@ pub enum KeyError {
     /// A re-wrap was interrupted; run `ozma-keystore rewrap --recover`.
     #[error("re-wrap pending: {0}")]
     RewrapPending(String),
+    /// A signing policy refused the request (`mesh-x509-tbs-v1`,
+    /// `mesh-revocation-feed-v1`).
+    #[error("refused by policy: {0}")]
+    Policy(String),
+    /// No key with this ID (for example a mesh CA key ID that is neither the
+    /// current nor the previous CA).
+    #[error("unknown key: {0}")]
+    UnknownKey(String),
+    /// The operation conflicts with the current state (no previous mesh CA,
+    /// a CA that already exists).
+    #[error("conflict: {0}")]
+    Conflict(String),
     /// The audit HMAC key file is unusable (`audit_log`'s message).
     #[error("{0}")]
     AuditKey(String),
@@ -66,6 +78,9 @@ impl KeyError {
             KeyError::Blob(_) => "key_blob_invalid",
             KeyError::RateLimited { .. } => "unlock_rate_limited",
             KeyError::RewrapPending(_) => "rewrap_pending",
+            KeyError::Policy(_) => "policy_denied",
+            KeyError::UnknownKey(_) => "unknown_key",
+            KeyError::Conflict(_) => "conflict",
             KeyError::AuditKey(_) => "audit_key_invalid",
             KeyError::Io(_) => "io_error",
         }

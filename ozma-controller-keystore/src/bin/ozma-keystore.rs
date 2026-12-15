@@ -6,7 +6,9 @@
 //! honours `OZMA_CONTROLLER_MASTER_KEY_FILE`, `OZMA_CONTROLLER_KEY_PASSPHRASE_FILE`
 //! and `OZMA_JWT_KEY_FILE` as the controller does. Output is JSON. Run
 //! `rewrap` with the controller stopped. No command prints a private key;
-//! `zk-init-export` prints the recovery words once, as `init_export` does.
+//! `zk-init-export` prints the recovery words once, as `init_export` does;
+//! `mesh-ca-export` writes the X.509 mesh CA keys as plaintext PEM files
+//! (the legacy `OZMA_MESH_CA_DIR` format, for rollback), never to stdout.
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -16,6 +18,8 @@ use base64::Engine;
 use clap::{Parser, Subcommand};
 use ozma_controller_keystore::at_rest::KeyPaths;
 use ozma_controller_keystore::jwt_ring::JwtKeyRing;
+use ozma_controller_keystore::mesh_x509::feed::RevocationEntry;
+use ozma_controller_keystore::mesh_x509::{csr, x509, MeshCaX509Options};
 use ozma_controller_keystore::revocation::RevocationList;
 use ozma_controller_keystore::rewrap::{self, NewMaster};
 use ozma_controller_keystore::signing::SignDomain;
@@ -123,6 +127,60 @@ enum Cmd {
         #[arg(long)]
         node_id: String,
     },
+    /// X.509 mesh CA: the certificates (identity.public_keys purpose mesh-ca-x509).
+    MeshCaStatus,
+    /// X.509 mesh CA: create one when the store has none.
+    MeshCaCreate,
+    /// X.509 mesh CA: import a legacy OZMA_MESH_CA_DIR (left unchanged).
+    MeshCaImport {
+        #[arg(long)]
+        dir: PathBuf,
+        /// Replace the store's CA.
+        #[arg(long)]
+        replace: bool,
+    },
+    /// X.509 mesh CA: write the store's CA as a legacy OZMA_MESH_CA_DIR (rollback; plaintext keys).
+    MeshCaExport {
+        #[arg(long)]
+        dir: PathBuf,
+        #[arg(long)]
+        overwrite: bool,
+    },
+    /// X.509 mesh CA: rotate, keeping the previous CA for --overlap-secs.
+    MeshCaRotate {
+        #[arg(long, default_value_t = ozma_controller_keystore::mesh_x509::ca::DEFAULT_OVERLAP_SECONDS)]
+        overlap_secs: i64,
+        #[arg(long, hide = true)]
+        test_pause_after: Option<u32>,
+    },
+    /// X.509 mesh CA: set (or end, with 0) the previous CA's overlap.
+    MeshCaOverlap {
+        #[arg(long)]
+        overlap_secs: i64,
+    },
+    /// X.509 mesh CA: finish or undo an interrupted rotation.
+    MeshCaRecover,
+    /// X.509 mesh CA: issue a node leaf for the CSR on stdin (mesh_ca.sign_csr
+    /// through the mesh-x509-tbs-v1 policy).
+    MeshCaSignCsr {
+        #[arg(long)]
+        node_id: String,
+        #[arg(long, default_value_t = 90)]
+        days: i64,
+    },
+    /// X.509 mesh CA: a revocation feed for the entries on stdin
+    /// ([{fingerprint, serial, reason}]), dual-signed during the overlap.
+    MeshCaSignFeed {
+        #[arg(long, default_value_t = 300)]
+        ttl: i64,
+    },
+    /// X.509 mesh CA: verify a leaf and/or a feed against the store's CAs.
+    MeshCaVerify {
+        #[arg(long)]
+        leaf: Option<PathBuf>,
+        #[arg(long)]
+        feed: Option<PathBuf>,
+    },
 }
 
 fn now() -> i64 {
@@ -148,6 +206,105 @@ fn open_store(paths: &KeyPaths) -> Result<KeyStore, KeyError> {
     KeyStore::open(paths.clone(), KeyStoreOptions::default())
 }
 
+fn open_mesh_ca(paths: &KeyPaths) -> Result<KeyStore, KeyError> {
+    KeyStore::open(paths.clone(), KeyStoreOptions { mesh_ca_x509: MeshCaX509Options::existing_only(), ..Default::default() })
+}
+
+fn x509_json(store: &KeyStore) -> Result<Value, KeyError> {
+    Ok(json!(store
+        .mesh_ca_x509_keys()?
+        .into_iter()
+        .map(|k| json!({"key_id": k.key_id, "current": k.current, "certificate_pem": x509::pem("CERTIFICATE", &k.certificate_der),
+                        "not_after": k.not_after, "overlap_until": k.overlap_until, "can_sign": k.can_sign}))
+        .collect::<Vec<_>>()))
+}
+
+fn mesh_ca_cmd(paths: &KeyPaths, cmd: Cmd) -> Result<Value, KeyError> {
+    let store = open_mesh_ca(paths)?;
+    let rot = |r: ozma_controller_keystore::mesh_x509::RotationResult| json!({"key_id": r.key_id, "previous_key_id": r.previous_key_id, "overlap_until": r.overlap_until});
+    match cmd {
+        Cmd::MeshCaStatus => x509_json(&store),
+        Cmd::MeshCaCreate => Ok(json!({"key_id": store.mesh_ca_x509_create()?})),
+        Cmd::MeshCaImport { dir, replace } => {
+            let r = store.mesh_ca_x509_import(&dir, replace)?;
+            Ok(json!({"key_id": r.key_id, "previous_key_id": r.previous_key_id, "previous_key": r.previous_key, "overlap_until": r.overlap_until, "from_staged": r.from_staged}))
+        }
+        Cmd::MeshCaExport { dir, overwrite } => Ok(json!({"written": store.mesh_ca_x509_export(&dir, overwrite)?})),
+        Cmd::MeshCaRotate { overlap_secs, test_pause_after } => Ok(rot(store.mesh_ca_x509_rotate(overlap_secs, test_pause_after)?)),
+        Cmd::MeshCaOverlap { overlap_secs } => Ok(rot(store.mesh_ca_x509_set_overlap(overlap_secs)?)),
+        Cmd::MeshCaRecover => Ok(json!({"recovery": format!("{:?}", store.mesh_ca_x509_recover()?)})),
+        Cmd::MeshCaSignCsr { node_id, days } => {
+            let code = |e: ozma_controller_keystore::mesh_x509::feed::CodeError| KeyError::Invalid(format!("{}: {}", e.code, e.message));
+            if !(1..=365).contains(&days) {
+                return Err(KeyError::Invalid("mesh CA node validity must be between 1 and 365 days".into()));
+            }
+            let node_id = csr::validate_node_id(&node_id).map_err(code)?;
+            let req = csr::load_csr(&stdin_text()).map_err(code)?;
+            csr::verify_csr_node(&req, &node_id).map_err(code)?;
+            let ca = store.mesh_ca_x509()?.ok_or_else(|| KeyError::Missing("no mesh CA".into()))?;
+            let t = now();
+            let serial = x509::random_serial();
+            let tbs = x509::mesh_leaf_tbs(&req, &ca.current.cert, &serial, t - 300, t + days * 86_400);
+            let sig = store.mesh_ca_x509_sign_tbs(&ca.current.key_id(), &tbs)?;
+            let leaf = x509::Cert::parse(&x509::assemble(&tbs, &sig)).ok_or_else(|| KeyError::Invalid("signed leaf does not parse".into()))?;
+            let mut chain = ca.current.cert.pem();
+            if let Some(p) = ca.previous.as_ref().filter(|p| p.overlap_active(now() as f64)) {
+                chain.push_str(&p.ca.cert.pem());
+            }
+            Ok(json!({"certificate_pem": leaf.pem(), "chain_pem": chain, "fingerprint": leaf.fingerprint(), "serial": x509::serial_hex(&serial),
+                      "mesh_ca_fingerprint": ca.current.key_id()}))
+        }
+        Cmd::MeshCaSignFeed { ttl } => {
+            let v: Value = serde_json::from_str(&stdin_text()).map_err(|e| KeyError::Invalid(format!("entries: {e}")))?;
+            let f = |e: &Value, k: &str| e.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+            let entries: Vec<RevocationEntry> = v
+                .as_array()
+                .ok_or_else(|| KeyError::Invalid("entries must be a list".into()))?
+                .iter()
+                .map(|e| RevocationEntry { fingerprint: f(e, "fingerprint"), serial: f(e, "serial"), reason: f(e, "reason"), revoked_at: 0.0 })
+                .collect();
+            store.mesh_ca_x509_revocation_feed(&entries, ttl)
+        }
+        Cmd::MeshCaVerify { leaf, feed } => {
+            let keys = store.mesh_ca_x509_keys()?;
+            let certs: Vec<x509::Cert> = keys.iter().filter_map(|k| x509::Cert::parse(&k.certificate_der)).collect();
+            let mut out = json!({});
+            if let Some(p) = leaf {
+                let l = x509::Cert::from_pem(&std::fs::read_to_string(p)?).ok_or_else(|| KeyError::Invalid("leaf is not a certificate".into()))?;
+                let issuer = certs.iter().find(|c| c.subject_der == l.issuer_der && l.signed_by(&c.spki)).map(|c| c.fingerprint());
+                out["leaf_issuer"] = json!(issuer);
+                out["leaf_is_ca"] = json!(l.is_ca);
+            }
+            if let Some(p) = feed {
+                let v: Value = serde_json::from_slice(&std::fs::read(p)?).map_err(|e| KeyError::Invalid(format!("feed: {e}")))?;
+                let entries = v.get("signatures").and_then(Value::as_array).cloned().unwrap_or_else(|| vec![v.clone()]);
+                let mut verified = Vec::new();
+                for e in entries {
+                    let payload = B64.decode(e["signed_payload"].as_str().unwrap_or("")).map_err(|_| KeyError::Invalid("signed_payload".into()))?;
+                    let body: Value = serde_json::from_slice(&payload).map_err(|_| KeyError::Invalid("signed body".into()))?;
+                    let rev: Vec<RevocationEntry> = body["revoked"]
+                        .as_array()
+                        .cloned()
+                        .unwrap_or_default()
+                        .iter()
+                        .map(|r| RevocationEntry { fingerprint: r["fingerprint"].as_str().unwrap_or("").into(), serial: r["serial"].as_str().unwrap_or("").into(), reason: r["reason"].as_str().unwrap_or("").into(), revoked_at: 0.0 })
+                        .collect();
+                    let canonical = ozma_controller_keystore::mesh_x509::feed::canonical_body(body["issued_at"].as_str().unwrap_or(""), body["expires_at"].as_str().unwrap_or(""), body["key_id"].as_str().unwrap_or(""), &rev)
+                        .map(|c| c == payload)
+                        .unwrap_or(false);
+                    let kid = e["key_id"].as_str().unwrap_or("");
+                    let sig = B64.decode(e["signature"].as_str().unwrap_or("")).unwrap_or_default();
+                    let ok = certs.iter().any(|c| c.fingerprint() == kid && c.spki.verify(&payload, &sig));
+                    verified.push(json!({"key_id": kid, "canonical": canonical, "signature_valid": ok, "body_key_id_matches": body["key_id"] == kid}));
+                }
+                out["feed"] = json!(verified);
+            }
+            Ok(out)
+        }
+        _ => unreachable!("not a mesh CA command"),
+    }
+}
+
 fn keys_json(store: &KeyStore) -> Value {
     let keys: Vec<Value> = store
         .public_keys(now())
@@ -160,6 +317,16 @@ fn keys_json(store: &KeyStore) -> Value {
 fn run(cli: Cli) -> Result<Value, KeyError> {
     let paths = KeyPaths::from_env(&cli.controller_dir);
     match cli.cmd {
+        cmd @ (Cmd::MeshCaStatus
+        | Cmd::MeshCaCreate
+        | Cmd::MeshCaImport { .. }
+        | Cmd::MeshCaExport { .. }
+        | Cmd::MeshCaRotate { .. }
+        | Cmd::MeshCaOverlap { .. }
+        | Cmd::MeshCaRecover
+        | Cmd::MeshCaSignCsr { .. }
+        | Cmd::MeshCaSignFeed { .. }
+        | Cmd::MeshCaVerify { .. }) => mesh_ca_cmd(&paths, cmd),
         Cmd::Status => {
             let store = open_store(&paths)?;
             let zk = store.zk().status();

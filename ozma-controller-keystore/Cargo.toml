@@ -2,7 +2,7 @@
 name = "ozma-controller-keystore"
 version = "0.1.0"
 edition = "2021"
-description = "Controller core key store (plan node C4): master keys, key-at-rest envelopes, the key_store.py master store, controller identity, mesh CA and JWT keys, scoped secret handles, JWT rotation and revocation, re-wrap."
+description = "Controller core key store (plan nodes C4, C4.1): master keys, key-at-rest envelopes, the key_store.py master store, controller identity, mesh CA (Ed25519 and X.509) and JWT keys, scoped secret handles, JWT and mesh CA rotation, revocation, re-wrap."
 license = "AGPL-3.0-only"
 
 [[bin]]
@@ -36,7 +36,18 @@ subtle = "2"
 thiserror = { workspace = true }
 tracing = { workspace = true }
 zeroize = { workspace = true }
+# X.509 mesh CA (C4.1), as ozma-mesh-connect: parsing and verification with
+# x509-parser and ring, TBS writing with yasna, the CA key (P-256) with ring.
+num-bigint = "0.4"
+ring = "0.17"
+sha1 = "0.10"
+time = "0.3"
+x509-parser = { version = "0.16", features = ["verify"] }
+yasna = { version = "0.5", features = ["num-bigint", "time"] }
 
 [dev-dependencies]
+# The node side of the mesh PKI (revocation feed verifier, CSR and leaf
+# acceptance), as in ozma-mesh-connect's tests/pki.rs.
+ozma-mesh = { path = "../ozma-mesh" }
 tempfile = { workspace = true }
 tokio = { workspace = true }

@@ -5270,19 +5270,26 @@ dependencies = [
  "hkdf",
  "hmac",
  "libc",
+ "num-bigint",
  "ozma-capability",
  "ozma-crypto",
  "ozma-crypto-suite",
+ "ozma-mesh",
+ "ring",
  "ryu",
  "scrypt",
  "serde",
  "serde_json",
+ "sha1",
  "sha2 0.10.9",
  "subtle",
  "tempfile",
  "thiserror 1.0.69",
+ "time",
  "tokio",
  "tracing",
+ "x509-parser 0.16.0",
+ "yasna 0.5.2",
  "zeroize",
 ]
 
@@ -10282,6 +10289,7 @@ version = "0.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e17bb3549cc1321ae1296b9cdc2698e2b6cb1992adfa19a8c72e5b7a738f44cd"
 dependencies = [
+ "num-bigint",
  "time",
 ]
 
