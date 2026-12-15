@@ -168,7 +168,11 @@ impl LeaseProvider for ControllerLeases {
             withheld.push(g);
         }
         let epochs: BTreeMap<ResourceKey, u64> = plan.leases.iter().map(|l| (l.key.clone(), self.table.epoch(&l.key))).collect();
-        let (records, unexpressible) = register_leases(&plan.leases, &epochs, h.minor >= 2);
+        // Ranges only for a capability that declares ABI 1.2 (a 1.0 or 1.1
+        // manifest's code expects host destinations, whatever minor its SDK
+        // negotiates); its other rules keep the environment delivery.
+        let ranges = h.minor >= 2 && h.manifest.contract.minor >= 2;
+        let (records, unexpressible) = register_leases(&plan.leases, &epochs, ranges);
         if !unexpressible.is_empty() {
             tracing::warn!(capability = h.capability, ?unexpressible, "egress rules with no A4.4 record form are not delivered");
         }
