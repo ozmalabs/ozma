@@ -1,0 +1,24 @@
+[package]
+name = "ozma-controller-mdns"
+version = "0.1.0"
+edition = "2021"
+description = "Core mDNS of the Rust controller (plan node C8, decision DISC-MDNS-CORE): one UDP 5353 endpoint per host (IPv4, optionally IPv6), the record cache, browsing and resolution, the `_ozma._udp` node feed, the controller's `_ozma-ctrl._tcp` announcement signed with the controller identity, and the browse interface behind `mdns.browse` and `mdns.service_changed`. Moved from R-discovery's `mdns` module."
+license = "AGPL-3.0-only"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+async-trait = { workspace = true }
+base64 = { workspace = true }
+ed25519-dalek = { version = "=2.1.1", default-features = false, features = ["std"] }
+if-addrs = "0.12"
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+socket2 = { workspace = true, features = ["all"] }
+tokio = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+libc = { workspace = true }
+tempfile = { workspace = true }

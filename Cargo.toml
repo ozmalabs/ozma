@@ -59,6 +59,7 @@ members = [
     "ozma-controller",
     "ozma-grid",
     "ozma-controller-core",
+    "ozma-controller-mdns",
     "ozma-zigbee",
 ]
 

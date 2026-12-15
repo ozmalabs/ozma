@@ -1,0 +1,1358 @@
+{
+ "schema": "ozma.controller-migration.mdns-fixtures/1",
+ "capability": "discovery",
+ "source": {
+  "capture": "ozma-discovery/fixtures/capture.py (in unshare -rn)",
+  "controller_inventory_sha256": "2932c913ff9460e96d1dd2b89c0c07f12aab123d5afd4218c192e8e4d1179395",
+  "controller_head": "d6e7d653728b6174a34d6c07e556f8682bbe3425",
+  "controller_worktree_changes": [
+   " M controller/api.py",
+   " M controller/discovery.py",
+   " M controller/discovery_engine.py",
+   "?? controller/api_origin.py"
+  ],
+  "contract_manifest_sha256": "a1554690627a58c31750b4092c820706562ffac95a92920e3ccf1aeabdcdb559",
+  "python": "3.12.3",
+  "zeroconf": "0.154.0",
+  "fastapi": "0.135.3",
+  "principals": {
+   "read": {
+    "scopes": [
+     "read"
+    ],
+    "subject": "fixture-read"
+   },
+   "write": {
+    "scopes": [
+     "read",
+     "write"
+    ],
+    "subject": "fixture-write"
+   },
+   "admin": {
+    "scopes": [
+     "admin"
+    ],
+    "subject": "fixture-admin"
+   }
+  }
+ },
+ "announcements": [
+  {
+   "instance": "node-full._ozma._udp.local.",
+   "address": "127.0.0.1",
+   "port": 7331,
+   "txt": {
+    "proto_major": "1",
+    "proto_minor": "4",
+    "proto": "1",
+    "role": "compute",
+    "hw": "milkv-duos",
+    "fw": "1.2.3",
+    "cap": "hid, audio,,video",
+    "machine_class": "server",
+    "vnc_host": "10.1.1.1",
+    "vnc_port": "5901",
+    "stream_port": "7382",
+    "stream_path": "/stream/stream.m3u8",
+    "api_port": "7383",
+    "audio_type": "vban",
+    "audio_sink": "sink0",
+    "audio_vban_port": "6980",
+    "mic_vban_port": "6981",
+    "capture_device": "/dev/video2",
+    "sunshine_port": "47989",
+    "vm_ip": "192.168.122.5",
+    "seat_id": "  seat-1 ",
+    "mesh_transports": "QUIC, wg,quic",
+    "mesh_quic_port": "7444",
+    "mesh_quic_fingerprint": "ABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABAB"
+   },
+   "packets": [
+    {
+     "hex": "000084000000000500000000055f6f7a6d61045f756470056c6f63616c00000c000100001194000c096e6f64652d66756c6cc00cc02800218001000000780012000000001ca3096e6f64652d66756c6cc017c028001080010000119401f90d70726f746f5f6d616a6f723d310d70726f746f5f6d696e6f723d340770726f746f3d310c726f6c653d636f6d707574650d68773d6d696c6b762d64756f730866773d312e322e33156361703d6869642c20617564696f2c2c766964656f146d616368696e655f636c6173733d73657276657211766e635f686f73743d31302e312e312e310d766e635f706f72743d353930311073747265616d5f706f72743d373338321f73747265616d5f706174683d2f73747265616d2f73747265616d2e6d3375380d6170695f706f72743d373338330f617564696f5f747970653d7662616e10617564696f5f73696e6b3d73696e6b3014617564696f5f7662616e5f706f72743d36393830126d69635f7662616e5f706f72743d363938311a636170747572655f6465766963653d2f6465762f766964656f321373756e7368696e655f706f72743d343739383913766d5f69703d3139322e3136382e3132322e3511736561745f69643d2020736561742d31201d6d6573685f7472616e73706f7274733d515549432c2077672c71756963136d6573685f717569635f706f72743d37343434566d6573685f717569635f66696e6765727072696e743d41424142414241424142414241424142414241424142414241424142414241424142414241424142414241424142414241424142414241424142414241424142c046002f8001000000780005c046000140c046000180010000007800047f000001",
+     "flags": 33792,
+     "questions": [],
+     "answers": [
+      {
+       "name": "_ozma._udp.local.",
+       "type": 12,
+       "class": 1,
+       "unique": false,
+       "ttl": 4500,
+       "data": {
+        "alias": "node-full._ozma._udp.local."
+       }
+      },
+      {
+       "name": "node-full._ozma._udp.local.",
+       "type": 33,
+       "class": 1,
+       "unique": true,
+       "ttl": 120,
+       "data": {
+        "priority": 0,
+        "weight": 0,
+        "port": 7331,
+        "server": "node-full.local."
+       }
+      },
+      {
+       "name": "node-full._ozma._udp.local.",
+       "type": 16,
+       "class": 1,
+       "unique": true,
+       "ttl": 4500,
+       "data": {
+        "text_hex": "0d70726f746f5f6d616a6f723d310d70726f746f5f6d696e6f723d340770726f746f3d310c726f6c653d636f6d707574650d68773d6d696c6b762d64756f730866773d312e322e33156361703d6869642c20617564696f2c2c766964656f146d616368696e655f636c6173733d73657276657211766e635f686f73743d31302e312e312e310d766e635f706f72743d353930311073747265616d5f706f72743d373338321f73747265616d5f706174683d2f73747265616d2f73747265616d2e6d3375380d6170695f706f72743d373338330f617564696f5f747970653d7662616e10617564696f5f73696e6b3d73696e6b3014617564696f5f7662616e5f706f72743d36393830126d69635f7662616e5f706f72743d363938311a636170747572655f6465766963653d2f6465762f766964656f321373756e7368696e655f706f72743d343739383913766d5f69703d3139322e3136382e3132322e3511736561745f69643d2020736561742d31201d6d6573685f7472616e73706f7274733d515549432c2077672c71756963136d6573685f717569635f706f72743d37343434566d6573685f717569635f66696e6765727072696e743d41424142414241424142414241424142414241424142414241424142414241424142414241424142414241424142414241424142414241424142414241424142"
+       }
+      },
+      {
+       "name": "node-full.local.",
+       "type": 47,
+       "class": 1,
+       "unique": true,
+       "ttl": 120,
+       "data": {
+        "next_name": "node-full.local.",
+        "rdtypes": [
+         1
+        ]
+       }
+      },
+      {
+       "name": "node-full.local.",
+       "type": 1,
+       "class": 1,
+       "unique": true,
+       "ttl": 120,
+       "data": {
+        "address": "127.0.0.1"
+       }
+      }
+     ]
+    }
+   ],
+   "goodbye": [
+    {
+     "hex": "000084000000000500000000055f6f7a6d61045f756470056c6f63616c00000c000100000000000c096e6f64652d66756c6cc00cc02800218001000000000012000000001ca3096e6f64652d66756c6cc017c028001080010000000001f90d70726f746f5f6d616a6f723d310d70726f746f5f6d696e6f723d340770726f746f3d310c726f6c653d636f6d707574650d68773d6d696c6b762d64756f730866773d312e322e33156361703d6869642c20617564696f2c2c766964656f146d616368696e655f636c6173733d73657276657211766e635f686f73743d31302e312e312e310d766e635f706f72743d353930311073747265616d5f706f72743d373338321f73747265616d5f706174683d2f73747265616d2f73747265616d2e6d3375380d6170695f706f72743d373338330f617564696f5f747970653d7662616e10617564696f5f73696e6b3d73696e6b3014617564696f5f7662616e5f706f72743d36393830126d69635f7662616e5f706f72743d363938311a636170747572655f6465766963653d2f6465762f766964656f321373756e7368696e655f706f72743d343739383913766d5f69703d3139322e3136382e3132322e3511736561745f69643d2020736561742d31201d6d6573685f7472616e73706f7274733d515549432c2077672c71756963136d6573685f717569635f706f72743d37343434566d6573685f717569635f66696e6765727072696e743d41424142414241424142414241424142414241424142414241424142414241424142414241424142414241424142414241424142414241424142414241424142c046002f8001000000000005c046000140c046000180010000000000047f000001",
+     "flags": 33792,
+     "questions": [],
+     "answers": [
+      {
+       "name": "_ozma._udp.local.",
+       "type": 12,
+       "class": 1,
+       "unique": false,
+       "ttl": 0,
+       "data": {
+        "alias": "node-full._ozma._udp.local."
+       }
+      },
+      {
+       "name": "node-full._ozma._udp.local.",
+       "type": 33,
+       "class": 1,
+       "unique": true,
+       "ttl": 0,
+       "data": {
+        "priority": 0,
+        "weight": 0,
+        "port": 7331,
+        "server": "node-full.local."
+       }
+      },
+      {
+       "name": "node-full._ozma._udp.local.",
+       "type": 16,
+       "class": 1,
+       "unique": true,
+       "ttl": 0,
+       "data": {
+        "text_hex": "0d70726f746f5f6d616a6f723d310d70726f746f5f6d696e6f723d340770726f746f3d310c726f6c653d636f6d707574650d68773d6d696c6b762d64756f730866773d312e322e33156361703d6869642c20617564696f2c2c766964656f146d616368696e655f636c6173733d73657276657211766e635f686f73743d31302e312e312e310d766e635f706f72743d353930311073747265616d5f706f72743d373338321f73747265616d5f706174683d2f73747265616d2f73747265616d2e6d3375380d6170695f706f72743d373338330f617564696f5f747970653d7662616e10617564696f5f73696e6b3d73696e6b3014617564696f5f7662616e5f706f72743d36393830126d69635f7662616e5f706f72743d363938311a636170747572655f6465766963653d2f6465762f766964656f321373756e7368696e655f706f72743d343739383913766d5f69703d3139322e3136382e3132322e3511736561745f69643d2020736561742d31201d6d6573685f7472616e73706f7274733d515549432c2077672c71756963136d6573685f717569635f706f72743d37343434566d6573685f717569635f66696e6765727072696e743d41424142414241424142414241424142414241424142414241424142414241424142414241424142414241424142414241424142414241424142414241424142"
+       }
+      },
+      {
+       "name": "node-full.local.",
+       "type": 47,
+       "class": 1,
+       "unique": true,
+       "ttl": 0,
+       "data": {
+        "next_name": "node-full.local.",
+        "rdtypes": [
+         1
+        ]
+       }
+      },
+      {
+       "name": "node-full.local.",
+       "type": 1,
+       "class": 1,
+       "unique": true,
+       "ttl": 0,
+       "data": {
+        "address": "127.0.0.1"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "instance": "node-legacy._ozma._udp.local.",
+   "address": "127.0.0.1",
+   "port": 7332,
+   "txt": {
+    "proto": "1",
+    "role": "presence",
+    "hw": "rpi"
+   },
+   "packets": [
+    {
+     "hex": "000084000000000500000000055f6f7a6d61045f756470056c6f63616c00000c000100001194000e0b6e6f64652d6c6567616379c00cc02800218001000000780014000000001ca40b6e6f64652d6c6567616379c017c0280010800100001194001d0770726f746f3d310d726f6c653d70726573656e63650668773d727069c048000180010000007800047f000001c048002f8001000000780005c048000140",
+     "flags": 33792,
+     "questions": [],
+     "answers": [
+      {
+       "name": "_ozma._udp.local.",
+       "type": 12,
+       "class": 1,
+       "unique": false,
+       "ttl": 4500,
+       "data": {
+        "alias": "node-legacy._ozma._udp.local."
+       }
+      },
+      {
+       "name": "node-legacy._ozma._udp.local.",
+       "type": 33,
+       "class": 1,
+       "unique": true,
+       "ttl": 120,
+       "data": {
+        "priority": 0,
+        "weight": 0,
+        "port": 7332,
+        "server": "node-legacy.local."
+       }
+      },
+      {
+       "name": "node-legacy._ozma._udp.local.",
+       "type": 16,
+       "class": 1,
+       "unique": true,
+       "ttl": 4500,
+       "data": {
+        "text_hex": "0770726f746f3d310d726f6c653d70726573656e63650668773d727069"
+       }
+      },
+      {
+       "name": "node-legacy.local.",
+       "type": 1,
+       "class": 1,
+       "unique": true,
+       "ttl": 120,
+       "data": {
+        "address": "127.0.0.1"
+       }
+      },
+      {
+       "name": "node-legacy.local.",
+       "type": 47,
+       "class": 1,
+       "unique": true,
+       "ttl": 120,
+       "data": {
+        "next_name": "node-legacy.local.",
+        "rdtypes": [
+         1
+        ]
+       }
+      }
+     ]
+    }
+   ],
+   "goodbye": [
+    {
+     "hex": "000084000000000500000000055f6f7a6d61045f756470056c6f63616c00000c000100000000000e0b6e6f64652d6c6567616379c00cc02800218001000000000014000000001ca40b6e6f64652d6c6567616379c017c0280010800100000000001d0770726f746f3d310d726f6c653d70726573656e63650668773d727069c048000180010000000000047f000001c048002f8001000000000005c048000140",
+     "flags": 33792,
+     "questions": [],
+     "answers": [
+      {
+       "name": "_ozma._udp.local.",
+       "type": 12,
+       "class": 1,
+       "unique": false,
+       "ttl": 0,
+       "data": {
+        "alias": "node-legacy._ozma._udp.local."
+       }
+      },
+      {
+       "name": "node-legacy._ozma._udp.local.",
+       "type": 33,
+       "class": 1,
+       "unique": true,
+       "ttl": 0,
+       "data": {
+        "priority": 0,
+        "weight": 0,
+        "port": 7332,
+        "server": "node-legacy.local."
+       }
+      },
+      {
+       "name": "node-legacy._ozma._udp.local.",
+       "type": 16,
+       "class": 1,
+       "unique": true,
+       "ttl": 0,
+       "data": {
+        "text_hex": "0770726f746f3d310d726f6c653d70726573656e63650668773d727069"
+       }
+      },
+      {
+       "name": "node-legacy.local.",
+       "type": 1,
+       "class": 1,
+       "unique": true,
+       "ttl": 0,
+       "data": {
+        "address": "127.0.0.1"
+       }
+      },
+      {
+       "name": "node-legacy.local.",
+       "type": 47,
+       "class": 1,
+       "unique": true,
+       "ttl": 0,
+       "data": {
+        "next_name": "node-legacy.local.",
+        "rdtypes": [
+         1
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "instance": "node-camera._ozma._udp.local.",
+   "address": "127.0.0.1",
+   "port": 7333,
+   "txt": {
+    "proto_major": "1",
+    "machine_class": "camera",
+    "frigate_host": "10.2.2.2",
+    "frigate_port": "5000",
+    "camera_streams": "[{\"name\":\"front\",\"rtsp_inbound\":\"rtsp://x/1\",\"f\":1.5}]",
+    "api_port": "x1",
+    "stream_port": "7400",
+    "vm_guest_ip": "10.3.3.3",
+    "mesh.transports": "wg",
+    "mesh_quic_port": "70000",
+    "mesh_quic_fingerprint": "zz"
+   },
+   "packets": [
+    {
+     "hex": "000084000000000500000000055f6f7a6d61045f756470056c6f63616c00000c000100001194000e0b6e6f64652d63616d657261c00cc02800218001000000780014000000001ca50b6e6f64652d63616d657261c017c028001080010000119401040d70726f746f5f6d616a6f723d31146d616368696e655f636c6173733d63616d65726115667269676174655f686f73743d31302e322e322e3211667269676174655f706f72743d353030304563616d6572615f73747265616d733d5b7b226e616d65223a2266726f6e74222c22727473705f696e626f756e64223a22727473703a2f2f782f31222c2266223a312e357d5d0b6170695f706f72743d78311073747265616d5f706f72743d3734303014766d5f67756573745f69703d31302e332e332e33126d6573682e7472616e73706f7274733d7767146d6573685f717569635f706f72743d3730303030186d6573685f717569635f66696e6765727072696e743d7a7ac048002f8001000000780005c048000140c048000180010000007800047f000001",
+     "flags": 33792,
+     "questions": [],
+     "answers": [
+      {
+       "name": "_ozma._udp.local.",
+       "type": 12,
+       "class": 1,
+       "unique": false,
+       "ttl": 4500,
+       "data": {
+        "alias": "node-camera._ozma._udp.local."
+       }
+      },
+      {
+       "name": "node-camera._ozma._udp.local.",
+       "type": 33,
+       "class": 1,
+       "unique": true,
+       "ttl": 120,
+       "data": {
+        "priority": 0,
+        "weight": 0,
+        "port": 7333,
+        "server": "node-camera.local."
+       }
+      },
+      {
+       "name": "node-camera._ozma._udp.local.",
+       "type": 16,
+       "class": 1,
+       "unique": true,
+       "ttl": 4500,
+       "data": {
+        "text_hex": "0d70726f746f5f6d616a6f723d31146d616368696e655f636c6173733d63616d65726115667269676174655f686f73743d31302e322e322e3211667269676174655f706f72743d353030304563616d6572615f73747265616d733d5b7b226e616d65223a2266726f6e74222c22727473705f696e626f756e64223a22727473703a2f2f782f31222c2266223a312e357d5d0b6170695f706f72743d78311073747265616d5f706f72743d3734303014766d5f67756573745f69703d31302e332e332e33126d6573682e7472616e73706f7274733d7767146d6573685f717569635f706f72743d3730303030186d6573685f717569635f66696e6765727072696e743d7a7a"
+       }
+      },
+      {
+       "name": "node-camera.local.",
+       "type": 47,
+       "class": 1,
+       "unique": true,
+       "ttl": 120,
+       "data": {
+        "next_name": "node-camera.local.",
+        "rdtypes": [
+         1
+        ]
+       }
+      },
+      {
+       "name": "node-camera.local.",
+       "type": 1,
+       "class": 1,
+       "unique": true,
+       "ttl": 120,
+       "data": {
+        "address": "127.0.0.1"
+       }
+      }
+     ]
+    }
+   ],
+   "goodbye": [
+    {
+     "hex": "000084000000000500000000055f6f7a6d61045f756470056c6f63616c00000c000100000000000e0b6e6f64652d63616d657261c00cc02800218001000000000014000000001ca50b6e6f64652d63616d657261c017c028001080010000000001040d70726f746f5f6d616a6f723d31146d616368696e655f636c6173733d63616d65726115667269676174655f686f73743d31302e322e322e3211667269676174655f706f72743d353030304563616d6572615f73747265616d733d5b7b226e616d65223a2266726f6e74222c22727473705f696e626f756e64223a22727473703a2f2f782f31222c2266223a312e357d5d0b6170695f706f72743d78311073747265616d5f706f72743d3734303014766d5f67756573745f69703d31302e332e332e33126d6573682e7472616e73706f7274733d7767146d6573685f717569635f706f72743d3730303030186d6573685f717569635f66696e6765727072696e743d7a7ac048002f8001000000000005c048000140c048000180010000000000047f000001",
+     "flags": 33792,
+     "questions": [],
+     "answers": [
+      {
+       "name": "_ozma._udp.local.",
+       "type": 12,
+       "class": 1,
+       "unique": false,
+       "ttl": 0,
+       "data": {
+        "alias": "node-camera._ozma._udp.local."
+       }
+      },
+      {
+       "name": "node-camera._ozma._udp.local.",
+       "type": 33,
+       "class": 1,
+       "unique": true,
+       "ttl": 0,
+       "data": {
+        "priority": 0,
+        "weight": 0,
+        "port": 7333,
+        "server": "node-camera.local."
+       }
+      },
+      {
+       "name": "node-camera._ozma._udp.local.",
+       "type": 16,
+       "class": 1,
+       "unique": true,
+       "ttl": 0,
+       "data": {
+        "text_hex": "0d70726f746f5f6d616a6f723d31146d616368696e655f636c6173733d63616d65726115667269676174655f686f73743d31302e322e322e3211667269676174655f706f72743d353030304563616d6572615f73747265616d733d5b7b226e616d65223a2266726f6e74222c22727473705f696e626f756e64223a22727473703a2f2f782f31222c2266223a312e357d5d0b6170695f706f72743d78311073747265616d5f706f72743d3734303014766d5f67756573745f69703d31302e332e332e33126d6573682e7472616e73706f7274733d7767146d6573685f717569635f706f72743d3730303030186d6573685f717569635f66696e6765727072696e743d7a7a"
+       }
+      },
+      {
+       "name": "node-camera.local.",
+       "type": 47,
+       "class": 1,
+       "unique": true,
+       "ttl": 0,
+       "data": {
+        "next_name": "node-camera.local.",
+        "rdtypes": [
+         1
+        ]
+       }
+      },
+      {
+       "name": "node-camera.local.",
+       "type": 1,
+       "class": 1,
+       "unique": true,
+       "ttl": 0,
+       "data": {
+        "address": "127.0.0.1"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "instance": "node-badstreams._ozma._udp.local.",
+   "address": "127.0.0.1",
+   "port": 7334,
+   "txt": {
+    "proto_major": "1",
+    "proto_minor": "x",
+    "camera_streams": "{not json",
+    "cap": "",
+    "flag": null
+   },
+   "packets": [
+    {
+     "hex": "000084000000000500000000055f6f7a6d61045f756470056c6f63616c00000c00010000119400120f6e6f64652d62616473747265616d73c00cc02800218001000000780018000000001ca60f6e6f64652d62616473747265616d73c017c0280010800100001194003f0d70726f746f5f6d616a6f723d310d70726f746f5f6d696e6f723d781863616d6572615f73747265616d733d7b6e6f74206a736f6e046361703d04666c6167c04c000180010000007800047f000001c04c002f8001000000780005c04c000140",
+     "flags": 33792,
+     "questions": [],
+     "answers": [
+      {
+       "name": "_ozma._udp.local.",
+       "type": 12,
+       "class": 1,
+       "unique": false,
+       "ttl": 4500,
+       "data": {
+        "alias": "node-badstreams._ozma._udp.local."
+       }
+      },
+      {
+       "name": "node-badstreams._ozma._udp.local.",
+       "type": 33,
+       "class": 1,
+       "unique": true,
+       "ttl": 120,
+       "data": {
+        "priority": 0,
+        "weight": 0,
+        "port": 7334,
+        "server": "node-badstreams.local."
+       }
+      },
+      {
+       "name": "node-badstreams._ozma._udp.local.",
+       "type": 16,
+       "class": 1,
+       "unique": true,
+       "ttl": 4500,
+       "data": {
+        "text_hex": "0d70726f746f5f6d616a6f723d310d70726f746f5f6d696e6f723d781863616d6572615f73747265616d733d7b6e6f74206a736f6e046361703d04666c6167"
+       }
+      },
+      {
+       "name": "node-badstreams.local.",
+       "type": 1,
+       "class": 1,
+       "unique": true,
+       "ttl": 120,
+       "data": {
+        "address": "127.0.0.1"
+       }
+      },
+      {
+       "name": "node-badstreams.local.",
+       "type": 47,
+       "class": 1,
+       "unique": true,
+       "ttl": 120,
+       "data": {
+        "next_name": "node-badstreams.local.",
+        "rdtypes": [
+         1
+        ]
+       }
+      }
+     ]
+    }
+   ],
+   "goodbye": [
+    {
+     "hex": "000084000000000500000000055f6f7a6d61045f756470056c6f63616c00000c00010000000000120f6e6f64652d62616473747265616d73c00cc02800218001000000000018000000001ca60f6e6f64652d62616473747265616d73c017c0280010800100000000003f0d70726f746f5f6d616a6f723d310d70726f746f5f6d696e6f723d781863616d6572615f73747265616d733d7b6e6f74206a736f6e046361703d04666c6167c04c000180010000000000047f000001c04c002f8001000000000005c04c000140",
+     "flags": 33792,
+     "questions": [],
+     "answers": [
+      {
+       "name": "_ozma._udp.local.",
+       "type": 12,
+       "class": 1,
+       "unique": false,
+       "ttl": 0,
+       "data": {
+        "alias": "node-badstreams._ozma._udp.local."
+       }
+      },
+      {
+       "name": "node-badstreams._ozma._udp.local.",
+       "type": 33,
+       "class": 1,
+       "unique": true,
+       "ttl": 0,
+       "data": {
+        "priority": 0,
+        "weight": 0,
+        "port": 7334,
+        "server": "node-badstreams.local."
+       }
+      },
+      {
+       "name": "node-badstreams._ozma._udp.local.",
+       "type": 16,
+       "class": 1,
+       "unique": true,
+       "ttl": 0,
+       "data": {
+        "text_hex": "0d70726f746f5f6d616a6f723d310d70726f746f5f6d696e6f723d781863616d6572615f73747265616d733d7b6e6f74206a736f6e046361703d04666c6167"
+       }
+      },
+      {
+       "name": "node-badstreams.local.",
+       "type": 1,
+       "class": 1,
+       "unique": true,
+       "ttl": 0,
+       "data": {
+        "address": "127.0.0.1"
+       }
+      },
+      {
+       "name": "node-badstreams.local.",
+       "type": 47,
+       "class": 1,
+       "unique": true,
+       "ttl": 0,
+       "data": {
+        "next_name": "node-badstreams.local.",
+        "rdtypes": [
+         1
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "instance": "node-newmajor._ozma._udp.local.",
+   "address": "127.0.0.1",
+   "port": 7335,
+   "txt": {
+    "proto_major": "2",
+    "role": "compute"
+   },
+   "packets": [
+    {
+     "hex": "000084000000000500000000055f6f7a6d61045f756470056c6f63616c00000c00010000119400100d6e6f64652d6e65776d616a6f72c00cc02800218001000000780016000000001ca70d6e6f64652d6e65776d616a6f72c017c0280010800100001194001b0d70726f746f5f6d616a6f723d320c726f6c653d636f6d70757465c04a000180010000007800047f000001c04a002f8001000000780005c04a000140",
+     "flags": 33792,
+     "questions": [],
+     "answers": [
+      {
+       "name": "_ozma._udp.local.",
+       "type": 12,
+       "class": 1,
+       "unique": false,
+       "ttl": 4500,
+       "data": {
+        "alias": "node-newmajor._ozma._udp.local."
+       }
+      },
+      {
+       "name": "node-newmajor._ozma._udp.local.",
+       "type": 33,
+       "class": 1,
+       "unique": true,
+       "ttl": 120,
+       "data": {
+        "priority": 0,
+        "weight": 0,
+        "port": 7335,
+        "server": "node-newmajor.local."
+       }
+      },
+      {
+       "name": "node-newmajor._ozma._udp.local.",
+       "type": 16,
+       "class": 1,
+       "unique": true,
+       "ttl": 4500,
+       "data": {
+        "text_hex": "0d70726f746f5f6d616a6f723d320c726f6c653d636f6d70757465"
+       }
+      },
+      {
+       "name": "node-newmajor.local.",
+       "type": 1,
+       "class": 1,
+       "unique": true,
+       "ttl": 120,
+       "data": {
+        "address": "127.0.0.1"
+       }
+      },
+      {
+       "name": "node-newmajor.local.",
+       "type": 47,
+       "class": 1,
+       "unique": true,
+       "ttl": 120,
+       "data": {
+        "next_name": "node-newmajor.local.",
+        "rdtypes": [
+         1
+        ]
+       }
+      }
+     ]
+    }
+   ],
+   "goodbye": [
+    {
+     "hex": "000084000000000500000000055f6f7a6d61045f756470056c6f63616c00000c00010000000000100d6e6f64652d6e65776d616a6f72c00cc02800218001000000000016000000001ca70d6e6f64652d6e65776d616a6f72c017c0280010800100000000001b0d70726f746f5f6d616a6f723d320c726f6c653d636f6d70757465c04a000180010000000000047f000001c04a002f8001000000000005c04a000140",
+     "flags": 33792,
+     "questions": [],
+     "answers": [
+      {
+       "name": "_ozma._udp.local.",
+       "type": 12,
+       "class": 1,
+       "unique": false,
+       "ttl": 0,
+       "data": {
+        "alias": "node-newmajor._ozma._udp.local."
+       }
+      },
+      {
+       "name": "node-newmajor._ozma._udp.local.",
+       "type": 33,
+       "class": 1,
+       "unique": true,
+       "ttl": 0,
+       "data": {
+        "priority": 0,
+        "weight": 0,
+        "port": 7335,
+        "server": "node-newmajor.local."
+       }
+      },
+      {
+       "name": "node-newmajor._ozma._udp.local.",
+       "type": 16,
+       "class": 1,
+       "unique": true,
+       "ttl": 0,
+       "data": {
+        "text_hex": "0d70726f746f5f6d616a6f723d320c726f6c653d636f6d70757465"
+       }
+      },
+      {
+       "name": "node-newmajor.local.",
+       "type": 1,
+       "class": 1,
+       "unique": true,
+       "ttl": 0,
+       "data": {
+        "address": "127.0.0.1"
+       }
+      },
+      {
+       "name": "node-newmajor.local.",
+       "type": 47,
+       "class": 1,
+       "unique": true,
+       "ttl": 0,
+       "data": {
+        "next_name": "node-newmajor.local.",
+        "rdtypes": [
+         1
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "instance": "node-noproto._ozma._udp.local.",
+   "address": "127.0.0.1",
+   "port": 7336,
+   "txt": {
+    "role": "compute"
+   },
+   "packets": [
+    {
+     "hex": "000084000000000500000000055f6f7a6d61045f756470056c6f63616c00000c000100001194000f0c6e6f64652d6e6f70726f746fc00cc02800218001000000780015000000001ca80c6e6f64652d6e6f70726f746fc017c0280010800100001194000d0c726f6c653d636f6d70757465c049000180010000007800047f000001c049002f8001000000780005c049000140",
+     "flags": 33792,
+     "questions": [],
+     "answers": [
+      {
+       "name": "_ozma._udp.local.",
+       "type": 12,
+       "class": 1,
+       "unique": false,
+       "ttl": 4500,
+       "data": {
+        "alias": "node-noproto._ozma._udp.local."
+       }
+      },
+      {
+       "name": "node-noproto._ozma._udp.local.",
+       "type": 33,
+       "class": 1,
+       "unique": true,
+       "ttl": 120,
+       "data": {
+        "priority": 0,
+        "weight": 0,
+        "port": 7336,
+        "server": "node-noproto.local."
+       }
+      },
+      {
+       "name": "node-noproto._ozma._udp.local.",
+       "type": 16,
+       "class": 1,
+       "unique": true,
+       "ttl": 4500,
+       "data": {
+        "text_hex": "0c726f6c653d636f6d70757465"
+       }
+      },
+      {
+       "name": "node-noproto.local.",
+       "type": 1,
+       "class": 1,
+       "unique": true,
+       "ttl": 120,
+       "data": {
+        "address": "127.0.0.1"
+       }
+      },
+      {
+       "name": "node-noproto.local.",
+       "type": 47,
+       "class": 1,
+       "unique": true,
+       "ttl": 120,
+       "data": {
+        "next_name": "node-noproto.local.",
+        "rdtypes": [
+         1
+        ]
+       }
+      }
+     ]
+    }
+   ],
+   "goodbye": [
+    {
+     "hex": "000084000000000500000000055f6f7a6d61045f756470056c6f63616c00000c000100000000000f0c6e6f64652d6e6f70726f746fc00cc02800218001000000000015000000001ca80c6e6f64652d6e6f70726f746fc017c0280010800100000000000d0c726f6c653d636f6d70757465c049000180010000000000047f000001c049002f8001000000000005c049000140",
+     "flags": 33792,
+     "questions": [],
+     "answers": [
+      {
+       "name": "_ozma._udp.local.",
+       "type": 12,
+       "class": 1,
+       "unique": false,
+       "ttl": 0,
+       "data": {
+        "alias": "node-noproto._ozma._udp.local."
+       }
+      },
+      {
+       "name": "node-noproto._ozma._udp.local.",
+       "type": 33,
+       "class": 1,
+       "unique": true,
+       "ttl": 0,
+       "data": {
+        "priority": 0,
+        "weight": 0,
+        "port": 7336,
+        "server": "node-noproto.local."
+       }
+      },
+      {
+       "name": "node-noproto._ozma._udp.local.",
+       "type": 16,
+       "class": 1,
+       "unique": true,
+       "ttl": 0,
+       "data": {
+        "text_hex": "0c726f6c653d636f6d70757465"
+       }
+      },
+      {
+       "name": "node-noproto.local.",
+       "type": 1,
+       "class": 1,
+       "unique": true,
+       "ttl": 0,
+       "data": {
+        "address": "127.0.0.1"
+       }
+      },
+      {
+       "name": "node-noproto.local.",
+       "type": 47,
+       "class": 1,
+       "unique": true,
+       "ttl": 0,
+       "data": {
+        "next_name": "node-noproto.local.",
+        "rdtypes": [
+         1
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "instance": "node-unicode._ozma._udp.local.",
+   "address": "127.0.0.1",
+   "port": 0,
+   "txt": {
+    "proto": "1",
+    "hw": "hÃ©",
+    "fw": "ÿþ",
+    "role": ""
+   },
+   "packets": [
+    {
+     "hex": "000084000000000500000000055f6f7a6d61045f756470056c6f63616c00000c000100001194000f0c6e6f64652d756e69636f6465c00cc028002180010000007800150000000000000c6e6f64652d756e69636f6465c017c0280010800100001194001b0770726f746f3d310668773d68c3a90566773dfffe05726f6c653dc049002f8001000000780005c049000140c049000180010000007800047f000001",
+     "flags": 33792,
+     "questions": [],
+     "answers": [
+      {
+       "name": "_ozma._udp.local.",
+       "type": 12,
+       "class": 1,
+       "unique": false,
+       "ttl": 4500,
+       "data": {
+        "alias": "node-unicode._ozma._udp.local."
+       }
+      },
+      {
+       "name": "node-unicode._ozma._udp.local.",
+       "type": 33,
+       "class": 1,
+       "unique": true,
+       "ttl": 120,
+       "data": {
+        "priority": 0,
+        "weight": 0,
+        "port": 0,
+        "server": "node-unicode.local."
+       }
+      },
+      {
+       "name": "node-unicode._ozma._udp.local.",
+       "type": 16,
+       "class": 1,
+       "unique": true,
+       "ttl": 4500,
+       "data": {
+        "text_hex": "0770726f746f3d310668773d68c3a90566773dfffe05726f6c653d"
+       }
+      },
+      {
+       "name": "node-unicode.local.",
+       "type": 47,
+       "class": 1,
+       "unique": true,
+       "ttl": 120,
+       "data": {
+        "next_name": "node-unicode.local.",
+        "rdtypes": [
+         1
+        ]
+       }
+      },
+      {
+       "name": "node-unicode.local.",
+       "type": 1,
+       "class": 1,
+       "unique": true,
+       "ttl": 120,
+       "data": {
+        "address": "127.0.0.1"
+       }
+      }
+     ]
+    }
+   ],
+   "goodbye": [
+    {
+     "hex": "000084000000000500000000055f6f7a6d61045f756470056c6f63616c00000c000100000000000f0c6e6f64652d756e69636f6465c00cc028002180010000000000150000000000000c6e6f64652d756e69636f6465c017c0280010800100000000001b0770726f746f3d310668773d68c3a90566773dfffe05726f6c653dc049002f8001000000000005c049000140c049000180010000000000047f000001",
+     "flags": 33792,
+     "questions": [],
+     "answers": [
+      {
+       "name": "_ozma._udp.local.",
+       "type": 12,
+       "class": 1,
+       "unique": false,
+       "ttl": 0,
+       "data": {
+        "alias": "node-unicode._ozma._udp.local."
+       }
+      },
+      {
+       "name": "node-unicode._ozma._udp.local.",
+       "type": 33,
+       "class": 1,
+       "unique": true,
+       "ttl": 0,
+       "data": {
+        "priority": 0,
+        "weight": 0,
+        "port": 0,
+        "server": "node-unicode.local."
+       }
+      },
+      {
+       "name": "node-unicode._ozma._udp.local.",
+       "type": 16,
+       "class": 1,
+       "unique": true,
+       "ttl": 0,
+       "data": {
+        "text_hex": "0770726f746f3d310668773d68c3a90566773dfffe05726f6c653d"
+       }
+      },
+      {
+       "name": "node-unicode.local.",
+       "type": 47,
+       "class": 1,
+       "unique": true,
+       "ttl": 0,
+       "data": {
+        "next_name": "node-unicode.local.",
+        "rdtypes": [
+         1
+        ]
+       }
+      },
+      {
+       "name": "node-unicode.local.",
+       "type": 1,
+       "class": 1,
+       "unique": true,
+       "ttl": 0,
+       "data": {
+        "address": "127.0.0.1"
+       }
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "controller": {
+  "instance": "fixture-ctrl._ozma-ctrl._tcp.local.",
+  "packets": [
+   {
+    "hex": "0000840000000005000000000a5f6f7a6d612d6374726c045f746370056c6f63616c00000c000100001194000f0c666978747572652d6374726cc00cc02d00218001000000780015000000001cd40c666978747572652d6374726cc01cc02d0010800100001194004b0d6170695f706f72743d373338301a636f6e74726f6c6c65725f69643d666978747572652d6374726c0976657273696f6e3d31176d6573685f7472616e73706f7274733d77672c71756963c04e002f8001000000780005c04e000140c04e000180010000007800047f000001",
+    "flags": 33792,
+    "questions": [],
+    "answers": [
+     {
+      "name": "_ozma-ctrl._tcp.local.",
+      "type": 12,
+      "class": 1,
+      "unique": false,
+      "ttl": 4500,
+      "data": {
+       "alias": "fixture-ctrl._ozma-ctrl._tcp.local."
+      }
+     },
+     {
+      "name": "fixture-ctrl._ozma-ctrl._tcp.local.",
+      "type": 33,
+      "class": 1,
+      "unique": true,
+      "ttl": 120,
+      "data": {
+       "priority": 0,
+       "weight": 0,
+       "port": 7380,
+       "server": "fixture-ctrl.local."
+      }
+     },
+     {
+      "name": "fixture-ctrl._ozma-ctrl._tcp.local.",
+      "type": 16,
+      "class": 1,
+      "unique": true,
+      "ttl": 4500,
+      "data": {
+       "text_hex": "0d6170695f706f72743d373338301a636f6e74726f6c6c65725f69643d666978747572652d6374726c0976657273696f6e3d31176d6573685f7472616e73706f7274733d77672c71756963"
+      }
+     },
+     {
+      "name": "fixture-ctrl.local.",
+      "type": 47,
+      "class": 1,
+      "unique": true,
+      "ttl": 120,
+      "data": {
+       "next_name": "fixture-ctrl.local.",
+       "rdtypes": [
+        1
+       ]
+      }
+     },
+     {
+      "name": "fixture-ctrl.local.",
+      "type": 1,
+      "class": 1,
+      "unique": true,
+      "ttl": 120,
+      "data": {
+       "address": "127.0.0.1"
+      }
+     }
+    ]
+   }
+  ],
+  "goodbye": [
+   {
+    "hex": "0000840000000005000000000a5f6f7a6d612d6374726c045f746370056c6f63616c00000c000100000000000f0c666978747572652d6374726cc00cc02d00218001000000000015000000001cd40c666978747572652d6374726cc01cc02d0010800100000000004b0d6170695f706f72743d373338301a636f6e74726f6c6c65725f69643d666978747572652d6374726c0976657273696f6e3d31176d6573685f7472616e73706f7274733d77672c71756963c04e002f8001000000000005c04e000140c04e000180010000000000047f000001",
+    "flags": 33792,
+    "questions": [],
+    "answers": [
+     {
+      "name": "_ozma-ctrl._tcp.local.",
+      "type": 12,
+      "class": 1,
+      "unique": false,
+      "ttl": 0,
+      "data": {
+       "alias": "fixture-ctrl._ozma-ctrl._tcp.local."
+      }
+     },
+     {
+      "name": "fixture-ctrl._ozma-ctrl._tcp.local.",
+      "type": 33,
+      "class": 1,
+      "unique": true,
+      "ttl": 0,
+      "data": {
+       "priority": 0,
+       "weight": 0,
+       "port": 7380,
+       "server": "fixture-ctrl.local."
+      }
+     },
+     {
+      "name": "fixture-ctrl._ozma-ctrl._tcp.local.",
+      "type": 16,
+      "class": 1,
+      "unique": true,
+      "ttl": 0,
+      "data": {
+       "text_hex": "0d6170695f706f72743d373338301a636f6e74726f6c6c65725f69643d666978747572652d6374726c0976657273696f6e3d31176d6573685f7472616e73706f7274733d77672c71756963"
+      }
+     },
+     {
+      "name": "fixture-ctrl.local.",
+      "type": 47,
+      "class": 1,
+      "unique": true,
+      "ttl": 0,
+      "data": {
+       "next_name": "fixture-ctrl.local.",
+       "rdtypes": [
+        1
+       ]
+      }
+     },
+     {
+      "name": "fixture-ctrl.local.",
+      "type": 1,
+      "class": 1,
+      "unique": true,
+      "ttl": 0,
+      "data": {
+       "address": "127.0.0.1"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ "queries": [
+  {
+   "service_type": "_ozma._udp.local.",
+   "packets": [
+    {
+     "hex": "000000000001000000000000055f6f7a6d61045f756470056c6f63616c00000c0001",
+     "flags": 0,
+     "questions": [
+      {
+       "name": "_ozma._udp.local.",
+       "type": 12,
+       "class": 1,
+       "unicast": false
+      }
+     ],
+     "answers": []
+    }
+   ]
+  },
+  {
+   "service_type": "_ozma-ctrl._tcp.local.",
+   "packets": [
+    {
+     "hex": "0000000000010000000000000a5f6f7a6d612d6374726c045f746370056c6f63616c00000c0001",
+     "flags": 0,
+     "questions": [
+      {
+       "name": "_ozma-ctrl._tcp.local.",
+       "type": 12,
+       "class": 1,
+       "unicast": false
+      }
+     ],
+     "answers": []
+    }
+   ]
+  }
+ ],
+ "legacy_upserts": [
+  {
+   "id": "node-badstreams._ozma._udp.local.",
+   "host": "127.0.0.1",
+   "port": 7334,
+   "role": "unknown",
+   "hw": "unknown",
+   "fw_version": "unknown",
+   "proto_version": 1,
+   "proto_major": 1,
+   "proto_minor": 0,
+   "capabilities": [],
+   "machine_class": "workstation",
+   "display_outputs": [],
+   "camera_streams": [],
+   "seat_id": "",
+   "mesh_transports": [
+    "wg"
+   ],
+   "pci_devices": []
+  },
+  {
+   "id": "node-camera._ozma._udp.local.",
+   "host": "127.0.0.1",
+   "port": 7333,
+   "role": "unknown",
+   "hw": "unknown",
+   "fw_version": "unknown",
+   "proto_version": 1,
+   "proto_major": 1,
+   "proto_minor": 0,
+   "capabilities": [],
+   "machine_class": "camera",
+   "display_outputs": [],
+   "stream_port": 7400,
+   "api_port": 7400,
+   "camera_streams": [
+    {
+     "name": "front",
+     "rtsp_inbound": "rtsp://x/1",
+     "f": 1.5
+    }
+   ],
+   "frigate_host": "10.2.2.2",
+   "frigate_port": 5000,
+   "seat_id": "",
+   "mesh_transports": [
+    "wg"
+   ],
+   "vm_guest_ip": "10.3.3.3",
+   "pci_devices": []
+  },
+  {
+   "id": "node-full._ozma._udp.local.",
+   "host": "127.0.0.1",
+   "port": 7331,
+   "role": "compute",
+   "hw": "milkv-duos",
+   "fw_version": "1.2.3",
+   "proto_version": 1,
+   "proto_major": 1,
+   "proto_minor": 0,
+   "capabilities": [
+    "hid",
+    "audio",
+    "video"
+   ],
+   "machine_class": "server",
+   "display_outputs": [],
+   "vnc_host": "10.1.1.1",
+   "vnc_port": 5901,
+   "stream_port": 7382,
+   "stream_path": "/stream/stream.m3u8",
+   "api_port": 7383,
+   "audio_type": "vban",
+   "audio_sink": "sink0",
+   "audio_vban_port": 6980,
+   "mic_vban_port": 6981,
+   "capture_device": "/dev/video2",
+   "camera_streams": [],
+   "seat_id": "seat-1",
+   "mesh_transports": [
+    "quic",
+    "wg"
+   ],
+   "mesh_quic_port": 7444,
+   "mesh_quic_fingerprint": "abababababababababababababababababababababababababababababababab",
+   "sunshine_port": 47989,
+   "vm_guest_ip": "192.168.122.5",
+   "pci_devices": []
+  },
+  {
+   "id": "node-legacy._ozma._udp.local.",
+   "host": "127.0.0.1",
+   "port": 7332,
+   "role": "presence",
+   "hw": "rpi",
+   "fw_version": "unknown",
+   "proto_version": 1,
+   "proto_major": 1,
+   "proto_minor": 0,
+   "capabilities": [],
+   "machine_class": "workstation",
+   "display_outputs": [],
+   "camera_streams": [],
+   "seat_id": "",
+   "mesh_transports": [
+    "wg"
+   ],
+   "pci_devices": []
+  },
+  {
+   "id": "node-unicode._ozma._udp.local.",
+   "host": "127.0.0.1",
+   "port": 7331,
+   "role": "",
+   "hw": "hé",
+   "fw_version": "��",
+   "proto_version": 1,
+   "proto_major": 1,
+   "proto_minor": 0,
+   "capabilities": [],
+   "machine_class": "workstation",
+   "display_outputs": [],
+   "camera_streams": [],
+   "seat_id": "",
+   "mesh_transports": [
+    "wg"
+   ],
+   "pci_devices": []
+  }
+ ],
+ "legacy_removed": [
+  "node-legacy._ozma._udp.local."
+ ],
+ "removed_instance": "node-legacy._ozma._udp.local."
+}
