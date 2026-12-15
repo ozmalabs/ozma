@@ -1,0 +1,37 @@
+{
+  "$comment": "INT-1 C0 --target-config for the integrated binary, as run_replay.sh writes it to GATE_DIR/target-edge.json (<repo> is the worktree; the events token is minted per run with ozma-controller-auth jwt-issue from the gate's seed key and is not kept here).",
+  "profiles": {
+    "auth": {
+      "base_url": "http://127.0.0.1:18490",
+      "reset_cmd": "GATE_MODE=edge <repo>/ozma-controller/gate/int1/target.sh reset",
+      "restart_cmd": "GATE_MODE=edge <repo>/ozma-controller/gate/int1/target.sh restart",
+      "internal_cmd": "GATE_MODE=edge <repo>/ozma-controller/gate/int1/target.sh internal",
+      "state_export_cmd": "GATE_MODE=edge <repo>/ozma-controller/gate/int1/target.sh export",
+      "ready_timeout": 180,
+      "timeout": 30,
+      "event_settle_seconds": 0.5,
+      "events_token": "<minted by run_replay.sh>"
+    },
+    "auth-fallback": {
+      "base_url": "http://127.0.0.1:18490",
+      "reset_cmd": "GATE_MODE=edge <repo>/ozma-controller/gate/int1/target.sh reset",
+      "restart_cmd": "GATE_MODE=edge <repo>/ozma-controller/gate/int1/target.sh restart",
+      "internal_cmd": "GATE_MODE=edge <repo>/ozma-controller/gate/int1/target.sh internal",
+      "state_export_cmd": "GATE_MODE=edge <repo>/ozma-controller/gate/int1/target.sh export",
+      "ready_timeout": 180,
+      "timeout": 30,
+      "event_settle_seconds": 0.5,
+      "events_token": "<minted by run_replay.sh>"
+    },
+    "open": {
+      "base_url": "http://127.0.0.1:18490",
+      "reset_cmd": "GATE_MODE=edge <repo>/ozma-controller/gate/int1/target.sh reset",
+      "restart_cmd": "GATE_MODE=edge <repo>/ozma-controller/gate/int1/target.sh restart",
+      "internal_cmd": "GATE_MODE=edge <repo>/ozma-controller/gate/int1/target.sh internal",
+      "state_export_cmd": "GATE_MODE=edge <repo>/ozma-controller/gate/int1/target.sh export",
+      "ready_timeout": 180,
+      "timeout": 30,
+      "event_settle_seconds": 0.5
+    }
+  }
+}
