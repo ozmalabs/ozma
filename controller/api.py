@@ -10540,6 +10540,31 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         node = state.nodes.get(node_id)
         if not node:
             raise HTTPException(status_code=404, detail="Node not found")
+        core_gateway_request = getattr(state, "core_node_gateway_request", None)
+        if core_gateway_request is not None:
+            import urllib.error
+
+            try:
+                data = await core_gateway_request(
+                    node.id,
+                    "GET",
+                    "/display/snapshot",
+                    path_prefix="/display/snapshot",
+                    purpose="remote-screenshot",
+                    timeout=5.0,
+                )
+                return Response(
+                    content=data,
+                    media_type="image/jpeg",
+                    headers={"Content-Disposition": f'inline; filename="{node_id}.jpg"'},
+                )
+            except urllib.error.HTTPError as error:
+                if error.code in (401, 403):
+                    raise HTTPException(
+                        status_code=502, detail=_node_auth_error(error.code)
+                    ) from error
+            except Exception:
+                pass
         # Try snapshot endpoint on the node
         import httpx
         snapshot_url = _registered_node_api_url(node, "/display/snapshot")

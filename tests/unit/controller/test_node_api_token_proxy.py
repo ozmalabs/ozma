@@ -3138,6 +3138,42 @@ def test_snapshot_proxy_uses_scoped_gateway_without_forwarding_node_token(
     assert fake_node.requests == []
 
 
+def test_remote_screenshot_uses_scoped_gateway_without_node_token(
+    fake_node, tmp_path
+):
+    calls = []
+
+    async def gateway(node_id, method, path, **kwargs):
+        calls.append((node_id, method, path, kwargs))
+        return JPEG
+
+    app, state = _build_app(
+        fake_node.server_address[1], tmp_path,
+        global_token=TOKEN, node_token="node-secret",
+    )
+    state.core_node_gateway_request = gateway
+
+    response = _client(app).get(f"/api/v1/remote/{NODE_ID}/screenshot")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "image/jpeg"
+    assert response.headers["content-disposition"] == f'inline; filename="{NODE_ID}.jpg"'
+    assert response.content == JPEG
+    assert calls == [
+        (
+            NODE_ID,
+            "GET",
+            "/display/snapshot",
+            {
+                "path_prefix": "/display/snapshot",
+                "purpose": "remote-screenshot",
+                "timeout": 5.0,
+            },
+        )
+    ]
+    assert fake_node.requests == []
+
+
 def test_display_info_proxy_forwards_a_console_query(fake_node, tmp_path):
     fake_node.responder = lambda method, record: (
         200,
