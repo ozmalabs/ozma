@@ -97,8 +97,7 @@ from urllib.parse import unquote
 # main.py starts child processes (ozma-drivers) that must not inherit it.
 from ozma_capability import Capability, read_launch_environment
 from ozma_capability import wire
-from ozma_capability.asgi import AsgiAdapter, _TOO_LARGE
-from ozma_capability.streams import BodyTooLarge, StreamAborted
+from ozma_capability.asgi import AsgiAdapter
 
 SOCKET, LAUNCH_HANDLE = read_launch_environment()
 
@@ -917,6 +916,8 @@ class EdgeScope:
                 # Read-your-writes: the core answered every earlier node or
                 # focus change before this request reached us.
                 await REGISTRY_SHIM._fresh_logged()
+        if scope['type'] == 'http' and scope.get('method') == 'HEAD':
+            send = _head_without_length(send)
         try:
             await self.app(scope, receive, send)
         finally:
@@ -924,101 +925,36 @@ class EdgeScope:
                 _CORE_IDENTITY.reset(token)
 
 
-class LegacyAdapter(AsgiAdapter):
-    """The SDK adapter, except that a response the app streams
-    (``more_body=True``) is streamed from its first body message.
+def _head_without_length(send):
+    """A HEAD answer without ``content-length``.
 
-    The SDK buffers small chunks until 32 KiB, which holds back
-    server-sent events and other slow streams (``/api/v1/nodes/{id}/serial/stream``)
-    that uvicorn delivers as they are written. To upstream into the B2
-    adapter; the rest of ``_http`` is the SDK's, unchanged.
+    The SDK (A4.5, sdk-b2 59016d6) answers HEAD with the app's headers,
+    ``content-length`` included, and no body. The core's host (B1.1, A4.4)
+    refuses a ``content-length`` without a body on every connection, so each
+    legacy HEAD failed with 502. Until the host takes the A4.5 rule (B1.2),
+    the launcher drops the header; the edge answers with no body either way.
     """
 
-    async def _http(self, exchange):
-        body = exchange.body_chunks()
-        finished = asyncio.Event()
-        body_done = False
-        too_large = False
-        aborted = False
-        head = None
-        buffer = bytearray()
-        out = None
+    async def wrapped(message):
+        if message.get('type') == 'http.response.start':
+            message = dict(message)
+            message['headers'] = [(n, v) for n, v in message.get('headers', []) if bytes(n).lower() != b'content-length']
+        await send(message)
+    return wrapped
 
-        async def receive():
-            nonlocal body_done, too_large, aborted
-            if not body_done:
-                try:
-                    chunk = await body.__anext__()
-                    return {'type': 'http.request', 'body': chunk, 'more_body': True}
-                except StopAsyncIteration:
-                    body_done = True
-                    return {'type': 'http.request', 'body': b'', 'more_body': False}
-                except BodyTooLarge:
-                    body_done = True
-                    if exchange.responded:
-                        raise
-                    too_large = True
-                    await exchange.respond(413, *_TOO_LARGE)
-                    finished.set()
-                except StreamAborted:
-                    body_done = aborted = True
-                    finished.set()
-            await finished.wait()
-            return {'type': 'http.disconnect'}
 
-        async def send(message):
-            nonlocal head, out
-            if too_large or (aborted and not exchange.responded):
-                return
-            kind = message['type']
-            if kind == 'http.response.start':
-                head = (message['status'], message.get('headers', []))
-                return
-            if kind != 'http.response.body' or head is None:
-                return
-            data = message.get('body', b'')
-            more = message.get('more_body', False)
-            if out is None:
-                buffer.extend(data)
-                if not more and len(buffer) <= wire.INLINE_BODY_BYTES:
-                    await exchange.respond(head[0], head[1], bytes(buffer))
-                    finished.set()
-                    return
-                # Changed from the SDK: no buffering while more_body is set.
-                out = await exchange.respond(head[0], head[1], streamed=True)
-                data = bytes(buffer)
-                buffer.clear()
-            if data:
-                await out.send_data(data)
-            if not more:
-                await out.close()
-                finished.set()
+class LegacyAdapter(AsgiAdapter):
+    """The SDK's ASGI adapter.
 
-        try:
-            try:
-                await self.app(self._scope(exchange, 'http'), receive, send)
-            except Exception:
-                if too_large:
-                    return
-                if aborted:
-                    raise StreamAborted(exchange.request_id) from None
-                raise
-            if too_large:
-                return
-            if aborted:
-                raise StreamAborted(exchange.request_id)
-            if not exchange.responded:
-                if head is not None and out is None:
-                    await exchange.respond(head[0], head[1], bytes(buffer))
-                else:
-                    raise RuntimeError('ASGI application returned without a response')
-            elif out is not None and not out.closed:
-                raise RuntimeError('ASGI application ended a streamed response early')
-            if out is not None:
-                await out.flush()
-        finally:
-            finished.set()
-            await body.aclose()
+    It used to override ``_http`` with a copy that streamed a response from
+    its first body message (the SDK then buffered small chunks until 32 KiB,
+    holding back server-sent events). The ABI 1.1+ SDK (sdk-b2 59016d6)
+    streams from the first ``more_body`` message itself and also applies the
+    A4.4 rules the copy lacked: a HEAD answer carries no body (the copy sent
+    main.py's body and the SDK refused it, a 500 on every legacy HEAD), and
+    hop-by-hop response headers are removed. So the SDK's ``_http`` is used
+    unchanged.
+    """
 
 
 def _terminate_self():
