@@ -392,6 +392,32 @@ mod tests {
     }
 
     #[test]
+    fn python_envelope_loads_and_bad_masters_or_modes_fail_without_regenerating() {
+        use std::os::unix::fs::PermissionsExt;
+        let base = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../ozma-controller-auth/tests/fixtures/python");
+        let d = tempfile::tempdir().unwrap();
+        for f in ["controller-jwt.key", "controller-master.key"] {
+            let dst = d.path().join(f);
+            std::fs::copy(base.join("state").join(f), &dst).unwrap();
+            std::fs::set_permissions(&dst, std::fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        let fixture: Value = serde_json::from_str(&std::fs::read_to_string(base.join("jwt.json")).unwrap()).unwrap();
+        let paths = KeyPaths::in_dir(d.path());
+        let ring = JwtKeyRing::open(&paths).unwrap();
+        assert_eq!(ring.origin(), JwtKeyOrigin::Envelope);
+        assert_eq!(hex(&ring.current_public_key()), fixture["public_key_hex"].as_str().unwrap());
+        let before = std::fs::read(&paths.jwt_key).unwrap();
+        write_private(&paths.default_master_path(), &[9u8; 32]).unwrap();
+        assert!(matches!(JwtKeyRing::open(&paths), Err(KeyError::Decrypt(_))));
+        std::fs::remove_file(paths.default_master_path()).unwrap();
+        assert!(matches!(JwtKeyRing::open(&paths), Err(KeyError::MasterUnavailable(_))));
+        assert!(std::fs::symlink_metadata(paths.default_master_path()).is_err(), "no master generated");
+        assert_eq!(std::fs::read(&paths.jwt_key).unwrap(), before, "the key file is untouched");
+        std::fs::set_permissions(&paths.jwt_key, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(matches!(JwtKeyRing::open(&paths), Err(KeyError::Unsafe(_))));
+    }
+
+    #[test]
     fn raw_operator_key_is_not_rotated() {
         let d = tempfile::tempdir().unwrap();
         let paths = KeyPaths::in_dir(d.path());
