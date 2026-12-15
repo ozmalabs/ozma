@@ -7886,11 +7886,35 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         api_port = getattr(node, "api_port", 0)
         if not api_port:
             raise HTTPException(status_code=404, detail="Node has no API port")
-        snapshot_url = _registered_node_api_url(node, "/display/snapshot")
+        snapshot_path = "/display/snapshot"
         if console not in (None, ""):
             from urllib.parse import quote
 
-            snapshot_url += "?console=" + quote(str(console), safe="")
+            snapshot_path += "?console=" + quote(str(console), safe="")
+        core_gateway_request = getattr(state, "core_node_gateway_request", None)
+        if core_gateway_request is not None:
+            import urllib.error
+
+            try:
+                data = await core_gateway_request(
+                    node.id,
+                    "GET",
+                    snapshot_path,
+                    path_prefix="/display/snapshot",
+                    purpose="stream-snapshot",
+                    timeout=10.0,
+                )
+                return Response(content=data, media_type="image/jpeg")
+            except urllib.error.HTTPError as error:
+                if error.code in (401, 403):
+                    raise HTTPException(
+                        status_code=502, detail=_node_auth_error(error.code)
+                    ) from error
+            except Exception:
+                pass
+            raise HTTPException(status_code=503, detail="Snapshot unavailable")
+
+        snapshot_url = _registered_node_api_url(node, snapshot_path)
         import aiohttp as _aiohttp
         try:
             async with _aiohttp.ClientSession() as session:

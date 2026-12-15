@@ -3101,6 +3101,43 @@ def test_snapshot_proxy_forwards_a_console_query(fake_node, tmp_path):
     assert record["headers"]["authorization"] == f"Bearer {TOKEN}"
 
 
+def test_snapshot_proxy_uses_scoped_gateway_without_forwarding_node_token(
+    fake_node, tmp_path
+):
+    calls = []
+
+    async def gateway(node_id, method, path, **kwargs):
+        calls.append((node_id, method, path, kwargs))
+        return JPEG
+
+    app, state = _build_app(
+        fake_node.server_address[1], tmp_path,
+        global_token=TOKEN, node_token="node-secret",
+    )
+    state.core_node_gateway_request = gateway
+
+    response = _client(app).get(
+        f"/api/v1/streams/{NODE_ID}/snapshot", params={"console": "Console_1"}
+    )
+
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "image/jpeg"
+    assert response.content == JPEG
+    assert calls == [
+        (
+            NODE_ID,
+            "GET",
+            "/display/snapshot?console=Console_1",
+            {
+                "path_prefix": "/display/snapshot",
+                "purpose": "stream-snapshot",
+                "timeout": 10.0,
+            },
+        )
+    ]
+    assert fake_node.requests == []
+
+
 def test_display_info_proxy_forwards_a_console_query(fake_node, tmp_path):
     fake_node.responder = lambda method, record: (
         200,
