@@ -70,6 +70,14 @@ generation, rollback on failure). `http(HttpCall)` dispatches an edge request;
 `edge::Edge` does it for axum. `unload`, `dependents`, `publish_core`,
 `subscribe_local`, `revoke_session`, `reverify`.
 
+Workload-backend hooks (used by `ozma-capability-workload`):
+`fence_generation` (outstanding requests resolve `uncertain`, routes answer
+`unavailable`, no connection can bind any more, a pending `activate` fails
+at once), `connection_closed` (watch that turns `true` when a generation's
+connection closes), `readmit` (admit a generation a previous core process
+started, with its recorded number and launch handle, for re-adoption) and
+`reserve_generations` (never reuse generation numbers across core restarts).
+
 ## Tests
 
 `cargo test -p ozma-capability` runs the SDK vectors from

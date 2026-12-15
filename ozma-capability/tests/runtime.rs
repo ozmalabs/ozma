@@ -682,3 +682,42 @@ async fn unsigned_or_untrusted_manifest_is_not_admitted() {
     );
     assert!(host2.admit(&signed(minimal("ok"))).is_err(), "no trusted key");
 }
+
+/// Workload-backend hooks: generation reservation, re-admission with a
+/// recorded handle, and fencing a generation before it connects.
+#[tokio::test]
+async fn readmit_reserve_and_fence_before_connect() {
+    init_tracing();
+    let host = host();
+    host.reserve_generations(10);
+    let doc = signed(minimal("adopt"));
+    let t = host.admit(&doc).unwrap();
+    assert_eq!(t.generation, 11, "numbered above the reservation");
+    host.fence_generation("adopt", t.generation);
+    let started = std::time::Instant::now();
+    assert!(host.activate(&t).await.is_err(), "fenced generation cannot activate");
+    assert!(started.elapsed() < Duration::from_secs(2), "fails at once, not after connect_timeout");
+    assert!(!host.handle_valid(&t.launch_handle));
+
+    // Re-admission keeps the recorded generation and handle.
+    let r = host.readmit(&doc, 7, "lh-recorded-handle-0001").unwrap();
+    assert_eq!((r.generation, r.launch_handle.as_str()), (7, "lh-recorded-handle-0001"));
+    assert!(host.readmit(&doc, 7, "lh-recorded-handle-0002").is_err(), "known generation");
+    assert!(host.readmit(&doc, 0, "lh-recorded-handle-0003").is_err());
+    assert!(host.readmit(&doc, 8, "no-prefix").is_err());
+    let closed = host.connection_closed("adopt", 7);
+    assert!(closed.is_none(), "not connected yet");
+    let conn = host.connect_in_process(&r, Arc::new(Nothing)).await.unwrap();
+    host.activate(&r).await.unwrap();
+    let mut closed = host.connection_closed("adopt", 7).unwrap();
+    assert!(!*closed.borrow());
+    drop(conn);
+    host.fence_generation("adopt", 7);
+    tokio::time::timeout(Duration::from_secs(2), closed.wait_for(|c| *c)).await.unwrap().unwrap();
+    // A later admit is numbered above everything seen.
+    host.unload("adopt").await.unwrap();
+    assert_eq!(host.admit(&doc).unwrap().generation, 12);
+}
+
+struct Nothing;
+impl Capability for Nothing {}

@@ -18,7 +18,7 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
-use tokio::sync::{mpsc, oneshot, Notify};
+use tokio::sync::{mpsc, oneshot, watch, Notify};
 use tokio::time::Instant;
 use tracing::{debug, info, warn};
 
@@ -171,6 +171,8 @@ struct Generation {
     handle: String,
     connected: Option<oneshot::Sender<()>>,
     connected_rx: Option<oneshot::Receiver<()>>,
+    /// Fenced by the workload backend: no connection may bind any more.
+    fenced: bool,
 }
 
 #[derive(Default)]
@@ -375,6 +377,31 @@ impl Host {
     /// with it added (or replacing its predecessor, for an update), assign a
     /// new generation and issue its launch handle.
     pub fn admit(&self, doc: &ManifestDocument) -> Result<Ticket, HostError> {
+        self.admit_with(doc, None)
+    }
+
+    /// Admit a generation that a previous core process started and the
+    /// workload backend still owns (re-adoption after a core restart): the
+    /// same checks as [`Host::admit`], but with the generation number and
+    /// launch handle the backend recorded, so the running worker can bind
+    /// again with the handle it already holds. The generation must be unknown
+    /// to this host; later generations are numbered above it.
+    pub fn readmit(&self, doc: &ManifestDocument, generation: u64, launch_handle: &str) -> Result<Ticket, HostError> {
+        if generation == 0 || !launch_handle.starts_with("lh-") || launch_handle.len() < 8 {
+            return Err(FaultError::new(Fault::InvalidRequest, "invalid generation or launch handle").into());
+        }
+        self.admit_with(doc, Some((generation, launch_handle.to_string())))
+    }
+
+    /// Number later generations above `at_least`. A core that restarts calls
+    /// this with the highest generation its workload backend recorded, so
+    /// generation numbers are never reused across core processes.
+    pub fn reserve_generations(&self, at_least: u64) {
+        let mut state = lock(&self.inner.state);
+        state.next_generation = state.next_generation.max(at_least);
+    }
+
+    fn admit_with(&self, doc: &ManifestDocument, assigned: Option<(u64, String)>) -> Result<Ticket, HostError> {
         self.inner.verifier.verify(doc)?;
         let manifest = Arc::new(doc.manifest.clone());
         let rules = &self.inner.config.rules;
@@ -405,9 +432,23 @@ impl Host {
             set.push(&manifest);
             verify_set(&set, &self.inner.config.core, &set_rules)?;
         }
-        state.next_generation += 1;
-        let generation = state.next_generation;
-        let launch_handle = format!("lh-{}", secret_token(24)?);
+        let (generation, launch_handle) = match assigned {
+            Some((generation, handle)) => {
+                let known = state
+                    .capabilities
+                    .values()
+                    .any(|c| c.generations.contains_key(&generation));
+                if known || state.handles.contains_key(&handle) {
+                    return Err(FaultError::new(Fault::Conflict, format!("generation {generation} is already known")).into());
+                }
+                state.next_generation = state.next_generation.max(generation);
+                (generation, handle)
+            }
+            None => {
+                state.next_generation += 1;
+                (state.next_generation, format!("lh-{}", secret_token(24)?))
+            }
+        };
         let (tx, rx) = oneshot::channel();
         state
             .capabilities
@@ -423,6 +464,7 @@ impl Host {
                     handle: launch_handle.clone(),
                     connected: Some(tx),
                     connected_rx: Some(rx),
+                    fenced: false,
                 },
             );
         state.handles.insert(
@@ -577,7 +619,9 @@ impl Host {
             writer.close();
             return;
         };
+        let (closed_tx, _) = watch::channel(false);
         let conn = Arc::new(Conn {
+            closed_tx,
             binding: binding.clone(),
             manifest,
             writer,
@@ -596,7 +640,7 @@ impl Host {
                 .get_mut(&binding.capability)
                 .and_then(|c| c.generations.get_mut(&binding.generation))
             {
-                Some(g) if g.conn.is_none() && g.phase != GenerationPhase::Unregistered => {
+                Some(g) if g.conn.is_none() && !g.fenced && g.phase != GenerationPhase::Unregistered => {
                     g.conn = Some(conn.clone());
                     if let Some(tx) = g.connected.take() {
                         let _ = tx.send(());
@@ -1025,6 +1069,43 @@ impl Host {
     /// Whether a launch handle is currently valid.
     pub fn handle_valid(&self, handle: &str) -> bool {
         lock(&self.inner.state).handles.contains_key(handle)
+    }
+
+    /// A receiver that turns `true` when the generation's connection closes
+    /// (worker gone, socket closed, fenced or unregistered). `None` while the
+    /// generation is unknown or not yet connected.
+    pub fn connection_closed(&self, capability: &str, generation: u64) -> Option<watch::Receiver<bool>> {
+        let mut state = lock(&self.inner.state);
+        let g = self.generation_mut(&mut state, capability, generation).ok()?;
+        g.conn.as_ref().map(|c| c.closed_tx.subscribe())
+    }
+
+    /// Fence a generation whose worker the workload backend lost or is about
+    /// to kill: every request outstanding on it resolves `uncertain`, later
+    /// replies are discarded, its routes answer `unavailable` until a new
+    /// generation serves, and no connection can bind to it any more (a
+    /// pending [`Host::activate`] fails at once). Returns the fenced request
+    /// IDs. Idempotent.
+    pub fn fence_generation(&self, capability: &str, generation: u64) -> Vec<String> {
+        let conn = {
+            let mut state = lock(&self.inner.state);
+            let Ok(g) = self.generation_mut(&mut state, capability, generation) else {
+                return Vec::new();
+            };
+            g.fenced = true;
+            g.connected.take();
+            g.conn.clone()
+        };
+        match conn {
+            Some(c) => {
+                let fenced = c.lost();
+                if !fenced.is_empty() {
+                    warn!(capability, generation, ?fenced, "generation fenced; outstanding requests are uncertain");
+                }
+                fenced
+            }
+            None => Vec::new(),
+        }
     }
 
     fn generation_mut<'a>(&self, state: &'a mut State, capability: &str, generation: u64) -> Result<&'a mut Generation, FaultError> {
@@ -1543,6 +1624,8 @@ type OpenWebSocket = (Option<SessionId>, mpsc::Sender<WsMessage>);
 
 /// The core end of one generation's connection.
 pub struct Conn {
+    /// Set once when the connection closes (lost, fenced or unregistered).
+    closed_tx: watch::Sender<bool>,
     binding: Binding,
     manifest: Arc<Manifest>,
     writer: Writer,
@@ -1680,11 +1763,13 @@ impl Conn {
         self.closed.store(true, Ordering::SeqCst);
         lock(&self.proto).closed = true;
         self.writer.close();
+        self.closed_tx.send_replace(true);
     }
 
-    fn lost(&self) {
-        self.fence();
+    fn lost(&self) -> Vec<String> {
+        let fenced = self.fence();
         self.close();
+        fenced
     }
 }
 
