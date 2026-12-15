@@ -9,6 +9,7 @@ import pytest
 
 from core_node_http import request
 from agent_engine import AgentEngine
+from controls import ControlManager
 from mesh_intelligence import MeshIntelligence
 from rgb_outputs import RGBOutputManager, RGBZone
 
@@ -144,3 +145,23 @@ async def test_agent_hints_use_core_gateway_for_declared_api_port():
 
     assert await engine._query_agent_hints(node, level=3) == {"windows": []}
     assert calls == [("node-1", "GET", "/ui/hints?level=3", {"timeout": 2.0})]
+
+
+async def test_control_power_uses_core_gateway_in_capability_mode():
+    calls = []
+
+    async def node_http(node_id, method, path, **kwargs):
+        calls.append((node_id, method, path, kwargs))
+        return SimpleNamespace(status_code=204)
+
+    node = SimpleNamespace(id="node-1", audio_sink="sink-1", api_port=7381, host="192.0.2.1")
+    manager = ControlManager.__new__(ControlManager)
+    manager._state = SimpleNamespace(nodes={"node-1": node}, core_node_http=node_http)
+
+    await manager._proxy_power("node-1", "suspend")
+
+    assert len(calls) == 1
+    node_id, method, path, kwargs = calls[0]
+    assert (node_id, method, path) == ("node-1", "POST", "/power/suspend")
+    assert kwargs["headers"] == {"Content-Type": "application/json"}
+    assert kwargs["body"] == b"{}"

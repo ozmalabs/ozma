@@ -938,6 +938,25 @@ class ControlManager:
         if not node or not node.api_port:
             log.debug("power.%s: node %r not found or no API port", action, node_name)
             return
+        core_request = getattr(self._state, "core_node_http", None)
+        if core_request is not None:
+            try:
+                response = await core_request(
+                    node.id,
+                    "POST",
+                    f"/power/{action}",
+                    headers={"Content-Type": "application/json"},
+                    body=b"{}",
+                    timeout=10.0,
+                )
+                if 200 <= response.status_code < 300:
+                    log.info("Power %s → %s", action, node.id)
+                else:
+                    log.warning("Power %s → %s failed with HTTP %d", action, node.id, response.status_code)
+            except Exception as e:
+                log.warning("Power %s → %s failed: %s", action, node.id, e)
+            return
+
         url = f"http://{node.host}:{node.api_port}/power/{action}"
         headers = {"Content-Type": "application/json",
                    **node_api_headers_for_state(node, self._state)}
