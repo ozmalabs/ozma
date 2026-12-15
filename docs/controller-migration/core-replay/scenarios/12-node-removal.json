@@ -1,0 +1,161 @@
+{
+  "name": "node-removal",
+  "profile": "open",
+  "description": "Node removal (core nodes.remove; legacy AppState.remove_node, driven by discovery) with and without forget_token, removal of the active node, removal of an unknown node, and forget after revoke.",
+  "steps": [
+    {
+      "name": "register hardware with api_token",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/register",
+      "body_ref": "hardware"
+    },
+    {
+      "name": "register vm",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/register",
+      "body_ref": "vm"
+    },
+    {
+      "name": "rotate vm token",
+      "do": "http",
+      "method": "PUT",
+      "path": "/api/v1/nodes/vm-1._ozma._udp.local./token",
+      "json": {},
+      "capture": {
+        "vm_rot": "body.token"
+      }
+    },
+    {
+      "name": "activate hardware",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local./activate",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "remove active hardware, keep token",
+      "do": "internal",
+      "op": "nodes_remove",
+      "node_id": "hw-1._ozma._udp.local.",
+      "forget_token": false
+    },
+    {
+      "name": "focus cleared",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/status",
+      "expect": {
+        "status": 200,
+        "body.active_node_id": null
+      },
+      "note": "removing the active node clears focus but publishes only node.offline; no node.switched/focus event",
+      "defect": "D9"
+    },
+    {
+      "name": "token metadata for removed node",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local./token",
+      "expect": {
+        "status": 404
+      }
+    },
+    {
+      "name": "re-register hardware with a different api_token",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/register",
+      "body_ref": "hardware",
+      "body_patch": {
+        "api_token": "replay-hw-node-token-other"
+      }
+    },
+    {
+      "name": "kept token wins over the new registration token",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local./token",
+      "expect": {
+        "status": 200,
+        "body.source": "registration"
+      }
+    },
+    {
+      "name": "remove vm and forget its token",
+      "do": "internal",
+      "op": "nodes_remove",
+      "node_id": "vm-1._ozma._udp.local.",
+      "forget_token": true
+    },
+    {
+      "name": "re-register vm",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/register",
+      "body_ref": "vm"
+    },
+    {
+      "name": "vm token is gone",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/nodes/vm-1._ozma._udp.local./token",
+      "expect": {
+        "status": 200,
+        "body.configured": false
+      }
+    },
+    {
+      "name": "remove unknown node",
+      "do": "internal",
+      "op": "nodes_remove",
+      "node_id": "ghost-9._ozma._udp.local.",
+      "forget_token": false
+    },
+    {
+      "name": "revoke hardware token",
+      "do": "http",
+      "method": "DELETE",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local./token",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "remove hardware and forget (clears the tombstone)",
+      "do": "internal",
+      "op": "nodes_remove",
+      "node_id": "hw-1._ozma._udp.local.",
+      "forget_token": true
+    },
+    {
+      "name": "re-register hardware with api_token",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/register",
+      "body_ref": "hardware"
+    },
+    {
+      "name": "registration token adopted again",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local./token",
+      "expect": {
+        "status": 200,
+        "body.source": "registration"
+      }
+    },
+    {
+      "name": "list nodes",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/nodes",
+      "expect": {
+        "status": 200
+      }
+    }
+  ]
+}

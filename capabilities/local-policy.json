@@ -1,0 +1,67 @@
+{
+  "$comment": "Core-local policy entries the generated manifests need. Written by tools/controller_migration/manifest_gen.py from the manifests (auth none routes) and the route local_policy keys in each overrides.json; see core/contract.md, Core-local policy. A deployment's real policy is its own configuration; do not edit.",
+  "schema": "ozma.controller-migration.local-policy/1",
+  "unauthenticated": {
+    "identity-services": {
+      "write_routes": [
+        "auth.login.public",
+        "auth.token.public"
+      ]
+    },
+    "mesh-connect": {
+      "write_routes": [
+        "mesh.ca.enroll.public",
+        "mobile.enroll.public",
+        "mobile.renew.public"
+      ]
+    },
+    "msp-it": {
+      "write_routes": [
+        "software.hosts.host_id.inventory.public"
+      ]
+    },
+    "remote-access": {
+      "write_routes": []
+    }
+  },
+  "host_leases": {
+    "home-iot": [
+      "iot-dhcp",
+      "iot-nftables",
+      "iot-ssid",
+      "iot-vlan"
+    ],
+    "network-services": [
+      "raw-scan",
+      "router-dhcp-dns",
+      "router-interfaces",
+      "router-nftables",
+      "wifi-ap"
+    ],
+    "power-devices": [
+      "host-power"
+    ],
+    "security-filtering": [
+      "dns-blocklist"
+    ],
+    "storage-backup": [
+      "nfs",
+      "samba",
+      "zfs-tools"
+    ]
+  },
+  "node_credentials": {},
+  "client_certificates": {},
+  "browser_session": {
+    "identity-services": [
+      "auth.logout.read",
+      "auth.userinfo.read"
+    ]
+  },
+  "set_cookie": {
+    "identity-services": [
+      "auth.login.public",
+      "auth.logout.read"
+    ]
+  }
+}

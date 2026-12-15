@@ -1,0 +1,176 @@
+{
+  "$comment": "K-audio overrides (K-x, A4.3 87ddfe8). Handwritten; see capabilities/README.md.",
+  "notes": [
+    "Audio owns the controller audio plane control: PipeWire graph watching and volume/mute (`pipewire_watcher`, `audio.AudioRouter`), VBAN receive and send (`vban`), audio outputs (AirPlay, PulseAudio, VBAN, `audio_outputs`), the audio fabric and intelligence, room correction and the Wi-Fi audio receiver. Audio samples stay in PipeWire, VBAN and ozma-transport; this contract carries control only, except the phone-audio routes (AU-PHONE-PCM).",
+    "`audio._watcher` (A2 edge from control-surfaces) is not an operation: `FrontPanel` only tests `self._audio._watcher` and then does nothing (`front_panel.py:163-165`, `pass`).",
+    "Mic compensation curves come from mesh-connect `connect.get_mic_curves` (`main.py:485`, glue task `_mic_curves_refresh_loop` owned by audio).",
+    "The three phone-audio routes are handled by mesh-connect's `MobileEnrollmentManager` (`mobile_enrollment.py:3115-3200`, `manager.ingest_phone_audio`, `ingest_phone_audio_downlink`, `get_phone_audio_downlink_latest`) although A3 assigns them to audio. Their scope is the middleware's (see the route reasons)."
+  ],
+  "open_issues": [
+    {
+      "id": "AU-PHONE-PCM",
+      "text": "`POST /api/v1/nodes/{node_id}/phone-audio`, `POST .../phone-audio-downlink` and `GET .../phone-audio-downlink/latest` carry PCM audio as base64 in JSON (`pcm_base64`, `mobile_enrollment.py:3119-3200`), so audio samples would cross capability IPC, and the handler state lives in mesh-connect's `MobileEnrollmentManager`. Proposal: phone audio moves to ozma-transport (the phone as a transport peer, RTP/Opus) and these routes become control only (start, stop, status), served by audio; until then they stay in the legacy worker. A3 should also record the audio -> mesh-connect call (`manager.ingest_phone_audio`) or move the routes to mesh-connect."
+    }
+  ],
+  "routes": {
+    "POST /api/v1/nodes/{node_id}/phone-audio": {
+      "scope": "write",
+      "reason": "`_require_auth_ctx` (mobile_enrollment.py:2950) only requires an authenticated caller, so the middleware scope applies."
+    },
+    "POST /api/v1/nodes/{node_id}/phone-audio-downlink": {
+      "scope": "write",
+      "reason": "`_require_auth_ctx` (mobile_enrollment.py:2950) only requires an authenticated caller, so the middleware scope applies."
+    },
+    "GET /api/v1/nodes/{node_id}/phone-audio-downlink/latest": {
+      "scope": "read",
+      "reason": "`_require_auth_ctx` (mobile_enrollment.py:2950) only requires an authenticated caller, so the middleware scope applies."
+    }
+  },
+  "rpc": {
+    "audio.find_node": {
+      "legacy": [
+        "audio.watcher"
+      ],
+      "consumers": [
+        "control-surfaces"
+      ],
+      "description": "Look up a PipeWire node by name or alias (`PipeWireWatcher.find_node`, `pipewire_watcher.py:175`); replaces control-surfaces reading `audio.watcher` for mute toggle and volume step (`controls.py:422`, `434`). `null` when unknown.",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "response": {
+        "anyOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "integer"
+              },
+              "name": {
+                "type": "string"
+              },
+              "names": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "media_class": {
+                "type": "string"
+              },
+              "volume": {
+                "type": "number"
+              },
+              "mute": {
+                "type": "boolean"
+              },
+              "channels": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "volume",
+              "mute"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    }
+  },
+  "rpc_decisions": {
+    "audio._watcher": "Not an operation: control-surfaces' FrontPanel reads `_watcher` and does nothing with it (`front_panel.py:163-165`)."
+  },
+  "requires_methods": {
+    "core": {
+      "methods": [
+        "focus.active",
+        "nodes.get",
+        "nodes.list",
+        "settings.get"
+      ],
+      "reason": "`nodes.list`/`nodes.get` for `state.nodes` (audio.py:131, main.py:284, VBAN node lookup), `focus.active` for the active node's audio routing on focus changes, `settings.get` for the settings lease. `state.events` becomes the declared topics (audio.py:191) and the `node.*`/`focus.changed` subscriptions."
+    }
+  },
+  "events": {
+    "subscribe": {
+      "org.ozma.controller.core.node.*": {
+        "producer": "core",
+        "reason": "`AudioRouter._on_node_online` and VBAN receivers follow node registration and removal (audio.py:131-133); legacy reads the node list and the shared queue."
+      },
+      "org.ozma.controller.automation.scenario.*": {
+        "producer": "automation",
+        "reason": "Replaces automation calling `audio.on_scenario_activated(node_id)` (`scenarios.py:256`): audio routes to the scenario's node on `scenario.activated`. A wildcard, so audio loads without automation (A3 has no audio -> automation edge)."
+      }
+    }
+  },
+  "manifest": {
+    "resources": [
+      {
+        "id": "state",
+        "kind": "storage",
+        "name": "audio/state",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "settings",
+        "kind": "setting",
+        "name": "audio",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "pipewire",
+        "kind": "device",
+        "name": "PipeWire socket (OZMA_PIPEWIRE_RUNTIME_DIR, pw-dump/pw-cli)",
+        "use": "shared",
+        "share_within": "mesh",
+        "access": "read-write"
+      },
+      {
+        "id": "vban-receive",
+        "kind": "port",
+        "name": "udp:6980 and per-node audio_vban_port",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "wifi-audio-receiver",
+        "kind": "port",
+        "name": "wifi_audio_receiver listen port",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "audio-outputs",
+        "kind": "network",
+        "name": "VBAN send to nodes and outputs, AirPlay and network audio sinks",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "audio-outputs"
+        }
+      }
+    ]
+  },
+  "resource_notes": [
+    "`state`: room correction profiles (`room_corrections/profiles.json`, `room_correction.py:57`, `856`) and `phone_mic_curves.json` (`room_correction.py:58`).",
+    "`pipewire`: `pipewire_watcher` streams `pw-dump -m -N` and sets volume with `pw-cli` under `OZMA_PIPEWIRE_RUNTIME_DIR` (`pipewire_watcher.py:3-7`, `136`); shared with the host session.",
+    "`vban-receive`: `vban.DEFAULT_PORT = 6980` (`vban.py:61`) and node-specific `audio_vban_port`/`mic_vban_port` from `nodeView`. `audio-outputs`: VBAN to `output.port or 6980` (`audio_outputs.py:435`) and discovered AirPlay/network sinks, known only at run time."
+  ]
+}

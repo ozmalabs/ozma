@@ -1,0 +1,76 @@
+{
+  "schema": "org.ozma.controller-capability/1",
+  "manifest": {
+    "id": "plugins",
+    "version": "0.1.0",
+    "contract": {
+      "major": 1,
+      "minor": 1
+    },
+    "implementation": "python-process",
+    "origin": {
+      "kind": "in-tree"
+    },
+    "entrypoint": "controller.plugin_api:PluginManager",
+    "worker_group": "legacy",
+    "provides": [
+      {
+        "contract": "org.ozma.controller.plugins",
+        "major": 1,
+        "minor": 0
+      }
+    ],
+    "requires": [
+      {
+        "contract": "org.ozma.controller.core",
+        "major": 1,
+        "min_minor": 0,
+        "methods": [
+          "secrets.open",
+          "settings.get"
+        ]
+      },
+      {
+        "contract": "org.ozma.controller.media",
+        "major": 1,
+        "min_minor": 0,
+        "methods": [
+          "jellyfin.grant_access",
+          "jellyfin.revoke_access"
+        ]
+      }
+    ],
+    "routes": [],
+    "events": {
+      "publish": [],
+      "subscribe": []
+    },
+    "resources": [
+      {
+        "id": "plugin-dir",
+        "kind": "storage",
+        "name": "plugins/packages",
+        "use": "exclusive",
+        "access": "read",
+        "overlap": "allow"
+      },
+      {
+        "id": "share-backends",
+        "kind": "network",
+        "name": "shared service backends (Audiobookshelf, Frigate, Home Assistant, Immich, Jellyfin admin APIs)",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "proxied-service-backends"
+        }
+      }
+    ],
+    "dispatch": {
+      "template": {
+        "id": "controller.plugins",
+        "revision": "1"
+      },
+      "instance_key": "singleton"
+    }
+  }
+}

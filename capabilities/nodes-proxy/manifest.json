@@ -1,0 +1,899 @@
+{
+  "schema": "org.ozma.controller-capability/1",
+  "manifest": {
+    "id": "nodes-proxy",
+    "version": "0.1.0",
+    "contract": {
+      "major": 1,
+      "minor": 0
+    },
+    "implementation": "python-process",
+    "origin": {
+      "kind": "in-tree"
+    },
+    "entrypoint": "controller.api:build_app",
+    "worker_group": "legacy",
+    "provides": [
+      {
+        "contract": "org.ozma.controller.nodes-proxy",
+        "major": 1,
+        "minor": 0
+      }
+    ],
+    "requires": [
+      {
+        "contract": "org.ozma.controller.core",
+        "major": 1,
+        "min_minor": 2,
+        "methods": [
+          "controller.info",
+          "nodes.credential.open",
+          "nodes.get",
+          "nodes.http",
+          "nodes.list"
+        ]
+      }
+    ],
+    "routes": [
+      {
+        "id": "nodes.node_id.apps.read",
+        "path": "/api/v1/nodes/{node_id}/apps",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.apps.pid.resume.write",
+        "path": "/api/v1/nodes/{node_id}/apps/{pid}/resume",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.apps.pid.signal.write",
+        "path": "/api/v1/nodes/{node_id}/apps/{pid}/signal",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.apps.pid.suspend.write",
+        "path": "/api/v1/nodes/{node_id}/apps/{pid}/suspend",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.apps.pid.terminate.write",
+        "path": "/api/v1/nodes/{node_id}/apps/{pid}/terminate",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.bluetooth.a2dp.read",
+        "path": "/api/v1/nodes/{node_id}/bluetooth/a2dp",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.bluetooth.a2dp.write",
+        "path": "/api/v1/nodes/{node_id}/bluetooth/a2dp",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.bluetooth.connect.write",
+        "path": "/api/v1/nodes/{node_id}/bluetooth/connect",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.bluetooth.devices.read",
+        "path": "/api/v1/nodes/{node_id}/bluetooth/devices",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.bluetooth.disconnect.write",
+        "path": "/api/v1/nodes/{node_id}/bluetooth/disconnect",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.bluetooth.forget.write",
+        "path": "/api/v1/nodes/{node_id}/bluetooth/forget",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.bluetooth.pair.write",
+        "path": "/api/v1/nodes/{node_id}/bluetooth/pair",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.bluetooth.power.write",
+        "path": "/api/v1/nodes/{node_id}/bluetooth/power",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.bluetooth.scan.write",
+        "path": "/api/v1/nodes/{node_id}/bluetooth/scan",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.bluetooth.status.read",
+        "path": "/api/v1/nodes/{node_id}/bluetooth/status",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.bluetooth.trust.write",
+        "path": "/api/v1/nodes/{node_id}/bluetooth/trust",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.buses.subpath.read",
+        "path": "/api/v1/nodes/{node_id}/buses/{subpath:path}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.buses.subpath.write",
+        "path": "/api/v1/nodes/{node_id}/buses/{subpath:path}",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.connect.events.read",
+        "path": "/api/v1/nodes/{node_id}/connect/events",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.connect.peers.read",
+        "path": "/api/v1/nodes/{node_id}/connect/peers",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.connect.rotate.write",
+        "path": "/api/v1/nodes/{node_id}/connect/rotate",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.connect.status.read",
+        "path": "/api/v1/nodes/{node_id}/connect/status",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.current.read",
+        "path": "/api/v1/nodes/{node_id}/current",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.current.history.read",
+        "path": "/api/v1/nodes/{node_id}/current/history",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.display.read",
+        "path": "/api/v1/nodes/{node_id}/display",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.display.info.read",
+        "path": "/api/v1/nodes/{node_id}/display/info",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.display.mjpeg.read",
+        "path": "/api/v1/nodes/{node_id}/display/mjpeg",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.display.select.write",
+        "path": "/api/v1/nodes/{node_id}/display/select",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.hardware.read",
+        "path": "/api/v1/nodes/{node_id}/hardware",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.hardware.sensors.read",
+        "path": "/api/v1/nodes/{node_id}/hardware/sensors",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.hardware.summary.read",
+        "path": "/api/v1/nodes/{node_id}/hardware/summary",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.pd.state.read",
+        "path": "/api/v1/nodes/{node_id}/pd/state",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.power.state.read",
+        "path": "/api/v1/nodes/{node_id}/power/state",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.power.action.write",
+        "path": "/api/v1/nodes/{node_id}/power/{action}",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.proxy.input.key.write",
+        "path": "/api/v1/nodes/{node_id}/proxy/input/key",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.proxy.input.mouse.write",
+        "path": "/api/v1/nodes/{node_id}/proxy/input/mouse",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.proxy.input.type.write",
+        "path": "/api/v1/nodes/{node_id}/proxy/input/type",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.proxy.webrtc.bitrate.write",
+        "path": "/api/v1/nodes/{node_id}/proxy/webrtc/bitrate",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.rgb.off.write",
+        "path": "/api/v1/nodes/{node_id}/rgb/off",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.rgb.set.write",
+        "path": "/api/v1/nodes/{node_id}/rgb/set",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.rgb.state.read",
+        "path": "/api/v1/nodes/{node_id}/rgb/state",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.rpa.click.write",
+        "path": "/api/v1/nodes/{node_id}/rpa/click",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.rpa.click_element.write",
+        "path": "/api/v1/nodes/{node_id}/rpa/click_element",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.rpa.click_text.write",
+        "path": "/api/v1/nodes/{node_id}/rpa/click_text",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.rpa.enter_bios.write",
+        "path": "/api/v1/nodes/{node_id}/rpa/enter_bios",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.rpa.key.write",
+        "path": "/api/v1/nodes/{node_id}/rpa/key",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.rpa.ocr.read",
+        "path": "/api/v1/nodes/{node_id}/rpa/ocr",
+        "methods": [
+          "POST"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.rpa.scene.write",
+        "path": "/api/v1/nodes/{node_id}/rpa/scene",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.rpa.screen.read",
+        "path": "/api/v1/nodes/{node_id}/rpa/screen",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.rpa.screenshot.read",
+        "path": "/api/v1/nodes/{node_id}/rpa/screenshot",
+        "methods": [
+          "GET",
+          "POST"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.rpa.script.write",
+        "path": "/api/v1/nodes/{node_id}/rpa/script",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.rpa.set_boot_usb.write",
+        "path": "/api/v1/nodes/{node_id}/rpa/set_boot_usb",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.rpa.type.write",
+        "path": "/api/v1/nodes/{node_id}/rpa/type",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.rpa.wait_for_any_text.write",
+        "path": "/api/v1/nodes/{node_id}/rpa/wait_for_any_text",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.rpa.wait_for_text.write",
+        "path": "/api/v1/nodes/{node_id}/rpa/wait_for_text",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.self.read",
+        "path": "/api/v1/nodes/{node_id}/self",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.sensors.read",
+        "path": "/api/v1/nodes/{node_id}/sensors",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.sensors.history.read",
+        "path": "/api/v1/nodes/{node_id}/sensors/history",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.sensors.metrics.read",
+        "path": "/api/v1/nodes/{node_id}/sensors/metrics",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.serial.break.write",
+        "path": "/api/v1/nodes/{node_id}/serial/break",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.serial.buffer.read",
+        "path": "/api/v1/nodes/{node_id}/serial/buffer",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.serial.control.write",
+        "path": "/api/v1/nodes/{node_id}/serial/control",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.serial.dial.write",
+        "path": "/api/v1/nodes/{node_id}/serial/dial",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.serial.read.read",
+        "path": "/api/v1/nodes/{node_id}/serial/read",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.serial.send.write",
+        "path": "/api/v1/nodes/{node_id}/serial/send",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.serial.state.read",
+        "path": "/api/v1/nodes/{node_id}/serial/state",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.serial.status.read",
+        "path": "/api/v1/nodes/{node_id}/serial/status",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.serial.stream.read",
+        "path": "/api/v1/nodes/{node_id}/serial/stream",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.serial.text.read",
+        "path": "/api/v1/nodes/{node_id}/serial/text",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.serial.write.write",
+        "path": "/api/v1/nodes/{node_id}/serial/write",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.storage.read",
+        "path": "/api/v1/nodes/{node_id}/storage",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.storage.health.read",
+        "path": "/api/v1/nodes/{node_id}/storage/health",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.storage.smart.read",
+        "path": "/api/v1/nodes/{node_id}/storage/smart",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.thermal.fans.read",
+        "path": "/api/v1/nodes/{node_id}/thermal/fans",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.thermal.profiles.read",
+        "path": "/api/v1/nodes/{node_id}/thermal/profiles",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.thermal.status.read",
+        "path": "/api/v1/nodes/{node_id}/thermal/status",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.thermal.zones.read",
+        "path": "/api/v1/nodes/{node_id}/thermal/zones",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.ui.hints.read",
+        "path": "/api/v1/nodes/{node_id}/ui/hints",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.ui.scene.read",
+        "path": "/api/v1/nodes/{node_id}/ui/scene",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.ui.windows.read",
+        "path": "/api/v1/nodes/{node_id}/ui/windows",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.usb.read",
+        "path": "/api/v1/nodes/{node_id}/usb",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.usb.hotplug.read",
+        "path": "/api/v1/nodes/{node_id}/usb/hotplug",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.usb.media.read",
+        "path": "/api/v1/nodes/{node_id}/usb/media",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.usb.media.attach.write",
+        "path": "/api/v1/nodes/{node_id}/usb/media/attach",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.usb.media.detach.write",
+        "path": "/api/v1/nodes/{node_id}/usb/media/detach",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.usb.media.start.write",
+        "path": "/api/v1/nodes/{node_id}/usb/media/start",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.usb.media.stop.write",
+        "path": "/api/v1/nodes/{node_id}/usb/media/stop",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.usb.nbd.read",
+        "path": "/api/v1/nodes/{node_id}/usb/nbd",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.usb.nbd.start.write",
+        "path": "/api/v1/nodes/{node_id}/usb/nbd/start",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.usb.nbd.stop.write",
+        "path": "/api/v1/nodes/{node_id}/usb/nbd/stop",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.video.read",
+        "path": "/api/v1/nodes/{node_id}/video",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.wallpaper.read",
+        "path": "/api/v1/nodes/{node_id}/wallpaper",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.wallpaper.write",
+        "path": "/api/v1/nodes/{node_id}/wallpaper",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "remote-control.write",
+        "path": "/api/v1/remote-control",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      }
+    ],
+    "events": {
+      "publish": [],
+      "subscribe": []
+    },
+    "resources": [],
+    "dispatch": {
+      "template": {
+        "id": "controller.nodes-proxy",
+        "revision": "1"
+      },
+      "instance_key": "singleton"
+    }
+  }
+}

@@ -1,0 +1,611 @@
+{
+  "schema": "org.ozma.controller-capability/1",
+  "manifest": {
+    "id": "cameras",
+    "version": "0.1.0",
+    "contract": {
+      "major": 1,
+      "minor": 1
+    },
+    "implementation": "python-process",
+    "origin": {
+      "kind": "in-tree"
+    },
+    "entrypoint": "controller.camera_manager:CameraManager",
+    "worker_group": "legacy",
+    "provides": [
+      {
+        "contract": "org.ozma.controller.cameras",
+        "major": 1,
+        "minor": 0
+      }
+    ],
+    "requires": [
+      {
+        "contract": "org.ozma.controller.core",
+        "major": 1,
+        "min_minor": 0,
+        "methods": [
+          "nodes.get",
+          "nodes.list",
+          "secrets.derive",
+          "secrets.seal",
+          "settings.get"
+        ]
+      },
+      {
+        "contract": "org.ozma.controller.mesh-connect",
+        "major": 1,
+        "min_minor": 0,
+        "methods": [
+          "connect.api_delete",
+          "connect.api_post",
+          "connect.authenticated",
+          "connect.upload_storage_object"
+        ]
+      },
+      {
+        "contract": "org.ozma.controller.observability",
+        "major": 1,
+        "min_minor": 0,
+        "methods": [
+          "alerts.create",
+          "alerts.get_alert",
+          "alerts.get_most_recent_active",
+          "alerts.get_snapshot_url",
+          "alerts.list_alerts",
+          "alerts.update"
+        ]
+      },
+      {
+        "contract": "org.ozma.controller.video-streams",
+        "major": 1,
+        "min_minor": 0,
+        "methods": [
+          "codec_manager.get_config",
+          "codec_manager.get_ffmpeg_args"
+        ]
+      }
+    ],
+    "routes": [
+      {
+        "id": "cam-recording.status.read",
+        "path": "/api/v1/cam-recording/status",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "camera-connect.registrations.read",
+        "path": "/api/v1/camera-connect/registrations",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "camera-connect.registrations.node_id.read",
+        "path": "/api/v1/camera-connect/registrations/{node_id:path}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "camera-connect.registrations.node_id.write",
+        "path": "/api/v1/camera-connect/registrations/{node_id:path}",
+        "methods": [
+          "DELETE"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "camera-connect.registrations.node_id.register.write",
+        "path": "/api/v1/camera-connect/registrations/{node_id}/register",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "camera-connect.registrations.node_id.relay-url.read",
+        "path": "/api/v1/camera-connect/registrations/{node_id}/relay-url",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "cameras.read",
+        "path": "/api/v1/cameras",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "cameras.write",
+        "path": "/api/v1/cameras",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "cameras.access-log.read",
+        "path": "/api/v1/cameras/access-log",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "cameras.guest-tokens.read",
+        "path": "/api/v1/cameras/guest-tokens",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "cameras.guest-tokens.write",
+        "path": "/api/v1/cameras/guest-tokens",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "cameras.guest-tokens.token.write",
+        "path": "/api/v1/cameras/guest-tokens/{token}",
+        "methods": [
+          "DELETE"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "cameras.push-webhooks.read",
+        "path": "/api/v1/cameras/push-webhooks",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "cameras.push-webhooks.write",
+        "path": "/api/v1/cameras/push-webhooks",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "cameras.push-webhooks.webhook_id.write",
+        "path": "/api/v1/cameras/push-webhooks/{webhook_id}",
+        "methods": [
+          "DELETE"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "cameras.whip.read",
+        "path": "/api/v1/cameras/whip",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "cameras.whip.write",
+        "path": "/api/v1/cameras/whip",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "cameras.whip.session_id.read",
+        "path": "/api/v1/cameras/whip/{session_id}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "cameras.whip.session_id.write",
+        "path": "/api/v1/cameras/whip/{session_id}",
+        "methods": [
+          "PATCH",
+          "DELETE"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "cameras.camera_id.read",
+        "path": "/api/v1/cameras/{camera_id}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "cameras.camera_id.write",
+        "path": "/api/v1/cameras/{camera_id}",
+        "methods": [
+          "PUT",
+          "DELETE"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "cameras.camera_id.advise.read",
+        "path": "/api/v1/cameras/{camera_id}/advise",
+        "methods": [
+          "POST"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "cameras.camera_id.apply-advice.write",
+        "path": "/api/v1/cameras/{camera_id}/apply-advice",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "cameras.camera_id.clips.read",
+        "path": "/api/v1/cameras/{camera_id}/clips",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "cameras.camera_id.clips.clip_id.read",
+        "path": "/api/v1/cameras/{camera_id}/clips/{clip_id}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "cameras.camera_id.notify.write",
+        "path": "/api/v1/cameras/{camera_id}/notify",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "cameras.camera_id.privacy.acknowledge.write",
+        "path": "/api/v1/cameras/{camera_id}/privacy/acknowledge",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "cameras.camera_id.privacy.level.write",
+        "path": "/api/v1/cameras/{camera_id}/privacy/level",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "cameras.camera_id.privacy.zones.write",
+        "path": "/api/v1/cameras/{camera_id}/privacy/zones",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "cameras.camera_id.snapshot.read",
+        "path": "/api/v1/cameras/{camera_id}/snapshot",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "cameras.camera_id.start.write",
+        "path": "/api/v1/cameras/{camera_id}/start",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "cameras.camera_id.stop.write",
+        "path": "/api/v1/cameras/{camera_id}/stop",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "frigate.webhook.write",
+        "path": "/api/v1/frigate/webhook",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.phone-video.write",
+        "path": "/api/v1/nodes/{node_id}/phone-video",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.phone-video-downlink.write",
+        "path": "/api/v1/nodes/{node_id}/phone-video-downlink",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.phone-video-downlink.latest.read",
+        "path": "/api/v1/nodes/{node_id}/phone-video-downlink/latest",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.phone-video.latest.read",
+        "path": "/api/v1/nodes/{node_id}/phone-video/latest",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "recording.jobs.read",
+        "path": "/api/v1/recording/jobs",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "recording.policies.read",
+        "path": "/api/v1/recording/policies",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "recording.policies.write",
+        "path": "/api/v1/recording/policies",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "recording.policies.policy_id.read",
+        "path": "/api/v1/recording/policies/{policy_id}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "recording.policies.policy_id.write",
+        "path": "/api/v1/recording/policies/{policy_id}",
+        "methods": [
+          "PATCH",
+          "DELETE"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "recording.start.write",
+        "path": "/api/v1/recording/start",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "recording.stop.write",
+        "path": "/api/v1/recording/stop",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      }
+    ],
+    "events": {
+      "publish": [],
+      "subscribe": [
+        {
+          "topic": "org.ozma.controller.observability.alert.acknowledged",
+          "major": 1
+        }
+      ]
+    },
+    "resources": [
+      {
+        "id": "settings",
+        "kind": "setting",
+        "name": "cameras",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "cameras-state",
+        "kind": "storage",
+        "name": "cameras/state",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "camera-connect-state",
+        "kind": "storage",
+        "name": "cameras/camera-connect",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "recording-state",
+        "kind": "storage",
+        "name": "cameras/recording",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "hls-output",
+        "kind": "storage",
+        "name": "cameras/hls",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "footage-key",
+        "kind": "secret",
+        "name": "cameras.footage",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "recording-backend-credentials",
+        "kind": "secret",
+        "name": "cameras.recording-backends",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "gpu-encode",
+        "kind": "device",
+        "name": "/dev/dri/renderD*",
+        "use": "shared",
+        "share_within": "mesh",
+        "access": "read-write"
+      },
+      {
+        "id": "whip-media",
+        "kind": "port",
+        "name": "udp:ephemeral (aiortc ICE/RTP for WHIP phone cameras)",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "doorbell-vban",
+        "kind": "port",
+        "name": "udp:vban (doorbell two-way audio bridge)",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "camera-rtsp",
+        "kind": "network",
+        "name": "IP cameras (RTSP, ONVIF, HTTP snapshots)",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "camera-devices"
+        }
+      },
+      {
+        "id": "frigate",
+        "kind": "network",
+        "name": "Frigate API (snapshots, recording config)",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "frigate"
+        }
+      },
+      {
+        "id": "recording-backends",
+        "kind": "network",
+        "name": "footage storage backends (S3-compatible, SMB/NFS hosts)",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "camera-recording-backends"
+        }
+      },
+      {
+        "id": "push-webhooks",
+        "kind": "network",
+        "name": "operator-configured camera push webhooks",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "camera-push-webhooks"
+        }
+      },
+      {
+        "id": "camera-advisor",
+        "kind": "network",
+        "name": "AI model endpoint for camera advice",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "ai-model-endpoints"
+        }
+      }
+    ],
+    "dispatch": {
+      "template": {
+        "id": "controller.cameras",
+        "revision": "1"
+      },
+      "instance_key": "singleton"
+    }
+  }
+}

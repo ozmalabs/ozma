@@ -1,0 +1,1179 @@
+{
+  "schema": "org.ozma.controller-capability/1",
+  "manifest": {
+    "id": "msp-it",
+    "version": "0.1.0",
+    "contract": {
+      "major": 1,
+      "minor": 1
+    },
+    "implementation": "python-process",
+    "origin": {
+      "kind": "in-tree"
+    },
+    "entrypoint": "controller.itsm:ITSMManager",
+    "worker_group": "legacy",
+    "provides": [
+      {
+        "contract": "org.ozma.controller.msp-it",
+        "major": 1,
+        "minor": 0
+      }
+    ],
+    "requires": [
+      {
+        "contract": "org.ozma.controller.core",
+        "major": 1,
+        "min_minor": 1,
+        "methods": [
+          "controller.info",
+          "identity.sign",
+          "nodes.get",
+          "nodes.list",
+          "secrets.open",
+          "settings.get"
+        ]
+      },
+      {
+        "contract": "org.ozma.controller.observability",
+        "major": 1,
+        "min_minor": 0,
+        "methods": [
+          "notifications.on_event",
+          "notifications.send_to_destinations"
+        ]
+      }
+    ],
+    "routes": [
+      {
+        "id": "itsm.config.admin",
+        "path": "/api/v1/itsm/config",
+        "methods": [
+          "PATCH"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "itsm.oncall.read",
+        "path": "/api/v1/itsm/oncall",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "itsm.oncall.policies.policy_id.admin",
+        "path": "/api/v1/itsm/oncall/policies/{policy_id}",
+        "methods": [
+          "PUT",
+          "DELETE"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "itsm.oncall.users.user_id.admin",
+        "path": "/api/v1/itsm/oncall/users/{user_id}",
+        "methods": [
+          "PUT",
+          "DELETE"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "itsm.status.read",
+        "path": "/api/v1/itsm/status",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "itsm.tickets.read",
+        "path": "/api/v1/itsm/tickets",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "itsm.tickets.write",
+        "path": "/api/v1/itsm/tickets",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "itsm.tickets.ticket_id.read",
+        "path": "/api/v1/itsm/tickets/{ticket_id}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "itsm.tickets.ticket_id.acknowledge.write",
+        "path": "/api/v1/itsm/tickets/{ticket_id}/acknowledge",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "itsm.tickets.ticket_id.close.write",
+        "path": "/api/v1/itsm/tickets/{ticket_id}/close",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "itsm.tickets.ticket_id.comment.write",
+        "path": "/api/v1/itsm/tickets/{ticket_id}/comment",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "itsm.tickets.ticket_id.escalate.write",
+        "path": "/api/v1/itsm/tickets/{ticket_id}/escalate",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "itsm.tickets.ticket_id.resolve.write",
+        "path": "/api/v1/itsm/tickets/{ticket_id}/resolve",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "licenses.read",
+        "path": "/api/v1/licenses",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "licenses.write",
+        "path": "/api/v1/licenses",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "licenses.analytics.check-renewals.admin",
+        "path": "/api/v1/licenses/analytics/check-renewals",
+        "methods": [
+          "POST"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "licenses.analytics.renewals.read",
+        "path": "/api/v1/licenses/analytics/renewals",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "licenses.analytics.summary.read",
+        "path": "/api/v1/licenses/analytics/summary",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "licenses.analytics.wasted-seats.read",
+        "path": "/api/v1/licenses/analytics/wasted-seats",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "licenses.product_id.read",
+        "path": "/api/v1/licenses/{product_id}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "licenses.product_id.write",
+        "path": "/api/v1/licenses/{product_id}",
+        "methods": [
+          "PATCH",
+          "DELETE"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "licenses.product_id.reconcile.write",
+        "path": "/api/v1/licenses/{product_id}/reconcile",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "mdm.config.admin",
+        "path": "/api/v1/mdm/config",
+        "methods": [
+          "PATCH"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "mdm.config.read",
+        "path": "/api/v1/mdm/config",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "mdm.devices.read",
+        "path": "/api/v1/mdm/devices",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "mdm.devices.device_id.read",
+        "path": "/api/v1/mdm/devices/{device_id}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "mdm.devices.device_id.push-vpn.admin",
+        "path": "/api/v1/mdm/devices/{device_id}/push-vpn",
+        "methods": [
+          "POST"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "mdm.enroll.invite.admin",
+        "path": "/api/v1/mdm/enroll/invite",
+        "methods": [
+          "POST"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "mdm.gaps.read",
+        "path": "/api/v1/mdm/gaps",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "mdm.invite.email.admin",
+        "path": "/api/v1/mdm/invite/{email:path}",
+        "methods": [
+          "POST"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "mdm.offboard.email.admin",
+        "path": "/api/v1/mdm/offboard/{email:path}",
+        "methods": [
+          "POST"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "mdm.status.read",
+        "path": "/api/v1/mdm/status",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "mdm.sync.admin",
+        "path": "/api/v1/mdm/sync",
+        "methods": [
+          "POST"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "msp.alerts.admin",
+        "path": "/api/v1/msp/alerts",
+        "methods": [
+          "GET"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "msp.billing.year.month.admin",
+        "path": "/api/v1/msp/billing/{year}/{month}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "msp.billing.year.month.csv.admin",
+        "path": "/api/v1/msp/billing/{year}/{month}/csv",
+        "methods": [
+          "GET"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "msp.bulk.admin",
+        "path": "/api/v1/msp/bulk",
+        "methods": [
+          "GET"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "msp.bulk.compliance.admin",
+        "path": "/api/v1/msp/bulk/compliance",
+        "methods": [
+          "POST"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "msp.bulk.patch.admin",
+        "path": "/api/v1/msp/bulk/patch",
+        "methods": [
+          "POST"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "msp.bulk.policy.admin",
+        "path": "/api/v1/msp/bulk/policy",
+        "methods": [
+          "POST"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "msp.bulk.op_id.admin",
+        "path": "/api/v1/msp/bulk/{op_id}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "msp.clients.admin",
+        "path": "/api/v1/msp/clients",
+        "methods": [
+          "GET",
+          "POST"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "msp.clients.client_id.admin",
+        "path": "/api/v1/msp/clients/{client_id}",
+        "methods": [
+          "GET",
+          "PUT",
+          "DELETE"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "msp.health.admin",
+        "path": "/api/v1/msp/health",
+        "methods": [
+          "GET"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "msp.health.refresh.admin",
+        "path": "/api/v1/msp/health/refresh",
+        "methods": [
+          "POST"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "msp.health.client_id.admin",
+        "path": "/api/v1/msp/health/{client_id}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "msp.health.client_id.refresh.admin",
+        "path": "/api/v1/msp/health/{client_id}/refresh",
+        "methods": [
+          "POST"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "msp.portal.config.admin",
+        "path": "/api/v1/msp/portal/config",
+        "methods": [
+          "GET",
+          "PATCH"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "node-components.assignments.node_id.admin",
+        "path": "/api/v1/node-components/assignments/{node_id}",
+        "methods": [
+          "GET",
+          "POST"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "node-components.credentials.node_id.admin",
+        "path": "/api/v1/node-components/credentials/{node_id}",
+        "methods": [
+          "POST",
+          "DELETE"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "node-components.nodes.node_id.artifacts.release_id.read",
+        "path": "/api/v1/node-components/nodes/{node_id}/artifacts/{release_id}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http",
+        "timeout_ms": 300000,
+        "principals": [
+          "node"
+        ]
+      },
+      {
+        "id": "node-components.nodes.node_id.catalog.read",
+        "path": "/api/v1/node-components/nodes/{node_id}/catalog",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http",
+        "principals": [
+          "node"
+        ]
+      },
+      {
+        "id": "node-components.nodes.node_id.status.write",
+        "path": "/api/v1/node-components/nodes/{node_id}/status",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http",
+        "principals": [
+          "node"
+        ]
+      },
+      {
+        "id": "node-components.releases.admin",
+        "path": "/api/v1/node-components/releases",
+        "methods": [
+          "GET",
+          "POST"
+        ],
+        "scope": "admin",
+        "kind": "http",
+        "timeout_ms": 300000,
+        "max_body_bytes": 136314880
+      },
+      {
+        "id": "node-components.releases.release_id.admin",
+        "path": "/api/v1/node-components/releases/{release_id}",
+        "methods": [
+          "DELETE"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "node-components.statuses.admin",
+        "path": "/api/v1/node-components/statuses",
+        "methods": [
+          "GET"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "node-components.statuses.node_id.admin",
+        "path": "/api/v1/node-components/statuses/{node_id}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.reconcile-licenses.write",
+        "path": "/api/v1/nodes/{node_id}/reconcile-licenses",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "provisioning.bays.read",
+        "path": "/api/v1/provisioning/bays",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "provisioning.bays.write",
+        "path": "/api/v1/provisioning/bays",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "provisioning.directory.sync.write",
+        "path": "/api/v1/provisioning/directory/sync",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "provisioning.jobs.read",
+        "path": "/api/v1/provisioning/jobs",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "provisioning.jobs.write",
+        "path": "/api/v1/provisioning/jobs",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "provisioning.jobs.job_id.read",
+        "path": "/api/v1/provisioning/jobs/{job_id}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "provisioning.jobs.job_id.complete.write",
+        "path": "/api/v1/provisioning/jobs/{job_id}/complete",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "provisioning.profiles.read",
+        "path": "/api/v1/provisioning/profiles",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "provisioning.profiles.write",
+        "path": "/api/v1/provisioning/profiles",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "provisioning.status.read",
+        "path": "/api/v1/provisioning/status",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "saas.read",
+        "path": "/api/v1/saas",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "saas.write",
+        "path": "/api/v1/saas",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "saas.analytics.duplicate-categories.read",
+        "path": "/api/v1/saas/analytics/duplicate-categories",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "saas.analytics.no-dpa.read",
+        "path": "/api/v1/saas/analytics/no-dpa",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "saas.analytics.shadow-it.read",
+        "path": "/api/v1/saas/analytics/shadow-it",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "saas.apps.read",
+        "path": "/api/v1/saas/apps",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "saas.apps.write",
+        "path": "/api/v1/saas/apps",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "saas.apps.app_id.read",
+        "path": "/api/v1/saas/apps/{app_id}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "saas.apps.app_id.write",
+        "path": "/api/v1/saas/apps/{app_id}",
+        "methods": [
+          "PATCH",
+          "DELETE"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "saas.apps.app_id.approve.write",
+        "path": "/api/v1/saas/apps/{app_id}/approve",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "saas.config.read",
+        "path": "/api/v1/saas/config",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "saas.config.write",
+        "path": "/api/v1/saas/config",
+        "methods": [
+          "PATCH"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "saas.cost.read",
+        "path": "/api/v1/saas/cost",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "saas.discover.chrome-extensions.write",
+        "path": "/api/v1/saas/discover/chrome-extensions",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "saas.discover.dns-domains.write",
+        "path": "/api/v1/saas/discover/dns-domains",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "saas.discover.invoices.write",
+        "path": "/api/v1/saas/discover/invoices",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "saas.duplicates.read",
+        "path": "/api/v1/saas/duplicates",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "saas.offboarding.user_id.read",
+        "path": "/api/v1/saas/offboarding/{user_id}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "saas.renewals.read",
+        "path": "/api/v1/saas/renewals",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "saas.shadow-it.read",
+        "path": "/api/v1/saas/shadow-it",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "saas.status.read",
+        "path": "/api/v1/saas/status",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "saas.vendor-risk.read",
+        "path": "/api/v1/saas/vendor-risk",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "saas.app_id.read",
+        "path": "/api/v1/saas/{app_id}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "saas.app_id.write",
+        "path": "/api/v1/saas/{app_id}",
+        "methods": [
+          "PATCH",
+          "DELETE"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "saas.app_id.approve.write",
+        "path": "/api/v1/saas/{app_id}/approve",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "software.hosts.read",
+        "path": "/api/v1/software/hosts",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "software.hosts.host_id.read",
+        "path": "/api/v1/software/hosts/{host_id}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "software.hosts.host_id.inventory.public",
+        "path": "/api/v1/software/hosts/{host_id}/inventory",
+        "methods": [
+          "POST"
+        ],
+        "auth": "none",
+        "kind": "http"
+      },
+      {
+        "id": "software.outdated.read",
+        "path": "/api/v1/software/outdated",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "software.sources.read",
+        "path": "/api/v1/software/sources",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "software.titles.read",
+        "path": "/api/v1/software/titles",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "update.apply.admin",
+        "path": "/api/v1/update/apply",
+        "methods": [
+          "POST"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "update.check.write",
+        "path": "/api/v1/update/check",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "update.status.read",
+        "path": "/api/v1/update/status",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "portal.client_id.read",
+        "path": "/portal/{client_id}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      }
+    ],
+    "events": {
+      "publish": [
+        {
+          "topic": "org.ozma.controller.msp-it.itsm.sla.warning",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.msp-it.itsm.ticket.acknowledged",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.msp-it.itsm.ticket.closed",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.msp-it.itsm.ticket.created",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.msp-it.itsm.ticket.escalation_exhausted",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.msp-it.itsm.ticket.needs_human",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.msp-it.itsm.ticket.resolved",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.msp-it.itsm.ticket.triage",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.msp-it.license_manager.alert",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.msp-it.mdm.enrollment.invite_sent",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.msp-it.mdm.offboard.complete",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.msp-it.mdm.sync.complete",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.msp-it.mdm.vpn.profile_pushed",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.msp-it.msp.bulk_completed",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.msp-it.msp.client_added",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.msp-it.msp.client_removed",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.msp-it.msp.health_updated",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.msp-it.saas.renewal.alert",
+          "major": 1
+        }
+      ],
+      "subscribe": []
+    },
+    "resources": [
+      {
+        "id": "settings",
+        "kind": "setting",
+        "name": "msp-it",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "state",
+        "kind": "storage",
+        "name": "msp-it/state",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "component-store",
+        "kind": "storage",
+        "name": "msp-it/node-components",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "integration-credentials",
+        "kind": "secret",
+        "name": "msp-it.integration-credentials",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "license-keys",
+        "kind": "secret",
+        "name": "msp-it.license-keys",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "component-node-credentials",
+        "kind": "secret",
+        "name": "msp-it.component-update-credentials",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "itsm-external",
+        "kind": "network",
+        "name": "external ITSM systems (ServiceNow, Jira, ...) and AI triage model endpoints",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "itsm-integrations"
+        }
+      },
+      {
+        "id": "mdm-providers",
+        "kind": "network",
+        "name": "Google Workspace, Microsoft Intune/Graph and Jamf APIs",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "mdm-providers"
+        }
+      },
+      {
+        "id": "saas-discovery",
+        "kind": "network",
+        "name": "Google and Microsoft admin APIs for SaaS discovery",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "cloud-admin-apis"
+        }
+      },
+      {
+        "id": "msp-clients",
+        "kind": "network",
+        "name": "client controllers of the MSP dashboard (health polls, bulk operations)",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "msp-client-controllers"
+        }
+      },
+      {
+        "id": "update-source",
+        "kind": "network",
+        "name": "OTA update manifests and artifacts",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "ota-update-source"
+        }
+      }
+    ],
+    "dispatch": {
+      "template": {
+        "id": "controller.msp-it",
+        "revision": "1"
+      },
+      "instance_key": "singleton"
+    }
+  }
+}

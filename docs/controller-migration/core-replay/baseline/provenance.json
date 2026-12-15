@@ -1,0 +1,846 @@
+{
+  "a3_inventory_sha256": "5b504329d0912e4873310925a8513af1de88dab55656b89b7a00d068fad3839e",
+  "capability_map_inventory_sha256": "5b504329d0912e4873310925a8513af1de88dab55656b89b7a00d068fad3839e",
+  "controller_files": 369,
+  "controller_inventory_sha256": "5b504329d0912e4873310925a8513af1de88dab55656b89b7a00d068fad3839e",
+  "core_json_sha256": "8c0593f4ce1368cc3362c6b3b25181d4b858ee21b3c9ea9a46a48356d88caed1",
+  "coverage": {
+    "in_scope": [
+      {
+        "category": "users/auth",
+        "exercised": true,
+        "id": "auth.token",
+        "methods": {
+          "POST": [
+            200,
+            401
+          ]
+        },
+        "path": "/api/v1/auth/token",
+        "scopes": {
+          "POST": "public"
+        }
+      },
+      {
+        "category": "status",
+        "exercised": true,
+        "id": "events",
+        "methods": {
+          "GET": [
+            0,
+            101
+          ]
+        },
+        "path": "/api/v1/events",
+        "scopes": {
+          "GET": "read"
+        }
+      },
+      {
+        "category": "nodes",
+        "exercised": true,
+        "id": "nodes",
+        "methods": {
+          "GET": [
+            200,
+            401
+          ]
+        },
+        "path": "/api/v1/nodes",
+        "scopes": {
+          "GET": "read"
+        }
+      },
+      {
+        "category": "nodes",
+        "exercised": true,
+        "id": "nodes.heartbeat",
+        "methods": {
+          "POST": [
+            200,
+            404,
+            422,
+            500
+          ]
+        },
+        "path": "/api/v1/nodes/heartbeat",
+        "scopes": {
+          "POST": "public"
+        }
+      },
+      {
+        "category": "nodes",
+        "exercised": true,
+        "id": "nodes.register",
+        "methods": {
+          "POST": [
+            200,
+            400,
+            422,
+            500
+          ]
+        },
+        "path": "/api/v1/nodes/register",
+        "scopes": {
+          "POST": "public"
+        }
+      },
+      {
+        "category": "nodes",
+        "exercised": true,
+        "id": "nodes.node_id",
+        "methods": {
+          "GET": [
+            200,
+            404
+          ]
+        },
+        "path": "/api/v1/nodes/{node_id}",
+        "scopes": {
+          "GET": "read"
+        }
+      },
+      {
+        "category": "focus",
+        "exercised": true,
+        "id": "nodes.node_id.activate",
+        "methods": {
+          "POST": [
+            200,
+            403,
+            404
+          ]
+        },
+        "path": "/api/v1/nodes/{node_id}/activate",
+        "scopes": {
+          "POST": "write"
+        }
+      },
+      {
+        "category": "nodes",
+        "exercised": true,
+        "id": "nodes.node_id.machine_class",
+        "methods": {
+          "PUT": [
+            200,
+            400,
+            404
+          ]
+        },
+        "path": "/api/v1/nodes/{node_id}/machine_class",
+        "scopes": {
+          "PUT": "write"
+        }
+      },
+      {
+        "category": "nodes",
+        "exercised": true,
+        "id": "nodes.node_id.owner",
+        "methods": {
+          "GET": [
+            200,
+            404
+          ],
+          "PUT": [
+            200,
+            400,
+            404
+          ]
+        },
+        "path": "/api/v1/nodes/{node_id}/owner",
+        "scopes": {
+          "GET": "read",
+          "PUT": "write"
+        }
+      },
+      {
+        "category": "nodes",
+        "exercised": true,
+        "id": "nodes.node_id.seats",
+        "methods": {
+          "GET": [
+            200,
+            404
+          ],
+          "PUT": [
+            200,
+            400,
+            404
+          ]
+        },
+        "path": "/api/v1/nodes/{node_id}/seats",
+        "scopes": {
+          "GET": "read",
+          "PUT": "write"
+        }
+      },
+      {
+        "category": "nodes",
+        "exercised": true,
+        "id": "nodes.node_id.session-availability",
+        "methods": {
+          "GET": [
+            404,
+            503
+          ]
+        },
+        "path": "/api/v1/nodes/{node_id}/session-availability",
+        "scopes": {
+          "GET": "read"
+        }
+      },
+      {
+        "category": "nodes",
+        "exercised": true,
+        "id": "nodes.node_id.sessions",
+        "methods": {
+          "POST": [
+            404,
+            503
+          ]
+        },
+        "path": "/api/v1/nodes/{node_id}/sessions",
+        "scopes": {
+          "POST": "write"
+        }
+      },
+      {
+        "category": "nodes",
+        "exercised": true,
+        "id": "nodes.node_id.sessions.session_id",
+        "methods": {
+          "GET": [
+            404,
+            503
+          ]
+        },
+        "path": "/api/v1/nodes/{node_id}/sessions/{session_id}",
+        "scopes": {
+          "GET": "read"
+        }
+      },
+      {
+        "category": "nodes",
+        "exercised": true,
+        "id": "nodes.node_id.sessions.session_id.start",
+        "methods": {
+          "POST": [
+            404,
+            503
+          ]
+        },
+        "path": "/api/v1/nodes/{node_id}/sessions/{session_id}/start",
+        "scopes": {
+          "POST": "write"
+        }
+      },
+      {
+        "category": "nodes",
+        "exercised": true,
+        "id": "nodes.node_id.sessions.session_id.stop",
+        "methods": {
+          "POST": [
+            404,
+            503
+          ]
+        },
+        "path": "/api/v1/nodes/{node_id}/sessions/{session_id}/stop",
+        "scopes": {
+          "POST": "write"
+        }
+      },
+      {
+        "category": "nodes",
+        "exercised": true,
+        "id": "nodes.node_id.setup-plans",
+        "methods": {
+          "POST": [
+            404,
+            503
+          ]
+        },
+        "path": "/api/v1/nodes/{node_id}/setup-plans",
+        "scopes": {
+          "POST": "write"
+        }
+      },
+      {
+        "category": "nodes",
+        "exercised": true,
+        "id": "nodes.node_id.setup-plans.plan_id.accept",
+        "methods": {
+          "POST": [
+            404,
+            503
+          ]
+        },
+        "path": "/api/v1/nodes/{node_id}/setup-plans/{plan_id}/accept",
+        "scopes": {
+          "POST": "write"
+        }
+      },
+      {
+        "category": "nodes",
+        "exercised": true,
+        "id": "nodes.node_id.sharing",
+        "methods": {
+          "GET": [
+            200,
+            404
+          ],
+          "POST": [
+            200,
+            400,
+            404
+          ]
+        },
+        "path": "/api/v1/nodes/{node_id}/sharing",
+        "scopes": {
+          "GET": "read",
+          "POST": "write"
+        }
+      },
+      {
+        "category": "nodes",
+        "exercised": true,
+        "id": "nodes.node_id.sharing.user_id",
+        "methods": {
+          "DELETE": [
+            200,
+            404
+          ],
+          "PUT": [
+            200,
+            404
+          ]
+        },
+        "path": "/api/v1/nodes/{node_id}/sharing/{user_id}",
+        "scopes": {
+          "DELETE": "write",
+          "PUT": "write"
+        }
+      },
+      {
+        "category": "tokens",
+        "exercised": true,
+        "id": "nodes.node_id.token",
+        "methods": {
+          "DELETE": [
+            200,
+            404
+          ],
+          "GET": [
+            200,
+            401,
+            404
+          ],
+          "PUT": [
+            200,
+            400,
+            401,
+            403,
+            404,
+            422
+          ]
+        },
+        "path": "/api/v1/nodes/{node_id}/token",
+        "scopes": {
+          "DELETE": "write",
+          "GET": "read",
+          "PUT": "write"
+        }
+      },
+      {
+        "category": "status",
+        "exercised": true,
+        "id": "status",
+        "methods": {
+          "GET": [
+            200,
+            401
+          ]
+        },
+        "path": "/api/v1/status",
+        "scopes": {
+          "GET": "read"
+        }
+      },
+      {
+        "category": "status",
+        "exercised": true,
+        "id": "supervisor.status",
+        "methods": {
+          "GET": [
+            503
+          ]
+        },
+        "path": "/api/v1/supervisor/status",
+        "scopes": {
+          "GET": "read"
+        }
+      },
+      {
+        "category": "users/auth",
+        "exercised": true,
+        "id": "users",
+        "methods": {
+          "GET": [
+            200,
+            403
+          ],
+          "POST": [
+            200,
+            400,
+            403,
+            409
+          ]
+        },
+        "path": "/api/v1/users",
+        "scopes": {
+          "GET": "admin",
+          "POST": "admin"
+        }
+      },
+      {
+        "category": "users/auth",
+        "exercised": true,
+        "id": "users.me",
+        "methods": {
+          "GET": [
+            200,
+            401,
+            404
+          ]
+        },
+        "path": "/api/v1/users/me",
+        "scopes": {
+          "GET": "read"
+        }
+      },
+      {
+        "category": "users/auth",
+        "exercised": true,
+        "id": "users.user_id",
+        "methods": {
+          "DELETE": [
+            200,
+            403,
+            404
+          ],
+          "GET": [
+            200,
+            404
+          ],
+          "PUT": [
+            200,
+            403,
+            404
+          ]
+        },
+        "path": "/api/v1/users/{user_id}",
+        "scopes": {
+          "DELETE": "admin",
+          "GET": "admin",
+          "PUT": "admin"
+        }
+      },
+      {
+        "category": "status",
+        "exercised": true,
+        "id": "health",
+        "methods": {
+          "GET": [
+            200
+          ]
+        },
+        "path": "/health",
+        "scopes": {
+          "GET": "public"
+        }
+      }
+    ],
+    "out_of_scope": [
+      {
+        "exercised": false,
+        "id": "audit",
+        "methods": {
+          "GET": []
+        },
+        "path": "/api/v1/audit",
+        "scopes": {
+          "GET": "read"
+        }
+      },
+      {
+        "exercised": false,
+        "id": "audit.log",
+        "methods": {
+          "GET": []
+        },
+        "path": "/api/v1/audit/log",
+        "scopes": {
+          "GET": "read"
+        }
+      },
+      {
+        "exercised": false,
+        "id": "components",
+        "methods": {
+          "GET": []
+        },
+        "path": "/api/v1/components",
+        "scopes": {
+          "GET": "read"
+        }
+      },
+      {
+        "exercised": false,
+        "id": "components.ext.component_id",
+        "methods": {
+          "DELETE": [],
+          "GET": [],
+          "POST": [],
+          "PUT": []
+        },
+        "path": "/api/v1/components/ext/{component_id}",
+        "scopes": {
+          "DELETE": "write",
+          "GET": "read",
+          "POST": "write",
+          "PUT": "write"
+        }
+      },
+      {
+        "exercised": false,
+        "id": "components.ext.component_id.subpath",
+        "methods": {
+          "DELETE": [],
+          "GET": [],
+          "POST": [],
+          "PUT": []
+        },
+        "path": "/api/v1/components/ext/{component_id}/{subpath:path}",
+        "scopes": {
+          "DELETE": "write",
+          "GET": "read",
+          "POST": "write",
+          "PUT": "write"
+        }
+      },
+      {
+        "exercised": false,
+        "id": "components.load",
+        "methods": {
+          "POST": []
+        },
+        "path": "/api/v1/components/load",
+        "scopes": {
+          "POST": "write"
+        }
+      },
+      {
+        "exercised": false,
+        "id": "components.component_id",
+        "methods": {
+          "GET": []
+        },
+        "path": "/api/v1/components/{component_id}",
+        "scopes": {
+          "GET": "read"
+        }
+      },
+      {
+        "exercised": false,
+        "id": "components.component_id.unload",
+        "methods": {
+          "POST": []
+        },
+        "path": "/api/v1/components/{component_id}/unload",
+        "scopes": {
+          "POST": "write"
+        }
+      },
+      {
+        "exercised": false,
+        "id": "components.component_id.update",
+        "methods": {
+          "POST": []
+        },
+        "path": "/api/v1/components/{component_id}/update",
+        "scopes": {
+          "POST": "write"
+        }
+      },
+      {
+        "exercised": false,
+        "id": "guests",
+        "methods": {
+          "GET": []
+        },
+        "path": "/api/v1/guests",
+        "scopes": {
+          "GET": "read"
+        }
+      },
+      {
+        "exercised": false,
+        "id": "guests.invite",
+        "methods": {
+          "POST": []
+        },
+        "path": "/api/v1/guests/invite",
+        "scopes": {
+          "POST": "write"
+        }
+      },
+      {
+        "exercised": false,
+        "id": "guests.invite.invite_id",
+        "methods": {
+          "DELETE": [],
+          "GET": []
+        },
+        "path": "/api/v1/guests/invite/{invite_id}",
+        "scopes": {
+          "DELETE": "write",
+          "GET": "read"
+        }
+      },
+      {
+        "exercised": false,
+        "id": "keys.change-method",
+        "methods": {
+          "POST": []
+        },
+        "path": "/api/v1/keys/change-method",
+        "scopes": {
+          "POST": "admin"
+        }
+      },
+      {
+        "exercised": false,
+        "id": "keys.evict",
+        "methods": {
+          "POST": []
+        },
+        "path": "/api/v1/keys/evict",
+        "scopes": {
+          "POST": "admin"
+        }
+      },
+      {
+        "exercised": false,
+        "id": "keys.export",
+        "methods": {
+          "POST": []
+        },
+        "path": "/api/v1/keys/export",
+        "scopes": {
+          "POST": "admin"
+        }
+      },
+      {
+        "exercised": false,
+        "id": "keys.init",
+        "methods": {
+          "POST": []
+        },
+        "path": "/api/v1/keys/init",
+        "scopes": {
+          "POST": "admin"
+        }
+      },
+      {
+        "exercised": false,
+        "id": "keys.inject",
+        "methods": {
+          "POST": []
+        },
+        "path": "/api/v1/keys/inject",
+        "scopes": {
+          "POST": "admin"
+        }
+      },
+      {
+        "exercised": false,
+        "id": "keys.lock",
+        "methods": {
+          "POST": []
+        },
+        "path": "/api/v1/keys/lock",
+        "scopes": {
+          "POST": "admin"
+        }
+      },
+      {
+        "exercised": false,
+        "id": "keys.status",
+        "methods": {
+          "GET": []
+        },
+        "path": "/api/v1/keys/status",
+        "scopes": {
+          "GET": "read"
+        }
+      },
+      {
+        "exercised": false,
+        "id": "keys.unlock",
+        "methods": {
+          "POST": []
+        },
+        "path": "/api/v1/keys/unlock",
+        "scopes": {
+          "POST": "admin"
+        }
+      },
+      {
+        "exercised": true,
+        "id": "my.seats",
+        "methods": {
+          "GET": [
+            200,
+            400
+          ]
+        },
+        "path": "/api/v1/my/seats",
+        "scopes": {
+          "GET": "read"
+        }
+      },
+      {
+        "exercised": true,
+        "id": "seats",
+        "methods": {
+          "GET": [
+            200
+          ]
+        },
+        "path": "/api/v1/seats",
+        "scopes": {
+          "GET": "read"
+        }
+      },
+      {
+        "exercised": false,
+        "id": "shares",
+        "methods": {
+          "GET": [],
+          "POST": []
+        },
+        "path": "/api/v1/shares",
+        "scopes": {
+          "GET": "read",
+          "POST": "admin"
+        }
+      },
+      {
+        "exercised": false,
+        "id": "shares.verify",
+        "methods": {
+          "POST": []
+        },
+        "path": "/api/v1/shares/verify",
+        "scopes": {
+          "POST": "public"
+        }
+      },
+      {
+        "exercised": false,
+        "id": "shares.grant_id",
+        "methods": {
+          "DELETE": [],
+          "GET": []
+        },
+        "path": "/api/v1/shares/{grant_id}",
+        "scopes": {
+          "DELETE": "admin",
+          "GET": "admin"
+        }
+      },
+      {
+        "exercised": false,
+        "id": "graphiql",
+        "methods": {
+          "GET": []
+        },
+        "path": "/graphiql",
+        "scopes": {
+          "GET": "read"
+        }
+      },
+      {
+        "exercised": false,
+        "id": "invite.invite_id",
+        "methods": {
+          "GET": []
+        },
+        "path": "/invite/{invite_id}",
+        "scopes": {
+          "GET": "read"
+        }
+      },
+      {
+        "exercised": false,
+        "id": "ui.setup",
+        "methods": {
+          "GET": []
+        },
+        "path": "/ui/setup",
+        "scopes": {
+          "GET": "public"
+        }
+      },
+      {
+        "exercised": false,
+        "id": "ui.setup-client.asset",
+        "methods": {
+          "GET": []
+        },
+        "path": "/ui/setup-client/{asset}",
+        "scopes": {
+          "GET": "public"
+        }
+      },
+      {
+        "exercised": false,
+        "id": "ui.ui_path",
+        "methods": {
+          "GET": []
+        },
+        "path": "/ui/{ui_path:path}",
+        "scopes": {
+          "GET": "public"
+        }
+      }
+    ],
+    "source": "capabilities/core/core.json reserved_routes"
+  },
+  "harness_sha256": "92044f7c62105bc0eb942e6af661b4446484f15d8cbafa7f3179e1290dfeeeef",
+  "inventory_method": "sha256 over sorted lines '<repo-relative path>\\t<sha256>\\n' of every controller/**/*.py outside tests/, __pycache__/, node_modules/ (working-tree contents, including modified and untracked files)",
+  "python_versions": {
+    "fastapi": "0.135.3",
+    "pydantic": "2.12.5",
+    "python": "3.12.3",
+    "starlette": "1.0.0"
+  },
+  "scenario_sha256": {
+    "01-register-profiles.json": "2178c2c3b368fe282f31f1ecfc56fceade5ee2060a0613fe3e98ad2f6eb5c15c",
+    "02-reregister.json": "02ad7e590e0b5fc634e0f69a432d654cfddfd8d059c6511944b1ea9bb1cd6bd1",
+    "03-heartbeat.json": "b94f7177c069689e1c4c9835efdbe8fdca54bb6d7cbcdcf65ca531428dbc91ce",
+    "04-focus.json": "d65ee2836cf14b9ea3bdbbd3f00420a5c67884b4964b4b98c598423ab873de55",
+    "05-scenario-focus.json": "f6f744de8b3f0165027023fc3b7bac69231bbf3c4b014ff002996dceb53df85a",
+    "06-node-token-auth.json": "247ec7fe0e208c616b43be685a278153687cd3980a1ce67d7a7520290b8eb18b",
+    "07-node-token-open.json": "c74407f9d599577d83ac1eb6b718a97fa87f407a40e5e5987ed665803663851b",
+    "08-token-fallback.json": "f8f3ff0851cf970fef98bdec74d34bb2764f977bdb2595783de0d418ef322998",
+    "09-users-scopes.json": "6a63ac68b486899cf7e4dd5cdff19b15949a3676c0b23aee6943ad504b5d6901",
+    "10-auth-disabled.json": "0f0a8dab6831a7c67aa28bc61f9361cb8b5321737baa38d258f6f17817d9a0f6",
+    "11-restart-recovery.json": "907861e60cdd8aef781a43d930c9b4160df866278434de4dd81ce72eefe82089",
+    "12-node-removal.json": "866a3a272e2b759668b3ae9a8639b5669eaaa976d411a14ae856950de51ed8e7",
+    "13-node-removal-auth.json": "5ed79d79ef3314b74368df0d24bed48edf331630660906ca6ff3cb7d4a293533",
+    "14-status-events.json": "77af40dcd95c195a6fad7d595a5dae2473f4339487cccf92ec0637a3261cfc68",
+    "15-node-fields.json": "58cbd3f6f051e2ec024ccad1caf7e67f8010b5040b94a240b8cd7032d46f1e81",
+    "16-node-sessions-errors.json": "f7b39379e943150cc6e69fbe2f96ab652f614455ad6a1bf504775fc1d02e5cdf",
+    "_node_wire.json": "39fc7a79be318b35291ebbed3e9e9e80019180a38b209a798abc35c2300017fa"
+  }
+}

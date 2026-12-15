@@ -1,0 +1,166 @@
+{
+  "$comment": "K-rpa-vision overrides (K-x, A4.3 87ddfe8). Handwritten; see capabilities/README.md.",
+  "notes": [
+    "RPA-vision owns screen automation and vision: the AI agent engine (`agent_engine.AgentEngine`), scripted automation (`automation.AutomationEngine`), OCR triggers, the screen reader and vision providers (OmniParser, YOLO, Ollama, Connect), text capture, visual test runner and test bench, setup vision and auto-documentation, plus the agent approval routes.",
+    "Frames. The agent captures node displays itself over VNC (`agent_engine.py:381-405`, `asyncvnc`), so frames stay in the rpa-vision process (`node-vnc` lease). Node UI hints and node screenshots are node HTTP calls: JSON through `nodes.http` (`agent_engine.py:621-628`), images through a gateway node-credential handle (`nodes.credential.open`, K-core.2) so no image crosses IPC. Capture-card frames for OCR are video-streams output (VS-STATIC, VS-SNAPSHOT); see RV-FRAMES.",
+    "Consumers' edges: `agent_engine.<reference>` and `test_runner.<reference>` come from the core's `start_mcp_server(agent_engine, state, scenarios, test_runner)` (`main.py:983`; `mcp_server.py:173` calls `agent.execute`, `mcp_server.py:210` calls `test_runner.run_file`). The core never calls a capability, so the MCP server cannot stay in the core with these calls (RV-MCP). `automation.<reference>` is `provision_mgr._automation = auto_engine` (`main.py:976`), never read in `provisioning.py`.",
+    "Notifications: `AgentEngine._notify` calls `notifier.send`, which does not exist (legacy defect, see observability); it maps to `notifications.on_event`. `ocr.trigger` notifications (`main.py:466-472`) are sent by rpa-vision with `notifications.on_event` instead of observability subscribing."
+  ],
+  "open_issues": [
+    {
+      "id": "RV-HID-PLAINTEXT",
+      "text": "`AutomationEngine` and `AgentEngine` send keyboard and mouse reports as plaintext UDP to the node's HID port (`automation.py:152`, `551-554`; `agent_engine.py:176`, `559`, `588-589`), bypassing the encrypted session that input enforces (`hid.py:327`, `encrypted_session_required`). Proposal: rpa-vision sends reports through input's `hid.send_reports` (declared in input's contract), which seals them with the node session; the raw socket and the `paste_typing` constant imports (`automation.py:495`, `507`) go. Until input serves it, these paths stay in the legacy worker."
+    },
+    {
+      "id": "RV-FRAMES",
+      "text": "OCR of capture cards (rpa-vision's `POST /api/v1/captures/{source_id}/ocr`, `api.py:9778-9795`, and `ocr_triggers` over `display_capture.list_sources`, `ocr_triggers.py:220`) reads HLS segments from `controller/static/captures/<id>/` on disk. Proposal, matching VS-SNAPSHOT: video-streams `stream.get_snapshot` and a new `display_capture.get_frame_ref` return a short-lived reference to video-streams' data-plane listener; rpa-vision fetches the JPEG under a `network` lease (profile `video-streams-media`). Needs video-streams' media listener (VS-MEDIA-ROUTES)."
+    },
+    {
+      "id": "RV-MCP",
+      "text": "The MCP server (`mcp_server.py`, A3 module in the core, SSE on port 7381, `main.py:983`) exposes agent execution, test runs and scenarios to remote AI agents by calling `AgentEngine.execute`, `TestRunner.run_file` and the scenario manager. Proposal: A3 moves `mcp_server` to rpa-vision, which then requires automation for scenarios (`scenarios.list`, `scenarios.active_id`, `scenarios.activate`; new A3 edge rpa-vision -> automation, acyclic) and leases `tcp:7381`; until then it runs in the legacy worker."
+    },
+    {
+      "id": "RV-CONNECT-VISION",
+      "text": "The Connect vision provider is built from `connect._url` and `connect._api_key` (`main.py:507-511`, `vision_providers.py:371-392`), i.e. rpa-vision holds mesh-connect's Connect credentials, and A3 has no rpa-vision -> mesh-connect edge. Proposal: add that edge (mesh-connect has no dependencies, so no cycle) and call `connect.api_post` on `/api/v1/ai/vision/detect` with a per-caller path allowance in mesh-connect. Images over 32 KiB are no longer a blocker: A4.4 streamed rpc lets `connect.api_post` take the image as a streamed body (`streamed: optional`, `content_type`; MC-BLOB resolved). Remaining: the A3 edge (an ownership and dependency change, then regenerate) and the path allowance in mesh-connect."
+    },
+    {
+      "id": "RV-APPROVAL-STATE",
+      "text": "The ten agent and approval routes A3 assigns to rpa-vision are served by mesh-connect's `MobileEnrollmentManager` (`mobile_enrollment.py:3236-3300`) over `AgentApprovalQueue` (`mobile_enrollment.py:665`, built at `1072`). Proposal: move `AgentApprovalQueue` into rpa-vision (it is self-contained) and let mobile clients use these routes; otherwise A3 should reassign the routes to mesh-connect."
+    }
+  ],
+  "routes": {
+    "POST /api/v1/agent/approvals": {
+      "scope": "write",
+      "reason": "`_require_auth_ctx` (mobile_enrollment.py:2950) only requires an authenticated caller, so the middleware scope applies (`ctx.user_id` is recorded as the actor). The handler is in mesh-connect's `mobile_enrollment` router (RV-APPROVAL-STATE)."
+    },
+    "GET /api/v1/agent/approvals/pending": {
+      "scope": "read",
+      "reason": "`_require_auth_ctx` (mobile_enrollment.py:2950) only requires an authenticated caller, so the middleware scope applies (`ctx.user_id` is recorded as the actor). The handler is in mesh-connect's `mobile_enrollment` router (RV-APPROVAL-STATE)."
+    },
+    "POST /api/v1/agent/approvals/{approval_id}/always-allow": {
+      "scope": "write",
+      "reason": "`_require_auth_ctx` (mobile_enrollment.py:2950) only requires an authenticated caller, so the middleware scope applies (`ctx.user_id` is recorded as the actor). The handler is in mesh-connect's `mobile_enrollment` router (RV-APPROVAL-STATE)."
+    },
+    "POST /api/v1/agent/approvals/{approval_id}/approve": {
+      "scope": "write",
+      "reason": "`_require_auth_ctx` (mobile_enrollment.py:2950) only requires an authenticated caller, so the middleware scope applies (`ctx.user_id` is recorded as the actor). The handler is in mesh-connect's `mobile_enrollment` router (RV-APPROVAL-STATE)."
+    },
+    "POST /api/v1/agent/approvals/{approval_id}/deny": {
+      "scope": "write",
+      "reason": "`_require_auth_ctx` (mobile_enrollment.py:2950) only requires an authenticated caller, so the middleware scope applies (`ctx.user_id` is recorded as the actor). The handler is in mesh-connect's `mobile_enrollment` router (RV-APPROVAL-STATE)."
+    },
+    "POST /api/v1/agent/pause": {
+      "scope": "write",
+      "reason": "`_require_auth_ctx` (mobile_enrollment.py:2950) only requires an authenticated caller, so the middleware scope applies (`ctx.user_id` is recorded as the actor). The handler is in mesh-connect's `mobile_enrollment` router (RV-APPROVAL-STATE)."
+    },
+    "POST /api/v1/agent/resume": {
+      "scope": "write",
+      "reason": "`_require_auth_ctx` (mobile_enrollment.py:2950) only requires an authenticated caller, so the middleware scope applies (`ctx.user_id` is recorded as the actor). The handler is in mesh-connect's `mobile_enrollment` router (RV-APPROVAL-STATE)."
+    },
+    "GET /api/v1/agent/status": {
+      "scope": "read",
+      "reason": "`_require_auth_ctx` (mobile_enrollment.py:2950) only requires an authenticated caller, so the middleware scope applies (`ctx.user_id` is recorded as the actor). The handler is in mesh-connect's `mobile_enrollment` router (RV-APPROVAL-STATE)."
+    },
+    "GET /api/v1/approvals/pending": {
+      "scope": "read",
+      "reason": "`_require_auth_ctx` (mobile_enrollment.py:2950) only requires an authenticated caller, so the middleware scope applies (`ctx.user_id` is recorded as the actor). The handler is in mesh-connect's `mobile_enrollment` router (RV-APPROVAL-STATE)."
+    },
+    "POST /api/v1/approvals/{approval_id}/decide": {
+      "scope": "write",
+      "reason": "`_require_auth_ctx` (mobile_enrollment.py:2950) only requires an authenticated caller, so the middleware scope applies (`ctx.user_id` is recorded as the actor). The handler is in mesh-connect's `mobile_enrollment` router (RV-APPROVAL-STATE)."
+    }
+  },
+  "rpc_decisions": {
+    "agent_engine.<reference>": "Not served to the core: the MCP server's `agent.execute` call (`mcp_server.py:173`) moves with the MCP server (RV-MCP).",
+    "test_runner.<reference>": "Not served to the core: the MCP server's `test_runner.run_file` call (`mcp_server.py:210`) moves with the MCP server (RV-MCP).",
+    "automation.<reference>": "Not an operation: `ProvisioningManager._automation` is assigned (`main.py:976`) but never used in `provisioning.py`."
+  },
+  "requires_methods": {
+    "core": {
+      "methods": [
+        "focus.active",
+        "nodes.credential.open",
+        "nodes.credential.revoke",
+        "nodes.get",
+        "nodes.http",
+        "nodes.list",
+        "secrets.open",
+        "settings.get"
+      ],
+      "reason": "`focus.active` for `state.get_active_node` (agent_engine.py:271, automation.py:167, main.py:478, 519), `nodes.list`/`nodes.get` for `state.nodes` (agent_engine.py:218, testbench.py:363), `nodes.http` for node UI hints (agent_engine.py:621-628, node_auth import agent_engine.py:36), `nodes.credential.open`/`revoke` for node screenshots through the gateway, `secrets.open` for vision provider keys, `settings.get` for the settings lease."
+    },
+    "input": {
+      "methods": [
+        "hid.send_reports"
+      ],
+      "reason": "RV-HID-PLAINTEXT: keyboard and mouse reports go through input's sealed HID path instead of a raw UDP socket (automation.py:551-554, agent_engine.py:559-589)."
+    }
+  },
+  "manifest": {
+    "resources": [
+      {
+        "id": "state",
+        "kind": "storage",
+        "name": "rpa-vision/state",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "models",
+        "kind": "storage",
+        "name": "rpa-vision/models",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "settings",
+        "kind": "setting",
+        "name": "rpa-vision",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "vision-keys",
+        "kind": "secret",
+        "name": "rpa-vision/vision-providers",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "node-vnc",
+        "kind": "network",
+        "name": "node VNC displays (agent frame capture)",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "mesh-node-vnc"
+        }
+      },
+      {
+        "id": "node-gateway",
+        "kind": "network",
+        "name": "node screenshots through the core node gateway",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "core-node-gateway"
+        }
+      },
+      {
+        "id": "vision-providers",
+        "kind": "network",
+        "name": "Ollama and other configured vision providers",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "vision-providers"
+        }
+      }
+    ]
+  },
+  "resource_notes": [
+    "`state`: `setup_vision` `config.json`, test bench `report.json`/`ozma_results.json`, test runner `result.json`, OCR trigger patterns. `models`: OmniParser and YOLO weights (`vision_providers.py:113`, legacy `~/.cache/ozma/omniparser`).",
+    "`node-vnc`: `asyncvnc.connect(node.vnc_host, node.vnc_port)` (`agent_engine.py:390`). `vision-providers`: Ollama (default `http://localhost:11434`, `vision_providers.py:435`) and operator-configured providers. The Connect provider is RV-CONNECT-VISION.",
+    "No raw HID socket lease: RV-HID-PLAINTEXT routes HID through input."
+  ]
+}

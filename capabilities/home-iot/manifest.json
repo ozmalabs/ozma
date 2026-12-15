@@ -1,0 +1,522 @@
+{
+  "schema": "org.ozma.controller-capability/1",
+  "manifest": {
+    "id": "home-iot",
+    "version": "0.1.0",
+    "contract": {
+      "major": 1,
+      "minor": 1
+    },
+    "implementation": "python-process",
+    "origin": {
+      "kind": "in-tree"
+    },
+    "entrypoint": "controller.rgb_outputs:RGBOutputManager",
+    "worker_group": "legacy",
+    "provides": [
+      {
+        "contract": "org.ozma.controller.home-iot",
+        "major": 1,
+        "minor": 0
+      }
+    ],
+    "requires": [
+      {
+        "contract": "org.ozma.controller.core",
+        "major": 1,
+        "min_minor": 2,
+        "methods": [
+          "nodes.get",
+          "nodes.http",
+          "nodes.list",
+          "settings.get"
+        ]
+      }
+    ],
+    "routes": [
+      {
+        "id": "esphome.devices.admin",
+        "path": "/api/v1/esphome/devices",
+        "methods": [
+          "POST"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "esphome.devices.device_id.read",
+        "path": "/api/v1/esphome/devices/{device_id}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "esphome.devices.device_id.connect.admin",
+        "path": "/api/v1/esphome/devices/{device_id}/connect",
+        "methods": [
+          "POST"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "esphome.devices.device_id.entities.entity_key.action.write",
+        "path": "/api/v1/esphome/devices/{device_id}/entities/{entity_key}/action",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "hardware-parity.ambilight.sample.write",
+        "path": "/api/v1/hardware-parity/ambilight/sample",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "hardware-parity.node.rgb.graph.drivers.write",
+        "path": "/api/v1/hardware-parity/node/rgb/graph/drivers",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "hardware-parity.node.rgb.graph.effect.write",
+        "path": "/api/v1/hardware-parity/node/rgb/graph/effect",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "hardware-parity.node.rgb.graph.frame.write",
+        "path": "/api/v1/hardware-parity/node/rgb/graph/frame",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "hardware-parity.node.rgb.graph.import.write",
+        "path": "/api/v1/hardware-parity/node/rgb/graph/import",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "hardware-parity.node.rgb.graph.layout.write",
+        "path": "/api/v1/hardware-parity/node/rgb/graph/layout",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "hardware-parity.node.rgb.graph.layout.get.write",
+        "path": "/api/v1/hardware-parity/node/rgb/graph/layout/get",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "hardware-parity.signalrgb.evaluate.write",
+        "path": "/api/v1/hardware-parity/signalrgb/evaluate",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "iot.devices.read",
+        "path": "/api/v1/iot/devices",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "iot.devices.write",
+        "path": "/api/v1/iot/devices",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "iot.devices.device_id.read",
+        "path": "/api/v1/iot/devices/{device_id}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "iot.devices.device_id.write",
+        "path": "/api/v1/iot/devices/{device_id}",
+        "methods": [
+          "PUT",
+          "DELETE"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "iot.nftables.admin",
+        "path": "/api/v1/iot/nftables",
+        "methods": [
+          "GET"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "iot.onboard.read",
+        "path": "/api/v1/iot/onboard",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "iot.onboard.write",
+        "path": "/api/v1/iot/onboard",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "iot.onboard.session_id.cancel.write",
+        "path": "/api/v1/iot/onboard/{session_id}/cancel",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "iot.onboard.session_id.complete.write",
+        "path": "/api/v1/iot/onboard/{session_id}/complete",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "iot.provision.admin",
+        "path": "/api/v1/iot/provision",
+        "methods": [
+          "POST"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "iot.status.read",
+        "path": "/api/v1/iot/status",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "iot.sync-leases.write",
+        "path": "/api/v1/iot/sync-leases",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "kdeconnect.devices.read",
+        "path": "/api/v1/kdeconnect/devices",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "kdeconnect.device_id.find.write",
+        "path": "/api/v1/kdeconnect/{device_id}/find",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "kdeconnect.device_id.media.write",
+        "path": "/api/v1/kdeconnect/{device_id}/media",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "kdeconnect.device_id.ping.write",
+        "path": "/api/v1/kdeconnect/{device_id}/ping",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "rgb.ambient.write",
+        "path": "/api/v1/rgb/ambient",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "rgb.compositor.read",
+        "path": "/api/v1/rgb/compositor",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "rgb.note.write",
+        "path": "/api/v1/rgb/note",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "rgb.zones.read",
+        "path": "/api/v1/rgb/zones",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "spatial-runtime.lighting.ambilight.write",
+        "path": "/api/v1/spatial-runtime/lighting/ambilight",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      }
+    ],
+    "events": {
+      "publish": [
+        {
+          "topic": "org.ozma.controller.home-iot.iot.device_added",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.home-iot.iot.onboarding_complete",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.home-iot.iot.onboarding_started",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.home-iot.kdeconnect.battery",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.home-iot.kdeconnect.clipboard",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.home-iot.kdeconnect.device_connected",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.home-iot.kdeconnect.device_disconnected",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.home-iot.kdeconnect.notification",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.home-iot.kdeconnect.ping",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.home-iot.kdeconnect.telephony",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.home-iot.rgb.frame",
+          "major": 1
+        }
+      ],
+      "subscribe": [
+        {
+          "topic": "org.ozma.controller.automation.scenario.*",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.observability.alert.created",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.rpa-vision.ocr.trigger",
+          "major": 1
+        }
+      ]
+    },
+    "resources": [
+      {
+        "id": "settings",
+        "kind": "setting",
+        "name": "home-iot",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "iot-state",
+        "kind": "storage",
+        "name": "home-iot/iot",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "esphome-state",
+        "kind": "storage",
+        "name": "home-iot/esphome",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "kdeconnect-state",
+        "kind": "storage",
+        "name": "home-iot/kdeconnect",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "esphome-credentials",
+        "kind": "secret",
+        "name": "home-iot.esphome-device-credentials",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "kdeconnect-identity",
+        "kind": "secret",
+        "name": "home-iot.kdeconnect-tls-identity",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "home-assistant-token",
+        "kind": "secret",
+        "name": "home-iot.home-assistant-token",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "kdeconnect",
+        "kind": "port",
+        "name": "udp:1716 and tcp:1716 (KDE Connect discovery and links)",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "esphome-devices",
+        "kind": "network",
+        "name": "ESPHome native API on enrolled devices (default tcp:6053)",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "esphome-devices"
+        }
+      },
+      {
+        "id": "home-assistant",
+        "kind": "network",
+        "name": "Home Assistant REST and WebSocket API",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "home-assistant"
+        }
+      },
+      {
+        "id": "kdeconnect-peers",
+        "kind": "network",
+        "name": "KDE Connect phones and desktops on the LAN",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "kdeconnect-peers"
+        }
+      },
+      {
+        "id": "iot-nftables",
+        "kind": "host-network",
+        "name": "nftables (IoT VLAN isolation ruleset)",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "iot-dhcp",
+        "kind": "host-network",
+        "name": "dnsmasq DHCP scope for the IoT network",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "iot-ssid",
+        "kind": "host-network",
+        "name": "hostapd SSID for the IoT network",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "iot-vlan",
+        "kind": "host-network",
+        "name": "VLAN interface for the IoT network",
+        "use": "exclusive",
+        "access": "read-write"
+      }
+    ],
+    "dispatch": {
+      "template": {
+        "id": "controller.home-iot",
+        "revision": "1"
+      },
+      "instance_key": "singleton"
+    }
+  }
+}

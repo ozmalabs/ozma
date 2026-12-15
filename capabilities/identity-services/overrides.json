@@ -1,0 +1,207 @@
+{
+  "$comment": "Handwritten refinements for K-identity-services. Checked against controller/idp.py, controller/vaultwarden.py, the IdP routes in controller/api.py (3672-3742), the Vaultwarden routes (13920-13956), the service proxy middleware (api.py:1086-1101) and main.py:580-590, 836-856. Local password login (`POST /api/v1/auth/token`) stays in the core; this capability owns only the OIDC `/auth/*` routes, `/.well-known/openid-configuration` and Vaultwarden.",
+  "notes": [
+    "The capability is two legacy services: `IdentityProvider` (`controller/idp.py`), a minimal OIDC provider with a cookie session (`ozma_session`), a password login page and social-login redirects, and `VaultwardenManager` (`controller/vaultwarden.py`), which runs the `vaultwarden/server` container through the Docker CLI and reports its status. `main.py:836-856` builds the IdP with the core's `UserManager` and JWT key pair; `main.py:580-590` starts Vaultwarden and also stores it as `state.vaultwarden_manager`, which nothing reads.",
+    "Every `/auth/*` route answers 404 `IdP not enabled` when the IdP is off. `GET /.well-known/openid-configuration` never fails: without the IdP it returns a minimal document for the core's built-in JWT issuer (token endpoint `/api/v1/auth/token`). When identity-services is not loaded that route has no owner, so a deployment without the capability loses discovery; the core may want to reserve and answer the minimal form itself (see IDS-DISCOVERY-FALLBACK).",
+    "Legacy behaviour to reproduce or consciously change:\n\n1. `POST /auth/token` always answers 501 (authorization-code flow not implemented, `idp.py:437`).\n2. `GET /auth/callback/{provider}` never exchanges the code; it renders the login page with a 'not yet fully implemented' error (`idp.py:396-424`). Social login therefore makes no outbound call today.\n3. The IdP discovery document advertises `{issuer}/auth/authorize`, which no route serves.\n4. `POST /auth/login` reads a form body (`username`, `password`, `redirect_to`), checks it with `UserManager.authenticate` and answers 303 with `Set-Cookie: ozma_session=...` (httponly, samesite lax, secure only for an https issuer). Sessions live in process memory and are lost on restart.\n5. `POST /api/v1/vault/oidc` only changes the in-memory config; it takes effect when the container is recreated, and the client secret is never persisted.",
+    "`/auth/userinfo` and `/auth/logout` authenticate the caller themselves from the `ozma_session` cookie in legacy, and the service proxy middleware (`api.py:1096`, network-services' Host-header proxy) gates `auth_required` services on the same cookie through `idp.validate_session_from_request`. A2 records neither edge. Under A4.4 the edge validates the cookie through `auth.browser_session`, which identity-services contributes with `idp.validate_session` (IDS-COOKIE, resolved); network-services' host hand-off uses the same check with `require_session`.",
+    "Discovery fallback (was IDS-DISCOVERY-FALLBACK), resolved by core OIDC-DISCOVERY-FALLBACK (K-core.2): when identity-services is not loaded, the core answers `GET /.well-known/openid-configuration` with the legacy minimal form (`api.py:3680-3690`) as a fallback route; when it is loaded, identity-services owns the route and answers the minimal form itself while its IdP is disabled, as legacy does."
+  ],
+  "requires_remove": {
+    "observability": "The A3 edge has only the evidence `plan target`. idp.py and vaultwarden.py import nothing from observability and A2 has no edge from identity-services into it. Re-add when IdP login failures or Vaultwarden health raise alerts."
+  },
+  "requires_methods": {
+    "core": {
+      "methods": [
+        "extensions.register",
+        "identity.public_keys",
+        "secrets.open",
+        "settings.get",
+        "users.authenticate",
+        "users.get"
+      ],
+      "reason": "`users.authenticate` for `POST /auth/login` (`idp.py:349`), `users.get` for `/auth/userinfo` (`idp.py:451`), `identity.public_keys` for `/auth/jwks` (`idp.py:225-240` reads the JWT key pair's public key), `settings.get` for the `settings` lease (IdP config from `idp_config.json`, Vaultwarden keys from `Config`), `secrets.open` for the Vaultwarden admin token and OIDC client secret leases, `extensions.register` to register `idp.validate_session` at the core extension point `auth.browser_session` (IDS-COOKIE)"
+    }
+  },
+  "rpc": {
+    "idp.validate_session": {
+      "legacy": [],
+      "location": "controller/idp.py:182",
+      "consumers": [
+        "network-services",
+        "core"
+      ],
+      "description": "Validate an IdP browser session ID (the `ozma_session` cookie value) and return its user. identity-services registers it at the core extension point `auth.browser_session`, so the edge calls it on `browser_session` routes and for `edge.host_route` hosts with `require_session` (A4.4 *Cookies*). Replaces the direct call `idp.validate_session_from_request(request)` in the service proxy middleware (`api.py:1096`), which A2 does not record. Expired sessions are deleted as a side effect, as today.",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "session_id"
+        ],
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        }
+      },
+      "response": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "valid"
+        ],
+        "properties": {
+          "valid": {
+            "type": "boolean"
+          },
+          "user_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "null when the session is unknown or expired"
+          }
+        }
+      }
+    }
+  },
+  "rpc_decisions": {
+    "state.vaultwarden_manager": "Not an operation. `main.py:590` assigns the manager to `AppState.vaultwarden_manager` (declared at `state.py:237`), and no module reads that member; the Vaultwarden routes use the `vaultwarden` argument of `build_app`. The member leaves AppState with this capability."
+  },
+  "manifest": {
+    "entrypoint": "controller.idp:IdentityProvider",
+    "resources": [
+      {
+        "id": "settings",
+        "kind": "setting",
+        "name": "identity-services",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "idp-config",
+        "kind": "storage",
+        "name": "identity-services/idp",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "vault-data",
+        "kind": "storage",
+        "name": "identity-services/vaultwarden-data",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "vault-admin-token",
+        "kind": "secret",
+        "name": "identity-services.vaultwarden-admin-token",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "vault-oidc-client-secret",
+        "kind": "secret",
+        "name": "identity-services.vaultwarden-oidc-client-secret",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "docker",
+        "kind": "device",
+        "name": "/var/run/docker.sock",
+        "use": "shared",
+        "share_within": "mesh",
+        "access": "read-write"
+      },
+      {
+        "id": "vault-http",
+        "kind": "port",
+        "name": "tcp:127.0.0.1:8222 (vaultwarden_port, published by the container)",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "vault-health",
+        "kind": "network",
+        "name": "Vaultwarden container health checks",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "protocol": "http",
+          "host": "127.0.0.1",
+          "port": 8222
+        }
+      }
+    ]
+  },
+  "resource_notes": [
+    "`settings`: keys `identity-services.vaultwarden.enabled`, `.data_dir`, `.port` (legacy `Config.vaultwarden_*`, env `OZMA_VAULTWARDEN*`) and the IdP issuer and session TTL. Read only.",
+    "`idp-config`: legacy `controller/idp_config.json` (`main.py:838-845`): issuer URL, session TTL and social providers with their client IDs and secrets. The social client secrets should move to `secret` leases when the code exchange is implemented; today they are never used for an outbound call.",
+    "`vault-data`: the Vaultwarden data directory mounted into the container (legacy `controller/vaultwarden-data`, `vaultwarden.py:109`). `GET /api/v1/vault/backup-paths` reports files under it for storage-backup to include; with leases that becomes a storage handle shared with storage-backup, not host paths (VAULT-BACKUP-PATHS).",
+    "`vault-admin-token`: the generated admin token (legacy file `vaultwarden.py::_token_file`, mode 0600, or `OZMA_VAULTWARDEN_ADMIN_TOKEN`). Today it is passed to `docker run -e ADMIN_TOKEN=...`, so it is visible in the container environment; with a handle the capability still has to materialise it for the container (VAULT-DOCKER).",
+    "`vault-oidc-client-secret`: set by `POST /api/v1/vault/oidc`; today held only in memory.",
+    "`docker`: the Docker CLI talks to the daemon socket (`docker info`, `inspect`, `rm`, `run`). Access to the socket is root-equivalent on the host; see VAULT-DOCKER.",
+    "`vault-http` and `vault-health`: the container publishes `127.0.0.1:<port>` and the manager polls it every 30 s (`_health_loop`). The port is configurable; the lease names the default.",
+    "No outbound calls to social providers today (the code exchange is a TODO)."
+  ],
+  "sections": [
+    {
+      "title": "Unauthenticated and browser-session routes",
+      "body": [
+        "Every route except the three Vaultwarden routes and the two browser-session routes is `auth: none`, exempted by the middleware (`_AUTH_EXEMPT` for `/auth/jwks`, `/auth/login`, `/auth/token`; `_AUTH_EXEMPT_PREFIXES` for `/.well-known/`, `/auth/login/`, `/auth/callback/`). Local policy must list identity-services and its unauthenticated write routes `auth.login.public` (POST, password form) and `auth.token.public` (answers 501). `/auth/userinfo` and `/auth/logout` are also middleware-exempt in legacy but authenticate by the `ozma_session` cookie; under A4.4 they require authentication and are `browser_session` routes (IDS-COOKIE, resolved).",
+        "| Route ID | Methods | Caller check in the legacy handler | Contract |\n|---|---|---|---|\n| `well-known.openid-configuration.public` | GET | none | auth none |\n| `auth.jwks.public` | GET | none | auth none |\n| `auth.login.public` | GET, POST | POST checks the password form with `users.authenticate` | auth none; `set_cookie` (the 303 sets `ozma_session`, IDS-SECURE-COOKIE) |\n| `auth.login.provider.public` | GET | none | auth none |\n| `auth.callback.provider.public` | GET | OAuth `state` query parameter | auth none |\n| `auth.logout.read` | POST | reads the `ozma_session` cookie to revoke it | scope read; `browser_session` (edge validates the cookie, Origin check) and `set_cookie` (clears it); revokes `context.session` |\n| `auth.token.public` | POST | none (501) | auth none; an implemented code flow needs `authorization` for `client_secret_basic` |\n| `auth.userinfo.read` | GET | reads the `ozma_session` cookie | scope read; `browser_session` |"
+      ]
+    }
+  ],
+  "open_issues": [
+    {
+      "id": "IDS-SECURE-COOKIE",
+      "text": "A4.4 forwards a capability `set-cookie` only with `Secure`, `HttpOnly` and `SameSite` `Lax` or `Strict` and no `Domain` (revision 4, *Response headers*). Legacy sets `ozma_session` with `Secure` only for an https issuer (`idp.py`, `handle_login`), and logout clears it with Starlette `delete_cookie` (`idp.py:432`), which sets neither `Secure` nor `HttpOnly`. Through the edge both would be dropped: on a plain-http controller login stops working, and logout never clears the browser cookie. Proposal for S-identity-services: always set and clear the cookie with `Secure; HttpOnly; SameSite=Lax` (browsers accept `Secure` cookies on `http://localhost` only), and decide with K-core whether plain-http LAN deployments are supported for the IdP at all or the controller requires TLS for it."
+    },
+    {
+      "id": "VAULT-DOCKER",
+      "text": "Vaultwarden is a Docker container driven through `/var/run/docker.sock`, which is root-equivalent, and the admin token and OIDC client secret travel as `docker run -e` arguments (visible in the process list and `docker inspect`). A capability holding the socket defeats lease isolation. Proposal: run Vaultwarden as a supervised service template (service-dispatch) instead of through Docker from the capability, with secrets passed as files from `secrets.open` handles; until then the `docker` device lease must be admitted explicitly by local policy."
+    },
+    {
+      "id": "VAULT-BACKUP-PATHS",
+      "text": "`GET /api/v1/vault/backup-paths` returns host paths (`db.sqlite3`, `attachments`, `rsa_key.pem`, ...) for the backup schedule. Under leases storage-backup cannot read identity-services' storage by path. Proposal: storage-backup asks each capability for a backup snapshot handle (a storage-backup extension point or RPC), or the `vault-data` storage lease is shared read-only with storage-backup by local policy. `rsa_key.pem` is key material and should then be sealed with `secrets.seal` before it leaves the capability."
+    }
+  ],
+  "events": {},
+  "routes": {
+    "GET /auth/userinfo": {
+      "scope": "read",
+      "local_policy": [
+        "browser_session"
+      ],
+      "reason": "IDS-COOKIE (resolved by A4.4): legacy reads the `ozma_session` cookie itself (`idp.py:446-459`), which the edge always removes. The route requires authentication and is listed in local policy `browser_session`: the edge validates the cookie through `auth.browser_session` (identity-services' own `idp.validate_session`) and forwards the user principal with `session` and `auth_method: browser_session`. Scope read: any signed-in user may read their own claims."
+    },
+    "POST /auth/logout": {
+      "scope": "read",
+      "local_policy": [
+        "browser_session",
+        "set_cookie"
+      ],
+      "reason": "IDS-COOKIE (resolved by A4.4): legacy revokes the session named by the `ozma_session` cookie and clears it (`idp.py:426-433`). Listed in `browser_session`, so the edge authenticates the cookie, applies the Origin check (POST is a write method) and forwards `context.session`, which the handler revokes when `auth_method` is `browser_session`; listed in `set_cookie` so the clearing `set-cookie` reaches the browser. Scope read, not write: every signed-in user must be able to log out, and the edge's Origin check is what protects this write method."
+    },
+    "POST /auth/login": {
+      "local_policy": [
+        "set_cookie"
+      ],
+      "reason": "The 303 answer sets `ozma_session` (`idp.py:349-394`); listed in local policy `set_cookie` so the edge forwards it under the A4.4 response-header rules. The route stays `auth: none` (password form)."
+    }
+  },
+  "abi_1_1": {
+    "reason": "`/auth/logout` revokes `context.session` only when `context.auth_method` is `browser_session` (A4.4 wire field, revision 4 row 14); on a 1.0 connection the field is absent and the rule would always deny"
+  },
+  "resolved_issues": [
+    {
+      "id": "IDS-COOKIE",
+      "text": "The IdP session is a browser cookie (`ozma_session`), and A4 has the core remove `cookie`, `authorization` and `proxy-authorization` before forwarding (controller-capability.md, http and stream). `/auth/userinfo` then always answers 401 and `/auth/logout` cannot revoke the session; an implemented `/auth/token` would lose `client_secret_basic`. Proposal: K-core validates the IdP cookie at the edge: the core reads `ozma_session`, calls `idp.validate_session` on identity-services and forwards the request with the resulting principal and no cookie, so `/auth/userinfo` becomes an authenticated `read` route and `/auth/logout` an authenticated `write` route that revokes `context.session`. This needs a core extension point (for example `auth.browser_session`, contributed by identity-services) and also serves network-services' Host-header proxy. The alternative, an A4 per-route cookie allow-list admitted by local policy, weakens the stripping rule and is not recommended. Also open: whether the core forwards `Set-Cookie` from a capability response (`POST /auth/login`). K-core.2 settles the core side: extension point `auth.browser_session` (EDGE-BROWSER-SESSION) calls `idp.validate_session`, and EDGE-SET-COOKIE forwards `set-cookie` only on routes listed in local policy `set_cookie` (cookie name `ozma_session`, `Secure`, `HttpOnly`, `SameSite`). Remaining here: register `idp.validate_session` at the point (requires `extensions.register`, core minor 1), make `/auth/userinfo` a `read` and `/auth/logout` a `write` route listed in `browser_session`, and list `POST /auth/login` and `/auth/logout` in `set_cookie`.",
+      "resolution": "A4.4 browser-session rules (revision 4 row 16, core EDGE-BROWSER-SESSION and EDGE-SET-COOKIE). `auth.userinfo.read` (`GET /auth/userinfo`, scope read) and `auth.logout.read` (`POST /auth/logout`, scope read) require authentication and are listed in local policy `browser_session`; `auth.logout.read` and `auth.login.public` (`POST /auth/login`) are listed in `set_cookie`. identity-services registers `idp.validate_session` at the core extension point `auth.browser_session` (requires `extensions.register`, core minor 1). The edge removes the cookie, validates it through that extension and forwards the user principal with `session` and `auth_method: browser_session`; write methods get the Origin check. Behaviour changes at S-identity-services: `/auth/userinfo` also answers a caller with a controller JWT; `POST /auth/logout` without a valid session is answered 401 by the edge instead of 303 (the stale cookie is already invalid). The cookie attributes are IDS-SECURE-COOKIE. `/auth/token` keeps `auth: none` and answers 501; an implemented code flow with `client_secret_basic` needs its own decision, since the edge removes `authorization` on `auth: none` routes."
+    }
+  ]
+}

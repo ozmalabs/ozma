@@ -1,0 +1,810 @@
+{
+  "$comment": "Handwritten refinements for K-video-streams. Every entry was checked against the controller code at the A3 inventory hash (video-streams modules: codec_manager, display_capture, edid, overlay_sources, routing/, rtp_receiver, stream, stream_router; handlers in controller/api.py) and against the consumers named in each entry.",
+  "notes": [
+    "Video-streams owns the controller's video plane control: VNC and soft-node display streams (`stream.StreamManager`), HDMI capture cards (`display_capture.DisplayCaptureManager`, `edid`), codec selection (`codec_manager.CodecManager`), RTP receive (`rtp_receiver`), stream routes (`stream_router.StreamRouter`), PiP overlays, and the routing graph, intents, bindings, measurements and ffmpeg pipelines of `routing/` (A3 decision: routing moves from AppState to video-streams, RES-11). Legacy wiring: `controller/main.py:325-336` builds `CodecManager`, `StreamManager(state, codec_manager=...)`, `DisplayCaptureManager(codec_manager=...)` and `StreamRouter`; `main.py:443` builds `RTPReceiverManager(state)`; `state.py:251-277` builds the routing objects inside `AppState`.",
+    "**Control only.** Stream and media bytes never cross capability IPC. RPC operations, events and JSON routes in this contract carry control data (IDs, configuration, SDP, ICE candidates, statistics, ffmpeg arguments). The legacy routes that answer with media bytes are listed under *Media-bearing routes*; they are declared because A3 assigns them to video-streams, and their cutover form is an open issue (VS-MEDIA-ROUTES).",
+    "RES-11: the core stops constructing the routing graph. Today `AppState.add_node`, `remove_node` and `set_active_node` call `GraphBuilder.apply_node_added`, `apply_node_removed` and `rebuild` and invalidate the pipeline cache (`state.py:367-369`, `429-430`, `446-448`). Video-streams subscribes to `org.ozma.controller.core.node.*` (registered, updated, removed, token_changed, heartbeat) and `org.ozma.controller.core.focus.changed` and keeps the graph itself; it reads the registry with `nodes.list` / `nodes.get` and the focus with `focus.active`. The core handlers that call `StreamManager` directly today (`POST /api/v1/nodes/register` -> `streams.register_node`, `api.py:4284`; `PUT` and `DELETE /api/v1/nodes/{node_id}/token` -> `streams.update_node_token`, `api.py:4894`, `4926`) become the same subscriptions; A2 does not list these core-to-capability calls.",
+    "Legacy behaviour the port must keep or change consciously:\n\n1. `GET /api/v1/streams/{node_id:path}` is a tail and is registered last (`api.py:11405-11407`) so that `/codec` and `/stats` stay reachable; A4 precedence (parameter beats tail) gives the same result without ordering.\n2. Five routes use a mid-path `{node_id:path}` in FastAPI (`/streams/{node_id}/mjpeg`, `/hls/...`, `/snapshot`, `/webrtc`, `/webrtc/candidate`); A4 matches one raw segment there. Node IDs are mDNS instance names (dots, no `/`), so only IDs containing `/` change; raw `%2F` is passed through undecoded, where Starlette decoded it.\n3. Overlays (`/api/v1/overlays`) live in a list inside `build_app` (`api.py:11939`), are lost on restart and are never rendered; `overlay_sources.OverlayManager` is not constructed anywhere, and the `broadcast.ScreenBroadcast` code that imports `OverlaySource` is never instantiated.\n4. `POST /api/v1/codecs/resolve` is a read (`_READ_POST_EXACT`).\n5. The input WebSocket checks the scope itself after `_ws_auth_context` and closes with 4001/4003; under the core edge the scope is checked before the upgrade.\n6. `stream.codec_changed` is published from two places with different fields (`api.py:11358` adds `applied` for node-side encoders).",
+    "Resolved by K-core.2 (VS-NODE-CREDENTIAL, VS-NODEVIEW): JSON control calls to nodes (WebRTC offer and candidate, codec get/set) use `nodes.http`; node HLS segments, node snapshots and soft-node MJPEG read by the local ffmpeg use a scoped node-credential handle (`nodes.credential.open`, path prefix `/stream`, `/display/snapshot` or the soft-node MJPEG path, TTL up to 300 s, renewed per session) through the core node gateway (`node-gateway` lease) or as an edge forward to the client; `nodes.credential.revoke` ends it when a stream stops. Node tokens never reach video-streams, and `StreamManager.update_node_token` becomes a no-op because the gateway injects the current token. `StreamManager.node_api_endpoint` reads `stream_port` from `nodeView`, which now lists it with `stream_path`."
+  ],
+  "sections": [
+    {
+      "title": "Consumed by media",
+      "body": [
+        "For media Codex review. Media (A3 capability `media`) depends on video-streams only (A3 table). The evidence is three A2 import edges and one A1 route edge; a search of every media module (`media_*`, `jellyfin_*`, `delivery_offers`, `voice_seerr`, `plugins/media-router`, `plugins/jellyfin-share`) and of the media handlers in `controller/api.py` for `codec_manager`, `routing`, `stream`, `stream_router`, `display_capture`, `rtp_receiver`, `edid` and `overlay_sources` found nothing else. Media does not call `StreamManager`, `CodecManager`, `DisplayCaptureManager`, the routing graph or any video-streams route, and subscribes to no video-streams topic.",
+        "| Media site | Imports from video-streams | Used for |\n|---|---|---|\n| `controller/media_hls.py:20-26` (module import) | `routing.formats.SubtitleFormat`, `routing.formats.VideoFormat` | Types of `hls_subtitle_burn_in_support(video, subtitle)` (`media_hls.py:193`). |\n| `controller/media_hls.py:21,25` | `routing.ffmpeg_provider.FfmpegBuildInventory`, `discover_ffmpeg_build` | `package_hls_vod` (`media_hls.py:502`, `590`) inventories the FFmpeg build it then runs itself, and checks encoder/decoder support. |\n| `controller/media_hls.py:22,26` | `routing.probe.ProbeError`, `probe_local_file`, `run_bounded_output` | `probe_local_file(source)` (`media_hls.py:551`) for the source presentation; `run_bounded_output` runs ffprobe on the published playlist (`media_hls.py:463`). |\n| `controller/jellyfin_compat.py:1512-1516` (lazy) | `routing.probe.probe_local_file` | PlaybackInfo: probes the verified local file in a thread. |\n| `controller/api.py:2534` `GET /api/v1/media/offers/{offer_id}/tracks` (A1 route edge, lazy import at `2546`/`2552`) | `routing.probe.probe_local_file`, `probe_av1_rfc6381_codec` | Track choices and the exact AV1 RFC 6381 codec string for a verified ready offer. |",
+        "All of these are **library code**, not service calls. The functions are pure apart from running `ffprobe`/`ffmpeg` as bounded subprocesses (`run_bounded_output`: no shell, time and size limits) on a path the caller already holds; they keep no video-streams state. In every call the file is media's own: media resolves and authorizes it (`open_verified_media_file`, `resolve_registered_local_path`, configured source roots) before probing. Making them RPC operations would make video-streams read media's library files (a storage lease it should not hold) or would move file bytes over IPC; neither fits *control only*.",
+        "Proposed contract position, for review: **video-streams provides no RPC operation to media.** `routing/probe.py`, `routing/ffmpeg_provider.py` and the presentation types of `routing/formats.py` (`MediaPresentationFormat`, `VideoFormat`, `AudioFormat`, `SubtitleFormat`, `PropertyEvidence`) become a shared library (Python package and Rust crate, next to `ozma-encode`), linked by both capabilities and versioned with the SDK, so `R-media.impl` does not wait on video-streams. Until then, `S-media`/`L-media` keep importing the Python modules in the legacy worker. The media requirement on `org.ozma.controller.video-streams` stays in the A3 table and in media's manifest (no methods), so the dependency order (video-streams before media) is kept; drop it in K-media if media Codex agrees the edge is library-only.",
+        "What media relies on in those functions, so a shared library must keep it: `probe_local_file(path, *, ffprobe=None, timeout_seconds=15.0, evidence_ttl=24h, now=None) -> MediaPresentationFormat` (raises `ProbeError`; `OZMA_FFPROBE` selects the binary; evidence carries observation time and TTL); `probe_av1_rfc6381_codec(path, *, timeout_seconds=5.0) -> str | None` (`av01.P.LLT.DD` from the sequence header via `ffmpeg -bsf:v trace_headers`); `run_bounded_output(args, timeout_seconds, *, max_output_bytes=2 MiB, merge_stderr=False) -> bytes` (raises `ProbeError` on non-zero exit, timeout or size); `discover_ffmpeg_build(ffmpeg=None, ffprobe=None, *, timeout_seconds=10.0) -> FfmpegBuildInventory` (`OZMA_FFMPEG`/`OZMA_FFPROBE`; `revision` and `execution_instance_id` are stable fingerprints of version, configuration and encoder/decoder/filter tables); `FfmpegBuildInventory.to_dict()`, `MediaPresentationFormat.to_dict()` field names as persisted by media. `routing/probe.py`, `routing/formats.py`, `routing/ffmpeg_provider.py` and the media modules have uncommitted working-tree changes at the A3 inventory hash, so review against the hash in `capabilities/index.json`.",
+        "Not consumed by media, for the record: the routing graph and intents (`/api/v1/routing/*`), `routing/ffmpeg_executor.py` and `routing/pipeline.py` (controller-side transform pipelines), codec configuration, display capture and the stream routes. `media_router.py` says the routing engine \"remains responsible for the signal path\", but it plays content through Kodi/Jellyfin receivers and does not call video-streams."
+      ]
+    },
+    {
+      "title": "Consumed by other capabilities",
+      "body": [
+        "| Consumer | What | How it is served |\n|---|---|---|\n| broadcast (`gaming/capture_to_moonlight.py:200,481,527`, `gaming/scenario_app_mapping.py:226`, `obs_studio.py:501`) | capture sources and their cards | `display_capture.get_source`, `display_capture.get_sources`, `display_capture.list_sources` |\n| broadcast (`gaming/capture_to_moonlight.py:32`, `broadcast.py:58,107`) | imports `CaptureCard`, `DisplayCaptureManager`, `DisplaySource`, `OverlaySource` | types only; the RPC responses carry `DisplaySource.to_dict()`. The `OverlaySource` use is dead code (no `ScreenBroadcast` is built). |\n| cameras (`camera_manager.py:395-398`) | `CodecConfig`, `get_config`, `get_ffmpeg_args` | `codec_manager.get_config`, `codec_manager.get_ffmpeg_args`: ffmpeg arguments, cameras run ffmpeg itself |\n| input (`hid.py:411,471,475`; `api.py` `HIDForwarder` wiring `main.py:422`) | VNC key and pointer injection, VNC size | `stream.send_key`, `stream.send_pointer`, `stream.vnc_dimensions` |\n| remote-access (`terminal_bridge.py:527`, `api.py:12804` clipboard OCR, `api.py:12966` remote view, `ssh_bastion.py:358`) | one JPEG frame of a node display | `stream.get_snapshot`, which returns a data-plane reference, not the frame (VS-SNAPSHOT) |\n| rpa-vision (`ocr_triggers.py:220`, `main.py:478,503`) | active capture sources | `display_capture.list_sources`; `AutomationEngine` and `TestBench` receive the manager but only test it for presence |\n| rpa-vision (`api.py:9778` `POST /api/v1/captures/{source_id}/ocr`) | reads `controller/static/captures/<id>/seg_*.ts` from disk | not served; see VS-STATIC |"
+      ]
+    },
+    {
+      "title": "Media-bearing routes",
+      "body": [
+        "These routes answer with media bytes today. Through the core edge those bytes would travel as `stream` frames over capability IPC, which the plan forbids. They are declared so the route set matches A3; each needs a cutover decision (VS-MEDIA-ROUTES): either the route answers with a redirect or a short-lived reference to a video-streams data-plane listener (`media-http` port lease) or to the node itself, or the client moves to ozma-transport/WebRTC. Node-sourced rows (HLS, snapshot) are served by an edge forward under K-core.2; the others remain open.",
+        "| Route | Bytes | Source |\n|---|---|---|\n| `GET /api/v1/streams/{node_id}/mjpeg` | `multipart/x-mixed-replace` MJPEG, unbounded | local VNC capture or soft-node stream |\n| `GET /api/v1/captures/{source_id}/mjpeg` | `multipart/x-mixed-replace` MJPEG, unbounded | HDMI capture card |\n| `GET /api/v1/streams/{node_id}/hls/{filename:path}` | HLS playlist and MPEG-TS segments | proxied from the node's `/stream/...` with the node token, 10 s |\n| `GET /api/v1/streams/{node_id}/snapshot` | one JPEG | proxied from the node's `/display/snapshot` |\n| `GET /api/v1/remote/{node_id}/screenshot` | one JPEG | node snapshot, else first MJPEG frame |",
+        "Not routes in A3, but media bytes all the same: the HLS output of local VNC streams (`controller/static/streams/<node>/`) and of capture cards and RTP receivers (`controller/static/captures/<id>/`) is served by the core's root `StaticFiles` mount (`api.py:19094`), at the URLs `GET /api/v1/streams` and `GET /api/v1/captures` return (`/streams/<node>/stream.m3u8`, `/captures/<id>/stream.m3u8`)."
+      ]
+    }
+  ],
+  "open_issues": [
+    {
+      "id": "VS-MEDIA-ROUTES",
+      "text": "five media-bearing routes (`streams.node_id.mjpeg.read`, `captures.source_id.mjpeg.read`, `streams.node_id.hls.filename.read`, `streams.node_id.snapshot.read`, `remote.node_id.screenshot.read`) return media bytes; forwarding them through the core would put media on capability IPC. K-core.2 settles the node-sourced cases: the HLS proxy, the node snapshot and the screenshot's node-snapshot branch answer with an edge forward (`nodes.credential.open` with `for_request`, response header `ozma-node-forward`), so the edge streams the node's bytes to the client. Still open: bytes produced by video-streams itself (local VNC and capture-card MJPEG, the screenshot's first-MJPEG-frame fallback, soft-node MJPEG re-encoded locally). Proposal: a video-streams `media-http` data-plane listener (`port` lease) and a short-lived signed reference that the route returns as a 307, decided before `S-video-streams`/`R-video-streams.cut`; the MJPEG routes are also unbounded, beyond the 300000 ms route timeout."
+    },
+    {
+      "id": "VS-STATIC",
+      "text": "HLS output under `controller/static/streams/` and `controller/static/captures/` is served by the core's root StaticFiles mount, not by a video-streams route, and rpa-vision's `POST /api/v1/captures/{source_id}/ocr` reads `controller/static/captures/<id>/seg_*.ts` from disk (`api.py:9795`). The core must not serve capability output; video-streams needs its own data-plane listener (and rpa-vision a frame reference) before the split."
+    },
+    {
+      "id": "VS-SNAPSHOT",
+      "text": "legacy `StreamManager.get_snapshot` returns JPEG bytes to remote-access (terminal bridge, clipboard OCR, remote view) and rpa-vision; `stream.get_snapshot` here returns a data-plane reference instead (`rpc.stream.get_snapshot.response`), which nothing serves yet. Callers and the reference format need agreement with remote-access and rpa-vision in their K-x."
+    },
+    {
+      "id": "VS-INPUT-CYCLE",
+      "text": "`routing/device_projection.py:94` imports `hid.input_device_kinds` from input, while input depends on video-streams (A3). The function is a 9-line pure classifier of evdev capabilities (`hid.py:56`); move it into video-streams or a shared library rather than adding a requirement, which would make a cycle. A3 records no video-streams -> input edge."
+    },
+    {
+      "id": "VS-CAPTURE-DEVICE",
+      "text": "broadcast's `CaptureToMoonlightManager` opens the capture card at `DisplaySource.card.path` (`gaming/capture_to_moonlight.py:209-212`) while video-streams holds it for its own ffmpeg pipeline. With leases, either broadcast takes a device lease on the card (exclusive use conflicts with `video-capture` here) or video-streams hands broadcast a stream instead of a device path."
+    }
+  ],
+  "defs": {
+    "video-streams.resolution": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "width",
+        "height",
+        "fps",
+        "aspect_ratio"
+      ],
+      "properties": {
+        "width": {
+          "type": "integer"
+        },
+        "height": {
+          "type": "integer"
+        },
+        "fps": {
+          "type": "integer"
+        },
+        "aspect_ratio": {
+          "type": "string"
+        }
+      },
+      "description": "display_capture.Resolution.to_dict()"
+    },
+    "video-streams.capture_card": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "name",
+        "formats",
+        "max_width",
+        "max_height",
+        "max_fps",
+        "is_hdmi",
+        "aspect_ratio",
+        "current_resolution",
+        "resolutions",
+        "edid_available"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "V4L2 device, e.g. /dev/video0"
+        },
+        "name": {
+          "type": "string"
+        },
+        "formats": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "max_width": {
+          "type": "integer"
+        },
+        "max_height": {
+          "type": "integer"
+        },
+        "max_fps": {
+          "type": "integer"
+        },
+        "is_hdmi": {
+          "type": "boolean"
+        },
+        "aspect_ratio": {
+          "type": "string"
+        },
+        "current_resolution": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/video-streams.resolution"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "resolutions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/video-streams.resolution"
+          }
+        },
+        "edid_available": {
+          "type": "boolean"
+        }
+      },
+      "description": "display_capture.CaptureCard.to_dict()"
+    },
+    "video-streams.display_source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "card",
+        "stream_path",
+        "active",
+        "aspect_ratio"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "hdmi-<n>"
+        },
+        "card": {
+          "$ref": "#/$defs/video-streams.capture_card"
+        },
+        "stream_path": {
+          "type": "string",
+          "description": "legacy static URL of the HLS playlist (/captures/<id>/stream.m3u8), see VS-STATIC"
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "aspect_ratio": {
+          "type": "string"
+        }
+      },
+      "description": "display_capture.DisplaySource.to_dict(); the process handle and MJPEG frame buffer stay inside video-streams"
+    },
+    "video-streams.codec_config": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "codec": {
+          "type": "string",
+          "default": "h264",
+          "description": "h264, h265, av1, vp9, mjpeg, ndi, raw"
+        },
+        "bitrate": {
+          "type": "string",
+          "default": "8M"
+        },
+        "quality": {
+          "type": "integer",
+          "default": -1,
+          "description": "CRF/QP; -1 uses bitrate mode"
+        },
+        "preset": {
+          "type": "string",
+          "default": ""
+        },
+        "profile": {
+          "type": "string",
+          "default": ""
+        },
+        "keyint": {
+          "type": "integer",
+          "default": 60
+        },
+        "bframes": {
+          "type": "integer",
+          "default": 0
+        },
+        "latency_mode": {
+          "type": "string",
+          "default": "realtime"
+        },
+        "pixel_format": {
+          "type": "string",
+          "default": "nv12"
+        },
+        "max_width": {
+          "type": "integer",
+          "default": 0
+        },
+        "max_fps": {
+          "type": "integer",
+          "default": 0
+        },
+        "hw_accel": {
+          "type": "string",
+          "default": "auto",
+          "description": "auto, nvenc, vaapi, qsv, v4l2m2m, software"
+        }
+      },
+      "description": "codec_manager.CodecConfig. Note: legacy to_dict() omits pixel_format and max_fps, and from_dict() ignores unknown keys."
+    },
+    "video-streams.node_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "core node ID (mDNS instance name)"
+    }
+  },
+  "rpc": {
+    "display_capture.list_sources": {
+      "legacy": [
+        "display_capture.list_sources"
+      ],
+      "location": "controller/display_capture.py:440",
+      "description": "Every capture source as `DisplaySource.to_dict()`; empty when no capture card is present.",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "response": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/video-streams.display_source"
+        }
+      }
+    },
+    "display_capture.get_source": {
+      "legacy": [
+        "display_capture.get_source"
+      ],
+      "location": "controller/display_capture.py:443",
+      "description": "One capture source, or null. Legacy returns the `DisplaySource` object; consumers read `card.path`, `card.name`, `card.resolutions`, `card.max_width`, `card.max_height`, all in `to_dict()`.",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "source_id"
+        ],
+        "properties": {
+          "source_id": {
+            "type": "string"
+          }
+        }
+      },
+      "response": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/video-streams.display_source"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "display_capture.get_sources": {
+      "legacy": [
+        "display_capture.get_sources"
+      ],
+      "location": "controller/display_capture.py:446",
+      "description": "All capture sources keyed by source ID.",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "response": {
+        "type": "object",
+        "additionalProperties": {
+          "$ref": "#/$defs/video-streams.display_source"
+        }
+      }
+    },
+    "codec_manager.get_config": {
+      "legacy": [
+        "codec_manager.get_config"
+      ],
+      "location": "controller/codec_manager.py:344",
+      "description": "Codec configuration for a source ID, falling back to `default`.",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "source_id"
+        ],
+        "properties": {
+          "source_id": {
+            "type": "string"
+          }
+        }
+      },
+      "response": {
+        "$ref": "#/$defs/video-streams.codec_config"
+      }
+    },
+    "codec_manager.get_ffmpeg_args": {
+      "legacy": [
+        "codec_manager.get_ffmpeg_args"
+      ],
+      "location": "controller/codec_manager.py:325",
+      "description": "ffmpeg encoder arguments (`-init_hw_device`, `-vf`, `-c:v` and flags) for a configuration resolved against the probed encoders. The caller runs ffmpeg; no media passes.",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "config": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/video-streams.codec_config"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "source_id": {
+            "type": "string",
+            "default": ""
+          }
+        }
+      },
+      "response": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "stream.send_key": {
+      "legacy": [
+        "stream.send_key"
+      ],
+      "location": "controller/stream.py:526",
+      "description": "Inject a key press or release into the node's VNC or soft-node session. Unknown nodes are ignored, as in legacy.",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "node_id",
+          "key",
+          "down"
+        ],
+        "properties": {
+          "node_id": {
+            "$ref": "#/$defs/video-streams.node_id"
+          },
+          "key": {
+            "type": "string",
+            "description": "key name as in hid.py X11 keysym names"
+          },
+          "down": {
+            "type": "boolean"
+          }
+        }
+      },
+      "response": {
+        "type": "null"
+      }
+    },
+    "stream.send_pointer": {
+      "legacy": [
+        "stream.send_pointer"
+      ],
+      "location": "controller/stream.py:519",
+      "description": "Send a pointer event in display pixels; `buttons` is the VNC button bitmask.",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "node_id",
+          "x",
+          "y",
+          "buttons"
+        ],
+        "properties": {
+          "node_id": {
+            "$ref": "#/$defs/video-streams.node_id"
+          },
+          "x": {
+            "type": "integer"
+          },
+          "y": {
+            "type": "integer"
+          },
+          "buttons": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "response": {
+        "type": "null"
+      }
+    },
+    "stream.vnc_dimensions": {
+      "legacy": [
+        "stream.vnc_dimensions"
+      ],
+      "location": "controller/stream.py:478",
+      "description": "Width and height of the node's local VNC capture, or null when the node has none.",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "node_id"
+        ],
+        "properties": {
+          "node_id": {
+            "$ref": "#/$defs/video-streams.node_id"
+          }
+        }
+      },
+      "response": {
+        "anyOf": [
+          {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "minItems": 2,
+            "maxItems": 2
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "stream.get_snapshot": {
+      "legacy": [
+        "stream.get_snapshot"
+      ],
+      "location": "controller/stream.py:507",
+      "description": "Where to fetch one current JPEG frame of the node's display. Legacy returns the JPEG bytes (first MJPEG frame); the contract returns a reference on the video-streams data plane instead, because frames do not cross capability IPC (VS-SNAPSHOT).",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "node_id"
+        ],
+        "properties": {
+          "node_id": {
+            "$ref": "#/$defs/video-streams.node_id"
+          }
+        }
+      },
+      "response": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "available"
+        ],
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "content_type": {
+            "const": "image/jpeg"
+          },
+          "url": {
+            "type": "string",
+            "description": "single-use URL on the video-streams data plane (media-http lease)"
+          },
+          "expires_ms": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "x-ozma-todo": "VS-SNAPSHOT: reference format pending agreement with remote-access and rpa-vision"
+      }
+    }
+  },
+  "rpc_decisions": {
+    "display_capture.<reference>": "Not an operation. The manager is injected whole into broadcast's `ScenarioAppMapper` (`main.py:772`), which calls `get_source` (`gaming/scenario_app_mapping.py:226`), and into rpa-vision's `AutomationEngine` (`main.py:478`, stored at `automation.py:151`, never called) and `TestBench` (`main.py:503`, only tested for presence at `testbench.py:313`). Served by `display_capture.get_source` and `display_capture.list_sources`.",
+    "state.routing_graph": "RES-11: the routing graph leaves AppState. Readers are the `/api/v1/graph` and `/api/v1/routing` handlers and `routing/binding_loop.py`, all video-streams; no other capability reads it.",
+    "state.routing_engine": "RES-11: `Router` moves with the graph into video-streams; read only by video-streams handlers.",
+    "state.measurement_store": "RES-11: measurement state is internal to video-streams.",
+    "state.monitoring_journal": "RES-11: journal of routing state changes is internal to video-streams; the core's journal records on add/remove node (`state.py:372-385`, `432`) become video-streams' reaction to `node.*`.",
+    "state.metric_store": "RES-11: internal to video-streams.",
+    "state.trend_alert_manager": "RES-11: internal to video-streams.",
+    "state.pipeline_cache": "RES-11: invalidated by video-streams on `node.*` and `focus.changed` instead of by the core.",
+    "state.measurement_engine": "RES-11: internal to video-streams.",
+    "state.binding_registry": "RES-11: internal to video-streams.",
+    "state.binding_loop": "RES-11: internal to video-streams; it reads `active_node_id` and node presence through `focus.active` and `nodes.list`."
+  },
+  "events": {
+    "publish": {
+      "org.ozma.controller.video-streams.stream.codec_changed": {
+        "schema": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "node_id",
+            "encoder",
+            "hw_type"
+          ],
+          "properties": {
+            "node_id": {
+              "type": "string"
+            },
+            "encoder": {
+              "type": "string"
+            },
+            "hw_type": {
+              "type": "string",
+              "description": "vaapi, nvenc, qsv or software for local encoders; the requested hw_accel for node-side encoders"
+            },
+            "applied": {
+              "type": "boolean",
+              "description": "node-side encoders only (api.py:11358)"
+            }
+          }
+        }
+      }
+    }
+  },
+  "requires_methods": {
+    "core": {
+      "methods": [
+        "focus.active",
+        "nodes.credential.open",
+        "nodes.credential.revoke",
+        "nodes.get",
+        "nodes.http",
+        "nodes.list",
+        "settings.get"
+      ],
+      "reason": "`nodes.list` for `state.nodes` reads (stream.py:415, rtp_receiver.py:117, routing/builder.py:122, main.py:1062); `nodes.get` for `state.nodes.get` in the HLS, snapshot, screenshot, WebRTC and codec handlers (api.py:9962, 10073, 10104, 12737, 11309); `focus.active` for `active_node_id` in routing/binding_loop.py:92 and builder rebuilds; `nodes.http` for node API calls (node_auth import, stream.py:28); `settings.get` for the `settings` lease; `nodes.credential.open`/`nodes.credential.revoke` for node HLS, snapshot and soft-node MJPEG bytes (`stream.py:28` token headers on long-lived streams, `api.py:9962`, `10073`, `10104`), which exceed `nodes.http`'s 32 KiB and must not cross IPC"
+    }
+  },
+  "manifest": {
+    "resources": [
+      {
+        "id": "video-capture",
+        "kind": "device",
+        "name": "/dev/video*",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "gpu-encode",
+        "kind": "device",
+        "name": "/dev/dri/renderD*",
+        "use": "shared",
+        "share_within": "mesh",
+        "access": "read-write"
+      },
+      {
+        "id": "input-devices",
+        "kind": "device",
+        "name": "/dev/input/event*",
+        "use": "shared",
+        "share_within": "mesh",
+        "access": "read"
+      },
+      {
+        "id": "usb-sysfs",
+        "kind": "device",
+        "name": "/sys/bus/usb/devices",
+        "use": "shared",
+        "share_within": "mesh",
+        "access": "read"
+      },
+      {
+        "id": "streams-output",
+        "kind": "storage",
+        "name": "video-streams/streams",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "captures-output",
+        "kind": "storage",
+        "name": "video-streams/captures",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "state",
+        "kind": "storage",
+        "name": "video-streams/state",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "settings",
+        "kind": "setting",
+        "name": "video-streams",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "rtp-receive",
+        "kind": "port",
+        "name": "udp:video_rtp_port (per node, advertised in mDNS; default 5004)",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "node-api",
+        "kind": "network",
+        "name": "node HTTP API for media bytes (HLS, snapshot, soft-node MJPEG) through the core node gateway",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "core-node-gateway"
+        }
+      },
+      {
+        "id": "node-vnc",
+        "kind": "network",
+        "name": "node VNC displays",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "mesh-node-vnc"
+        }
+      },
+      {
+        "id": "stream-route-endpoints",
+        "kind": "network",
+        "name": "operator-configured stream route inputs and outputs (RTSP, RTP, SRT, RTMP, NDI)",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "video-stream-routes"
+        }
+      }
+    ]
+  },
+  "resource_notes": [
+    "`video-capture`: HDMI/USB capture cards found by `detect_capture_cards()` (`display_capture.py`, `v4l2-ctl` probe of `/dev/video*`), read by ffmpeg and written for EDID (`edid.set_edid`, `POST /api/v1/captures/{source_id}/edid`). See VS-CAPTURE-DEVICE for broadcast's direct use.",
+    "`gpu-encode`: VAAPI render nodes used for hardware encode (`CodecManager.resolve` sets `hw_device`; `-init_hw_device vaapi=hw:<device>`). NVENC/QSV need the matching device nodes on hosts that have them.",
+    "`input-devices`, `usb-sysfs`: `routing/device_projection.py:88-94` reads `/sys/bus/usb/devices`, `/sys/class/input` and opens `/dev/input/event*` with evdev to classify local USB input devices for `GET /api/v1/graph`. Read only.",
+    "`streams-output`: HLS output of local VNC captures, legacy `controller/static/streams/<node>/` (`StreamManager._static_dir`). `captures-output`: HLS of capture cards and RTP receivers, legacy `controller/static/captures/<id>/` (`display_capture.CAPTURE_DIR`, `rtp_receiver.CAPTURE_DIR`). Both are served by the core's static mount today (VS-STATIC).",
+    "`state`: `stream_routes.json` (legacy `controller/stream_routes.json`, `stream_router.py:270`) and the HLS directories of stream routes (legacy `/tmp/ozma-stream/<route>`, `stream_router.py:203`).",
+    "`settings`: `OZMA_STREAM_CODEC` (stream codec, main.py), `OZMA_WEBRTC_ICE_SERVERS` (returned by `GET /api/v1/webrtc/ice`, including TURN credentials, by design), `OZMA_FFMPEG`, `OZMA_FFPROBE` (routing/ffmpeg_provider.py, routing/probe.py).",
+    "`rtp-receive`: `RTPReceiverManager` runs ffmpeg on an SDP for each node that advertises `video_rtp_port` (`rtp_receiver.py:118-159`); the port is chosen by the node, so the lease name is a pattern until K-core exposes per-node port assignments.",
+    "Network egress is to destinations known only at run time, so each lease names an egress profile that local policy defines: `core-node-gateway` (the core's node gateway, which forwards to registered nodes' `host:api_port`/`stream_port` with the node token; JSON control calls use `nodes.http` and need no lease), `mesh-node-vnc` (`vnc_host:vnc_port`), `video-stream-routes` (operator-configured URLs). Overlay URLs (`overlay_sources`) are stored but never fetched in production (legacy note 3), so they need no lease.",
+    "No secrets: node tokens stay in the core; video-streams holds only node-credential handles (K-core.2). Listening data-plane ports for media-bearing routes are not leased yet (VS-MEDIA-ROUTES)."
+  ],
+  "http": {
+    "GET /api/v1/streams/{node_id}/mjpeg": {
+      "response": {
+        "contentMediaType": "multipart/x-mixed-replace; boundary=frame",
+        "description": "unbounded MJPEG stream, not JSON"
+      },
+      "notes": [
+        "Media-bearing route (VS-MEDIA-ROUTES)."
+      ]
+    },
+    "GET /api/v1/captures/{source_id}/mjpeg": {
+      "response": {
+        "contentMediaType": "multipart/x-mixed-replace; boundary=frame",
+        "description": "unbounded MJPEG stream, not JSON"
+      },
+      "notes": [
+        "Media-bearing route (VS-MEDIA-ROUTES)."
+      ]
+    },
+    "GET /api/v1/streams/{node_id}/hls/{filename}": {
+      "response": {
+        "contentMediaType": "application/vnd.apple.mpegurl",
+        "description": "HLS playlist (`stream.m3u8`) or MPEG-TS segment (`seg_NNNNN.ts`, video/mp2t) proxied from the node, not JSON"
+      },
+      "notes": [
+        "Media-bearing route (VS-MEDIA-ROUTES).",
+        "`filename` must match `(console-N/)?(stream.m3u8|seg_NNNNN.ts)`; anything else answers 404 `Invalid HLS file`."
+      ]
+    },
+    "GET /api/v1/streams/{node_id}/snapshot": {
+      "response": {
+        "contentMediaType": "image/jpeg",
+        "description": "one JPEG frame from the node, not JSON"
+      },
+      "notes": [
+        "Media-bearing route (VS-MEDIA-ROUTES)."
+      ]
+    },
+    "GET /api/v1/remote/{node_id}/screenshot": {
+      "response": {
+        "contentMediaType": "image/jpeg",
+        "description": "one JPEG frame, not JSON"
+      },
+      "notes": [
+        "Media-bearing route (VS-MEDIA-ROUTES)."
+      ]
+    },
+    "POST /api/v1/streams/{node_id}/webrtc": {
+      "request": {
+        "type": "object",
+        "description": "SDP offer forwarded unchanged to the node's `/webrtc/offer` (with optional `console`/`id` selector)"
+      },
+      "response": {
+        "type": "object",
+        "description": "the node's answer, passed through with its status and content type"
+      },
+      "notes": [
+        "Control only: SDP signalling; media flows browser <-> node over WebRTC."
+      ]
+    },
+    "POST /api/v1/streams/{node_id}/webrtc/candidate": {
+      "request": {
+        "type": "object",
+        "description": "one trickled ICE candidate with the `session` from the offer answer, forwarded to the node's `/webrtc/candidate`"
+      },
+      "response": {
+        "type": "object",
+        "description": "the node's reply, passed through"
+      }
+    },
+    "GET /api/v1/webrtc/ice": {
+      "response": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "iceServers"
+        ],
+        "properties": {
+          "iceServers": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "RTCIceServer objects from OZMA_WEBRTC_ICE_SERVERS, TURN credentials included"
+          }
+        }
+      }
+    },
+    "GET /api/v1/input/{node_id}/ws": {
+      "notes": [
+        "Client messages: `{\"type\": \"key\", \"key\", \"down\"}`, `{\"type\": \"pointer\", \"x\", \"y\", \"buttons\"}`, `{\"type\": \"click\", \"x\", \"y\"}`, `{\"type\": \"type\", \"text\"}`. Control only."
+      ]
+    }
+  },
+  "reviewed": {
+    "mid_path": {
+      "GET /api/v1/streams/{node_id}/hls/{filename}": {
+        "decision": "Keep the one-segment `{node_id}`: node IDs are one path segment (core NODE-ID-SEGMENT, K-core.2), so the mid-path `:path` converter matches nothing more; a client percent-encodes any reserved character.",
+        "template": "/api/v1/streams/{node_id}/hls/{filename:path}",
+        "issue": "NODE-ID-SEGMENT"
+      },
+      "GET /api/v1/streams/{node_id}/mjpeg": {
+        "decision": "Keep the one-segment `{node_id}`: node IDs are one path segment (core NODE-ID-SEGMENT, K-core.2), so the mid-path `:path` converter matches nothing more; a client percent-encodes any reserved character.",
+        "template": "/api/v1/streams/{node_id}/mjpeg",
+        "issue": "NODE-ID-SEGMENT"
+      },
+      "GET /api/v1/streams/{node_id}/snapshot": {
+        "decision": "Keep the one-segment `{node_id}`: node IDs are one path segment (core NODE-ID-SEGMENT, K-core.2), so the mid-path `:path` converter matches nothing more; a client percent-encodes any reserved character.",
+        "template": "/api/v1/streams/{node_id}/snapshot",
+        "issue": "NODE-ID-SEGMENT"
+      },
+      "POST /api/v1/streams/{node_id}/webrtc": {
+        "decision": "Keep the one-segment `{node_id}`: node IDs are one path segment (core NODE-ID-SEGMENT, K-core.2), so the mid-path `:path` converter matches nothing more; a client percent-encodes any reserved character.",
+        "template": "/api/v1/streams/{node_id}/webrtc",
+        "issue": "NODE-ID-SEGMENT"
+      },
+      "POST /api/v1/streams/{node_id}/webrtc/candidate": {
+        "decision": "Keep the one-segment `{node_id}`: node IDs are one path segment (core NODE-ID-SEGMENT, K-core.2), so the mid-path `:path` converter matches nothing more; a client percent-encodes any reserved character.",
+        "template": "/api/v1/streams/{node_id}/webrtc/candidate",
+        "issue": "NODE-ID-SEGMENT"
+      }
+    }
+  }
+}

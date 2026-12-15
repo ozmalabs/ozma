@@ -1,0 +1,463 @@
+{
+  "boot": {
+    "events": [],
+    "state": {
+      "controller-jwt.key": {
+        "mode": "0600",
+        "redacted": "key material"
+      },
+      "controller-master.key": {
+        "mode": "0600",
+        "redacted": "key material"
+      },
+      "mesh_network.json": {
+        "ignored": "mesh-connect state written by build_app; random ULA prefix"
+      },
+      "users.json": {
+        "json": {
+          "users": [
+            {
+              "connect_account_id": "",
+              "created_at": "<time:created_at:1>",
+              "display_name": "Admin",
+              "email": "",
+              "id": "<uuid:1>",
+              "last_seen": "<time:last_seen:1>",
+              "password_hash": "<argon2id:1>",
+              "role": "owner",
+              "username": "admin"
+            }
+          ]
+        },
+        "mode": "0600"
+      },
+      "users.json.lock": {
+        "lock": true,
+        "mode": "0600"
+      }
+    }
+  },
+  "description": "Controller-wide OZMA_NODE_API_TOKEN fallback: metadata flag and acceptance on node-token routes before and after a per-node revoke.",
+  "format": 1,
+  "profile": "auth-fallback",
+  "profile_config": {
+    "admin_password": "replay-admin-password-0",
+    "auth_enabled": true,
+    "node_api_token": "replay-global-node-token-0"
+  },
+  "scenario": "token-fallback",
+  "steps": [
+    {
+      "captured": {
+        "enroll_hw": true
+      },
+      "do": "http",
+      "events": [
+        {
+          "node": {
+            "api_port": 7382,
+            "capabilities": [
+              "audio",
+              "hid",
+              "video"
+            ],
+            "capture_device": "/dev/video0",
+            "display_outputs": [],
+            "fw_version": "0.1.0",
+            "host": "192.0.2.10",
+            "hw": "milkv-duos",
+            "id": "hw-1._ozma._udp.local.",
+            "last_seen": "<time:last_seen:2>",
+            "machine_class": "workstation",
+            "mesh_quic_fingerprint": "abababababababababababababababababababababababababababababababab",
+            "mesh_quic_port": 51821,
+            "mesh_transports": [
+              "wg",
+              "quic"
+            ],
+            "port": 7331,
+            "proto_major": 1,
+            "proto_minor": 0,
+            "proto_version": 1,
+            "role": "compute",
+            "stream_url": "http://192.0.2.10:7382/stream/stream.m3u8"
+          },
+          "type": "node.online"
+        }
+      ],
+      "index": 1,
+      "name": "register hardware without api_token",
+      "request": {
+        "json": {
+          "api_port": "7382",
+          "audio_sink": "",
+          "audio_type": "",
+          "cap": "hid,video,audio",
+          "capture_device": "/dev/video0",
+          "display_outputs": "[]",
+          "fw": "0.1.0",
+          "host": "192.0.2.10",
+          "hw": "milkv-duos",
+          "id": "hw-1._ozma._udp.local.",
+          "machine_class": "workstation",
+          "mesh_quic_fingerprint": "abababababababababababababababababababababababababababababababab",
+          "mesh_quic_port": "51821",
+          "mesh_transports": [
+            "wg",
+            "quic"
+          ],
+          "pci_devices": "[]",
+          "port": 7331,
+          "proto": "1",
+          "proto_major": "1",
+          "proto_minor": "0",
+          "protocol": {
+            "major": 1,
+            "minor": 0
+          },
+          "quic_port": "7384",
+          "role": "compute",
+          "stream_path": "/stream/stream.m3u8",
+          "stream_port": "7382"
+        },
+        "method": "POST",
+        "path": "/api/v1/nodes/register"
+      },
+      "response": {
+        "body": {
+          "node": {
+            "api_port": 7382,
+            "capabilities": [
+              "audio",
+              "hid",
+              "video"
+            ],
+            "capture_device": "/dev/video0",
+            "display_outputs": [],
+            "fw_version": "0.1.0",
+            "host": "192.0.2.10",
+            "hw": "milkv-duos",
+            "id": "hw-1._ozma._udp.local.",
+            "last_seen": "<time:last_seen:2>",
+            "machine_class": "workstation",
+            "mesh_quic_fingerprint": "abababababababababababababababababababababababababababababababab",
+            "mesh_quic_port": 51821,
+            "mesh_transports": [
+              "wg",
+              "quic"
+            ],
+            "port": 7331,
+            "proto_major": 1,
+            "proto_minor": 0,
+            "proto_version": 1,
+            "role": "compute",
+            "stream_url": "http://192.0.2.10:7382/stream/stream.m3u8"
+          },
+          "node_enrollment_token": "<var:enroll_hw>",
+          "node_enrollment_token_required": true,
+          "node_enrollment_token_returned_once": true,
+          "ok": true
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": {
+        "controller-jwt.key": {
+          "mode": "0600",
+          "redacted": "key material"
+        },
+        "controller-master.key": {
+          "mode": "0600",
+          "redacted": "key material"
+        },
+        "mesh_network.json": {
+          "ignored": "mesh-connect state written by build_app; random ULA prefix"
+        },
+        "node_tokens.json": {
+          "json": {
+            "nodes": {
+              "hw-1._ozma._udp.local.": {
+                "source": "enrollment",
+                "token": "<var:enroll_hw>",
+                "updated_at": "<time:updated_at:1>"
+              }
+            },
+            "revoked": [],
+            "version": 1
+          },
+          "mode": "0600"
+        },
+        "users.json": {
+          "json": {
+            "users": [
+              {
+                "connect_account_id": "",
+                "created_at": "<time:created_at:1>",
+                "display_name": "Admin",
+                "email": "",
+                "id": "<uuid:1>",
+                "last_seen": "<time:last_seen:1>",
+                "password_hash": "<argon2id:1>",
+                "role": "owner",
+                "username": "admin"
+              }
+            ]
+          },
+          "mode": "0600"
+        },
+        "users.json.lock": {
+          "lock": true,
+          "mode": "0600"
+        }
+      }
+    },
+    {
+      "captured": {
+        "admin_jwt": true
+      },
+      "do": "login",
+      "events": [],
+      "index": 2,
+      "name": "legacy admin login",
+      "request": {
+        "json": {
+          "password": "replay-admin-password-0"
+        },
+        "method": "POST",
+        "path": "/api/v1/auth/token"
+      },
+      "response": {
+        "body": {
+          "expires_in": 86400,
+          "scopes": [
+            "read",
+            "write",
+            "admin"
+          ],
+          "token": "<var:admin_jwt>"
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "body.fallback_configured": true,
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 3,
+      "name": "metadata shows fallback configured",
+      "request": {
+        "headers": {
+          "Authorization": "Bearer <var:admin_jwt>"
+        },
+        "method": "GET",
+        "path": "/api/v1/nodes/hw-1._ozma._udp.local./token"
+      },
+      "response": {
+        "body": {
+          "configured": true,
+          "fallback_configured": true,
+          "node_id": "hw-1._ozma._udp.local.",
+          "revoked": false,
+          "source": "enrollment",
+          "updated_at": "<time:updated_at:1>"
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "index": 4,
+      "name": "global node token accepted",
+      "request": {
+        "headers": {
+          "Authorization": "Bearer replay-global-node-token-0"
+        },
+        "method": "GET",
+        "path": "/api/v1/turn/credentials",
+        "query": {
+          "node_id": "hw-1._ozma._udp.local."
+        }
+      },
+      "response": {
+        "body": {
+          "detail": {
+            "code": "turn_not_configured",
+            "message": "TURN credential issuance is not configured"
+          }
+        },
+        "content_type": "application/json",
+        "status": 503
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 5,
+      "name": "revoke per-node token",
+      "request": {
+        "headers": {
+          "Authorization": "Bearer <var:admin_jwt>"
+        },
+        "method": "DELETE",
+        "path": "/api/v1/nodes/hw-1._ozma._udp.local./token"
+      },
+      "response": {
+        "body": {
+          "cleared": true,
+          "configured": false,
+          "fallback_configured": true,
+          "node_id": "hw-1._ozma._udp.local.",
+          "ok": true,
+          "revoked": true,
+          "source": null,
+          "updated_at": null
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": {
+        "controller-jwt.key": {
+          "mode": "0600",
+          "redacted": "key material"
+        },
+        "controller-master.key": {
+          "mode": "0600",
+          "redacted": "key material"
+        },
+        "mesh_network.json": {
+          "ignored": "mesh-connect state written by build_app; random ULA prefix"
+        },
+        "node_tokens.json": {
+          "json": {
+            "nodes": {},
+            "revoked": [
+              "hw-1._ozma._udp.local."
+            ],
+            "version": 1
+          },
+          "mode": "0600"
+        },
+        "users.json": {
+          "json": {
+            "users": [
+              {
+                "connect_account_id": "",
+                "created_at": "<time:created_at:1>",
+                "display_name": "Admin",
+                "email": "",
+                "id": "<uuid:1>",
+                "last_seen": "<time:last_seen:1>",
+                "password_hash": "<argon2id:1>",
+                "role": "owner",
+                "username": "admin"
+              }
+            ]
+          },
+          "mode": "0600"
+        },
+        "users.json.lock": {
+          "lock": true,
+          "mode": "0600"
+        }
+      }
+    },
+    {
+      "do": "http",
+      "events": [],
+      "index": 6,
+      "name": "global node token still accepted after revoke",
+      "request": {
+        "headers": {
+          "Authorization": "Bearer replay-global-node-token-0"
+        },
+        "method": "GET",
+        "path": "/api/v1/turn/credentials",
+        "query": {
+          "node_id": "hw-1._ozma._udp.local."
+        }
+      },
+      "response": {
+        "body": {
+          "detail": {
+            "code": "turn_not_configured",
+            "message": "TURN credential issuance is not configured"
+          }
+        },
+        "content_type": "application/json",
+        "status": 503
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 401
+      },
+      "expect_ok": true,
+      "index": 7,
+      "name": "revoked per-node token rejected",
+      "request": {
+        "headers": {
+          "Authorization": "Bearer <var:enroll_hw>"
+        },
+        "method": "GET",
+        "path": "/api/v1/turn/credentials",
+        "query": {
+          "node_id": "hw-1._ozma._udp.local."
+        }
+      },
+      "response": {
+        "body": {
+          "detail": {
+            "code": "mesh_node_token_required",
+            "message": "a node bearer token is required; provision it via the controller registration response or the mesh enrollment token endpoint"
+          }
+        },
+        "content_type": "application/json",
+        "status": 401
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 401
+      },
+      "expect_ok": true,
+      "index": 8,
+      "name": "global node token is not a dashboard credential",
+      "request": {
+        "headers": {
+          "Authorization": "Bearer replay-global-node-token-0"
+        },
+        "method": "GET",
+        "path": "/api/v1/nodes"
+      },
+      "response": {
+        "body": {
+          "auth_enabled": true,
+          "error": "Authentication required"
+        },
+        "content_type": "application/json",
+        "status": 401
+      },
+      "state": "unchanged"
+    }
+  ]
+}

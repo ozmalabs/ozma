@@ -1,0 +1,109 @@
+{
+  "name": "heartbeat",
+  "profile": "open",
+  "description": "Heartbeat from a registered node, an unknown node and malformed bodies.",
+  "steps": [
+    {
+      "name": "register desktop",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/register",
+      "body_ref": "desktop",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "node before heartbeat",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/nodes/desk-1._ozma._udp.local.",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "heartbeat from registered node",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/heartbeat",
+      "json": {
+        "node_id": "desk-1._ozma._udp.local."
+      },
+      "expect": {
+        "status": 200,
+        "body.ok": true
+      }
+    },
+    {
+      "name": "node after heartbeat (last_seen changed)",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/nodes/desk-1._ozma._udp.local.",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "heartbeat from unknown node",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/heartbeat",
+      "json": {
+        "node_id": "ghost-9._ozma._udp.local."
+      },
+      "expect": {
+        "status": 404
+      }
+    },
+    {
+      "name": "heartbeat without node_id",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/heartbeat",
+      "json": {},
+      "expect": {
+        "status": 404
+      }
+    },
+    {
+      "name": "heartbeat with extra fields",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/heartbeat",
+      "json": {
+        "node_id": "desk-1._ozma._udp.local.",
+        "uptime": 12
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "heartbeat with a non-JSON body",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/heartbeat",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "raw": "not json",
+      "expect": {
+        "status": 422
+      }
+    },
+    {
+      "name": "heartbeat with non-string node_id",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/heartbeat",
+      "json": {
+        "node_id": [
+          "x"
+        ]
+      },
+      "note": "an unhashable node_id reaches dict.get: 500",
+      "defect": "D7"
+    }
+  ]
+}

@@ -1,0 +1,158 @@
+{
+  "name": "node-removal-auth",
+  "profile": "auth",
+  "description": "Node removal with auth enabled, using the ozma-node wire (the node re-registers with its stored token as api_token): a kept token authenticates while the node is absent; forget_token is undone by the node's own re-registration; a node that lost its state gets a new enrollment token.",
+  "steps": [
+    {
+      "name": "register hardware without api_token",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/register",
+      "body_ref": "hardware",
+      "body_patch": {
+        "api_token": null
+      },
+      "capture": {
+        "enroll1": "body.node_enrollment_token"
+      },
+      "expect": {
+        "status": 200,
+        "body.node_enrollment_token_returned_once": true
+      }
+    },
+    {
+      "name": "remove hardware, keep token",
+      "do": "internal",
+      "op": "nodes_remove",
+      "node_id": "hw-1._ozma._udp.local.",
+      "forget_token": false
+    },
+    {
+      "name": "kept token authenticates for an absent node",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/turn/credentials",
+      "query": {
+        "node_id": "hw-1._ozma._udp.local."
+      },
+      "headers": {
+        "Authorization": "Bearer ${enroll1}"
+      },
+      "note": "node-token identity does not require a registered node"
+    },
+    {
+      "name": "node re-registers with its stored token",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/register",
+      "body_ref": "hardware",
+      "body_patch": {
+        "api_token": "${enroll1}"
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "remove hardware and forget its token",
+      "do": "internal",
+      "op": "nodes_remove",
+      "node_id": "hw-1._ozma._udp.local.",
+      "forget_token": true
+    },
+    {
+      "name": "forgotten token is rejected",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/turn/credentials",
+      "query": {
+        "node_id": "hw-1._ozma._udp.local."
+      },
+      "headers": {
+        "Authorization": "Bearer ${enroll1}"
+      },
+      "expect": {
+        "status": 401
+      }
+    },
+    {
+      "name": "node re-registers with its stored token after forget",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/register",
+      "body_ref": "hardware",
+      "body_patch": {
+        "api_token": "${enroll1}"
+      },
+      "expect": {
+        "status": 200
+      },
+      "defect": "D2",
+      "note": "the forgotten token is adopted again as a registration token"
+    },
+    {
+      "name": "forgotten token works again",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/turn/credentials",
+      "query": {
+        "node_id": "hw-1._ozma._udp.local."
+      },
+      "headers": {
+        "Authorization": "Bearer ${enroll1}"
+      },
+      "defect": "D2"
+    },
+    {
+      "name": "remove and forget again",
+      "do": "internal",
+      "op": "nodes_remove",
+      "node_id": "hw-1._ozma._udp.local.",
+      "forget_token": true
+    },
+    {
+      "name": "node without stored state re-registers",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/register",
+      "body_ref": "hardware",
+      "body_patch": {
+        "api_token": null
+      },
+      "capture": {
+        "enroll2": "body.node_enrollment_token"
+      },
+      "expect": {
+        "status": 200,
+        "body.node_enrollment_token_returned_once": true
+      }
+    },
+    {
+      "name": "new enrollment token accepted",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/turn/credentials",
+      "query": {
+        "node_id": "hw-1._ozma._udp.local."
+      },
+      "headers": {
+        "Authorization": "Bearer ${enroll2}"
+      }
+    },
+    {
+      "name": "old token rejected",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/turn/credentials",
+      "query": {
+        "node_id": "hw-1._ozma._udp.local."
+      },
+      "headers": {
+        "Authorization": "Bearer ${enroll1}"
+      },
+      "expect": {
+        "status": 401
+      }
+    }
+  ]
+}

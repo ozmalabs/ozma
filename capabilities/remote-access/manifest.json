@@ -1,0 +1,371 @@
+{
+  "schema": "org.ozma.controller-capability/1",
+  "manifest": {
+    "id": "remote-access",
+    "version": "0.1.0",
+    "contract": {
+      "major": 1,
+      "minor": 1
+    },
+    "implementation": "python-process",
+    "origin": {
+      "kind": "in-tree"
+    },
+    "entrypoint": "controller.guacamole:GuacamoleManager",
+    "worker_group": "legacy",
+    "provides": [
+      {
+        "contract": "org.ozma.controller.remote-access",
+        "major": 1,
+        "minor": 0
+      }
+    ],
+    "requires": [
+      {
+        "contract": "org.ozma.controller.core",
+        "major": 1,
+        "min_minor": 2,
+        "methods": [
+          "focus.active",
+          "nodes.credential.open",
+          "nodes.credential.revoke",
+          "nodes.get",
+          "nodes.http",
+          "nodes.list",
+          "settings.get",
+          "users.authenticate",
+          "users.find"
+        ]
+      },
+      {
+        "contract": "org.ozma.controller.input",
+        "major": 1,
+        "min_minor": 0,
+        "methods": [
+          "hid.send_reports"
+        ]
+      },
+      {
+        "contract": "org.ozma.controller.observability",
+        "major": 1,
+        "min_minor": 0,
+        "methods": [
+          "notifications.on_event"
+        ]
+      },
+      {
+        "contract": "org.ozma.controller.video-streams",
+        "major": 1,
+        "min_minor": 0,
+        "methods": [
+          "stream.get_snapshot"
+        ]
+      }
+    ],
+    "routes": [
+      {
+        "id": "guacamole.connections.read",
+        "path": "/api/v1/guacamole/connections",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "guacamole.deploy.write",
+        "path": "/api/v1/guacamole/deploy",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "guacamole.deployment.read",
+        "path": "/api/v1/guacamole/deployment",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "guacamole.status.read",
+        "path": "/api/v1/guacamole/status",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "guacamole.teardown.write",
+        "path": "/api/v1/guacamole/teardown",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "guacamole.users.read",
+        "path": "/api/v1/guacamole/users",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "guacamole.users.write",
+        "path": "/api/v1/guacamole/users",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "remote.sessions.read",
+        "path": "/api/v1/remote/sessions",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "remote.node_id.clipboard.read",
+        "path": "/api/v1/remote/{node_id}/clipboard",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "remote.node_id.clipboard.write",
+        "path": "/api/v1/remote/{node_id}/clipboard",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "remote.node_id.privacy.write",
+        "path": "/api/v1/remote/{node_id}/privacy",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "remote.node_id.terminal.ws.ws",
+        "path": "/api/v1/remote/{node_id}/terminal/ws",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "websocket",
+        "max_message_bytes": 1048576
+      },
+      {
+        "id": "remote.node_id.view.read",
+        "path": "/api/v1/remote/{node_id}/view",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "remote.node_id.ws.ws",
+        "path": "/api/v1/remote/{node_id}/ws",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "websocket",
+        "max_message_bytes": 262144
+      },
+      {
+        "id": "remote.session_id.approve.admin",
+        "path": "/api/v1/remote/{session_id}/approve",
+        "methods": [
+          "POST"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "remote.session_id.reject.admin",
+        "path": "/api/v1/remote/{session_id}/reject",
+        "methods": [
+          "POST"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "terminal.create.write",
+        "path": "/api/v1/terminal/create",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "terminal.sessions.read",
+        "path": "/api/v1/terminal/sessions",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "terminal.session_id.close.write",
+        "path": "/api/v1/terminal/{session_id}/close",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "terminal.session_id.resize.write",
+        "path": "/api/v1/terminal/{session_id}/resize",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "terminal.session_id.ws.ws",
+        "path": "/api/v1/terminal/{session_id}/ws",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "websocket",
+        "max_message_bytes": 16777216
+      },
+      {
+        "id": "console.node_id.public",
+        "path": "/console/{node_id:path}",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http"
+      },
+      {
+        "id": "terminal.node_id.public",
+        "path": "/terminal/{node_id:path}",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http"
+      }
+    ],
+    "events": {
+      "publish": [
+        {
+          "topic": "org.ozma.controller.remote-access.remote_desktop.active",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.remote-access.remote_desktop.consent_request",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.remote-access.remote_desktop.ended",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.remote-access.remote_desktop.privacy_changed",
+          "major": 1
+        }
+      ],
+      "subscribe": []
+    },
+    "resources": [
+      {
+        "id": "state",
+        "kind": "storage",
+        "name": "remote-access/state",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "settings",
+        "kind": "setting",
+        "name": "remote-access",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "bastion-host-key",
+        "kind": "secret",
+        "name": "remote-access/ssh-host-key",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "ssh-bastion",
+        "kind": "port",
+        "name": "tcp:2222",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "serial-ports",
+        "kind": "device",
+        "name": "/dev/ttyUSB* and /dev/ttyS* (local serial consoles)",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "pty",
+        "kind": "device",
+        "name": "/dev/ptmx (controller terminals)",
+        "use": "shared",
+        "share_within": "mesh",
+        "access": "read-write"
+      },
+      {
+        "id": "node-gateway",
+        "kind": "network",
+        "name": "node display snapshots through the core node gateway",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "core-node-gateway"
+        }
+      },
+      {
+        "id": "guacamole",
+        "kind": "network",
+        "name": "Guacamole/guacd deployment and API",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "guacamole"
+        }
+      }
+    ],
+    "dispatch": {
+      "template": {
+        "id": "controller.remote-access",
+        "revision": "1"
+      },
+      "instance_key": "singleton"
+    }
+  }
+}

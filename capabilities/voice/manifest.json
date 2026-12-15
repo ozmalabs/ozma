@@ -1,0 +1,170 @@
+{
+  "schema": "org.ozma.controller-capability/1",
+  "manifest": {
+    "id": "voice",
+    "version": "0.1.0",
+    "contract": {
+      "major": 1,
+      "minor": 1
+    },
+    "implementation": "python-process",
+    "origin": {
+      "kind": "in-tree"
+    },
+    "entrypoint": "controller.live_transcription:LiveTranscriptionManager",
+    "worker_group": "legacy",
+    "provides": [
+      {
+        "contract": "org.ozma.controller.voice",
+        "major": 1,
+        "minor": 0
+      }
+    ],
+    "requires": [
+      {
+        "contract": "org.ozma.controller.core",
+        "major": 1,
+        "min_minor": 0,
+        "methods": [
+          "settings.get"
+        ]
+      },
+      {
+        "contract": "org.ozma.controller.media",
+        "major": 1,
+        "min_minor": 0,
+        "methods": [
+          "media_index.begin_acquisition",
+          "media_index.list_acquisitions",
+          "media_index.transition_acquisition",
+          "media_router.jellyfin_get",
+          "media_router.search_jellyfin",
+          "voice_seerr.find",
+          "voice_seerr.newest_request_id",
+          "voice_seerr.request",
+          "voice_seerr.requested_movies",
+          "voice_seerr.status"
+        ]
+      }
+    ],
+    "routes": [
+      {
+        "id": "media.movie-watches.read",
+        "path": "/api/v1/media/movie-watches",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "media.movie-watches.watch_id.cancel.write",
+        "path": "/api/v1/media/movie-watches/{watch_id}/cancel",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "transcription.sessions.read",
+        "path": "/api/v1/transcription/sessions",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "transcription.start.write",
+        "path": "/api/v1/transcription/start",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "transcription.stop.write",
+        "path": "/api/v1/transcription/stop",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "transcription.session_id.read",
+        "path": "/api/v1/transcription/{session_id}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      }
+    ],
+    "events": {
+      "publish": [],
+      "subscribe": []
+    },
+    "resources": [
+      {
+        "id": "settings",
+        "kind": "setting",
+        "name": "voice",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "voice-config",
+        "kind": "storage",
+        "name": "voice/config",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "movie-watch-store",
+        "kind": "storage",
+        "name": "voice/pending-movies",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "transcription-tmp",
+        "kind": "storage",
+        "name": "voice/transcription-tmp",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "pipewire",
+        "kind": "device",
+        "name": "PipeWire socket ($XDG_RUNTIME_DIR/pipewire-0)",
+        "use": "shared",
+        "share_within": "mesh",
+        "access": "read"
+      },
+      {
+        "id": "seerr-api-key",
+        "kind": "secret",
+        "name": "voice.seerr-api-key",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "jellyfin-token",
+        "kind": "secret",
+        "name": "voice.jellyfin-token",
+        "use": "exclusive",
+        "access": "read"
+      }
+    ],
+    "dispatch": {
+      "template": {
+        "id": "controller.voice",
+        "revision": "1"
+      },
+      "instance_key": "singleton"
+    }
+  }
+}

@@ -1,0 +1,958 @@
+{
+  "schema": "org.ozma.controller-capability/1",
+  "manifest": {
+    "id": "security-filtering",
+    "version": "0.1.0",
+    "contract": {
+      "major": 1,
+      "minor": 1
+    },
+    "implementation": "python-process",
+    "origin": {
+      "kind": "in-tree"
+    },
+    "entrypoint": "controller.compliance_reports:ComplianceReportEngine",
+    "worker_group": "legacy",
+    "provides": [
+      {
+        "contract": "org.ozma.controller.security-filtering",
+        "major": 1,
+        "minor": 0
+      }
+    ],
+    "requires": [
+      {
+        "contract": "org.ozma.controller.core",
+        "major": 1,
+        "min_minor": 0,
+        "methods": [
+          "secrets.open",
+          "settings.get"
+        ]
+      },
+      {
+        "contract": "org.ozma.controller.msp-it",
+        "major": 1,
+        "min_minor": 0,
+        "methods": [
+          "itsm.create_ticket",
+          "itsm.status",
+          "license_manager.list_products",
+          "mdm_bridge.status",
+          "saas_management.status",
+          "saas_management.vendor_risk_summary"
+        ]
+      },
+      {
+        "contract": "org.ozma.controller.network-services",
+        "major": 1,
+        "min_minor": 0,
+        "methods": [
+          "network_scan.status"
+        ]
+      },
+      {
+        "contract": "org.ozma.controller.observability",
+        "major": 1,
+        "min_minor": 0,
+        "methods": [
+          "notifications.on_event"
+        ]
+      }
+    ],
+    "routes": [
+      {
+        "id": "compliance.config.read",
+        "path": "/api/v1/compliance/config",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "compliance.config.write",
+        "path": "/api/v1/compliance/config",
+        "methods": [
+          "PATCH"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "compliance.gaps.read",
+        "path": "/api/v1/compliance/gaps",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "compliance.gaps.gap_id.resolve.write",
+        "path": "/api/v1/compliance/gaps/{gap_id}/resolve",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "compliance.report.write",
+        "path": "/api/v1/compliance/report",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "compliance.reports.read",
+        "path": "/api/v1/compliance/reports",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "compliance.reports.report_id.read",
+        "path": "/api/v1/compliance/reports/{report_id}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "compliance.soa.read",
+        "path": "/api/v1/compliance/soa",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "compliance.status.read",
+        "path": "/api/v1/compliance/status",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "dlp.config.admin",
+        "path": "/api/v1/dlp/config",
+        "methods": [
+          "PATCH"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "dlp.config.read",
+        "path": "/api/v1/dlp/config",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "dlp.incidents.read",
+        "path": "/api/v1/dlp/incidents",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "dlp.incidents.incident_id.read",
+        "path": "/api/v1/dlp/incidents/{incident_id}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "dlp.incidents.incident_id.acknowledge.admin",
+        "path": "/api/v1/dlp/incidents/{incident_id}/acknowledge",
+        "methods": [
+          "POST"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "dlp.incidents.incident_id.resolve.admin",
+        "path": "/api/v1/dlp/incidents/{incident_id}/resolve",
+        "methods": [
+          "POST"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "dlp.policies.admin",
+        "path": "/api/v1/dlp/policies",
+        "methods": [
+          "POST"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "dlp.policies.read",
+        "path": "/api/v1/dlp/policies",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "dlp.policies.default.admin",
+        "path": "/api/v1/dlp/policies/default",
+        "methods": [
+          "POST"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "dlp.policies.policy_id.admin",
+        "path": "/api/v1/dlp/policies/{policy_id}",
+        "methods": [
+          "PATCH",
+          "DELETE"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "dlp.policies.policy_id.read",
+        "path": "/api/v1/dlp/policies/{policy_id}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "dlp.policies.policy_id.rules.admin",
+        "path": "/api/v1/dlp/policies/{policy_id}/rules",
+        "methods": [
+          "POST"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "dlp.policies.policy_id.rules.rule_id.admin",
+        "path": "/api/v1/dlp/policies/{policy_id}/rules/{rule_id}",
+        "methods": [
+          "PATCH",
+          "DELETE"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "dlp.scan.content.admin",
+        "path": "/api/v1/dlp/scan/content",
+        "methods": [
+          "POST"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "dlp.scan.file.admin",
+        "path": "/api/v1/dlp/scan/file",
+        "methods": [
+          "POST"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "dlp.status.read",
+        "path": "/api/v1/dlp/status",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "dlp.usb-event.admin",
+        "path": "/api/v1/dlp/usb-event",
+        "methods": [
+          "POST"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "dns-filter.allowlist.read",
+        "path": "/api/v1/dns-filter/allowlist",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "dns-filter.allowlist.write",
+        "path": "/api/v1/dns-filter/allowlist",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "dns-filter.allowlist.domain.write",
+        "path": "/api/v1/dns-filter/allowlist/{domain}",
+        "methods": [
+          "DELETE"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "dns-filter.check.write",
+        "path": "/api/v1/dns-filter/check",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "dns-filter.config.read",
+        "path": "/api/v1/dns-filter/config",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "dns-filter.config.write",
+        "path": "/api/v1/dns-filter/config",
+        "methods": [
+          "PATCH"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "dns-filter.custom-blocklist.read",
+        "path": "/api/v1/dns-filter/custom-blocklist",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "dns-filter.custom-blocklist.write",
+        "path": "/api/v1/dns-filter/custom-blocklist",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "dns-filter.custom-blocklist.domain.write",
+        "path": "/api/v1/dns-filter/custom-blocklist/{domain}",
+        "methods": [
+          "DELETE"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "dns-filter.records.read",
+        "path": "/api/v1/dns-filter/records",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "dns-filter.records.write",
+        "path": "/api/v1/dns-filter/records",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "dns-filter.records.record_id.write",
+        "path": "/api/v1/dns-filter/records/{record_id}",
+        "methods": [
+          "PATCH",
+          "DELETE"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "dns-filter.sources.read",
+        "path": "/api/v1/dns-filter/sources",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "dns-filter.sources.write",
+        "path": "/api/v1/dns-filter/sources",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "dns-filter.sources.source_id.write",
+        "path": "/api/v1/dns-filter/sources/{source_id}",
+        "methods": [
+          "PATCH",
+          "DELETE"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "dns-filter.sources.source_id.update.write",
+        "path": "/api/v1/dns-filter/sources/{source_id}/update",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "dns-filter.status.read",
+        "path": "/api/v1/dns-filter/status",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "dns-filter.update.write",
+        "path": "/api/v1/dns-filter/update",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "email-security.domains.read",
+        "path": "/api/v1/email-security/domains",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "email-security.domains.write",
+        "path": "/api/v1/email-security/domains",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "email-security.domains.domain.read",
+        "path": "/api/v1/email-security/domains/{domain:path}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "email-security.domains.domain.write",
+        "path": "/api/v1/email-security/domains/{domain:path}",
+        "methods": [
+          "DELETE"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "email-security.domains.domain.check.write",
+        "path": "/api/v1/email-security/domains/{domain}/check",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "parental.devices.device_id.assign.write",
+        "path": "/api/v1/parental/devices/{device_id}/assign",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "parental.devices.device_id.profile.read",
+        "path": "/api/v1/parental/devices/{device_id}/profile",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "parental.devices.device_id.unassign.write",
+        "path": "/api/v1/parental/devices/{device_id}/unassign",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "parental.enforcement.device_id.read",
+        "path": "/api/v1/parental/enforcement/{device_id}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "parental.overrides.read",
+        "path": "/api/v1/parental/overrides",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "parental.overrides.write",
+        "path": "/api/v1/parental/overrides",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "parental.overrides.override_id.write",
+        "path": "/api/v1/parental/overrides/{override_id}",
+        "methods": [
+          "DELETE"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "parental.profiles.read",
+        "path": "/api/v1/parental/profiles",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "parental.profiles.write",
+        "path": "/api/v1/parental/profiles",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "parental.profiles.profile_id.read",
+        "path": "/api/v1/parental/profiles/{profile_id}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "parental.profiles.profile_id.write",
+        "path": "/api/v1/parental/profiles/{profile_id}",
+        "methods": [
+          "PUT",
+          "DELETE"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "parental.profiles.profile_id.check.write",
+        "path": "/api/v1/parental/profiles/{profile_id}/check",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "parental.profiles.profile_id.rules.write",
+        "path": "/api/v1/parental/profiles/{profile_id}/rules",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "parental.profiles.profile_id.rules.rule_id.write",
+        "path": "/api/v1/parental/profiles/{profile_id}/rules/{rule_id}",
+        "methods": [
+          "DELETE"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "parental.profiles.profile_id.timers.write",
+        "path": "/api/v1/parental/profiles/{profile_id}/timers",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "parental.profiles.profile_id.timers.timer_id.write",
+        "path": "/api/v1/parental/profiles/{profile_id}/timers/{timer_id}",
+        "methods": [
+          "DELETE"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "parental.profiles.profile_id.timers.timer_id.reset.write",
+        "path": "/api/v1/parental/profiles/{profile_id}/timers/{timer_id}/reset",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "parental.profiles.profile_id.usage.read",
+        "path": "/api/v1/parental/profiles/{profile_id}/usage",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "parental.usage.report.write",
+        "path": "/api/v1/parental/usage/report",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "threat.advisories.read",
+        "path": "/api/v1/threat/advisories",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "threat.advisories.write",
+        "path": "/api/v1/threat/advisories",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "threat.advisories.advisory_id.acknowledge.write",
+        "path": "/api/v1/threat/advisories/{advisory_id}/acknowledge",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "threat.attack-coverage.read",
+        "path": "/api/v1/threat/attack-coverage",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "threat.briefing.read",
+        "path": "/api/v1/threat/briefing",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "threat.config.read",
+        "path": "/api/v1/threat/config",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "threat.config.write",
+        "path": "/api/v1/threat/config",
+        "methods": [
+          "PATCH"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "threat.exposures.read",
+        "path": "/api/v1/threat/exposures",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "threat.exposures.exposure_id.resolve.write",
+        "path": "/api/v1/threat/exposures/{exposure_id}/resolve",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "threat.kev.read",
+        "path": "/api/v1/threat/kev",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "threat.poll.advisories.write",
+        "path": "/api/v1/threat/poll/advisories",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "threat.poll.exposure.write",
+        "path": "/api/v1/threat/poll/exposure",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "threat.poll.kev.write",
+        "path": "/api/v1/threat/poll/kev",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "threat.posture-changes.read",
+        "path": "/api/v1/threat/posture-changes",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "threat.sbom-cves.write",
+        "path": "/api/v1/threat/sbom-cves",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "threat.status.read",
+        "path": "/api/v1/threat/status",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "threat.typosquat.write",
+        "path": "/api/v1/threat/typosquat",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      }
+    ],
+    "events": {
+      "publish": [
+        {
+          "topic": "org.ozma.controller.security-filtering.compliance.report.generated",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.security-filtering.dlp.file_scan.complete",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.security-filtering.dlp.incident",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.security-filtering.email_security.alert",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.security-filtering.security.alert",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.security-filtering.threat.advisory.new",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.security-filtering.threat.exposure.detected",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.security-filtering.threat.kev.new",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.security-filtering.threat.posture.adjusted",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.security-filtering.threat.typosquat.detected",
+          "major": 1
+        }
+      ],
+      "subscribe": []
+    },
+    "resources": [
+      {
+        "id": "settings",
+        "kind": "setting",
+        "name": "security-filtering",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "state",
+        "kind": "storage",
+        "name": "security-filtering/state",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "credentials",
+        "kind": "secret",
+        "name": "security-filtering.credentials",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "threat-feeds",
+        "kind": "network",
+        "name": "threat intelligence feeds (CISA KEV, ACSC, HIBP, crt.sh, GitHub raw)",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "threat-intel-feeds"
+        }
+      },
+      {
+        "id": "dns-blocklists",
+        "kind": "network",
+        "name": "DNS block-list sources (firebog, GitHub raw)",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "dns-blocklist-sources"
+        }
+      },
+      {
+        "id": "email-posture",
+        "kind": "network",
+        "name": "DNS lookups and MTA-STS policy fetches for monitored domains",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "email-posture-checks"
+        }
+      },
+      {
+        "id": "cloud-dlp",
+        "kind": "network",
+        "name": "Microsoft Graph and Google Workspace admin APIs for DLP",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "cloud-admin-apis"
+        }
+      },
+      {
+        "id": "dns-blocklist",
+        "kind": "host-network",
+        "name": "dnsmasq DNS block list (conf-dir file and reload)",
+        "use": "exclusive",
+        "access": "read-write"
+      }
+    ],
+    "dispatch": {
+      "template": {
+        "id": "controller.security-filtering",
+        "revision": "1"
+      },
+      "instance_key": "singleton"
+    }
+  }
+}

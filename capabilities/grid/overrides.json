@@ -1,0 +1,697 @@
+{
+  "$comment": "Handwritten refinements for the grid pilot (K-grid). Everything here was checked against controller/grid.py and the grid handlers in controller/api.py (lines 17284-17441) and against the fixtures in fixtures/, which were captured from the Python code.",
+  "notes": [
+    "Grid federates several Desks (operator positions): it records Desks, arbitrates which Desk holds a Mark (node) claim, publishes Feeds (a Desk's output as a source for others) and fails claims over when a Desk stops answering. The legacy service is `controller/grid.py::GridService`, built in `controller/main.py:795-801` with data dir `controller/grid_data` and passed to `build_app(grid=...)`.",
+    "Every route answers 503 `{\"detail\": \"Grid service not available\"}` when the service is not configured. Under the core edge that becomes the A4 fault `unavailable` (503, body `{\"detail\": \"unavailable\"}`); the fixtures record both.",
+    "Legacy behaviour the pilot must reproduce or consciously change (recorded in fixtures/http.json):\n\n1. `POST /api/v1/grid/desks` without `id` or `host`, and `POST /api/v1/grid/feeds` without `feed_id` or `desk_id`, raise `KeyError` and answer 500. A malformed JSON body also answers 500.\n2. `PUT /api/v1/grid/desks/{desk_id}` sets any existing `DeskInfo` attribute from the body without type checks, including `id`, `online` and `last_seen`; changing `id` desynchronises the registry key. Unknown keys are ignored.\n3. `DELETE /api/v1/grid/desks/{desk_id}` answers `ok: true` for an unknown Desk; `DELETE /api/v1/grid/claims/{mark_id}` answers `ok: false` when the caller is not the holder.\n4. `DELETE /api/v1/grid/claims/{mark_id}` reads `desk_id` from the query, or from a JSON body only when `content-type` is exactly `application/json`.\n5. `POST /api/v1/grid/feeds/{feed_id}/unsubscribe` accepts an empty `desk_id`; `subscribe` rejects it with 400.\n6. `last_seen` and `claimed_at` are `time.monotonic()` seconds: process-relative, persisted to `grid_state.json` and meaningless after a restart.\n7. The health loop polls `http://<desk host>:<port>/api/v1/status` without credentials or TLS. That path needs a scope when the remote controller has auth enabled, so such a Desk answers 401, is marked offline and triggers failover.\n8. The mDNS record announces `grid_port` (default 7381), which nothing binds; the Grid API is served by the controller on 7380. `grid_name` and `grid_port` are read with `getattr` from `Config`, which defines neither, so the defaults always apply.\n9. The module docstring promises a `feed_offline` event and a release notice to the previous Desk on claim transfer; neither exists."
+  ],
+  "requires_remove": {
+    "observability": "The A3 edge has only the evidence `plan target`. grid.py imports only stdlib and zeroconf, main.py wires no grid callback to alerts, notifications or metrics, and A2 has no edge from grid. Re-add the requirement when grid raises desk-offline alerts through observability."
+  },
+  "manifest": {
+    "resources": [
+      {
+        "id": "state",
+        "kind": "storage",
+        "name": "grid",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "settings",
+        "kind": "setting",
+        "name": "grid",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "mdns",
+        "kind": "port",
+        "name": "udp:5353",
+        "use": "shared",
+        "share_within": "mesh",
+        "access": "read-write"
+      },
+      {
+        "id": "desk-health",
+        "kind": "network",
+        "name": "grid desk health polls",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "grid-desks"
+        }
+      }
+    ]
+  },
+  "resource_notes": [
+    "`state`: the directory holding `grid_state.json` (desks, claims, feeds), written atomically with mode 0600 (`GridService._save`). Legacy location `controller/grid_data` (main.py:795); the class default is `/var/lib/ozma/grid`.",
+    "`settings`: keys `grid.name` (legacy `Config.grid_name`, default `Ozma Grid`) and `grid.port` (legacy `Config.grid_port`, default 7381). Read only.",
+    "`mdns`: multicast DNS to announce `_ozma-grid._tcp.local.` (zeroconf `AsyncZeroconf`), shared with other mDNS users on the host.",
+    "`desk-health`: outbound HTTP from the health loop to every registered Desk (`GET http://<desk host>:<desk port>/api/v1/status`, 3 s timeout, every 5 s; `GridService._health_loop`). The destinations are known only at run time, so the lease names the egress profile `grid-desks`, which local policy defines (for example the mesh's controller addresses on their API ports).",
+    "No secrets, devices or listening ports."
+  ],
+  "defs": {
+    "grid.desk": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "host",
+        "port",
+        "marks",
+        "failover_group",
+        "priority",
+        "online",
+        "last_seen"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "host": {
+          "type": "string"
+        },
+        "port": {
+          "type": "integer"
+        },
+        "marks": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "failover_group": {
+          "type": "string"
+        },
+        "priority": {
+          "type": "integer"
+        },
+        "online": {
+          "type": "boolean"
+        },
+        "last_seen": {
+          "type": "number",
+          "description": "time.monotonic() seconds in the serving process (volatile in fixtures)"
+        }
+      }
+    },
+    "grid.claim": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mark_id",
+        "desk_id",
+        "claimed_at",
+        "shared"
+      ],
+      "properties": {
+        "mark_id": {
+          "type": "string"
+        },
+        "desk_id": {
+          "type": "string"
+        },
+        "claimed_at": {
+          "type": "number",
+          "description": "time.monotonic() seconds (volatile)"
+        },
+        "shared": {
+          "type": "boolean"
+        }
+      }
+    },
+    "grid.feed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "feed_id",
+        "desk_id",
+        "name",
+        "hls_url",
+        "rtsp_url",
+        "audio",
+        "subscribers",
+        "online"
+      ],
+      "properties": {
+        "feed_id": {
+          "type": "string"
+        },
+        "desk_id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "hls_url": {
+          "type": "string"
+        },
+        "rtsp_url": {
+          "type": "string"
+        },
+        "audio": {
+          "type": "boolean"
+        },
+        "subscribers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "online": {
+          "type": "boolean"
+        }
+      }
+    },
+    "grid.detail": {
+      "type": "object",
+      "required": [
+        "detail"
+      ],
+      "properties": {
+        "detail": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "http": {
+    "GET /api/v1/grid/state": {
+      "response": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "grid_name",
+          "desks",
+          "claims",
+          "feeds"
+        ],
+        "properties": {
+          "grid_name": {
+            "type": "string"
+          },
+          "desks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/grid.desk"
+            }
+          },
+          "claims": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/grid.claim"
+            }
+          },
+          "feeds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/grid.feed"
+            }
+          }
+        }
+      }
+    },
+    "GET /api/v1/grid/desks": {
+      "response": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "desks"
+        ],
+        "properties": {
+          "desks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/grid.desk"
+            }
+          }
+        }
+      }
+    },
+    "POST /api/v1/grid/desks": {
+      "request": {
+        "type": "object",
+        "required": [
+          "id",
+          "host"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "host": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "description": "defaults to id"
+          },
+          "port": {
+            "type": "integer",
+            "default": 7380
+          },
+          "marks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": []
+          },
+          "failover_group": {
+            "type": "string",
+            "default": ""
+          },
+          "priority": {
+            "type": "integer",
+            "default": 0
+          }
+        },
+        "description": "Other keys are ignored. Values are not type-checked by the legacy code."
+      },
+      "response": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ok",
+          "desk_id"
+        ],
+        "properties": {
+          "ok": {
+            "const": true
+          },
+          "desk_id": {
+            "type": "string"
+          }
+        }
+      },
+      "errors": {
+        "401": [
+          "Authentication required"
+        ],
+        "403": [
+          "Scope 'write' required"
+        ],
+        "500": [
+          "Internal Server Error (missing id or host, or a body that is not JSON)"
+        ],
+        "503": [
+          "Grid service not available"
+        ]
+      },
+      "notes": [
+        "Registering an existing ID replaces the Desk."
+      ]
+    },
+    "GET /api/v1/grid/desks/{desk_id}": {
+      "response": {
+        "$ref": "#/$defs/grid.desk"
+      },
+      "errors": {
+        "401": [
+          "Authentication required"
+        ],
+        "403": [
+          "Scope 'read' required"
+        ],
+        "404": [
+          "Desk {desk_id} not found"
+        ],
+        "503": [
+          "Grid service not available"
+        ]
+      }
+    },
+    "PUT /api/v1/grid/desks/{desk_id}": {
+      "request": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "host": {
+            "type": "string"
+          },
+          "port": {
+            "type": "integer"
+          },
+          "marks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "failover_group": {
+            "type": "string"
+          },
+          "priority": {
+            "type": "integer"
+          },
+          "online": {
+            "type": "boolean"
+          },
+          "last_seen": {
+            "type": "number"
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "description": "Any DeskInfo attribute; others are ignored. No type checks (legacy behaviour 2)."
+      },
+      "response": {
+        "$ref": "#/$defs/grid.desk"
+      },
+      "errors": {
+        "401": [
+          "Authentication required"
+        ],
+        "403": [
+          "Scope 'write' required"
+        ],
+        "404": [
+          "Desk {desk_id} not found"
+        ],
+        "500": [
+          "Internal Server Error (body that is not a JSON object)"
+        ],
+        "503": [
+          "Grid service not available"
+        ]
+      }
+    },
+    "DELETE /api/v1/grid/desks/{desk_id}": {
+      "response": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ok",
+          "desk_id"
+        ],
+        "properties": {
+          "ok": {
+            "const": true
+          },
+          "desk_id": {
+            "type": "string"
+          }
+        }
+      },
+      "notes": [
+        "Releases every claim the Desk held and marks its Feeds offline. Unknown IDs also answer ok."
+      ]
+    },
+    "GET /api/v1/grid/desks/{desk_id}/failover-candidates": {
+      "response": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "candidates"
+        ],
+        "properties": {
+          "candidates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/grid.desk"
+            }
+          }
+        }
+      },
+      "notes": [
+        "Online Desks in the same non-empty failover group, highest priority first, excluding the Desk itself; empty for unknown Desks."
+      ]
+    },
+    "GET /api/v1/grid/claims": {
+      "response": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "claims"
+        ],
+        "properties": {
+          "claims": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/grid.claim"
+            }
+          }
+        }
+      }
+    },
+    "POST /api/v1/grid/claims": {
+      "request": {
+        "type": "object",
+        "required": [
+          "mark_id",
+          "desk_id"
+        ],
+        "properties": {
+          "mark_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "desk_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "shared": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
+      "response": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ok",
+          "mark_id",
+          "desk_id"
+        ],
+        "properties": {
+          "ok": {
+            "const": true
+          },
+          "mark_id": {
+            "type": "string"
+          },
+          "desk_id": {
+            "type": "string"
+          }
+        }
+      },
+      "notes": [
+        "A claim held by another Desk is transferred to the caller's Desk without notice. The Desk ID is not checked against registered Desks."
+      ]
+    },
+    "DELETE /api/v1/grid/claims/{mark_id}": {
+      "request": {
+        "type": "object",
+        "properties": {
+          "desk_id": {
+            "type": "string"
+          }
+        },
+        "description": "Only read when the query has no desk_id and content-type is exactly application/json."
+      },
+      "response": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ok",
+          "mark_id"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "description": "true only when desk_id held the claim"
+          },
+          "mark_id": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "GET /api/v1/grid/feeds": {
+      "response": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "feeds"
+        ],
+        "properties": {
+          "feeds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/grid.feed"
+            }
+          }
+        }
+      }
+    },
+    "POST /api/v1/grid/feeds": {
+      "request": {
+        "type": "object",
+        "required": [
+          "feed_id",
+          "desk_id"
+        ],
+        "properties": {
+          "feed_id": {
+            "type": "string"
+          },
+          "desk_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "description": "defaults to feed_id"
+          },
+          "hls_url": {
+            "type": "string",
+            "default": ""
+          },
+          "rtsp_url": {
+            "type": "string",
+            "default": ""
+          },
+          "audio": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
+      "response": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ok",
+          "feed_id"
+        ],
+        "properties": {
+          "ok": {
+            "const": true
+          },
+          "feed_id": {
+            "type": "string"
+          }
+        }
+      },
+      "errors": {
+        "401": [
+          "Authentication required"
+        ],
+        "403": [
+          "Scope 'write' required"
+        ],
+        "500": [
+          "Internal Server Error (missing feed_id or desk_id, or a body that is not JSON)"
+        ],
+        "503": [
+          "Grid service not available"
+        ]
+      }
+    },
+    "GET /api/v1/grid/feeds/{feed_id}": {
+      "response": {
+        "$ref": "#/$defs/grid.feed"
+      }
+    },
+    "DELETE /api/v1/grid/feeds/{feed_id}": {
+      "response": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ok",
+          "feed_id"
+        ],
+        "properties": {
+          "ok": {
+            "const": true
+          },
+          "feed_id": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "POST /api/v1/grid/feeds/{feed_id}/subscribe": {
+      "request": {
+        "type": "object",
+        "required": [
+          "desk_id"
+        ],
+        "properties": {
+          "desk_id": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "response": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ok",
+          "feed_id",
+          "desk_id"
+        ],
+        "properties": {
+          "ok": {
+            "const": true
+          },
+          "feed_id": {
+            "type": "string"
+          },
+          "desk_id": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "POST /api/v1/grid/feeds/{feed_id}/unsubscribe": {
+      "request": {
+        "type": "object",
+        "properties": {
+          "desk_id": {
+            "type": "string",
+            "default": ""
+          }
+        }
+      },
+      "response": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ok",
+          "feed_id",
+          "desk_id"
+        ],
+        "properties": {
+          "ok": {
+            "const": true
+          },
+          "feed_id": {
+            "type": "string"
+          },
+          "desk_id": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
+  "events": {},
+  "requires_methods": {
+    "core": {
+      "methods": [
+        "settings.get"
+      ],
+      "reason": "A4.3 revalidation: grid calls no core operation today (A2 has no edge), but it reads `grid.name` and `grid.port` through its `settings` lease (legacy `Config.grid_name`, `Config.grid_port`), which is `settings.get`. Listing it denies every other core method."
+    }
+  }
+}

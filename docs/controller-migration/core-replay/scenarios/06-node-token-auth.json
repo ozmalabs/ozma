@@ -1,0 +1,376 @@
+{
+  "name": "node-token-auth",
+  "profile": "auth",
+  "description": "Node token lifecycle with auth enabled: enrollment token on registration, generated and supplied rotation, revoke, stale tokens on the node-token endpoints, re-registration after revoke, self-chosen registration tokens, and token-route errors.",
+  "steps": [
+    {
+      "name": "register hardware without api_token",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/register",
+      "body_ref": "hardware",
+      "body_patch": {
+        "api_token": null
+      },
+      "capture": {
+        "enroll_hw": "body.node_enrollment_token"
+      },
+      "expect": {
+        "status": 200,
+        "body.node_enrollment_token_returned_once": true
+      }
+    },
+    {
+      "name": "legacy admin login (password only)",
+      "do": "login",
+      "password": "replay-admin-password-0",
+      "as": "admin_jwt",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "token metadata",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local./token",
+      "auth": "admin_jwt",
+      "expect": {
+        "status": 200,
+        "body.source": "enrollment"
+      }
+    },
+    {
+      "name": "enrollment token authenticates on a node-token route",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/turn/credentials",
+      "query": {
+        "node_id": "hw-1._ozma._udp.local."
+      },
+      "headers": {
+        "Authorization": "Bearer ${enroll_hw}"
+      },
+      "note": "TURN is not configured; any status other than 401 means the token was accepted"
+    },
+    {
+      "name": "node-token route without a token",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/turn/credentials",
+      "query": {
+        "node_id": "hw-1._ozma._udp.local."
+      }
+    },
+    {
+      "name": "rotate with a generated token",
+      "do": "http",
+      "method": "PUT",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local./token",
+      "auth": "admin_jwt",
+      "json": {},
+      "capture": {
+        "rot1": "body.token"
+      },
+      "expect": {
+        "status": 200,
+        "body.token_returned_once": true
+      }
+    },
+    {
+      "name": "stale enrollment token is rejected",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/turn/credentials",
+      "query": {
+        "node_id": "hw-1._ozma._udp.local."
+      },
+      "headers": {
+        "Authorization": "Bearer ${enroll_hw}"
+      },
+      "expect": {
+        "status": 401
+      }
+    },
+    {
+      "name": "rotated token is accepted",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/turn/credentials",
+      "query": {
+        "node_id": "hw-1._ozma._udp.local."
+      },
+      "headers": {
+        "Authorization": "Bearer ${rot1}"
+      }
+    },
+    {
+      "name": "rotate with a supplied token",
+      "do": "http",
+      "method": "PUT",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local./token",
+      "auth": "admin_jwt",
+      "json": {
+        "token": "replay-hw-supplied-2"
+      },
+      "expect": {
+        "status": 200,
+        "body.changed": true
+      }
+    },
+    {
+      "name": "rotate with the same supplied token",
+      "do": "http",
+      "method": "PUT",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local./token",
+      "auth": "admin_jwt",
+      "json": {
+        "token": "replay-hw-supplied-2"
+      },
+      "expect": {
+        "status": 200,
+        "body.changed": false
+      }
+    },
+    {
+      "name": "stale generated token is rejected",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/turn/credentials",
+      "query": {
+        "node_id": "hw-1._ozma._udp.local."
+      },
+      "headers": {
+        "Authorization": "Bearer ${rot1}"
+      },
+      "expect": {
+        "status": 401
+      }
+    },
+    {
+      "name": "revoke",
+      "do": "http",
+      "method": "DELETE",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local./token",
+      "auth": "admin_jwt",
+      "expect": {
+        "status": 200,
+        "body.cleared": true
+      }
+    },
+    {
+      "name": "metadata after revoke",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local./token",
+      "auth": "admin_jwt",
+      "expect": {
+        "status": 200,
+        "body.revoked": true
+      }
+    },
+    {
+      "name": "revoked token is rejected",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/turn/credentials",
+      "query": {
+        "node_id": "hw-1._ozma._udp.local."
+      },
+      "headers": {
+        "Authorization": "Bearer replay-hw-supplied-2"
+      },
+      "expect": {
+        "status": 401
+      }
+    },
+    {
+      "name": "unauthenticated re-registration after revoke",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/register",
+      "body_ref": "hardware",
+      "body_patch": {
+        "api_token": null
+      },
+      "capture": {
+        "enroll_hw2": "body.node_enrollment_token"
+      },
+      "defect": "D1",
+      "note": "a fresh enrollment token is minted and the revocation tombstone is cleared"
+    },
+    {
+      "name": "metadata after re-registration",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local./token",
+      "auth": "admin_jwt",
+      "defect": "D1"
+    },
+    {
+      "name": "re-minted token is accepted",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/turn/credentials",
+      "query": {
+        "node_id": "hw-1._ozma._udp.local."
+      },
+      "headers": {
+        "Authorization": "Bearer ${enroll_hw2}"
+      },
+      "defect": "D1"
+    },
+    {
+      "name": "re-registration with a caller-chosen api_token",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/register",
+      "body_ref": "hardware",
+      "body_patch": {
+        "api_token": "attacker-chosen-token"
+      },
+      "expect": {
+        "status": 200
+      },
+      "note": "stored token wins; no token is returned"
+    },
+    {
+      "name": "caller-chosen token is rejected for an existing node",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/turn/credentials",
+      "query": {
+        "node_id": "hw-1._ozma._udp.local."
+      },
+      "headers": {
+        "Authorization": "Bearer attacker-chosen-token"
+      },
+      "expect": {
+        "status": 401
+      }
+    },
+    {
+      "name": "new node registers with a caller-chosen api_token",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/register",
+      "body_ref": "vm",
+      "body_patch": {
+        "api_token": "vm-self-chosen-token"
+      },
+      "expect": {
+        "status": 200
+      },
+      "defect": "D2",
+      "note": "no enrollment token; the self-chosen token is stored"
+    },
+    {
+      "name": "self-chosen token authenticates",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/turn/credentials",
+      "query": {
+        "node_id": "vm-1._ozma._udp.local."
+      },
+      "headers": {
+        "Authorization": "Bearer vm-self-chosen-token"
+      },
+      "defect": "D2"
+    },
+    {
+      "name": "rotate with a non-string token",
+      "do": "http",
+      "method": "PUT",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local./token",
+      "auth": "admin_jwt",
+      "json": {
+        "token": 123
+      },
+      "expect": {
+        "status": 400
+      }
+    },
+    {
+      "name": "rotate unknown node",
+      "do": "http",
+      "method": "PUT",
+      "path": "/api/v1/nodes/ghost-9._ozma._udp.local./token",
+      "auth": "admin_jwt",
+      "json": {},
+      "expect": {
+        "status": 404
+      }
+    },
+    {
+      "name": "revoke unknown node",
+      "do": "http",
+      "method": "DELETE",
+      "path": "/api/v1/nodes/ghost-9._ozma._udp.local./token",
+      "auth": "admin_jwt",
+      "expect": {
+        "status": 404
+      }
+    },
+    {
+      "name": "metadata unknown node",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/nodes/ghost-9._ozma._udp.local./token",
+      "auth": "admin_jwt",
+      "expect": {
+        "status": 404
+      }
+    },
+    {
+      "name": "rotate without authentication",
+      "do": "http",
+      "method": "PUT",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local./token",
+      "json": {},
+      "expect": {
+        "status": 401
+      }
+    },
+    {
+      "name": "metadata without authentication",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local./token",
+      "expect": {
+        "status": 401
+      }
+    },
+    {
+      "name": "revocation feed with current node token",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/mesh/ca/revocations",
+      "headers": {
+        "Authorization": "Bearer ${enroll_hw2}"
+      },
+      "note": "mesh CA not configured: 404 after node auth"
+    },
+    {
+      "name": "revocation feed with stale node token",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/mesh/ca/revocations",
+      "headers": {
+        "Authorization": "Bearer ${rot1}"
+      },
+      "expect": {
+        "status": 401
+      }
+    },
+    {
+      "name": "node list never carries tokens",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/nodes",
+      "auth": "admin_jwt",
+      "expect": {
+        "status": 200
+      }
+    }
+  ]
+}

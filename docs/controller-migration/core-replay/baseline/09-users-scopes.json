@@ -1,0 +1,2535 @@
+{
+  "boot": {
+    "events": [],
+    "state": {
+      "controller-jwt.key": {
+        "mode": "0600",
+        "redacted": "key material"
+      },
+      "controller-master.key": {
+        "mode": "0600",
+        "redacted": "key material"
+      },
+      "mesh_network.json": {
+        "ignored": "mesh-connect state written by build_app; random ULA prefix"
+      },
+      "users.json": {
+        "json": {
+          "users": [
+            {
+              "connect_account_id": "",
+              "created_at": "<time:created_at:1>",
+              "display_name": "Admin",
+              "email": "",
+              "id": "<uuid:1>",
+              "last_seen": "<time:last_seen:1>",
+              "password_hash": "<argon2id:1>",
+              "role": "owner",
+              "username": "admin"
+            }
+          ]
+        },
+        "mode": "0600"
+      },
+      "users.json.lock": {
+        "lock": true,
+        "mode": "0600"
+      }
+    }
+  },
+  "description": "Local login (legacy password-only and named users), user CRUD, and read/write/admin scope grants and denials on core routes.",
+  "format": 1,
+  "profile": "auth",
+  "profile_config": {
+    "admin_password": "replay-admin-password-0",
+    "auth_enabled": true,
+    "node_api_token": ""
+  },
+  "scenario": "users-scopes",
+  "steps": [
+    {
+      "do": "login",
+      "events": [],
+      "expect": {
+        "status": 401
+      },
+      "expect_ok": true,
+      "index": 1,
+      "name": "legacy login, wrong password",
+      "request": {
+        "json": {
+          "password": "wrong-password"
+        },
+        "method": "POST",
+        "path": "/api/v1/auth/token"
+      },
+      "response": {
+        "body": {
+          "detail": "Invalid password"
+        },
+        "content_type": "application/json",
+        "status": 401
+      },
+      "state": "unchanged"
+    },
+    {
+      "captured": {
+        "admin_jwt": true
+      },
+      "do": "login",
+      "events": [],
+      "expect": {
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 2,
+      "name": "legacy login",
+      "request": {
+        "json": {
+          "password": "replay-admin-password-0"
+        },
+        "method": "POST",
+        "path": "/api/v1/auth/token"
+      },
+      "response": {
+        "body": {
+          "expires_in": 86400,
+          "scopes": [
+            "read",
+            "write",
+            "admin"
+          ],
+          "token": "<var:admin_jwt>"
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": "unchanged"
+    },
+    {
+      "captured": {
+        "admin_user_jwt": true
+      },
+      "do": "login",
+      "events": [],
+      "expect": {
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 3,
+      "name": "named login as migrated admin",
+      "request": {
+        "json": {
+          "password": "replay-admin-password-0",
+          "username": "admin"
+        },
+        "method": "POST",
+        "path": "/api/v1/auth/token"
+      },
+      "response": {
+        "body": {
+          "expires_in": 86400,
+          "scopes": [
+            "read",
+            "write",
+            "admin"
+          ],
+          "token": "<var:admin_user_jwt>",
+          "user": {
+            "connect_account_id": "",
+            "created_at": "<time:created_at:1>",
+            "display_name": "Admin",
+            "email": "",
+            "id": "<uuid:1>",
+            "last_seen": "<time:last_seen:2>",
+            "role": "owner",
+            "username": "admin"
+          }
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": {
+        "controller-jwt.key": {
+          "mode": "0600",
+          "redacted": "key material"
+        },
+        "controller-master.key": {
+          "mode": "0600",
+          "redacted": "key material"
+        },
+        "mesh_network.json": {
+          "ignored": "mesh-connect state written by build_app; random ULA prefix"
+        },
+        "users.json": {
+          "json": {
+            "users": [
+              {
+                "connect_account_id": "",
+                "created_at": "<time:created_at:1>",
+                "display_name": "Admin",
+                "email": "",
+                "id": "<uuid:1>",
+                "last_seen": "<time:last_seen:2>",
+                "password_hash": "<argon2id:1>",
+                "role": "owner",
+                "username": "admin"
+              }
+            ]
+          },
+          "mode": "0600"
+        },
+        "users.json.lock": {
+          "lock": true,
+          "mode": "0600"
+        }
+      }
+    },
+    {
+      "do": "login",
+      "events": [],
+      "expect": {
+        "status": 401
+      },
+      "expect_ok": true,
+      "index": 4,
+      "name": "named login, unknown user",
+      "request": {
+        "json": {
+          "password": "x",
+          "username": "nobody"
+        },
+        "method": "POST",
+        "path": "/api/v1/auth/token"
+      },
+      "response": {
+        "body": {
+          "detail": "Invalid credentials"
+        },
+        "content_type": "application/json",
+        "status": 401
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "login",
+      "events": [],
+      "expect": {
+        "status": 401
+      },
+      "expect_ok": true,
+      "index": 5,
+      "name": "named login, wrong password",
+      "request": {
+        "json": {
+          "password": "wrong",
+          "username": "admin"
+        },
+        "method": "POST",
+        "path": "/api/v1/auth/token"
+      },
+      "response": {
+        "body": {
+          "detail": "Invalid credentials"
+        },
+        "content_type": "application/json",
+        "status": 401
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 401
+      },
+      "expect_ok": true,
+      "index": 6,
+      "name": "login with an empty body",
+      "request": {
+        "json": {},
+        "method": "POST",
+        "path": "/api/v1/auth/token"
+      },
+      "response": {
+        "body": {
+          "detail": "Invalid password"
+        },
+        "content_type": "application/json",
+        "status": 401
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 7,
+      "name": "list users",
+      "request": {
+        "headers": {
+          "Authorization": "Bearer <var:admin_jwt>"
+        },
+        "method": "GET",
+        "path": "/api/v1/users"
+      },
+      "response": {
+        "body": {
+          "users": [
+            {
+              "connect_account_id": "",
+              "created_at": "<time:created_at:1>",
+              "display_name": "Admin",
+              "email": "",
+              "id": "<uuid:1>",
+              "last_seen": "<time:last_seen:2>",
+              "role": "owner",
+              "username": "admin"
+            }
+          ]
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": "unchanged"
+    },
+    {
+      "captured": {
+        "guest_id": true
+      },
+      "do": "http",
+      "events": [
+        {
+          "type": "user.created",
+          "user": {
+            "connect_account_id": "",
+            "created_at": "<time:created_at:2>",
+            "display_name": "gina",
+            "email": "",
+            "id": "<var:guest_id>",
+            "last_seen": "<time:last_seen:3>",
+            "role": "guest",
+            "username": "gina"
+          }
+        }
+      ],
+      "expect": {
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 8,
+      "name": "create guest",
+      "request": {
+        "headers": {
+          "Authorization": "Bearer <var:admin_jwt>"
+        },
+        "json": {
+          "password": "guest-pass-1",
+          "role": "guest",
+          "username": "gina"
+        },
+        "method": "POST",
+        "path": "/api/v1/users"
+      },
+      "response": {
+        "body": {
+          "connect_account_id": "",
+          "created_at": "<time:created_at:2>",
+          "display_name": "gina",
+          "email": "",
+          "id": "<var:guest_id>",
+          "last_seen": "<time:last_seen:3>",
+          "role": "guest",
+          "username": "gina"
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": {
+        "controller-jwt.key": {
+          "mode": "0600",
+          "redacted": "key material"
+        },
+        "controller-master.key": {
+          "mode": "0600",
+          "redacted": "key material"
+        },
+        "mesh_network.json": {
+          "ignored": "mesh-connect state written by build_app; random ULA prefix"
+        },
+        "users.json": {
+          "json": {
+            "users": [
+              {
+                "connect_account_id": "",
+                "created_at": "<time:created_at:1>",
+                "display_name": "Admin",
+                "email": "",
+                "id": "<uuid:1>",
+                "last_seen": "<time:last_seen:2>",
+                "password_hash": "<argon2id:1>",
+                "role": "owner",
+                "username": "admin"
+              },
+              {
+                "connect_account_id": "",
+                "created_at": "<time:created_at:2>",
+                "display_name": "gina",
+                "email": "",
+                "id": "<var:guest_id>",
+                "last_seen": "<time:last_seen:3>",
+                "password_hash": "<argon2id:2>",
+                "role": "guest",
+                "username": "gina"
+              }
+            ]
+          },
+          "mode": "0600"
+        },
+        "users.json.lock": {
+          "lock": true,
+          "mode": "0600"
+        }
+      }
+    },
+    {
+      "captured": {
+        "member_id": true
+      },
+      "do": "http",
+      "events": [
+        {
+          "type": "user.created",
+          "user": {
+            "connect_account_id": "",
+            "created_at": "<time:created_at:3>",
+            "display_name": "milo",
+            "email": "",
+            "id": "<var:member_id>",
+            "last_seen": "<time:last_seen:4>",
+            "role": "member",
+            "username": "milo"
+          }
+        }
+      ],
+      "expect": {
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 9,
+      "name": "create member",
+      "request": {
+        "headers": {
+          "Authorization": "Bearer <var:admin_jwt>"
+        },
+        "json": {
+          "password": "member-pass-1",
+          "role": "member",
+          "username": "milo"
+        },
+        "method": "POST",
+        "path": "/api/v1/users"
+      },
+      "response": {
+        "body": {
+          "connect_account_id": "",
+          "created_at": "<time:created_at:3>",
+          "display_name": "milo",
+          "email": "",
+          "id": "<var:member_id>",
+          "last_seen": "<time:last_seen:4>",
+          "role": "member",
+          "username": "milo"
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": {
+        "controller-jwt.key": {
+          "mode": "0600",
+          "redacted": "key material"
+        },
+        "controller-master.key": {
+          "mode": "0600",
+          "redacted": "key material"
+        },
+        "mesh_network.json": {
+          "ignored": "mesh-connect state written by build_app; random ULA prefix"
+        },
+        "users.json": {
+          "json": {
+            "users": [
+              {
+                "connect_account_id": "",
+                "created_at": "<time:created_at:1>",
+                "display_name": "Admin",
+                "email": "",
+                "id": "<uuid:1>",
+                "last_seen": "<time:last_seen:2>",
+                "password_hash": "<argon2id:1>",
+                "role": "owner",
+                "username": "admin"
+              },
+              {
+                "connect_account_id": "",
+                "created_at": "<time:created_at:2>",
+                "display_name": "gina",
+                "email": "",
+                "id": "<var:guest_id>",
+                "last_seen": "<time:last_seen:3>",
+                "password_hash": "<argon2id:2>",
+                "role": "guest",
+                "username": "gina"
+              },
+              {
+                "connect_account_id": "",
+                "created_at": "<time:created_at:3>",
+                "display_name": "milo",
+                "email": "",
+                "id": "<var:member_id>",
+                "last_seen": "<time:last_seen:4>",
+                "password_hash": "<argon2id:3>",
+                "role": "member",
+                "username": "milo"
+              }
+            ]
+          },
+          "mode": "0600"
+        },
+        "users.json.lock": {
+          "lock": true,
+          "mode": "0600"
+        }
+      }
+    },
+    {
+      "captured": {
+        "owner_id": true
+      },
+      "do": "http",
+      "events": [
+        {
+          "type": "user.created",
+          "user": {
+            "connect_account_id": "",
+            "created_at": "<time:created_at:4>",
+            "display_name": "olga",
+            "email": "",
+            "id": "<var:owner_id>",
+            "last_seen": "<time:last_seen:5>",
+            "role": "owner",
+            "username": "olga"
+          }
+        }
+      ],
+      "expect": {
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 10,
+      "name": "create owner",
+      "request": {
+        "headers": {
+          "Authorization": "Bearer <var:admin_jwt>"
+        },
+        "json": {
+          "password": "owner-pass-1",
+          "role": "owner",
+          "username": "olga"
+        },
+        "method": "POST",
+        "path": "/api/v1/users"
+      },
+      "response": {
+        "body": {
+          "connect_account_id": "",
+          "created_at": "<time:created_at:4>",
+          "display_name": "olga",
+          "email": "",
+          "id": "<var:owner_id>",
+          "last_seen": "<time:last_seen:5>",
+          "role": "owner",
+          "username": "olga"
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": {
+        "controller-jwt.key": {
+          "mode": "0600",
+          "redacted": "key material"
+        },
+        "controller-master.key": {
+          "mode": "0600",
+          "redacted": "key material"
+        },
+        "mesh_network.json": {
+          "ignored": "mesh-connect state written by build_app; random ULA prefix"
+        },
+        "users.json": {
+          "json": {
+            "users": [
+              {
+                "connect_account_id": "",
+                "created_at": "<time:created_at:1>",
+                "display_name": "Admin",
+                "email": "",
+                "id": "<uuid:1>",
+                "last_seen": "<time:last_seen:2>",
+                "password_hash": "<argon2id:1>",
+                "role": "owner",
+                "username": "admin"
+              },
+              {
+                "connect_account_id": "",
+                "created_at": "<time:created_at:2>",
+                "display_name": "gina",
+                "email": "",
+                "id": "<var:guest_id>",
+                "last_seen": "<time:last_seen:3>",
+                "password_hash": "<argon2id:2>",
+                "role": "guest",
+                "username": "gina"
+              },
+              {
+                "connect_account_id": "",
+                "created_at": "<time:created_at:3>",
+                "display_name": "milo",
+                "email": "",
+                "id": "<var:member_id>",
+                "last_seen": "<time:last_seen:4>",
+                "password_hash": "<argon2id:3>",
+                "role": "member",
+                "username": "milo"
+              },
+              {
+                "connect_account_id": "",
+                "created_at": "<time:created_at:4>",
+                "display_name": "olga",
+                "email": "",
+                "id": "<var:owner_id>",
+                "last_seen": "<time:last_seen:5>",
+                "password_hash": "<argon2id:4>",
+                "role": "owner",
+                "username": "olga"
+              }
+            ]
+          },
+          "mode": "0600"
+        },
+        "users.json.lock": {
+          "lock": true,
+          "mode": "0600"
+        }
+      }
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 409
+      },
+      "expect_ok": true,
+      "index": 11,
+      "name": "create duplicate username",
+      "request": {
+        "headers": {
+          "Authorization": "Bearer <var:admin_jwt>"
+        },
+        "json": {
+          "password": "x",
+          "username": "milo"
+        },
+        "method": "POST",
+        "path": "/api/v1/users"
+      },
+      "response": {
+        "body": {
+          "detail": "Username already taken: milo"
+        },
+        "content_type": "application/json",
+        "status": 409
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 400
+      },
+      "expect_ok": true,
+      "index": 12,
+      "name": "create with invalid role",
+      "request": {
+        "headers": {
+          "Authorization": "Bearer <var:admin_jwt>"
+        },
+        "json": {
+          "role": "root",
+          "username": "ivan"
+        },
+        "method": "POST",
+        "path": "/api/v1/users"
+      },
+      "response": {
+        "body": {
+          "detail": "Invalid role"
+        },
+        "content_type": "application/json",
+        "status": 400
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 400
+      },
+      "expect_ok": true,
+      "index": 13,
+      "name": "create without username",
+      "request": {
+        "headers": {
+          "Authorization": "Bearer <var:admin_jwt>"
+        },
+        "json": {
+          "password": "x"
+        },
+        "method": "POST",
+        "path": "/api/v1/users"
+      },
+      "response": {
+        "body": {
+          "detail": "Username is required"
+        },
+        "content_type": "application/json",
+        "status": 400
+      },
+      "state": "unchanged"
+    },
+    {
+      "captured": {
+        "guest_jwt": true
+      },
+      "do": "login",
+      "events": [],
+      "expect": {
+        "body.scopes": [
+          "read"
+        ],
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 14,
+      "name": "guest login (read)",
+      "request": {
+        "json": {
+          "password": "guest-pass-1",
+          "username": "gina"
+        },
+        "method": "POST",
+        "path": "/api/v1/auth/token"
+      },
+      "response": {
+        "body": {
+          "expires_in": 86400,
+          "scopes": [
+            "read"
+          ],
+          "token": "<var:guest_jwt>",
+          "user": {
+            "connect_account_id": "",
+            "created_at": "<time:created_at:2>",
+            "display_name": "gina",
+            "email": "",
+            "id": "<var:guest_id>",
+            "last_seen": "<time:last_seen:6>",
+            "role": "guest",
+            "username": "gina"
+          }
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": {
+        "controller-jwt.key": {
+          "mode": "0600",
+          "redacted": "key material"
+        },
+        "controller-master.key": {
+          "mode": "0600",
+          "redacted": "key material"
+        },
+        "mesh_network.json": {
+          "ignored": "mesh-connect state written by build_app; random ULA prefix"
+        },
+        "users.json": {
+          "json": {
+            "users": [
+              {
+                "connect_account_id": "",
+                "created_at": "<time:created_at:1>",
+                "display_name": "Admin",
+                "email": "",
+                "id": "<uuid:1>",
+                "last_seen": "<time:last_seen:2>",
+                "password_hash": "<argon2id:1>",
+                "role": "owner",
+                "username": "admin"
+              },
+              {
+                "connect_account_id": "",
+                "created_at": "<time:created_at:2>",
+                "display_name": "gina",
+                "email": "",
+                "id": "<var:guest_id>",
+                "last_seen": "<time:last_seen:6>",
+                "password_hash": "<argon2id:2>",
+                "role": "guest",
+                "username": "gina"
+              },
+              {
+                "connect_account_id": "",
+                "created_at": "<time:created_at:3>",
+                "display_name": "milo",
+                "email": "",
+                "id": "<var:member_id>",
+                "last_seen": "<time:last_seen:4>",
+                "password_hash": "<argon2id:3>",
+                "role": "member",
+                "username": "milo"
+              },
+              {
+                "connect_account_id": "",
+                "created_at": "<time:created_at:4>",
+                "display_name": "olga",
+                "email": "",
+                "id": "<var:owner_id>",
+                "last_seen": "<time:last_seen:5>",
+                "password_hash": "<argon2id:4>",
+                "role": "owner",
+                "username": "olga"
+              }
+            ]
+          },
+          "mode": "0600"
+        },
+        "users.json.lock": {
+          "lock": true,
+          "mode": "0600"
+        }
+      }
+    },
+    {
+      "captured": {
+        "member_jwt": true
+      },
+      "do": "login",
+      "events": [],
+      "expect": {
+        "body.scopes": [
+          "read",
+          "write"
+        ],
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 15,
+      "name": "member login (read, write)",
+      "request": {
+        "json": {
+          "password": "member-pass-1",
+          "username": "milo"
+        },
+        "method": "POST",
+        "path": "/api/v1/auth/token"
+      },
+      "response": {
+        "body": {
+          "expires_in": 86400,
+          "scopes": [
+            "read",
+            "write"
+          ],
+          "token": "<var:member_jwt>",
+          "user": {
+            "connect_account_id": "",
+            "created_at": "<time:created_at:3>",
+            "display_name": "milo",
+            "email": "",
+            "id": "<var:member_id>",
+            "last_seen": "<time:last_seen:7>",
+            "role": "member",
+            "username": "milo"
+          }
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": {
+        "controller-jwt.key": {
+          "mode": "0600",
+          "redacted": "key material"
+        },
+        "controller-master.key": {
+          "mode": "0600",
+          "redacted": "key material"
+        },
+        "mesh_network.json": {
+          "ignored": "mesh-connect state written by build_app; random ULA prefix"
+        },
+        "users.json": {
+          "json": {
+            "users": [
+              {
+                "connect_account_id": "",
+                "created_at": "<time:created_at:1>",
+                "display_name": "Admin",
+                "email": "",
+                "id": "<uuid:1>",
+                "last_seen": "<time:last_seen:2>",
+                "password_hash": "<argon2id:1>",
+                "role": "owner",
+                "username": "admin"
+              },
+              {
+                "connect_account_id": "",
+                "created_at": "<time:created_at:2>",
+                "display_name": "gina",
+                "email": "",
+                "id": "<var:guest_id>",
+                "last_seen": "<time:last_seen:6>",
+                "password_hash": "<argon2id:2>",
+                "role": "guest",
+                "username": "gina"
+              },
+              {
+                "connect_account_id": "",
+                "created_at": "<time:created_at:3>",
+                "display_name": "milo",
+                "email": "",
+                "id": "<var:member_id>",
+                "last_seen": "<time:last_seen:7>",
+                "password_hash": "<argon2id:3>",
+                "role": "member",
+                "username": "milo"
+              },
+              {
+                "connect_account_id": "",
+                "created_at": "<time:created_at:4>",
+                "display_name": "olga",
+                "email": "",
+                "id": "<var:owner_id>",
+                "last_seen": "<time:last_seen:5>",
+                "password_hash": "<argon2id:4>",
+                "role": "owner",
+                "username": "olga"
+              }
+            ]
+          },
+          "mode": "0600"
+        },
+        "users.json.lock": {
+          "lock": true,
+          "mode": "0600"
+        }
+      }
+    },
+    {
+      "captured": {
+        "owner_jwt": true
+      },
+      "do": "login",
+      "events": [],
+      "expect": {
+        "body.scopes": [
+          "read",
+          "write",
+          "admin"
+        ],
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 16,
+      "name": "owner login (all scopes)",
+      "request": {
+        "json": {
+          "password": "owner-pass-1",
+          "username": "olga"
+        },
+        "method": "POST",
+        "path": "/api/v1/auth/token"
+      },
+      "response": {
+        "body": {
+          "expires_in": 86400,
+          "scopes": [
+            "read",
+            "write",
+            "admin"
+          ],
+          "token": "<var:owner_jwt>",
+          "user": {
+            "connect_account_id": "",
+            "created_at": "<time:created_at:4>",
+            "display_name": "olga",
+            "email": "",
+            "id": "<var:owner_id>",
+            "last_seen": "<time:last_seen:8>",
+            "role": "owner",
+            "username": "olga"
+          }
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": {
+        "controller-jwt.key": {
+          "mode": "0600",
+          "redacted": "key material"
+        },
+        "controller-master.key": {
+          "mode": "0600",
+          "redacted": "key material"
+        },
+        "mesh_network.json": {
+          "ignored": "mesh-connect state written by build_app; random ULA prefix"
+        },
+        "users.json": {
+          "json": {
+            "users": [
+              {
+                "connect_account_id": "",
+                "created_at": "<time:created_at:1>",
+                "display_name": "Admin",
+                "email": "",
+                "id": "<uuid:1>",
+                "last_seen": "<time:last_seen:2>",
+                "password_hash": "<argon2id:1>",
+                "role": "owner",
+                "username": "admin"
+              },
+              {
+                "connect_account_id": "",
+                "created_at": "<time:created_at:2>",
+                "display_name": "gina",
+                "email": "",
+                "id": "<var:guest_id>",
+                "last_seen": "<time:last_seen:6>",
+                "password_hash": "<argon2id:2>",
+                "role": "guest",
+                "username": "gina"
+              },
+              {
+                "connect_account_id": "",
+                "created_at": "<time:created_at:3>",
+                "display_name": "milo",
+                "email": "",
+                "id": "<var:member_id>",
+                "last_seen": "<time:last_seen:7>",
+                "password_hash": "<argon2id:3>",
+                "role": "member",
+                "username": "milo"
+              },
+              {
+                "connect_account_id": "",
+                "created_at": "<time:created_at:4>",
+                "display_name": "olga",
+                "email": "",
+                "id": "<var:owner_id>",
+                "last_seen": "<time:last_seen:8>",
+                "password_hash": "<argon2id:4>",
+                "role": "owner",
+                "username": "olga"
+              }
+            ]
+          },
+          "mode": "0600"
+        },
+        "users.json.lock": {
+          "lock": true,
+          "mode": "0600"
+        }
+      }
+    },
+    {
+      "do": "http",
+      "events": [
+        {
+          "node": {
+            "api_port": 7382,
+            "capabilities": [
+              "audio",
+              "hid",
+              "video"
+            ],
+            "capture_device": "/dev/video0",
+            "display_outputs": [],
+            "fw_version": "0.1.0",
+            "host": "192.0.2.10",
+            "hw": "milkv-duos",
+            "id": "hw-1._ozma._udp.local.",
+            "last_seen": "<time:last_seen:9>",
+            "machine_class": "workstation",
+            "mesh_quic_fingerprint": "abababababababababababababababababababababababababababababababab",
+            "mesh_quic_port": 51821,
+            "mesh_transports": [
+              "wg",
+              "quic"
+            ],
+            "port": 7331,
+            "proto_major": 1,
+            "proto_minor": 0,
+            "proto_version": 1,
+            "role": "compute",
+            "stream_url": "http://192.0.2.10:7382/stream/stream.m3u8"
+          },
+          "type": "node.online"
+        }
+      ],
+      "expect": {
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 17,
+      "name": "register hardware (auth-exempt)",
+      "request": {
+        "json": {
+          "api_port": "7382",
+          "audio_sink": "",
+          "audio_type": "",
+          "cap": "hid,video,audio",
+          "capture_device": "/dev/video0",
+          "display_outputs": "[]",
+          "fw": "0.1.0",
+          "host": "192.0.2.10",
+          "hw": "milkv-duos",
+          "id": "hw-1._ozma._udp.local.",
+          "machine_class": "workstation",
+          "mesh_quic_fingerprint": "abababababababababababababababababababababababababababababababab",
+          "mesh_quic_port": "51821",
+          "mesh_transports": [
+            "wg",
+            "quic"
+          ],
+          "pci_devices": "[]",
+          "port": 7331,
+          "proto": "1",
+          "proto_major": "1",
+          "proto_minor": "0",
+          "protocol": {
+            "major": 1,
+            "minor": 0
+          },
+          "quic_port": "7384",
+          "role": "compute",
+          "stream_path": "/stream/stream.m3u8",
+          "stream_port": "7382"
+        },
+        "method": "POST",
+        "path": "/api/v1/nodes/register"
+      },
+      "response": {
+        "body": {
+          "node": {
+            "api_port": 7382,
+            "capabilities": [
+              "audio",
+              "hid",
+              "video"
+            ],
+            "capture_device": "/dev/video0",
+            "display_outputs": [],
+            "fw_version": "0.1.0",
+            "host": "192.0.2.10",
+            "hw": "milkv-duos",
+            "id": "hw-1._ozma._udp.local.",
+            "last_seen": "<time:last_seen:9>",
+            "machine_class": "workstation",
+            "mesh_quic_fingerprint": "abababababababababababababababababababababababababababababababab",
+            "mesh_quic_port": 51821,
+            "mesh_transports": [
+              "wg",
+              "quic"
+            ],
+            "port": 7331,
+            "proto_major": 1,
+            "proto_minor": 0,
+            "proto_version": 1,
+            "role": "compute",
+            "stream_url": "http://192.0.2.10:7382/stream/stream.m3u8"
+          },
+          "node_enrollment_token": "<secret:1>",
+          "node_enrollment_token_required": true,
+          "node_enrollment_token_returned_once": true,
+          "ok": true
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": {
+        "controller-jwt.key": {
+          "mode": "0600",
+          "redacted": "key material"
+        },
+        "controller-master.key": {
+          "mode": "0600",
+          "redacted": "key material"
+        },
+        "mesh_network.json": {
+          "ignored": "mesh-connect state written by build_app; random ULA prefix"
+        },
+        "node_tokens.json": {
+          "json": {
+            "nodes": {
+              "hw-1._ozma._udp.local.": {
+                "source": "enrollment",
+                "token": "<secret:1>",
+                "updated_at": "<time:updated_at:1>"
+              }
+            },
+            "revoked": [],
+            "version": 1
+          },
+          "mode": "0600"
+        },
+        "users.json": {
+          "json": {
+            "users": [
+              {
+                "connect_account_id": "",
+                "created_at": "<time:created_at:1>",
+                "display_name": "Admin",
+                "email": "",
+                "id": "<uuid:1>",
+                "last_seen": "<time:last_seen:2>",
+                "password_hash": "<argon2id:1>",
+                "role": "owner",
+                "username": "admin"
+              },
+              {
+                "connect_account_id": "",
+                "created_at": "<time:created_at:2>",
+                "display_name": "gina",
+                "email": "",
+                "id": "<var:guest_id>",
+                "last_seen": "<time:last_seen:6>",
+                "password_hash": "<argon2id:2>",
+                "role": "guest",
+                "username": "gina"
+              },
+              {
+                "connect_account_id": "",
+                "created_at": "<time:created_at:3>",
+                "display_name": "milo",
+                "email": "",
+                "id": "<var:member_id>",
+                "last_seen": "<time:last_seen:7>",
+                "password_hash": "<argon2id:3>",
+                "role": "member",
+                "username": "milo"
+              },
+              {
+                "connect_account_id": "",
+                "created_at": "<time:created_at:4>",
+                "display_name": "olga",
+                "email": "",
+                "id": "<var:owner_id>",
+                "last_seen": "<time:last_seen:8>",
+                "password_hash": "<argon2id:4>",
+                "role": "owner",
+                "username": "olga"
+              }
+            ]
+          },
+          "mode": "0600"
+        },
+        "users.json.lock": {
+          "lock": true,
+          "mode": "0600"
+        }
+      }
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 401
+      },
+      "expect_ok": true,
+      "index": 18,
+      "name": "read: no credentials",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/nodes"
+      },
+      "response": {
+        "body": {
+          "auth_enabled": true,
+          "error": "Authentication required"
+        },
+        "content_type": "application/json",
+        "status": 401
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 401
+      },
+      "expect_ok": true,
+      "index": 19,
+      "name": "read: malformed bearer",
+      "request": {
+        "headers": {
+          "Authorization": "Bearer not-a-jwt"
+        },
+        "method": "GET",
+        "path": "/api/v1/nodes"
+      },
+      "response": {
+        "body": {
+          "auth_enabled": true,
+          "error": "Authentication required"
+        },
+        "content_type": "application/json",
+        "status": 401
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 20,
+      "name": "read: guest allowed",
+      "request": {
+        "headers": {
+          "Authorization": "Bearer <var:guest_jwt>"
+        },
+        "method": "GET",
+        "path": "/api/v1/nodes"
+      },
+      "response": {
+        "body": {
+          "active_node_id": null,
+          "nodes": [
+            {
+              "api_port": 7382,
+              "capabilities": [
+                "audio",
+                "hid",
+                "video"
+              ],
+              "capture_device": "/dev/video0",
+              "display_outputs": [],
+              "displays": [],
+              "fw_version": "0.1.0",
+              "hid_active": false,
+              "host": "192.0.2.10",
+              "hw": "milkv-duos",
+              "id": "hw-1._ozma._udp.local.",
+              "last_seen": "<time:last_seen:9>",
+              "machine_class": "workstation",
+              "mesh_quic_fingerprint": "abababababababababababababababababababababababababababababababab",
+              "mesh_quic_port": 51821,
+              "mesh_transports": [
+                "wg",
+                "quic"
+              ],
+              "port": 7331,
+              "proto_major": 1,
+              "proto_minor": 0,
+              "proto_version": 1,
+              "role": "compute",
+              "stream_url": "http://192.0.2.10:7382/stream/stream.m3u8"
+            }
+          ]
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "body.detail.code": "insufficient_scope",
+        "status": 403
+      },
+      "expect_ok": true,
+      "index": 21,
+      "name": "write: guest denied token rotation",
+      "request": {
+        "headers": {
+          "Authorization": "Bearer <var:guest_jwt>"
+        },
+        "json": {},
+        "method": "PUT",
+        "path": "/api/v1/nodes/hw-1._ozma._udp.local./token"
+      },
+      "response": {
+        "body": {
+          "detail": {
+            "code": "insufficient_scope",
+            "message": "Scope 'write' required"
+          }
+        },
+        "content_type": "application/json",
+        "status": 403
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 403
+      },
+      "expect_ok": true,
+      "index": 22,
+      "name": "write: guest denied focus switch",
+      "request": {
+        "headers": {
+          "Authorization": "Bearer <var:guest_jwt>"
+        },
+        "method": "POST",
+        "path": "/api/v1/nodes/hw-1._ozma._udp.local./activate"
+      },
+      "response": {
+        "body": {
+          "detail": {
+            "code": "insufficient_scope",
+            "message": "Scope 'write' required"
+          }
+        },
+        "content_type": "application/json",
+        "status": 403
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [
+        {
+          "node_id": "hw-1._ozma._udp.local.",
+          "type": "node.switched"
+        }
+      ],
+      "expect": {
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 23,
+      "name": "write: member allowed focus switch",
+      "request": {
+        "headers": {
+          "Authorization": "Bearer <var:member_jwt>"
+        },
+        "method": "POST",
+        "path": "/api/v1/nodes/hw-1._ozma._udp.local./activate"
+      },
+      "response": {
+        "body": {
+          "active_node_id": "hw-1._ozma._udp.local.",
+          "ok": true
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 24,
+      "name": "write: member allowed token rotation",
+      "request": {
+        "headers": {
+          "Authorization": "Bearer <var:member_jwt>"
+        },
+        "json": {
+          "token": "<secret:2>"
+        },
+        "method": "PUT",
+        "path": "/api/v1/nodes/hw-1._ozma._udp.local./token"
+      },
+      "response": {
+        "body": {
+          "changed": true,
+          "configured": true,
+          "fallback_configured": false,
+          "node_id": "hw-1._ozma._udp.local.",
+          "ok": true,
+          "revoked": false,
+          "rotated": true,
+          "source": "rotation",
+          "updated_at": "<time:updated_at:2>"
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": {
+        "controller-jwt.key": {
+          "mode": "0600",
+          "redacted": "key material"
+        },
+        "controller-master.key": {
+          "mode": "0600",
+          "redacted": "key material"
+        },
+        "mesh_network.json": {
+          "ignored": "mesh-connect state written by build_app; random ULA prefix"
+        },
+        "node_tokens.json": {
+          "json": {
+            "nodes": {
+              "hw-1._ozma._udp.local.": {
+                "source": "rotation",
+                "token": "<secret:2>",
+                "updated_at": "<time:updated_at:2>"
+              }
+            },
+            "revoked": [],
+            "version": 1
+          },
+          "mode": "0600"
+        },
+        "users.json": {
+          "json": {
+            "users": [
+              {
+                "connect_account_id": "",
+                "created_at": "<time:created_at:1>",
+                "display_name": "Admin",
+                "email": "",
+                "id": "<uuid:1>",
+                "last_seen": "<time:last_seen:2>",
+                "password_hash": "<argon2id:1>",
+                "role": "owner",
+                "username": "admin"
+              },
+              {
+                "connect_account_id": "",
+                "created_at": "<time:created_at:2>",
+                "display_name": "gina",
+                "email": "",
+                "id": "<var:guest_id>",
+                "last_seen": "<time:last_seen:6>",
+                "password_hash": "<argon2id:2>",
+                "role": "guest",
+                "username": "gina"
+              },
+              {
+                "connect_account_id": "",
+                "created_at": "<time:created_at:3>",
+                "display_name": "milo",
+                "email": "",
+                "id": "<var:member_id>",
+                "last_seen": "<time:last_seen:7>",
+                "password_hash": "<argon2id:3>",
+                "role": "member",
+                "username": "milo"
+              },
+              {
+                "connect_account_id": "",
+                "created_at": "<time:created_at:4>",
+                "display_name": "olga",
+                "email": "",
+                "id": "<var:owner_id>",
+                "last_seen": "<time:last_seen:8>",
+                "password_hash": "<argon2id:4>",
+                "role": "owner",
+                "username": "olga"
+              }
+            ]
+          },
+          "mode": "0600"
+        },
+        "users.json.lock": {
+          "lock": true,
+          "mode": "0600"
+        }
+      }
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 403
+      },
+      "expect_ok": true,
+      "index": 25,
+      "name": "admin: member denied user creation",
+      "request": {
+        "headers": {
+          "Authorization": "Bearer <var:member_jwt>"
+        },
+        "json": {
+          "username": "mallory"
+        },
+        "method": "POST",
+        "path": "/api/v1/users"
+      },
+      "response": {
+        "body": {
+          "detail": {
+            "code": "insufficient_scope",
+            "message": "Scope 'admin' required"
+          }
+        },
+        "content_type": "application/json",
+        "status": 403
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 403
+      },
+      "expect_ok": true,
+      "index": 26,
+      "name": "admin: guest denied user list",
+      "request": {
+        "headers": {
+          "Authorization": "Bearer <var:guest_jwt>"
+        },
+        "method": "GET",
+        "path": "/api/v1/users"
+      },
+      "response": {
+        "body": {
+          "detail": {
+            "code": "insufficient_scope",
+            "message": "Scope 'admin' required"
+          }
+        },
+        "content_type": "application/json",
+        "status": 403
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 403
+      },
+      "expect_ok": true,
+      "index": 27,
+      "name": "admin: member denied user list",
+      "request": {
+        "headers": {
+          "Authorization": "Bearer <var:member_jwt>"
+        },
+        "method": "GET",
+        "path": "/api/v1/users"
+      },
+      "response": {
+        "body": {
+          "detail": {
+            "code": "insufficient_scope",
+            "message": "Scope 'admin' required"
+          }
+        },
+        "content_type": "application/json",
+        "status": 403
+      },
+      "state": "unchanged"
+    },
+    {
+      "captured": {
+        "temp_id": true
+      },
+      "do": "http",
+      "events": [
+        {
+          "type": "user.created",
+          "user": {
+            "connect_account_id": "",
+            "created_at": "<time:created_at:5>",
+            "display_name": "tess",
+            "email": "",
+            "id": "<var:temp_id>",
+            "last_seen": "<time:last_seen:10>",
+            "role": "member",
+            "username": "tess"
+          }
+        }
+      ],
+      "expect": {
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 28,
+      "name": "admin: owner allowed user creation",
+      "request": {
+        "headers": {
+          "Authorization": "Bearer <var:owner_jwt>"
+        },
+        "json": {
+          "password": "temp-pass-1",
+          "username": "tess"
+        },
+        "method": "POST",
+        "path": "/api/v1/users"
+      },
+      "response": {
+        "body": {
+          "connect_account_id": "",
+          "created_at": "<time:created_at:5>",
+          "display_name": "tess",
+          "email": "",
+          "id": "<var:temp_id>",
+          "last_seen": "<time:last_seen:10>",
+          "role": "member",
+          "username": "tess"
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": {
+        "controller-jwt.key": {
+          "mode": "0600",
+          "redacted": "key material"
+        },
+        "controller-master.key": {
+          "mode": "0600",
+          "redacted": "key material"
+        },
+        "mesh_network.json": {
+          "ignored": "mesh-connect state written by build_app; random ULA prefix"
+        },
+        "node_tokens.json": {
+          "json": {
+            "nodes": {
+              "hw-1._ozma._udp.local.": {
+                "source": "rotation",
+                "token": "<secret:2>",
+                "updated_at": "<time:updated_at:2>"
+              }
+            },
+            "revoked": [],
+            "version": 1
+          },
+          "mode": "0600"
+        },
+        "users.json": {
+          "json": {
+            "users": [
+              {
+                "connect_account_id": "",
+                "created_at": "<time:created_at:1>",
+                "display_name": "Admin",
+                "email": "",
+                "id": "<uuid:1>",
+                "last_seen": "<time:last_seen:2>",
+                "password_hash": "<argon2id:1>",
+                "role": "owner",
+                "username": "admin"
+              },
+              {
+                "connect_account_id": "",
+                "created_at": "<time:created_at:2>",
+                "display_name": "gina",
+                "email": "",
+                "id": "<var:guest_id>",
+                "last_seen": "<time:last_seen:6>",
+                "password_hash": "<argon2id:2>",
+                "role": "guest",
+                "username": "gina"
+              },
+              {
+                "connect_account_id": "",
+                "created_at": "<time:created_at:3>",
+                "display_name": "milo",
+                "email": "",
+                "id": "<var:member_id>",
+                "last_seen": "<time:last_seen:7>",
+                "password_hash": "<argon2id:3>",
+                "role": "member",
+                "username": "milo"
+              },
+              {
+                "connect_account_id": "",
+                "created_at": "<time:created_at:4>",
+                "display_name": "olga",
+                "email": "",
+                "id": "<var:owner_id>",
+                "last_seen": "<time:last_seen:8>",
+                "password_hash": "<argon2id:4>",
+                "role": "owner",
+                "username": "olga"
+              },
+              {
+                "connect_account_id": "",
+                "created_at": "<time:created_at:5>",
+                "display_name": "tess",
+                "email": "",
+                "id": "<var:temp_id>",
+                "last_seen": "<time:last_seen:10>",
+                "password_hash": "<argon2id:5>",
+                "role": "member",
+                "username": "tess"
+              }
+            ]
+          },
+          "mode": "0600"
+        },
+        "users.json.lock": {
+          "lock": true,
+          "mode": "0600"
+        }
+      }
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 29,
+      "name": "me as guest",
+      "request": {
+        "headers": {
+          "Authorization": "Bearer <var:guest_jwt>"
+        },
+        "method": "GET",
+        "path": "/api/v1/users/me"
+      },
+      "response": {
+        "body": {
+          "auth_enabled": true,
+          "connect_account_id": "",
+          "created_at": "<time:created_at:2>",
+          "display_name": "gina",
+          "email": "",
+          "id": "<var:guest_id>",
+          "last_seen": "<time:last_seen:6>",
+          "role": "guest",
+          "username": "gina"
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 30,
+      "name": "me as member",
+      "request": {
+        "headers": {
+          "Authorization": "Bearer <var:member_jwt>"
+        },
+        "method": "GET",
+        "path": "/api/v1/users/me"
+      },
+      "response": {
+        "body": {
+          "auth_enabled": true,
+          "connect_account_id": "",
+          "created_at": "<time:created_at:3>",
+          "display_name": "milo",
+          "email": "",
+          "id": "<var:member_id>",
+          "last_seen": "<time:last_seen:7>",
+          "role": "member",
+          "username": "milo"
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 31,
+      "name": "me as legacy admin (sub=admin)",
+      "request": {
+        "headers": {
+          "Authorization": "Bearer <var:admin_jwt>"
+        },
+        "method": "GET",
+        "path": "/api/v1/users/me"
+      },
+      "response": {
+        "body": {
+          "auth_enabled": true,
+          "display_name": "Admin",
+          "id": "",
+          "role": "owner",
+          "username": "admin"
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 401
+      },
+      "expect_ok": true,
+      "index": 32,
+      "name": "me without credentials",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/users/me"
+      },
+      "response": {
+        "body": {
+          "auth_enabled": true,
+          "error": "Authentication required"
+        },
+        "content_type": "application/json",
+        "status": 401
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 33,
+      "name": "get user as owner",
+      "request": {
+        "headers": {
+          "Authorization": "Bearer <var:owner_jwt>"
+        },
+        "method": "GET",
+        "path": "/api/v1/users/<var:guest_id>"
+      },
+      "response": {
+        "body": {
+          "connect_account_id": "",
+          "created_at": "<time:created_at:2>",
+          "display_name": "gina",
+          "email": "",
+          "id": "<var:guest_id>",
+          "last_seen": "<time:last_seen:6>",
+          "role": "guest",
+          "username": "gina"
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 404
+      },
+      "expect_ok": true,
+      "index": 34,
+      "name": "get unknown user",
+      "request": {
+        "headers": {
+          "Authorization": "Bearer <var:owner_jwt>"
+        },
+        "method": "GET",
+        "path": "/api/v1/users/<uuid:2>"
+      },
+      "response": {
+        "body": {
+          "detail": "User not found"
+        },
+        "content_type": "application/json",
+        "status": 404
+      },
+      "state": "unchanged"
+    },
+    {
+      "defect": "D6",
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 403
+      },
+      "expect_ok": true,
+      "index": 35,
+      "name": "member updates own profile",
+      "note": "handler allows self-update but the middleware maps /api/v1/users/* to admin",
+      "request": {
+        "headers": {
+          "Authorization": "Bearer <var:member_jwt>"
+        },
+        "json": {
+          "display_name": "Milo M"
+        },
+        "method": "PUT",
+        "path": "/api/v1/users/<var:member_id>"
+      },
+      "response": {
+        "body": {
+          "detail": {
+            "code": "insufficient_scope",
+            "message": "Scope 'admin' required"
+          }
+        },
+        "content_type": "application/json",
+        "status": 403
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 36,
+      "name": "owner changes member role",
+      "request": {
+        "headers": {
+          "Authorization": "Bearer <var:owner_jwt>"
+        },
+        "json": {
+          "role": "guest"
+        },
+        "method": "PUT",
+        "path": "/api/v1/users/<var:member_id>"
+      },
+      "response": {
+        "body": {
+          "connect_account_id": "",
+          "created_at": "<time:created_at:3>",
+          "display_name": "milo",
+          "email": "",
+          "id": "<var:member_id>",
+          "last_seen": "<time:last_seen:7>",
+          "role": "guest",
+          "username": "milo"
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": {
+        "controller-jwt.key": {
+          "mode": "0600",
+          "redacted": "key material"
+        },
+        "controller-master.key": {
+          "mode": "0600",
+          "redacted": "key material"
+        },
+        "mesh_network.json": {
+          "ignored": "mesh-connect state written by build_app; random ULA prefix"
+        },
+        "node_tokens.json": {
+          "json": {
+            "nodes": {
+              "hw-1._ozma._udp.local.": {
+                "source": "rotation",
+                "token": "<secret:2>",
+                "updated_at": "<time:updated_at:2>"
+              }
+            },
+            "revoked": [],
+            "version": 1
+          },
+          "mode": "0600"
+        },
+        "users.json": {
+          "json": {
+            "users": [
+              {
+                "connect_account_id": "",
+                "created_at": "<time:created_at:1>",
+                "display_name": "Admin",
+                "email": "",
+                "id": "<uuid:1>",
+                "last_seen": "<time:last_seen:2>",
+                "password_hash": "<argon2id:1>",
+                "role": "owner",
+                "username": "admin"
+              },
+              {
+                "connect_account_id": "",
+                "created_at": "<time:created_at:2>",
+                "display_name": "gina",
+                "email": "",
+                "id": "<var:guest_id>",
+                "last_seen": "<time:last_seen:6>",
+                "password_hash": "<argon2id:2>",
+                "role": "guest",
+                "username": "gina"
+              },
+              {
+                "connect_account_id": "",
+                "created_at": "<time:created_at:3>",
+                "display_name": "milo",
+                "email": "",
+                "id": "<var:member_id>",
+                "last_seen": "<time:last_seen:7>",
+                "password_hash": "<argon2id:3>",
+                "role": "guest",
+                "username": "milo"
+              },
+              {
+                "connect_account_id": "",
+                "created_at": "<time:created_at:4>",
+                "display_name": "olga",
+                "email": "",
+                "id": "<var:owner_id>",
+                "last_seen": "<time:last_seen:8>",
+                "password_hash": "<argon2id:4>",
+                "role": "owner",
+                "username": "olga"
+              },
+              {
+                "connect_account_id": "",
+                "created_at": "<time:created_at:5>",
+                "display_name": "tess",
+                "email": "",
+                "id": "<var:temp_id>",
+                "last_seen": "<time:last_seen:10>",
+                "password_hash": "<argon2id:5>",
+                "role": "member",
+                "username": "tess"
+              }
+            ]
+          },
+          "mode": "0600"
+        },
+        "users.json.lock": {
+          "lock": true,
+          "mode": "0600"
+        }
+      }
+    },
+    {
+      "defect": "D3",
+      "do": "http",
+      "events": [
+        {
+          "node_id": "hw-1._ozma._udp.local.",
+          "type": "node.switched"
+        }
+      ],
+      "expect": {
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 37,
+      "name": "member JWT keeps write after role change",
+      "note": "scopes are fixed in the JWT until expiry",
+      "request": {
+        "headers": {
+          "Authorization": "Bearer <var:member_jwt>"
+        },
+        "method": "POST",
+        "path": "/api/v1/nodes/hw-1._ozma._udp.local./activate"
+      },
+      "response": {
+        "body": {
+          "active_node_id": "hw-1._ozma._udp.local.",
+          "ok": true
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 404
+      },
+      "expect_ok": true,
+      "index": 38,
+      "name": "owner updates unknown user",
+      "request": {
+        "headers": {
+          "Authorization": "Bearer <var:owner_jwt>"
+        },
+        "json": {
+          "display_name": "x"
+        },
+        "method": "PUT",
+        "path": "/api/v1/users/<uuid:2>"
+      },
+      "response": {
+        "body": {
+          "detail": "User not found"
+        },
+        "content_type": "application/json",
+        "status": 404
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [
+        {
+          "type": "user.deleted",
+          "user_id": "<var:guest_id>"
+        }
+      ],
+      "expect": {
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 39,
+      "name": "delete guest",
+      "request": {
+        "headers": {
+          "Authorization": "Bearer <var:owner_jwt>"
+        },
+        "method": "DELETE",
+        "path": "/api/v1/users/<var:guest_id>"
+      },
+      "response": {
+        "body": {
+          "ok": true
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": {
+        "controller-jwt.key": {
+          "mode": "0600",
+          "redacted": "key material"
+        },
+        "controller-master.key": {
+          "mode": "0600",
+          "redacted": "key material"
+        },
+        "mesh_network.json": {
+          "ignored": "mesh-connect state written by build_app; random ULA prefix"
+        },
+        "node_tokens.json": {
+          "json": {
+            "nodes": {
+              "hw-1._ozma._udp.local.": {
+                "source": "rotation",
+                "token": "<secret:2>",
+                "updated_at": "<time:updated_at:2>"
+              }
+            },
+            "revoked": [],
+            "version": 1
+          },
+          "mode": "0600"
+        },
+        "users.json": {
+          "json": {
+            "users": [
+              {
+                "connect_account_id": "",
+                "created_at": "<time:created_at:1>",
+                "display_name": "Admin",
+                "email": "",
+                "id": "<uuid:1>",
+                "last_seen": "<time:last_seen:2>",
+                "password_hash": "<argon2id:1>",
+                "role": "owner",
+                "username": "admin"
+              },
+              {
+                "connect_account_id": "",
+                "created_at": "<time:created_at:3>",
+                "display_name": "milo",
+                "email": "",
+                "id": "<var:member_id>",
+                "last_seen": "<time:last_seen:7>",
+                "password_hash": "<argon2id:3>",
+                "role": "guest",
+                "username": "milo"
+              },
+              {
+                "connect_account_id": "",
+                "created_at": "<time:created_at:4>",
+                "display_name": "olga",
+                "email": "",
+                "id": "<var:owner_id>",
+                "last_seen": "<time:last_seen:8>",
+                "password_hash": "<argon2id:4>",
+                "role": "owner",
+                "username": "olga"
+              },
+              {
+                "connect_account_id": "",
+                "created_at": "<time:created_at:5>",
+                "display_name": "tess",
+                "email": "",
+                "id": "<var:temp_id>",
+                "last_seen": "<time:last_seen:10>",
+                "password_hash": "<argon2id:5>",
+                "role": "member",
+                "username": "tess"
+              }
+            ]
+          },
+          "mode": "0600"
+        },
+        "users.json.lock": {
+          "lock": true,
+          "mode": "0600"
+        }
+      }
+    },
+    {
+      "defect": "D3",
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 40,
+      "name": "deleted user's JWT still reads nodes",
+      "request": {
+        "headers": {
+          "Authorization": "Bearer <var:guest_jwt>"
+        },
+        "method": "GET",
+        "path": "/api/v1/nodes"
+      },
+      "response": {
+        "body": {
+          "active_node_id": "hw-1._ozma._udp.local.",
+          "nodes": [
+            {
+              "api_port": 7382,
+              "capabilities": [
+                "audio",
+                "hid",
+                "video"
+              ],
+              "capture_device": "/dev/video0",
+              "display_outputs": [],
+              "displays": [],
+              "fw_version": "0.1.0",
+              "hid_active": true,
+              "host": "192.0.2.10",
+              "hw": "milkv-duos",
+              "id": "hw-1._ozma._udp.local.",
+              "last_seen": "<time:last_seen:9>",
+              "machine_class": "workstation",
+              "mesh_quic_fingerprint": "abababababababababababababababababababababababababababababababab",
+              "mesh_quic_port": 51821,
+              "mesh_transports": [
+                "wg",
+                "quic"
+              ],
+              "port": 7331,
+              "proto_major": 1,
+              "proto_minor": 0,
+              "proto_version": 1,
+              "role": "compute",
+              "stream_url": "http://192.0.2.10:7382/stream/stream.m3u8"
+            }
+          ]
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 404
+      },
+      "expect_ok": true,
+      "index": 41,
+      "name": "deleted user's me",
+      "request": {
+        "headers": {
+          "Authorization": "Bearer <var:guest_jwt>"
+        },
+        "method": "GET",
+        "path": "/api/v1/users/me"
+      },
+      "response": {
+        "body": {
+          "detail": "User not found"
+        },
+        "content_type": "application/json",
+        "status": 404
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "login",
+      "events": [],
+      "expect": {
+        "status": 401
+      },
+      "expect_ok": true,
+      "index": 42,
+      "name": "deleted user cannot log in",
+      "request": {
+        "json": {
+          "password": "guest-pass-1",
+          "username": "gina"
+        },
+        "method": "POST",
+        "path": "/api/v1/auth/token"
+      },
+      "response": {
+        "body": {
+          "detail": "Invalid credentials"
+        },
+        "content_type": "application/json",
+        "status": 401
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 404
+      },
+      "expect_ok": true,
+      "index": 43,
+      "name": "delete unknown user",
+      "request": {
+        "headers": {
+          "Authorization": "Bearer <var:owner_jwt>"
+        },
+        "method": "DELETE",
+        "path": "/api/v1/users/<uuid:2>"
+      },
+      "response": {
+        "body": {
+          "detail": "User not found"
+        },
+        "content_type": "application/json",
+        "status": 404
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 403
+      },
+      "expect_ok": true,
+      "index": 44,
+      "name": "admin: member denied user deletion",
+      "request": {
+        "headers": {
+          "Authorization": "Bearer <var:member_jwt>"
+        },
+        "method": "DELETE",
+        "path": "/api/v1/users/<var:temp_id>"
+      },
+      "response": {
+        "body": {
+          "detail": {
+            "code": "insufficient_scope",
+            "message": "Scope 'admin' required"
+          }
+        },
+        "content_type": "application/json",
+        "status": 403
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 45,
+      "name": "status as member",
+      "request": {
+        "headers": {
+          "Authorization": "Bearer <var:member_jwt>"
+        },
+        "method": "GET",
+        "path": "/api/v1/status"
+      },
+      "response": {
+        "body": {
+          "active_node_id": "hw-1._ozma._udp.local.",
+          "active_scenario_id": null,
+          "capabilities": [
+            "automation.workflow"
+          ],
+          "meeting_detect": {
+            "configured": false,
+            "status_url": "/api/v1/meeting/status"
+          },
+          "nodes": {
+            "hw-1._ozma._udp.local.": {
+              "api_port": 7382,
+              "capabilities": [
+                "audio",
+                "hid",
+                "video"
+              ],
+              "capture_device": "/dev/video0",
+              "display_outputs": [],
+              "fw_version": "0.1.0",
+              "host": "192.0.2.10",
+              "hw": "milkv-duos",
+              "id": "hw-1._ozma._udp.local.",
+              "last_seen": "<time:last_seen:9>",
+              "machine_class": "workstation",
+              "mesh_quic_fingerprint": "abababababababababababababababababababababababababababababababab",
+              "mesh_quic_port": 51821,
+              "mesh_transports": [
+                "wg",
+                "quic"
+              ],
+              "port": 7331,
+              "proto_major": 1,
+              "proto_minor": 0,
+              "proto_version": 1,
+              "role": "compute",
+              "stream_url": "http://192.0.2.10:7382/stream/stream.m3u8"
+            }
+          }
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": "unchanged"
+    }
+  ]
+}

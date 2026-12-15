@@ -1,0 +1,445 @@
+{
+  "schema": "org.ozma.controller-capability/1",
+  "manifest": {
+    "id": "observability",
+    "version": "0.1.0",
+    "contract": {
+      "major": 1,
+      "minor": 0
+    },
+    "implementation": "python-process",
+    "origin": {
+      "kind": "in-tree"
+    },
+    "entrypoint": "controller.alerts:AlertManager",
+    "worker_group": "legacy",
+    "provides": [
+      {
+        "contract": "org.ozma.controller.observability",
+        "major": 1,
+        "minor": 0
+      }
+    ],
+    "requires": [
+      {
+        "contract": "org.ozma.controller.core",
+        "major": 1,
+        "min_minor": 2,
+        "methods": [
+          "nodes.get",
+          "nodes.http",
+          "nodes.list",
+          "secrets.open",
+          "settings.get"
+        ]
+      }
+    ],
+    "routes": [
+      {
+        "id": "alerts.read",
+        "path": "/api/v1/alerts",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "alerts.write",
+        "path": "/api/v1/alerts",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "alerts.alert_id.acknowledge.write",
+        "path": "/api/v1/alerts/{alert_id}/acknowledge",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "alerts.alert_id.dismiss.write",
+        "path": "/api/v1/alerts/{alert_id}/dismiss",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "alerts.alert_id.snapshot.read",
+        "path": "/api/v1/alerts/{alert_id}/snapshot",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "descriptions.read",
+        "path": "/api/v1/descriptions",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "descriptions.active.write",
+        "path": "/api/v1/descriptions/active",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "descriptions.describe.read",
+        "path": "/api/v1/descriptions/describe",
+        "methods": [
+          "POST"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "descriptions.install.write",
+        "path": "/api/v1/descriptions/install",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "doorbell.sessions.read",
+        "path": "/api/v1/doorbell/sessions",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "doorbell.session_id.snapshot.read",
+        "path": "/api/v1/doorbell/{session_id}/snapshot",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "meeting.status.read",
+        "path": "/api/v1/meeting/status",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "metrics.read.66ff48",
+        "path": "/api/v1/metrics",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "metrics.query.read",
+        "path": "/api/v1/metrics/query",
+        "methods": [
+          "POST"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "metrics.source_id.read",
+        "path": "/api/v1/metrics/{source_id}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "metrics.source_id.write",
+        "path": "/api/v1/metrics/{source_id}",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "metrics.source_id.key.history.read",
+        "path": "/api/v1/metrics/{source_id}/{key}/history",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "monitoring.health.read",
+        "path": "/api/v1/monitoring/health",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "monitoring.journal.read",
+        "path": "/api/v1/monitoring/journal",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "monitoring.link.link_id.history.read",
+        "path": "/api/v1/monitoring/link/{link_id}/history",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "monitoring.metrics.device_id.read",
+        "path": "/api/v1/monitoring/metrics/{device_id}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "monitoring.trends.read",
+        "path": "/api/v1/monitoring/trends",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "network.health.read",
+        "path": "/api/v1/network/health",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "network.health.node_id.read",
+        "path": "/api/v1/network/health/{node_id}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "network.inventory.read",
+        "path": "/api/v1/network/inventory",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "network.inventory.scope.explain.read",
+        "path": "/api/v1/network/inventory/{scope}/explain",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "notifications.read",
+        "path": "/api/v1/notifications",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "notifications.config.read",
+        "path": "/api/v1/notifications/config",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "notifications.test.write",
+        "path": "/api/v1/notifications/test",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "notifications.notification_id.read.write",
+        "path": "/api/v1/notifications/{notification_id}/read",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "metrics.read.b4bbca",
+        "path": "/metrics",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      }
+    ],
+    "events": {
+      "publish": [
+        {
+          "topic": "org.ozma.controller.observability.alert.acknowledged",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.observability.alert.created",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.observability.alert.dismissed",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.observability.alert.expired",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.observability.alert.updated",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.observability.connect_chat.proactive_alert",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.observability.doorbell.answered",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.observability.doorbell.dismissed",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.observability.doorbell.expired",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.observability.doorbell.ringing",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.observability.doorbell.updated",
+          "major": 1
+        }
+      ],
+      "subscribe": []
+    },
+    "resources": [
+      {
+        "id": "state",
+        "kind": "storage",
+        "name": "observability/state",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "settings",
+        "kind": "setting",
+        "name": "observability",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "credentials",
+        "kind": "secret",
+        "name": "observability/credentials",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "prometheus-exporter",
+        "kind": "port",
+        "name": "tcp:9090",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "node-probe",
+        "kind": "network",
+        "name": "TCP connect latency probe to node API ports",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "mesh-node-api"
+        }
+      },
+      {
+        "id": "notification-destinations",
+        "kind": "network",
+        "name": "webhook, Slack, Discord, SMTP and messaging channel endpoints",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "notification-destinations"
+        }
+      },
+      {
+        "id": "metrics-exporters",
+        "kind": "network",
+        "name": "Datadog, InfluxDB, syslog and StatsD exporters",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "metrics-exporters"
+        }
+      },
+      {
+        "id": "telemetry",
+        "kind": "network",
+        "name": "opt-in telemetry report",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "ozma-telemetry"
+        }
+      }
+    ],
+    "dispatch": {
+      "template": {
+        "id": "controller.observability",
+        "revision": "1"
+      },
+      "instance_key": "singleton"
+    }
+  }
+}

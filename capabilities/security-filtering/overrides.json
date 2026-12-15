@@ -1,0 +1,138 @@
+{
+  "$comment": "Handwritten refinements for K-security-filtering. Checked against controller/compliance_reports.py (evidence collector 320-470, inject_managers 792), dlp.py, threat_intelligence.py, email_security.py, dns_filter.py, parental_controls.py, security_monitor.py, main.py:603-622, 650-680, 698, 805 and the security handlers in controller/api.py (email security 13956-14010).",
+  "notes": [
+    "Security-filtering groups email domain posture (`EmailSecurityMonitor`: SPF, DKIM, DMARC, MTA-STS), data loss prevention (`DLPManager`), threat intelligence (`ThreatIntelligenceEngine`: CISA KEV, ACSC advisories, credential exposure, typosquats, ATT&CK posture), compliance reports (`ComplianceReportEngine`: Essential Eight, ISO 27001, SOC 2, CIS), DNS filtering (`DNSFilterManager`, dnsmasq block lists) and parental controls (`ParentalControlsManager`). `security_monitor.SecurityMonitor` is not constructed in main.py.",
+    "The compliance evidence collector receives other capabilities' managers whole (`compliance_engine.inject_managers(...)`, `main.py:670-678`) and calls one or two read-only members on each (`compliance_reports.py:395-470`): network-services' `network_scan.status()`, msp-it's `mdm_bridge.status()`, `license_manager.list_products()`, `itsm.status()`, `saas_management.status()` and `saas_management.vendor_risk_summary()`. DLP and threat intelligence open tickets with `itsm.create_ticket` (`dlp.py:691`, `threat_intelligence.py:999`; `main.py:654,665`).",
+    "`email_security.alert` is published on `state.events` and also sent to observability's notifier by main.py's `_email_alert` (`main.py:604-619`). Under A4 security-filtering publishes the topic and calls observability's `notifications.on_event` itself (observability does not subscribe to producers, to keep the A3 layering).",
+    "`ParentalControlsManager` imports only the standard library: it stores child profiles, app allow-lists, timers and schedules and evaluates them when node agents and the dashboard call its routes. It makes no outbound or node call, so it needs no lease beyond `state`."
+  ],
+  "requires_methods": {
+    "core": {
+      "methods": [
+        "secrets.open",
+        "settings.get"
+      ],
+      "reason": "`secrets.open` for the threat-feed, HIBP and cloud DLP credential leases; `settings.get` for the `settings` lease. A2 has no call edge from security-filtering into the core; the managers' `event_queue=state.events` becomes the declared publications"
+    },
+    "msp-it": {
+      "methods": [
+        "itsm.create_ticket",
+        "itsm.status",
+        "license_manager.list_products",
+        "mdm_bridge.status",
+        "saas_management.status",
+        "saas_management.vendor_risk_summary"
+      ],
+      "reason": "`itsm.create_ticket` from DLP incidents and threat findings (`dlp.py:691`, `threat_intelligence.py:999`); the evidence collector's `itsm.status()`, `license_manager.list_products()` (as ITAM), `mdm_bridge.status()`, `saas_management.status()` and `saas_management.vendor_risk_summary()` (`compliance_reports.py:422-470`). A2 records the last five as whole-manager references (`main.py:671`)"
+    },
+    "network-services": {
+      "methods": [
+        "network_scan.status"
+      ],
+      "reason": "The evidence collector's only call on the injected `NetworkScanManager` (`compliance_reports.py:399`)"
+    },
+    "observability": {
+      "methods": [
+        "notifications.on_event"
+      ],
+      "reason": "Per observability's contract the producers call the notifier themselves: `_email_alert` (`main.py:604-619`) calls `notifier.on_event(\"email_security.alert\", ...)`, which moves into security-filtering as a `notifications.on_event` call; `email_security.alert` is still published for other subscribers"
+    }
+  },
+  "manifest": {
+    "entrypoint": "controller.compliance_reports:ComplianceReportEngine",
+    "resources": [
+      {
+        "id": "settings",
+        "kind": "setting",
+        "name": "security-filtering",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "state",
+        "kind": "storage",
+        "name": "security-filtering/state",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "credentials",
+        "kind": "secret",
+        "name": "security-filtering.credentials",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "threat-feeds",
+        "kind": "network",
+        "name": "threat intelligence feeds (CISA KEV, ACSC, HIBP, crt.sh, GitHub raw)",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "threat-intel-feeds"
+        }
+      },
+      {
+        "id": "dns-blocklists",
+        "kind": "network",
+        "name": "DNS block-list sources (firebog, GitHub raw)",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "dns-blocklist-sources"
+        }
+      },
+      {
+        "id": "email-posture",
+        "kind": "network",
+        "name": "DNS lookups and MTA-STS policy fetches for monitored domains",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "email-posture-checks"
+        }
+      },
+      {
+        "id": "cloud-dlp",
+        "kind": "network",
+        "name": "Microsoft Graph and Google Workspace admin APIs for DLP",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "cloud-admin-apis"
+        }
+      },
+      {
+        "id": "dns-blocklist",
+        "kind": "host-network",
+        "name": "dnsmasq DNS block list (conf-dir file and reload)",
+        "use": "exclusive",
+        "access": "read-write"
+      }
+    ]
+  },
+  "resource_notes": [
+    "`settings`: every manager's config keys. Read only.",
+    "`state`: legacy `controller/dlp_data`, `threat_data` (`kev.json`, `advisories.json`, `exposures.json`, `posture.json`), `compliance_data` (`gaps.json`, `report_times.json`), `/var/lib/ozma/parental` and `/var/lib/ozma/dns_filter_state.json` with its cache.",
+    "`credentials`: HIBP API key, Microsoft Graph and Google service credentials for DLP, today plain fields in the config files.",
+    "Egress: every destination is configured or derived at run time (monitored domains, feed URLs), so each lease names a profile.",
+    "DNS block list (SF-DNSMASQ, resolved by A4.4): `dns-blocklist` is a `host-network` lease admitted by local policy `host_leases`; the host provider writes the compiled list into dnsmasq's conf-dir and reloads it (legacy `dns_filter.py:6-42` writes `/tmp/ozma-dns-filter` and sends SIGHUP). It replaces the shared `dns-filter-conf` storage lease. Until a provider exists, a host without one refuses to register the capability, so it stays in the legacy worker group with host privileges, as today."
+  ],
+  "open_issues": [],
+  "events": {},
+  "reviewed": {
+    "mid_path": {
+      "POST /api/v1/email-security/domains/{domain}/check": {
+        "decision": "Keep `{domain}` (was SF-DOMAIN-PATH): DNS domain names contain no `/`, so the one-segment template loses nothing; the `:path` converter is unnecessary (also on the GET and DELETE tail routes).",
+        "template": "/api/v1/email-security/domains/{domain}/check"
+      }
+    }
+  },
+  "resolved_issues": [
+    {
+      "id": "SF-DNSMASQ",
+      "text": "DNS filtering writes block lists into a dnsmasq conf-dir that network-services' router mode includes, and reloads dnsmasq with SIGHUP (`dns_filter.py:6-42`). Two capabilities sharing a host daemon's config directory and signalling it does not fit leases. Proposal: network-services exposes a typed DNS block-list operation on its host-network provider (NS-HOSTNET) and security-filtering calls it with the compiled list; until then the `dns-filter-conf` storage is shared by local policy.",
+      "resolution": "A4.4 placeholder lease kind `host-network` (revision 4 row 15): the shared `dns-filter-conf` storage lease is replaced by the `dns-blocklist` host-network lease, admitted by local policy `host_leases`. The host provider applies the compiled block list as a typed operation (write the conf-dir file, reload dnsmasq), so security-filtering neither shares network-services' storage nor signals its daemon, and needs no call into network-services. Until a provider exists, a host without one refuses to register the capability, so it stays in the legacy worker group with host privileges, as today."
+    }
+  ]
+}

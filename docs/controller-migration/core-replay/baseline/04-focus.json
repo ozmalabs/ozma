@@ -1,0 +1,856 @@
+{
+  "boot": {
+    "events": [],
+    "state": {
+      "controller-jwt.key": {
+        "mode": "0600",
+        "redacted": "key material"
+      },
+      "controller-master.key": {
+        "mode": "0600",
+        "redacted": "key material"
+      },
+      "mesh_network.json": {
+        "ignored": "mesh-connect state written by build_app; random ULA prefix"
+      }
+    }
+  },
+  "description": "Focus switch between two nodes, to an unknown node, repeated activation, and the event-stream snapshot.",
+  "format": 1,
+  "profile": "open",
+  "profile_config": {
+    "admin_password": "",
+    "auth_enabled": false,
+    "node_api_token": ""
+  },
+  "scenario": "focus",
+  "steps": [
+    {
+      "do": "http",
+      "events": [
+        {
+          "node": {
+            "api_port": 7382,
+            "capabilities": [
+              "audio",
+              "hid",
+              "video"
+            ],
+            "capture_device": "/dev/video0",
+            "display_outputs": [],
+            "fw_version": "0.1.0",
+            "host": "192.0.2.10",
+            "hw": "milkv-duos",
+            "id": "hw-1._ozma._udp.local.",
+            "last_seen": "<time:last_seen:1>",
+            "machine_class": "workstation",
+            "mesh_quic_fingerprint": "abababababababababababababababababababababababababababababababab",
+            "mesh_quic_port": 51821,
+            "mesh_transports": [
+              "wg",
+              "quic"
+            ],
+            "port": 7331,
+            "proto_major": 1,
+            "proto_minor": 0,
+            "proto_version": 1,
+            "role": "compute",
+            "stream_url": "http://192.0.2.10:7382/stream/stream.m3u8"
+          },
+          "type": "node.online"
+        }
+      ],
+      "index": 1,
+      "name": "register hardware",
+      "request": {
+        "json": {
+          "api_port": "7382",
+          "api_token": "<secret:1>",
+          "audio_sink": "",
+          "audio_type": "",
+          "cap": "hid,video,audio",
+          "capture_device": "/dev/video0",
+          "display_outputs": "[]",
+          "fw": "0.1.0",
+          "host": "192.0.2.10",
+          "hw": "milkv-duos",
+          "id": "hw-1._ozma._udp.local.",
+          "machine_class": "workstation",
+          "mesh_quic_fingerprint": "abababababababababababababababababababababababababababababababab",
+          "mesh_quic_port": "51821",
+          "mesh_transports": [
+            "wg",
+            "quic"
+          ],
+          "pci_devices": "[]",
+          "port": 7331,
+          "proto": "1",
+          "proto_major": "1",
+          "proto_minor": "0",
+          "protocol": {
+            "major": 1,
+            "minor": 0
+          },
+          "quic_port": "7384",
+          "role": "compute",
+          "stream_path": "/stream/stream.m3u8",
+          "stream_port": "7382"
+        },
+        "method": "POST",
+        "path": "/api/v1/nodes/register"
+      },
+      "response": {
+        "body": {
+          "node": {
+            "api_port": 7382,
+            "capabilities": [
+              "audio",
+              "hid",
+              "video"
+            ],
+            "capture_device": "/dev/video0",
+            "display_outputs": [],
+            "fw_version": "0.1.0",
+            "host": "192.0.2.10",
+            "hw": "milkv-duos",
+            "id": "hw-1._ozma._udp.local.",
+            "last_seen": "<time:last_seen:1>",
+            "machine_class": "workstation",
+            "mesh_quic_fingerprint": "abababababababababababababababababababababababababababababababab",
+            "mesh_quic_port": 51821,
+            "mesh_transports": [
+              "wg",
+              "quic"
+            ],
+            "port": 7331,
+            "proto_major": 1,
+            "proto_minor": 0,
+            "proto_version": 1,
+            "role": "compute",
+            "stream_url": "http://192.0.2.10:7382/stream/stream.m3u8"
+          },
+          "ok": true
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": {
+        "controller-jwt.key": {
+          "mode": "0600",
+          "redacted": "key material"
+        },
+        "controller-master.key": {
+          "mode": "0600",
+          "redacted": "key material"
+        },
+        "mesh_network.json": {
+          "ignored": "mesh-connect state written by build_app; random ULA prefix"
+        },
+        "node_tokens.json": {
+          "json": {
+            "nodes": {
+              "hw-1._ozma._udp.local.": {
+                "source": "registration",
+                "token": "<secret:1>",
+                "updated_at": "<time:updated_at:1>"
+              }
+            },
+            "revoked": [],
+            "version": 1
+          },
+          "mode": "0600"
+        }
+      }
+    },
+    {
+      "do": "http",
+      "events": [
+        {
+          "node": {
+            "api_port": 7382,
+            "capabilities": [
+              "power",
+              "qmp"
+            ],
+            "display_outputs": [
+              {
+                "capture_source_id": "qmp0",
+                "height": 1080,
+                "index": 0,
+                "name": "Console_0",
+                "primary": true,
+                "source_type": "qmp",
+                "width": 1920
+              }
+            ],
+            "fw_version": "0.1.0",
+            "host": "10.0.0.42",
+            "hw": "soft",
+            "id": "vm-1._ozma._udp.local.",
+            "last_seen": "<time:last_seen:2>",
+            "machine_class": "server",
+            "mesh_transports": [
+              "wg"
+            ],
+            "pci_devices": [
+              "0000:01:00.0"
+            ],
+            "port": 7331,
+            "proto_major": 1,
+            "proto_minor": 0,
+            "proto_version": 1,
+            "role": "compute",
+            "vm_guest_ip": "10.0.0.42",
+            "vnc_host": "127.0.0.1",
+            "vnc_port": 5901
+          },
+          "type": "node.online"
+        }
+      ],
+      "index": 2,
+      "name": "register vm",
+      "request": {
+        "json": {
+          "api_port": "7382",
+          "cap": "qmp,power",
+          "capture_device": "",
+          "display_outputs": "[{\"index\":0,\"name\":\"Console_0\",\"source_type\":\"qmp\",\"capture_source_id\":\"qmp0\",\"width\":1920,\"height\":1080,\"primary\":true}]",
+          "fw": "0.1.0",
+          "host": "192.0.2.20",
+          "hw": "soft",
+          "id": "vm-1._ozma._udp.local.",
+          "machine_class": "server",
+          "mesh_transports": [
+            "wg"
+          ],
+          "pci_devices": "[\"0000:01:00.0\"]",
+          "port": 7331,
+          "proto": "1",
+          "proto_major": "1",
+          "proto_minor": "0",
+          "protocol": {
+            "major": 1,
+            "minor": 0
+          },
+          "quic_port": "7384",
+          "role": "compute",
+          "vm_guest_ip": "10.0.0.42",
+          "vm_ip": "10.0.0.42",
+          "vnc_host": "127.0.0.1",
+          "vnc_port": "5901"
+        },
+        "method": "POST",
+        "path": "/api/v1/nodes/register"
+      },
+      "response": {
+        "body": {
+          "node": {
+            "api_port": 7382,
+            "capabilities": [
+              "power",
+              "qmp"
+            ],
+            "display_outputs": [
+              {
+                "capture_source_id": "qmp0",
+                "height": 1080,
+                "index": 0,
+                "name": "Console_0",
+                "primary": true,
+                "source_type": "qmp",
+                "width": 1920
+              }
+            ],
+            "fw_version": "0.1.0",
+            "host": "10.0.0.42",
+            "hw": "soft",
+            "id": "vm-1._ozma._udp.local.",
+            "last_seen": "<time:last_seen:2>",
+            "machine_class": "server",
+            "mesh_transports": [
+              "wg"
+            ],
+            "pci_devices": [
+              "0000:01:00.0"
+            ],
+            "port": 7331,
+            "proto_major": 1,
+            "proto_minor": 0,
+            "proto_version": 1,
+            "role": "compute",
+            "vm_guest_ip": "10.0.0.42",
+            "vnc_host": "127.0.0.1",
+            "vnc_port": 5901
+          },
+          "ok": true
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": {
+        "controller-jwt.key": {
+          "mode": "0600",
+          "redacted": "key material"
+        },
+        "controller-master.key": {
+          "mode": "0600",
+          "redacted": "key material"
+        },
+        "mesh_network.json": {
+          "ignored": "mesh-connect state written by build_app; random ULA prefix"
+        },
+        "node_tokens.json": {
+          "json": {
+            "nodes": {
+              "hw-1._ozma._udp.local.": {
+                "source": "registration",
+                "token": "<secret:1>",
+                "updated_at": "<time:updated_at:1>"
+              }
+            },
+            "revoked": [],
+            "version": 1
+          },
+          "mode": "0600"
+        },
+        "nodes_meta.json": {
+          "json": {
+            "vm-1._ozma._udp.local.": {
+              "vm_guest_ip": "10.0.0.42"
+            }
+          },
+          "mode": "0644"
+        }
+      }
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "body.active_node_id": null,
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 3,
+      "name": "no focus yet",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/nodes"
+      },
+      "response": {
+        "body": {
+          "active_node_id": null,
+          "nodes": [
+            {
+              "api_port": 7382,
+              "capabilities": [
+                "audio",
+                "hid",
+                "video"
+              ],
+              "capture_device": "/dev/video0",
+              "display_outputs": [],
+              "displays": [],
+              "fw_version": "0.1.0",
+              "hid_active": false,
+              "host": "192.0.2.10",
+              "hw": "milkv-duos",
+              "id": "hw-1._ozma._udp.local.",
+              "last_seen": "<time:last_seen:1>",
+              "machine_class": "workstation",
+              "mesh_quic_fingerprint": "abababababababababababababababababababababababababababababababab",
+              "mesh_quic_port": 51821,
+              "mesh_transports": [
+                "wg",
+                "quic"
+              ],
+              "port": 7331,
+              "proto_major": 1,
+              "proto_minor": 0,
+              "proto_version": 1,
+              "role": "compute",
+              "stream_url": "http://192.0.2.10:7382/stream/stream.m3u8"
+            },
+            {
+              "api_port": 7382,
+              "capabilities": [
+                "power",
+                "qmp"
+              ],
+              "display_outputs": [
+                {
+                  "capture_source_id": "qmp0",
+                  "height": 1080,
+                  "index": 0,
+                  "name": "Console_0",
+                  "primary": true,
+                  "source_type": "qmp",
+                  "width": 1920
+                }
+              ],
+              "displays": [
+                {
+                  "height": 1080,
+                  "index": 0,
+                  "name": "Console_0",
+                  "width": 1920
+                }
+              ],
+              "fw_version": "0.1.0",
+              "hid_active": false,
+              "host": "10.0.0.42",
+              "hw": "soft",
+              "id": "vm-1._ozma._udp.local.",
+              "last_seen": "<time:last_seen:2>",
+              "machine_class": "server",
+              "mesh_transports": [
+                "wg"
+              ],
+              "pci_devices": [
+                "0000:01:00.0"
+              ],
+              "port": 7331,
+              "proto_major": 1,
+              "proto_minor": 0,
+              "proto_version": 1,
+              "role": "compute",
+              "vm_guest_ip": "10.0.0.42",
+              "vnc_host": "127.0.0.1",
+              "vnc_port": 5901
+            }
+          ]
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [
+        {
+          "node_id": "hw-1._ozma._udp.local.",
+          "type": "node.switched"
+        }
+      ],
+      "expect": {
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 4,
+      "name": "activate hardware",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/nodes/hw-1._ozma._udp.local./activate"
+      },
+      "response": {
+        "body": {
+          "active_node_id": "hw-1._ozma._udp.local.",
+          "ok": true
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "body.active_node_id": "hw-1._ozma._udp.local.",
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 5,
+      "name": "hid_active on hardware",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/nodes"
+      },
+      "response": {
+        "body": {
+          "active_node_id": "hw-1._ozma._udp.local.",
+          "nodes": [
+            {
+              "api_port": 7382,
+              "capabilities": [
+                "audio",
+                "hid",
+                "video"
+              ],
+              "capture_device": "/dev/video0",
+              "display_outputs": [],
+              "displays": [],
+              "fw_version": "0.1.0",
+              "hid_active": true,
+              "host": "192.0.2.10",
+              "hw": "milkv-duos",
+              "id": "hw-1._ozma._udp.local.",
+              "last_seen": "<time:last_seen:1>",
+              "machine_class": "workstation",
+              "mesh_quic_fingerprint": "abababababababababababababababababababababababababababababababab",
+              "mesh_quic_port": 51821,
+              "mesh_transports": [
+                "wg",
+                "quic"
+              ],
+              "port": 7331,
+              "proto_major": 1,
+              "proto_minor": 0,
+              "proto_version": 1,
+              "role": "compute",
+              "stream_url": "http://192.0.2.10:7382/stream/stream.m3u8"
+            },
+            {
+              "api_port": 7382,
+              "capabilities": [
+                "power",
+                "qmp"
+              ],
+              "display_outputs": [
+                {
+                  "capture_source_id": "qmp0",
+                  "height": 1080,
+                  "index": 0,
+                  "name": "Console_0",
+                  "primary": true,
+                  "source_type": "qmp",
+                  "width": 1920
+                }
+              ],
+              "displays": [
+                {
+                  "height": 1080,
+                  "index": 0,
+                  "name": "Console_0",
+                  "width": 1920
+                }
+              ],
+              "fw_version": "0.1.0",
+              "hid_active": false,
+              "host": "10.0.0.42",
+              "hw": "soft",
+              "id": "vm-1._ozma._udp.local.",
+              "last_seen": "<time:last_seen:2>",
+              "machine_class": "server",
+              "mesh_transports": [
+                "wg"
+              ],
+              "pci_devices": [
+                "0000:01:00.0"
+              ],
+              "port": 7331,
+              "proto_major": 1,
+              "proto_minor": 0,
+              "proto_version": 1,
+              "role": "compute",
+              "vm_guest_ip": "10.0.0.42",
+              "vnc_host": "127.0.0.1",
+              "vnc_port": 5901
+            }
+          ]
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [
+        {
+          "node_id": "vm-1._ozma._udp.local.",
+          "type": "node.switched"
+        }
+      ],
+      "expect": {
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 6,
+      "name": "activate vm",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/nodes/vm-1._ozma._udp.local./activate"
+      },
+      "response": {
+        "body": {
+          "active_node_id": "vm-1._ozma._udp.local.",
+          "ok": true
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 404
+      },
+      "expect_ok": true,
+      "index": 7,
+      "name": "activate unknown node",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/nodes/ghost-9._ozma._udp.local./activate"
+      },
+      "response": {
+        "body": {
+          "detail": "Node not found"
+        },
+        "content_type": "application/json",
+        "status": 404
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "body.active_node_id": "vm-1._ozma._udp.local.",
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 8,
+      "name": "status after failed switch keeps vm",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/status"
+      },
+      "response": {
+        "body": {
+          "active_node_id": "vm-1._ozma._udp.local.",
+          "active_scenario_id": null,
+          "capabilities": [
+            "automation.workflow"
+          ],
+          "meeting_detect": {
+            "configured": false,
+            "status_url": "/api/v1/meeting/status"
+          },
+          "nodes": {
+            "hw-1._ozma._udp.local.": {
+              "api_port": 7382,
+              "capabilities": [
+                "audio",
+                "hid",
+                "video"
+              ],
+              "capture_device": "/dev/video0",
+              "display_outputs": [],
+              "fw_version": "0.1.0",
+              "host": "192.0.2.10",
+              "hw": "milkv-duos",
+              "id": "hw-1._ozma._udp.local.",
+              "last_seen": "<time:last_seen:1>",
+              "machine_class": "workstation",
+              "mesh_quic_fingerprint": "abababababababababababababababababababababababababababababababab",
+              "mesh_quic_port": 51821,
+              "mesh_transports": [
+                "wg",
+                "quic"
+              ],
+              "port": 7331,
+              "proto_major": 1,
+              "proto_minor": 0,
+              "proto_version": 1,
+              "role": "compute",
+              "stream_url": "http://192.0.2.10:7382/stream/stream.m3u8"
+            },
+            "vm-1._ozma._udp.local.": {
+              "api_port": 7382,
+              "capabilities": [
+                "power",
+                "qmp"
+              ],
+              "display_outputs": [
+                {
+                  "capture_source_id": "qmp0",
+                  "height": 1080,
+                  "index": 0,
+                  "name": "Console_0",
+                  "primary": true,
+                  "source_type": "qmp",
+                  "width": 1920
+                }
+              ],
+              "fw_version": "0.1.0",
+              "host": "10.0.0.42",
+              "hw": "soft",
+              "id": "vm-1._ozma._udp.local.",
+              "last_seen": "<time:last_seen:2>",
+              "machine_class": "server",
+              "mesh_transports": [
+                "wg"
+              ],
+              "pci_devices": [
+                "0000:01:00.0"
+              ],
+              "port": 7331,
+              "proto_major": 1,
+              "proto_minor": 0,
+              "proto_version": 1,
+              "role": "compute",
+              "vm_guest_ip": "10.0.0.42",
+              "vnc_host": "127.0.0.1",
+              "vnc_port": 5901
+            }
+          }
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [
+        {
+          "node_id": "vm-1._ozma._udp.local.",
+          "type": "node.switched"
+        }
+      ],
+      "expect": {
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 9,
+      "name": "activate vm again",
+      "note": "re-activating the active node publishes node.switched again",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/nodes/vm-1._ozma._udp.local./activate"
+      },
+      "response": {
+        "body": {
+          "active_node_id": "vm-1._ozma._udp.local.",
+          "ok": true
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [
+        {
+          "node_id": "hw-1._ozma._udp.local.",
+          "type": "node.switched"
+        }
+      ],
+      "expect": {
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 10,
+      "name": "activate hardware",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/nodes/hw-1._ozma._udp.local./activate"
+      },
+      "response": {
+        "body": {
+          "active_node_id": "hw-1._ozma._udp.local.",
+          "ok": true
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "ws",
+      "events": [],
+      "expect": {
+        "accepted": true
+      },
+      "expect_ok": true,
+      "index": 11,
+      "name": "event stream snapshot",
+      "request": {
+        "path": "/api/v1/events"
+      },
+      "response": {
+        "accepted": true,
+        "first_frame": {
+          "data": {
+            "active_node_id": "hw-1._ozma._udp.local.",
+            "nodes": {
+              "hw-1._ozma._udp.local.": {
+                "api_port": 7382,
+                "capabilities": [
+                  "audio",
+                  "hid",
+                  "video"
+                ],
+                "capture_device": "/dev/video0",
+                "display_outputs": [],
+                "fw_version": "0.1.0",
+                "host": "192.0.2.10",
+                "hw": "milkv-duos",
+                "id": "hw-1._ozma._udp.local.",
+                "last_seen": "<time:last_seen:1>",
+                "machine_class": "workstation",
+                "mesh_quic_fingerprint": "abababababababababababababababababababababababababababababababab",
+                "mesh_quic_port": 51821,
+                "mesh_transports": [
+                  "wg",
+                  "quic"
+                ],
+                "port": 7331,
+                "proto_major": 1,
+                "proto_minor": 0,
+                "proto_version": 1,
+                "role": "compute",
+                "stream_url": "http://192.0.2.10:7382/stream/stream.m3u8"
+              },
+              "vm-1._ozma._udp.local.": {
+                "api_port": 7382,
+                "capabilities": [
+                  "power",
+                  "qmp"
+                ],
+                "display_outputs": [
+                  {
+                    "capture_source_id": "qmp0",
+                    "height": 1080,
+                    "index": 0,
+                    "name": "Console_0",
+                    "primary": true,
+                    "source_type": "qmp",
+                    "width": 1920
+                  }
+                ],
+                "fw_version": "0.1.0",
+                "host": "10.0.0.42",
+                "hw": "soft",
+                "id": "vm-1._ozma._udp.local.",
+                "last_seen": "<time:last_seen:2>",
+                "machine_class": "server",
+                "mesh_transports": [
+                  "wg"
+                ],
+                "pci_devices": [
+                  "0000:01:00.0"
+                ],
+                "port": 7331,
+                "proto_major": 1,
+                "proto_minor": 0,
+                "proto_version": 1,
+                "role": "compute",
+                "vm_guest_ip": "10.0.0.42",
+                "vnc_host": "127.0.0.1",
+                "vnc_port": 5901
+              }
+            }
+          },
+          "type": "snapshot"
+        }
+      },
+      "state": "unchanged"
+    }
+  ]
+}

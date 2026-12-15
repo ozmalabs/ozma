@@ -1,0 +1,679 @@
+# Controller migration: Rust core with separate capabilities
+
+Status: proposal. Nothing here is implemented. The Python controller in
+`controller/` remains the production controller until the gates in the work DAG
+below pass.
+
+## Goal
+
+Replace the monolithic Python controller with:
+
+1. A small **Rust core** (`ozma-controller`) that owns identity, auth, the node
+   registry, focus, the event bus, the HTTP/WS edge on port 7380 and the
+   capability host.
+2. Every other controller service packaged as a separate **capability** with a
+   manifest, its own lifecycle and a versioned contract with the core.
+3. Each capability can be implemented in **Python or Rust** behind the same
+   contract, so the migration can proceed one capability at a time.
+4. Every capability, including Tiers 4 and 5, ported to Rust. The Python
+   capability runtime stays permanently as a supported option for third-party
+   capabilities.
+
+Scope (confirmed): "the option to have it in Python" means a capability may
+run as a Python implementation under the Rust core. The core has no Python
+implementation. The existing Python controller stays available only as the
+whole-product rollback, as the node policy already does for `node/`,
+`softnode/` and `agent/`.
+
+## Starting point
+
+| Item | Size and state |
+|---|---|
+| `controller/` | 252 top-level modules plus 11 packages (368 modules in total), ~157k lines. `api.py` alone is 19,096 lines and holds 979 route decorators. |
+| Pinned contract | `docs/openapi-controller.json`: 923 paths, 1,113 operations. It is stale: 155 handlers are missing, mostly `/api/v1/media`, Jellyfin-compatible and voice routes. The parity oracle is the union of the pinned spec and a working-tree spec (`docs/controller-migration/openapi-working-tree.json`). |
+| Tests | 157 files in `tests/unit/controller/`. |
+| Wiring | `main.py::run` constructs ~100 subsystems and connects them with callbacks (for example KDE Connect events to notifications, OCR triggers to alerts). These are the hidden cross-capability dependencies. |
+| Shared state | `state.py` (`AppState`, `NodeInfo`) and `node_auth.py` have the highest import fan-in (13 each), then `media_index`, `controls`, `transport`, `auth`. |
+| Existing extension models | `controller/component_manager.py` (ABI 1, manifest, refcount, hot update with rollback, per-component ASGI sub-app), `controller/plugin_api.py` (startup plugins with typed registrations), `controller/plugins/` (7 plugins). |
+| Existing Rust pieces | `ozma-component` (manifest, registry, refcount, ML-DSA signed releases, `cdylib` driver), `ozma-api` (Axum), `ozma-auth`, `ozma-aperture`, `ozma-transport`, `ozma-mesh`, `ozma-controller-service` (Connect sidecar that calls the Python controller over HTTP), and domain crates (audio, input, capture, rtp, display-ir, device-ir, zigbee, power, usb, thermal, hardware). |
+| Node side | `ozma-node/src/controller_compat.rs` (28,776 lines) speaks the Python controller's registration and proxy protocol. The Rust core must keep that wire compatible. |
+
+Pinned paths owned per capability (A1): nodes-proxy 91, msp-it 91,
+storage-backup 77, core 75, security-filtering 69, screens 56, audio 50,
+mesh-connect 48, network-services 48, automation 38, rpa-vision 37, cameras 35,
+broadcast 31, home-iot 30, video-streams 29, observability 29, input 23,
+power-devices 20, remote-access 18, grid 10, discovery 7, identity-services 6,
+control-surfaces 5. Media, voice and plugins own only working-tree routes.
+
+Existing defects found by A2, to fix during the migration rather than port:
+grid's health loop polls `/api/v1/status` without credentials, so any desk
+with auth enabled is marked offline and triggers failover (K-grid);
+`main.py:261` imports a non-existent `net_integrations.provisioner`, so the
+network backend never starts; `ssh_bastion.py` calls `AppState` members that do
+not exist; `onboarding` and `gql.dispatcher` wait for topics nothing emits.
+
+## Crossover with ozmad (`../ozmadev/ozmaos` at `f286171`)
+
+`ozmad` is the OzmaOS Supervisor: service manager, admission, leases, seat
+broker, boot generations and logs, with no systemd on the host. It is a
+development prototype, not a qualified runtime. The controller migration
+should reuse its contracts and avoid building a second, competing supervisor.
+
+| ozmad piece | Use in the controller |
+|---|---|
+| `contracts/broker` (`BrokerRequest`, `StrictJson` rejecting duplicate keys, `BrokerFault`, `RequestAuthorizer`, `AuthorizedRequestContext` with operation and capability grants, 64 KiB frames) | Adopt the same envelope, fault vocabulary and authorization shape for core↔capability RPC. Map `BrokerFault` to HTTP once, in the core. Authority comes from the core's context, never from request payloads. |
+| `platform/unix-peer-credentials` | Authenticate capability worker processes on the local socket by peer credentials plus a launch handle. |
+| `core/runtime-services` workload lifecycle (`WorkloadBackend`, submit/get/stop, durable desired vs observed state, `NativeProcessBackend`) | On non-OzmaOS hosts the core supervises capability workers through the same trait. On OzmaOS the core does not supervise: it submits each capability as an `ozmad` workload and observes it. |
+| SDK `org.ozma.service-dispatch/1` (template, dispatcher, instance, lease, admission) | Describe each capability as a service-dispatch template (`singleton` for most; `per-session` for terminal, remote desktop and similar). This is the record `ozmad` already consumes. |
+| `docs/native-host-adapter-contract.md` conformance sequence | Apply it to the capability host adapter: ABI negotiation, typed denial/unavailable/uncertain, bounded frames and deadlines, idempotent request IDs with receipt replay, session-bound handle revocation. |
+| `core/settings-broker`, private settings, vault APIs | Source of capability configuration and secrets, instead of each Python module reading its own JSON file and key material. |
+| `ozma_log` bounded circular log | Capability log sink on OzmaOS. Off OzmaOS, the same API over the core's log. |
+| Portable app manifest and `sign-portable-app` (ed25519) vs `ozma-component` manifest and signing (ML-DSA-65) | These overlap. Capabilities use the `ozma-component` manifest lineage and ML-DSA-65 signatures (decision D2). The signing code moves to `sdk/rust` so `ozmad` can verify capability manifests. `ozmad`'s ed25519 portable-app signing is outside this plan. |
+| Seat broker | The controller's `seats.py` and multi-seat grouping become a consumer of the `ozmad` seat broker on OzmaOS. |
+| Hypervisor backend (ozmad starts VMs; the soft node owns QMP) | Controller power/VM capabilities call `ozmad` on OzmaOS and must never open a QMP socket themselves. |
+| SQLite item store / OzmaFS | Candidate backing store for capability state that today lives in ad-hoc JSON files (`users.json`, `macros.json`, `scenarios.json`, `wg_state.json` and others). |
+
+Constraints from the crossover:
+
+- **Separate repos and workspaces.** Shared crates live in the SDK
+  (`sdk/rust`): the broker envelope, peer credentials and ML-DSA component
+  signing. Both repos depend on the SDK, not on each other (decision D3).
+- **Licences.** The `ozmaos` and ozma licences differ, but one owner holds
+  both, so code can move between them freely (decision D4). Shared crates take
+  the SDK's licence.
+- **ozmad is not production.** The controller core must run on conventional
+  Linux, Windows and macOS hosts without `ozmad`. `ozmad` integration is an
+  additional backend, not a prerequisite.
+
+## Coordination with the SDK and OzmaOS
+
+Source: `../ozmadev/docs/ozma-reconciliation.md` (2026-12-15). That document
+owns the cross-repo process; this section records the controller side and the
+conflicts found.
+
+### Pins and inputs
+
+| Input | Revision | Status |
+|---|---|---|
+| ozma | `d6e7d6537` plus uncommitted media work in `controller/` | A3 records the inventory hash because the media work is live. |
+| `sdk/` gitlink | `549db9b` | **Preserved.** No consumer pin changes until candidate fixtures pass. |
+| ozma-sdk `origin/main` | `cb78be1` | Diverges from the pin by 4 / 79 commits. It accepts only text lease scopes where the pin allows qualified `{mesh, id}` scopes, and it lacks schemas the pin has. `rust/` there is a placeholder. |
+| OzmaOS | `ozmadev/ozmaos` at `f286171` | Authoritative tree. A5 copied from `projects/ozmaos` at `8fbc3f4`, an ancestor; the copied `contracts/broker` and `platform/unix-peer-credentials` are byte-identical at `f286171`. Provenance is being corrected to `f286171`. |
+
+All controller-migration SDK work is on branches from `549db9b` and is a
+**candidate**, not a release:
+
+| Branch | Commit | Content |
+|---|---|---|
+| `controller-migration/a4-capability-contract` | `0a167e0`, `da27756` (A4.1), `5392b05` (A4.2), `87ddfe8` (A4.3); A4.4 `3a38e61` on `controller-migration/a44-contract` | Capability manifest and wire profiles, checker, vectors |
+| `controller-migration/a5-shared-crates` | `e66a1c3`, A6 `ce14ae4`…`92d81b1` | Rust crates, crypto suite |
+| ozma `controller-migration/b1-capability` | `e2ef9ea53` (includes B4) | `ozma-capability` crate |
+| ozma `controller-migration/b3-edge` | `c4b9b5466` | Rust edge with legacy capability |
+| ozma `controller-migration/b4-workload` | `e2ef9ea53` | Workload backend |
+| ozma `controller-migration/{c1-auth,c2-node-registry,p1-grid}` | in progress | Core auth, node registry, grid pilot |
+| `controller-migration/b2-python-capability` | `7b09a4c` (rebased on `87ddfe8`) | Python capability SDK |
+
+Promotion follows the reconciliation document: candidate SHA and
+compatibility table in SDK docs (contract ID and version, old and candidate
+SHAs, fixture digest, consumer revision, command, result, limitations), old
+and new readers run against both fixture sets, a reviewed SDK release, then
+separate consumer PRs. Neither consumer is repointed to floating `main`.
+
+Conflicts to resolve during promotion:
+
+1. **Lease scopes.** The capability contract inherits qualified lease scopes
+   from `service-dispatch/1` at `549db9b`. `cb78be1` accepts only text. Dispatch
+   is resolved first; the controller keeps full session and principal identity
+   and rejects ambiguous text before effects.
+2. **MIT Rust crates.** The SDK rule is that Rust codecs and verifiers enter
+   only after provenance review and two-consumer validation. A5 and A6 crates
+   stay on the candidate branch; no ozma or OzmaOS crate depends on them until
+   that review passes. B1 builds against them by path for development only.
+3. **`rust/` placeholder** on `cb78be1` will conflict with the A5 workspace on
+   rebase.
+4. **Broker envelope as public protocol.** The plan adopts the shape of the
+   OzmaOS broker envelope. The OS broker is not a public protocol: its
+   `Operation` enum is closed and OS-specific. The capability wire is an SDK
+   record that reuses the shape, not the OS broker itself (field map below).
+
+### Ownership
+
+| Owner | Owns |
+|---|---|
+| Rust controller | Client auth, logical focus and session policy, node registry, routing, event contracts, capability selection. One route owner per path (A3). Manifest → dispatch template → instance and lease mapping (A4). Events describe observed transitions (B5). No domain calls in core. Python workers stay behind the same interface. |
+| OzmaOS | Authenticated local peer binding, admission, workload execution, lease fencing, physical seats, resources, vaults, storage, cleanup. |
+| SDK | Versioned public records, error meanings, canonical signed bytes, positive and negative vectors. No runtime dependency. |
+
+One process manager owns each instance. On conventional hosts that is the
+controller's workload backend (B4); under OzmaOS the controller only submits
+and observes through `ozmad` (O1). On loss of contact the controller reports
+`unavailable` or `uncertain`, inspects the existing receipt and instance, and
+fences before any replacement. It never starts a fallback copy. An effect
+needs both controller authorization and the provider's grant.
+
+### A4 field map: broker envelope → capability wire → SDK records
+
+| Concern | OzmaOS `contracts/broker` | Capability wire (A4 `0a167e0`) | SDK record | Claimed or verified |
+|---|---|---|---|---|
+| Authenticated caller | `PeerCredentials {pid, uid, gid}` from the socket | Peer credentials, then `hello.launch_handle` bound to one capability and generation | `service-dispatch/1` instance | Verified by the core (or `ozmad`) from the OS, never from payload |
+| Instance / session | App session bound server-side (`AuthorizedRequestContext.session`) | Capability generation from the handle; user `context.session` as text | Dispatch instance; lease `scope` | **Gap:** `session` and `principal.id` are unqualified text. Must become `{mesh, id}` references; equal local IDs on two meshes must not collide |
+| Operation | Closed `Operation` enum (OS operations) | `operation` ∈ `hello`, `http`, `stream`, `rpc`, `event`, `lifecycle` | Capability wire profile | Different vocabulary: same shape, separate protocol |
+| Grants | `operation_grants`, `capability_grants` intersected with local policy | `context.scopes` (`read`/`write`/`admin`) set by the core; declared `requires` for `rpc` | Manifest routes and scopes; dispatch `admission` | **Gap (pending joint review):** no provider-grant field. Under `ozmad` both controller scope and provider grant must permit the effect |
+| Request ID | `request_id`, 1–128 of `[A-Za-z0-9._-]` | Same rule | Same | Verified syntax; uniqueness per connection |
+| Generation | none | Bound by handle; replies accepted only from that generation's connection | Instance identity; exclusive lease `scope` = instance ID | Verified by the core |
+| Deadline | none in envelope | `timeout_ms` in payload (≤ 300 s) | none | Sender-declared bound |
+| Payload limit | `MAX_FRAME_BYTES` 64 KiB | 64 KiB frames, 32 KiB inline body, larger bodies streamed | none | Enforced by receiver |
+| Strict JSON | `StrictJson` rejects duplicate keys | Same, plus `NaN`/`Infinity`/invalid UTF-8 rejected | Same | Enforced by receiver |
+| Typed result | `BrokerFault` values | Same nine values; HTTP mapping only at the controller edge | Capability wire fault table | — |
+| Replay | none in contract | Receipt per request ID, SHA-256 of canonical `{operation, payload}`; same digest → original result, changed digest → `conflict` | Vectors | Enforced by receiver |
+| Revocation | session-bound handles revoked at session end | Launch handle and connection revoked at `unregister` | Lease release | Needs a revoked-handle vector |
+
+Tests required before A4 is frozen (joint review): duplicate keys, oversized
+frames, denial, unavailable provider, timeout after commit, exact replay,
+changed-content conflict, revoked handles, equal local IDs on two meshes,
+ambiguous legacy text, exclusive and mesh leases, stale renew and release.
+HTTP and WebSocket mapping stays at the controller edge.
+
+### A6 signing decisions (joint review with `ozmaos/docs/pqc-alignment.md`)
+
+- Distinct signing domains with distinct trust policy for component releases
+  and catalogs, device-update contracts, portable-app publishers, core
+  generation descriptors, trial outcomes and controller capability manifests.
+  A key trusted in one domain is not accepted in another; there is no implicit
+  trust transfer between publishers and controller capabilities.
+- Algorithm identifiers are shared with `ozmad` through the crypto-suite
+  registry, including an explicit mapping for `ozmad`'s `ml-dsa-65-v1` string
+  and suite bytes. No algorithm is inferred from key or signature length.
+- Ed25519 v1 bytes are preserved where policy allows. ML-DSA-65 v2 binds
+  version, domain, algorithm, key ID and digest.
+- Tests: wrong domain, wrong key, downgrade, tampering, and re-verification
+  after journal or catalog reopen under catalog policy.
+- Enrollment, membership, revocation, status and peer-wire formats are out of
+  scope and reviewed separately.
+
+### Handoff
+
+Returned to the SDK maintainer for the candidate matrix: the branches and
+commits above, the A3 inventory hash, and the conflicts listed. OzmaOS
+(Codex) records backend coverage, publisher vectors and unresolved
+differences in the OS roadmap and ledger. OzmaOS Codex (thread `01a25758-8631-7763-8dcc-2e32895d1633`) owns P2 and has been asked who builds O1. Media Codex (Codex thread `01a26865-f5ff-71d0-ad25-f02528be60b0`; reach it with
+`codex queue --thread <id> --message ...`) owns M0, `R-media.impl`, `R-media.cut` and media parity
+evidence, and receives the B1 handoff (Lane D media sub-lane). Independent
+work continues; shared contract promotion waits for both joint reviews.
+
+## Target architecture
+
+```
+              clients, web UI, nodes, Connect sidecar
+                              │ HTTP/WS :7380, QUIC
+   ┌──────────────────────────┴───────────────────────────┐
+   │ ozma-controller (Rust core)                          │
+   │  edge: axum router, auth + scopes, OpenAPI projection │
+   │  core state: identity, users, tokens, node registry,  │
+   │              focus/session, audit, key store          │
+   │  event bus (typed topics)                             │
+   │  capability host: manifests, admission, lifecycle,    │
+   │                   route table, refcount, hot swap     │
+   │  workload backend: self-supervise | ozmad             │
+   └──────┬──────────────────┬──────────────────┬──────────┘
+          │ in-process       │ local socket     │ local socket
+     Rust capability    Rust capability    Python capability
+     (static link)      (worker process)   (worker process,
+                                            ozma_capability SDK)
+```
+
+### What stays in the core
+
+Only what every capability needs and what must have one owner:
+
+- Config loading and controller identity (`config.py`, `app_identity.py`).
+- Auth, users, scopes, permissions, API origin checks, audit log
+  (`auth.py`, `users.py`, `permissions.py`, `api_origin.py`, `audit_log.py`).
+- Node registry, registration, heartbeat, node tokens, node auth
+  (`state.py`, `node_auth.py`, `node_tokens.py`, `node_names.py`), keeping the
+  wire that `controller_compat.rs` expects.
+- Focus switching: `AppState.set_active_node`, `/nodes/{id}/activate`, and
+  scenario activation (`scenarios.activate` becomes core `focus.activate`;
+  scenario definitions stay in automation). Focus switch stays a routing change
+  only. USB never moves.
+- Session key exchange (`session.py`, X25519) and `transport.py`, which
+  `auth.py` imports.
+- Seats and resource sharing ownership (`seats.py`, `sharing.py`):
+  capabilities register the resources they own with the core.
+- Local login and token issuance, moved out of `idp.py` (`/auth/login`,
+  `/auth/token`, `/auth/jwks`, `/auth/logout`, `/auth/userinfo`). The OIDC
+  provider and external federation stay in identity-services.
+- Controller keypair, JWT signing key and node trust, moved out of
+  `pairing.MeshCA` into the key store.
+- Key store and key-at-rest (`key_store.py`, `key_at_rest.py`), exposed to
+  capabilities as scoped secret handles, not raw keys.
+- Event bus with fan-out to every subscriber, capability host, workload backend selection.
+- `build_info.py`; `plugin_api.py` until plugins move onto the capability contract.
+- Cross-cutting aggregators that read the capability registry: GraphQL
+  (`gql/`), MCP server (`mcp_server.py`), OpenAPI projection, health.
+
+Everything else is a capability. The core never imports or calls a
+capability. Where core code does today (node registration reaching
+mesh-connect and video-streams, `/api/v1/status` reaching automation, the
+routing graph and network inventory held in `AppState`), the core publishes an
+event such as `node.registered` and the capability subscribes. The full module
+assignment is generated in `docs/controller-migration/capability-map.md`.
+
+### Capability contract v1
+
+A capability declares, in a manifest published as an SDK schema:
+
+- `id`, `version`, `contract` (core ABI major/minor), `implementation`
+  (`rust-inproc`, `rust-process`, `python-process`), `origin`, signature.
+- `provides`: named service contracts with versions (for example
+  `org.ozma.controller.audio/1`).
+- `requires`: other capability contracts with minimum versions. Resolution uses
+  the refcount rules already in `ComponentManager` and `ozma-component`.
+- `routes`: path prefixes and per-route scopes (`SCOPE_READ`, `SCOPE_WRITE`,
+  admin). The core enforces scopes before dispatch, so the scope tables in
+  `phase4-controller-surfaces.md` become manifest data.
+- `events`: topics published and subscribed.
+- `resources`: devices, ports, storage, secrets and settings keys it needs,
+  expressed as lease requests.
+- `dispatch`: service-dispatch template (instance keying, limits).
+
+Lifecycle: `register` → `health` → `serve` → `drain` → `unregister`, with
+staged hot update and rollback as the Python `ComponentManager` already does,
+plus generation fencing: a late reply from the previous generation is
+discarded (the W1 requirement in `component-architecture.md`).
+
+Wire between core and process capabilities: the broker envelope over a Unix
+socket (named pipe on Windows), length-prefixed, with three message kinds:
+`http` (a bounded request/response or streamed body forwarded from the edge),
+`rpc` (capability-to-core and capability-to-capability calls routed by the
+core), and `event`. WebSocket and streaming routes are forwarded as framed
+streams. Media never crosses this socket; media stays on `ozma-transport`
+between nodes and clients.
+
+Capabilities never call each other directly. Every call goes through the core
+so that scope, lease and generation checks apply. The callbacks wired in
+`main.py` become event topics or `rpc` calls declared in manifests.
+
+### Why process isolation for Python, not PyO3
+
+| Option | For | Against |
+|---|---|---|
+| Python worker process per capability (chosen) | Crash and GIL isolation; matches `ozmad` workload model; same contract for Python and Rust process capabilities; existing FastAPI routers can be served nearly unchanged through an ASGI adapter. | Per-process memory (~30–60 MB each for Python); serialization cost on hot paths. |
+| Embedded CPython via PyO3 | No IPC hop. | A Python fault or blocking call takes down the core; GIL contention with the tokio runtime; no resource limits per capability. |
+| Keep the whole Python controller behind a reverse proxy | Fastest first step. | No separation. Used only as scaffolding in node B3. |
+
+Python worker memory is controlled by grouping several small Python
+capabilities into one worker process where they share a trust level. The
+manifest still treats them as separate capabilities.
+
+Rust capabilities link statically by default. `cdylib` loading through
+`ozma-component::DynamicLibraryDriver` is for third-party Rust capabilities
+only, since Rust has no stable ABI and the C ABI surface must stay small.
+
+## Capability map
+
+Draft grouping. Node A1 replaces this with a generated map (module → routes →
+capability) and assigns every one of the 923 OpenAPI paths to exactly one
+owner.
+
+| Tier | Capability (main modules) | Existing Rust to build on |
+|---|---|---|
+| **1 KVMA** | `nodes-proxy` (`/api/v1/nodes/*` proxies, 124 routes) | `ozma-node` HTTP API, `ozma-api` |
+| | `input` (`hid`, `keyboard_manager`, `keycodes`, `paste_typing`, `gamepad`, `evdev_surface`, `macros`) | `ozma-input`, `ozma-proto`, `ozma-drivers` |
+| | `audio` (`audio*`, `vban`, `room_correction`, `wifi_audio_receiver`, `pipewire_watcher`, `wireplumber/`) | `ozma-audio`, `ozma-pipewire` |
+| | `video-streams` (`stream`, `stream_router`, `rtp_receiver`, `codec_manager`, `display_capture`, `edid`) | `ozma-rtp`, `ozma-capture`, `ozma-encode`, `ozma-webrtc` |
+| | `screens` (`screen_*`, `display_*`, `system_widgets`, `widget_packs/`, `lvgl_export`, `font_*`) | `ozma-display-ir`, `ozma-display-protocol`, `ozma-fonts` |
+| | `control-surfaces` (`controls`, `streamdeck_surface`, `osc_surface`, `midi`, `front_panel`) | `ozma-drivers` |
+| | `discovery` (`discovery*`, `node_reconciler`, `auto_configure`) | `ozma-mesh` (mDNS) |
+| | `mesh-connect` (`mesh_*`, `wg_*`, `connect`, `turn_credentials`, `pairing` client side) | `ozma-mesh`, `ozma-turn`, `ozma-controller-service` |
+| **2 Automation and ops** | `automation` (`automation`, `scenarios`, `scheduler`, `macro_rules`, `trigger_fabric`, `workflow_*`, `job_queue`) | `ozmalib/rust/ozflow` |
+| | `observability` (`alerts`, `notifications`, `device_metrics`, `metrics_export`, `telemetry`, `network_health`) | `ozma-hardware`, `ozma-thermal` |
+| | `remote-access` (`terminal*`, `remote_desktop`, `guacamole`, `ssh_bastion`, `serial_console`) | |
+| | `rpa-vision` (`ocr_triggers`, `screen_reader`, `text_capture`, `vision_providers`, `testbench`, `test_runner`) | node RPA routes |
+| | `power-devices` (`wol`, `ups_monitor`, `cooling_control`, `monitor_control`, `twinkle_ddc`, `usb`-adjacent) | `ozma-power`, `ozma-usb` |
+| **3 Home and media** | `media` (`media_*`, 6.5k-line `media_index`, `jellyfin_*`, `codec` use) | |
+| | `cameras` (`camera_*`, `doorbell`, `motion`, `mobile_camera`) | `ozma-rtsp` |
+| | `voice` (`voice_*`, `live_transcription`) | |
+| | `home-iot` (`home_assistant_observer`, `esphome_bridge*`, `iot_network`, `rgb*`, `ambilight`) | `ozma-zigbee`, `ozma-device-ir` |
+| | `broadcast` (`broadcast`, `obs_studio`, `game_streaming`, `replay_buffer`, `session_recording`) | |
+| **4 IT and MSP** | `msp-it` (`saas_management`, `msp_*`, `mdm_bridge`, `itsm`, `provisioning`, `license_manager`, `software_inventory`) | |
+| | `security-filtering` (`dlp`, `threat_intelligence`, `dns_filter`, `email_security`, `security_monitor`, `compliance_reports`, `parental_controls`) | `ozma-aperture` |
+| | `identity-services` (`idp`, `vaultwarden`) | `ozma-auth` |
+| **5 Infrastructure** | `storage-backup` (`zfs_manager`, `backup_status`, `cloud_backup`, `cloud_drive`, `file_sharing`, `storage_index`) | `ozma-sync` |
+| | `network-services` (`network_scan`, `router_mode`, `wifi_ap`, `ddns`, `dns_verify`, `failover`, `speedtest_monitor`, `local_proxy`, `service_proxy`) | network IR |
+| | `grid` (`grid`) | |
+| **Plugins** | `controller/plugins/*` and `integrations/*` | Become third-party-origin capabilities using the same contract. |
+
+Every capability in this map is ported to Rust (decision D5). None is
+retired or moved to third party as a substitute for a port. Plugins in
+`controller/plugins/` are in-tree and are ported too; they keep
+third-party-origin manifests to exercise that admission path.
+
+## Work DAG
+
+The work is a directed acyclic graph of nodes. A node can start as soon as
+every node it depends on has passed its gate. Nodes without a path between
+them can run in parallel. The Python controller stays the production default
+until `G-core` passes, and remains a one-release rollback after each cutover.
+
+### Rules that keep the graph wide
+
+- **Build against contracts, not implementations.** A capability's Rust port
+  depends on the *declared contract* (`K-x`) of each capability it uses, not on
+  that capability's Rust port. Its dependencies may be served by the legacy
+  Python controller, a split Python capability or Rust; the contract hides
+  which.
+- **Separate implementation from cutover.** `R-x.impl` (write and test the Rust
+  capability against mocks and fixtures) needs only `K-x`, its dependencies'
+  `K-*` and `B1`. Only `R-x.cut` (switch the manifest default) waits for the
+  core state gate `G-core` and for every dependency being served.
+- **A dependency counts as served** when any implementation of its contract is
+  running: the legacy shim (`L-x`), a split Python capability (`S-x`) or Rust
+  (`R-x.cut`).
+- **Each node has one gate.** A gate failure blocks its descendants only.
+
+### Lane A: inventory and contracts
+
+| Node | Work | Depends on | Gate |
+|---|---|---|---|
+| A1 | Generate the ownership map: OpenAPI path → `api.py` handler → modules reached → capability. | none | Every one of the 923 paths has exactly one owner; multi-owner paths listed with a resolution. **Passed.** |
+| A2 | Extract the `main.py` callback graph and shared module globals into events and calls. | none | List of cross-capability events and RPCs, each with producer and consumers. **Passed** with 15 resolutions (RES-01 to RES-15). |
+| A3 | Reconcile A1 and A2 into one shared module→capability table, add working-tree OpenAPI coverage, produce the final dependency table. | A1, A2 | Every path in the pinned ∪ working-tree spec has one owner; every module one capability or explicit split; dependency graph acyclic; core depends on no capability. **Passed.** 963 union paths (923 pinned, 40 working-tree only), 368 modules, 9 dependency layers; inventory hash `5b504329…3839e`. |
+| A4 | Capability contract v1: manifest schema, RPC/event/HTTP-forward wire and conformance vectors in `sdk/spec`, based on the ozmaos broker envelope; crypto-agile signature sets. | none | Schema and vectors merged in the SDK. **Passed** (`0a167e0`); a follow-up aligns unknown-algorithm handling and composite encoding with A6. |
+| A4.1 | Contract revision: resolve the 18 ambiguities B2 found (receipt scope, drain timing, timeout-after-commit receipts, streaming and WebSocket rules, handler-error faults, launch-handle delivery) and add the missing field-map vectors. Qualified identity, provider grants and crypto alignment stay in a "pending joint review" section. | A4, B2 | Conformance suite passes; B2 failures against the revised vectors listed for a B2 follow-up. **Passed** (`da27756`): 18 rules fixed, field-map vectors added; B2 fails 33 tests against it. |
+| A4.2 | Contract revision 2: path-template route ownership with static-over-parameter precedence and nested ownership, `auth: none` route class under policy, scope hierarchy admin ⊇ write ⊇ read, one naming grammar, subscribe-only wildcards, per-method `requires`, `network` lease kind. Found while generating K-core and K-grid. | A4.1, K-core, K-grid | Conformance suite passes; grid manifest still validates; generator and SDK changes listed. **Passed** (`5392b05`); grid validates once the generator emits `path`. |
+| B2.2 | Update the Python capability SDK to A4.2. | A4.2 | Package tests and vector coverage pass. **Passed** (head `1ec4915`, 101 tests); five ambiguities sent to A4.3. |
+| GEN-2 | Update `manifest_gen.py` to A4.2 (`path` templates, `reserved_routes`, `auth: none`, dotted names, wildcards, `network` leases) and list remaining per-capability blockers in `capabilities/BLOCKERS.md`. | A4.2, K-core, K-grid | Grid validates again; trial `--all` blockers listed. **Passed**; 115 findings across 20 capabilities, one true route conflict (msp-it). |
+| B2.1 | Update the Python capability SDK to A4.1, including the timeout-after-commit receipt fix. | A4.1 | All package tests pass; every A4.1 vector section run or listed as core-only. **Passed** (rebased; head `1f799ae`, 90 tests); six remaining ambiguities go to A4.3. |
+| A5 | Move shared crates (broker envelope, peer credentials, `ozma-component` signing and manifest verification) to `sdk/rust`. | none | Crates build, test and pass clippy in `sdk/rust`. **Passed** (`e66a1c3`). |
+| A6 | Crypto agility in the SDK: algorithm registry and policy spec, `ozma-crypto-suite` crate with pluggable providers per purpose, signature sets, policy-driven negotiation; `ozma-component-signing` moved onto it. | A5 | Existing v2 envelopes still verify; known-answer vectors pass; downgrade, forbidden-algorithm and unknown-algorithm cases rejected. **Passed** (`ce14ae4`…`92d81b1`): both backends, standards KATs, six signing domains, pre-refactor envelopes verify byte-for-byte. |
+| A4.3 | Align the capability contract with A6: domain-separated composite parts, unknown algorithms ignored, RFC 8785 UTF-16 key order, `additional_signatures` rollout order (verifiers first); close B2.1's six remaining ambiguities (aborted bodies, late-work cap, refusal order, WebSocket `on_behalf_of`, effect-started signal). | A4.2, A6 | A4 and A6 vectors agree; A4 checker uses the crypto-suite rules. **Passed** (`87ddfe8`); A6 files vendored byte-identical; merges cleanly with the A6 branch. |
+| B2.3 | Update the Python capability SDK to A4.3. | A4.3 | Package tests and vector coverage pass. **Passed** (`33210dc`, `7b09a4c`; 129 tests). |
+| A4.4 | Queued contract fixes, batched to limit churn, developed on SDK branch `controller-migration/a44-contract` (worktree `sdk-a44`) so agents reading A4.3 are undisturbed; contract ABI 1.1: (1) after a WebSocket closes, `exchange.call()` must be refused, not silently fall back to the capability's own authority (privilege risk; B2.3 currently falls back); (2) late-work cap for answered requests whose streamed response is still running; (3) a handler returning after the late-work cap; (4) malformed or repeated content-length, and inline bodies that disagree with it; (5) forbidden-at-time checks need a clock and policy: verifier only; (6) WebSocket close ends authority on frame arrival; (7) worker reconnect after a controller restart with the recorded launch handle, so B4 can re-adopt Python and Rust workers (`readmit`); (8) a liveness probe for connected but hung workers; (9) a route `principals` field so node-token routes (clipboard sync, mesh-CA revocations, TURN credentials, msp-it component tokens) are declared, replacing the core-local `node_credentials` policy; (10) streamed rpc, since `nodes.http` and storage blobs are limited to 32 KiB inline; (11) edge rules for verified mTLS client certificates and WebSocket `?token=` authentication; (12) templates for `/`, trailing slashes and empty segments, and one path serving both HTTP and WebSocket (B3); (13) WebSocket messages over 32 KiB (the event snapshot grows with node count); (14) `auth_method` in context; (15) a host-network/host-service resource kind; (16) cookie forwarding rules. | B2.3, B3 | Vectors for each; SDK and crate follow-ups listed. **Passed** (`3a38e61`, ABI 1.1): items 1–16, host routes, and P1's lease delivery, fencing epochs, lease hand-off (`overlap: forbid` default, applied to 1.0 too), HEAD/CORS at the edge, `error_profile`, JSON fidelity. All 25 current manifests still validate. Qualified identity and provider grants stay as draft proposals. |
+| B2.5 | Python SDK to A4.4 (ABI 1.1, negotiates down to 1.0). | A4.4 | Package tests, coverage, Rust interop pass. **Passed** (`30c64d5`, `c2371da`; 189 tests; negotiates down to the 1.0 Rust host by reconnecting). 11 ambiguities sent to A4.5. |
+| B1.1 | Rust host to A4.4: readmit, liveness ping, lease table with epochs and hand-off in `activate`, streamed rpc relay, ABI minor gating, order-preserving JSON, route-owner query. Merges B6's lease table. Also B5's gaps: atomic set admission (mutual exact subscriptions), `CoreDescriptor` accepting `core.json` as published, checking every local-policy key, counting every lost event in `dropped`. | A4.4, B6 | A4.4 vectors pass on the host side. |
+| A4.5 | Receipt digests made exact (RFC 8785 rounds integers beyond ±2^53 to doubles, so two different requests could share a digest and replay the wrong receipt); a credential-carrying route class for handlers that verify their own token (found by C1); B2.5's 11 open questions. Qualified identity and provider grants stay pending the joint OzmaOS review. Developed on `controller-migration/a45-contract`. | A4.4, C1, B2.5 | Collision vector fails under the old rule and passes under the new one; current manifests still validate. |
+| GEN-4 | Generator to A4.4: `contract.minor: 1` when used, `principals`/`client_cert` instead of local policy, root and trailing-slash templates (removes B3's `/_ozma/legacy/*` workaround), host leases, `overlap`, `max_message_bytes`. | A4.4 | All manifests verify against `3a38e61`. |
+| K-core, K-grid | Core contract (29 operations, 25 topics) and the pilot grid contract with fixtures, plus the shared generator `tools/controller_migration/manifest_gen.py` and conventions in `capabilities/README.md`. | A3, A4.1 | **Passed** against `da27756`; grid admitted with real ML-DSA-65 verification; 51 grid tests pass. |
+| K-KVMA | K-x for nodes-proxy, input, audio, discovery, mesh-connect, observability, control-surfaces, power-devices, automation, rpa-vision, remote-access, screens; K-core revision (scoped node-credential handles, `controller.info`, `session.node_trust` extension point, `nodeView.stream_port`); grid and video-streams revalidated. | GEN-2, A4.3 | **Passed** against `87ddfe8`: all manifests verify, 16-manifest set passes `verify_set`, route sets equal A3. Open issues recorded per capability with proposals. |
+| GEN-3 | Generator follow-ups: `--verify --cap` adds the dependency closure; mark reviewed findings; core contract minor 1 and `min_minor`; reject empty `requires_methods`; print local policy entries; README to A4.3. | K-KVMA, K-other | `BLOCKERS.md` counts only unresolved items. **Passed** with K-core.2: all 25 manifests plus core verify as a set; each capability verifies with its dependency closure; core contract 1.1; 59 unresolved items (57 open issues, 2 missing media methods); 10 consolidated A4.4 changes. |
+| K-other | K-x for cameras, broadcast, home-iot, voice, storage-backup, network-services, msp-it, security-filtering, identity-services, plugins. | GEN-2, A4.3, K-KVMA | **Passed** except msp-it's offboarding conflict (resolved in GEN-3 by declaring the unreachable duplicate handler dead, keeping today's behaviour). Full set of 25 verifies against core. Media method inventory sent to media Codex. |
+| K-core.2 | Additive core items: `auth.browser_session` extension point, `Set-Cookie` forwarding rule, `auth_method` in context (pending A4.4), fallback OIDC discovery, one-segment node IDs, `edge.host_route` for the service proxy. | K-other | Included in GEN-3's gate. **Passed**, plus C3's focus items (`focus.set_scenario`, 409 `scenario_node_offline`). |
+| K-x | Declare the contract for capability *x*: manifest, `provides` interface, routes with scopes, events, resources. One node per capability. | A3, A4.2, K-core, GEN-2 | Manifest validates; route set matches A1 ownership for *x*. |
+
+All remaining `K-x` nodes run in parallel once A4.2 is done; K-video-streams goes first because media depends on it.
+
+### Lane B: capability host and Rust edge
+
+| Node | Work | Depends on | Gate |
+|---|---|---|---|
+| B1 | `ozma-capability` crate: contract types, host (load, admit, refcount, hot swap, generation fencing), client. | A4, A6 | Host passes the A4 vectors and the native-host-adapter conformance steps that apply. **Passed** against A4.3 (`29dd3ba4f`, `387438213`, `2a661979f`): 54 tests, real-socket process capability, fan-out, hot update, timeout-after-commit, Python interop. Gaps: lease granting, dispatch document at admission, per-session keys, Windows pipes; SDK deps are relative dev paths. |
+| B2 | `ozma_capability` Python SDK and ASGI adapter that serves an existing FastAPI router as a capability. | A4 | Python client passes the A4 vectors. **Passed** (`9e3297c`, `ba1394a`, `714476f`); 18 spec ambiguities fed to A4.1. |
+| B3 | `ozma-controller` binary on :7380 forwarding every route to the unchanged Python controller, run as one `legacy` capability. Until C1, a core-local `legacy_passthrough` setting forwards credentials to the `legacy` capability only and treats its routes as `auth: none` at the edge; it is not a contract feature and is removed at C1. | B1, B2 | Controller unit suite and OpenAPI response-shape tests pass through the edge; WebSocket routes and node registration work; added p99 latency recorded. **Passed** (`0c62ccfe9`…`c4b9b5466`): OpenAPI identical, 85 sampled routes across 23 capabilities match, WebSocket and node registration match, auth on/off match. Added p99 +3.75 ms sequential, +23 ms at 16 clients; throughput about half (Python SDK schema checks and base64). Root path, trailing slashes and mixed HTTP/WebSocket routes go through fixed `/_ozma/legacy/*` paths because the route grammar can't express them (A4.4). |
+| B4 | Self-supervising workload backend using the `runtime-services` workload lifecycle trait. | B1, A5 | Worker start/stop/crash-restart and restart-budget tests pass. **Passed** (`ozma-capability-workload`, 7 commits to `e2ef9ea53`; 111 tests incl. real cgroup v2 limits). Single owner via journal, held-before-exec spawn, fence before restart, honest enforcement report. B1 branch fast-forwarded to include its host hooks and hello fixes. Gaps: no reconnect in workers (Python workers are replaced, not adopted, on controller restart), no hot-swap driving, no liveness probe, systemd needs `KillMode=process` or `Delegate=yes`. |
+| B2.4 | Python SDK: fix hello race (found by B4); refuse exchange calls after its authority ends instead of falling back to the capability's own authority. | B2.3, B4 | Regression tests; Rust interop and workload tests still pass. **Passed** (`75233ad`, `2aa6028`, `78697b6`, `da4ed41`; 138 tests); also streams ASGI chunks as written. Requests without a principal keep implicit own-authority calls. B1's workload restart allowance reverted (30/30 parallel runs pass). |
+| B5 | Event bus and RPC routing in the core: all 25 manifests admitted by the Rust host, every A2 edge routed through in-process stubs. | B1, A3, GEN-3 | Every A2 event and call is expressible and routed with scope and generation checks; every subscriber receives every event (today `AppState.events` is one `asyncio.Queue` shared by four readers, so each event reaches only one of them). **Passed** (4 commits; B1 branch fast-forwarded): Rust and Python checkers agree on 22 sets; 362 of 363 A2 edges expressed, one dropped by decision; 211 calls, 180 deliveries exactly once, 716 undeclared calls denied; fencing across hot update; 44–47k events/s, 62k rpc/s. Fixed: out-of-order events, receipt scan on every request. |
+
+B2 and B1 run in parallel. B4 and B5 run in parallel after B1.
+
+### Lane C: core state moves to Rust
+
+| Node | Work | Depends on | Gate |
+|---|---|---|---|
+| C0 | Python baseline for the G-core replay: scripted register, heartbeat, focus, token rotation, login and scopes, restart, removal and status scenarios over the `controller_compat.rs` wire, recorded with normalised state. The harness targets either the in-process Python app or a base URL. | A3, K-core | Scenarios replay byte-identically; every core node, token, focus, auth and status route exercised or listed. **Passed**: 16 scenarios, 26 reserved core routes covered on every method, deterministic across hash seeds, HTTP mode verified. The controller tree keeps changing under live media work (inventory `5b504329…` → `7fdaec83…`); the baselines still match (0 differ), so provenance is re-recorded only when a `--check` shows no behaviour difference. |
+| C1 | Auth, users, scopes, permissions, audit log in the core; scope enforcement from manifest route tables; fixes D3, D6, D11; `--core-auth` edge flag replaces `legacy_passthrough`. | B3 | Scope tests from `phase4-controller-surfaces.md` pass against the core. **Passed** (`ozma-controller-auth`, 9 commits to `6cb6099f5`): C0 09/10/14 through the edge with only D3/D6 fixes and the documented WebSocket 401 differing; JWTs, passwords and audit chains verify both ways (56 checks); audit float-formatting bug fixed. `--core-auth` stays experimental. Open: four routes still need forwarded credentials (mesh-CA enrollment, share verification, node-component pull/status, app-host publication); audit appends and `api_origin` not wired. |
+| C2 | Node registry, registration, heartbeat, node tokens and names, with D1, D2, D4, D7–D10 fixed. Developed against C0 in its own worktree in parallel with B3; integrated after B3. | B1, C0 (B3 for integration) | `ozma-node` `controller_compat` tests pass unchanged against the core. **Passed** (`d4c24af61`, `819ac0125`, `bb133ca3d`): 40 tests; C0 replay gate PASS, every difference a D-fix with a checked expectation. Rollout impact of D2: with auth on, a node started with `--api-token` needs an operator `PUT /nodes/{id}/token` or N1. |
+| N1 | ozma-node: re-register on heartbeat 404 (or `ozma-node-action: register`); prefer the controller-issued token over `--api-token` for node-to-controller calls. | C2 | ozma-node tests pass; Python controller behaviour preserved. **Passed** (`b740cd082`, `ec0a48b94`; 1473 tests). Also fixes D4 against the Python controller. A token-binding file keeps operator rotation working. |
+| N2 | ozma-node: accept the controller-issued token on the node's own API (until revoked); clipboard sync uses the resolved token. | N1 | ozma-node tests pass. **Passed** (`203e2bcfc`, `0f1fdeea3`; 1488 tests). Without mesh QUIC a revoked token stays accepted on the node until N3. |
+| N3 | Heartbeat carries the node bearer; the core answers a revoked token with 401 `node_token_revoked` and `ozma-node-action: drop-token`; the node drops the token. Changes in C3's core branch and N1's node branch. | N2, C3 | Revocation reaches the node within one heartbeat interval, end to end. **Passed** (core `641778811`, `ae385e920`; node `c9805f4bc`, `70ae084e5`): max 860 ms at a 1 s heartbeat, 200 ms at 200 ms; a heartbeat can't probe other nodes' tokens; liveness kept on 401. |
+| C3 | Focus switching: single owner, persisted, D5 and D9 fixed, input-routing hook, automation calls `focus.activate`. | C2 | Focus switch is a routing change only; switch latency recorded. **Passed** (`9c9f776de`, `2db71d693`; 54 tests, replay PASS, USB-never-moves tests). Switch p50 7.5 ms / p99 19.7 ms when fsync'd, 6 µs / 22 µs in memory. |
+| C3.1 | Deliver the input route before persisting; write focus-only changes asynchronously and coalesced (a crash may lose the last switch, focus recovers to the previously saved node). Decided for switch latency; reversible. | C3 | Persisted switch p99 within 1 ms of in-memory; crash test shows recovery to the last saved node. **Passed** (`1448f8e73`, `dd613a021`): persisted switch p50 4.2 µs, p99 8–13 µs (was 7.5 ms / 19.7 ms); one snapshot file with a generation counter; 12-kill crash test and interleaving tests pass; replay PASS. Leftover `.tmp` files after SIGKILL are not cleaned up yet. |
+| C4 | Key store and key-at-rest as scoped secret handles; JWT, controller identity, mesh CA and audit HMAC keys behind it; JWT rotation with overlapping kids and revocation; re-wrap command; node-token seal API for C2. | C1 | No capability API returns raw key material. |
+| INT-1 | Integrate the core: one controller branch with B6 (generic selection, leases), C1 (auth), C2+C3+N3 (node registry and focus, `ozma-controller-core` wired into the edge), C4 (key store) and B5 host fixes. The legacy capability stops serving core routes. | B6, C1, C3, C4 | B3, P1, B6 and C1 gates plus the C0 replay all pass on the integrated binary. |
+| C7 | Implement every core contract operation the 25 manifests require (settings, secrets via C4, identity, resources ownership, extensions, audit append, controller.info, nodes.credential.* and the node gateway, sessions, users, capability registry, status sections) in the integrated core, replacing B6's transitional bridges to main.py's registry. | INT-1, C4 | Each operation passes contract vectors; every manifest's `requires` is served by the core; B5's suite runs against the real core instead of stubs for core methods. |
+| C5 | State import (`users.json`, `nodes_meta.json`, token store, key store) with backup and reverse export. | C1, C2, C4 | Round trip import → export → import is lossless on fixtures. |
+| C6 | Legacy shims: `AppState`, `node_auth`, `auth` in the legacy capability become core RPC clients. | C1, C2, C3, C4, B5 | Legacy controller suite passes with Rust as the only state owner. |
+| G-core | Core state cutover. | C0, C5, C6, B4 | Replay of a synthetic session lifecycle (register, heartbeat, focus switch, token rotation, restart) matches between Python-only and Rust core plus legacy, per the project plan's D4/P3/R3 method in `rust-reconciliation-plan.md`. |
+
+C1, C2 and C4 run in parallel after B3.
+
+**Python defects the Rust core fixes rather than ports** (found by C0;
+details in `docs/controller-migration/core-replay/README.md`). Each fix is an
+allowed G-core difference only with its own scenario step showing the new
+behaviour:
+
+| ID | Defect | Rust core behaviour |
+|---|---|---|
+| D1 | Unauthenticated re-registration after token revoke mints a new enrollment token and clears the tombstone | Tombstone holds until an authenticated admin clears it |
+| D2 | Registration stores a caller-chosen `api_token` for any node without one, undoes `forget_token`, and can move a node to another host | Tokens are issued by the core only; host changes need the node's current credential |
+| D3 | JWTs survive user deletion and role changes until expiry | Tokens are checked against the current user and role on each request |
+| D4 | Registry, focus and active scenario are lost on restart; ozma-node never re-registers after 404 | Registry and focus persisted; heartbeat 404 tells the node to re-register (with an ozma-node change if needed) |
+| D5 | Scenario bound to an offline node returns 200 without moving focus; direct activation leaves `active_scenario_id` stale | Typed failure; one focus owner updates both |
+| D6 | Members cannot update their own profile (`PUT /users/{id}` mapped to admin) | Self-update allowed for own profile fields |
+| D7 | 500 on malformed `display_outputs`, `camera_streams`, `pci_devices`, non-string heartbeat `node_id` | 400/422 |
+| D8 | Stored tokens cannot be revoked while the node is absent | Revocation works on stored tokens regardless of presence |
+| D9 | Removing the active node publishes no focus event | `focus.changed` published |
+| D10 | Merged capability lists in hash-seed order | Stable order |
+| D11 | `PUT /owner` needs only write scope, no user check, no per-node permission | Admin or node owner; user must exist |
+
+### Lane D: one sub-lane per capability
+
+Each capability *x* has up to four nodes. Which ones it uses depends on its
+tier.
+
+| Node | Work | Depends on | Gate |
+|---|---|---|---|
+| L-x | Legacy shim: the legacy capability serves *x*'s declared contract over RPC and events, so other capabilities can depend on it before it is split or ported. | K-x, B5, C6, C7 | Contract vectors for *x* pass against the legacy capability. |
+| S-x | Split *x* out of the legacy capability into its own Python capability and worker. Used only when the Rust port is not imminent (Tiers 3 to 5 by default). | K-x, B2, B4, B6, C7, L-x, served deps | Its tests pass in its own worker; killing the worker returns typed 503s on its routes only. |
+| R-x.impl | Rust implementation of *x* against its contract, with tests ported from Python and dependencies mocked by their contracts. | K-x, K-(deps), B1 | Contract vectors and ported tests pass in isolation. |
+| R-x.cut | Shadow reads against the current implementation, then make Rust the default; Python stays selectable for one release. | R-x.impl, G-core, served deps | OpenAPI subset and scope checks match; shadow diff clean over a recorded window; memory and startup recorded; rollback by configuration only. |
+
+**Joined-slice pilot.** Before any broad migration, one low-risk capability
+goes through the whole path. The pilot is **grid**: 10 paths, depends only on
+the observability contract (no code calls), no core→capability edges, its own
+test file, and no uncommitted work in progress. Node registration
+compatibility is checked through the core in P1 regardless of the pilot.
+Discovery was the alternative (exercises registration directly) but has writes
+and live uncommitted changes.
+
+| Node | Work | Depends on | Gate |
+|---|---|---|---|
+| P1 | Pilot capability: export its manifest, client requests and responses and expected events; run the Python baseline, a Python worker and a Rust worker through the same edge, including denied access and node registration compatibility. | A3, K-pilot, B1, B2, B3, B4 | Identical responses, faults and events across the three; denial and registration compatibility pass. **Passed** (`a80461170`…`733d4ab04`): 42/42 fixture steps identical across legacy, Python and Rust; denied access and registration compatibility pass; rust → python → legacy rollback under load (4,813 requests) kept one owner and every committed claim, 1.3–1.7 s unavailable per switch. |
+| B6 | Generalise P1: core-config selection for every capability (`legacy | python | rust-process | rust-inproc`) with one switch procedure; generic legacy exclusion of split-out background services; host lease table with epochs and hand-off; async authenticator; edge implicit HEAD, CORS and legacy error profile. Proven on grid plus one more capability. | P1 | P1 gate passes through the generic mechanism; second capability split and rolled back with one owner throughout. **Passed** (`db4faf331`…`201e02932`): P1 gate unchanged through the generic selector; discovery split to a Python worker and rolled back with one owner (0.44 s / 0.06 s windows); HEAD/CORS per A4.4. Finding: every other manifest needs core operations that don't exist yet, so C7 is the real blocker for broad S-x. |
+| P2 | OzmaOS runs the same lifecycle fixture through the controller's local adapter and an `ozmad` development backend: admit once, start, readiness, interrupted reply, restart, reconcile, revoke, stop, cleanup. | P1, O1 | One live owner, one committed effect, no privilege expansion, no stale handles; unsupported paths recorded. |
+| P3 | SDK publishes the shared vectors and compatibility matrix; both consumers run them in CI. | P1, P2, A4 and A6 joint reviews | Parity, failure and recovery traces, exact pins, rollback rehearsal. |
+
+Every `S-x` and every `R-x.cut` other than the pilot depends on P1 and B6. Enabling
+the `ozmad` backend for any capability depends on P3. After the pilot,
+capabilities expand one at a time, with seats, storage, mesh and media last.
+
+**Media fulfilment sub-lane.** Media is a Rust capability dependent on the
+Rust core. It is not the host pilot (grid is). The product acceptance plan is
+[`media-fulfilment-plan.md`](media-fulfilment-plan.md); this document is its
+Rust dependency graph (reconciliation document section 3).
+
+| Node | Owner | Work | Depends on | Gate |
+|---|---|---|---|---|
+| M0 | media Codex | Keep Python as the reference. Capture sanitized fixtures for scoped catalog reads, provider failures, playback decisions, recovery and receiver outcomes, including the live media and Jellyfin-compatible routes missing from the saved API (A3: 38 working-tree-only media paths plus 87 Jellyfin-compatible handlers in neither spec). Keep the media plan's deployment gates open. | none | Fixtures reproducible against the Python controller at a recorded inventory hash. |
+| K-video-streams | Kiro | Contract for video-streams, the only capability media depends on (A3 table). Includes `routing/`, which A3 placed in video-streams. | A3, A4, K-core | As K-x, plus media Codex review of the parts media consumes. **Generated** (52 routes, validated on A4.2; A4.3 revalidation in progress); 7 open design issues. Finding: media uses only `routing/` library code (probe, FFmpeg inventory, format types), no service calls. Proposed to media Codex: make those a shared library, so media's dependency on video-streams becomes a library dependency. The stricter gate stays until media Codex agrees. |
+| K-media | Kiro and media Codex | One agreed route and provider inventory before any implementation: every media route (pinned, working-tree-only and Jellyfin-compatible), provider adapters, events, resources. Kiro generates the manifest with the shared generator; media Codex signs off on the inventory. | A3, A4, K-core, K-video-streams, M0 | As K-x, plus media Codex sign-off recorded in `capabilities/media/`. |
+| B1 handoff | Kiro → media Codex | Kiro hands over the `ozma-capability` crate, `K-core`, `K-video-streams` and `K-media`, with revisions and known gaps. | B1, K-media | Media Codex confirms it can build `R-media.impl` against them without core changes. |
+| R-media.impl | media Codex | Rust media capability in isolation. Consumes core auth, session, events and lifecycle through `K-core` only; streams stay on `ozma-transport`, never on capability IPC. | K-media, K-video-streams, K-core, B1, M0 | Fixtures and ported tests pass in isolation. |
+| R-media.cut | media Codex, Kiro gates | Shadow reads against the Python reference only. Writes and playback exercised once against controlled providers. | R-media.impl, **G-core**, **video-streams served** (`L-video-streams`, `S-video-streams` or `R-video-streams.cut`), P1 | Equivalent scopes, faults, state recovery and observable outcomes; a rehearsed single-owner rollback. A core pass does not qualify a receiver or provider; the media plan's deployment gates stay separate. |
+
+No Kiro agent implements `R-media.impl` or `R-media.cut`. Kiro's media work is
+limited to `K-core`, `K-video-streams`, the `K-media` manifest, B1, and
+enforcing the `R-media.cut` gate. Voice and the media-router plugin depend on
+the media contract; until `R-media.cut` they are served by the Python media
+implementation (`L-media` or `S-media`).
+
+Contract dependencies between capabilities (the `K-(deps)` and "served deps"
+inputs above), generated by A3 in `docs/controller-migration/capability-map.md`
+(evidence per edge there). Core is implicit for every capability and depends
+on none.
+
+| Capability | Depends on contracts of |
+|---|---|
+| nodes-proxy, video-streams, discovery, mesh-connect, observability | none (roots) |
+| input | video-streams |
+| audio | mesh-connect |
+| media | video-streams |
+| power-devices | nodes-proxy |
+| storage-backup | mesh-connect, nodes-proxy |
+| grid, identity-services | observability |
+| automation | input, observability |
+| cameras | audio, mesh-connect, observability, video-streams |
+| control-surfaces | audio, automation, cameras, input, observability, power-devices |
+| broadcast | audio, automation, cameras, video-streams |
+| screens | control-surfaces, mesh-connect, observability |
+| rpa-vision | broadcast, input, observability, video-streams |
+| home-iot | nodes-proxy, observability, screens |
+| remote-access | input, nodes-proxy, observability, rpa-vision, video-streams |
+| voice | audio, automation, home-iot, media, mesh-connect |
+| msp-it | observability, remote-access, rpa-vision, screens |
+| network-services | automation, mesh-connect, msp-it |
+| plugins | media, voice |
+| security-filtering | msp-it, network-services, observability |
+
+Any new edge goes in the generated table before its `K-x` gate passes. The table must stay acyclic. A cycle found in A2
+is resolved by moving the shared piece into the core or into an event.
+
+Default paths per tier:
+
+- Tiers 1 and 2: `K-x → R-x.impl → R-x.cut`, with `L-x` only if another
+  capability needs *x* served before `R-x.cut`.
+- Media follows its own sub-lane above.
+- First broad port started: `R-nodes-proxy.impl` (root capability, 94 routes, core-only dependencies).
+- Tiers 3 to 5: `K-x → L-x → S-x`, then `R-x.impl → R-x.cut` when staffed.
+  `R-x.impl` may start at any time after `K-x`; the split is not a
+  prerequisite for the port.
+
+### Lane O: ozmad backend
+
+| Node | Work | Depends on | Gate |
+|---|---|---|---|
+| O1 | `ozmad` workload backend in the capability host: submit process capabilities as service-dispatch records and observe them. | B4, A5, external: `ozmad` workload lifecycle qualified on the QEMU reference | Killed worker restarted by `ozmad`; `ozmad` restart re-adopts workers without duplicate start. |
+| O2 | Map capability resources, settings, logs, seats and VM control to `ozmad` leases, settings broker, `ozma_log`, seat broker and hypervisor backend. | O1, C4 | Revoked lease stops the capability's access; controller never opens a QMP socket. |
+| G-ozmad | ozmad integration gate. | O2, P3, at least one `S-x` or `R-x.cut` running as a process capability | Qualification items above pass on the QEMU reference. |
+
+Lane O is independent of lanes C and D except for C4 and the final gate.
+
+### Lane Z: retirement
+
+| Node | Work | Depends on | Gate |
+|---|---|---|---|
+| Z1 | Remove the legacy controller from the default install. | G-core, `R-x.cut` for every capability | No route is served by the legacy capability. |
+| Z2 | Delete `controller/`. The Python capability runtime (`ozma_capability`, B2) stays and remains covered by CI and the A4 vectors. | Z1, controller cutover audit equivalent to `phase4-cutover-audit.md` | Audit passes. |
+
+### Graph
+
+```mermaid
+graph LR
+  A1 --> A3
+  A2 --> A3
+  A3 --> K[K-x per capability]
+  A4 --> K
+  A4 --> B1
+  A5 --> A6 --> B1
+  A4 --> B2
+  B1 --> B3
+  B2 --> B3
+  B1 --> B4
+  A5 --> B4
+  B1 --> B5
+  A3 --> B5
+  B3 --> C1
+  B3 --> C2 --> C3
+  B3 --> C4
+  C1 --> C5
+  C2 --> C5
+  C4 --> C5
+  C1 --> C6
+  C3 --> C6
+  C4 --> C6
+  B5 --> C6
+  C5 --> GC[G-core]
+  C6 --> GC
+  B4 --> GC
+  K --> L[L-x]
+  B5 --> L
+  C6 --> L
+  L --> S[S-x]
+  B2 --> S
+  B4 --> S
+  K --> RI[R-x.impl]
+  B1 --> RI
+  RI --> RC[R-x.cut]
+  GC --> RC
+  B4 --> O1 --> O2 --> GO[G-ozmad]
+  A3 --> P1
+  B3 --> P1
+  B4 --> P1
+  P1 --> P2
+  O1 --> P2
+  P2 --> P3 --> GO
+  P1 --> S
+  P1 --> RC
+  M0 --> KM[K-media]
+  KV[K-video-streams] --> KM
+  KM --> RMI[R-media.impl]
+  B1 --> RMI
+  RMI --> RMC[R-media.cut]
+  GC --> RMC
+  P1 --> RMC
+  C4 --> O2
+  RC --> Z1
+  GC --> Z1
+  Z1 --> Z2
+```
+
+### Critical path and parallelism
+
+The longest chain is
+`A4 → B1 → B3 → C2 → C3 → C6 → G-core → R-x.cut`. Work off that chain:
+
+- A1, A2, A4 and A5 start on day one, in parallel.
+- B2 runs alongside B1; B4 and B5 run alongside B3.
+- All `K-x` start once A1, A2 and A4 pass, one per person or team.
+- All `R-x.impl` start once their `K-x` and B1 pass, which is before any core
+  state moves. With the 23 capabilities in the map, up to 23 port streams can
+  run while lane C is in progress; the contract dependency table limits only
+  which mocks each one needs.
+- Lane O starts after B4 and runs independently.
+- Shortening the critical path means staffing lane C first: C1, C2 and C4 in
+  parallel after B3.
+
+## Risks
+
+| Risk | Mitigation |
+|---|---|
+| `api.py` handlers reach into many modules directly, so routes do not map cleanly to one capability. | A1 ownership map; resolve multi-owner paths into RPC calls before splitting. |
+| Hidden coupling through `main.py` callbacks and shared module globals. | Turn each into a declared event or call; a capability that imports another capability's module fails its `S-x` gate. |
+| State migration in lane C loses tokens or users. | Backup, reverse export, replay comparison; node tokens are re-registerable by design. |
+| IPC overhead on hot routes (input, focus). | Input and focus are core or in-process Rust from the start; media never crosses capability IPC. |
+| Two extension systems (`plugin_api.py`, `component_manager.py`) plus `ozma-component` plus ozmad portable apps. | One capability manifest (D2); adapters for old plugin manifests during transition. |
+| Python controller is production during the whole migration. | Each DAG node is gated and reversible; default flips only after gates. |
+| `ozmad` is not qualified when the controller needs it. | Share through the SDK; the core runs without `ozmad`. |
+
+## Decisions
+
+Decided:
+
+- **D1** The Python capability runtime is kept after the port as a supported
+  option for third-party capabilities. It is versioned with the capability
+  contract and must pass the same conformance vectors as Rust.
+- **D5** All capabilities are ported to Rust, Tiers 1 to 5 and in-tree
+  plugins.
+
+- **D2** Capability manifests extend the `ozma-component` manifest. Signing
+  is crypto-agile: a manifest carries a signature set
+  `[{algorithm, key_id, signature}]` using algorithm IDs from the SDK registry
+  `org.ozma.crypto-suite/1`, and the verifier's `org.ozma.crypto-policy/1`
+  decides which algorithms and how many signatures are required (any, all,
+  threshold, hybrid-required). ML-DSA-65 is the default policy, not a fixed
+  choice. The same agility applies to KEM, AEAD, hash, KDF and MAC use in
+  shared SDK code.
+- **D3** Shared contracts and crates live in the SDK (`sdk/rust`, `sdk/spec`).
+- **D4** Licences are not a constraint; both repos have one owner.
+
+No decisions are open.

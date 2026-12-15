@@ -1,0 +1,342 @@
+{
+  "schema": "org.ozma.controller-capability/1",
+  "manifest": {
+    "id": "power-devices",
+    "version": "0.1.0",
+    "contract": {
+      "major": 1,
+      "minor": 1
+    },
+    "implementation": "python-process",
+    "origin": {
+      "kind": "in-tree"
+    },
+    "entrypoint": "controller.bluetooth:BluetoothManager",
+    "worker_group": "legacy",
+    "provides": [
+      {
+        "contract": "org.ozma.controller.power-devices",
+        "major": 1,
+        "minor": 0
+      }
+    ],
+    "requires": [
+      {
+        "contract": "org.ozma.controller.core",
+        "major": 1,
+        "min_minor": 2,
+        "methods": [
+          "nodes.get",
+          "nodes.http",
+          "settings.get",
+          "settings.set"
+        ]
+      }
+    ],
+    "routes": [
+      {
+        "id": "bluetooth.connect.write",
+        "path": "/api/v1/bluetooth/connect",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "bluetooth.devices.read",
+        "path": "/api/v1/bluetooth/devices",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "bluetooth.disconnect.write",
+        "path": "/api/v1/bluetooth/disconnect",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "bluetooth.discover.write",
+        "path": "/api/v1/bluetooth/discover",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "bluetooth.pair.write",
+        "path": "/api/v1/bluetooth/pair",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "bluetooth.pair-keys.read",
+        "path": "/api/v1/bluetooth/pair-keys",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "bluetooth.pair-keys.export.read",
+        "path": "/api/v1/bluetooth/pair-keys/export",
+        "methods": [
+          "POST"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "bluetooth.pair-keys.import.write",
+        "path": "/api/v1/bluetooth/pair-keys/import",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "bluetooth.pair-keys.push-to-node.write",
+        "path": "/api/v1/bluetooth/pair-keys/push-to-node",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "hardware-parity.cooling.evaluate.write",
+        "path": "/api/v1/hardware-parity/cooling/evaluate",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "hardware-parity.node.triggers.dispatch.write",
+        "path": "/api/v1/hardware-parity/node/triggers/dispatch",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "hardware-parity.twinkle.brightness.write",
+        "path": "/api/v1/hardware-parity/twinkle/brightness",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "motion.devices.read",
+        "path": "/api/v1/motion/devices",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "motion.device_id.move.write",
+        "path": "/api/v1/motion/{device_id}/move",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "motion.device_id.preset.write",
+        "path": "/api/v1/motion/{device_id}/preset",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "motion.device_id.stop.write",
+        "path": "/api/v1/motion/{device_id}/stop",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.wol.write",
+        "path": "/api/v1/nodes/{node_id}/wol",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "spatial-runtime.display.brightness.write",
+        "path": "/api/v1/spatial-runtime/display/brightness",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "ups.config.read",
+        "path": "/api/v1/ups/config",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "ups.config.write",
+        "path": "/api/v1/ups/config",
+        "methods": [
+          "PATCH"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "ups.poll.write",
+        "path": "/api/v1/ups/poll",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "ups.status.read",
+        "path": "/api/v1/ups/status",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      }
+    ],
+    "events": {
+      "publish": [
+        {
+          "topic": "org.ozma.controller.power-devices.ups.battery_critical",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.power-devices.ups.battery_low",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.power-devices.ups.on_battery",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.power-devices.ups.restored",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.power-devices.ups.shutdown_initiated",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.power-devices.ups.unreachable",
+          "major": 1
+        }
+      ],
+      "subscribe": [
+        {
+          "topic": "org.ozma.controller.automation.scenario.*",
+          "major": 1
+        }
+      ]
+    },
+    "resources": [
+      {
+        "id": "state",
+        "kind": "storage",
+        "name": "power-devices/state",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "settings",
+        "kind": "setting",
+        "name": "power-devices",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "bluetooth",
+        "kind": "device",
+        "name": "BlueZ adapter (bluetoothctl, /var/lib/bluetooth pair keys)",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "serial-actuators",
+        "kind": "device",
+        "name": "/dev/ttyUSB* and /dev/ttyACM* (motion serial drivers)",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "ddc",
+        "kind": "device",
+        "name": "/dev/i2c-* (DDC/CI monitor control)",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "wol",
+        "kind": "network",
+        "name": "Wake-on-LAN UDP broadcast",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "lan-broadcast-wol"
+        }
+      },
+      {
+        "id": "devices-network",
+        "kind": "network",
+        "name": "NUT upsd (default localhost:3493), HTTP and MQTT motion devices",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "power-devices-network"
+        }
+      },
+      {
+        "id": "host-power",
+        "kind": "host-service",
+        "name": "host power actions (shutdown for UPS auto-shutdown)",
+        "use": "exclusive",
+        "access": "read-write"
+      }
+    ],
+    "dispatch": {
+      "template": {
+        "id": "controller.power-devices",
+        "revision": "1"
+      },
+      "instance_key": "singleton"
+    }
+  }
+}

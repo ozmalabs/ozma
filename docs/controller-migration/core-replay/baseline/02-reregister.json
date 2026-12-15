@@ -1,0 +1,1033 @@
+{
+  "boot": {
+    "events": [],
+    "state": {
+      "controller-jwt.key": {
+        "mode": "0600",
+        "redacted": "key material"
+      },
+      "controller-master.key": {
+        "mode": "0600",
+        "redacted": "key material"
+      },
+      "mesh_network.json": {
+        "ignored": "mesh-connect state written by build_app; random ULA prefix"
+      }
+    }
+  },
+  "description": "Duplicate and changed re-registration: merge rules (host overwrite, capability union, kept optional fields, machine_class and seat preservation) and token-store precedence over a new registration token.",
+  "format": 1,
+  "profile": "open",
+  "profile_config": {
+    "admin_password": "",
+    "auth_enabled": false,
+    "node_api_token": ""
+  },
+  "scenario": "reregister",
+  "steps": [
+    {
+      "do": "http",
+      "events": [
+        {
+          "node": {
+            "api_port": 7382,
+            "capabilities": [
+              "audio",
+              "hid",
+              "video"
+            ],
+            "capture_device": "/dev/video0",
+            "display_outputs": [],
+            "fw_version": "0.1.0",
+            "host": "192.0.2.10",
+            "hw": "milkv-duos",
+            "id": "hw-1._ozma._udp.local.",
+            "last_seen": "<time:last_seen:1>",
+            "machine_class": "workstation",
+            "mesh_quic_fingerprint": "abababababababababababababababababababababababababababababababab",
+            "mesh_quic_port": 51821,
+            "mesh_transports": [
+              "wg",
+              "quic"
+            ],
+            "port": 7331,
+            "proto_major": 1,
+            "proto_minor": 0,
+            "proto_version": 1,
+            "role": "compute",
+            "stream_url": "http://192.0.2.10:7382/stream/stream.m3u8"
+          },
+          "type": "node.online"
+        }
+      ],
+      "expect": {
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 1,
+      "name": "register hardware",
+      "request": {
+        "json": {
+          "api_port": "7382",
+          "api_token": "<secret:1>",
+          "audio_sink": "",
+          "audio_type": "",
+          "cap": "hid,video,audio",
+          "capture_device": "/dev/video0",
+          "display_outputs": "[]",
+          "fw": "0.1.0",
+          "host": "192.0.2.10",
+          "hw": "milkv-duos",
+          "id": "hw-1._ozma._udp.local.",
+          "machine_class": "workstation",
+          "mesh_quic_fingerprint": "abababababababababababababababababababababababababababababababab",
+          "mesh_quic_port": "51821",
+          "mesh_transports": [
+            "wg",
+            "quic"
+          ],
+          "pci_devices": "[]",
+          "port": 7331,
+          "proto": "1",
+          "proto_major": "1",
+          "proto_minor": "0",
+          "protocol": {
+            "major": 1,
+            "minor": 0
+          },
+          "quic_port": "7384",
+          "role": "compute",
+          "stream_path": "/stream/stream.m3u8",
+          "stream_port": "7382"
+        },
+        "method": "POST",
+        "path": "/api/v1/nodes/register"
+      },
+      "response": {
+        "body": {
+          "node": {
+            "api_port": 7382,
+            "capabilities": [
+              "audio",
+              "hid",
+              "video"
+            ],
+            "capture_device": "/dev/video0",
+            "display_outputs": [],
+            "fw_version": "0.1.0",
+            "host": "192.0.2.10",
+            "hw": "milkv-duos",
+            "id": "hw-1._ozma._udp.local.",
+            "last_seen": "<time:last_seen:1>",
+            "machine_class": "workstation",
+            "mesh_quic_fingerprint": "abababababababababababababababababababababababababababababababab",
+            "mesh_quic_port": 51821,
+            "mesh_transports": [
+              "wg",
+              "quic"
+            ],
+            "port": 7331,
+            "proto_major": 1,
+            "proto_minor": 0,
+            "proto_version": 1,
+            "role": "compute",
+            "stream_url": "http://192.0.2.10:7382/stream/stream.m3u8"
+          },
+          "ok": true
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": {
+        "controller-jwt.key": {
+          "mode": "0600",
+          "redacted": "key material"
+        },
+        "controller-master.key": {
+          "mode": "0600",
+          "redacted": "key material"
+        },
+        "mesh_network.json": {
+          "ignored": "mesh-connect state written by build_app; random ULA prefix"
+        },
+        "node_tokens.json": {
+          "json": {
+            "nodes": {
+              "hw-1._ozma._udp.local.": {
+                "source": "registration",
+                "token": "<secret:1>",
+                "updated_at": "<time:updated_at:1>"
+              }
+            },
+            "revoked": [],
+            "version": 1
+          },
+          "mode": "0600"
+        }
+      }
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 2,
+      "name": "duplicate registration, identical body",
+      "request": {
+        "json": {
+          "api_port": "7382",
+          "api_token": "<secret:1>",
+          "audio_sink": "",
+          "audio_type": "",
+          "cap": "hid,video,audio",
+          "capture_device": "/dev/video0",
+          "display_outputs": "[]",
+          "fw": "0.1.0",
+          "host": "192.0.2.10",
+          "hw": "milkv-duos",
+          "id": "hw-1._ozma._udp.local.",
+          "machine_class": "workstation",
+          "mesh_quic_fingerprint": "abababababababababababababababababababababababababababababababab",
+          "mesh_quic_port": "51821",
+          "mesh_transports": [
+            "wg",
+            "quic"
+          ],
+          "pci_devices": "[]",
+          "port": 7331,
+          "proto": "1",
+          "proto_major": "1",
+          "proto_minor": "0",
+          "protocol": {
+            "major": 1,
+            "minor": 0
+          },
+          "quic_port": "7384",
+          "role": "compute",
+          "stream_path": "/stream/stream.m3u8",
+          "stream_port": "7382"
+        },
+        "method": "POST",
+        "path": "/api/v1/nodes/register"
+      },
+      "response": {
+        "body": {
+          "node": {
+            "api_port": 7382,
+            "capabilities": [
+              "audio",
+              "hid",
+              "video"
+            ],
+            "capture_device": "/dev/video0",
+            "display_outputs": [],
+            "fw_version": "0.1.0",
+            "host": "192.0.2.10",
+            "hw": "milkv-duos",
+            "id": "hw-1._ozma._udp.local.",
+            "last_seen": "<time:last_seen:2>",
+            "machine_class": "workstation",
+            "mesh_quic_fingerprint": "abababababababababababababababababababababababababababababababab",
+            "mesh_quic_port": 51821,
+            "mesh_transports": [
+              "wg",
+              "quic"
+            ],
+            "port": 7331,
+            "proto_major": 1,
+            "proto_minor": 0,
+            "proto_version": 1,
+            "role": "compute",
+            "stream_url": "http://192.0.2.10:7382/stream/stream.m3u8"
+          },
+          "ok": true
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 3,
+      "name": "re-register from another host with fewer fields and a new api_token",
+      "note": "registration is unauthenticated even with auth enabled, so any caller can move a node to a new host (see D2)",
+      "request": {
+        "json": {
+          "api_port": "7382",
+          "api_token": "<secret:2>",
+          "audio_sink": "",
+          "audio_type": "",
+          "cap": "hid",
+          "capture_device": "",
+          "display_outputs": "[]",
+          "fw": "0.1.0",
+          "host": "192.0.2.11",
+          "hw": "milkv-duos",
+          "id": "hw-1._ozma._udp.local.",
+          "machine_class": "workstation",
+          "mesh_quic_fingerprint": "abababababababababababababababababababababababababababababababab",
+          "mesh_quic_port": "51821",
+          "mesh_transports": [
+            "wg",
+            "quic"
+          ],
+          "pci_devices": "[]",
+          "port": 7331,
+          "proto": "1",
+          "proto_major": "1",
+          "proto_minor": "0",
+          "protocol": {
+            "major": 1,
+            "minor": 0
+          },
+          "quic_port": "7384",
+          "role": "compute"
+        },
+        "method": "POST",
+        "path": "/api/v1/nodes/register"
+      },
+      "response": {
+        "body": {
+          "node": {
+            "api_port": 7382,
+            "capabilities": [
+              "audio",
+              "hid",
+              "video"
+            ],
+            "capture_device": "/dev/video0",
+            "display_outputs": [],
+            "fw_version": "0.1.0",
+            "host": "192.0.2.11",
+            "hw": "milkv-duos",
+            "id": "hw-1._ozma._udp.local.",
+            "last_seen": "<time:last_seen:3>",
+            "machine_class": "workstation",
+            "mesh_quic_fingerprint": "abababababababababababababababababababababababababababababababab",
+            "mesh_quic_port": 51821,
+            "mesh_transports": [
+              "wg",
+              "quic"
+            ],
+            "port": 7331,
+            "proto_major": 1,
+            "proto_minor": 0,
+            "proto_version": 1,
+            "role": "compute",
+            "stream_url": "http://192.0.2.11:7382/stream/stream.m3u8"
+          },
+          "ok": true
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "body.host": "192.0.2.11",
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 4,
+      "name": "node after changed re-registration",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/nodes/hw-1._ozma._udp.local."
+      },
+      "response": {
+        "body": {
+          "api_port": 7382,
+          "capabilities": [
+            "audio",
+            "hid",
+            "video"
+          ],
+          "capture_device": "/dev/video0",
+          "display_outputs": [],
+          "displays": [],
+          "fw_version": "0.1.0",
+          "hid_active": false,
+          "host": "192.0.2.11",
+          "hw": "milkv-duos",
+          "id": "hw-1._ozma._udp.local.",
+          "last_seen": "<time:last_seen:3>",
+          "machine_class": "workstation",
+          "mesh_quic_fingerprint": "abababababababababababababababababababababababababababababababab",
+          "mesh_quic_port": 51821,
+          "mesh_transports": [
+            "wg",
+            "quic"
+          ],
+          "port": 7331,
+          "proto_major": 1,
+          "proto_minor": 0,
+          "proto_version": 1,
+          "role": "compute",
+          "stream_url": "http://192.0.2.11:7382/stream/stream.m3u8"
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "body.source": "registration",
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 5,
+      "name": "token metadata keeps the first registration token",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/nodes/hw-1._ozma._udp.local./token"
+      },
+      "response": {
+        "body": {
+          "configured": true,
+          "fallback_configured": false,
+          "node_id": "hw-1._ozma._udp.local.",
+          "revoked": false,
+          "source": "registration",
+          "updated_at": "<time:updated_at:1>"
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 6,
+      "name": "set machine_class kiosk",
+      "request": {
+        "json": {
+          "machine_class": "kiosk"
+        },
+        "method": "PUT",
+        "path": "/api/v1/nodes/hw-1._ozma._udp.local./machine_class"
+      },
+      "response": {
+        "body": {
+          "machine_class": "kiosk",
+          "node_id": "hw-1._ozma._udp.local.",
+          "ok": true
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 7,
+      "name": "re-register with default machine_class workstation",
+      "request": {
+        "json": {
+          "api_port": "7382",
+          "api_token": "<secret:1>",
+          "audio_sink": "",
+          "audio_type": "",
+          "cap": "hid,video,audio",
+          "capture_device": "/dev/video0",
+          "display_outputs": "[]",
+          "fw": "0.1.0",
+          "host": "192.0.2.10",
+          "hw": "milkv-duos",
+          "id": "hw-1._ozma._udp.local.",
+          "machine_class": "workstation",
+          "mesh_quic_fingerprint": "abababababababababababababababababababababababababababababababab",
+          "mesh_quic_port": "51821",
+          "mesh_transports": [
+            "wg",
+            "quic"
+          ],
+          "pci_devices": "[]",
+          "port": 7331,
+          "proto": "1",
+          "proto_major": "1",
+          "proto_minor": "0",
+          "protocol": {
+            "major": 1,
+            "minor": 0
+          },
+          "quic_port": "7384",
+          "role": "compute",
+          "stream_path": "/stream/stream.m3u8",
+          "stream_port": "7382"
+        },
+        "method": "POST",
+        "path": "/api/v1/nodes/register"
+      },
+      "response": {
+        "body": {
+          "node": {
+            "api_port": 7382,
+            "capabilities": [
+              "audio",
+              "hid",
+              "video"
+            ],
+            "capture_device": "/dev/video0",
+            "display_outputs": [],
+            "fw_version": "0.1.0",
+            "host": "192.0.2.10",
+            "hw": "milkv-duos",
+            "id": "hw-1._ozma._udp.local.",
+            "last_seen": "<time:last_seen:4>",
+            "machine_class": "kiosk",
+            "mesh_quic_fingerprint": "abababababababababababababababababababababababababababababababab",
+            "mesh_quic_port": 51821,
+            "mesh_transports": [
+              "wg",
+              "quic"
+            ],
+            "port": 7331,
+            "proto_major": 1,
+            "proto_minor": 0,
+            "proto_version": 1,
+            "role": "compute",
+            "stream_url": "http://192.0.2.10:7382/stream/stream.m3u8"
+          },
+          "ok": true
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "body.machine_class": "kiosk",
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 8,
+      "name": "machine_class kiosk survives re-registration",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/nodes/hw-1._ozma._udp.local."
+      },
+      "response": {
+        "body": {
+          "api_port": 7382,
+          "capabilities": [
+            "audio",
+            "hid",
+            "video"
+          ],
+          "capture_device": "/dev/video0",
+          "display_outputs": [],
+          "displays": [],
+          "fw_version": "0.1.0",
+          "hid_active": false,
+          "host": "192.0.2.10",
+          "hw": "milkv-duos",
+          "id": "hw-1._ozma._udp.local.",
+          "last_seen": "<time:last_seen:4>",
+          "machine_class": "kiosk",
+          "mesh_quic_fingerprint": "abababababababababababababababababababababababababababababababab",
+          "mesh_quic_port": 51821,
+          "mesh_transports": [
+            "wg",
+            "quic"
+          ],
+          "port": 7331,
+          "proto_major": 1,
+          "proto_minor": 0,
+          "proto_version": 1,
+          "role": "compute",
+          "stream_url": "http://192.0.2.10:7382/stream/stream.m3u8"
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 9,
+      "name": "re-register with explicit machine_class server",
+      "request": {
+        "json": {
+          "api_port": "7382",
+          "api_token": "<secret:1>",
+          "audio_sink": "",
+          "audio_type": "",
+          "cap": "hid,video,audio",
+          "capture_device": "/dev/video0",
+          "display_outputs": "[]",
+          "fw": "0.1.0",
+          "host": "192.0.2.10",
+          "hw": "milkv-duos",
+          "id": "hw-1._ozma._udp.local.",
+          "machine_class": "server",
+          "mesh_quic_fingerprint": "abababababababababababababababababababababababababababababababab",
+          "mesh_quic_port": "51821",
+          "mesh_transports": [
+            "wg",
+            "quic"
+          ],
+          "pci_devices": "[]",
+          "port": 7331,
+          "proto": "1",
+          "proto_major": "1",
+          "proto_minor": "0",
+          "protocol": {
+            "major": 1,
+            "minor": 0
+          },
+          "quic_port": "7384",
+          "role": "compute",
+          "stream_path": "/stream/stream.m3u8",
+          "stream_port": "7382"
+        },
+        "method": "POST",
+        "path": "/api/v1/nodes/register"
+      },
+      "response": {
+        "body": {
+          "node": {
+            "api_port": 7382,
+            "capabilities": [
+              "audio",
+              "hid",
+              "video"
+            ],
+            "capture_device": "/dev/video0",
+            "display_outputs": [],
+            "fw_version": "0.1.0",
+            "host": "192.0.2.10",
+            "hw": "milkv-duos",
+            "id": "hw-1._ozma._udp.local.",
+            "last_seen": "<time:last_seen:5>",
+            "machine_class": "server",
+            "mesh_quic_fingerprint": "abababababababababababababababababababababababababababababababab",
+            "mesh_quic_port": 51821,
+            "mesh_transports": [
+              "wg",
+              "quic"
+            ],
+            "port": 7331,
+            "proto_major": 1,
+            "proto_minor": 0,
+            "proto_version": 1,
+            "role": "compute",
+            "stream_url": "http://192.0.2.10:7382/stream/stream.m3u8"
+          },
+          "ok": true
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "body.machine_class": "server",
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 10,
+      "name": "machine_class now server",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/nodes/hw-1._ozma._udp.local."
+      },
+      "response": {
+        "body": {
+          "api_port": 7382,
+          "capabilities": [
+            "audio",
+            "hid",
+            "video"
+          ],
+          "capture_device": "/dev/video0",
+          "display_outputs": [],
+          "displays": [],
+          "fw_version": "0.1.0",
+          "hid_active": false,
+          "host": "192.0.2.10",
+          "hw": "milkv-duos",
+          "id": "hw-1._ozma._udp.local.",
+          "last_seen": "<time:last_seen:5>",
+          "machine_class": "server",
+          "mesh_quic_fingerprint": "abababababababababababababababababababababababababababababababab",
+          "mesh_quic_port": 51821,
+          "mesh_transports": [
+            "wg",
+            "quic"
+          ],
+          "port": 7331,
+          "proto_major": 1,
+          "proto_minor": 0,
+          "proto_version": 1,
+          "role": "compute",
+          "stream_url": "http://192.0.2.10:7382/stream/stream.m3u8"
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 400
+      },
+      "expect_ok": true,
+      "index": 11,
+      "name": "set invalid machine_class",
+      "request": {
+        "json": {
+          "machine_class": "toaster"
+        },
+        "method": "PUT",
+        "path": "/api/v1/nodes/hw-1._ozma._udp.local./machine_class"
+      },
+      "response": {
+        "body": {
+          "detail": "Invalid machine_class. Must be: workstation, server, kiosk, camera"
+        },
+        "content_type": "application/json",
+        "status": 400
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [
+        {
+          "node_id": "hw-1._ozma._udp.local.",
+          "seat_config": {
+            "profiles": [],
+            "seats": 2
+          },
+          "seat_count": 2,
+          "type": "node.seat_config"
+        }
+      ],
+      "expect": {
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 12,
+      "name": "set seats to 2",
+      "request": {
+        "json": {
+          "seats": 2
+        },
+        "method": "PUT",
+        "path": "/api/v1/nodes/hw-1._ozma._udp.local./seats"
+      },
+      "response": {
+        "body": {
+          "node_id": "hw-1._ozma._udp.local.",
+          "ok": true,
+          "seat_config": {
+            "profiles": [],
+            "seats": 2
+          },
+          "seat_count": 2
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 13,
+      "name": "re-register after seat change",
+      "request": {
+        "json": {
+          "api_port": "7382",
+          "api_token": "<secret:1>",
+          "audio_sink": "",
+          "audio_type": "",
+          "cap": "hid,video,audio",
+          "capture_device": "/dev/video0",
+          "display_outputs": "[]",
+          "fw": "0.1.0",
+          "host": "192.0.2.10",
+          "hw": "milkv-duos",
+          "id": "hw-1._ozma._udp.local.",
+          "machine_class": "workstation",
+          "mesh_quic_fingerprint": "abababababababababababababababababababababababababababababababab",
+          "mesh_quic_port": "51821",
+          "mesh_transports": [
+            "wg",
+            "quic"
+          ],
+          "pci_devices": "[]",
+          "port": 7331,
+          "proto": "1",
+          "proto_major": "1",
+          "proto_minor": "0",
+          "protocol": {
+            "major": 1,
+            "minor": 0
+          },
+          "quic_port": "7384",
+          "role": "compute",
+          "stream_path": "/stream/stream.m3u8",
+          "stream_port": "7382"
+        },
+        "method": "POST",
+        "path": "/api/v1/nodes/register"
+      },
+      "response": {
+        "body": {
+          "node": {
+            "api_port": 7382,
+            "capabilities": [
+              "audio",
+              "hid",
+              "video"
+            ],
+            "capture_device": "/dev/video0",
+            "display_outputs": [],
+            "fw_version": "0.1.0",
+            "host": "192.0.2.10",
+            "hw": "milkv-duos",
+            "id": "hw-1._ozma._udp.local.",
+            "last_seen": "<time:last_seen:6>",
+            "machine_class": "server",
+            "mesh_quic_fingerprint": "abababababababababababababababababababababababababababababababab",
+            "mesh_quic_port": 51821,
+            "mesh_transports": [
+              "wg",
+              "quic"
+            ],
+            "port": 7331,
+            "proto_major": 1,
+            "proto_minor": 0,
+            "proto_version": 1,
+            "role": "compute",
+            "seat_config": {
+              "profiles": [],
+              "seats": 2
+            },
+            "seat_count": 2,
+            "stream_url": "http://192.0.2.10:7382/stream/stream.m3u8"
+          },
+          "ok": true
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "body.seat_count": 2,
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 14,
+      "name": "seat config survives re-registration",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/nodes/hw-1._ozma._udp.local./seats"
+      },
+      "response": {
+        "body": {
+          "node_id": "hw-1._ozma._udp.local.",
+          "seat_config": {
+            "profiles": [],
+            "seats": 2
+          },
+          "seat_count": 2
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "body.node.mesh_transports": [
+          "wg"
+        ],
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 15,
+      "name": "re-register with empty mesh_transports",
+      "request": {
+        "json": {
+          "api_port": "7382",
+          "api_token": "<secret:1>",
+          "audio_sink": "",
+          "audio_type": "",
+          "cap": "hid,video,audio",
+          "capture_device": "/dev/video0",
+          "display_outputs": "[]",
+          "fw": "0.1.0",
+          "host": "192.0.2.10",
+          "hw": "milkv-duos",
+          "id": "hw-1._ozma._udp.local.",
+          "machine_class": "workstation",
+          "mesh_quic_fingerprint": "abababababababababababababababababababababababababababababababab",
+          "mesh_quic_port": "51821",
+          "mesh_transports": [],
+          "pci_devices": "[]",
+          "port": 7331,
+          "proto": "1",
+          "proto_major": "1",
+          "proto_minor": "0",
+          "protocol": {
+            "major": 1,
+            "minor": 0
+          },
+          "quic_port": "7384",
+          "role": "compute",
+          "stream_path": "/stream/stream.m3u8",
+          "stream_port": "7382"
+        },
+        "method": "POST",
+        "path": "/api/v1/nodes/register"
+      },
+      "response": {
+        "body": {
+          "node": {
+            "api_port": 7382,
+            "capabilities": [
+              "audio",
+              "hid",
+              "video"
+            ],
+            "capture_device": "/dev/video0",
+            "display_outputs": [],
+            "fw_version": "0.1.0",
+            "host": "192.0.2.10",
+            "hw": "milkv-duos",
+            "id": "hw-1._ozma._udp.local.",
+            "last_seen": "<time:last_seen:7>",
+            "machine_class": "server",
+            "mesh_quic_fingerprint": "abababababababababababababababababababababababababababababababab",
+            "mesh_quic_port": 51821,
+            "mesh_transports": [
+              "wg"
+            ],
+            "port": 7331,
+            "proto_major": 1,
+            "proto_minor": 0,
+            "proto_version": 1,
+            "role": "compute",
+            "seat_config": {
+              "profiles": [],
+              "seats": 2
+            },
+            "seat_count": 2,
+            "stream_url": "http://192.0.2.10:7382/stream/stream.m3u8"
+          },
+          "ok": true
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 16,
+      "name": "list nodes",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/nodes"
+      },
+      "response": {
+        "body": {
+          "active_node_id": null,
+          "nodes": [
+            {
+              "api_port": 7382,
+              "capabilities": [
+                "audio",
+                "hid",
+                "video"
+              ],
+              "capture_device": "/dev/video0",
+              "display_outputs": [],
+              "displays": [],
+              "fw_version": "0.1.0",
+              "hid_active": false,
+              "host": "192.0.2.10",
+              "hw": "milkv-duos",
+              "id": "hw-1._ozma._udp.local.",
+              "last_seen": "<time:last_seen:7>",
+              "machine_class": "server",
+              "mesh_quic_fingerprint": "abababababababababababababababababababababababababababababababab",
+              "mesh_quic_port": 51821,
+              "mesh_transports": [
+                "wg"
+              ],
+              "port": 7331,
+              "proto_major": 1,
+              "proto_minor": 0,
+              "proto_version": 1,
+              "role": "compute",
+              "seat_config": {
+                "profiles": [],
+                "seats": 2
+              },
+              "seat_count": 2,
+              "stream_url": "http://192.0.2.10:7382/stream/stream.m3u8"
+            }
+          ]
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": "unchanged"
+    }
+  ]
+}

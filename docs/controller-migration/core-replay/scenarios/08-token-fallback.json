@@ -1,0 +1,98 @@
+{
+  "name": "token-fallback",
+  "profile": "auth-fallback",
+  "description": "Controller-wide OZMA_NODE_API_TOKEN fallback: metadata flag and acceptance on node-token routes before and after a per-node revoke.",
+  "steps": [
+    {
+      "name": "register hardware without api_token",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/register",
+      "body_ref": "hardware",
+      "body_patch": {
+        "api_token": null
+      },
+      "capture": {
+        "enroll_hw": "body.node_enrollment_token"
+      }
+    },
+    {
+      "name": "legacy admin login",
+      "do": "login",
+      "password": "replay-admin-password-0",
+      "as": "admin_jwt"
+    },
+    {
+      "name": "metadata shows fallback configured",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local./token",
+      "auth": "admin_jwt",
+      "expect": {
+        "status": 200,
+        "body.fallback_configured": true
+      }
+    },
+    {
+      "name": "global node token accepted",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/turn/credentials",
+      "query": {
+        "node_id": "hw-1._ozma._udp.local."
+      },
+      "headers": {
+        "Authorization": "Bearer replay-global-node-token-0"
+      }
+    },
+    {
+      "name": "revoke per-node token",
+      "do": "http",
+      "method": "DELETE",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local./token",
+      "auth": "admin_jwt",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "global node token still accepted after revoke",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/turn/credentials",
+      "query": {
+        "node_id": "hw-1._ozma._udp.local."
+      },
+      "headers": {
+        "Authorization": "Bearer replay-global-node-token-0"
+      }
+    },
+    {
+      "name": "revoked per-node token rejected",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/turn/credentials",
+      "query": {
+        "node_id": "hw-1._ozma._udp.local."
+      },
+      "headers": {
+        "Authorization": "Bearer ${enroll_hw}"
+      },
+      "expect": {
+        "status": 401
+      }
+    },
+    {
+      "name": "global node token is not a dashboard credential",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/nodes",
+      "headers": {
+        "Authorization": "Bearer replay-global-node-token-0"
+      },
+      "expect": {
+        "status": 401
+      }
+    }
+  ]
+}

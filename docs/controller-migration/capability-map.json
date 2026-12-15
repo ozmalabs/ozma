@@ -1,0 +1,2383 @@
+{
+ "generator": "tools/controller_migration/capability_map.py",
+ "inventory": {
+  "ozma_head": "d6e7d653728b6174a34d6c07e556f8682bbe3425",
+  "controller_files": 369,
+  "controller_inventory_sha256": "94478e9637f703558c30c0e8d28a1e07ecdf28654f5648540e5707a947954c12",
+  "inventory_method": "sha256 over sorted lines '<repo-relative path>\\t<sha256>\\n' of every controller/**/*.py outside tests/, __pycache__/, node_modules/ (working-tree contents, including modified and untracked files)",
+  "openapi_pinned_sha256": "e8e821b086b20e3d2cc0a703c1fffd19272a40a36a733d85487ff0f2e9c7322d",
+  "openapi_working_tree_sha256": "a9f43e49d6ba5ef0649746096d6f84b20bee4d2220854e0b732366bc7322c1c6",
+  "generator_sha256": {
+   "tools/controller_migration/capability_map.py": "7e95501f36bd27ec1f0b5b59b5f58d8c77b57c32e6e92a0714946ed44742bd92",
+   "tools/controller_migration/ownership_map.py": "e710332a07243c9aa3a6f8e93aab00fdcfa2e245184852551a79065b5c6ae363",
+   "tools/controller_migration/callback_graph.py": "621156ec8e4b7dbe138bd6414d0e0385771e7820003ce52ff1b226713bc834d5",
+   "tools/controller_migration/openapi_working_tree.py": "02375317914e66f6164962396d8e607a6d1efbf7e129fba27fdff44668a2663a",
+   "scripts/gen-controller-openapi.py": "c581e52890f9a4405e0a61a1cc8c0716c39b24c0ed59ded5b910fa06731f4a7b"
+  }
+ },
+ "gate": {
+  "union_paths": 963,
+  "union_paths_with_one_owner": 963,
+  "modules": 368,
+  "modules_unassigned": 0,
+  "module_table_problems": [],
+  "split_modules": [
+   "hardware_parity_api",
+   "mobile_enrollment",
+   "spatial_runtime"
+  ],
+  "final_graph_cycles": [],
+  "a2_resolved_cycles": [],
+  "a2_unresolved_core_inversions": 0,
+  "core_owned_paths_with_rpc_to_capability": [],
+  "pass": true
+ },
+ "capabilities": [
+  "core",
+  "nodes-proxy",
+  "input",
+  "audio",
+  "video-streams",
+  "screens",
+  "control-surfaces",
+  "discovery",
+  "mesh-connect",
+  "automation",
+  "observability",
+  "remote-access",
+  "rpa-vision",
+  "power-devices",
+  "media",
+  "cameras",
+  "voice",
+  "home-iot",
+  "broadcast",
+  "msp-it",
+  "security-filtering",
+  "identity-services",
+  "storage-backup",
+  "network-services",
+  "grid",
+  "plugins"
+ ],
+ "module_table": {
+  "accessibility": {
+   "capability": "input",
+   "reason": "input assistance",
+   "modules_including_submodules": 1
+  },
+  "agent_engine": {
+   "capability": "rpa-vision",
+   "reason": "AI agent drives OCR + HID",
+   "modules_including_submodules": 1
+  },
+  "alerts": {
+   "capability": "observability",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "ambilight": {
+   "capability": "home-iot",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "api": {
+   "capability": "core",
+   "reason": "route aggregator (edge); route ownership is per path in the A1 map",
+   "modules_including_submodules": 1
+  },
+  "api_models": {
+   "capability": "core",
+   "reason": "response models shared by the edge",
+   "modules_including_submodules": 1
+  },
+  "api_origin": {
+   "capability": "core",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "app_host": {
+   "capability": "screens",
+   "reason": "DECISION: Ozma Apps runtime snapshots; imports ozma_apps",
+   "modules_including_submodules": 1
+  },
+  "app_identity": {
+   "capability": "core",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "asset_repository": {
+   "capability": "screens",
+   "reason": "display assets",
+   "modules_including_submodules": 1
+  },
+  "asset_trust": {
+   "capability": "screens",
+   "reason": "display asset signatures",
+   "modules_including_submodules": 1
+  },
+  "audio": {
+   "capability": "audio",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "audio_fabric": {
+   "capability": "audio",
+   "reason": "matches audio*",
+   "modules_including_submodules": 1
+  },
+  "audio_intelligence": {
+   "capability": "audio",
+   "reason": "matches audio*",
+   "modules_including_submodules": 1
+  },
+  "audio_outputs": {
+   "capability": "audio",
+   "reason": "matches audio*",
+   "modules_including_submodules": 1
+  },
+  "audit_log": {
+   "capability": "core",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "auth": {
+   "capability": "core",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "auto_configure": {
+   "capability": "discovery",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "auto_documentation": {
+   "capability": "rpa-vision",
+   "reason": "screenshot SOPs",
+   "modules_including_submodules": 1
+  },
+  "automation": {
+   "capability": "rpa-vision",
+   "reason": "RES-05: AutomationEngine is the HID+OCR script engine (plan: automation)",
+   "modules_including_submodules": 1
+  },
+  "backup_status": {
+   "capability": "storage-backup",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "bluetooth": {
+   "capability": "power-devices",
+   "reason": "DECISION: BlueZ adapter on the controller host; host-attached peripheral like USB",
+   "modules_including_submodules": 1
+  },
+  "broadcast": {
+   "capability": "broadcast",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "brotli_fallback": {
+   "capability": "screens",
+   "reason": "WOFF2 font decoding",
+   "modules_including_submodules": 1
+  },
+  "build_info": {
+   "capability": "core",
+   "reason": "controller version/edition read by health; imports nothing",
+   "modules_including_submodules": 1
+  },
+  "camera_advisor": {
+   "capability": "cameras",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "camera_connect": {
+   "capability": "cameras",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "camera_manager": {
+   "capability": "cameras",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "camera_recording": {
+   "capability": "cameras",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "clipboard_ring": {
+   "capability": "input",
+   "reason": "clipboard to nodes rides the input path",
+   "modules_including_submodules": 1
+  },
+  "clipboard_sync": {
+   "capability": "input",
+   "reason": "clipboard to nodes rides the input path",
+   "modules_including_submodules": 1
+  },
+  "cloud_backup": {
+   "capability": "storage-backup",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "cloud_drive": {
+   "capability": "storage-backup",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "codec_manager": {
+   "capability": "video-streams",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "cognition": {
+   "capability": "voice",
+   "reason": "intent backends (used by the ocelot plugin)",
+   "modules_including_submodules": 1
+  },
+  "community_widget_runtime": {
+   "capability": "screens",
+   "reason": "widget IR runtime",
+   "modules_including_submodules": 1
+  },
+  "compliance_reports": {
+   "capability": "security-filtering",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "component_manager": {
+   "capability": "core",
+   "reason": "capability host (manifest, refcount, hot update)",
+   "modules_including_submodules": 1
+  },
+  "config": {
+   "capability": "core",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "connect": {
+   "capability": "mesh-connect",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "controls": {
+   "capability": "control-surfaces",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "cooling_control": {
+   "capability": "power-devices",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "ddns": {
+   "capability": "network-services",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "delivery_offers": {
+   "capability": "media",
+   "reason": "media renditions",
+   "modules_including_submodules": 1
+  },
+  "device_metrics": {
+   "capability": "observability",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "direct_owner_incident": {
+   "capability": "observability",
+   "reason": "incident store",
+   "modules_including_submodules": 1
+  },
+  "discovery": {
+   "capability": "discovery",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "discovery_engine": {
+   "capability": "discovery",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "discovery_probes": {
+   "capability": "discovery",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "display_capture": {
+   "capability": "video-streams",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "display_client": {
+   "capability": "screens",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "display_config": {
+   "capability": "screens",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "display_import_api": {
+   "capability": "screens",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "display_import_store": {
+   "capability": "screens",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "display_importers": {
+   "capability": "screens",
+   "reason": "display import adapters",
+   "modules_including_submodules": 15
+  },
+  "display_ir": {
+   "capability": "screens",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "display_protocol": {
+   "capability": "screens",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "display_runtime": {
+   "capability": "screens",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "display_topology": {
+   "capability": "screens",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "dlp": {
+   "capability": "security-filtering",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "dns_filter": {
+   "capability": "security-filtering",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "dns_verify": {
+   "capability": "network-services",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "doorbell": {
+   "capability": "cameras",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "edge_crossing": {
+   "capability": "input",
+   "reason": "pointer edge crossing between machines",
+   "modules_including_submodules": 1
+  },
+  "edid": {
+   "capability": "video-streams",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "email_security": {
+   "capability": "security-filtering",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "esphome_bridge": {
+   "capability": "home-iot",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "esphome_bridge_api": {
+   "capability": "home-iot",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "evdev_surface": {
+   "capability": "control-surfaces",
+   "reason": "RES-01: subclasses controls.ControlSurface (plan lists it under input)",
+   "modules_including_submodules": 1
+  },
+  "external_publish": {
+   "capability": "network-services",
+   "reason": "DECISION: publishes service_proxy services; Connect is only the DNS client",
+   "modules_including_submodules": 1
+  },
+  "failover": {
+   "capability": "network-services",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "file_sharing": {
+   "capability": "storage-backup",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "fleet_manager": {
+   "capability": "msp-it",
+   "reason": "fleet kiosk/DR",
+   "modules_including_submodules": 1
+  },
+  "font_export": {
+   "capability": "screens",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "font_translation": {
+   "capability": "screens",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "front_panel": {
+   "capability": "control-surfaces",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "game_streaming": {
+   "capability": "broadcast",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "gamepad": {
+   "capability": "control-surfaces",
+   "reason": "RES-01: GamepadSurface subclasses controls.ControlSurface (plan: input)",
+   "modules_including_submodules": 1
+  },
+  "gaming": {
+   "capability": "broadcast",
+   "reason": "Moonlight/Sunshine package",
+   "modules_including_submodules": 10
+  },
+  "gql": {
+   "capability": "core",
+   "reason": "plan",
+   "modules_including_submodules": 16
+  },
+  "graphql_api": {
+   "capability": "core",
+   "reason": "GraphQL aggregator (plan: gql/ in core)",
+   "modules_including_submodules": 1
+  },
+  "grid": {
+   "capability": "grid",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "guacamole": {
+   "capability": "remote-access",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "hardware_parity_api": {
+   "capability": "power-devices",
+   "reason": "DECISION: split; default part is fan curve, DDC and node triggers",
+   "modules_including_submodules": 1,
+   "split": true
+  },
+  "hid": {
+   "capability": "input",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "home_assistant_observer": {
+   "capability": "home-iot",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "idp": {
+   "capability": "identity-services",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "integrations": {
+   "capability": "plugins",
+   "reason": "plan: integrations/* are plugins",
+   "modules_including_submodules": 8
+  },
+  "intent_fulfillment": {
+   "capability": "voice",
+   "reason": "only voice_* import it",
+   "modules_including_submodules": 1
+  },
+  "iot_network": {
+   "capability": "home-iot",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "itsm": {
+   "capability": "msp-it",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "jellyfin_auth": {
+   "capability": "media",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "jellyfin_catalog": {
+   "capability": "media",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "jellyfin_compat": {
+   "capability": "media",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "job_queue": {
+   "capability": "automation",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "kdeconnect": {
+   "capability": "home-iot",
+   "reason": "phone integration (notifications, telephony)",
+   "modules_including_submodules": 1
+  },
+  "key_at_rest": {
+   "capability": "core",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "key_store": {
+   "capability": "core",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "keyboard_manager": {
+   "capability": "input",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "keycodes": {
+   "capability": "input",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "license_manager": {
+   "capability": "msp-it",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "live_transcription": {
+   "capability": "voice",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "local_proxy": {
+   "capability": "network-services",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "lvgl_export": {
+   "capability": "screens",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "machine_picker": {
+   "capability": "input",
+   "reason": "hotkey-driven machine picker",
+   "modules_including_submodules": 1
+  },
+  "macro_rules": {
+   "capability": "automation",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "macros": {
+   "capability": "input",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "main": {
+   "capability": "core",
+   "reason": "composition root; replaced by the capability host",
+   "modules_including_submodules": 1
+  },
+  "maintenance": {
+   "capability": "automation",
+   "reason": "scheduled maintenance windows",
+   "modules_including_submodules": 1
+  },
+  "mcp_server": {
+   "capability": "core",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "mdm_bridge": {
+   "capability": "msp-it",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "media_acquisition": {
+   "capability": "media",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "media_acquisition_runtime": {
+   "capability": "media",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "media_catalog_runtime": {
+   "capability": "media",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "media_contracts": {
+   "capability": "media",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "media_delivery": {
+   "capability": "media",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "media_hls": {
+   "capability": "media",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "media_identity": {
+   "capability": "media",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "media_index": {
+   "capability": "media",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "media_library": {
+   "capability": "media",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "media_migration": {
+   "capability": "media",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "media_migration_runtime": {
+   "capability": "media",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "media_optimization": {
+   "capability": "media",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "media_optimization_worker": {
+   "capability": "media",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "media_placement": {
+   "capability": "media",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "media_placement_worker": {
+   "capability": "media",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "media_router": {
+   "capability": "media",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "media_tuner": {
+   "capability": "media",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "media_watch_runtime": {
+   "capability": "voice",
+   "reason": "RES-07: only exposes the voice movie-watch store (plan: media_*)",
+   "modules_including_submodules": 1
+  },
+  "media_workflow": {
+   "capability": "media",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "media_workflow_runtime": {
+   "capability": "media",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "meeting_status": {
+   "capability": "observability",
+   "reason": "status pass-through",
+   "modules_including_submodules": 1
+  },
+  "mesh_ca": {
+   "capability": "mesh-connect",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "mesh_enrollment": {
+   "capability": "mesh-connect",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "mesh_intelligence": {
+   "capability": "mesh-connect",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "mesh_network": {
+   "capability": "mesh-connect",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "mesh_revocations": {
+   "capability": "mesh-connect",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "mesh_sync": {
+   "capability": "storage-backup",
+   "reason": "DECISION: peer-to-peer file sync (Syncthing replacement); builds on ozma-sync",
+   "modules_including_submodules": 1
+  },
+  "messaging_bridge": {
+   "capability": "observability",
+   "reason": "notification channels",
+   "modules_including_submodules": 1
+  },
+  "messaging_channels": {
+   "capability": "observability",
+   "reason": "notification channel adapters",
+   "modules_including_submodules": 6
+  },
+  "metrics_export": {
+   "capability": "observability",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "midi": {
+   "capability": "control-surfaces",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "mobile_camera": {
+   "capability": "cameras",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "mobile_enrollment": {
+   "capability": "mesh-connect",
+   "reason": "DECISION: split; default part is mobile client CA, WG IPs, enrollment",
+   "modules_including_submodules": 1,
+   "split": true
+  },
+  "monitor_control": {
+   "capability": "power-devices",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "motion": {
+   "capability": "power-devices",
+   "reason": "A2: drives desks, stands and actuators (plan lists motion under cameras)",
+   "modules_including_submodules": 1
+  },
+  "msp_dashboard": {
+   "capability": "msp-it",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "msp_portal": {
+   "capability": "msp-it",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "native_ui_sets": {
+   "capability": "screens",
+   "reason": "remote display IR",
+   "modules_including_submodules": 1
+  },
+  "net_integrations": {
+   "capability": "network-services",
+   "reason": "network backend provisioner",
+   "modules_including_submodules": 3
+  },
+  "network_health": {
+   "capability": "observability",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "network_ir": {
+   "capability": "network-services",
+   "reason": "network IR",
+   "modules_including_submodules": 10
+  },
+  "network_scan": {
+   "capability": "network-services",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "node_auth": {
+   "capability": "core",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "node_component_distribution": {
+   "capability": "msp-it",
+   "reason": "DECISION: signed node software delivery to the fleet",
+   "modules_including_submodules": 1
+  },
+  "node_names": {
+   "capability": "core",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "node_parity_client": {
+   "capability": "nodes-proxy",
+   "reason": "forwards commands to the ozma-node HTTP API",
+   "modules_including_submodules": 1
+  },
+  "node_reconciler": {
+   "capability": "discovery",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "node_tokens": {
+   "capability": "core",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "notifications": {
+   "capability": "observability",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "obs_studio": {
+   "capability": "broadcast",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "ocr_triggers": {
+   "capability": "rpa-vision",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "onboarding": {
+   "capability": "msp-it",
+   "reason": "device onboarding tasks",
+   "modules_including_submodules": 1
+  },
+  "osc_surface": {
+   "capability": "control-surfaces",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "ota_envelope": {
+   "capability": "msp-it",
+   "reason": "DECISION: OTA release envelope; used only by update_manager and scripts/",
+   "modules_including_submodules": 1
+  },
+  "overlay_sources": {
+   "capability": "video-streams",
+   "reason": "DECISION: PiP video overlays composited onto the capture stream",
+   "modules_including_submodules": 1
+  },
+  "ozma_apps": {
+   "capability": "screens",
+   "reason": "widget/app definitions",
+   "modules_including_submodules": 1
+  },
+  "pairing": {
+   "capability": "mesh-connect",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "parental_controls": {
+   "capability": "security-filtering",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "paste_typing": {
+   "capability": "input",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "peripheral_mesh": {
+   "capability": "input",
+   "reason": "remote input mesh",
+   "modules_including_submodules": 1
+  },
+  "permissions": {
+   "capability": "core",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "pipewire_watcher": {
+   "capability": "audio",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "plugin_api": {
+   "capability": "core",
+   "reason": "DECISION: extension host API, superseded by the core capability host",
+   "modules_including_submodules": 1
+  },
+  "plugins": {
+   "capability": "plugins",
+   "reason": "plan",
+   "modules_including_submodules": 7
+  },
+  "proto_gen": {
+   "capability": "core",
+   "reason": "DECISION: bindings generated from sdk/spec/proto, shared contract types",
+   "modules_including_submodules": 17
+  },
+  "provisioning": {
+   "capability": "msp-it",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "remote_desktop": {
+   "capability": "remote-access",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "replay_buffer": {
+   "capability": "broadcast",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "rgb": {
+   "capability": "home-iot",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "rgb_compositor": {
+   "capability": "home-iot",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "rgb_outputs": {
+   "capability": "home-iot",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "room_correction": {
+   "capability": "audio",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "router_mode": {
+   "capability": "network-services",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "routing": {
+   "capability": "video-streams",
+   "reason": "DECISION: media routing graph and ffmpeg pipelines; not needed by every capability",
+   "modules_including_submodules": 22
+  },
+  "rtp_receiver": {
+   "capability": "video-streams",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "saas_management": {
+   "capability": "msp-it",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "scenarios": {
+   "capability": "automation",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "scheduler": {
+   "capability": "automation",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "screen_drivers": {
+   "capability": "screens",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "screen_manager": {
+   "capability": "screens",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "screen_reader": {
+   "capability": "rpa-vision",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "screen_server": {
+   "capability": "screens",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "screen_widgets": {
+   "capability": "screens",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "scripts": {
+   "capability": "msp-it",
+   "reason": "DECISION: OTA key generation and release signing tools for update_manager",
+   "modules_including_submodules": 2
+  },
+  "seats": {
+   "capability": "core",
+   "reason": "seat grouping is node-registry data (ozmad seat broker consumer)",
+   "modules_including_submodules": 1
+  },
+  "security_monitor": {
+   "capability": "security-filtering",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "sensor_descriptions": {
+   "capability": "observability",
+   "reason": "DECISION: renders metric values as text for dashboards and notifications",
+   "modules_including_submodules": 1
+  },
+  "serial_console": {
+   "capability": "remote-access",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "service_proxy": {
+   "capability": "network-services",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "session": {
+   "capability": "core",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "session_recording": {
+   "capability": "broadcast",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "setup": {
+   "capability": "core",
+   "reason": "setuptools packaging script, not runtime code",
+   "modules_including_submodules": 1
+  },
+  "setup_sessions": {
+   "capability": "core",
+   "reason": "DECISION: node Setup session plan, sibling of core-owned node sessions",
+   "modules_including_submodules": 1
+  },
+  "setup_vision": {
+   "capability": "rpa-vision",
+   "reason": "vision model setup",
+   "modules_including_submodules": 1
+  },
+  "shaders_modifiers": {
+   "capability": "screens",
+   "reason": "display shaders",
+   "modules_including_submodules": 1
+  },
+  "shape_extract": {
+   "capability": "screens",
+   "reason": "display shapes",
+   "modules_including_submodules": 1
+  },
+  "sharing": {
+   "capability": "core",
+   "reason": "cross-user resource grants are permissions data",
+   "modules_including_submodules": 1
+  },
+  "software_inventory": {
+   "capability": "msp-it",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "spatial_runtime": {
+   "capability": "screens",
+   "reason": "split; see SPLITS",
+   "modules_including_submodules": 1,
+   "split": true
+  },
+  "speedtest_monitor": {
+   "capability": "network-services",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "ssh_bastion": {
+   "capability": "remote-access",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "state": {
+   "capability": "core",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "storage_index": {
+   "capability": "storage-backup",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "stream": {
+   "capability": "video-streams",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "stream_router": {
+   "capability": "video-streams",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "streamdeck_surface": {
+   "capability": "control-surfaces",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "system_widgets": {
+   "capability": "screens",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "telemetry": {
+   "capability": "observability",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "term_view": {
+   "capability": "remote-access",
+   "reason": "terminal view",
+   "modules_including_submodules": 1
+  },
+  "terminal": {
+   "capability": "remote-access",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "terminal_bridge": {
+   "capability": "remote-access",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "terminal_renderer": {
+   "capability": "remote-access",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "test_runner": {
+   "capability": "rpa-vision",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "testbench": {
+   "capability": "rpa-vision",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "text_capture": {
+   "capability": "rpa-vision",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "threat_intelligence": {
+   "capability": "security-filtering",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "transport": {
+   "capability": "core",
+   "reason": "node AEAD transport keyed by session.py and auth",
+   "modules_including_submodules": 1
+  },
+  "trigger_fabric": {
+   "capability": "automation",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "turn_credentials": {
+   "capability": "mesh-connect",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "twinkle_ddc": {
+   "capability": "power-devices",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "update_manager": {
+   "capability": "msp-it",
+   "reason": "DECISION: A/B appliance update; not needed by any capability",
+   "modules_including_submodules": 1
+  },
+  "ups_monitor": {
+   "capability": "power-devices",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "users": {
+   "capability": "core",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "vaultwarden": {
+   "capability": "identity-services",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "vban": {
+   "capability": "audio",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "vision_providers": {
+   "capability": "rpa-vision",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "voice_catalog": {
+   "capability": "voice",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "voice_conversation": {
+   "capability": "voice",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "voice_display": {
+   "capability": "voice",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "voice_frigate": {
+   "capability": "voice",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "voice_home_assistant": {
+   "capability": "voice",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "voice_intent": {
+   "capability": "voice",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "voice_jellyfin": {
+   "capability": "voice",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "voice_live": {
+   "capability": "voice",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "voice_media": {
+   "capability": "voice",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "voice_pending": {
+   "capability": "voice",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "voice_preferences": {
+   "capability": "voice",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "voice_satellite": {
+   "capability": "voice",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "voice_seerr": {
+   "capability": "media",
+   "reason": "NEW: Seerr search/request client; imports media_router, serves /api/v1/media/discovery/seerr",
+   "modules_including_submodules": 1
+  },
+  "voice_sequences": {
+   "capability": "voice",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "voice_speech": {
+   "capability": "voice",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "voice_terminal": {
+   "capability": "voice",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "wallpaper_sources": {
+   "capability": "screens",
+   "reason": "display wallpapers",
+   "modules_including_submodules": 1
+  },
+  "wg_peering": {
+   "capability": "mesh-connect",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "wifi_ap": {
+   "capability": "network-services",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "wifi_audio_receiver": {
+   "capability": "audio",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "wol": {
+   "capability": "power-devices",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "workflow_effects": {
+   "capability": "automation",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "workflow_host": {
+   "capability": "automation",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  },
+  "workspace_parity": {
+   "capability": "screens",
+   "reason": "zone snapping / display regions",
+   "modules_including_submodules": 1
+  },
+  "workspace_profiles": {
+   "capability": "automation",
+   "reason": "environment-reactive scenarios",
+   "modules_including_submodules": 1
+  },
+  "zfs_manager": {
+   "capability": "storage-backup",
+   "reason": "plan",
+   "modules_including_submodules": 1
+  }
+ },
+ "submodule_exceptions": {},
+ "splits": {
+  "hardware_parity_api": {
+   "default": "power-devices",
+   "reason": "One router mixes AHK import (automation), Ambilight/SignalRGB and node RGB graph (home-iot), node storage analysis (storage-backup) and fan curve/DDC/node triggers (power-devices). Node legs call nodes-proxy.",
+   "routes": [
+    {
+     "regex": "^/api/v1/hardware-parity/ahk/",
+     "capability": "automation",
+     "reason": "AHK import feeds macro_rules"
+    },
+    {
+     "regex": "^/api/v1/hardware-parity/(ambilight|signalrgb)/",
+     "capability": "home-iot",
+     "reason": "RGB/ambilight engines"
+    },
+    {
+     "regex": "^/api/v1/hardware-parity/node/rgb/",
+     "capability": "home-iot",
+     "reason": "RGB graph on nodes"
+    },
+    {
+     "regex": "^/api/v1/hardware-parity/node/storage/",
+     "capability": "storage-backup",
+     "reason": "node storage analysis"
+    }
+   ],
+   "symbols": {
+    "_AhkImportRequest": "automation",
+    "_AmbilightSampleRequest": "home-iot",
+    "_NodeRgbGraphPayloadRequest": "home-iot",
+    "_NodeRgbGraphTarget": "home-iot",
+    "_NodeStorageAnalyzeRequest": "storage-backup",
+    "_SignalRgbGraphImportRequest": "home-iot",
+    "_SignalRgbRequest": "home-iot",
+    "api_ahk_import": "automation",
+    "api_ambilight_sample": "home-iot",
+    "api_node_rgb_drivers": "home-iot",
+    "api_node_rgb_effect_set": "home-iot",
+    "api_node_rgb_frame": "home-iot",
+    "api_node_rgb_import": "home-iot",
+    "api_node_rgb_layout_get": "home-iot",
+    "api_node_rgb_layout_set": "home-iot",
+    "api_node_storage_analyze": "storage-backup",
+    "api_signalrgb_eval": "home-iot"
+   },
+   "imports": {
+    "ambilight": [
+     "home-iot"
+    ],
+    "cooling_control": [
+     "power-devices"
+    ],
+    "display_importers": [
+     "home-iot"
+    ],
+    "macro_rules": [
+     "automation"
+    ],
+    "node_parity_client": [
+     "home-iot",
+     "power-devices",
+     "storage-backup"
+    ],
+    "twinkle_ddc": [
+     "power-devices"
+    ]
+   }
+  },
+  "mobile_enrollment": {
+   "default": "mesh-connect",
+   "reason": "One router serves mobile client CA/enrollment, phone node onboarding, agent approvals, display IR and phone audio/video ingest. Each part moves to its owner; mobile device lookups become rpc to mesh-connect.",
+   "routes": [
+    {
+     "regex": "^/api/v1/(agent|approvals)(/|$)",
+     "capability": "rpa-vision",
+     "reason": "agent approval queue"
+    },
+    {
+     "regex": "^/api/v1/display/ir(/|$)",
+     "capability": "screens",
+     "reason": "fleet display IR"
+    },
+    {
+     "regex": "^/api/v1/nodes/\\{node_id\\}/display-ir$",
+     "capability": "screens",
+     "reason": "node display IR"
+    },
+    {
+     "regex": "^/api/v1/nodes/\\{node_id\\}/phone-audio",
+     "capability": "audio",
+     "reason": "phone audio uplink/downlink"
+    },
+    {
+     "regex": "^/api/v1/nodes/\\{node_id\\}/phone-video",
+     "capability": "cameras",
+     "reason": "phone camera uplink/downlink"
+    }
+   ],
+   "symbols": {
+    "AgentApproval": "rpa-vision",
+    "AgentApprovalQueue": "rpa-vision",
+    "MobileEnrollmentManager._doorbell_widget_card": "screens",
+    "MobileEnrollmentManager._ir_node": "screens",
+    "MobileEnrollmentManager._node_summary_card": "screens",
+    "MobileEnrollmentManager._validate_audio_frame": "audio",
+    "MobileEnrollmentManager._validate_video_frame": "cameras",
+    "MobileEnrollmentManager.agent_queue": "rpa-vision",
+    "MobileEnrollmentManager.build_fleet_display_ir": "screens",
+    "MobileEnrollmentManager.build_node_display_ir": "screens",
+    "MobileEnrollmentManager.decide_agent_approval": "rpa-vision",
+    "MobileEnrollmentManager.enqueue_agent_approval": "rpa-vision",
+    "MobileEnrollmentManager.get_agent_status": "rpa-vision",
+    "MobileEnrollmentManager.get_phone_audio_downlink_latest": "audio",
+    "MobileEnrollmentManager.get_phone_video_downlink_latest": "cameras",
+    "MobileEnrollmentManager.get_phone_video_latest": "cameras",
+    "MobileEnrollmentManager.ingest_phone_audio": "audio",
+    "MobileEnrollmentManager.ingest_phone_audio_downlink": "audio",
+    "MobileEnrollmentManager.ingest_phone_video": "cameras",
+    "MobileEnrollmentManager.ingest_phone_video_downlink": "cameras",
+    "MobileEnrollmentManager.list_display_ir_actions": "screens",
+    "MobileEnrollmentManager.list_pending_agent_approvals": "rpa-vision",
+    "MobileEnrollmentManager.record_display_ir_action": "screens",
+    "MobileEnrollmentManager.set_agent_paused": "rpa-vision"
+   },
+   "imports": {
+    "auth": [
+     "mesh-connect",
+     "rpa-vision",
+     "screens",
+     "audio",
+     "cameras"
+    ]
+   }
+  },
+  "spatial_runtime": {
+   "default": "screens",
+   "reason": "Runtime adapters for window zones (screens), DDC brightness and fan curves (power-devices) and WLED/Ambilight lighting (home-iot) in one module and router.",
+   "routes": [
+    {
+     "regex": "^/api/v1/spatial-runtime/display/brightness$",
+     "capability": "power-devices",
+     "reason": "DDC/CI brightness"
+    },
+    {
+     "regex": "^/api/v1/spatial-runtime/lighting/",
+     "capability": "home-iot",
+     "reason": "ambilight lighting adapter"
+    }
+   ],
+   "symbols": {
+    "BRIGHTNESS_BACKENDS": "power-devices",
+    "_AmbilightDispatchRequest": "home-iot",
+    "_BrightnessApplyRequest": "power-devices",
+    "_on_ambilight": "home-iot",
+    "_on_cooling": "power-devices",
+    "_on_ddc_brightness": "power-devices",
+    "api_display_brightness": "power-devices",
+    "api_lighting_ambilight": "home-iot",
+    "build_brightness_command": "power-devices",
+    "dispatch_wled_udp": "home-iot"
+   },
+   "imports": {
+    "ambilight": [
+     "home-iot"
+    ],
+    "cooling_control": [
+     "power-devices"
+    ],
+    "twinkle_ddc": [
+     "power-devices"
+    ],
+    "workspace_parity": [
+     "screens"
+    ]
+   }
+  }
+ },
+ "decisions": {
+  "app_host": {
+   "a1": "core",
+   "a2": "screens",
+   "final": "screens",
+   "reason": "Imports ozma_apps.OzmaAppRegistry (screens), so core would depend on screens; it only publishes app runtime snapshots, which not every capability needs."
+  },
+  "bluetooth": {
+   "a1": "power-devices",
+   "a2": "home-iot",
+   "final": "power-devices",
+   "reason": "Wraps bluetoothctl on the controller host (pairing, link-key migration to nodes); host-attached peripheral like USB, routes are /api/v1/bluetooth; scenario hook is already an event (RES-04)."
+  },
+  "external_publish": {
+   "a1": "mesh-connect",
+   "a2": "network-services",
+   "final": "network-services",
+   "reason": "Entries reference service_proxy ServiceDefinition ids and emit service.published; Connect is only passed in to provision the subdomain (rpc to mesh-connect)."
+  },
+  "hardware_parity_api": {
+   "a1": "power-devices",
+   "a2": "nodes-proxy",
+   "final": "split (default power-devices)",
+   "reason": "Router mixes macro_rules, ambilight, display_importers, cooling_control and twinkle_ddc; split per route (SPLITS). nodes-proxy only serves the node leg."
+  },
+  "mesh_sync": {
+   "a1": "storage-backup",
+   "a2": "mesh-connect",
+   "final": "storage-backup",
+   "reason": "Block-delta file/home-dir sync (Syncthing replacement) with no mesh imports; routes /api/v1/mesh-sync; plan's Rust base for storage-backup is ozma-sync."
+  },
+  "mobile_enrollment": {
+   "a1": "mesh-connect",
+   "a2": "core",
+   "final": "split (default mesh-connect)",
+   "reason": "Mobile client CA, WG IP allocation and attestation are not needed by every capability; onboard/register-phone keep their own records (no AppState writes); other parts split per route (SPLITS)."
+  },
+  "node_component_distribution": {
+   "a1": "msp-it",
+   "a2": "core",
+   "final": "msp-it",
+   "reason": "Fleet software delivery to nodes (/api/v1/node-components); no capability needs it; its asset_trust import becomes the SDK signing helper (RES-14)."
+  },
+  "ota_envelope": {
+   "a1": "msp-it",
+   "a2": "core",
+   "final": "msp-it",
+   "reason": "Imported only by update_manager and scripts/sign_release.py; follows update_manager."
+  },
+  "overlay_sources": {
+   "a1": "video-streams",
+   "a2": "screens",
+   "final": "video-streams",
+   "reason": "PiP RTSP/MJPEG/HLS overlays composited onto the active display capture; only broadcast imports it; /api/v1/overlays prefix is video-streams."
+  },
+  "plugin_api": {
+   "a1": "core",
+   "a2": "plugins",
+   "final": "core",
+   "reason": "PluginManager is the extension host plugins register with; the core owns the capability host; imports no capability. It is never constructed today (see open items)."
+  },
+  "proto_gen": {
+   "a1": "screens",
+   "a2": "core",
+   "final": "core",
+   "reason": "Generated from sdk/spec/proto (ids, capability, session, error, transport, display); shared contract types, imports nothing; moves to the SDK Python package."
+  },
+  "routing": {
+   "a1": "core",
+   "a2": "video-streams",
+   "final": "video-streams",
+   "reason": "Routing graph, intents and ffmpeg pipelines are used by state.py (RES-11 event) and media only; not needed by every capability; session.py focus switch does not use it."
+  },
+  "scripts": {
+   "a1": "msp-it",
+   "a2": "core",
+   "final": "msp-it",
+   "reason": "Not in the requested list but A1/A2 disagreed: OTA key generation and release signing for update_manager; follows it."
+  },
+  "sensor_descriptions": {
+   "a1": "observability",
+   "a2": "screens",
+   "final": "observability",
+   "reason": "Maps metric values to text for dashboards, notifications and Stream Deck; imports nothing; /api/v1/descriptions prefix is observability."
+  },
+  "setup_sessions": {
+   "a1": "msp-it",
+   "a2": "core",
+   "final": "core",
+   "reason": "SetupPlan is the native node session plan (capture track, input grants, input-owner check) served next to /nodes/{id}/sessions, which core owns; no imports."
+  },
+  "update_manager": {
+   "a1": "msp-it",
+   "a2": "core",
+   "final": "msp-it",
+   "reason": "A/B partition update for controller appliances; no capability calls it (main.py constructs it); core stays minimal. See open items (ozmad boot generations)."
+  }
+ },
+ "new_reassignments": {
+  "voice_seerr": {
+   "from": "voice",
+   "to": "media",
+   "reason": "A Seerr (Overseerr/Jellyseerr) movie search/request client with no voice logic; it imports media_router._norm and the working-tree route /api/v1/media/discovery/seerr uses it, so leaving it in voice makes media -> voice -> media a cycle."
+  }
+ },
+ "applied_resolutions": {
+  "RES-01": "gamepad, evdev_surface -> control-surfaces in MODULE_TABLE",
+  "RES-05": "automation -> rpa-vision in MODULE_TABLE",
+  "RES-07": "media_watch_runtime -> voice in MODULE_TABLE",
+  "RES-08": "hardware_parity_api split in SPLITS"
+ },
+ "modules_by_capability": {
+  "core": [
+   "api",
+   "api_models",
+   "api_origin",
+   "app_identity",
+   "audit_log",
+   "auth",
+   "build_info",
+   "component_manager",
+   "config",
+   "gql",
+   "graphql_api",
+   "key_at_rest",
+   "key_store",
+   "main",
+   "mcp_server",
+   "node_auth",
+   "node_names",
+   "node_tokens",
+   "permissions",
+   "plugin_api",
+   "proto_gen",
+   "seats",
+   "session",
+   "setup",
+   "setup_sessions",
+   "sharing",
+   "state",
+   "transport",
+   "users"
+  ],
+  "nodes-proxy": [
+   "node_parity_client"
+  ],
+  "input": [
+   "accessibility",
+   "clipboard_ring",
+   "clipboard_sync",
+   "edge_crossing",
+   "hid",
+   "keyboard_manager",
+   "keycodes",
+   "machine_picker",
+   "macros",
+   "paste_typing",
+   "peripheral_mesh"
+  ],
+  "audio": [
+   "audio",
+   "audio_fabric",
+   "audio_intelligence",
+   "audio_outputs",
+   "pipewire_watcher",
+   "room_correction",
+   "vban",
+   "wifi_audio_receiver"
+  ],
+  "video-streams": [
+   "codec_manager",
+   "display_capture",
+   "edid",
+   "overlay_sources",
+   "routing",
+   "rtp_receiver",
+   "stream",
+   "stream_router"
+  ],
+  "screens": [
+   "app_host",
+   "asset_repository",
+   "asset_trust",
+   "brotli_fallback",
+   "community_widget_runtime",
+   "display_client",
+   "display_config",
+   "display_import_api",
+   "display_import_store",
+   "display_importers",
+   "display_ir",
+   "display_protocol",
+   "display_runtime",
+   "display_topology",
+   "font_export",
+   "font_translation",
+   "lvgl_export",
+   "native_ui_sets",
+   "ozma_apps",
+   "screen_drivers",
+   "screen_manager",
+   "screen_server",
+   "screen_widgets",
+   "shaders_modifiers",
+   "shape_extract",
+   "spatial_runtime",
+   "system_widgets",
+   "wallpaper_sources",
+   "workspace_parity"
+  ],
+  "control-surfaces": [
+   "controls",
+   "evdev_surface",
+   "front_panel",
+   "gamepad",
+   "midi",
+   "osc_surface",
+   "streamdeck_surface"
+  ],
+  "discovery": [
+   "auto_configure",
+   "discovery",
+   "discovery_engine",
+   "discovery_probes",
+   "node_reconciler"
+  ],
+  "mesh-connect": [
+   "connect",
+   "mesh_ca",
+   "mesh_enrollment",
+   "mesh_intelligence",
+   "mesh_network",
+   "mesh_revocations",
+   "mobile_enrollment",
+   "pairing",
+   "turn_credentials",
+   "wg_peering"
+  ],
+  "automation": [
+   "job_queue",
+   "macro_rules",
+   "maintenance",
+   "scenarios",
+   "scheduler",
+   "trigger_fabric",
+   "workflow_effects",
+   "workflow_host",
+   "workspace_profiles"
+  ],
+  "observability": [
+   "alerts",
+   "device_metrics",
+   "direct_owner_incident",
+   "meeting_status",
+   "messaging_bridge",
+   "messaging_channels",
+   "metrics_export",
+   "network_health",
+   "notifications",
+   "sensor_descriptions",
+   "telemetry"
+  ],
+  "remote-access": [
+   "guacamole",
+   "remote_desktop",
+   "serial_console",
+   "ssh_bastion",
+   "term_view",
+   "terminal",
+   "terminal_bridge",
+   "terminal_renderer"
+  ],
+  "rpa-vision": [
+   "agent_engine",
+   "auto_documentation",
+   "automation",
+   "ocr_triggers",
+   "screen_reader",
+   "setup_vision",
+   "test_runner",
+   "testbench",
+   "text_capture",
+   "vision_providers"
+  ],
+  "power-devices": [
+   "bluetooth",
+   "cooling_control",
+   "hardware_parity_api",
+   "monitor_control",
+   "motion",
+   "twinkle_ddc",
+   "ups_monitor",
+   "wol"
+  ],
+  "media": [
+   "delivery_offers",
+   "jellyfin_auth",
+   "jellyfin_catalog",
+   "jellyfin_compat",
+   "media_acquisition",
+   "media_acquisition_runtime",
+   "media_catalog_runtime",
+   "media_contracts",
+   "media_delivery",
+   "media_hls",
+   "media_identity",
+   "media_index",
+   "media_library",
+   "media_migration",
+   "media_migration_runtime",
+   "media_optimization",
+   "media_optimization_worker",
+   "media_placement",
+   "media_placement_worker",
+   "media_router",
+   "media_tuner",
+   "media_workflow",
+   "media_workflow_runtime",
+   "voice_seerr"
+  ],
+  "cameras": [
+   "camera_advisor",
+   "camera_connect",
+   "camera_manager",
+   "camera_recording",
+   "doorbell",
+   "mobile_camera"
+  ],
+  "voice": [
+   "cognition",
+   "intent_fulfillment",
+   "live_transcription",
+   "media_watch_runtime",
+   "voice_catalog",
+   "voice_conversation",
+   "voice_display",
+   "voice_frigate",
+   "voice_home_assistant",
+   "voice_intent",
+   "voice_jellyfin",
+   "voice_live",
+   "voice_media",
+   "voice_pending",
+   "voice_preferences",
+   "voice_satellite",
+   "voice_sequences",
+   "voice_speech",
+   "voice_terminal"
+  ],
+  "home-iot": [
+   "ambilight",
+   "esphome_bridge",
+   "esphome_bridge_api",
+   "home_assistant_observer",
+   "iot_network",
+   "kdeconnect",
+   "rgb",
+   "rgb_compositor",
+   "rgb_outputs"
+  ],
+  "broadcast": [
+   "broadcast",
+   "game_streaming",
+   "gaming",
+   "obs_studio",
+   "replay_buffer",
+   "session_recording"
+  ],
+  "msp-it": [
+   "fleet_manager",
+   "itsm",
+   "license_manager",
+   "mdm_bridge",
+   "msp_dashboard",
+   "msp_portal",
+   "node_component_distribution",
+   "onboarding",
+   "ota_envelope",
+   "provisioning",
+   "saas_management",
+   "scripts",
+   "software_inventory",
+   "update_manager"
+  ],
+  "security-filtering": [
+   "compliance_reports",
+   "dlp",
+   "dns_filter",
+   "email_security",
+   "parental_controls",
+   "security_monitor",
+   "threat_intelligence"
+  ],
+  "identity-services": [
+   "idp",
+   "vaultwarden"
+  ],
+  "storage-backup": [
+   "backup_status",
+   "cloud_backup",
+   "cloud_drive",
+   "file_sharing",
+   "mesh_sync",
+   "storage_index",
+   "zfs_manager"
+  ],
+  "network-services": [
+   "ddns",
+   "dns_verify",
+   "external_publish",
+   "failover",
+   "local_proxy",
+   "net_integrations",
+   "network_ir",
+   "network_scan",
+   "router_mode",
+   "service_proxy",
+   "speedtest_monitor",
+   "wifi_ap"
+  ],
+  "grid": [
+   "grid"
+  ],
+  "plugins": [
+   "integrations",
+   "plugins"
+  ]
+ },
+ "dependencies": {
+  "nodes-proxy": {},
+  "input": {
+   "video-streams": [
+    "A2 code"
+   ]
+  },
+  "audio": {
+   "mesh-connect": [
+    "A2 code",
+    "A1 route rpc"
+   ]
+  },
+  "video-streams": {},
+  "screens": {
+   "control-surfaces": [
+    "A2 code"
+   ],
+   "mesh-connect": [
+    "A2 code"
+   ],
+   "observability": [
+    "A2 code"
+   ]
+  },
+  "control-surfaces": {
+   "audio": [
+    "A2 code"
+   ],
+   "automation": [
+    "A2 code",
+    "A1 route rpc"
+   ],
+   "cameras": [
+    "A2 code"
+   ],
+   "input": [
+    "plan target"
+   ],
+   "observability": [
+    "A2 code"
+   ],
+   "power-devices": [
+    "A2 code"
+   ]
+  },
+  "discovery": {},
+  "mesh-connect": {},
+  "automation": {
+   "input": [
+    "plan target"
+   ],
+   "observability": [
+    "plan target"
+   ]
+  },
+  "observability": {},
+  "remote-access": {
+   "input": [
+    "A2 code",
+    "A1 non-OpenAPI handler"
+   ],
+   "nodes-proxy": [
+    "plan target"
+   ],
+   "observability": [
+    "A2 code",
+    "A1 route rpc",
+    "A1 non-OpenAPI handler"
+   ],
+   "rpa-vision": [
+    "A2 code",
+    "A1 route rpc"
+   ],
+   "video-streams": [
+    "A2 code",
+    "A1 route rpc",
+    "A1 non-OpenAPI handler"
+   ]
+  },
+  "rpa-vision": {
+   "broadcast": [
+    "A2 code"
+   ],
+   "input": [
+    "A2 code"
+   ],
+   "observability": [
+    "A2 code"
+   ],
+   "video-streams": [
+    "A2 code",
+    "A1 route rpc"
+   ]
+  },
+  "power-devices": {
+   "nodes-proxy": [
+    "A2 code",
+    "A1 route rpc"
+   ]
+  },
+  "media": {
+   "video-streams": [
+    "A2 code",
+    "A1 route rpc",
+    "A1 non-OpenAPI handler"
+   ]
+  },
+  "cameras": {
+   "audio": [
+    "A2 code"
+   ],
+   "mesh-connect": [
+    "A2 code"
+   ],
+   "observability": [
+    "A2 code"
+   ],
+   "video-streams": [
+    "A2 code"
+   ]
+  },
+  "voice": {
+   "audio": [
+    "plan target"
+   ],
+   "automation": [
+    "A2 code"
+   ],
+   "home-iot": [
+    "plan target"
+   ],
+   "media": [
+    "A2 code",
+    "A1 route rpc"
+   ],
+   "mesh-connect": [
+    "A2 code"
+   ]
+  },
+  "home-iot": {
+   "nodes-proxy": [
+    "A2 code",
+    "A1 route rpc"
+   ],
+   "observability": [
+    "plan target"
+   ],
+   "screens": [
+    "A2 code",
+    "A1 route rpc"
+   ]
+  },
+  "broadcast": {
+   "audio": [
+    "plan target"
+   ],
+   "automation": [
+    "A2 code",
+    "A1 route rpc"
+   ],
+   "cameras": [
+    "A2 code"
+   ],
+   "video-streams": [
+    "A2 code"
+   ]
+  },
+  "msp-it": {
+   "observability": [
+    "A2 code"
+   ],
+   "remote-access": [
+    "A2 code"
+   ],
+   "rpa-vision": [
+    "A2 code"
+   ],
+   "screens": [
+    "A2 code"
+   ]
+  },
+  "security-filtering": {
+   "msp-it": [
+    "A2 code"
+   ],
+   "network-services": [
+    "A2 code"
+   ],
+   "observability": [
+    "plan target"
+   ]
+  },
+  "identity-services": {
+   "observability": [
+    "plan target"
+   ]
+  },
+  "storage-backup": {
+   "mesh-connect": [
+    "A2 code",
+    "A1 route rpc"
+   ],
+   "nodes-proxy": [
+    "A2 code",
+    "A1 route rpc"
+   ]
+  },
+  "network-services": {
+   "automation": [
+    "A2 code"
+   ],
+   "mesh-connect": [
+    "A2 code",
+    "A1 route rpc"
+   ],
+   "msp-it": [
+    "A2 code"
+   ]
+  },
+  "grid": {
+   "observability": [
+    "plan target"
+   ]
+  },
+  "plugins": {
+   "media": [
+    "A2 code"
+   ],
+   "voice": [
+    "A2 code"
+   ]
+  }
+ },
+ "plan_dependencies": {
+  "nodes-proxy": [],
+  "input": [],
+  "audio": [],
+  "video-streams": [],
+  "screens": [
+   "observability"
+  ],
+  "control-surfaces": [
+   "input"
+  ],
+  "discovery": [],
+  "mesh-connect": [],
+  "automation": [
+   "control-surfaces",
+   "input",
+   "observability"
+  ],
+  "observability": [],
+  "remote-access": [
+   "nodes-proxy"
+  ],
+  "rpa-vision": [
+   "input",
+   "video-streams"
+  ],
+  "power-devices": [
+   "nodes-proxy"
+  ],
+  "media": [
+   "video-streams"
+  ],
+  "cameras": [
+   "observability",
+   "video-streams"
+  ],
+  "voice": [
+   "audio",
+   "home-iot",
+   "media"
+  ],
+  "home-iot": [
+   "observability"
+  ],
+  "broadcast": [
+   "audio",
+   "video-streams"
+  ],
+  "msp-it": [
+   "observability"
+  ],
+  "security-filtering": [
+   "observability"
+  ],
+  "identity-services": [
+   "observability"
+  ],
+  "storage-backup": [],
+  "network-services": [],
+  "grid": [
+   "observability"
+  ],
+  "plugins": []
+ },
+ "layers": [
+  [
+   "discovery",
+   "mesh-connect",
+   "nodes-proxy",
+   "observability",
+   "video-streams"
+  ],
+  [
+   "audio",
+   "grid",
+   "identity-services",
+   "input",
+   "media",
+   "power-devices",
+   "storage-backup"
+  ],
+  [
+   "automation",
+   "cameras"
+  ],
+  [
+   "broadcast",
+   "control-surfaces"
+  ],
+  [
+   "rpa-vision",
+   "screens"
+  ],
+  [
+   "home-iot",
+   "remote-access"
+  ],
+  [
+   "msp-it",
+   "voice"
+  ],
+  [
+   "network-services",
+   "plugins"
+  ],
+  [
+   "security-filtering"
+  ]
+ ],
+ "path_counts": {
+  "core": 51,
+  "nodes-proxy": 91,
+  "input": 23,
+  "audio": 50,
+  "video-streams": 47,
+  "screens": 55,
+  "control-surfaces": 5,
+  "discovery": 7,
+  "mesh-connect": 48,
+  "automation": 34,
+  "observability": 29,
+  "remote-access": 18,
+  "rpa-vision": 42,
+  "power-devices": 21,
+  "media": 38,
+  "cameras": 35,
+  "voice": 2,
+  "home-iot": 30,
+  "broadcast": 31,
+  "msp-it": 89,
+  "security-filtering": 69,
+  "identity-services": 11,
+  "storage-backup": 77,
+  "network-services": 50,
+  "grid": 10,
+  "plugins": 0
+ },
+ "openapi": {
+  "pinned_file": "docs/openapi-controller.json",
+  "working_tree_file": "docs/controller-migration/openapi-working-tree.json",
+  "pinned_paths": 923,
+  "working_tree_paths": 963,
+  "union_paths": 963,
+  "working_tree_only_paths": 40,
+  "pinned_not_in_working_tree": 0,
+  "union_operations": 1158
+ },
+ "a2_events": {
+  "home-iot": [
+   "rpa-vision"
+  ],
+  "mesh-connect": [
+   "discovery"
+  ],
+  "observability": [
+   "msp-it",
+   "rpa-vision",
+   "security-filtering"
+  ]
+ }
+}

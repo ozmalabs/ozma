@@ -1,0 +1,119 @@
+{
+  "$comment": "K-screens overrides (K-x, A4.3 87ddfe8). Handwritten; see capabilities/README.md.",
+  "notes": [
+    "Screens owns controller-driven displays and the display platform: `screen_manager.ScreenManager` and screen drivers (serial/UDP LED matrices, LCDs, 7-segment), the screen WebSocket server (`screen_server`, port 7391), display client/runtime/topology/IR, widgets (system, community, Ozma Apps), the asset repository and trust, importers and exporters (LVGL, fonts, shapes), wallpaper sources and the spatial runtime.",
+    "Ozma Apps use mesh-connect's Connect catalogue (`OzmaAppRegistry`, connect injected at `api.py:18918`): `connect.fetch_connect_app`, `connect.list_connect_apps`, `connect.publish_app` (`ozma_apps.py`), the names mesh-connect provides.",
+    "`screen_drivers.py:396` imports `midi._hex_to_lcd_color`, a pure colour conversion helper in control-surfaces' `midi` module; it becomes shared library code (or a copy in screens), not an operation. The only control-surfaces call is `controls.execute_action` for widget buttons (`api.py:18924`).",
+    "`screen_manager.<reference>` (A2 edge to msp-it): `main.py:977` assigns the manager to `provision_mgr._screen_mgr`, which `provisioning.py` never reads, so screens provides no operation to msp-it."
+  ],
+  "routes": {
+    "GET /api/v1/display/ir": {
+      "scope": "read",
+      "reason": "`_require_auth_ctx` (mobile_enrollment.py:2950) only requires an authenticated caller, so the middleware scope applies; the handler is in mesh-connect's `mobile_enrollment` router (`build_router`, display router) although A3 assigns the route to screens."
+    },
+    "POST /api/v1/display/ir/action": {
+      "scope": "write",
+      "reason": "`_require_auth_ctx` (mobile_enrollment.py:2950) only requires an authenticated caller, so the middleware scope applies; the handler is in mesh-connect's `mobile_enrollment` router (`build_router`, display router) although A3 assigns the route to screens."
+    },
+    "GET /api/v1/nodes/{node_id}/display-ir": {
+      "scope": "read",
+      "reason": "`_require_auth_ctx` (mobile_enrollment.py:2950) only requires an authenticated caller, so the middleware scope applies; the handler is in mesh-connect's `mobile_enrollment` router (`build_router`, display router) although A3 assigns the route to screens."
+    }
+  },
+  "rpc_decisions": {
+    "screen_manager.<reference>": "Not an operation: `ProvisioningManager._screen_mgr` is assigned (`main.py:977`) but never used in `provisioning.py`."
+  },
+  "requires_methods": {
+    "core": {
+      "methods": [
+        "focus.active",
+        "nodes.get",
+        "nodes.list",
+        "secrets.open",
+        "settings.get",
+        "settings.set"
+      ],
+      "reason": "`focus.active` for `state.get_active_node` (screen_manager.py:534, main.py:455), `nodes.get`/`nodes.list` for node displays and `GET /api/v1/nodes/{node_id}/display-ir`, `secrets.open` for wallpaper provider API keys (Unsplash, Pexels, `wallpaper_sources.py:137`, `173`), `settings.get`/`set` for display configuration."
+    },
+    "mesh-connect": {
+      "methods": [
+        "connect.fetch_connect_app",
+        "connect.list_connect_apps",
+        "connect.publish_app"
+      ],
+      "reason": "`connect.<reference>` resolved from `ozma_apps.py`: `connect_client.fetch_connect_app`, `list_connect_apps`, `publish_app`."
+    }
+  },
+  "manifest": {
+    "resources": [
+      {
+        "id": "state",
+        "kind": "storage",
+        "name": "screens/state",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "assets",
+        "kind": "storage",
+        "name": "screens/assets",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "settings",
+        "kind": "setting",
+        "name": "screens",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "wallpaper-keys",
+        "kind": "secret",
+        "name": "screens/wallpaper-providers",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "screen-ws",
+        "kind": "port",
+        "name": "tcp:7391",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "display-serial",
+        "kind": "device",
+        "name": "/dev/ttyUSB* and /dev/ttyACM* and /dev/hidraw* (screen drivers)",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "display-devices",
+        "kind": "network",
+        "name": "UDP and WLED screen and LED drivers",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "screen-devices"
+        }
+      },
+      {
+        "id": "wallpaper-providers",
+        "kind": "network",
+        "name": "Unsplash, Pexels and Bing wallpaper APIs",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "wallpaper-providers"
+        }
+      }
+    ]
+  },
+  "resource_notes": [
+    "`state`: widget and importer manifests and options (`screen_widgets`, `community_widget_runtime`, `display_import_store`, `system_widgets` metadata). `assets`: the asset repository (`index.json`, `installed.json`, `checksums.json`, `submissions.json`, `options.json`).",
+    "`screen-ws`: `SCREEN_WS_PORT = 7391` (`screen_server.py:55`), the WebSocket that display clients connect to directly (not an edge route).",
+    "`display-serial`: serial, UDP and HID drivers for LED matrices and 7-segment displays (`screen_drivers.py:369`, `408`). `display-devices`: WLED UDP (`spatial_runtime.py:152`, port 21324) and UDP drivers, configured per device.",
+    "`wallpaper-providers`: `https://api.unsplash.com`, `https://api.pexels.com`, `https://www.bing.com` (`wallpaper_sources.py:137-204`); a profile because three hosts. API keys are `wallpaper-keys`."
+  ]
+}

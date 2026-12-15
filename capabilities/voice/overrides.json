@@ -1,0 +1,121 @@
+{
+  "$comment": "Handwritten refinements for K-voice. Checked against the movie-watch handlers in controller/api.py (3216-3253, 3385-3400, 4116-4126), the transcription handlers (13737-13771), controller/live_transcription.py, controller/media_watch_runtime.py, controller/voice_terminal.py, controller/voice_jellyfin.py and controller/voice_sequences.py. The media contract (K-media) is joint work with media Codex and not written yet: the `media` methods below are the calls voice makes into media modules today, named by the legacy module and member, for the K-media inventory.",
+  "notes": [
+    "Inside the controller, voice serves two things: live transcription (`LiveTranscriptionManager`, built only when `config.transcription_enabled`, `main.py:935-938`; the four `/api/v1/transcription/*` routes exist only then) and the movie-watch API (`/api/v1/media/movie-watches`), bound to one configured user by `media_watch_runtime.configured_runtime` (`OZMA_VOICE_CONFIG_PATH`, `OZMA_MOVIE_WATCH_PRINCIPAL_USER_ID`). The rest of the voice modules (`voice_terminal`, `voice_jellyfin`, `voice_sequences`, `voice_speech`, `cognition`, ...) run in the voice terminal process (`voice_terminal.py::main`), not in the controller; they are listed because they make the remaining media calls and move with voice.",
+    "Legacy behaviour to reproduce or consciously change:\n\n1. The movie-watch routes answer 403 unless the caller authenticated with a JWT (`ctx.auth_method == \"jwt\"`) whose user is the configured principal (`api.py:3216-3224`). A4's context carries a principal and scopes but no authentication method (VOICE-AUTH-METHOD).\n2. `GET /api/v1/media/movie-watches` reads the configured voice config, runs `pending.watching(recover=True)` (which may mutate the watch store) and joins media's acquisition records for `user:<user_id>`.\n3. `POST /api/v1/transcription/start` accepts any PipeWire source name and spawns `pw-record --target <source>` (or `parec`) plus whisper.cpp; the source is not validated against audio's routing.\n4. `GET /api/v1/transcription/{session_id}` raises 500 for a non-numeric `since`.\n5. `LiveTranscriptionManager(connect=...)` stores the Connect client and never uses it (`live_transcription.py:106-107`)."
+  ],
+  "requires_remove": {
+    "mesh-connect": "The only A2 edge is `LiveTranscriptionManager(connect=connect)` (`main.py:938`); `live_transcription.py` stores `self._connect` and never reads it. No voice module calls Connect.",
+    "automation": "The only A2 edge is the import of `workflow_effects` (`Interaction`, `Node`, `Update`, `UpdateJournal`, `Watch`, `run_effect_graph`) at `voice_terminal.py:44`: an in-process effect-graph library over a local SQLite journal, not a call into automation's service. Move `workflow_effects` into a shared library (or the SDK) instead of an RPC requirement.",
+    "audio": "The A3 edge has only the evidence `plan target`; no A2 edge. Transcription reads PipeWire directly (`pw-record`/`parec`), recorded as the `pipewire` device lease and VOICE-PIPEWIRE, not as audio RPC. Re-add when transcription asks audio for a capture tap.",
+    "home-iot": "The A3 edge has only the evidence `plan target`; no A2 edge. `voice_home_assistant` talks to Home Assistant over HTTP from the voice terminal, not through home-iot."
+  },
+  "requires_methods": {
+    "core": {
+      "methods": [
+        "settings.get"
+      ],
+      "reason": "`settings.get` for the `settings` lease (transcription switch, movie-watch config path and principal binding). The movie-watch principal check uses the request context, not a core call"
+    },
+    "media": {
+      "methods": [
+        "media_index.begin_acquisition",
+        "media_index.list_acquisitions",
+        "media_index.transition_acquisition",
+        "media_router.jellyfin_get",
+        "media_router.search_jellyfin",
+        "voice_seerr.find",
+        "voice_seerr.newest_request_id",
+        "voice_seerr.request",
+        "voice_seerr.requested_movies",
+        "voice_seerr.status"
+      ],
+      "reason": "Proposed for K-media (media Codex), named by legacy module and member; A2 records these as imports only. In the controller: `MediaIndex.list_acquisitions(principal_scope, work_id, limit)` in `GET /api/v1/media/movie-watches` (`api.py:3239`). In the voice terminal: `MediaIndex.begin_acquisition` / `transition_acquisition` / `list_acquisitions` (`voice_terminal.py:591-1030`, through `media_acquisition_runtime.configured_runtime`), `MediaRouter.search_jellyfin` (`voice_jellyfin.py:30,70,82`, `voice_sequences.py:84`), `MediaRouter._jellyfin` raw Jellyfin GETs for `/Items/{id}/PlaybackInfo` and `/Shows/{id}/Episodes` (`voice_jellyfin.py:116`, `voice_sequences.py:101`; proposed as `media_router.jellyfin_get` or, better, two specific methods), and the Seerr client `voice_seerr.Seerr.find|status|request|newest_request_id|requested_movies` (`voice_terminal.py:544-566, 896-974`). `jellyfin_auth.jellyfin_authorization_header` and the `MediaRouterConfig`, `AcquisitionRecord`, `AcquisitionState`, `Movie` and error types are pure helpers and value types: SDK or shared-library candidates, not methods"
+    }
+  },
+  "manifest": {
+    "entrypoint": "controller.live_transcription:LiveTranscriptionManager",
+    "resources": [
+      {
+        "id": "settings",
+        "kind": "setting",
+        "name": "voice",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "voice-config",
+        "kind": "storage",
+        "name": "voice/config",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "movie-watch-store",
+        "kind": "storage",
+        "name": "voice/pending-movies",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "transcription-tmp",
+        "kind": "storage",
+        "name": "voice/transcription-tmp",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "pipewire",
+        "kind": "device",
+        "name": "PipeWire socket ($XDG_RUNTIME_DIR/pipewire-0)",
+        "use": "shared",
+        "share_within": "mesh",
+        "access": "read"
+      },
+      {
+        "id": "seerr-api-key",
+        "kind": "secret",
+        "name": "voice.seerr-api-key",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "jellyfin-token",
+        "kind": "secret",
+        "name": "voice.jellyfin-token",
+        "use": "exclusive",
+        "access": "read"
+      }
+    ]
+  },
+  "resource_notes": [
+    "`settings`: `voice.transcription_enabled` (legacy `Config.transcription_enabled`), `voice.config_path` (`OZMA_VOICE_CONFIG_PATH`) and `voice.movie_watch_principal` (`OZMA_MOVIE_WATCH_PRINCIPAL_USER_ID`). Read only.",
+    "`voice-config`: the private voice config file (must be a regular file without group or other access, at most 2 MiB; `media_watch_runtime.py:26-41`). It holds the Seerr and Jellyfin origins and the path of the pending-movie store.",
+    "`movie-watch-store`: the SQLite store behind `voice_pending` (`pending_for(config)`), read and written by the movie-watch routes.",
+    "`transcription-tmp`: whisper.cpp chunk files (`tempfile`, `live_transcription.py`).",
+    "`pipewire`: `pw-record`/`parec` capture from any PipeWire source; audio owns PipeWire routing (VOICE-PIPEWIRE). Audio samples stay on the host; nothing crosses capability IPC.",
+    "`seerr-api-key` and `jellyfin-token`: today plain values inside the voice config, used by the voice terminal for Seerr and Jellyfin. If the Seerr and Jellyfin calls go through media (the `media` methods above), these leases move to media and voice holds none.",
+    "Outbound HTTP to Seerr and Jellyfin happens in the voice terminal process only; no `network` lease is declared for the controller-side capability."
+  ],
+  "open_issues": [
+    {
+      "id": "VOICE-MEDIA-CONTRACT",
+      "text": "The `org.ozma.controller.media` method list is a proposal from the legacy calls (see Requires); K-media (joint with media Codex) has not defined these methods. Until it does, `--verify --all` cannot check that media provides them, and the names may change. Media should also decide whether Seerr and raw Jellyfin GETs become media operations (keeping the Seerr key and Jellyfin token in media) or stay a voice-side client."
+    },
+    {
+      "id": "VOICE-PIPEWIRE",
+      "text": "Transcription captures from PipeWire directly with a caller-chosen source name, bypassing audio's routing and consent. Proposal: audio offers a capture tap (an RPC returning a PipeWire node reference voice may record from), and voice validates `source` against it; until then the `pipewire` device lease is shared with audio and must be admitted by local policy."
+    }
+  ],
+  "events": {},
+  "resolved_issues": [
+    {
+      "id": "VOICE-AUTH-METHOD",
+      "text": "`_movie_watch_runtime` requires `ctx.auth_method == \"jwt\"` and `ctx.user_id == <configured principal>` (`api.py:3222`). A4's `httpContext` has `principal` and `scopes` only; the core does not say how the caller authenticated, so the JWT-only rule cannot be checked. Proposal: drop the JWT-only rule and compare `context.principal` with the configured principal (qualified `{mesh, id}` once A4-QREF settles), or K-core adds the authentication method to the context. Decide before S-voice. K-core.2 adds `auth_method` to the context (core CTX-AUTH-METHOD; values include `jwt`, `wireguard` and `browser_session`), pending A4.4 (A44-AUTH-METHOD); voice keeps the JWT-only rule by checking `auth_method == \"jwt\"` and treats a missing value as a denial.",
+      "resolution": "A4.4 `auth_method` (revision 4 row 14, core CTX-AUTH-METHOD): on a 1.1 connection the core sends `auth_method` with every principal in `httpContext` and `rpcContext`. voice keeps the legacy JWT-only rule by requiring `context.auth_method == \"jwt\"` and `context.principal` equal to the configured principal; a missing value (a 1.0 connection) is a denial. The manifest declares contract ABI 1.1 (`abi_1_1`), so the worker must negotiate 1.1 and always receives the field. Comparing qualified principals waits for A44-QREF (pending), as for every capability."
+    }
+  ],
+  "abi_1_1": {
+    "reason": "`_movie_watch_runtime` keeps the legacy JWT-only rule by checking `context.auth_method == \"jwt\"` (A4.4 wire field, revision 4 row 14; VOICE-AUTH-METHOD); on a 1.0 connection the field is absent and the rule would always deny"
+  }
+}

@@ -1,0 +1,633 @@
+{
+  "schema": "org.ozma.controller-capability/1",
+  "manifest": {
+    "id": "video-streams",
+    "version": "0.1.0",
+    "contract": {
+      "major": 1,
+      "minor": 0
+    },
+    "implementation": "python-process",
+    "origin": {
+      "kind": "in-tree"
+    },
+    "entrypoint": "controller.stream:StreamManager",
+    "worker_group": "legacy",
+    "provides": [
+      {
+        "contract": "org.ozma.controller.video-streams",
+        "major": 1,
+        "minor": 0
+      }
+    ],
+    "requires": [
+      {
+        "contract": "org.ozma.controller.core",
+        "major": 1,
+        "min_minor": 2,
+        "methods": [
+          "focus.active",
+          "nodes.credential.open",
+          "nodes.credential.revoke",
+          "nodes.get",
+          "nodes.http",
+          "nodes.list",
+          "settings.get"
+        ]
+      }
+    ],
+    "routes": [
+      {
+        "id": "captures.read",
+        "path": "/api/v1/captures",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "captures.resolutions.read",
+        "path": "/api/v1/captures/resolutions",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "captures.source_id.read",
+        "path": "/api/v1/captures/{source_id}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "captures.source_id.edid.write",
+        "path": "/api/v1/captures/{source_id}/edid",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "captures.source_id.mjpeg.read",
+        "path": "/api/v1/captures/{source_id}/mjpeg",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "codecs.read",
+        "path": "/api/v1/codecs",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "codecs.write",
+        "path": "/api/v1/codecs",
+        "methods": [
+          "PUT"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "codecs.probe.read",
+        "path": "/api/v1/codecs/probe",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "codecs.resolve.read",
+        "path": "/api/v1/codecs/resolve",
+        "methods": [
+          "POST"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "graph.read",
+        "path": "/api/v1/graph",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "graph.devices.read",
+        "path": "/api/v1/graph/devices",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "graph.devices.device_id.read",
+        "path": "/api/v1/graph/devices/{device_id}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "graph.links.read",
+        "path": "/api/v1/graph/links",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "graph.links.link_id.metrics.read",
+        "path": "/api/v1/graph/links/{link_id}/metrics",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "graph.topology.read",
+        "path": "/api/v1/graph/topology",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "input.node_id.key.write",
+        "path": "/api/v1/input/{node_id}/key",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "input.node_id.pointer.write",
+        "path": "/api/v1/input/{node_id}/pointer",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "input.node_id.ws.ws",
+        "path": "/api/v1/input/{node_id}/ws",
+        "methods": [
+          "GET"
+        ],
+        "scope": "write",
+        "kind": "websocket"
+      },
+      {
+        "id": "overlays.read",
+        "path": "/api/v1/overlays",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "overlays.write",
+        "path": "/api/v1/overlays",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "overlays.overlay_id.write",
+        "path": "/api/v1/overlays/{overlay_id}",
+        "methods": [
+          "DELETE"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "remote.node_id.screenshot.read",
+        "path": "/api/v1/remote/{node_id}/screenshot",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "routes.read",
+        "path": "/api/v1/routes",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "routes.write",
+        "path": "/api/v1/routes",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "routes.route_id.write",
+        "path": "/api/v1/routes/{route_id}",
+        "methods": [
+          "DELETE"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "routes.route_id.start.write",
+        "path": "/api/v1/routes/{route_id}/start",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "routes.route_id.stop.write",
+        "path": "/api/v1/routes/{route_id}/stop",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "routing.binding_loop.read",
+        "path": "/api/v1/routing/binding_loop",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "routing.bindings.read",
+        "path": "/api/v1/routing/bindings",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "routing.bindings.current.read",
+        "path": "/api/v1/routing/bindings/current",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "routing.bindings.evaluate.write",
+        "path": "/api/v1/routing/bindings/evaluate",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "routing.evaluate.write",
+        "path": "/api/v1/routing/evaluate",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "routing.explain.read",
+        "path": "/api/v1/routing/explain",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "routing.feasibility.read",
+        "path": "/api/v1/routing/feasibility",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "routing.intents.read",
+        "path": "/api/v1/routing/intents",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "routing.intents.name.read",
+        "path": "/api/v1/routing/intents/{name}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "routing.measurement_engine.read",
+        "path": "/api/v1/routing/measurement_engine",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "routing.pipelines.read",
+        "path": "/api/v1/routing/pipelines",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "routing.probe.link_id.write",
+        "path": "/api/v1/routing/probe/{link_id}",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "routing.simulate.read",
+        "path": "/api/v1/routing/simulate",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "streams.read",
+        "path": "/api/v1/streams",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "streams.node_id.read",
+        "path": "/api/v1/streams/{node_id:path}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "streams.node_id.adaptive.write",
+        "path": "/api/v1/streams/{node_id}/adaptive",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "streams.node_id.codec.read",
+        "path": "/api/v1/streams/{node_id}/codec",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "streams.node_id.codec.write",
+        "path": "/api/v1/streams/{node_id}/codec",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "streams.node_id.hls.filename.read",
+        "path": "/api/v1/streams/{node_id}/hls/{filename:path}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "streams.node_id.mjpeg.read",
+        "path": "/api/v1/streams/{node_id}/mjpeg",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "streams.node_id.snapshot.read",
+        "path": "/api/v1/streams/{node_id}/snapshot",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "streams.node_id.stats.read",
+        "path": "/api/v1/streams/{node_id}/stats",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "streams.node_id.webrtc.write",
+        "path": "/api/v1/streams/{node_id}/webrtc",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "streams.node_id.webrtc.candidate.write",
+        "path": "/api/v1/streams/{node_id}/webrtc/candidate",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "webrtc.ice.read",
+        "path": "/api/v1/webrtc/ice",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      }
+    ],
+    "events": {
+      "publish": [
+        {
+          "topic": "org.ozma.controller.video-streams.stream.codec_changed",
+          "major": 1
+        }
+      ],
+      "subscribe": [
+        {
+          "topic": "org.ozma.controller.core.focus.changed",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.core.node.*",
+          "major": 1
+        }
+      ]
+    },
+    "resources": [
+      {
+        "id": "video-capture",
+        "kind": "device",
+        "name": "/dev/video*",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "gpu-encode",
+        "kind": "device",
+        "name": "/dev/dri/renderD*",
+        "use": "shared",
+        "share_within": "mesh",
+        "access": "read-write"
+      },
+      {
+        "id": "input-devices",
+        "kind": "device",
+        "name": "/dev/input/event*",
+        "use": "shared",
+        "share_within": "mesh",
+        "access": "read"
+      },
+      {
+        "id": "usb-sysfs",
+        "kind": "device",
+        "name": "/sys/bus/usb/devices",
+        "use": "shared",
+        "share_within": "mesh",
+        "access": "read"
+      },
+      {
+        "id": "streams-output",
+        "kind": "storage",
+        "name": "video-streams/streams",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "captures-output",
+        "kind": "storage",
+        "name": "video-streams/captures",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "state",
+        "kind": "storage",
+        "name": "video-streams/state",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "settings",
+        "kind": "setting",
+        "name": "video-streams",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "rtp-receive",
+        "kind": "port",
+        "name": "udp:video_rtp_port (per node, advertised in mDNS; default 5004)",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "node-api",
+        "kind": "network",
+        "name": "node HTTP API for media bytes (HLS, snapshot, soft-node MJPEG) through the core node gateway",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "core-node-gateway"
+        }
+      },
+      {
+        "id": "node-vnc",
+        "kind": "network",
+        "name": "node VNC displays",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "mesh-node-vnc"
+        }
+      },
+      {
+        "id": "stream-route-endpoints",
+        "kind": "network",
+        "name": "operator-configured stream route inputs and outputs (RTSP, RTP, SRT, RTMP, NDI)",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "video-stream-routes"
+        }
+      }
+    ],
+    "dispatch": {
+      "template": {
+        "id": "controller.video-streams",
+        "revision": "1"
+      },
+      "instance_key": "singleton"
+    }
+  }
+}

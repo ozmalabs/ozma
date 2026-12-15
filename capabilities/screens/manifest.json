@@ -1,0 +1,694 @@
+{
+  "schema": "org.ozma.controller-capability/1",
+  "manifest": {
+    "id": "screens",
+    "version": "0.1.0",
+    "contract": {
+      "major": 1,
+      "minor": 0
+    },
+    "implementation": "python-process",
+    "origin": {
+      "kind": "in-tree"
+    },
+    "entrypoint": "controller.ozma_apps:OzmaAppRegistry",
+    "worker_group": "legacy",
+    "provides": [
+      {
+        "contract": "org.ozma.controller.screens",
+        "major": 1,
+        "minor": 0
+      }
+    ],
+    "requires": [
+      {
+        "contract": "org.ozma.controller.core",
+        "major": 1,
+        "min_minor": 0,
+        "methods": [
+          "focus.active",
+          "nodes.get",
+          "nodes.list",
+          "secrets.open",
+          "settings.get",
+          "settings.set"
+        ]
+      },
+      {
+        "contract": "org.ozma.controller.control-surfaces",
+        "major": 1,
+        "min_minor": 0,
+        "methods": [
+          "controls.execute_action"
+        ]
+      },
+      {
+        "contract": "org.ozma.controller.mesh-connect",
+        "major": 1,
+        "min_minor": 0,
+        "methods": [
+          "connect.fetch_connect_app",
+          "connect.list_connect_apps",
+          "connect.publish_app"
+        ]
+      },
+      {
+        "contract": "org.ozma.controller.observability",
+        "major": 1,
+        "min_minor": 0,
+        "methods": [
+          "device_metrics.get_metric"
+        ]
+      }
+    ],
+    "routes": [
+      {
+        "id": "app-host.instances.write",
+        "path": "/api/v1/app-host/instances",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "app-host.instances.instance_id.write",
+        "path": "/api/v1/app-host/instances/{instance_id}",
+        "methods": [
+          "PUT",
+          "DELETE"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "apps.read",
+        "path": "/api/v1/apps",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "apps.write",
+        "path": "/api/v1/apps",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "apps.connect.catalog.read",
+        "path": "/api/v1/apps/connect/catalog",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "apps.connect.install.write",
+        "path": "/api/v1/apps/connect/install",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "apps.native-sets.read",
+        "path": "/api/v1/apps/native-sets",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "apps.system-widgets.hosts.read",
+        "path": "/api/v1/apps/system-widgets/hosts",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "apps.app_id.read",
+        "path": "/api/v1/apps/{app_id}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "apps.app_id.write",
+        "path": "/api/v1/apps/{app_id}",
+        "methods": [
+          "PUT",
+          "DELETE"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "apps.app_id.export-widget.write",
+        "path": "/api/v1/apps/{app_id}/export-widget",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "apps.app_id.negotiate.write",
+        "path": "/api/v1/apps/{app_id}/negotiate",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "apps.app_id.publish.write",
+        "path": "/api/v1/apps/{app_id}/publish",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "apps.app_id.remote-display-ir.read",
+        "path": "/api/v1/apps/{app_id}/remote-display-ir",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "apps.app_id.remote-display-ir.action.write",
+        "path": "/api/v1/apps/{app_id}/remote-display-ir/action",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "apps.app_id.remote-display-ir.bindings.write",
+        "path": "/api/v1/apps/{app_id}/remote-display-ir/bindings",
+        "methods": [
+          "PUT",
+          "DELETE"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "apps.app_id.remote-display-ir.windows.placement.write",
+        "path": "/api/v1/apps/{app_id}/remote-display-ir/windows/placement",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "apps.app_id.render.read",
+        "path": "/api/v1/apps/{app_id}/render",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "asset-db.categories.read",
+        "path": "/api/v1/asset-db/categories",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "asset-db.community.read",
+        "path": "/api/v1/asset-db/community",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "asset-db.community.install.pack_id.write",
+        "path": "/api/v1/asset-db/community/install/{pack_id}",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "asset-db.entry.pack_id.read",
+        "path": "/api/v1/asset-db/entry/{pack_id}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "asset-db.install.pack_id.write",
+        "path": "/api/v1/asset-db/install/{pack_id}",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "asset-db.search.read",
+        "path": "/api/v1/asset-db/search",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "asset-db.stats.read",
+        "path": "/api/v1/asset-db/stats",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "asset-db.submit.pack_id.write",
+        "path": "/api/v1/asset-db/submit/{pack_id}",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "asset-db.sync.write",
+        "path": "/api/v1/asset-db/sync",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "asset-db.versions.pack_id.read",
+        "path": "/api/v1/asset-db/versions/{pack_id}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "display-topology.read",
+        "path": "/api/v1/display-topology",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "display.config.read",
+        "path": "/api/v1/display/config",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "display.effects.evaluate.write",
+        "path": "/api/v1/display/effects/evaluate",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "display.effects.presets.read",
+        "path": "/api/v1/display/effects/presets",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "display.effects.validate.write",
+        "path": "/api/v1/display/effects/validate",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "display.import.write",
+        "path": "/api/v1/display/import",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "display.importers.read",
+        "path": "/api/v1/display/importers",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "display.imports.read",
+        "path": "/api/v1/display/imports",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "display.imports.import_id.read",
+        "path": "/api/v1/display/imports/{import_id}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "display.imports.import_id.write",
+        "path": "/api/v1/display/imports/{import_id}",
+        "methods": [
+          "DELETE"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "display.imports.import_id.assets.sha256.read",
+        "path": "/api/v1/display/imports/{import_id}/assets/{sha256}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "display.imports.import_id.raw.read",
+        "path": "/api/v1/display/imports/{import_id}/raw",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "display.ir.read",
+        "path": "/api/v1/display/ir",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "display.ir.action.write",
+        "path": "/api/v1/display/ir/action",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "display.workspace.capabilities.read",
+        "path": "/api/v1/display/workspace/capabilities",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "display.workspace.cru.timing.write",
+        "path": "/api/v1/display/workspace/cru/timing",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "display.workspace.monitors.hardware-apply.write",
+        "path": "/api/v1/display/workspace/monitors/hardware-apply",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "display.workspace.monitors.split.write",
+        "path": "/api/v1/display/workspace/monitors/split",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "display.workspace.monitors.wallpaper-span.write",
+        "path": "/api/v1/display/workspace/monitors/wallpaper-span",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "display.workspace.rules.evaluate.write",
+        "path": "/api/v1/display/workspace/rules/evaluate",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "display.workspace.zones.resolve.write",
+        "path": "/api/v1/display/workspace/zones/resolve",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "layouts.read",
+        "path": "/api/v1/layouts",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.display-ir.read",
+        "path": "/api/v1/nodes/{node_id}/display-ir",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "screens.read",
+        "path": "/api/v1/screens",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "screens.screen_id.template.write",
+        "path": "/api/v1/screens/{screen_id}/template",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "spatial-runtime.capabilities.read",
+        "path": "/api/v1/spatial-runtime/capabilities",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "spatial-runtime.window.snap.write",
+        "path": "/api/v1/spatial-runtime/window/snap",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "widget-packs.read",
+        "path": "/api/v1/widget-packs",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "widget-packs.install.write",
+        "path": "/api/v1/widget-packs/install",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "widget-packs.pack_id.read",
+        "path": "/api/v1/widget-packs/{pack_id}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "widget-packs.pack_id.write",
+        "path": "/api/v1/widget-packs/{pack_id}",
+        "methods": [
+          "DELETE"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "widget-packs.pack_id.options.write",
+        "path": "/api/v1/widget-packs/{pack_id}/options",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "widget-packs.pack_id.theme.write",
+        "path": "/api/v1/widget-packs/{pack_id}/theme",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      }
+    ],
+    "events": {
+      "publish": [],
+      "subscribe": []
+    },
+    "resources": [
+      {
+        "id": "state",
+        "kind": "storage",
+        "name": "screens/state",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "assets",
+        "kind": "storage",
+        "name": "screens/assets",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "settings",
+        "kind": "setting",
+        "name": "screens",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "wallpaper-keys",
+        "kind": "secret",
+        "name": "screens/wallpaper-providers",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "screen-ws",
+        "kind": "port",
+        "name": "tcp:7391",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "display-serial",
+        "kind": "device",
+        "name": "/dev/ttyUSB* and /dev/ttyACM* and /dev/hidraw* (screen drivers)",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "display-devices",
+        "kind": "network",
+        "name": "UDP and WLED screen and LED drivers",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "screen-devices"
+        }
+      },
+      {
+        "id": "wallpaper-providers",
+        "kind": "network",
+        "name": "Unsplash, Pexels and Bing wallpaper APIs",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "wallpaper-providers"
+        }
+      }
+    ],
+    "dispatch": {
+      "template": {
+        "id": "controller.screens",
+        "revision": "1"
+      },
+      "instance_key": "singleton"
+    }
+  }
+}

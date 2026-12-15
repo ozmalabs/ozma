@@ -1,0 +1,209 @@
+{
+  "name": "register-profiles",
+  "profile": "open",
+  "description": "Direct registration of the hardware, vm and desktop bodies ozma-node sends, a pre-negotiation legacy body, protocol negotiation and malformed bodies; node list/detail and the status document.",
+  "steps": [
+    {
+      "name": "list nodes before any registration",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/nodes",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "register hardware profile",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/register",
+      "body_ref": "hardware",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "register vm profile",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/register",
+      "body_ref": "vm",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "register desktop profile",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/register",
+      "body_ref": "desktop",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "register legacy body without protocol pair",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/register",
+      "body_ref": "legacy",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "register unsupported protocol major",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/register",
+      "body_ref": "hardware",
+      "body_patch": {
+        "id": "future-1._ozma._udp.local.",
+        "protocol": {
+          "major": 2,
+          "minor": 0
+        },
+        "api_token": null
+      },
+      "expect": {
+        "status": 400,
+        "body.detail.code": "unsupported_protocol"
+      }
+    },
+    {
+      "name": "register newer protocol minor is capped",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/register",
+      "body_ref": "hardware",
+      "body_patch": {
+        "id": "minor-1._ozma._udp.local.",
+        "protocol": {
+          "major": 1,
+          "minor": 7
+        },
+        "api_token": null
+      },
+      "expect": {
+        "status": 200,
+        "body.node.proto_minor": 0
+      }
+    },
+    {
+      "name": "register with invalid mesh port and fingerprint",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/register",
+      "body_ref": "hardware",
+      "body_patch": {
+        "id": "badmesh-1._ozma._udp.local.",
+        "mesh_quic_port": "99999",
+        "mesh_quic_fingerprint": "zz",
+        "api_token": null
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "register without host is a validation error",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/register",
+      "json": {
+        "id": "nohost-1._ozma._udp.local."
+      },
+      "expect": {
+        "status": 422
+      }
+    },
+    {
+      "name": "register with malformed display_outputs JSON",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/register",
+      "json": {
+        "id": "baddisp-1._ozma._udp.local.",
+        "host": "192.0.2.50",
+        "display_outputs": "[not json"
+      },
+      "note": "json.loads on the raw display_outputs string is unguarded: 500",
+      "defect": "D7"
+    },
+    {
+      "name": "list nodes",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/nodes",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "get hardware node",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local.",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "get vm node",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/nodes/vm-1._ozma._udp.local.",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "get desktop node",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/nodes/desk-1._ozma._udp.local.",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "get unknown node",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/nodes/ghost-9._ozma._udp.local.",
+      "expect": {
+        "status": 404
+      }
+    },
+    {
+      "name": "hardware token metadata after registration with api_token",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local./token",
+      "expect": {
+        "status": 200,
+        "body.source": "registration"
+      }
+    },
+    {
+      "name": "vm token metadata (no token sent)",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/nodes/vm-1._ozma._udp.local./token",
+      "expect": {
+        "status": 200,
+        "body.configured": false
+      }
+    },
+    {
+      "name": "status document",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/status",
+      "expect": {
+        "status": 200
+      }
+    }
+  ]
+}

@@ -1,0 +1,212 @@
+{
+  "name": "status-events",
+  "profile": "auth",
+  "description": "Status document, health, the event stream with and without credentials, supervisor status, seats, and auth-exempt registration and heartbeat with auth enabled.",
+  "steps": [
+    {
+      "name": "health is public",
+      "do": "http",
+      "method": "GET",
+      "path": "/health",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "status without credentials",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/status",
+      "expect": {
+        "status": 401
+      }
+    },
+    {
+      "name": "event stream without a token",
+      "do": "ws",
+      "path": "/api/v1/events",
+      "expect": {
+        "accepted": false
+      }
+    },
+    {
+      "name": "event stream with a malformed token",
+      "do": "ws",
+      "path": "/api/v1/events",
+      "query": {
+        "token": "not-a-jwt"
+      },
+      "expect": {
+        "accepted": false
+      }
+    },
+    {
+      "name": "legacy admin login",
+      "do": "login",
+      "password": "replay-admin-password-0",
+      "as": "admin_jwt"
+    },
+    {
+      "name": "named admin login",
+      "do": "login",
+      "password": "replay-admin-password-0",
+      "username": "admin",
+      "as": "admin_user_jwt"
+    },
+    {
+      "name": "seat groups with no nodes",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/seats",
+      "auth": "admin_jwt",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "status with no nodes",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/status",
+      "auth": "admin_jwt",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "event stream with admin JWT",
+      "do": "ws",
+      "path": "/api/v1/events",
+      "auth": "admin_jwt",
+      "expect": {
+        "accepted": true
+      }
+    },
+    {
+      "name": "register desktop without credentials",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/register",
+      "body_ref": "desktop",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "heartbeat without credentials",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/heartbeat",
+      "json": {
+        "node_id": "desk-1._ozma._udp.local."
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "activate desktop",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/desk-1._ozma._udp.local./activate",
+      "auth": "admin_jwt"
+    },
+    {
+      "name": "status with a node and focus",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/status",
+      "auth": "admin_jwt",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "event stream snapshot with a node",
+      "do": "ws",
+      "path": "/api/v1/events",
+      "auth": "admin_jwt",
+      "expect": {
+        "accepted": true
+      }
+    },
+    {
+      "name": "supervisor status not configured",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/supervisor/status",
+      "auth": "admin_jwt",
+      "expect": {
+        "status": 503
+      }
+    },
+    {
+      "name": "my seats as legacy admin",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/my/seats",
+      "auth": "admin_jwt",
+      "expect": {
+        "status": 400
+      }
+    },
+    {
+      "name": "my seats as named admin",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/my/seats",
+      "auth": "admin_user_jwt",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "create guest",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/users",
+      "auth": "admin_jwt",
+      "json": {
+        "username": "gina",
+        "password": "guest-pass-1",
+        "role": "guest"
+      }
+    },
+    {
+      "name": "guest login",
+      "do": "login",
+      "password": "guest-pass-1",
+      "username": "gina",
+      "as": "guest_jwt"
+    },
+    {
+      "name": "status as guest",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/status",
+      "auth": "guest_jwt",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "event stream as guest",
+      "do": "ws",
+      "path": "/api/v1/events",
+      "auth": "guest_jwt",
+      "expect": {
+        "accepted": true
+      }
+    },
+    {
+      "name": "node detail as guest",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/nodes/desk-1._ozma._udp.local.",
+      "auth": "guest_jwt",
+      "expect": {
+        "status": 200
+      }
+    }
+  ]
+}

@@ -1,0 +1,74 @@
+{
+  "$comment": "Handwritten refinements for K-plugins. Checked against controller/plugin_api.py, controller/plugins/*/plugin.py and manifest.json, controller/integrations/*.py, and a search of controller/ for PluginManager, load_all, get_service_filter, media_router() and imports of integrations. The media contract (K-media) is joint work with media Codex and not written yet.",
+  "notes": [
+    "Plugins has no routes, no RPC operations and no events (A3: 0 operations). It is the set of in-tree extension packages under `controller/plugins/` (`audiobookshelf-share`, `frigate-share`, `homeassistant-share`, `immich-share`, `jellyfin-share`, `media-router`, `ocelot-cognition`) and the `controller/integrations/` adapters (`cameras`, `google_workspace`, `media`, `msgraph`, `nas`, `proxmox`, `slack_reader`, `smarthome`).",
+    "None of it runs in the controller today. `plugin_api.PluginManager` (the loader, `plugin_api.py:185`) is never constructed, so no `register(ozma)` function is called; `PluginContext.get_service_filter` and `PluginContext.media_router` have no callers, and the service proxy (`service_proxy.py`) never consults a filter. No module imports `controller/integrations/`. `ocelot-cognition` calls `ozma.register_cognition_provider`, which `PluginContext` does not define, so it would fail if loaded.",
+    "What each plugin would do if loaded:\n\n| Plugin | Hook | Depends on |\n|---|---|---|\n| `*-share` (5) | `register_service_filter`: filter proxied requests for shared services and create or delete a scoped backend user per share grant (`setup_backend_access`, `teardown_backend_access`) over the backend's HTTP admin API | network-services' service proxy (filters), core sharing grants; `jellyfin-share` also imports media's `jellyfin_auth.jellyfin_authorization_header` |\n| `media-router` | `register_media_router(MediaRouter(cfg))` from Kodi, Jellyfin and Home Assistant settings | media's `media_router.MediaRouter` / `MediaRouterConfig` (it duplicates the router media builds itself, `api.py` `media_router_runtime`) |\n| `ocelot-cognition` | `register_cognition_provider(OcelotCognition(...))` | voice's `cognition.OcelotCognition` |",
+    "In the capability model the extension host is the core's capability host (`plugin_api` is assigned to the core as \"superseded by the core capability host\", A3). Each plugin therefore either becomes part of the capability whose hook it fills or a small capability of its own. The decision is recorded in PLUG-DORMANT; until then the manifest declares only what the code would call."
+  ],
+  "requires_remove": {
+    "voice": "The only edge is the import of `cognition.OcelotCognition` by `plugins/ocelot-cognition/plugin.py:12`, which constructs a voice-owned class in-process and hands it to a host hook that does not exist. Voice owns its cognition backends; the plugin moves into voice (an Ocelot backend selected by voice settings) rather than calling voice over RPC."
+  },
+  "requires_methods": {
+    "core": {
+      "methods": [
+        "secrets.open",
+        "settings.get"
+      ],
+      "reason": "A2 has no edge from plugins into the core. `settings.get` for the `Config` keys the plugins read (`getattr(ozma.config, ...)` in `media-router` and `ocelot-cognition`), `secrets.open` for the share backends' admin keys once they are handles (today `service._admin_api_key`). Listing them keeps the requirement from allowing every core method"
+    },
+    "media": {
+      "methods": [
+        "jellyfin.grant_access",
+        "jellyfin.revoke_access"
+      ],
+      "reason": "Proposed for K-media (media Codex). A2 records two imports: `jellyfin_auth.jellyfin_authorization_header` (`plugins/jellyfin-share/plugin.py:30`) and `media_router.{MediaRouter,MediaRouterConfig}` (`plugins/media-router/plugin.py:13`). Neither is a call into a running media service: the header helper is a pure function (SDK or shared-library candidate) and the media-router plugin builds its own `MediaRouter`, which media already builds itself, so it is dropped in favour of media's runtime. What jellyfin-share actually needs from media is Jellyfin administration with media's admin API key: create a scoped Jellyfin user with library access for a share grant (`setup_backend_access`, `plugin.py:143-245`: `POST /Users/New`, `POST /Users/{id}/Policy`, `POST /Users/AuthenticateByName`) and delete it on revoke (`teardown_backend_access`, `plugin.py:247-277`: `DELETE /Users/{id}`). These are proposed as `jellyfin.grant_access` and `jellyfin.revoke_access` so the Jellyfin admin key stays in media"
+    }
+  },
+  "manifest": {
+    "entrypoint": "controller.plugin_api:PluginManager",
+    "resources": [
+      {
+        "id": "plugin-dir",
+        "kind": "storage",
+        "name": "plugins/packages",
+        "use": "exclusive",
+        "access": "read",
+        "overlap": "allow"
+      },
+      {
+        "id": "share-backends",
+        "kind": "network",
+        "name": "shared service backends (Audiobookshelf, Frigate, Home Assistant, Immich, Jellyfin admin APIs)",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "proxied-service-backends"
+        }
+      }
+    ]
+  },
+  "resource_notes": [
+    "`plugin-dir`: the plugin packages and their `manifest.json` files (legacy `controller/plugins/`, read by `PluginManager.load_all`).",
+    "`share-backends`: the `*-share` plugins call each shared service's admin API at `{protocol}://{target_host}:{target_port}` from the service proxy registry (`httpx`, 10 s timeout). Destinations are known only at run time, so the lease names the egress profile `proxied-service-backends`, which local policy defines (network-services' registered services). The backend admin keys come from the service record (`service._admin_api_key`); with leases they become secret handles owned by network-services or media.",
+    "No ports, devices or settings of its own; the `media-router` and `ocelot-cognition` plugins read `Config` keys that belong to media and voice."
+  ],
+  "open_issues": [
+    {
+      "id": "PLUG-DORMANT",
+      "text": "No plugin or integration runs today (`PluginManager` is never constructed; nothing imports `controller/integrations/`). Decide per package before S-plugins: (1) `media-router` is dropped, media builds its own router; (2) `ocelot-cognition` moves into voice as a cognition backend; (3) the five `*-share` filters move into network-services (service proxy filters) with the backend calls behind the owning capability (Jellyfin through media, Frigate through cameras, Home Assistant through home-iot), or become one `share-filters` capability that registers on a network-services extension point; (4) the `integrations/` adapters are assigned to the capabilities that would call them or deleted. If every package moves, the plugins capability is removed rather than migrated."
+    },
+    {
+      "id": "PLUG-MEDIA-CONTRACT",
+      "text": "`jellyfin.grant_access` and `jellyfin.revoke_access` are proposals for K-media (joint with media Codex) and do not exist in any contract yet; they only matter if jellyfin-share survives PLUG-DORMANT. `--verify` on a set without a media manifest reports the requirement as unprovided."
+    },
+    {
+      "id": "PLUG-HOST-HOOKS",
+      "text": "The legacy hook surface (`register_service_filter`, `register_media_router`, `register_control_surface`, `register_metric_source`, `register_automation_command`, `register_overlay_source`, `register_screen_driver`, `register_export_target`) has no counterpart in K-core's extension points (only `node.registration.response` and `status.section`). A share filter needs a per-request hook in network-services' proxy (request and response filtering, setup and teardown on grant changes) that the owning capability defines as its own extension point; it is not a core concern."
+    }
+  ],
+  "events": {},
+  "overlap_reasons": {
+    "plugin-dir": "Read-only: the capability only reads plugin packages from its storage area and never writes it, so two generations can hold it at once without a hand-off; its other lease (`share-backends`, network) allows overlap by default, so plugins keeps the overlapping hot update without an unavailability window."
+  }
+}

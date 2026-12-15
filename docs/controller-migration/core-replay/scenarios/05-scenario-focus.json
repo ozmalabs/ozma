@@ -1,0 +1,198 @@
+{
+  "name": "scenario-focus",
+  "profile": "open",
+  "description": "Scenario activation as focus (scenarios.activate becomes core focus.activate): bound, unbound, bound to an offline node, unknown scenario, and direct activation after a scenario.",
+  "steps": [
+    {
+      "name": "register hardware",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/register",
+      "body_ref": "hardware"
+    },
+    {
+      "name": "register vm",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/register",
+      "body_ref": "vm"
+    },
+    {
+      "name": "create scenario work bound to hardware",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/scenarios",
+      "query": {
+        "scenario_id": "work"
+      },
+      "json": {
+        "name": "Work",
+        "node_id": "hw-1._ozma._udp.local."
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "create scenario play bound to vm",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/scenarios",
+      "query": {
+        "scenario_id": "play"
+      },
+      "json": {
+        "name": "Play",
+        "node_id": "vm-1._ozma._udp.local."
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "create scenario ghost bound to an offline node",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/scenarios",
+      "query": {
+        "scenario_id": "ghost"
+      },
+      "json": {
+        "name": "Ghost",
+        "node_id": "ghost-9._ozma._udp.local."
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "create unbound scenario idle",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/scenarios",
+      "query": {
+        "scenario_id": "idle"
+      },
+      "json": {
+        "name": "Idle"
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "create duplicate scenario",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/scenarios",
+      "query": {
+        "scenario_id": "work"
+      },
+      "json": {
+        "name": "Work"
+      },
+      "expect": {
+        "status": 409
+      }
+    },
+    {
+      "name": "activate work",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/scenarios/work/activate",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "status after work",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/status",
+      "expect": {
+        "status": 200,
+        "body.active_node_id": "hw-1._ozma._udp.local.",
+        "body.active_scenario_id": "work"
+      }
+    },
+    {
+      "name": "activate play",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/scenarios/play/activate",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "activate ghost (bound node offline)",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/scenarios/ghost/activate",
+      "expect": {
+        "status": 200
+      },
+      "defect": "D5",
+      "note": "succeeds and becomes the active scenario although focus did not move"
+    },
+    {
+      "name": "status after ghost",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/status",
+      "expect": {
+        "status": 200,
+        "body.active_node_id": "vm-1._ozma._udp.local.",
+        "body.active_scenario_id": "ghost"
+      },
+      "defect": "D5"
+    },
+    {
+      "name": "activate idle (no bound node)",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/scenarios/idle/activate",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "activate unknown scenario",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/scenarios/nope/activate",
+      "expect": {
+        "status": 404
+      }
+    },
+    {
+      "name": "direct node activation after a scenario",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local./activate",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "status: scenario id is stale after direct activation",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/status",
+      "expect": {
+        "status": 200,
+        "body.active_scenario_id": "idle"
+      },
+      "note": "active_scenario_id does not follow direct focus changes"
+    },
+    {
+      "name": "list scenarios",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/scenarios",
+      "expect": {
+        "status": 200
+      }
+    }
+  ]
+}

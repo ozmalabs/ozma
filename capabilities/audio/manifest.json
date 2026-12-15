@@ -1,0 +1,682 @@
+{
+  "schema": "org.ozma.controller-capability/1",
+  "manifest": {
+    "id": "audio",
+    "version": "0.1.0",
+    "contract": {
+      "major": 1,
+      "minor": 0
+    },
+    "implementation": "python-process",
+    "origin": {
+      "kind": "in-tree"
+    },
+    "entrypoint": "controller.audio:AudioRouter",
+    "worker_group": "legacy",
+    "provides": [
+      {
+        "contract": "org.ozma.controller.audio",
+        "major": 1,
+        "minor": 0
+      }
+    ],
+    "requires": [
+      {
+        "contract": "org.ozma.controller.core",
+        "major": 1,
+        "min_minor": 0,
+        "methods": [
+          "focus.active",
+          "nodes.get",
+          "nodes.list",
+          "settings.get"
+        ]
+      },
+      {
+        "contract": "org.ozma.controller.mesh-connect",
+        "major": 1,
+        "min_minor": 0,
+        "methods": [
+          "connect.get_mic_curves"
+        ]
+      }
+    ],
+    "routes": [
+      {
+        "id": "audio-fabric.dsp.bus.write",
+        "path": "/api/v1/audio-fabric/dsp/bus",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "audio-fabric.matrix.crosspoint.write",
+        "path": "/api/v1/audio-fabric/matrix/crosspoint",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "audio-fabric.rooms.group.write",
+        "path": "/api/v1/audio-fabric/rooms/group",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "audio-fabric.snapshot.read",
+        "path": "/api/v1/audio-fabric/snapshot",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "audio.endpoints.channel-test.read",
+        "path": "/api/v1/audio/endpoints/channel-test",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "audio.endpoints.channel-test.write",
+        "path": "/api/v1/audio/endpoints/channel-test",
+        "methods": [
+          "POST",
+          "DELETE"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "audio.endpoints.controls.read",
+        "path": "/api/v1/audio/endpoints/controls",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "audio.endpoints.controls.write",
+        "path": "/api/v1/audio/endpoints/controls",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "audio.endpoints.native-channel-configuration.read",
+        "path": "/api/v1/audio/endpoints/native-channel-configuration",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "audio.endpoints.native-channel-configuration.write",
+        "path": "/api/v1/audio/endpoints/native-channel-configuration",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "audio.graph.read",
+        "path": "/api/v1/audio/graph",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "audio.links.read",
+        "path": "/api/v1/audio/links",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "audio.media.artwork.read",
+        "path": "/api/v1/audio/media/artwork",
+        "methods": [
+          "POST"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "audio.media.command.write",
+        "path": "/api/v1/audio/media/command",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "audio.media.seek.write",
+        "path": "/api/v1/audio/media/seek",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "audio.mute.read",
+        "path": "/api/v1/audio/mute",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "audio.mute.write",
+        "path": "/api/v1/audio/mute",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "audio.nodes.read",
+        "path": "/api/v1/audio/nodes",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "audio.outputs.read",
+        "path": "/api/v1/audio/outputs",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "audio.outputs.disable.write",
+        "path": "/api/v1/audio/outputs/disable",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "audio.outputs.enable.write",
+        "path": "/api/v1/audio/outputs/enable",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "audio.outputs.output_id.delay.write",
+        "path": "/api/v1/audio/outputs/{output_id}/delay",
+        "methods": [
+          "PUT"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "audio.process-relays.read",
+        "path": "/api/v1/audio/process-relays",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "audio.process-relays.write",
+        "path": "/api/v1/audio/process-relays",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "audio.process-relays.route_id.write",
+        "path": "/api/v1/audio/process-relays/{route_id}",
+        "methods": [
+          "DELETE"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "audio.room-correction.apply.write",
+        "path": "/api/v1/audio/room-correction/apply",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "audio.room-correction.contribute.write",
+        "path": "/api/v1/audio/room-correction/contribute",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "audio.room-correction.detect-phone.read",
+        "path": "/api/v1/audio/room-correction/detect-phone",
+        "methods": [
+          "POST"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "audio.room-correction.measure.write",
+        "path": "/api/v1/audio/room-correction/measure",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "audio.room-correction.node-audio.read",
+        "path": "/api/v1/audio/room-correction/node-audio",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "audio.room-correction.phone-models.read",
+        "path": "/api/v1/audio/room-correction/phone-models",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "audio.room-correction.play.write",
+        "path": "/api/v1/audio/room-correction/play",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "audio.room-correction.play-sweep.write",
+        "path": "/api/v1/audio/room-correction/play-sweep",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "audio.room-correction.profile.read",
+        "path": "/api/v1/audio/room-correction/profile",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "audio.room-correction.profile.write",
+        "path": "/api/v1/audio/room-correction/profile",
+        "methods": [
+          "POST",
+          "DELETE"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "audio.room-correction.profiles.read",
+        "path": "/api/v1/audio/room-correction/profiles",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "audio.room-correction.profiles.profile_id.write",
+        "path": "/api/v1/audio/room-correction/profiles/{profile_id}",
+        "methods": [
+          "DELETE"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "audio.room-correction.remove.write",
+        "path": "/api/v1/audio/room-correction/remove",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "audio.room-correction.status.read",
+        "path": "/api/v1/audio/room-correction/status",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "audio.room-correction.stop.write",
+        "path": "/api/v1/audio/room-correction/stop",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "audio.room-correction.stop-sweep.write",
+        "path": "/api/v1/audio/room-correction/stop-sweep",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "audio.room-correction.sweep.write",
+        "path": "/api/v1/audio/room-correction/sweep",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "audio.room-correction.usb-mics.read",
+        "path": "/api/v1/audio/room-correction/usb-mics",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "audio.routes.read",
+        "path": "/api/v1/audio/routes",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "audio.routing-intent.read",
+        "path": "/api/v1/audio/routing-intent",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "audio.routing-intent.write",
+        "path": "/api/v1/audio/routing-intent",
+        "methods": [
+          "PUT"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "audio.routing-intent.route_id.controls.write",
+        "path": "/api/v1/audio/routing-intent/{route_id}/controls",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "audio.routing-intent.route_id.experimental-relay.write",
+        "path": "/api/v1/audio/routing-intent/{route_id}/experimental-relay",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "audio.routing-preflight.read",
+        "path": "/api/v1/audio/routing-preflight",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "audio.routing-reconciliation-preview.read",
+        "path": "/api/v1/audio/routing-reconciliation-preview",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "audio.streams.controls.read",
+        "path": "/api/v1/audio/streams/controls",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "audio.streams.controls.write",
+        "path": "/api/v1/audio/streams/controls",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "audio.vban.read",
+        "path": "/api/v1/audio/vban",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "audio.vban.write",
+        "path": "/api/v1/audio/vban",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "audio.volume.read",
+        "path": "/api/v1/audio/volume",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "audio.volume.write",
+        "path": "/api/v1/audio/volume",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.phone-audio.write",
+        "path": "/api/v1/nodes/{node_id}/phone-audio",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.phone-audio-downlink.write",
+        "path": "/api/v1/nodes/{node_id}/phone-audio-downlink",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.phone-audio-downlink.latest.read",
+        "path": "/api/v1/nodes/{node_id}/phone-audio-downlink/latest",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "wifi-audio.read",
+        "path": "/api/v1/wifi-audio",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      }
+    ],
+    "events": {
+      "publish": [
+        {
+          "topic": "org.ozma.controller.audio.link_changed",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.audio.node_offline",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.audio.node_online",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.audio.output_changed",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.audio.output_discovered",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.audio.volume_changed",
+          "major": 1
+        }
+      ],
+      "subscribe": [
+        {
+          "topic": "org.ozma.controller.automation.scenario.*",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.core.node.*",
+          "major": 1
+        }
+      ]
+    },
+    "resources": [
+      {
+        "id": "state",
+        "kind": "storage",
+        "name": "audio/state",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "settings",
+        "kind": "setting",
+        "name": "audio",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "pipewire",
+        "kind": "device",
+        "name": "PipeWire socket (OZMA_PIPEWIRE_RUNTIME_DIR, pw-dump/pw-cli)",
+        "use": "shared",
+        "share_within": "mesh",
+        "access": "read-write"
+      },
+      {
+        "id": "vban-receive",
+        "kind": "port",
+        "name": "udp:6980 and per-node audio_vban_port",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "wifi-audio-receiver",
+        "kind": "port",
+        "name": "wifi_audio_receiver listen port",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "audio-outputs",
+        "kind": "network",
+        "name": "VBAN send to nodes and outputs, AirPlay and network audio sinks",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "audio-outputs"
+        }
+      }
+    ],
+    "dispatch": {
+      "template": {
+        "id": "controller.audio",
+        "revision": "1"
+      },
+      "instance_key": "singleton"
+    }
+  }
+}

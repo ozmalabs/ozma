@@ -1,0 +1,152 @@
+{
+  "$comment": "K-control-surfaces overrides (K-x, A4.3 87ddfe8). Handwritten; see capabilities/README.md.",
+  "notes": [
+    "Control-surfaces owns physical and network control surfaces (`controls.ControlManager` and the Stream Deck, MIDI, OSC, gamepad, evdev and front-panel OLED surfaces), their bindings and trigger rules, and executes control actions against other capabilities (`controls.py:385-550`): scenario activation and cycling (automation), volume and mute (audio), motion (power-devices), alert acknowledge and dismiss (observability), doorbell answer and dismiss (through observability alerts; see the cameras removal), and node power actions (`nodes.http`, `controls.py:620-630`).",
+    "Hotkeys arrive from input as `org.ozma.controller.input.hotkey.pressed` instead of input calling `on_control_changed` (`hid.py:396-403`), because input cannot depend on control-surfaces (A3 has control-surfaces -> input). Control-surfaces needs no input method, so the input requirement is removed; the subscription is exact, so a set with control-surfaces loads input.",
+    "Trigger rules match any event type (`api.py:3990-3996` routes every event on the shared queue to `controls.on_event`). Under A4 that is the wildcard subscription `org.ozma.controller.*`, which covers core and capability topics; the generated `org.ozma.controller.core.*` is replaced by it.",
+    "Consumers: screens calls `controls._execute_action` (`controls.execute_action`) for widget buttons; input's `controls.on_control_changed` edge becomes the hotkey topic (decision below)."
+  ],
+  "rpc": {
+    "controls.execute_action": {
+      "legacy": [
+        "controls._execute_action"
+      ],
+      "consumers": [
+        "screens"
+      ],
+      "description": "Run one control action (`ControlManager._execute_action`, `controls.py:385`) such as `scenario.activate`, `audio.volume`, `motion.preset`, `power.on`. Faults: `invalid_request` for an unknown action.",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "target": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "value": {}
+        },
+        "required": [
+          "action",
+          "target"
+        ]
+      },
+      "response": {
+        "type": "null"
+      }
+    }
+  },
+  "rpc_decisions": {
+    "controls.on_control_changed": "Not an operation: input publishes `org.ozma.controller.input.hotkey.pressed` and control-surfaces subscribes (no input -> control-surfaces edge)."
+  },
+  "requires_remove": {
+    "cameras": "The only edges are `doorbell.answer`/`doorbell.dismiss` (`controls.py:540-550`), a fallback used only without an alert manager, which `main.py:348` always passes; `DoorbellManager` defines neither method (cameras K-x decision). Answer and dismiss are `alerts.acknowledge`/`alerts.dismiss` on observability; the branch and the `doorbell` argument are dropped.",
+    "input": "No method is called (A3 `plan target`); hotkeys arrive as input's `hotkey.pressed` topic, which needs no requirement."
+  },
+  "events": {
+    "unsubscribe": {
+      "org.ozma.controller.core.*": "Replaced by `org.ozma.controller.*`, which also covers capability topics as legacy trigger rules do."
+    },
+    "subscribe": {
+      "org.ozma.controller.*": {
+        "producer": "any",
+        "reason": "Trigger rules match any event type (`controls.on_event`, `api.py:3996`); the subscription is filtered by the rules' patterns inside the capability."
+      },
+      "org.ozma.controller.input.hotkey.pressed": {
+        "producer": "input",
+        "reason": "Hotkey bindings (`hid.py:396-403`)."
+      }
+    }
+  },
+  "requires_methods": {
+    "core": {
+      "methods": [
+        "focus.active",
+        "nodes.get",
+        "nodes.http",
+        "nodes.list"
+      ],
+      "reason": "`focus.active` for `state.get_active_node` (controls.py:620, main.py:348), `nodes.get`/`nodes.list` for `state.nodes` (controls.py:621, front_panel.py:161, main.py:894), `nodes.http` for node power actions (node_auth import controls.py:37, controls.py:628-629, 716)."
+    }
+  },
+  "manifest": {
+    "resources": [
+      {
+        "id": "state",
+        "kind": "storage",
+        "name": "control-surfaces/state",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "settings",
+        "kind": "setting",
+        "name": "control-surfaces",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "streamdeck",
+        "kind": "device",
+        "name": "Stream Deck USB HID (/dev/hidraw*)",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "midi",
+        "kind": "device",
+        "name": "ALSA MIDI ports (mido)",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "gamepads",
+        "kind": "device",
+        "name": "/dev/input/event* gamepads and auxiliary input surfaces",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "front-panel",
+        "kind": "device",
+        "name": "/dev/i2c-* front-panel OLED",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "drivers-ipc",
+        "kind": "device",
+        "name": "Rust drivers daemon Unix socket (app.state.ipc_path)",
+        "use": "shared",
+        "share_within": "mesh",
+        "access": "read"
+      },
+      {
+        "id": "osc-listen",
+        "kind": "port",
+        "name": "udp:9000",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "osc-feedback",
+        "kind": "network",
+        "name": "OSC feedback to the configured surface",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "osc-surfaces"
+        }
+      }
+    ]
+  },
+  "resource_notes": [
+    "`state`: controls configuration (`config.controls_config`, `main.py:415`) and trigger rules.",
+    "Devices: Stream Deck (`streamdeck_surface`), MIDI (`mido.open_input`, `midi.py:138`), gamepads and other evdev devices not grabbed by input (`gamepad`, `evdev_surface.py:12`), the front-panel OLED over I2C (`front_panel.py:34`), and events from the Rust drivers daemon socket (`api.py:4082`, `_ipc_reader`).",
+    "`osc-listen`/`osc-feedback`: `OSCSurface(listen_port=9000, feedback_port=9001)` (`osc_surface.py:61-70`); the feedback host is configured per surface."
+  ]
+}

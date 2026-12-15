@@ -1,0 +1,192 @@
+{
+  "schema": "org.ozma.controller-capability/1",
+  "manifest": {
+    "id": "discovery",
+    "version": "0.1.0",
+    "contract": {
+      "major": 1,
+      "minor": 0
+    },
+    "implementation": "python-process",
+    "origin": {
+      "kind": "in-tree"
+    },
+    "entrypoint": "controller.auto_configure:AutoConfigureManager",
+    "worker_group": "legacy",
+    "provides": [
+      {
+        "contract": "org.ozma.controller.discovery",
+        "major": 1,
+        "minor": 0
+      }
+    ],
+    "requires": [
+      {
+        "contract": "org.ozma.controller.core",
+        "major": 1,
+        "min_minor": 0,
+        "methods": [
+          "identity.public_keys",
+          "nodes.get",
+          "nodes.list",
+          "nodes.remove",
+          "nodes.upsert",
+          "settings.get"
+        ]
+      }
+    ],
+    "routes": [
+      {
+        "id": "auto-configure.devices.read",
+        "path": "/api/v1/auto-configure/devices",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "auto-configure.devices.ip.read",
+        "path": "/api/v1/auto-configure/devices/{ip}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "auto-configure.devices.ip.ignore.write",
+        "path": "/api/v1/auto-configure/devices/{ip}/ignore",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "auto-configure.devices.ip.register.write",
+        "path": "/api/v1/auto-configure/devices/{ip}/register",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "auto-configure.devices.ip.unignore.write",
+        "path": "/api/v1/auto-configure/devices/{ip}/unignore",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "auto-configure.scan.write",
+        "path": "/api/v1/auto-configure/scan",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "peers.discover.read",
+        "path": "/api/v1/peers/discover",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "reconciled_nodes.read",
+        "path": "/api/v1/reconciled_nodes",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "reconciled_nodes.bind.write",
+        "path": "/api/v1/reconciled_nodes/bind",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      }
+    ],
+    "events": {
+      "publish": [
+        {
+          "topic": "org.ozma.controller.discovery.device_discovered",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.discovery.peer.discovered",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.discovery.peer.linked",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.discovery.peer.offline",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.discovery.peer.online",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.discovery.peer.unlinked",
+          "major": 1
+        }
+      ],
+      "subscribe": []
+    },
+    "resources": [
+      {
+        "id": "state",
+        "kind": "storage",
+        "name": "discovery/state",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "settings",
+        "kind": "setting",
+        "name": "discovery",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "mdns",
+        "kind": "port",
+        "name": "udp:5353 (mDNS multicast, shared with the host responder)",
+        "use": "shared",
+        "share_within": "mesh",
+        "access": "read-write"
+      },
+      {
+        "id": "lan-probes",
+        "kind": "network",
+        "name": "LAN and PoE-subnet probes (ARP/ping sweep, RTSP, ONVIF, HTTP fingerprinting, protocol probes)",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "lan-discovery"
+        }
+      }
+    ],
+    "dispatch": {
+      "template": {
+        "id": "controller.discovery",
+        "revision": "1"
+      },
+      "instance_key": "singleton"
+    }
+  }
+}

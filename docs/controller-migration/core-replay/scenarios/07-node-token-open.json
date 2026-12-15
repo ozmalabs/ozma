@@ -1,0 +1,145 @@
+{
+  "name": "node-token-open",
+  "profile": "open",
+  "description": "Node token lifecycle with auth disabled: registration token adoption, rotation precedence, revoke tombstone against re-registration, double revoke, blank-token generation.",
+  "steps": [
+    {
+      "name": "register hardware with api_token",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/register",
+      "body_ref": "hardware",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "metadata: registration source",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local./token",
+      "expect": {
+        "status": 200,
+        "body.source": "registration",
+        "body.fallback_configured": false
+      }
+    },
+    {
+      "name": "rotate with a generated token",
+      "do": "http",
+      "method": "PUT",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local./token",
+      "capture": {
+        "rot1": "body.token"
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "re-register with the old registration token",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/register",
+      "body_ref": "hardware",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "rotation survives re-registration",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local./token",
+      "expect": {
+        "status": 200,
+        "body.source": "rotation"
+      }
+    },
+    {
+      "name": "revoke",
+      "do": "http",
+      "method": "DELETE",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local./token",
+      "expect": {
+        "status": 200,
+        "body.cleared": true
+      }
+    },
+    {
+      "name": "revoke again",
+      "do": "http",
+      "method": "DELETE",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local./token",
+      "expect": {
+        "status": 200,
+        "body.cleared": false
+      }
+    },
+    {
+      "name": "re-register after revoke",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/register",
+      "body_ref": "hardware",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "tombstone ignores the registration token",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local./token",
+      "expect": {
+        "status": 200,
+        "body.revoked": true
+      }
+    },
+    {
+      "name": "rotate with a blank token generates one",
+      "do": "http",
+      "method": "PUT",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local./token",
+      "json": {
+        "token": "   "
+      },
+      "capture": {
+        "rot2": "body.token"
+      },
+      "expect": {
+        "status": 200,
+        "body.token_returned_once": true
+      }
+    },
+    {
+      "name": "metadata after rotation clears the tombstone",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local./token",
+      "expect": {
+        "status": 200,
+        "body.source": "rotation"
+      }
+    },
+    {
+      "name": "rotate with a non-object body",
+      "do": "http",
+      "method": "PUT",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local./token",
+      "json": [
+        "x"
+      ],
+      "note": "body is typed dict | None"
+    },
+    {
+      "name": "node-token route without a token in open mode",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/turn/credentials",
+      "query": {
+        "node_id": "hw-1._ozma._udp.local."
+      }
+    }
+  ]
+}

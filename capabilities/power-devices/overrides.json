@@ -1,0 +1,117 @@
+{
+  "$comment": "K-power-devices overrides (K-x, A4.3 87ddfe8). Handwritten; see capabilities/README.md.",
+  "notes": [
+    "Power-devices owns controller-attached and network power and actuator devices: UPS monitoring (`ups_monitor`), Wake-on-LAN (`wol`), Bluetooth on the controller host (`bluetooth`, BlueZ), motion devices (`motion`: serial, BLE desk, HTTP, MQTT), cooling, DDC monitor control and Twinkle brightness, and the hardware-parity API that forwards parity commands to Rust nodes.",
+    "The A3 dependency on nodes-proxy is one import: `hardware_parity_api.py:20` imports the `NodeParityClient` HTTP client class from `node_parity_client.py` (A3 placed that module in nodes-proxy). It is a stateless client of the node's `/api/v1/node/parity/*` API, not a nodes-proxy operation; under this contract the parity routes call the node with `nodes.http`, and the class becomes SDK library code. The requirement is removed (see `requires_remove`).",
+    "`POST /api/v1/bluetooth/pair-keys/push-to-node` posts a pair key to the node's `/bluetooth/pair-keys/import` with the node token (`api.py:8901-8935`): `nodes.http`. `POST /api/v1/nodes/{node_id}/wol` reads the node's host from `nodes.get` and sends a UDP magic packet (`api.py:10747-10757`, `wol.send_wol`)."
+  ],
+  "open_issues": [
+    {
+      "id": "PD-PARITY-URL",
+      "text": "The hardware-parity routes (`POST /api/v1/hardware-parity/cooling/evaluate`, `.../node/triggers/dispatch`, `.../twinkle/brightness`) take `node_url` and `api_token` from the request body and call that URL with that bearer (`hardware_parity_api.py:171-217`): a caller-chosen destination with a caller-held node token. Under K-core node tokens never leave the core. Proposal: the body names `node_id`, power-devices calls `nodes.http` on `/api/v1/node/parity/...`, and `node_url`/`api_token` are rejected with 400 (breaking change for direct API users, recorded for the cutover). Until then these routes would need an unrestricted egress profile, which this manifest does not request."
+    }
+  ],
+  "requires_remove": {
+    "nodes-proxy": "Only edge is the import of the stateless `NodeParityClient` HTTP client (`hardware_parity_api.py:20`); no nodes-proxy state or operation is used, and node calls go through core `nodes.http`."
+  },
+  "requires_methods": {
+    "core": {
+      "methods": [
+        "nodes.get",
+        "nodes.http",
+        "settings.get",
+        "settings.set"
+      ],
+      "reason": "`nodes.get` for `state.nodes.get` (api.py:8912, 10752), `nodes.http` for pair-key push and parity calls (api.py:8925, PD-PARITY-URL), `settings.get`/`settings.set` for `PATCH /api/v1/ups/config`."
+    }
+  },
+  "events": {
+    "subscribe": {
+      "org.ozma.controller.automation.scenario.*": {
+        "producer": "automation",
+        "reason": "Replaces automation calling `motion.on_scenario_switch(s.motion)` and `bluetooth.on_scenario_switch(s.bluetooth)` (`scenarios.py:275-282`): power-devices applies the presets in the `scenario` of `scenario.activated`. A wildcard, so power-devices loads without automation (A3 has no edge)."
+      }
+    }
+  },
+  "manifest": {
+    "resources": [
+      {
+        "id": "state",
+        "kind": "storage",
+        "name": "power-devices/state",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "settings",
+        "kind": "setting",
+        "name": "power-devices",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "bluetooth",
+        "kind": "device",
+        "name": "BlueZ adapter (bluetoothctl, /var/lib/bluetooth pair keys)",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "serial-actuators",
+        "kind": "device",
+        "name": "/dev/ttyUSB* and /dev/ttyACM* (motion serial drivers)",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "ddc",
+        "kind": "device",
+        "name": "/dev/i2c-* (DDC/CI monitor control)",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "wol",
+        "kind": "network",
+        "name": "Wake-on-LAN UDP broadcast",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "lan-broadcast-wol"
+        }
+      },
+      {
+        "id": "devices-network",
+        "kind": "network",
+        "name": "NUT upsd (default localhost:3493), HTTP and MQTT motion devices",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "power-devices-network"
+        }
+      },
+      {
+        "id": "host-power",
+        "kind": "host-service",
+        "name": "host power actions (shutdown for UPS auto-shutdown)",
+        "use": "exclusive",
+        "access": "read-write"
+      }
+    ]
+  },
+  "resource_notes": [
+    "`state`: `/var/lib/ozma/ups_state.json` (`ups_monitor.py:76`), motion device configuration.",
+    "`bluetooth`: BlueZ via `bluetoothctl` (`bluetooth.py:5`); pair-key export and import read and write BlueZ `info` files, so exclusive.",
+    "`serial-actuators`: `serial_asyncio.open_serial_connection` on `props.port`, default `/dev/ttyUSB0` (`motion.py:172-179`, `490`). `ddc`: monitor_control and twinkle_ddc brightness over DDC/CI.",
+    "`ups_monitor._shutdown` runs `shutdown -h +2` on battery-critical when `auto_shutdown` is set (`ups_monitor.py:460-480`): a host power action that no lease kind covers. Under OzmaOS it should become a provider request; on a conventional host the worker needs that privilege. Recorded in PD-HOST-SHUTDOWN.",
+    "`wol`: magic packets to the LAN broadcast (`wol.send_wol`). `devices-network`: operator-configured UPS, HTTP and MQTT device endpoints, known only at run time.",
+    "Host power (PD-HOST-SHUTDOWN, resolved by A4.4): `host-power` is a `host-service` lease admitted by local policy `host_leases`; UPS auto-shutdown (`ups_monitor.py:476`, `shutdown -h +2`) becomes a typed shutdown operation of the host provider. Until a provider exists, a host without one refuses to register the capability, so it stays in the legacy worker group with host privileges, as today."
+  ],
+  "resolved_issues": [
+    {
+      "id": "PD-HOST-SHUTDOWN",
+      "text": "UPS auto-shutdown executes `shutdown -h +2` (`ups_monitor.py:476`). A4.3 leases have no host power action. Proposal: the core (or `ozmad` under OzmaOS) offers a `host.shutdown` request guarded by admin policy, and power-devices calls it; until then auto-shutdown stays in the legacy worker, which runs with that privilege today.",
+      "resolution": "A4.4 placeholder lease kind `host-service` (revision 4 row 15, host power actions): power-devices declares the `host-power` lease, admitted by local policy `host_leases`; the host provider (`ozmad` or a privileged helper) performs the shutdown as a typed operation, so the capability needs no root privilege. Until a provider exists, a host without one refuses to register the capability, so it stays in the legacy worker group with host privileges, as today."
+    }
+  ]
+}

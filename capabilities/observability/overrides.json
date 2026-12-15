@@ -1,0 +1,701 @@
+{
+  "$comment": "K-observability overrides (K-x, A4.3 87ddfe8). Handwritten; see capabilities/README.md.",
+  "notes": [
+    "Observability owns alerts (`alerts.AlertManager`), notification rules and destinations (`notifications.NotificationManager`, `messaging_bridge`, `messaging_channels`), device metrics (`device_metrics.MetricsCollector`), network health probes, metrics exporters, telemetry, meeting status and sensor descriptions. It is a bottom-layer provider: A3 gives it no dependencies, and this contract keeps it that way.",
+    "Published pattern `alert.*` (`alerts.py:302`) is not a bus topic: it is the event type `alerts._notify` passes to `NotificationManager.on_event(f\"alert.{kind}\", ...)`, matched against notification rules inside observability. The bus topics are the five `AlertManager._push` types (`alerts.py:197`, `216`, `229`, `243`, `328`) and the doorbell aliases (`_KIND_EVENT_ALIAS`, `alerts.py:50-56`), declared here as ten concrete topics carrying `{alert}`. The generator still lists the pattern because A2 recorded it; it is resolved (generator change: let overrides mark an A2 publish pattern as reviewed).",
+    "Reverse edges removed. Legacy `main.py` wires producers into the notifier: msp-it (`license_manager.alert`, `main.py:635`), security-filtering (`email_security.alert`, `main.py:616`) and rpa-vision (`ocr.trigger`, `main.py:472`) call `notifier.on_event` directly, and `AlertManager` pings KDE Connect phones through home-iot's private `kdeconnect._devices` and `ping` (`alerts.py:292-297`). A2 recorded the first three as observability subscriptions and the last as an observability -> home-iot call, both of which would invert the A3 layering (all four producers depend on observability). Under this contract the producers call `notifications.on_event` (they already require observability), and home-iot subscribes to `org.ozma.controller.observability.alert.created` and pings phones itself.",
+    "`notifications.send` is a legacy defect: `AgentEngine._notify` (`agent_engine.py:255`) and `RemoteDesktopManager` (`remote_desktop.py:502`) call `notifier.send(message)`, which `NotificationManager` does not define; the `AttributeError` is swallowed, so those notifications never went out. They map to `notifications.on_event` with event types `agent.notification` and `remote_desktop.consent_request`.",
+    "Mid-path `{scope:path}` (`GET /api/v1/network/inventory/{scope}/explain`): scopes are provider-assigned names such as `fixture:linux` and `fixture:routeros` (`network_ir/integration.py:32-37`); none contains `/`. Proposed template `/api/v1/network/inventory/{scope}/explain`: a scope with `/` is sent percent-encoded (`%2F` stays in one raw segment) and the capability decodes it.",
+    "Route ownership: the `/api/v1/monitoring/*` handlers read the routing measurement store, journal and trend alerts (`api.py:7219-7300`), which video-streams owns (RES-11), and the `/api/v1/network/inventory*` handlers read `state.network_inventory` (`api.py:6857-6910`), which network-services owns. See OBS-ROUTE-OWNERSHIP."
+  ],
+  "open_issues": [
+    {
+      "id": "OBS-ROUTE-OWNERSHIP",
+      "text": "A3 assigns `GET /api/v1/monitoring/{journal,health,trends,metrics/{device_id},link/{link_id}/history}` and `GET /api/v1/network/inventory`, `.../{scope}/explain` to observability, but the data lives in video-streams (`state.monitoring_journal`, `measurement_store`, `trend_alert_manager`, `metric_store`; RES-11 internal to video-streams) and network-services (`state.network_inventory`). Observability cannot require network-services (network-services -> msp-it -> observability is a cycle), and A3 has no observability -> video-streams edge. Proposal: A3 reassigns the five monitoring routes to video-streams and the two inventory routes to network-services (ownership-map change, then regenerate the three contracts). Until then the legacy worker serves them unchanged."
+    },
+    {
+      "id": "OBS-SNAPSHOT-PROXY",
+      "text": "`GET /api/v1/alerts/{alert_id}/snapshot` and `GET /api/v1/doorbell/{session_id}/snapshot` fetch a camera JPEG from the alert's `snapshot_url` (Frigate or a camera, `api.py:13884-13915`) and return the bytes, which would cross capability IPC. Proposal: observability answers 307 to a short-lived cameras data-plane reference (cameras owns the camera and its URL; cameras K-x defines the reference), or cameras passes a reference rather than a URL in `alerts.create`."
+    }
+  ],
+  "defs": {
+    "observability.alert": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "body": {
+          "type": "string"
+        },
+        "started_at": {
+          "type": "number"
+        },
+        "timeout_s": {
+          "type": "integer"
+        },
+        "state": {
+          "enum": [
+            "active",
+            "acknowledged",
+            "dismissed",
+            "expired"
+          ]
+        },
+        "age_s": {
+          "type": "number"
+        },
+        "primary_label": {
+          "type": "string"
+        },
+        "secondary_label": {
+          "type": "string"
+        },
+        "node_id": {
+          "type": "string"
+        },
+        "snapshot_url": {
+          "type": "string",
+          "description": "`/api/v1/alerts/{id}/snapshot`, never the camera URL"
+        },
+        "camera": {
+          "type": "string"
+        },
+        "person": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "title",
+        "body",
+        "started_at",
+        "timeout_s",
+        "state",
+        "age_s",
+        "primary_label",
+        "secondary_label"
+      ]
+    }
+  },
+  "rpc": {
+    "alerts.create": {
+      "description": "Create an alert and deliver it (phone pings are home-iot's reaction to `alert.created`). `null` when debounced.",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          },
+          "timeout_s": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 30
+          },
+          "node_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "snapshot_url": {
+            "type": "string",
+            "description": "camera snapshot source; see OBS-SNAPSHOT-PROXY"
+          },
+          "camera": {
+            "type": "string"
+          },
+          "person": {
+            "type": "string"
+          },
+          "primary_label": {
+            "type": "string"
+          },
+          "secondary_label": {
+            "type": "string"
+          },
+          "debounce_key": {
+            "type": "string"
+          },
+          "debounce_s": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "kind",
+          "title",
+          "body"
+        ]
+      },
+      "response": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/observability.alert"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "alerts.get_alert": {
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "alert_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "alert_id"
+        ]
+      },
+      "response": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/observability.alert"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "alerts.get_most_recent_active": {
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "response": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/observability.alert"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "alerts.update": {
+      "description": "Enrich an active alert; only the listed fields are settable (`alerts.py:232`, `setattr` on known attributes).",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "alert_id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          },
+          "person": {
+            "type": "string"
+          },
+          "camera": {
+            "type": "string"
+          },
+          "snapshot_url": {
+            "type": "string"
+          },
+          "node_id": {
+            "type": "string"
+          },
+          "primary_label": {
+            "type": "string"
+          },
+          "secondary_label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "alert_id"
+        ]
+      },
+      "response": {
+        "type": "boolean"
+      }
+    },
+    "alerts.list_alerts": {
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "response": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/observability.alert"
+        }
+      }
+    },
+    "notifications.on_event": {
+      "legacy": [
+        "notifications.on_event",
+        "notifications.send"
+      ],
+      "description": "Match an event against notification rules and send to matching destinations (fire and forget, `notifications.py:221`).",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "event_type": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "data": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "event_type",
+          "data"
+        ]
+      },
+      "response": {
+        "type": "null"
+      }
+    },
+    "notifications.send_to_destinations": {
+      "legacy": [
+        "notifications._send",
+        "notifications._destinations"
+      ],
+      "description": "Send one event to named destinations, bypassing rules. Replaces itsm's direct read of `_destinations` and call of `_send` (`itsm.py:944-950`).",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "destination_ids": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string"
+            }
+          },
+          "event_type": {
+            "type": "string"
+          },
+          "data": {
+            "type": "object"
+          },
+          "level": {
+            "enum": [
+              "info",
+              "warning",
+              "critical"
+            ]
+          }
+        },
+        "required": [
+          "destination_ids",
+          "event_type",
+          "data",
+          "level"
+        ]
+      },
+      "response": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "sent": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "unknown": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "sent",
+          "unknown"
+        ]
+      },
+      "consumers": [
+        "msp-it"
+      ]
+    }
+  },
+  "rpc_decisions": {
+    "alerts.register_acknowledge_callback": "Not an operation: a coroutine cannot cross IPC. cameras (DoorbellManager) subscribes to `org.ozma.controller.observability.alert.acknowledged` and filters by alert id.",
+    "notifications.<reference>": "Not an operation: `ProvisioningManager._notifier` is assigned (`main.py:979`) but never used in `provisioning.py`."
+  },
+  "events": {
+    "publish": {
+      "org.ozma.controller.observability.alert.created": {
+        "schema": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "alert"
+          ],
+          "properties": {
+            "alert": {
+              "$ref": "#/$defs/observability.alert"
+            }
+          }
+        },
+        "consumers": [
+          "cameras",
+          "control-surfaces",
+          "home-iot"
+        ],
+        "legacy": "alert.created"
+      },
+      "org.ozma.controller.observability.alert.acknowledged": {
+        "schema": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "alert"
+          ],
+          "properties": {
+            "alert": {
+              "$ref": "#/$defs/observability.alert"
+            }
+          }
+        },
+        "consumers": [
+          "cameras",
+          "control-surfaces",
+          "home-iot"
+        ],
+        "legacy": "alert.acknowledged"
+      },
+      "org.ozma.controller.observability.alert.dismissed": {
+        "schema": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "alert"
+          ],
+          "properties": {
+            "alert": {
+              "$ref": "#/$defs/observability.alert"
+            }
+          }
+        },
+        "consumers": [
+          "cameras",
+          "control-surfaces",
+          "home-iot"
+        ],
+        "legacy": "alert.dismissed"
+      },
+      "org.ozma.controller.observability.alert.updated": {
+        "schema": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "alert"
+          ],
+          "properties": {
+            "alert": {
+              "$ref": "#/$defs/observability.alert"
+            }
+          }
+        },
+        "consumers": [
+          "cameras",
+          "control-surfaces",
+          "home-iot"
+        ],
+        "legacy": "alert.updated"
+      },
+      "org.ozma.controller.observability.alert.expired": {
+        "schema": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "alert"
+          ],
+          "properties": {
+            "alert": {
+              "$ref": "#/$defs/observability.alert"
+            }
+          }
+        },
+        "consumers": [
+          "cameras",
+          "control-surfaces",
+          "home-iot"
+        ],
+        "legacy": "alert.expired"
+      },
+      "org.ozma.controller.observability.doorbell.ringing": {
+        "schema": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "alert"
+          ],
+          "properties": {
+            "alert": {
+              "$ref": "#/$defs/observability.alert"
+            }
+          }
+        },
+        "consumers": [
+          "cameras"
+        ],
+        "legacy": "doorbell.ringing (alias of alert.created for kind doorbell, alerts.py:50-56)"
+      },
+      "org.ozma.controller.observability.doorbell.answered": {
+        "schema": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "alert"
+          ],
+          "properties": {
+            "alert": {
+              "$ref": "#/$defs/observability.alert"
+            }
+          }
+        },
+        "consumers": [
+          "cameras"
+        ],
+        "legacy": "doorbell.answered (alias of alert.acknowledged for kind doorbell, alerts.py:50-56)"
+      },
+      "org.ozma.controller.observability.doorbell.dismissed": {
+        "schema": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "alert"
+          ],
+          "properties": {
+            "alert": {
+              "$ref": "#/$defs/observability.alert"
+            }
+          }
+        },
+        "consumers": [
+          "cameras"
+        ],
+        "legacy": "doorbell.dismissed (alias of alert.dismissed for kind doorbell, alerts.py:50-56)"
+      },
+      "org.ozma.controller.observability.doorbell.expired": {
+        "schema": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "alert"
+          ],
+          "properties": {
+            "alert": {
+              "$ref": "#/$defs/observability.alert"
+            }
+          }
+        },
+        "consumers": [
+          "cameras"
+        ],
+        "legacy": "doorbell.expired (alias of alert.expired for kind doorbell, alerts.py:50-56)"
+      },
+      "org.ozma.controller.observability.doorbell.updated": {
+        "schema": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "alert"
+          ],
+          "properties": {
+            "alert": {
+              "$ref": "#/$defs/observability.alert"
+            }
+          }
+        },
+        "consumers": [
+          "cameras"
+        ],
+        "legacy": "doorbell.updated (alias of alert.updated for kind doorbell, alerts.py:50-56)"
+      }
+    },
+    "unsubscribe": {
+      "org.ozma.controller.msp-it.license_manager.alert": "msp-it calls `notifications.on_event` instead (`main.py:635` passes `notifier.on_event` as `on_alert`); no reverse dependency.",
+      "org.ozma.controller.security-filtering.email_security.alert": "security-filtering calls `notifications.on_event` (`main.py:616`); no reverse dependency.",
+      "org.ozma.controller.rpa-vision.ocr.trigger": "rpa-vision calls `notifications.on_event` (`main.py:472`); no reverse dependency."
+    }
+  },
+  "requires_methods": {
+    "core": {
+      "methods": [
+        "nodes.get",
+        "nodes.http",
+        "nodes.list",
+        "secrets.open",
+        "settings.get"
+      ],
+      "reason": "`nodes.list` for `state.nodes` (device_metrics.py:314, network_health.py:89, main.py:452-453, `/metrics` api.py:3447), `nodes.get` for `state.nodes.get` (network_health.py:109), `nodes.http` for node agent metrics (device_metrics.py:346, 371; node_auth import device_metrics.py:61), `secrets.open` for exporter and messaging credentials, `settings.get` for the settings lease. `state.events` becomes the declared publish topics."
+    }
+  },
+  "manifest": {
+    "resources": [
+      {
+        "id": "state",
+        "kind": "storage",
+        "name": "observability/state",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "settings",
+        "kind": "setting",
+        "name": "observability",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "credentials",
+        "kind": "secret",
+        "name": "observability/credentials",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "prometheus-exporter",
+        "kind": "port",
+        "name": "tcp:9090",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "node-probe",
+        "kind": "network",
+        "name": "TCP connect latency probe to node API ports",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "mesh-node-api"
+        }
+      },
+      {
+        "id": "notification-destinations",
+        "kind": "network",
+        "name": "webhook, Slack, Discord, SMTP and messaging channel endpoints",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "notification-destinations"
+        }
+      },
+      {
+        "id": "metrics-exporters",
+        "kind": "network",
+        "name": "Datadog, InfluxDB, syslog and StatsD exporters",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "metrics-exporters"
+        }
+      },
+      {
+        "id": "telemetry",
+        "kind": "network",
+        "name": "opt-in telemetry report",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "ozma-telemetry"
+        }
+      }
+    ]
+  },
+  "resource_notes": [
+    "`state`: `messaging_identity_map.json` (`messaging_bridge.py:19`, legacy `OZMA_DATA_DIR`), notification rules and destinations.",
+    "`credentials`: Datadog API key (`metrics_export.py:154`), Slack/Discord signing secrets and messaging channel tokens (`notifications.py:301-330`); opened with `secrets.open`, never stored in settings.",
+    "`prometheus-exporter`: `PrometheusExporter(port=9090)` (`metrics_export.py:110`), only when that exporter is configured. The core's own `GET /metrics` route (`metrics.read.b4bbca`) stays on the edge.",
+    "`node-probe`: `NetworkHealthMonitor._probe_node` opens a TCP connection to `api_port` or `port` (`network_health.py:107-120`); a reachability probe without credentials, so it does not use `nodes.http`. Agent metrics from nodes (`device_metrics.py:342-371`) use `nodes.http`.",
+    "Egress profiles `notification-destinations`, `metrics-exporters` and `ozma-telemetry` are operator-configured URLs, defined by local policy."
+  ],
+  "reviewed": {
+    "mid_path": {
+      "GET /api/v1/network/inventory/{scope}/explain": {
+        "decision": "Template `{scope}` (see the mid-path note above): inventory scopes are provider-assigned names such as `fixture:linux` (`network_ir/integration.py:32-37`) with no `/`; a scope with `/` is sent percent-encoded and the capability decodes it. The route may move to network-services (OBS-ROUTE-OWNERSHIP).",
+        "template": "/api/v1/network/inventory/{scope}/explain"
+      }
+    },
+    "published_pattern": {
+      "alert.*": {
+        "decision": "Not a bus topic: `alert.*` is the event type `alerts._notify` passes to `NotificationManager.on_event` inside observability (see the notes). The bus topics are the five `AlertManager._push` types and the doorbell aliases, declared as concrete topics.",
+        "topics": [
+          "org.ozma.controller.observability.alert.acknowledged",
+          "org.ozma.controller.observability.alert.created",
+          "org.ozma.controller.observability.alert.dismissed",
+          "org.ozma.controller.observability.alert.expired",
+          "org.ozma.controller.observability.alert.updated",
+          "org.ozma.controller.observability.doorbell.answered",
+          "org.ozma.controller.observability.doorbell.dismissed",
+          "org.ozma.controller.observability.doorbell.expired",
+          "org.ozma.controller.observability.doorbell.ringing",
+          "org.ozma.controller.observability.doorbell.updated"
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,154 @@
+{
+  "$comment": "K-remote-access overrides (K-x, A4.3 87ddfe8). Handwritten; see capabilities/README.md.",
+  "notes": [
+    "Remote-access owns remote desktop sessions with consent (`remote_desktop.RemoteDesktopManager`), the VGA-OCR terminal bridge (`terminal_bridge`, `terminal_renderer`, `term_view`), controller terminals (`terminal`), serial consoles (`serial_console`), the SSH bastion (`ssh_bastion`, port 2222) and Guacamole deployment and connections (`guacamole`).",
+    "Unauthenticated routes: `console.node_id.public` (`GET /console/{node_id:path}`, `api.py:12589`) and `terminal.node_id.public` (`GET /terminal/{node_id:path}`, `api.py:12624`) return static HTML shells (`static/console.html`, `static/terminal.html`) and read no credential; both are read routes. The data they open is behind authenticated WebSocket routes (`remote.node_id.ws.ws`, `remote.node_id.terminal.ws.ws`), which the edge authenticates at the upgrade (K-core EDGE-WS-AUTH, legacy `?token=` JWT).",
+    "Core edges: the SSH bastion authenticates SSH logins with `user_manager.get_by_username`, `verify_password` and `authenticate_by_password` (`ssh_bastion.py:156-159`, `455`; `auth.<reference>` is the `auth_cfg` object passed at `main.py:598`): `users.find` and `users.authenticate` (remote-access is on that method's allow-list). `state.serial_consoles` and `state.streams` (`ssh_bastion.py:269-386`) are members AppState does not have (A2 defect, recorded in K-core): the bastion's serial access becomes remote-access's own `SerialConsoleManager`, and its snapshot fallback is video-streams `stream.get_snapshot`.",
+    "Node calls: serial reads and node snapshots (`serial_console.py:352-398`, `terminal_bridge.py:512-517`) used the node token directly. Serial JSON calls use `nodes.http` with `max` capped to the 32 KiB inline limit; node display snapshots use a gateway node-credential handle (`nodes.credential.open`), so the JPEG reaches remote-access's process without crossing IPC.",
+    "Notifications: `RemoteDesktopManager` calls `notifier.send` (`remote_desktop.py:502`), undefined on `NotificationManager` (legacy defect); it becomes `notifications.on_event` with type `remote_desktop.consent_request`.",
+    "`guacamole.<reference>` (A2 edge to msp-it) is `provision_mgr._guacamole = guac_mgr` (`main.py:978`), never read in `provisioning.py`, so remote-access provides no operation.",
+    "Dispatch is `singleton`: one remote-access instance multiplexes sessions (terminal sessions, remote desktop sessions and SSH logins are keyed internally). A `per-session` template would need the core to route by session ID, which A4.3 dispatch does not do for HTTP routes."
+  ],
+  "open_issues": [
+    {
+      "id": "RA-HID-PLAINTEXT",
+      "text": "Remote desktop and the terminal bridge send keyboard and mouse reports as plaintext UDP to the node HID port (`remote_desktop.py:122`, `405`; `terminal_bridge.py:350-352`), bypassing input's encrypted session. Proposal (same as RV-HID-PLAINTEXT): send through input's `hid.send_reports`; the per-keystroke rpc is acceptable at interactive rates. Until input serves it these paths stay in the legacy worker."
+    },
+    {
+      "id": "RA-SNAPSHOT",
+      "text": "`GET /api/v1/remote/{node_id}/view` and clipboard OCR (`api.py:12618`, `12804`, `12966`) and the terminal bridge fallback (`terminal_bridge.py:527`) read a JPEG from `StreamManager.get_snapshot`; video-streams now returns a data-plane reference instead (VS-SNAPSHOT), which nothing serves yet. Proposal: remote-access fetches the reference from video-streams' media listener under a `network` lease (profile `video-streams-media`), and the view route answers with that reference (307) rather than the bytes."
+    },
+    {
+      "id": "RA-TERMINAL-SCROLLBACK",
+      "text": "`terminal_ws` sends the whole scrollback as one WebSocket message on attach (`terminal.py:241-245`): up to 10000 PTY reads of up to 4096 bytes, about 40 MiB in the worst case, above the A4.4 maximum `max_message_bytes` of 16 MiB, so a client attaching to a session with a very large scrollback would be closed with 1009 instead of receiving it. Proposal for S-remote-access: send the scrollback as several binary messages of at most 1 MiB (xterm.js writes them in order, so the result is the same), then lower the route's `max_message_bytes` to 1 MiB."
+    }
+  ],
+  "rpc_decisions": {
+    "guacamole.<reference>": "Not an operation: `ProvisioningManager._guacamole` is assigned (`main.py:978`) but never used in `provisioning.py`."
+  },
+  "requires_remove": {
+    "nodes-proxy": "Plan target only (A3): no remote-access module calls nodes-proxy; node calls go through core `nodes.http` and node-credential handles.",
+    "rpa-vision": "Only edges are imports of `text_capture.TextCapture`/`OCRResult` (`terminal_bridge.py:44`, `terminal_renderer.py:146`), a stateless VGA OCR library; it becomes shared library code, not an operation."
+  },
+  "requires_methods": {
+    "core": {
+      "methods": [
+        "focus.active",
+        "nodes.credential.open",
+        "nodes.credential.revoke",
+        "nodes.get",
+        "nodes.http",
+        "nodes.list",
+        "settings.get",
+        "users.authenticate",
+        "users.find"
+      ],
+      "reason": "`nodes.get`/`nodes.list` for `state.get_node`, `state.node_ids` and `state.nodes` (main.py:598, api.py:12534, 12618, remote_desktop.py:427, serial_console.py:349, terminal_bridge.py:491), `focus.active` for the active-node default of remote view, `nodes.http` and `nodes.credential.open`/`revoke` for node serial and snapshot calls (node_auth imports serial_console.py:57, terminal_bridge.py:32), `users.find`/`users.authenticate` for `users.get_by_username`, `verify_password` and `auth.<reference>` in the SSH bastion (ssh_bastion.py:156-159, 455), `settings.get` for bastion and Guacamole settings."
+    },
+    "input": {
+      "methods": [
+        "hid.send_reports"
+      ],
+      "reason": "RA-HID-PLAINTEXT: remote desktop and terminal bridge HID through input (remote_desktop.py:405, terminal_bridge.py:352). `paste_typing.LAYOUTS` (remote_desktop.py:387) is a constant table imported as library code."
+    },
+    "observability": {
+      "methods": [
+        "notifications.on_event"
+      ],
+      "reason": "Consent-request notification (`remote_desktop.py:502`, legacy `notifier.send`, a defect)."
+    },
+    "video-streams": {
+      "methods": [
+        "stream.get_snapshot"
+      ],
+      "reason": "Remote view, clipboard OCR, terminal bridge fallback and bastion snapshot (`api.py:12618`, `terminal_bridge.py:527`, `ssh_bastion.py:385`); see RA-SNAPSHOT."
+    }
+  },
+  "manifest": {
+    "resources": [
+      {
+        "id": "state",
+        "kind": "storage",
+        "name": "remote-access/state",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "settings",
+        "kind": "setting",
+        "name": "remote-access",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "bastion-host-key",
+        "kind": "secret",
+        "name": "remote-access/ssh-host-key",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "ssh-bastion",
+        "kind": "port",
+        "name": "tcp:2222",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "serial-ports",
+        "kind": "device",
+        "name": "/dev/ttyUSB* and /dev/ttyS* (local serial consoles)",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "pty",
+        "kind": "device",
+        "name": "/dev/ptmx (controller terminals)",
+        "use": "shared",
+        "share_within": "mesh",
+        "access": "read-write"
+      },
+      {
+        "id": "node-gateway",
+        "kind": "network",
+        "name": "node display snapshots through the core node gateway",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "core-node-gateway"
+        }
+      },
+      {
+        "id": "guacamole",
+        "kind": "network",
+        "name": "Guacamole/guacd deployment and API",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "guacamole"
+        }
+      }
+    ]
+  },
+  "resource_notes": [
+    "`state`: `guacamole_config.json` (guacamole), terminal and remote-desktop session records.",
+    "`ssh-bastion`: `ssh_bastion_port`, default 2222 (`config.py:159`, `235`). `bastion-host-key`: the bastion's SSH host key, opened with `secrets.open`.",
+    "`serial-ports`: local serial consoles (`serial_console.py:4-37`, for example `/dev/ttyUSB0`); node-attached serial goes through the node API. `pty`: `terminal` spawns controller shells.",
+    "`guacamole`: the Guacamole server the capability deploys or reports (`guacamole.py:9`), at an operator-configured address."
+  ],
+  "routes": {
+    "GET /api/v1/terminal/{session_id}/ws": {
+      "max_message_bytes": 16777216,
+      "reason": "On attach the handler sends the whole scrollback as one binary message (`terminal.py:241-245`, `get_scrollback` joins up to `SCROLLBACK_LINES` = 10000 PTY reads of up to `READ_SIZE` = 4096 bytes), and xterm.js sends a paste as one message. 16 MiB is the A4.4 maximum; a larger scrollback closes the socket with 1009 (RA-TERMINAL-SCROLLBACK)."
+    },
+    "GET /api/v1/remote/{node_id}/terminal/ws": {
+      "max_message_bytes": 1048576,
+      "reason": "The terminal bridge sends a full ANSI repaint of the node's screen grid as one message (`terminal_bridge.py:335`, `full_repaint`), with colour escapes per cell, which passes 32 KiB on a large terminal; 1 MiB covers a 300x100 grid with full attributes."
+    },
+    "GET /api/v1/remote/{node_id}/ws": {
+      "max_message_bytes": 262144,
+      "reason": "Remote desktop clients send `paste` messages whose text the handler types up to 10000 characters (`remote_desktop.py:385-396`): up to 40 KB of UTF-8, more with JSON escapes. 256 KiB keeps such pastes; other messages (keys, pointer, ping) are small."
+    }
+  }
+}

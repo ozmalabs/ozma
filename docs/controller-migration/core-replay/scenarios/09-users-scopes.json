@@ -1,0 +1,530 @@
+{
+  "name": "users-scopes",
+  "profile": "auth",
+  "description": "Local login (legacy password-only and named users), user CRUD, and read/write/admin scope grants and denials on core routes.",
+  "steps": [
+    {
+      "name": "legacy login, wrong password",
+      "do": "login",
+      "password": "wrong-password",
+      "expect": {
+        "status": 401
+      }
+    },
+    {
+      "name": "legacy login",
+      "do": "login",
+      "password": "replay-admin-password-0",
+      "as": "admin_jwt",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "named login as migrated admin",
+      "do": "login",
+      "password": "replay-admin-password-0",
+      "username": "admin",
+      "as": "admin_user_jwt",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "named login, unknown user",
+      "do": "login",
+      "password": "x",
+      "username": "nobody",
+      "expect": {
+        "status": 401
+      }
+    },
+    {
+      "name": "named login, wrong password",
+      "do": "login",
+      "password": "wrong",
+      "username": "admin",
+      "expect": {
+        "status": 401
+      }
+    },
+    {
+      "name": "login with an empty body",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/auth/token",
+      "json": {},
+      "expect": {
+        "status": 401
+      }
+    },
+    {
+      "name": "list users",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/users",
+      "auth": "admin_jwt",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "create guest",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/users",
+      "auth": "admin_jwt",
+      "json": {
+        "username": "gina",
+        "password": "guest-pass-1",
+        "role": "guest"
+      },
+      "capture": {
+        "guest_id": "body.id"
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "create member",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/users",
+      "auth": "admin_jwt",
+      "json": {
+        "username": "milo",
+        "password": "member-pass-1",
+        "role": "member"
+      },
+      "capture": {
+        "member_id": "body.id"
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "create owner",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/users",
+      "auth": "admin_jwt",
+      "json": {
+        "username": "olga",
+        "password": "owner-pass-1",
+        "role": "owner"
+      },
+      "capture": {
+        "owner_id": "body.id"
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "create duplicate username",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/users",
+      "auth": "admin_jwt",
+      "json": {
+        "username": "milo",
+        "password": "x"
+      },
+      "expect": {
+        "status": 409
+      }
+    },
+    {
+      "name": "create with invalid role",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/users",
+      "auth": "admin_jwt",
+      "json": {
+        "username": "ivan",
+        "role": "root"
+      },
+      "expect": {
+        "status": 400
+      }
+    },
+    {
+      "name": "create without username",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/users",
+      "auth": "admin_jwt",
+      "json": {
+        "password": "x"
+      },
+      "expect": {
+        "status": 400
+      }
+    },
+    {
+      "name": "guest login (read)",
+      "do": "login",
+      "password": "guest-pass-1",
+      "username": "gina",
+      "as": "guest_jwt",
+      "expect": {
+        "status": 200,
+        "body.scopes": [
+          "read"
+        ]
+      }
+    },
+    {
+      "name": "member login (read, write)",
+      "do": "login",
+      "password": "member-pass-1",
+      "username": "milo",
+      "as": "member_jwt",
+      "expect": {
+        "status": 200,
+        "body.scopes": [
+          "read",
+          "write"
+        ]
+      }
+    },
+    {
+      "name": "owner login (all scopes)",
+      "do": "login",
+      "password": "owner-pass-1",
+      "username": "olga",
+      "as": "owner_jwt",
+      "expect": {
+        "status": 200,
+        "body.scopes": [
+          "read",
+          "write",
+          "admin"
+        ]
+      }
+    },
+    {
+      "name": "register hardware (auth-exempt)",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/register",
+      "body_ref": "hardware",
+      "body_patch": {
+        "api_token": null
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "read: no credentials",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/nodes",
+      "expect": {
+        "status": 401
+      }
+    },
+    {
+      "name": "read: malformed bearer",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/nodes",
+      "headers": {
+        "Authorization": "Bearer not-a-jwt"
+      },
+      "expect": {
+        "status": 401
+      }
+    },
+    {
+      "name": "read: guest allowed",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/nodes",
+      "auth": "guest_jwt",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "write: guest denied token rotation",
+      "do": "http",
+      "method": "PUT",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local./token",
+      "auth": "guest_jwt",
+      "json": {},
+      "expect": {
+        "status": 403,
+        "body.detail.code": "insufficient_scope"
+      }
+    },
+    {
+      "name": "write: guest denied focus switch",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local./activate",
+      "auth": "guest_jwt",
+      "expect": {
+        "status": 403
+      }
+    },
+    {
+      "name": "write: member allowed focus switch",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local./activate",
+      "auth": "member_jwt",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "write: member allowed token rotation",
+      "do": "http",
+      "method": "PUT",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local./token",
+      "auth": "member_jwt",
+      "json": {
+        "token": "replay-member-rotated"
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "admin: member denied user creation",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/users",
+      "auth": "member_jwt",
+      "json": {
+        "username": "mallory"
+      },
+      "expect": {
+        "status": 403
+      }
+    },
+    {
+      "name": "admin: guest denied user list",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/users",
+      "auth": "guest_jwt",
+      "expect": {
+        "status": 403
+      }
+    },
+    {
+      "name": "admin: member denied user list",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/users",
+      "auth": "member_jwt",
+      "expect": {
+        "status": 403
+      }
+    },
+    {
+      "name": "admin: owner allowed user creation",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/users",
+      "auth": "owner_jwt",
+      "json": {
+        "username": "tess",
+        "password": "temp-pass-1"
+      },
+      "capture": {
+        "temp_id": "body.id"
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "me as guest",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/users/me",
+      "auth": "guest_jwt",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "me as member",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/users/me",
+      "auth": "member_jwt",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "me as legacy admin (sub=admin)",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/users/me",
+      "auth": "admin_jwt",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "me without credentials",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/users/me",
+      "expect": {
+        "status": 401
+      }
+    },
+    {
+      "name": "get user as owner",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/users/${guest_id}",
+      "auth": "owner_jwt",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "get unknown user",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/users/00000000-0000-4000-8000-000000000000",
+      "auth": "owner_jwt",
+      "expect": {
+        "status": 404
+      }
+    },
+    {
+      "name": "member updates own profile",
+      "do": "http",
+      "method": "PUT",
+      "path": "/api/v1/users/${member_id}",
+      "auth": "member_jwt",
+      "json": {
+        "display_name": "Milo M"
+      },
+      "expect": {
+        "status": 403
+      },
+      "defect": "D6",
+      "note": "handler allows self-update but the middleware maps /api/v1/users/* to admin"
+    },
+    {
+      "name": "owner changes member role",
+      "do": "http",
+      "method": "PUT",
+      "path": "/api/v1/users/${member_id}",
+      "auth": "owner_jwt",
+      "json": {
+        "role": "guest"
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "member JWT keeps write after role change",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local./activate",
+      "auth": "member_jwt",
+      "expect": {
+        "status": 200
+      },
+      "defect": "D3",
+      "note": "scopes are fixed in the JWT until expiry"
+    },
+    {
+      "name": "owner updates unknown user",
+      "do": "http",
+      "method": "PUT",
+      "path": "/api/v1/users/00000000-0000-4000-8000-000000000000",
+      "auth": "owner_jwt",
+      "json": {
+        "display_name": "x"
+      },
+      "expect": {
+        "status": 404
+      }
+    },
+    {
+      "name": "delete guest",
+      "do": "http",
+      "method": "DELETE",
+      "path": "/api/v1/users/${guest_id}",
+      "auth": "owner_jwt",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "deleted user's JWT still reads nodes",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/nodes",
+      "auth": "guest_jwt",
+      "expect": {
+        "status": 200
+      },
+      "defect": "D3"
+    },
+    {
+      "name": "deleted user's me",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/users/me",
+      "auth": "guest_jwt",
+      "expect": {
+        "status": 404
+      }
+    },
+    {
+      "name": "deleted user cannot log in",
+      "do": "login",
+      "password": "guest-pass-1",
+      "username": "gina",
+      "expect": {
+        "status": 401
+      }
+    },
+    {
+      "name": "delete unknown user",
+      "do": "http",
+      "method": "DELETE",
+      "path": "/api/v1/users/00000000-0000-4000-8000-000000000000",
+      "auth": "owner_jwt",
+      "expect": {
+        "status": 404
+      }
+    },
+    {
+      "name": "admin: member denied user deletion",
+      "do": "http",
+      "method": "DELETE",
+      "path": "/api/v1/users/${temp_id}",
+      "auth": "member_jwt",
+      "expect": {
+        "status": 403
+      }
+    },
+    {
+      "name": "status as member",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/status",
+      "auth": "member_jwt",
+      "expect": {
+        "status": 200
+      }
+    }
+  ]
+}

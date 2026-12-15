@@ -1,0 +1,338 @@
+{
+  "name": "restart-recovery",
+  "profile": "auth",
+  "description": "Controller restart mid-sequence: what survives (token store, users, JWT key, nodes_meta, scenarios) and what is lost (registry, focus, active scenario), then recovery by re-registration.",
+  "steps": [
+    {
+      "name": "legacy admin login",
+      "do": "login",
+      "password": "replay-admin-password-0",
+      "as": "admin_jwt"
+    },
+    {
+      "name": "register hardware with api_token",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/register",
+      "body_ref": "hardware",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "register vm without api_token",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/register",
+      "body_ref": "vm",
+      "body_patch": {
+        "api_token": null
+      },
+      "capture": {
+        "vm_enroll": "body.node_enrollment_token"
+      }
+    },
+    {
+      "name": "register desktop",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/register",
+      "body_ref": "desktop",
+      "capture": {
+        "desk_enroll": "body.node_enrollment_token"
+      }
+    },
+    {
+      "name": "rotate vm token",
+      "do": "http",
+      "method": "PUT",
+      "path": "/api/v1/nodes/vm-1._ozma._udp.local./token",
+      "auth": "admin_jwt",
+      "json": {},
+      "capture": {
+        "vm_rot": "body.token"
+      }
+    },
+    {
+      "name": "activate hardware",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local./activate",
+      "auth": "admin_jwt",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "create scenario work",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/scenarios",
+      "auth": "admin_jwt",
+      "query": {
+        "scenario_id": "work"
+      },
+      "json": {
+        "name": "Work",
+        "node_id": "vm-1._ozma._udp.local."
+      }
+    },
+    {
+      "name": "activate scenario work",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/scenarios/work/activate",
+      "auth": "admin_jwt",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "create member",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/users",
+      "auth": "admin_jwt",
+      "json": {
+        "username": "milo",
+        "password": "member-pass-1",
+        "role": "member"
+      }
+    },
+    {
+      "name": "member login",
+      "do": "login",
+      "password": "member-pass-1",
+      "username": "milo",
+      "as": "member_jwt"
+    },
+    {
+      "name": "status before restart",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/status",
+      "auth": "admin_jwt",
+      "expect": {
+        "status": 200,
+        "body.active_node_id": "vm-1._ozma._udp.local."
+      }
+    },
+    {
+      "name": "controller restart",
+      "do": "restart"
+    },
+    {
+      "name": "JWT from before the restart is still valid; registry is empty",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/nodes",
+      "auth": "admin_jwt",
+      "expect": {
+        "status": 200,
+        "body.active_node_id": null
+      },
+      "defect": "D4"
+    },
+    {
+      "name": "status after restart",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/status",
+      "auth": "admin_jwt",
+      "expect": {
+        "status": 200,
+        "body.active_scenario_id": null
+      },
+      "defect": "D4"
+    },
+    {
+      "name": "heartbeat from a node registered before the restart",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/heartbeat",
+      "json": {
+        "node_id": "hw-1._ozma._udp.local."
+      },
+      "expect": {
+        "status": 404
+      },
+      "defect": "D4",
+      "note": "ozma-node's heartbeat_loop only logs a rejected heartbeat and never re-registers, so a direct-registered node stays absent after a controller restart"
+    },
+    {
+      "name": "token metadata for a stored token while the node is absent",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/nodes/vm-1._ozma._udp.local./token",
+      "auth": "admin_jwt",
+      "expect": {
+        "status": 404
+      }
+    },
+    {
+      "name": "revoke a stored token while the node is absent",
+      "do": "http",
+      "method": "DELETE",
+      "path": "/api/v1/nodes/vm-1._ozma._udp.local./token",
+      "auth": "admin_jwt",
+      "expect": {
+        "status": 404
+      },
+      "defect": "D8",
+      "note": "token routes require a registered node, so a leaked token cannot be revoked until the node re-registers"
+    },
+    {
+      "name": "rotated vm token survives the restart",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/turn/credentials",
+      "query": {
+        "node_id": "vm-1._ozma._udp.local."
+      },
+      "headers": {
+        "Authorization": "Bearer ${vm_rot}"
+      }
+    },
+    {
+      "name": "superseded vm enrollment token stays rejected",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/turn/credentials",
+      "query": {
+        "node_id": "vm-1._ozma._udp.local."
+      },
+      "headers": {
+        "Authorization": "Bearer ${vm_enroll}"
+      },
+      "expect": {
+        "status": 401
+      }
+    },
+    {
+      "name": "member JWT survives the restart",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/users/me",
+      "auth": "member_jwt",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "re-register hardware",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/register",
+      "body_ref": "hardware",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "re-register vm without vm_guest_ip",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/register",
+      "body_ref": "vm",
+      "body_patch": {
+        "api_token": "${vm_enroll}",
+        "vm_guest_ip": null,
+        "vm_ip": null
+      },
+      "expect": {
+        "status": 200,
+        "body.node.vm_guest_ip": "10.0.0.42"
+      },
+      "note": "ozma-node sends its stored node token (the enrollment token; it never learns the operator rotation) as api_token; nodes_meta.json restores vm_guest_ip"
+    },
+    {
+      "name": "re-register desktop",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/register",
+      "body_ref": "desktop",
+      "note": "ozma-node sends its stored enrollment token; the store already has it, so nothing new is returned",
+      "body_patch": {
+        "api_token": "${desk_enroll}"
+      }
+    },
+    {
+      "name": "token metadata after recovery",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/nodes/vm-1._ozma._udp.local./token",
+      "auth": "admin_jwt",
+      "expect": {
+        "status": 200,
+        "body.source": "rotation"
+      }
+    },
+    {
+      "name": "heartbeat after re-registration",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/heartbeat",
+      "json": {
+        "node_id": "hw-1._ozma._udp.local."
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "scenarios persisted, activation lost",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/scenarios",
+      "auth": "admin_jwt",
+      "expect": {
+        "status": 200,
+        "body.active_id": null
+      }
+    },
+    {
+      "name": "re-establish focus",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local./activate",
+      "auth": "admin_jwt",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "nodes after recovery",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/nodes",
+      "auth": "admin_jwt",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "second restart",
+      "do": "restart"
+    },
+    {
+      "name": "registry is empty again",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/nodes",
+      "auth": "admin_jwt",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "member can still log in",
+      "do": "login",
+      "password": "member-pass-1",
+      "username": "milo",
+      "as": "member_jwt2",
+      "expect": {
+        "status": 200
+      }
+    }
+  ]
+}

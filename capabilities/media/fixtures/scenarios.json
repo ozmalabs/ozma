@@ -1,0 +1,66 @@
+{
+  "schema": "org.ozma.controller-migration.media-fixture-scenarios/1",
+  "baseline": "Python controller; sanitized deterministic inputs only",
+  "scenarios": [
+    {
+      "id": "catalog.scoped-read",
+      "source": "tests/unit/controller/test_media_catalog_runtime.py::test_catalog_search_api_requires_matching_named_user_and_returns_scoped_page",
+      "input_class": "named principal, matching configured provider user, bounded catalog query",
+      "assertions": ["authorized principal receives only its scoped page", "different principal is denied", "provider item IDs remain stable"]
+    },
+    {
+      "id": "catalog.seerr-scoped-discovery",
+      "source": "tests/unit/controller/test_media_catalog_runtime.py::test_seerr_discovery_is_read_only_stable_and_viewer_bound",
+      "input_class": "viewer-bound Seerr search with synthetic work identifiers",
+      "assertions": ["discovery performs no provider mutation", "result is bound to requesting viewer", "ordering is deterministic"]
+    },
+    {
+      "id": "provider.failure-partial-results",
+      "source": "controller/tests/test_media_router.py::test_play_uses_available_provider_results_and_marks_them_partial",
+      "input_class": "one provider fails while another returns a match",
+      "assertions": ["available result remains usable", "result is marked partial", "failure details are not logged"]
+    },
+    {
+      "id": "provider.failure-no-false-no-match",
+      "source": "controller/tests/test_media_router.py::test_play_does_not_report_no_match_when_a_provider_failed",
+      "input_class": "all candidate providers fail before a definitive empty result",
+      "assertions": ["outcome is provider failure or unknown", "outcome is not no-match", "no provider mutation is retried"]
+    },
+    {
+      "id": "playback.ambiguous-decision",
+      "source": "controller/tests/test_media_router.py::test_same_year_same_title_items_remain_ambiguous_and_never_play",
+      "input_class": "two same-title, same-year candidates with distinct provider IDs",
+      "assertions": ["decision remains ambiguous", "receiver is not opened", "candidate identities are preserved"]
+    },
+    {
+      "id": "playback.lost-open-reply",
+      "source": "controller/tests/test_media_router.py::test_lost_kodi_open_reply_is_unknown_and_never_retried",
+      "input_class": "receiver accepts open but transport reply is lost",
+      "assertions": ["outcome is unknown", "open is not retried", "fulfilment is not inferred"]
+    },
+    {
+      "id": "playback.receiver-readback",
+      "source": "controller/tests/test_media_router.py::test_playback_observation_confirms_selected_library_item",
+      "input_class": "receiver readback identifies selected library item and advancing position",
+      "assertions": ["matching playback is confirmed", "different active item is not confirmed", "missing readback remains unknown"]
+    },
+    {
+      "id": "recovery.seerr-lost-reply",
+      "source": "controller/tests/test_voice_seerr.py::test_seerr_reconciles_an_accepted_lost_reply_without_resubmitting",
+      "input_class": "request accepted upstream; response lost; status readback finds request",
+      "assertions": ["existing request is reconciled", "request is not duplicated", "durable acquisition identity is retained"]
+    },
+    {
+      "id": "recovery.ambiguous-status",
+      "source": "controller/tests/test_voice_seerr.py::test_seerr_keeps_a_lost_reply_unknown_when_status_readback_is_negative",
+      "input_class": "request reply lost and status readback does not prove acceptance or rejection",
+      "assertions": ["state remains unknown", "request is not resubmitted", "acquisition is not discarded"]
+    },
+    {
+      "id": "delivery.range-and-grant",
+      "source": "tests/unit/controller/test_media_catalog_runtime.py::test_native_media_offer_serves_authenticated_single_byte_ranges",
+      "input_class": "viewer-scoped offer and one valid single-byte-range request",
+      "assertions": ["grant scope is enforced", "range status and content-range are exact", "revoked grant is denied"]
+    }
+  ]
+}

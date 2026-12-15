@@ -1,0 +1,419 @@
+{
+  "boot": {
+    "events": [],
+    "state": {
+      "controller-jwt.key": {
+        "mode": "0600",
+        "redacted": "key material"
+      },
+      "controller-master.key": {
+        "mode": "0600",
+        "redacted": "key material"
+      },
+      "mesh_network.json": {
+        "ignored": "mesh-connect state written by build_app; random ULA prefix"
+      }
+    }
+  },
+  "description": "Native node session and Setup plan routes (core, but proxied to the node HTTP API): only the controller-side rejections that need no node, for an unknown node and a node registered without an HTTP API port.",
+  "format": 1,
+  "profile": "open",
+  "profile_config": {
+    "admin_password": "",
+    "auth_enabled": false,
+    "node_api_token": ""
+  },
+  "scenario": "node-sessions-errors",
+  "steps": [
+    {
+      "do": "http",
+      "events": [
+        {
+          "node": {
+            "capabilities": [
+              "hid"
+            ],
+            "display_outputs": [],
+            "fw_version": "0.0.9",
+            "host": "192.0.2.40",
+            "hw": "rpi4",
+            "id": "legacy-1._ozma._udp.local.",
+            "last_seen": "<time:last_seen:1>",
+            "machine_class": "workstation",
+            "mesh_transports": [
+              "wg"
+            ],
+            "port": 7331,
+            "proto_major": 1,
+            "proto_minor": 0,
+            "proto_version": 1,
+            "role": "compute"
+          },
+          "type": "node.online"
+        }
+      ],
+      "index": 1,
+      "name": "register legacy node without api_port",
+      "request": {
+        "json": {
+          "cap": "hid",
+          "fw": "0.0.9",
+          "host": "192.0.2.40",
+          "hw": "rpi4",
+          "id": "legacy-1._ozma._udp.local.",
+          "port": 7331,
+          "proto": "1",
+          "role": "compute"
+        },
+        "method": "POST",
+        "path": "/api/v1/nodes/register"
+      },
+      "response": {
+        "body": {
+          "node": {
+            "capabilities": [
+              "hid"
+            ],
+            "display_outputs": [],
+            "fw_version": "0.0.9",
+            "host": "192.0.2.40",
+            "hw": "rpi4",
+            "id": "legacy-1._ozma._udp.local.",
+            "last_seen": "<time:last_seen:1>",
+            "machine_class": "workstation",
+            "mesh_transports": [
+              "wg"
+            ],
+            "port": 7331,
+            "proto_major": 1,
+            "proto_minor": 0,
+            "proto_version": 1,
+            "role": "compute"
+          },
+          "ok": true
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 404
+      },
+      "expect_ok": true,
+      "index": 2,
+      "name": "session availability, unknown node",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/nodes/ghost-9._ozma._udp.local./session-availability"
+      },
+      "response": {
+        "body": {
+          "detail": "Node not found"
+        },
+        "content_type": "application/json",
+        "status": 404
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 404
+      },
+      "expect_ok": true,
+      "index": 3,
+      "name": "create session, unknown node",
+      "request": {
+        "json": {},
+        "method": "POST",
+        "path": "/api/v1/nodes/ghost-9._ozma._udp.local./sessions"
+      },
+      "response": {
+        "body": {
+          "detail": "Node not found"
+        },
+        "content_type": "application/json",
+        "status": 404
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 404
+      },
+      "expect_ok": true,
+      "index": 4,
+      "name": "get session, unknown node",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/nodes/ghost-9._ozma._udp.local./sessions/s1"
+      },
+      "response": {
+        "body": {
+          "detail": "Node not found"
+        },
+        "content_type": "application/json",
+        "status": 404
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 404
+      },
+      "expect_ok": true,
+      "index": 5,
+      "name": "start session, unknown node",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/nodes/ghost-9._ozma._udp.local./sessions/s1/start"
+      },
+      "response": {
+        "body": {
+          "detail": "Node not found"
+        },
+        "content_type": "application/json",
+        "status": 404
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 404
+      },
+      "expect_ok": true,
+      "index": 6,
+      "name": "stop session, unknown node",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/nodes/ghost-9._ozma._udp.local./sessions/s1/stop"
+      },
+      "response": {
+        "body": {
+          "detail": "Node not found"
+        },
+        "content_type": "application/json",
+        "status": 404
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 404
+      },
+      "expect_ok": true,
+      "index": 7,
+      "name": "setup plan, unknown node",
+      "request": {
+        "json": {},
+        "method": "POST",
+        "path": "/api/v1/nodes/ghost-9._ozma._udp.local./setup-plans"
+      },
+      "response": {
+        "body": {
+          "detail": "Node not found"
+        },
+        "content_type": "application/json",
+        "status": 404
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 404
+      },
+      "expect_ok": true,
+      "index": 8,
+      "name": "accept setup plan, unknown node",
+      "request": {
+        "json": {
+          "alternative_id": "x"
+        },
+        "method": "POST",
+        "path": "/api/v1/nodes/ghost-9._ozma._udp.local./setup-plans/p1/accept"
+      },
+      "response": {
+        "body": {
+          "detail": "Node not found"
+        },
+        "content_type": "application/json",
+        "status": 404
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 503
+      },
+      "expect_ok": true,
+      "index": 9,
+      "name": "session availability, node without api_port",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/nodes/legacy-1._ozma._udp.local./session-availability"
+      },
+      "response": {
+        "body": {
+          "detail": "Node has no HTTP API"
+        },
+        "content_type": "application/json",
+        "status": 503
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 503
+      },
+      "expect_ok": true,
+      "index": 10,
+      "name": "create session, node without api_port",
+      "request": {
+        "json": {},
+        "method": "POST",
+        "path": "/api/v1/nodes/legacy-1._ozma._udp.local./sessions"
+      },
+      "response": {
+        "body": {
+          "detail": "Node has no HTTP API"
+        },
+        "content_type": "application/json",
+        "status": 503
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 503
+      },
+      "expect_ok": true,
+      "index": 11,
+      "name": "get session, node without api_port",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/nodes/legacy-1._ozma._udp.local./sessions/s1"
+      },
+      "response": {
+        "body": {
+          "detail": "Node has no HTTP API"
+        },
+        "content_type": "application/json",
+        "status": 503
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 503
+      },
+      "expect_ok": true,
+      "index": 12,
+      "name": "start session, node without api_port",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/nodes/legacy-1._ozma._udp.local./sessions/s1/start"
+      },
+      "response": {
+        "body": {
+          "detail": "Node has no HTTP API"
+        },
+        "content_type": "application/json",
+        "status": 503
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 503
+      },
+      "expect_ok": true,
+      "index": 13,
+      "name": "stop session, node without api_port",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/nodes/legacy-1._ozma._udp.local./sessions/s1/stop"
+      },
+      "response": {
+        "body": {
+          "detail": "Node has no HTTP API"
+        },
+        "content_type": "application/json",
+        "status": 503
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 503
+      },
+      "expect_ok": true,
+      "index": 14,
+      "name": "setup plan, node without api_port",
+      "request": {
+        "json": {},
+        "method": "POST",
+        "path": "/api/v1/nodes/legacy-1._ozma._udp.local./setup-plans"
+      },
+      "response": {
+        "body": {
+          "detail": "Node has no HTTP API"
+        },
+        "content_type": "application/json",
+        "status": 503
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 503
+      },
+      "expect_ok": true,
+      "index": 15,
+      "name": "accept setup plan, node without api_port",
+      "request": {
+        "json": {
+          "alternative_id": "x"
+        },
+        "method": "POST",
+        "path": "/api/v1/nodes/legacy-1._ozma._udp.local./setup-plans/p1/accept"
+      },
+      "response": {
+        "body": {
+          "detail": "Node has no HTTP API"
+        },
+        "content_type": "application/json",
+        "status": 503
+      },
+      "state": "unchanged"
+    }
+  ]
+}

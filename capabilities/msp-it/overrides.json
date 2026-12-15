@@ -1,0 +1,698 @@
+{
+  "$comment": "Handwritten refinements for K-msp-it. Checked against controller/itsm.py, license_manager.py, mdm_bridge.py, saas_management.py, msp_dashboard.py, msp_portal.py, provisioning.py, fleet_manager.py, onboarding.py, software_inventory.py, node_component_distribution.py, update_manager.py, the auth middleware exemptions (api.py:912-945), main.py:629-650, 683-687, 975-981, and the msp-it handlers in controller/api.py (licenses and SaaS 14900-15010, SaaS management 16100-16180, node components 19020-19053).",
+  "notes": [
+    "msp-it groups ITSM (`ITSMManager`: tickets, AI triage tiers, SLAs, on-call escalation, external ITSM push), licence and SaaS management (`LicenseManager`, `SaaSManager`), the MDM bridge (Google Workspace, Intune, Jamf), the MSP multi-tenant dashboard and portal, provisioning, software inventory, node component distribution (signed native component releases pulled by nodes with a per-node update credential) and OTA update management (`update_manager`).",
+    "Dormant code the contract does not promise: `onboarding.OnboardingManager` and `fleet_manager.FleetManager` are never imported (their `state.events` and `state.nodes` edges are dead); `ProvisioningManager` stores `state`, `_automation`, `_screen_mgr`, `_guacamole` and `_notifier` (`main.py:338, 976-979`) and reads none of them.",
+    "Legacy behaviour to reproduce or consciously change:\n\n1. Two handlers serve `GET /api/v1/saas/offboarding/{...}`: `{user_id}` with `LicenseManager.offboarding_checklist` (`api.py:14992`) and `{user_email}` with `SaaSManager.create_offboarding_checklist` (`api.py:16135`). FastAPI matches the first registered, so only the licence-manager checklist is reachable today; the SaaS one is dead (MSP-OFFBOARDING).\n2. `POST /api/v1/software/hosts/{host_id}/inventory` is exempt from authentication (`api.py:912-918`) and its handler checks nothing (`software_inventory.py:542-551`): any caller can replace any host's inventory.\n3. The node component pull and status routes are exempt from user authentication and check a per-node bearer credential that msp-it itself stores as a SHA-256 (`node_component_distribution.py:379-387, 460-464`). The contract replaces it with the core node principal (route `principals: [\"node\"]`, MSP-NODE-CREDENTIAL resolved).\n4. Node component administration answers 503 when controller authentication is disabled (`_require_node_component_admin`, `api.py:19039-19044`); under A4 the capability reads `auth_enabled` from core `controller.info` to keep that rule.\n5. `POST /api/v1/node-components/releases` requires `Content-Length` and rejects uploads over 128 MiB plus 2 MiB of form overhead (`node_component_distribution.py:466-478`); the route's `max_body_bytes` keeps that limit."
+  ],
+  "routes": {
+    "POST /api/v1/node-components/releases": {
+      "max_body_bytes": 136314880,
+      "timeout_ms": 300000,
+      "reason": "`_require_node_component_admin(request, SCOPE_ADMIN)` (`api.py:19039-19050`) is passed to the distribution router as `require_scope` with `admin_scope=SCOPE_ADMIN`; every administration handler calls `require_scope(request, admin_scope)` (`node_component_distribution.py:468`). The generator does not resolve the injected scope argument, so it reported the middleware scope. Legacy limit `_MAX_ARTIFACT_BYTES` (128 MiB) plus 2 MiB of multipart overhead (`node_component_distribution.py:473`); uploads of that size need more than the 30 s default",
+      "scope": "admin"
+    },
+    "GET /api/v1/node-components/releases": {
+      "scope": "admin",
+      "reason": "`_require_node_component_admin(request, SCOPE_ADMIN)` (`api.py:19039-19050`) is passed to the distribution router as `require_scope` with `admin_scope=SCOPE_ADMIN`; every administration handler calls `require_scope(request, admin_scope)` (`node_component_distribution.py:503`). The generator does not resolve the injected scope argument, so it reported the middleware scope"
+    },
+    "GET /api/v1/node-components/statuses": {
+      "scope": "admin",
+      "reason": "`_require_node_component_admin(request, SCOPE_ADMIN)` (`api.py:19039-19050`) is passed to the distribution router as `require_scope` with `admin_scope=SCOPE_ADMIN`; every administration handler calls `require_scope(request, admin_scope)` (`node_component_distribution.py:508`). The generator does not resolve the injected scope argument, so it reported the middleware scope"
+    },
+    "GET /api/v1/node-components/statuses/{node_id}": {
+      "scope": "admin",
+      "reason": "`_require_node_component_admin(request, SCOPE_ADMIN)` (`api.py:19039-19050`) is passed to the distribution router as `require_scope` with `admin_scope=SCOPE_ADMIN`; every administration handler calls `require_scope(request, admin_scope)` (`node_component_distribution.py:513`). The generator does not resolve the injected scope argument, so it reported the middleware scope"
+    },
+    "POST /api/v1/node-components/assignments/{node_id}": {
+      "scope": "admin",
+      "reason": "`_require_node_component_admin(request, SCOPE_ADMIN)` (`api.py:19039-19050`) is passed to the distribution router as `require_scope` with `admin_scope=SCOPE_ADMIN`; every administration handler calls `require_scope(request, admin_scope)` (`node_component_distribution.py:521`). The generator does not resolve the injected scope argument, so it reported the middleware scope"
+    },
+    "GET /api/v1/node-components/assignments/{node_id}": {
+      "scope": "admin",
+      "reason": "`_require_node_component_admin(request, SCOPE_ADMIN)` (`api.py:19039-19050`) is passed to the distribution router as `require_scope` with `admin_scope=SCOPE_ADMIN`; every administration handler calls `require_scope(request, admin_scope)` (`node_component_distribution.py:532`). The generator does not resolve the injected scope argument, so it reported the middleware scope"
+    },
+    "DELETE /api/v1/node-components/releases/{release_id}": {
+      "scope": "admin",
+      "reason": "`_require_node_component_admin(request, SCOPE_ADMIN)` (`api.py:19039-19050`) is passed to the distribution router as `require_scope` with `admin_scope=SCOPE_ADMIN`; every administration handler calls `require_scope(request, admin_scope)` (`node_component_distribution.py:537`). The generator does not resolve the injected scope argument, so it reported the middleware scope"
+    },
+    "POST /api/v1/node-components/credentials/{node_id}": {
+      "scope": "admin",
+      "reason": "`_require_node_component_admin(request, SCOPE_ADMIN)` (`api.py:19039-19050`) is passed to the distribution router as `require_scope` with `admin_scope=SCOPE_ADMIN`; every administration handler calls `require_scope(request, admin_scope)` (`node_component_distribution.py:548`). The generator does not resolve the injected scope argument, so it reported the middleware scope"
+    },
+    "DELETE /api/v1/node-components/credentials/{node_id}": {
+      "scope": "admin",
+      "reason": "`_require_node_component_admin(request, SCOPE_ADMIN)` (`api.py:19039-19050`) is passed to the distribution router as `require_scope` with `admin_scope=SCOPE_ADMIN`; every administration handler calls `require_scope(request, admin_scope)` (`node_component_distribution.py:557`). The generator does not resolve the injected scope argument, so it reported the middleware scope"
+    },
+    "GET /api/v1/node-components/nodes/{node_id}/artifacts/{release_id}": {
+      "scope": "read",
+      "principals": [
+        "node"
+      ],
+      "timeout_ms": 300000,
+      "reason": "Node-facing: the middleware exempts the node pull routes (`component_node_pull`, `api.py:933-940`) and `node_token` (`node_component_distribution.py:460-464`) checks msp-it's own per-node update credential. Decided in MSP-NODE-CREDENTIAL (resolved by A4.4): the route keeps its ordinary scope and declares `principals: [\"node\"]` (core NODE-PRINCIPAL), so the edge accepts the node's core node token and forwards `principal = {kind: node, id}`; the handler requires `principal.id == node_id` and refuses `controller`. Artifacts are up to 128 MiB (`_MAX_ARTIFACT_BYTES`), beyond the 30 s default."
+    },
+    "GET /api/v1/node-components/nodes/{node_id}/catalog": {
+      "scope": "read",
+      "principals": [
+        "node"
+      ],
+      "reason": "Node-facing: the middleware exempts the node pull routes (`component_node_pull`, `api.py:933-940`) and `node_token` (`node_component_distribution.py:460-464`) checks msp-it's own per-node update credential. Decided in MSP-NODE-CREDENTIAL (resolved by A4.4): the route keeps its ordinary scope and declares `principals: [\"node\"]` (core NODE-PRINCIPAL), so the edge accepts the node's core node token and forwards `principal = {kind: node, id}`; the handler requires `principal.id == node_id` and refuses `controller`."
+    },
+    "POST /api/v1/node-components/nodes/{node_id}/status": {
+      "scope": "write",
+      "principals": [
+        "node"
+      ],
+      "reason": "Node-facing: the middleware exempts the node pull routes (`component_node_pull`, `api.py:933-940`) and `node_token` (`node_component_distribution.py:460-464`) checks msp-it's own per-node update credential. Decided in MSP-NODE-CREDENTIAL (resolved by A4.4): the route keeps its ordinary scope and declares `principals: [\"node\"]` (core NODE-PRINCIPAL), so the edge accepts the node's core node token and forwards `principal = {kind: node, id}`; the handler requires `principal.id == node_id` and refuses `controller`."
+    }
+  },
+  "requires_remove": {
+    "remote-access": "The only A2 edge is `provision_mgr._guacamole = guac_mgr` (`main.py:978`); `provisioning.py` never reads `_guacamole`.",
+    "rpa-vision": "The only A2 edge is `provision_mgr._automation = auto_engine` (`main.py:976`); `provisioning.py` never reads `_automation`.",
+    "screens": "A2 has `provision_mgr._screen_mgr = screen_mgr` (`main.py:977`), never read, and the import of `asset_trust.domain_separated_v2_message` (`node_component_distribution.py:42`), a pure function that builds the domain-separated message for catalog signatures. The signature itself is core `identity.sign` with an explicit signing domain; the message builder belongs in the SDK (A6 signing domains), not in a screens RPC."
+  },
+  "requires_methods": {
+    "core": {
+      "methods": [
+        "controller.info",
+        "identity.sign",
+        "nodes.get",
+        "nodes.list",
+        "secrets.open",
+        "settings.get"
+      ],
+      "reason": "`identity.sign` for node component catalog signatures (`catalog_signing_key.sign`, `node_component_distribution.py:584`; A2 `transport.sign` at `api.py:19046`) and OTA envelopes; `nodes.list`/`nodes.get` for the MSP dashboard's node health and `fleet_manager` (`fleet_manager.py:113`, dormant); `secrets.open` for the integration credential leases; `settings.get` for the `settings` lease. `state.events` (the managers' `event_queue`) becomes the declared publications; `state.<reference>` at `main.py:338` is `ProvisioningManager(state=state)`, stored and never read; `controller.info` (`auth_enabled`) keeps the fail-closed rule of `_require_node_component_admin` (503 when controller authentication is off, `api.py:19039-19044`)"
+    },
+    "observability": {
+      "methods": [
+        "notifications.on_event",
+        "notifications.send_to_destinations"
+      ],
+      "reason": "Names as declared in observability's overrides. ITSM's human escalation sends to named destinations through the private `notifier._destinations` and `notifier._send(dest, topic, data, level)` (`itsm.py:944-951`), replaced by `notifications.send_to_destinations`, otherwise `notifier.on_event(topic, data)` (`itsm.py:953`). Licence alerts: `LicenseManager(on_alert=notifier.on_event)` (`main.py:635`) stays a direct call, msp-it calls `notifications.on_event` itself (observability subscribes to no producer topics, to keep the A3 layering). `provision_mgr._notifier` (`main.py:979`) is never read"
+    }
+  },
+  "rpc": {
+    "itsm.create_ticket": {
+      "legacy": [
+        "itsm.create_ticket"
+      ],
+      "location": "controller/itsm.py:587",
+      "consumers": [
+        "network-services",
+        "security-filtering"
+      ],
+      "description": "Create a ticket and start L1 triage; publishes `itsm.ticket.created`. Called by network scanning (findings, rogue devices), DLP incidents and threat intelligence. `priority` outside low/medium/high/critical becomes `medium`.",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "source",
+          "category",
+          "priority",
+          "subject",
+          "description"
+        ],
+        "properties": {
+          "source": {
+            "type": "string",
+            "description": "helpdesk, agent, user, alert, ocr_trigger, network_scan, dlp, threat_intelligence"
+          },
+          "category": {
+            "type": "string",
+            "description": "access_request, hardware, software, security, change, incident"
+          },
+          "priority": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "requester_user_id": {
+            "type": "string",
+            "default": "system"
+          },
+          "node_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "assignee_user_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          }
+        }
+      },
+      "response": {
+        "$ref": "#/$defs/msp-it.ticket"
+      }
+    },
+    "itsm.status": {
+      "legacy": [
+        "itsm.<reference>"
+      ],
+      "location": "controller/itsm.py:1078",
+      "consumers": [
+        "security-filtering"
+      ],
+      "description": "Ticket summary for the dashboard and compliance evidence (`compliance_reports.py:455`). The A2 edge is the manager injected whole into the compliance engine (`main.py:671`).",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "response": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "total",
+          "open",
+          "by_status",
+          "by_priority",
+          "sla_breached",
+          "pending_human",
+          "oncall_users",
+          "escalation_policies"
+        ],
+        "properties": {
+          "total": {
+            "type": "integer"
+          },
+          "open": {
+            "type": "integer"
+          },
+          "by_status": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer"
+            }
+          },
+          "by_priority": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer"
+            }
+          },
+          "sla_breached": {
+            "type": "integer"
+          },
+          "pending_human": {
+            "type": "integer"
+          },
+          "oncall_users": {
+            "type": "integer"
+          },
+          "escalation_policies": {
+            "type": "integer"
+          }
+        }
+      }
+    },
+    "license_manager.list_products": {
+      "legacy": [
+        "license_manager.<reference>"
+      ],
+      "location": "controller/license_manager.py:392",
+      "consumers": [
+        "security-filtering"
+      ],
+      "description": "Licensed software products as `LicensedProduct.to_dict()` (licence keys are never included). The compliance collector only counts them (`compliance_reports.py:443`).",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "response": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/msp-it.licensed_product"
+        }
+      }
+    },
+    "mdm_bridge.status": {
+      "legacy": [
+        "mdm_bridge.<reference>"
+      ],
+      "location": "controller/mdm_bridge.py:1325",
+      "consumers": [
+        "security-filtering"
+      ],
+      "description": "MDM device summary used as compliance evidence (`compliance_reports.py:426`).",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "response": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "provider",
+          "configured",
+          "total_devices",
+          "by_platform",
+          "compliant",
+          "noncompliant",
+          "vpn_pushed",
+          "compliance_gaps"
+        ],
+        "properties": {
+          "provider": {
+            "type": "string"
+          },
+          "configured": {
+            "type": "boolean"
+          },
+          "total_devices": {
+            "type": "integer"
+          },
+          "by_platform": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer"
+            }
+          },
+          "compliant": {
+            "type": "integer"
+          },
+          "noncompliant": {
+            "type": "integer"
+          },
+          "vpn_pushed": {
+            "type": "integer"
+          },
+          "compliance_gaps": {
+            "type": "integer"
+          }
+        }
+      }
+    },
+    "saas_management.status": {
+      "legacy": [
+        "saas_management.<reference>"
+      ],
+      "location": "controller/saas_management.py:846",
+      "consumers": [
+        "security-filtering"
+      ],
+      "description": "SaaS inventory summary used as compliance evidence (`compliance_reports.py:467`).",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "response": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "total_apps",
+          "approved",
+          "shadow_it",
+          "apps_with_cost_data",
+          "total_monthly_cost",
+          "renewals_next_30d",
+          "last_discovery",
+          "vendor_risk_count"
+        ],
+        "properties": {
+          "total_apps": {
+            "type": "integer"
+          },
+          "approved": {
+            "type": "integer"
+          },
+          "shadow_it": {
+            "type": "integer"
+          },
+          "apps_with_cost_data": {
+            "type": "integer"
+          },
+          "total_monthly_cost": {
+            "type": "number"
+          },
+          "renewals_next_30d": {
+            "type": "integer"
+          },
+          "last_discovery": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "vendor_risk_count": {
+            "type": "integer"
+          }
+        }
+      }
+    },
+    "saas_management.vendor_risk_summary": {
+      "legacy": [],
+      "location": "controller/saas_management.py:559",
+      "consumers": [
+        "security-filtering"
+      ],
+      "description": "Apps missing SOC 2, GDPR adequacy or a DPA (`compliance_reports.py:468`). Reached through the same whole-manager reference as `saas_management.status`.",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "response": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "app_id",
+            "name",
+            "gaps",
+            "data_categories"
+          ],
+          "properties": {
+            "app_id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "gaps": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "no_soc2",
+                  "no_gdpr_adequacy",
+                  "dpa_not_signed",
+                  "pii_without_dpa"
+                ]
+              }
+            },
+            "data_categories": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "defs": {
+    "msp-it.ticket": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "id",
+        "created_at",
+        "source",
+        "category",
+        "priority",
+        "subject",
+        "description",
+        "requester_user_id",
+        "status"
+      ],
+      "description": "`Ticket.to_dict()` (`itsm.py:152-183`); only the fields callers use are pinned.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "TKT-YYYY-NNNN"
+        },
+        "created_at": {
+          "type": "number"
+        },
+        "source": {
+          "type": "string"
+        },
+        "category": {
+          "type": "string"
+        },
+        "priority": {
+          "enum": [
+            "low",
+            "medium",
+            "high",
+            "critical"
+          ]
+        },
+        "subject": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "requester_user_id": {
+          "type": "string"
+        },
+        "assignee_user_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "node_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "type": "string"
+        }
+      }
+    },
+    "msp-it.licensed_product": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "vendor",
+        "version",
+        "license_type",
+        "seats_licensed",
+        "seats_active",
+        "purchase_date",
+        "renewal_date",
+        "annual_cost",
+        "notes",
+        "installed_nodes",
+        "days_to_renewal",
+        "utilisation_pct",
+        "wasted_seats"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "vendor": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "license_type": {
+          "type": "string"
+        },
+        "seats_licensed": {
+          "type": "integer"
+        },
+        "seats_active": {
+          "type": "integer"
+        },
+        "purchase_date": {
+          "type": "number"
+        },
+        "renewal_date": {
+          "type": "number"
+        },
+        "annual_cost": {
+          "type": "number"
+        },
+        "notes": {
+          "type": "string"
+        },
+        "installed_nodes": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "days_to_renewal": {
+          "type": [
+            "integer",
+            "number",
+            "null"
+          ]
+        },
+        "utilisation_pct": {
+          "type": "number"
+        },
+        "wasted_seats": {
+          "type": "integer"
+        }
+      }
+    }
+  },
+  "manifest": {
+    "entrypoint": "controller.itsm:ITSMManager",
+    "resources": [
+      {
+        "id": "settings",
+        "kind": "setting",
+        "name": "msp-it",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "state",
+        "kind": "storage",
+        "name": "msp-it/state",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "component-store",
+        "kind": "storage",
+        "name": "msp-it/node-components",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "integration-credentials",
+        "kind": "secret",
+        "name": "msp-it.integration-credentials",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "license-keys",
+        "kind": "secret",
+        "name": "msp-it.license-keys",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "component-node-credentials",
+        "kind": "secret",
+        "name": "msp-it.component-update-credentials",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "itsm-external",
+        "kind": "network",
+        "name": "external ITSM systems (ServiceNow, Jira, ...) and AI triage model endpoints",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "itsm-integrations"
+        }
+      },
+      {
+        "id": "mdm-providers",
+        "kind": "network",
+        "name": "Google Workspace, Microsoft Intune/Graph and Jamf APIs",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "mdm-providers"
+        }
+      },
+      {
+        "id": "saas-discovery",
+        "kind": "network",
+        "name": "Google and Microsoft admin APIs for SaaS discovery",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "cloud-admin-apis"
+        }
+      },
+      {
+        "id": "msp-clients",
+        "kind": "network",
+        "name": "client controllers of the MSP dashboard (health polls, bulk operations)",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "msp-client-controllers"
+        }
+      },
+      {
+        "id": "update-source",
+        "kind": "network",
+        "name": "OTA update manifests and artifacts",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "ota-update-source"
+        }
+      }
+    ]
+  },
+  "resource_notes": [
+    "`settings`: config keys of every manager (`Config`, `PortalConfig`, `OZMA_COMPONENT_CATALOG_KEY_ID`). Read only.",
+    "`state`: legacy `controller/itsm_data` (`tickets.json`, `itsm_config.json`), `license_data` (`products.json`, `saas.json`, `fired_alerts.json`), `mdm_data` (`mdm_bridge.json`, `mdm_devices.json`), `saas_data` (`apps.json`, `config.json`), `msp_data` (`clients.json`, `operations.json`, `health_cache.json`), `provisioning.json` and `software_data/inventory.json`.",
+    "`component-store`: node component releases, artifacts (up to 128 MiB each) and `index.json` with assignments and node credential hashes.",
+    "`integration-credentials`: ITSM, MDM and SaaS-discovery API credentials and the MSP client controller tokens, today plain fields in the config files. `license-keys`: `LicensedProduct.license_key` (\"stored at rest\", never logged). `component-node-credentials`: per-node component update tokens (stored as SHA-256 today).",
+    "Catalog and OTA signatures use core `identity.sign`; no signing key is leased."
+  ],
+  "sections": [
+    {
+      "title": "Unauthenticated and node-facing routes",
+      "body": [
+        "The middleware exempts four msp-it routes from user authentication (`api.py:912-945`). Three are node-facing and move to the core node principal (A4.4 route `principals: [\"node\"]`, MSP-NODE-CREDENTIAL resolved); one stays `auth: none`. Local policy must list msp-it and the write route `software.hosts.host_id.inventory.public`.",
+        "| Route ID | Methods | Legacy caller check | Contract |\n|---|---|---|---|\n| `node-components.nodes.node_id.catalog.read` | GET | `Authorization: Bearer <component update token>` checked against the node's stored hash | scope read, `principals: [\"node\"]`: the edge checks the core node token; the handler compares `principal.id` with `{node_id}` |\n| `node-components.nodes.node_id.artifacts.release_id.read` | GET | same | as above, `timeout_ms` 300000 |\n| `node-components.nodes.node_id.status.write` | POST | same | scope write, `principals: [\"node\"]` |\n| `software.hosts.host_id.inventory.public` | POST | none | `auth: none`, open to any caller as today (MSP-INVENTORY-OPEN) |"
+      ]
+    }
+  ],
+  "open_issues": [
+    {
+      "id": "MSP-OFFBOARDING",
+      "text": "`GET /api/v1/saas/offboarding/{user_email}` (`api.py:16135`) is a dead handler: FastAPI serves the first registered route of the same shape and method, `GET /api/v1/saas/offboarding/{user_id}` (`api.py:14992`), so only the licence-manager checklist is reachable today. The manifest keeps that behaviour: one route, `saas.offboarding.user_id.read`, and the `{user_email}` handler is declared in `dead_routes`, which the A3 route gate excludes explicitly. Proposal for later: merge the two handlers in `controller/api.py` into one `GET /api/v1/saas/offboarding/{user}` whose parameter is typed `oneOf` a user ID or an email address (`format: email`); it always returns the licence-manager `checklist` (keyed by user ID or e-mail as stored in `SaaSApp.users`) and, when the value is an email address and SaaS management is configured, adds the SaaS-management task list under a new `saas` key (`create_offboarding_checklist`). Then rerun the A3 generators, drop the `dead_routes` entry and regenerate."
+    },
+    {
+      "id": "MSP-INVENTORY-OPEN",
+      "text": "`POST /api/v1/software/hosts/{host_id}/inventory` is unauthenticated and unchecked: any caller can overwrite any host's software inventory, which feeds licence reconciliation and compliance. It stays `auth: none` to match the legacy code. A4.4 route `principals` (core NODE-PRINCIPAL) now gives the contract side: scope `write`, `principals: [\"node\"]`, and the handler checks that `principal.id` owns `host_id`. Remaining: the ozma-node reporter sends no credential (`ozma-node/src/software/report.rs:120`, plain POST), and `host_id` is not a node ID, so this needs a node change (send the core node token) and a host-to-node mapping before the route can require a node principal."
+    },
+    {
+      "id": "MSP-ARTIFACT-BYTES",
+      "text": "Component artifacts (up to 128 MiB) are served by `FileResponse` and uploaded as multipart forms. Under A4 they stream over the capability socket (`streamed: true` frames). They are not media, so this is allowed, but the core must honour `max_body_bytes` 136314880 on the upload and the 300 s timeouts set here; consider serving artifacts from a content-addressed data-plane URL instead."
+    }
+  ],
+  "events": {},
+  "dead_routes": {
+    "GET /api/v1/saas/offboarding/{user_email}": {
+      "reason": "FastAPI serves the first registered of two routes with the same shape and method: `GET /api/v1/saas/offboarding/{user_id}` (`api.py:14992`, licence-manager checklist) is registered before this handler (`api.py:16135`, SaaS-management checklist), so every request reaches the `{user_id}` handler and this one is unreachable today. Excluded for parity; the merge is proposed in MSP-OFFBOARDING.",
+      "shadowed_by": "GET /api/v1/saas/offboarding/{user_id}",
+      "issue": "MSP-OFFBOARDING"
+    }
+  },
+  "reviewed": {
+    "node_credential": {
+      "POST /api/v1/software/hosts/{host_id}/inventory": {
+        "decision": "Proposed in MSP-INVENTORY-OPEN: move to route `principals: [\"node\"]` (A4.4, scope write) and check that the node owns `host_id`; until the ozma-node reporter sends a credential, auth none, unauthenticated as the code is.",
+        "issue": "MSP-INVENTORY-OPEN"
+      }
+    }
+  },
+  "resolved_issues": [
+    {
+      "id": "MSP-NODE-CREDENTIAL",
+      "text": "The node component pull and status routes authenticate the node with msp-it's own per-node bearer token in `Authorization`, which the A4 core removes before forwarding. Decision (recorded for S-msp-it): use the core NODE-PRINCIPAL policy. The three routes stop being `auth: none` and declare `scope: read` (catalog, artifacts) and `scope: write` (status); local core policy lists them under `node_credentials` for msp-it; the edge validates the node's per-node token from the core token store and forwards `context.principal = {kind: node, id}`, and the handler checks that `principal.id` equals `{node_id}`. The separate component update token is retired (nodes already hold their core node token), and `POST /api/v1/node-components/credentials/{node_id}` becomes a no-op or is removed. Rejected alternative: a token in the body, which needs an agent change, puts a credential in logged payloads and cannot cover the GET artifact download. Until the legacy middleware exemption is replaced (an A3 change), the generated manifest keeps the three routes as `auth: none` and the generator still reports them.",
+      "resolution": "A4.4 route `principals` (revision 4 row 9, core NODE-PRINCIPAL). The three node pull and status routes are no longer `auth: none`: `node-components.nodes.node_id.catalog.read` and `...artifacts.release_id.read` (scope read) and `...status.write` (scope write) declare `principals: [\"node\"]`, and the handler checks `principal.id == node_id`. Follow-up work at S-msp-it, not a contract blocker: ozma-node's component updater authenticates with a separately provisioned update token (`ozma-node/src/component_update.rs:83-90`) and must send its core node token instead (N-x change); `POST /api/v1/node-components/credentials/{node_id}` and the `component-node-credentials` secret lease are retired then. Until S-msp-it the legacy worker serves the routes unchanged."
+    }
+  ]
+}

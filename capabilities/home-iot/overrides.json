@@ -1,0 +1,207 @@
+{
+  "$comment": "Handwritten refinements for K-home-iot. Checked against controller/kdeconnect.py, rgb.py, rgb_outputs.py, rgb_compositor.py, ambilight.py, iot_network.py, esphome_bridge.py, esphome_bridge_api.py, home_assistant_observer.py, the home-iot part of hardware_parity_api.py, main.py:291-310, 463-472, the ESPHome wiring in controller/api.py (18745-18782) and the middleware's `_required_scope` (api.py:816-822).",
+  "notes": [
+    "Home-iot groups RGB lighting (`RGBEngine` frames for scenario transitions, `RGBOutputManager` and its compositor pushing to node RGB zones, ambilight), KDE Connect phones (`KDEConnectBridge`: discovery on udp:1716, TLS on tcp:1716, notifications, telephony, ping, find, media control), IoT VLAN management (`IoTNetworkManager`: nftables, dnsmasq, onboarding exceptions), the ESPHome native-API bridge (`esphome_bridge`, enrolment and entity actions) and the read-only Home Assistant observer.",
+    "Cross-capability glue in main.py that becomes subscriptions: KDE Connect events are put on `state.events` and also drive RGB notes (`main.py:297-309`, internal to home-iot); rpa-vision's OCR trigger calls `rgb_out.compositor.set_system_alert` (`main.py:468-470`), which becomes the subscription to `org.ozma.controller.rpa-vision.ocr.trigger`; automation's `ScenarioManager` called `rgb_outputs.on_scenario_switch` and drove `rgb.run_transition(engine, state.events, ...)` with home-iot's `RGBEngine` (`scenarios.py:263, 311-323`), which becomes the subscription to `org.ozma.controller.automation.scenario.*`; observability's alert fan-out pinged phones through `kdeconnect._devices` (`alerts.py:292-297`), which becomes the subscription to `org.ozma.controller.observability.alert.created`. home-iot provides no RPC.",
+    "Legacy behaviour to reproduce or consciously change:\n\n1. `POST /api/v1/esphome/devices/{device_id}/entities/{entity_key}/action` needs the exact scope `esphome.action:<device_id>:<entity_key>` in the caller's scopes; admin does not imply it (`api.py:18752-18761`). The middleware returns that string as the route's scope (`api.py:819-822`).\n2. The body must match the entity family: `switch` takes exactly `{\"state\"}`, `number` exactly `{\"value\"}`, `button` an empty object; anything else is 422. An `idempotency-key` header deduplicates per caller.\n3. The `/api/v1/hardware-parity/node/rgb/graph/*` routes take a caller-supplied `node_url` and optional `api_token` and call that URL from the controller (`hardware_parity_api.py:171-221`); see HIOT-PARITY-SSRF.\n4. observability's alert fan-out reads `kdeconnect._devices` and calls `ping(device.id, ...)` (`alerts.py:292-296`), but `KDEDevice` has `device_id`, not `id`; the attribute error is swallowed, so alerts never reach phones today."
+  ],
+  "routes": {
+    "POST /api/v1/esphome/devices/{device_id}/entities/{entity_key}/action": {
+      "scope": "write",
+      "reason": "The legacy check is a named scope `esphome.action:<device_id>:<entity_key>` that must be listed in the caller's scopes (`_require_esphome_scope`, `api.py:18752`); A4 scopes are exactly read, write and admin (revision 3), so the manifest takes the lowest base scope that a POST needs (`write`) and the capability enforces the entity grant itself (HIOT-ESPHOME-GRANT). Under the legacy middleware a caller without the named scope never reached the handler; `write` alone must therefore not be sufficient"
+    }
+  },
+  "requires_remove": {
+    "nodes-proxy": "The only edge is the import of `node_parity_client.NodeParityClient` (`hardware_parity_api.py:20`), an HTTP client class used in-process against a caller-supplied node URL; no call into nodes-proxy's service, and nodes-proxy provides no RPC. The node calls become core `nodes.http` (HIOT-PARITY-SSRF), so no nodes-proxy requirement remains.",
+    "screens": "The only edge is the import of `display_importers.registry.import_source` (`hardware_parity_api.py:18`), a pure parser of SignalRGB/display import files used by `POST /api/v1/hardware-parity/node/rgb/graph/import`; no call into screens' service. Move the importer to a shared library or call a screens RPC once screens defines one.",
+    "observability": "The A3 edge has only the evidence `plan target`; A2 has no edge from home-iot into observability (the edges run the other way: observability calls `kdeconnect.*`)."
+  },
+  "requires_methods": {
+    "core": {
+      "methods": [
+        "nodes.get",
+        "nodes.http",
+        "nodes.list",
+        "settings.get"
+      ],
+      "reason": "`nodes.list` for `state.nodes` scans (`rgb_outputs.py:331`, `main.py:292` via `set_state`); `nodes.http` for RGB zone pushes with `node_auth.node_api_headers_for_state` (`rgb_outputs.py:36`) and for the parity node calls once they take a node ID (HIOT-PARITY-SSRF); `nodes.get` for that node lookup; `settings.get` for the `settings` lease"
+    }
+  },
+  "defs": {},
+  "manifest": {
+    "entrypoint": "controller.rgb_outputs:RGBOutputManager",
+    "resources": [
+      {
+        "id": "settings",
+        "kind": "setting",
+        "name": "home-iot",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "iot-state",
+        "kind": "storage",
+        "name": "home-iot/iot",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "esphome-state",
+        "kind": "storage",
+        "name": "home-iot/esphome",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "kdeconnect-state",
+        "kind": "storage",
+        "name": "home-iot/kdeconnect",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "esphome-credentials",
+        "kind": "secret",
+        "name": "home-iot.esphome-device-credentials",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "kdeconnect-identity",
+        "kind": "secret",
+        "name": "home-iot.kdeconnect-tls-identity",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "home-assistant-token",
+        "kind": "secret",
+        "name": "home-iot.home-assistant-token",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "kdeconnect",
+        "kind": "port",
+        "name": "udp:1716 and tcp:1716 (KDE Connect discovery and links)",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "esphome-devices",
+        "kind": "network",
+        "name": "ESPHome native API on enrolled devices (default tcp:6053)",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "esphome-devices"
+        }
+      },
+      {
+        "id": "home-assistant",
+        "kind": "network",
+        "name": "Home Assistant REST and WebSocket API",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "home-assistant"
+        }
+      },
+      {
+        "id": "kdeconnect-peers",
+        "kind": "network",
+        "name": "KDE Connect phones and desktops on the LAN",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "kdeconnect-peers"
+        }
+      },
+      {
+        "id": "iot-nftables",
+        "kind": "host-network",
+        "name": "nftables (IoT VLAN isolation ruleset)",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "iot-dhcp",
+        "kind": "host-network",
+        "name": "dnsmasq DHCP scope for the IoT network",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "iot-ssid",
+        "kind": "host-network",
+        "name": "hostapd SSID for the IoT network",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "iot-vlan",
+        "kind": "host-network",
+        "name": "VLAN interface for the IoT network",
+        "use": "exclusive",
+        "access": "read-write"
+      }
+    ]
+  },
+  "resource_notes": [
+    "`settings`: RGB, ambilight, IoT VLAN and Home Assistant keys from `Config`. Read only.",
+    "`iot-state`: `iot_network.json` (devices, onboarding sessions). `esphome-state`: the action ledger and enrolment store, legacy `$XDG_STATE_HOME/ozma/esphome-action-requests.json` and `esphome-enrollments.json` (`api.py:18766-18775`). `kdeconnect-state`: paired devices and certificates.",
+    "`esphome-credentials`: per-device native-API encryption keys or passwords, today inside the enrolment store; never shown in status (`esphome_bridge.py:3-6`). `kdeconnect-identity`: the controller's KDE Connect TLS certificate and key. `home-assistant-token`: the observer's long-lived token.",
+    "Host network administration: `IoTNetworkManager` writes and loads nftables rulesets (`/usr/sbin/nft -f`), runs dnsmasq for the IoT VLAN and may run hostapd (`iot_network.py:208-300`). No A4 lease kind covers host network administration (HIOT-HOSTNET).",
+    "RGB pushes to node zones go through core `nodes.http` and need no network lease; ambilight samples come from capture frames over HTTP bodies (`hardware-parity.ambilight.sample.write`).",
+    "Host network (HIOT-HOSTNET, resolved by A4.4): `iot-nftables`, `iot-dhcp`, `iot-ssid` and `iot-vlan` are `host-network` leases for `iot_network` (nftables, dnsmasq and hostapd configuration, `iot_network.py`), admitted by local policy `host_leases`. The provider scopes each grant to the IoT network's own ruleset, scope, SSID and interface, so home-iot and network-services' router mode no longer write one shared configuration. Until a provider exists, a host without one refuses to register the capability, so it stays in the legacy worker group with host privileges, as today."
+  ],
+  "open_issues": [
+    {
+      "id": "HIOT-ESPHOME-GRANT",
+      "text": "ESPHome actions require a per-entity grant `esphome.action:<device_id>:<entity_key>` that admin does not imply. A4 has only read, write and admin, and the context carries only those (`provider_grant` is reserved, A4-GRANT pending joint review). Proposal: until provider grants land, home-iot keeps its own allow-list of `(principal, device_id, entity_key)` grants, managed through an admin-scoped route, and checks `context.principal` against it before dispatch; migrate the legacy named scopes from the users' scope lists into that allow-list at cut-over. The manifest scope `write` is only the floor. Decide with K-core whether the grant should instead be a provider grant in `context`."
+    },
+    {
+      "id": "HIOT-PARITY-SSRF",
+      "text": "The `/api/v1/hardware-parity/node/rgb/graph/*` routes (write scope) make the controller call any caller-supplied `node_url` with an optional caller-supplied `api_token` (`NodeParityClient`). Under leases that is an open egress. Proposal: the routes take a `node_id`, and home-iot calls the node through core `nodes.http`, which injects the node token; keep `node_url` only behind an admin scope for unregistered devices, with an explicit egress profile. Until decided, no network lease is granted for it, so the legacy form fails closed."
+    },
+    {
+      "id": "HIOT-KDECONNECT-ALERTS",
+      "text": "observability's legacy fan-out used `device.id` on `KDEDevice` objects, which have `device_id` (`alerts.py:296`), so phone pings from alerts never worked. With the ping moved into home-iot's `alert.created` subscription, phones start receiving alert pings: a behaviour change to call out at S-home-iot. The event must carry the alert title and text."
+    }
+  ],
+  "events": {
+    "subscribe": {
+      "org.ozma.controller.observability.alert.created": {
+        "producer": "observability",
+        "legacy": "alerts.py:292-297 (kdeconnect._devices, ping)",
+        "reason": "Ping every paired KDE Connect phone with the alert title and text, as `AlertManager` did."
+      },
+      "org.ozma.controller.automation.scenario.*": {
+        "producer": "automation",
+        "legacy": "scenarios.py:263, 311-323 (rgb_outputs.on_scenario_switch, rgb.run_transition)",
+        "reason": "RGB scenario layer and wave transition on scenario changes."
+      }
+    }
+  },
+  "rpc_decisions": {
+    "kdeconnect._devices": "Not an operation. observability's contract has producers call `notifications.on_event` and no longer reaches into `kdeconnect._devices` (`alerts.py:292-297`); home-iot subscribes to `org.ozma.controller.observability.alert.created` and pings paired KDE Connect phones itself.",
+    "kdeconnect.ping": "Not an operation for observability: the alert ping moves into home-iot's reaction to `org.ozma.controller.observability.alert.created`. The HTTP route `POST /api/v1/kdeconnect/{device_id}/ping` stays.",
+    "rgb.<reference>": "Not an operation. automation's contract publishes `org.ozma.controller.automation.scenario.*` instead of driving home-iot's `RGBEngine` with `rgb.run_transition` (`scenarios.py:311-323`); home-iot runs the transition itself on `scenario.transitioning` and publishes its own `rgb.frame` events.",
+    "rgb_outputs.on_scenario_switch": "Not an operation. Replaced by home-iot's subscription to `org.ozma.controller.automation.scenario.*`: on `scenario.activated` it calls `RGBOutputManager.on_scenario_switch` with the scenario colour and active node itself."
+  },
+  "reviewed": {
+    "mid_path": {
+      "POST /api/v1/esphome/devices/{device_id}/entities/{entity_key}/action": {
+        "decision": "Keep `{entity_key}` (was HIOT-ENTITY-KEY-PATH): ESPHome entity keys are `<family>:<numeric key>` (`esphome_bridge.py:118,139`) and contain no `/`, so the one-segment template loses nothing; the legacy middleware joined `parts[2:-1]` with `/` (`api.py:822`), which only mattered for malformed keys. Drop `:path` from the decorator when the code is next touched.",
+        "template": "/api/v1/esphome/devices/{device_id}/entities/{entity_key}/action"
+      }
+    }
+  },
+  "resolved_issues": [
+    {
+      "id": "HIOT-HOSTNET",
+      "text": "IoT VLAN management needs host network administration (nftables rulesets, dnsmasq, hostapd, VLAN interfaces; CAP_NET_ADMIN). A4 leases have no kind for it, and network-services' router mode writes the same nftables and dnsmasq configuration. Proposal: a K-core or ozmad privileged host-network provider with typed operations (ruleset apply, DHCP scope, SSID) that both capabilities call, owned by network-services; until then home-iot runs in the legacy worker group with host privileges. Queued for A4.4 as the placeholder resource kind `host-network` (core A44-HOST-PROVIDERS).",
+      "resolution": "A4.4 placeholder lease kind `host-network` (revision 4 row 15): home-iot declares `iot-nftables`, `iot-dhcp`, `iot-ssid` and `iot-vlan`, admitted by local policy `host_leases`. Each grants typed operations of the host provider (`ozmad` on OzmaOS, a privileged helper elsewhere) on the IoT network's own objects, never `CAP_NET_ADMIN`, so home-iot no longer needs network-services as an intermediary. Until a provider exists, a host without one refuses to register the capability, so it stays in the legacy worker group with host privileges, as today."
+    }
+  ]
+}

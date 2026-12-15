@@ -1,0 +1,242 @@
+{
+  "$comment": "Handwritten refinements for K-cameras. Checked against controller/camera_manager.py, camera_connect.py, camera_recording.py, doorbell.py, mobile_camera.py, camera_advisor.py, the phone-video routes in controller/mobile_enrollment.py (2950-3175), main.py:333-348, 807-826, and the camera handlers in controller/api.py (cameras 11400-11900, camera-connect 17238-17282, frigate webhook 13775).",
+  "notes": [
+    "Cameras groups the IP-camera registry and RTSP/HLS pipelines (`CameraManager`), mobile phone cameras over WHIP/WebRTC (`MobileCameraManager`, aiortc into ffmpeg, HLS under `static/cameras`), camera recording policies with encrypted footage backends (`CameraRecordingManager`), the Frigate doorbell bridge (`DoorbellManager`, alerts and two-way audio over VBAN), Camera Connect relay registration (`CameraConnectManager`) and AI camera advice (`camera_advisor`). The phone-video routes live in `mobile_enrollment.py` beside input's and audio's phone routes.",
+    "Legacy behaviour to reproduce or consciously change:\n\n1. FastAPI registers `GET /api/v1/camera-connect/registrations/{node_id:path}` before `GET .../{node_id:path}/relay-url` (`api.py:17244`, `17271`), so the tail route captures `<id>/relay-url` and the relay-url handler is unreachable today (it answers 404 `No Connect registration for <id>/relay-url`). Under A4 precedence (static beats parameter beats tail) the relay-url route becomes reachable. DELETE has only the tail route.\n2. `CameraRecordingManager.on_event` (event-triggered recording, `camera_recording.py:774`) is never called: main.py passes `event_queue=state.events` but nothing forwards events to it, and `_drain_events` is a no-op. Motion, object and event triggers therefore never start a recording.\n3. `DoorbellManager` defines no `answer` or `dismiss`; control-surfaces' fallback calls to them (`controls.py:528-550`) run only without an alert manager, which main.py always provides.\n4. The phone-video routes check only that the caller is authenticated (`_require_auth_ctx`); the middleware's method scope (write for POST, read for GET) is the effective scope. Any authenticated user can post frames for any phone node ID.",
+    "Doorbell alerts go through observability's `AlertManager` (`alerts.create`, `update`, `get_alert`, `list_alerts`, `get_most_recent_active`, `get_snapshot_url`). `alerts.register_acknowledge_callback(alert_id, coro)` passes a coroutine to observability to call on acknowledge (`doorbell.py`, `alerts.py:201`); a function cannot cross IPC; cameras subscribes to `org.ozma.controller.observability.alert.acknowledged` instead (CAM-ALERT-CALLBACK)."
+  ],
+  "routes": {
+    "POST /api/v1/nodes/{node_id}/phone-video": {
+      "scope": "write",
+      "reason": "`_require_auth_ctx` (`mobile_enrollment.py:2950`) checks only `ctx.authenticated`; the middleware requires `write` for the POST, so `write` is what the code enforces"
+    },
+    "GET /api/v1/nodes/{node_id}/phone-video/latest": {
+      "scope": "read",
+      "reason": "`_require_auth_ctx` checks only `ctx.authenticated`; the middleware requires `read` for the GET"
+    },
+    "POST /api/v1/nodes/{node_id}/phone-video-downlink": {
+      "scope": "write",
+      "reason": "`_require_auth_ctx` checks only `ctx.authenticated`; the middleware requires `write` for the POST"
+    },
+    "GET /api/v1/nodes/{node_id}/phone-video-downlink/latest": {
+      "scope": "read",
+      "reason": "`_require_auth_ctx` checks only `ctx.authenticated`; the middleware requires `read` for the GET"
+    }
+  },
+  "rpc_decisions": {
+    "doorbell.answer": "Not an operation. `DoorbellManager` has no `answer` method (`doorbell.py:233-460`). control-surfaces calls `self._doorbell.answer(...)` only when it has no alert manager (`controls.py:528-544`), which never happens in main.py; answering a doorbell is `alerts.acknowledge` on observability, which then starts the audio bridge (CAM-ALERT-CALLBACK). control-surfaces should drop the branch and its `doorbell` constructor argument.",
+    "doorbell.dismiss": "Not an operation. `DoorbellManager` has no `dismiss` method; control-surfaces' fallback (`controls.py:536-550`) is unreachable for the same reason. Dismissing is observability's alert dismissal."
+  },
+  "requires_remove": {
+    "audio": "The only A2 edge is the import of `vban.encode_header` (`doorbell.py:89`), a pure function that builds a VBAN packet header for the doorbell's two-way audio bridge; doorbell sends VBAN UDP itself. Move the header helper to a shared library (or the SDK) rather than requiring audio's service."
+  },
+  "requires_methods": {
+    "core": {
+      "methods": [
+        "nodes.get",
+        "nodes.list",
+        "secrets.derive",
+        "secrets.seal",
+        "settings.get"
+      ],
+      "reason": "`nodes.list` for `state.nodes` scans (`camera_connect.py:207`, `camera_recording.py:733,799`, `doorbell.py:284,441`); `nodes.get` for `state.nodes.get` (`camera_connect.py:158,285`, `camera_recording.py:808`); `focus.active` is not needed: doorbell reads `state.active_node_id` only to tag alerts (`doorbell.py:337,376,412`) and gets it from `nodes.list`'s active node. `secrets.derive` replaces `key_store.derive_subkey(\"footage\")` (`camera_recording.py:1057`) and `secrets.seal` the local AES-GCM sealing of footage with the derived key (`_seal_segment`), since the derived key is a handle; `settings.get` for the `settings` lease"
+    },
+    "mesh-connect": {
+      "methods": [
+        "connect.api_delete",
+        "connect.api_post",
+        "connect.authenticated",
+        "connect.upload_storage_object"
+      ],
+      "reason": "Names as declared in mesh-connect's overrides (K-core revision). `connect.authenticated` (`camera_connect.py:170,204,272`); `connect._api_post(path, body)` (`camera_connect.py:317`) as `connect.api_post`; `_connect_delete` builds its own DELETE from `connect._api_base` and the raw bearer `connect._token` (`camera_connect.py:323-333`), replaced by `connect.api_delete` so the Connect token stays in mesh-connect; the Connect recording backend's `connect.upload_footage(object_name, data)` (`camera_recording.py:571`, a member `OzmaConnect` does not define) becomes `connect.upload_storage_object` under the footage prefix. Segments over the 32 KiB inline limit follow mesh-connect MC-BLOB (presigned URLs)"
+    }
+  },
+  "manifest": {
+    "entrypoint": "controller.camera_manager:CameraManager",
+    "resources": [
+      {
+        "id": "settings",
+        "kind": "setting",
+        "name": "cameras",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "cameras-state",
+        "kind": "storage",
+        "name": "cameras/state",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "camera-connect-state",
+        "kind": "storage",
+        "name": "cameras/camera-connect",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "recording-state",
+        "kind": "storage",
+        "name": "cameras/recording",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "hls-output",
+        "kind": "storage",
+        "name": "cameras/hls",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "footage-key",
+        "kind": "secret",
+        "name": "cameras.footage",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "recording-backend-credentials",
+        "kind": "secret",
+        "name": "cameras.recording-backends",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "gpu-encode",
+        "kind": "device",
+        "name": "/dev/dri/renderD*",
+        "use": "shared",
+        "share_within": "mesh",
+        "access": "read-write"
+      },
+      {
+        "id": "whip-media",
+        "kind": "port",
+        "name": "udp:ephemeral (aiortc ICE/RTP for WHIP phone cameras)",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "doorbell-vban",
+        "kind": "port",
+        "name": "udp:vban (doorbell two-way audio bridge)",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "camera-rtsp",
+        "kind": "network",
+        "name": "IP cameras (RTSP, ONVIF, HTTP snapshots)",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "camera-devices"
+        }
+      },
+      {
+        "id": "frigate",
+        "kind": "network",
+        "name": "Frigate API (snapshots, recording config)",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "frigate"
+        }
+      },
+      {
+        "id": "recording-backends",
+        "kind": "network",
+        "name": "footage storage backends (S3-compatible, SMB/NFS hosts)",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "camera-recording-backends"
+        }
+      },
+      {
+        "id": "push-webhooks",
+        "kind": "network",
+        "name": "operator-configured camera push webhooks",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "camera-push-webhooks"
+        }
+      },
+      {
+        "id": "camera-advisor",
+        "kind": "network",
+        "name": "AI model endpoint for camera advice",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "ai-model-endpoints"
+        }
+      }
+    ]
+  },
+  "resource_notes": [
+    "`settings`: `OZMA_FRIGATE_URL` (default `http://localhost:5000`, `main.py:344`) and camera defaults. Read only.",
+    "`cameras-state`: `cameras.json` (camera registry with RTSP URLs and credentials), `guest_tokens.json`, `push_webhooks.json` and the access log. `camera-connect-state`: legacy `controller/camera_connect_data` (`camera_registrations.json`). `recording-state`: legacy `controller/recording_data` (`policies.json`, local footage). `hls-output`: legacy `controller/static/cameras` (`main.py:334`), today served by the core's static mount (CAM-STATIC).",
+    "`footage-key`: `secrets.derive` of purpose `footage` replaces the raw 32-byte HKDF subkey (`camera_recording.py:31,1057`); footage is sealed with `secrets.seal`. `recording-backend-credentials`: S3 and share credentials of recording backends (legacy comment: stored encrypted by key_store, `camera_recording.py:244`). Camera RTSP passwords in `cameras.json` should also become handles.",
+    "`gpu-encode`: ffmpeg transcodes through `codec_manager.get_ffmpeg_args`, shared with video-streams.",
+    "`whip-media` and `doorbell-vban`: WebRTC media from phones arrives on aiortc's ephemeral UDP ports; the doorbell bridge sends and receives VBAN UDP. Media data planes, never capability IPC.",
+    "Egress profiles: camera addresses, Frigate, recording backends, push-webhook URLs and the advisor endpoint are all configured at run time, so each lease names a profile local policy defines."
+  ],
+  "open_issues": [
+    {
+      "id": "CAM-MEDIA-ROUTES",
+      "text": "Media bytes on HTTP routes: `GET /api/v1/cameras/{camera_id}/snapshot` returns a JPEG; `POST /api/v1/nodes/{node_id}/phone-video` and `.../phone-video-downlink` carry base64 frames in JSON (`frame_base64`), and the two `.../latest` routes return image bytes (`mobile_enrollment.py:3135-3160`). Forwarding them through the core puts media on capability IPC. Proposal, consistent with video-streams VS-MEDIA-ROUTES: phones send frames over ozma-transport or WHIP (already used by `cameras.whip`), the snapshot route answers with a short-lived reference to a cameras data-plane listener, and the frame routes are retired after a deprecation window. Decide with video-streams before S-cameras."
+    },
+    {
+      "id": "CAM-ALERT-CALLBACK",
+      "text": "Resolved with the K-core revision: observability publishes `org.ozma.controller.observability.alert.acknowledged` and records `alerts.register_acknowledge_callback` as not an operation; cameras subscribes and starts the doorbell audio bridge when the acknowledged alert is one of its doorbell alerts. Remaining check for S-cameras: the event must carry the alert ID and kind so cameras can match it without an extra `alerts.get_alert` call."
+    },
+    {
+      "id": "CAM-STATIC",
+      "text": "Mobile-camera HLS is written to `controller/static/cameras` and served by the core's root StaticFiles mount, like video-streams' VS-STATIC. The core must not serve capability output; cameras needs its own data-plane listener or hands the stream to video-streams."
+    },
+    {
+      "id": "CAM-RECORDING-TRIGGERS",
+      "text": "Event-triggered recording is dead code today (`on_event` is never called). Under A4 it becomes subscriptions to cameras' own Frigate topics and observability's alert topics. Declare them when the feature is wired; until then the manifest subscribes to nothing, matching today's behaviour."
+    }
+  ],
+  "events": {
+    "subscribe": {
+      "org.ozma.controller.observability.alert.acknowledged": {
+        "producer": "observability",
+        "legacy": "alerts.register_acknowledge_callback",
+        "reason": "Replaces `alerts.register_acknowledge_callback(alert_id, coro)` (`doorbell.py`, `alerts.py:201-207`): on a doorbell alert's acknowledgement cameras starts the two-way audio bridge (`DoorbellManager.start_audio`)."
+      }
+    }
+  },
+  "reviewed": {
+    "mid_path": {
+      "POST /api/v1/camera-connect/registrations/{node_id}/register": {
+        "decision": "Keep the one-segment `{node_id}`: node IDs are one path segment (core NODE-ID-SEGMENT, K-core.2), so the mid-path `:path` converter matches nothing more; a client percent-encodes any reserved character. Recorded from CAM-NODE-ID-PATH: the tail routes `GET`/`DELETE .../registrations/{node_id:path}` may also become `{node_id}` when the legacy decorators drop `:path` (then regenerate A3).",
+        "template": "/api/v1/camera-connect/registrations/{node_id}/register",
+        "issue": "NODE-ID-SEGMENT"
+      },
+      "GET /api/v1/camera-connect/registrations/{node_id}/relay-url": {
+        "decision": "Keep the one-segment `{node_id}`: node IDs are one path segment (core NODE-ID-SEGMENT, K-core.2), so the mid-path `:path` converter matches nothing more; a client percent-encodes any reserved character. Recorded from CAM-NODE-ID-PATH: the tail routes `GET`/`DELETE .../registrations/{node_id:path}` may also become `{node_id}` when the legacy decorators drop `:path` (then regenerate A3).",
+        "template": "/api/v1/camera-connect/registrations/{node_id}/relay-url",
+        "issue": "NODE-ID-SEGMENT"
+      }
+    }
+  },
+  "resolved_issues": [
+    {
+      "id": "CAM-FOOTAGE-UPLOAD",
+      "text": "Footage segments go to Connect storage with `connect.upload_storage_object` (the legacy `connect.upload_footage` does not exist on `OzmaConnect`, so the Connect recording backend fails today). Sealed segments are bulk data and exceed the 32 KiB inline RPC limit; mesh-connect MC-BLOB proposes presigned upload URLs, which cameras would then use through a `network` lease to Connect storage (egress profile to be named by mesh-connect). Decide with mesh-connect.",
+      "resolution": "A4.4 streamed rpc (revision 4 row 10, mesh-connect MC-BLOB resolved): the Connect recording backend uploads each sealed segment with `connect.upload_storage_object` as a streamed request body (`size`, `sha256`, key under `footage/`), so segments over 32 KiB need no presigned URL and no extra egress profile. Sealed segments are recorded, encrypted files uploaded in the background, not live media, so they may cross the capability socket like msp-it artifacts; the live camera streams stay on the data plane (CAM-MEDIA-ROUTES). The legacy `connect.upload_footage` call, which does not exist, is replaced by this method at S-cameras. The manifest declares contract ABI 1.1 so the worker can send streamed calls."
+    }
+  ],
+  "abi_1_1": {
+    "reason": "the Connect recording backend sends footage segments to `connect.upload_storage_object` as streamed rpc (CAM-FOOTAGE-UPLOAD); a 1.0 connection cannot send `streamed` calls"
+  },
+  "dropped_edges": {
+    "event event_queue=state.events controller/main.py:819": "`CameraRecordingManager` is given `event_queue=state.events` (`main.py:819`) and stores it (`camera_recording.py:633`), but never reads or writes it: `_drain_events` is a no-op (`camera_recording.py:763-772`) and nothing calls `on_event`. cameras declares no topics, so the A2 edge to the shared queue has no counterpart in the contract. Event-triggered recording, when wired, becomes subscriptions (CAM-RECORDING-TRIGGERS)."
+  }
+}

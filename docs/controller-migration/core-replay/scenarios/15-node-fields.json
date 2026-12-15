@@ -1,0 +1,305 @@
+{
+  "name": "node-fields",
+  "profile": "open",
+  "description": "Controller-owned node fields: owner, sharing, seats and machine_class, their survival across re-registration, and 404s for an unknown node.",
+  "steps": [
+    {
+      "name": "register hardware",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/register",
+      "body_ref": "hardware"
+    },
+    {
+      "name": "owner empty",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local./owner",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "set owner",
+      "do": "http",
+      "method": "PUT",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local./owner",
+      "json": {
+        "user_id": "user-owner-1"
+      },
+      "expect": {
+        "status": 200
+      },
+      "note": "write scope is enough to set any node's owner; the user is not checked to exist and there is no per-node permission check, unlike sharing",
+      "defect": "D11"
+    },
+    {
+      "name": "set non-string owner",
+      "do": "http",
+      "method": "PUT",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local./owner",
+      "json": {
+        "user_id": 5
+      },
+      "expect": {
+        "status": 400
+      }
+    },
+    {
+      "name": "owner after set",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local./owner",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "sharing empty",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local./sharing",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "share with a user",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local./sharing",
+      "json": {
+        "user_id": "user-share-2",
+        "permission": "use"
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "share with invalid permission",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local./sharing",
+      "json": {
+        "user_id": "user-share-3",
+        "permission": "root"
+      },
+      "expect": {
+        "status": 400
+      }
+    },
+    {
+      "name": "update share permission",
+      "do": "http",
+      "method": "PUT",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local./sharing/user-share-2",
+      "json": {
+        "permission": "manage"
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "update share for a user not in the list",
+      "do": "http",
+      "method": "PUT",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local./sharing/user-share-9",
+      "json": {
+        "permission": "use"
+      },
+      "expect": {
+        "status": 404
+      }
+    },
+    {
+      "name": "revoke share",
+      "do": "http",
+      "method": "DELETE",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local./sharing/user-share-2",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "revoke share again",
+      "do": "http",
+      "method": "DELETE",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local./sharing/user-share-2",
+      "expect": {
+        "status": 404
+      }
+    },
+    {
+      "name": "seats with mismatched profiles",
+      "do": "http",
+      "method": "PUT",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local./seats",
+      "json": {
+        "seats": 3,
+        "profiles": [
+          "a"
+        ]
+      },
+      "expect": {
+        "status": 400
+      }
+    },
+    {
+      "name": "seats out of range",
+      "do": "http",
+      "method": "PUT",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local./seats",
+      "json": {
+        "seats": 9
+      },
+      "expect": {
+        "status": 400
+      }
+    },
+    {
+      "name": "set seats to 2",
+      "do": "http",
+      "method": "PUT",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local./seats",
+      "json": {
+        "seats": 2
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "share again before re-registration",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local./sharing",
+      "json": {
+        "user_id": "user-share-2",
+        "permission": "admin"
+      }
+    },
+    {
+      "name": "re-register hardware",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/register",
+      "body_ref": "hardware"
+    },
+    {
+      "name": "owner, sharing and seats survive re-registration",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local.",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "seat config",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local./seats",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "unknown node owner",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/nodes/ghost-9._ozma._udp.local./owner",
+      "expect": {
+        "status": 404
+      }
+    },
+    {
+      "name": "unknown node set owner",
+      "do": "http",
+      "method": "PUT",
+      "path": "/api/v1/nodes/ghost-9._ozma._udp.local./owner",
+      "json": {
+        "user_id": "x"
+      },
+      "expect": {
+        "status": 404
+      }
+    },
+    {
+      "name": "unknown node sharing",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/nodes/ghost-9._ozma._udp.local./sharing",
+      "expect": {
+        "status": 404
+      }
+    },
+    {
+      "name": "unknown node share",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/ghost-9._ozma._udp.local./sharing",
+      "json": {
+        "user_id": "x"
+      },
+      "expect": {
+        "status": 404
+      }
+    },
+    {
+      "name": "unknown node update share",
+      "do": "http",
+      "method": "PUT",
+      "path": "/api/v1/nodes/ghost-9._ozma._udp.local./sharing/x",
+      "json": {
+        "permission": "use"
+      },
+      "expect": {
+        "status": 404
+      }
+    },
+    {
+      "name": "unknown node revoke share",
+      "do": "http",
+      "method": "DELETE",
+      "path": "/api/v1/nodes/ghost-9._ozma._udp.local./sharing/x",
+      "expect": {
+        "status": 404
+      }
+    },
+    {
+      "name": "unknown node seats",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/nodes/ghost-9._ozma._udp.local./seats",
+      "expect": {
+        "status": 404
+      }
+    },
+    {
+      "name": "unknown node set seats",
+      "do": "http",
+      "method": "PUT",
+      "path": "/api/v1/nodes/ghost-9._ozma._udp.local./seats",
+      "json": {
+        "seats": 1
+      },
+      "expect": {
+        "status": 404
+      }
+    },
+    {
+      "name": "unknown node machine_class",
+      "do": "http",
+      "method": "PUT",
+      "path": "/api/v1/nodes/ghost-9._ozma._udp.local./machine_class",
+      "json": {
+        "machine_class": "server"
+      },
+      "expect": {
+        "status": 404
+      }
+    }
+  ]
+}

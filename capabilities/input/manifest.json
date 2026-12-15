@@ -1,0 +1,371 @@
+{
+  "schema": "org.ozma.controller-capability/1",
+  "manifest": {
+    "id": "input",
+    "version": "0.1.0",
+    "contract": {
+      "major": 1,
+      "minor": 1
+    },
+    "implementation": "python-process",
+    "origin": {
+      "kind": "in-tree"
+    },
+    "entrypoint": "controller.peripheral_mesh:PeripheralMeshEngine",
+    "worker_group": "legacy",
+    "provides": [
+      {
+        "contract": "org.ozma.controller.input",
+        "major": 1,
+        "minor": 0
+      }
+    ],
+    "requires": [
+      {
+        "contract": "org.ozma.controller.core",
+        "major": 1,
+        "min_minor": 0,
+        "methods": [
+          "focus.active",
+          "nodes.get",
+          "nodes.list",
+          "secrets.seal",
+          "sessions.get",
+          "settings.get",
+          "settings.set"
+        ]
+      },
+      {
+        "contract": "org.ozma.controller.video-streams",
+        "major": 1,
+        "min_minor": 0,
+        "methods": [
+          "stream.send_key",
+          "stream.send_pointer",
+          "stream.vnc_dimensions"
+        ]
+      }
+    ],
+    "routes": [
+      {
+        "id": "clipboard.read",
+        "path": "/api/v1/clipboard",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "clipboard.write",
+        "path": "/api/v1/clipboard",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "clipboard.sync.nodes.node_id.read",
+        "path": "/api/v1/clipboard/sync/nodes/{node_id}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http",
+        "principals": [
+          "node"
+        ]
+      },
+      {
+        "id": "clipboard.sync.nodes.node_id.write",
+        "path": "/api/v1/clipboard/sync/nodes/{node_id}",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http",
+        "principals": [
+          "node"
+        ]
+      },
+      {
+        "id": "edge-crossing.read",
+        "path": "/api/v1/edge-crossing",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "edge-crossing.write",
+        "path": "/api/v1/edge-crossing",
+        "methods": [
+          "PUT"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "keyboards.read",
+        "path": "/api/v1/keyboards",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "keyboards.vid_pid.via.layers.read",
+        "path": "/api/v1/keyboards/{vid_pid}/via/layers",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "keyboards.vid_pid.via.version.read",
+        "path": "/api/v1/keyboards/{vid_pid}/via/version",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "macros.read",
+        "path": "/api/v1/macros",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "macros.write",
+        "path": "/api/v1/macros",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "macros.record.start.write",
+        "path": "/api/v1/macros/record/start",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "macros.record.stop.write",
+        "path": "/api/v1/macros/record/stop",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "macros.script.write",
+        "path": "/api/v1/macros/script",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "macros.macro_id.write",
+        "path": "/api/v1/macros/{macro_id}",
+        "methods": [
+          "DELETE"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "macros.macro_id.play.write",
+        "path": "/api/v1/macros/{macro_id}/play",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "paste.write",
+        "path": "/api/v1/paste",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "paste-typing.read",
+        "path": "/api/v1/paste-typing",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "paste.key.write",
+        "path": "/api/v1/paste/key",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "paste.layouts.read",
+        "path": "/api/v1/paste/layouts",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "peripheral-mesh.camera.configure.write",
+        "path": "/api/v1/peripheral-mesh/camera/configure",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "peripheral-mesh.clipboard.read",
+        "path": "/api/v1/peripheral-mesh/clipboard",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "peripheral-mesh.clipboard.write",
+        "path": "/api/v1/peripheral-mesh/clipboard",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "peripheral-mesh.input.edge.write",
+        "path": "/api/v1/peripheral-mesh/input/edge",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "peripheral-mesh.input.pointer.write",
+        "path": "/api/v1/peripheral-mesh/input/pointer",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "peripheral-mesh.input.screen.write",
+        "path": "/api/v1/peripheral-mesh/input/screen",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "peripheral-mesh.usb.attach.write",
+        "path": "/api/v1/peripheral-mesh/usb/attach",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "peripheral-mesh.usb.publish.write",
+        "path": "/api/v1/peripheral-mesh/usb/publish",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      }
+    ],
+    "events": {
+      "publish": [
+        {
+          "topic": "org.ozma.controller.input.hotkey.pressed",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.input.macro.created",
+          "major": 1
+        }
+      ],
+      "subscribe": []
+    },
+    "resources": [
+      {
+        "id": "state",
+        "kind": "storage",
+        "name": "input/state",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "settings",
+        "kind": "setting",
+        "name": "input",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "input-devices",
+        "kind": "device",
+        "name": "/dev/input/event*",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "hidraw",
+        "kind": "device",
+        "name": "/dev/hidraw*",
+        "use": "shared",
+        "share_within": "mesh",
+        "access": "read-write"
+      },
+      {
+        "id": "node-hid",
+        "kind": "network",
+        "name": "UDP HID reports to the active node",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "mesh-node-hid"
+        }
+      }
+    ],
+    "dispatch": {
+      "template": {
+        "id": "controller.input",
+        "revision": "1"
+      },
+      "instance_key": "singleton"
+    }
+  }
+}

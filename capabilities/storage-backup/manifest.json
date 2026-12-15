@@ -1,0 +1,1038 @@
+{
+  "schema": "org.ozma.controller-capability/1",
+  "manifest": {
+    "id": "storage-backup",
+    "version": "0.1.0",
+    "contract": {
+      "major": 1,
+      "minor": 1
+    },
+    "implementation": "python-process",
+    "origin": {
+      "kind": "in-tree"
+    },
+    "entrypoint": "controller.zfs_manager:ZFSManager",
+    "worker_group": "legacy",
+    "provides": [
+      {
+        "contract": "org.ozma.controller.storage-backup",
+        "major": 1,
+        "minor": 0
+      }
+    ],
+    "requires": [
+      {
+        "contract": "org.ozma.controller.core",
+        "major": 1,
+        "min_minor": 2,
+        "methods": [
+          "nodes.get",
+          "nodes.http",
+          "nodes.list",
+          "secrets.open",
+          "settings.get"
+        ]
+      },
+      {
+        "contract": "org.ozma.controller.mesh-connect",
+        "major": 1,
+        "min_minor": 0,
+        "methods": [
+          "connect.download_storage_object",
+          "connect.get_storage_quota",
+          "connect.list_storage_objects",
+          "connect.upload_storage_object"
+        ]
+      }
+    ],
+    "routes": [
+      {
+        "id": "backup.fleet.read",
+        "path": "/api/v1/backup/fleet",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "backup.nodes.node_id.read",
+        "path": "/api/v1/backup/nodes/{node_id}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "backup.nodes.node_id.write",
+        "path": "/api/v1/backup/nodes/{node_id}",
+        "methods": [
+          "DELETE"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "backup.nodes.node_id.apps.read",
+        "path": "/api/v1/backup/nodes/{node_id}/apps",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "backup.nodes.node_id.estimate.write",
+        "path": "/api/v1/backup/nodes/{node_id}/estimate",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "backup.nodes.node_id.init.write",
+        "path": "/api/v1/backup/nodes/{node_id}/init",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "backup.nodes.node_id.restore.write",
+        "path": "/api/v1/backup/nodes/{node_id}/restore",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "backup.nodes.node_id.restore-apps.write",
+        "path": "/api/v1/backup/nodes/{node_id}/restore-apps",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "backup.nodes.node_id.run.write",
+        "path": "/api/v1/backup/nodes/{node_id}/run",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "backup.nodes.node_id.snapshots.read",
+        "path": "/api/v1/backup/nodes/{node_id}/snapshots",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "backup.nodes.node_id.snapshots.snapshot_id.write",
+        "path": "/api/v1/backup/nodes/{node_id}/snapshots/{snapshot_id}",
+        "methods": [
+          "DELETE"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "backup.nodes.node_id.snapshots.snapshot_id.files.read",
+        "path": "/api/v1/backup/nodes/{node_id}/snapshots/{snapshot_id}/files",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "backup.nodes.node_id.stats.read",
+        "path": "/api/v1/backup/nodes/{node_id}/stats",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "backup.nodes.node_id.status.read",
+        "path": "/api/v1/backup/nodes/{node_id}/status",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "backup.nodes.node_id.verify.write",
+        "path": "/api/v1/backup/nodes/{node_id}/verify",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "cloud-backup.rclone.available.read",
+        "path": "/api/v1/cloud-backup/rclone/available",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "cloud-backup.rclone.remotes.admin",
+        "path": "/api/v1/cloud-backup/rclone/remotes",
+        "methods": [
+          "POST"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "cloud-backup.rclone.remotes.read",
+        "path": "/api/v1/cloud-backup/rclone/remotes",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "cloud-backup.rclone.remotes.name.admin",
+        "path": "/api/v1/cloud-backup/rclone/remotes/{name}",
+        "methods": [
+          "DELETE"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "cloud-backup.sources.admin",
+        "path": "/api/v1/cloud-backup/sources",
+        "methods": [
+          "POST"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "cloud-backup.sources.read",
+        "path": "/api/v1/cloud-backup/sources",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "cloud-backup.sources.source_id.admin",
+        "path": "/api/v1/cloud-backup/sources/{source_id}",
+        "methods": [
+          "DELETE"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "cloud-backup.sources.source_id.credentials.google.admin",
+        "path": "/api/v1/cloud-backup/sources/{source_id}/credentials/google",
+        "methods": [
+          "POST"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "cloud-backup.sources.source_id.credentials.m365.admin",
+        "path": "/api/v1/cloud-backup/sources/{source_id}/credentials/m365",
+        "methods": [
+          "POST"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "cloud-backup.sources.source_id.trigger.write",
+        "path": "/api/v1/cloud-backup/sources/{source_id}/trigger",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "cloud-backup.status.read",
+        "path": "/api/v1/cloud-backup/status",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "cloud-drive.connect.objects.read",
+        "path": "/api/v1/cloud-drive/connect/objects",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "cloud-drive.connect.quota.read",
+        "path": "/api/v1/cloud-drive/connect/quota",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "cloud-drive.drives.read",
+        "path": "/api/v1/cloud-drive/drives",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "cloud-drive.drives.write",
+        "path": "/api/v1/cloud-drive/drives",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "cloud-drive.drives.drive_id.read",
+        "path": "/api/v1/cloud-drive/drives/{drive_id}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "cloud-drive.drives.drive_id.write",
+        "path": "/api/v1/cloud-drive/drives/{drive_id}",
+        "methods": [
+          "DELETE"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "cloud-drive.drives.drive_id.conflicts.read",
+        "path": "/api/v1/cloud-drive/drives/{drive_id}/conflicts",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "cloud-drive.drives.drive_id.conflicts.conflict_id.resolve.write",
+        "path": "/api/v1/cloud-drive/drives/{drive_id}/conflicts/{conflict_id}/resolve",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "cloud-drive.drives.drive_id.download.read",
+        "path": "/api/v1/cloud-drive/drives/{drive_id}/download",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http",
+        "timeout_ms": 120000
+      },
+      {
+        "id": "cloud-drive.drives.drive_id.files.read",
+        "path": "/api/v1/cloud-drive/drives/{drive_id}/files",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "cloud-drive.drives.drive_id.files.write",
+        "path": "/api/v1/cloud-drive/drives/{drive_id}/files",
+        "methods": [
+          "PUT",
+          "DELETE"
+        ],
+        "scope": "write",
+        "kind": "http",
+        "timeout_ms": 120000,
+        "max_body_bytes": 33554432
+      },
+      {
+        "id": "cloud-drive.drives.drive_id.share.write",
+        "path": "/api/v1/cloud-drive/drives/{drive_id}/share",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "cloud-drive.drives.drive_id.sync.write",
+        "path": "/api/v1/cloud-drive/drives/{drive_id}/sync",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "cloud-drive.shares.token.read",
+        "path": "/api/v1/cloud-drive/shares/{token}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "file-sharing.config.read",
+        "path": "/api/v1/file-sharing/config",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "file-sharing.config.write",
+        "path": "/api/v1/file-sharing/config",
+        "methods": [
+          "PATCH"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "file-sharing.shares.read",
+        "path": "/api/v1/file-sharing/shares",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "file-sharing.shares.write",
+        "path": "/api/v1/file-sharing/shares",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "file-sharing.shares.share_id.write",
+        "path": "/api/v1/file-sharing/shares/{share_id}",
+        "methods": [
+          "PATCH",
+          "DELETE"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "file-sharing.status.read",
+        "path": "/api/v1/file-sharing/status",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "file-sharing.users.admin",
+        "path": "/api/v1/file-sharing/users",
+        "methods": [
+          "POST"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "file-sharing.users.read",
+        "path": "/api/v1/file-sharing/users",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "file-sharing.users.username.admin",
+        "path": "/api/v1/file-sharing/users/{username}",
+        "methods": [
+          "DELETE"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "hardware-parity.node.storage.analyze.write",
+        "path": "/api/v1/hardware-parity/node/storage/analyze",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "mesh-sync.folders.read",
+        "path": "/api/v1/mesh-sync/folders",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "mesh-sync.folders.write",
+        "path": "/api/v1/mesh-sync/folders",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "mesh-sync.folders.folder_id.write",
+        "path": "/api/v1/mesh-sync/folders/{folder_id}",
+        "methods": [
+          "DELETE"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "mesh-sync.folders.folder_id.blocks.block_hash.read",
+        "path": "/api/v1/mesh-sync/folders/{folder_id}/blocks/{block_hash}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "mesh-sync.folders.folder_id.conflicts.read",
+        "path": "/api/v1/mesh-sync/folders/{folder_id}/conflicts",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "mesh-sync.folders.folder_id.dehydrate.write",
+        "path": "/api/v1/mesh-sync/folders/{folder_id}/dehydrate",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "mesh-sync.folders.folder_id.files.read",
+        "path": "/api/v1/mesh-sync/folders/{folder_id}/files",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "mesh-sync.folders.folder_id.index.read",
+        "path": "/api/v1/mesh-sync/folders/{folder_id}/index",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "mesh-sync.folders.folder_id.merkle.read",
+        "path": "/api/v1/mesh-sync/folders/{folder_id}/merkle",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "mesh-sync.folders.folder_id.scan.write",
+        "path": "/api/v1/mesh-sync/folders/{folder_id}/scan",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "mesh-sync.folders.folder_id.swarm.write",
+        "path": "/api/v1/mesh-sync/folders/{folder_id}/swarm",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "mesh-sync.folders.folder_id.sync.write",
+        "path": "/api/v1/mesh-sync/folders/{folder_id}/sync",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "mesh-sync.home.write",
+        "path": "/api/v1/mesh-sync/home",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "mesh-sync.public-hashes.read",
+        "path": "/api/v1/mesh-sync/public-hashes",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "mesh-sync.public-hashes.write",
+        "path": "/api/v1/mesh-sync/public-hashes",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.backup-status.write",
+        "path": "/api/v1/nodes/{node_id}/backup-status",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "storage.index.display-ir.read",
+        "path": "/api/v1/storage/index/display-ir",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "storage.index.roots.read",
+        "path": "/api/v1/storage/index/roots",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "storage.index.roots.write",
+        "path": "/api/v1/storage/index/roots",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "storage.index.roots.root_id.write",
+        "path": "/api/v1/storage/index/roots/{root_id}",
+        "methods": [
+          "DELETE"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "storage.index.roots.root_id.display-ir.read",
+        "path": "/api/v1/storage/index/roots/{root_id}/display-ir",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "storage.index.roots.root_id.duplicates.read",
+        "path": "/api/v1/storage/index/roots/{root_id}/duplicates",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "storage.index.roots.root_id.extensions.read",
+        "path": "/api/v1/storage/index/roots/{root_id}/extensions",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "storage.index.roots.root_id.scan.write",
+        "path": "/api/v1/storage/index/roots/{root_id}/scan",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "storage.index.roots.root_id.top-files.read",
+        "path": "/api/v1/storage/index/roots/{root_id}/top-files",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "storage.index.roots.root_id.treemap.read",
+        "path": "/api/v1/storage/index/roots/{root_id}/treemap",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "storage.index.search.read",
+        "path": "/api/v1/storage/index/search",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "storage.index.system-indexes.read",
+        "path": "/api/v1/storage/index/system-indexes",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "zfs.config.read",
+        "path": "/api/v1/zfs/config",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "zfs.config.write",
+        "path": "/api/v1/zfs/config",
+        "methods": [
+          "PATCH"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "zfs.datasets.read",
+        "path": "/api/v1/zfs/datasets",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "zfs.datasets.write",
+        "path": "/api/v1/zfs/datasets",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "zfs.datasets.dataset.write",
+        "path": "/api/v1/zfs/datasets/{dataset:path}",
+        "methods": [
+          "DELETE"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "zfs.managed.read",
+        "path": "/api/v1/zfs/managed",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "zfs.managed.write",
+        "path": "/api/v1/zfs/managed",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "zfs.managed.dataset.write",
+        "path": "/api/v1/zfs/managed/{dataset:path}",
+        "methods": [
+          "PATCH",
+          "DELETE"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "zfs.managed.dataset.backup.write",
+        "path": "/api/v1/zfs/managed/{dataset}/backup",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "zfs.managed.dataset.prune.write",
+        "path": "/api/v1/zfs/managed/{dataset}/prune",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "zfs.pools.read",
+        "path": "/api/v1/zfs/pools",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "zfs.snapshots.read",
+        "path": "/api/v1/zfs/snapshots",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "zfs.snapshots.write",
+        "path": "/api/v1/zfs/snapshots",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "zfs.snapshots.snapshot.write",
+        "path": "/api/v1/zfs/snapshots/{snapshot:path}",
+        "methods": [
+          "DELETE"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "zfs.status.read",
+        "path": "/api/v1/zfs/status",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      }
+    ],
+    "events": {
+      "publish": [
+        {
+          "topic": "org.ozma.controller.storage-backup.backup.not_configured",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.storage-backup.backup.onboarding_offer",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.storage-backup.zfs.backup_complete",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.storage-backup.zfs.snapshot_taken",
+          "major": 1
+        }
+      ],
+      "subscribe": []
+    },
+    "resources": [
+      {
+        "id": "settings",
+        "kind": "setting",
+        "name": "storage-backup",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "state",
+        "kind": "storage",
+        "name": "storage-backup/state",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "cloud-backup-data",
+        "kind": "storage",
+        "name": "storage-backup/cloud-backup",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "cloud-drive-data",
+        "kind": "storage",
+        "name": "storage-backup/cloud-drive",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "mesh-sync-data",
+        "kind": "storage",
+        "name": "storage-backup/mesh-sync",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "cloud-backup-credentials",
+        "kind": "secret",
+        "name": "storage-backup.cloud-backup-credentials",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "file-sharing-passwords",
+        "kind": "secret",
+        "name": "storage-backup.file-sharing-users",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "zfs",
+        "kind": "device",
+        "name": "/dev/zfs",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "file-sharing",
+        "kind": "port",
+        "name": "tcp:445 and tcp:2049 (Samba and NFS served by the host daemons this capability configures)",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "mesh-sync-peers",
+        "kind": "network",
+        "name": "peer controllers and nodes for mesh sync blocks and indexes",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "mesh-sync-peers"
+        }
+      },
+      {
+        "id": "connect-backup",
+        "kind": "network",
+        "name": "Connect backup endpoint for zfs send (connect_backup_url)",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "connect-backup"
+        }
+      },
+      {
+        "id": "cloud-apis",
+        "kind": "network",
+        "name": "Microsoft Graph, Google Workspace APIs and rclone remotes",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "cloud-backup-remotes"
+        }
+      },
+      {
+        "id": "samba",
+        "kind": "host-service",
+        "name": "samba (smb.conf shares and users, smbd reload)",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "nfs",
+        "kind": "host-service",
+        "name": "nfs (exports, exportfs reload)",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "zfs-tools",
+        "kind": "host-service",
+        "name": "zfs (zpool and zfs commands: datasets, snapshots, send, prune)",
+        "use": "exclusive",
+        "access": "read-write"
+      }
+    ],
+    "dispatch": {
+      "template": {
+        "id": "controller.storage-backup",
+        "revision": "1"
+      },
+      "instance_key": "singleton"
+    }
+  }
+}

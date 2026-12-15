@@ -1,0 +1,3056 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
+"""Generate controller capability manifests and contracts from the A3 inventory.
+
+Node K-x of docs/controller-capability-migration-plan.md. For one capability
+(or all of them) this writes, under capabilities/<cap>/:
+
+  manifest.json         {"schema", "manifest"} for org.ozma.controller-capability/1,
+                        unsigned (signatures are added at build/release time)
+  contract.md           RPC operations, HTTP routes and events the capability
+                        provides, and what it requires from core and others
+  contract.schema.json  JSON Schemas for its HTTP bodies, RPC payloads and events
+
+For the core (``--cap core``), which is not a capability, it writes
+capabilities/core/core.json (the A4 ``core`` object a capability set is checked
+against) instead of manifest.json.
+
+Inputs, all read-only:
+  docs/controller-migration/{ownership-map,capability-map,callback-graph}.json
+  docs/controller-migration/openapi-working-tree.json
+  controller/**/*.py (AST only, plus the pure scope function of the auth
+  middleware, which is executed in an empty namespace)
+  capabilities/<cap>/overrides.json (optional, handwritten, merged last)
+
+The contract is A4.4 (SDK commit 3a38e61, revision 4 of
+org.ozma.controller-capability/1, ABI 1.1): route path templates (with the
+root, trailing slashes and HTTP and WebSocket routes on one template), auth
+none routes, route principals and client certificates, WebSocket message
+limits, the scope hierarchy, one dotted naming grammar, wildcard
+subscriptions, per-method requires, network and host-provider leases, lease
+overlap, streamed rpc and the A6 crypto suite. A manifest declares contract
+minor 1 exactly when it uses an ABI 1.1 feature, 1.0 otherwise.
+
+Standard library only. Output is deterministic; capabilities/index.json
+records the A3 inventory hash, the input digests and the output digests.
+
+Usage:
+  manifest_gen.py --cap grid            generate one capability
+  manifest_gen.py --cap core --cap grid generate several
+  manifest_gen.py --all                 generate every A3 capability and core
+  manifest_gen.py --check [--cap X|--all]
+                                        exit 1 if outputs are stale, the A3
+                                        inventory hash changed, or the live
+                                        controller tree no longer matches A3
+  manifest_gen.py --report [--all]      print per-capability issues, write nothing
+  manifest_gen.py --out DIR ...         write to DIR instead of capabilities/
+  manifest_gen.py --verify [--sdk PATH] [--cap X|--all]
+                                        gate: sign a temporary copy of each
+                                        manifest with the A4 test-vector key in
+                                        /tmp, run the A4 checker (needs the
+                                        SDK worktree, jsonschema, cryptography).
+                                        With --cap, the set is X plus its
+                                        closure (transitive providers and
+                                        exact-subscription publishers); exit 3
+                                        when the closure cannot be completed
+  manifest_gen.py --all --out DIR --blockers FILE
+                                        also write the remaining blockers per
+                                        capability (Markdown) to FILE
+"""
+from __future__ import annotations
+
+import argparse
+import ast
+import copy
+import hashlib
+import json
+import re
+import sys
+import textwrap
+from collections import defaultdict
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+CONTROLLER = REPO / "controller"
+A3_DIR = REPO / "docs" / "controller-migration"
+A3_FILES = {
+    "ownership": A3_DIR / "ownership-map.json",
+    "capability_map": A3_DIR / "capability-map.json",
+    "callback_graph": A3_DIR / "callback-graph.json",
+    "openapi_working_tree": A3_DIR / "openapi-working-tree.json",
+}
+CAPS_DIR = REPO / "capabilities"
+DEFAULT_SDK = REPO.parent / "ozma-wt" / "sdk-a44"
+SELF = Path(__file__).resolve()
+
+SCHEMA = "org.ozma.controller-capability/1"
+CONTRACT_PREFIX = "org.ozma.controller"
+ABI = {"major": 1, "minor": 0}            # capability contract ABI of a manifest without 1.1 features
+ABI_SERVED = {"major": 1, "minor": 1}     # ABI the core serves (A4.4, revision 4: 1.1)
+CONTRACT_REVISION = "A4.4, SDK `3a38e61`, revision 4"
+CORE = "core"
+# Capabilities generated only as an inventory draft (manifest.draft.json), whose
+# directory is otherwise owned by someone else.
+DRAFT_CAPS = {"media": "K-media is joint work with media Codex; this is the generator's inventory draft only"}
+LOCAL_POLICY_FILE = "local-policy.json"
+VERSION = "0.1.0"
+SKIP_PARTS = {"tests", "__pycache__", "node_modules"}   # same as capability_map.SKIP_PARTS
+
+# Patterns from the A4 schemas (controller-capability-v1 at 3a38e61, revision 4).
+ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
+SEGMENT = r"[a-z0-9][a-z0-9_-]*"
+NAME_RE = re.compile(rf"^(?=.{{1,128}}$){SEGMENT}(\.{SEGMENT})+$")          # contract and topic names
+SUB_RE = re.compile(rf"^(?=.{{1,128}}$){SEGMENT}(\.{SEGMENT})+(\.\*)?$")   # subscriptions
+METHOD_RE = re.compile(rf"^(?=.{{1,128}}$){SEGMENT}(\.{SEGMENT})*$")        # RPC methods
+_STATIC = r"[A-Za-z0-9._~-]+"
+_PARAM = r"\{[a-z_][a-z0-9_]*\}"
+# ABI 1.1: the root template "/" and a template ending in "/" (also after a tail).
+PATH_RE = re.compile(rf"^(?=.{{1,512}}$)(/|(/({_STATIC}|{_PARAM}))*/({_STATIC}|{_PARAM}|\{{[a-z_][a-z0-9_]*:path\}})/?)$")
+PRINCIPAL_KINDS = ("user", "node")
+CLIENT_CERT_MODES = ("optional", "required")
+MAX_MESSAGE_BYTES = 16 * 1024 * 1024      # largest route max_message_bytes (ABI 1.1)
+HOST_LEASE_KINDS = ("host-network", "host-service")
+# Lease kinds whose exclusive leases forbid overlap by default (revision 4, Overlap).
+OVERLAP_FORBID_KINDS = ("storage", "device", "port", "host-network", "host-service")
+STREAM_MODES = ("optional", "required")
+SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+HTTP_METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
+SCOPE_RANK = {"read": 0, "write": 1, "admin": 2}
+SCOPE_CONST = {"SCOPE_READ": "read", "SCOPE_WRITE": "write", "SCOPE_ADMIN": "admin"}
+SCOPE_GUARDS = {"_require_scope", "require_scope", "has_scope"}
+
+# Pure functions of the auth middleware in controller/api.py::build_app that
+# decide the scope a request needs. They are executed, not reimplemented, so
+# the manifest scope cannot drift from the code. The digests pin the reviewed
+# source; a change fails --check until this generator is reviewed.
+MIDDLEWARE_FUNCS = ("_path_under", "_is_read_post", "_required_scope")
+MIDDLEWARE_CONSTS = ("_ADMIN_PREFIXES", "_ADMIN_SELF_PATHS", "_SAFE_METHODS", "_READ_POST_EXACT",
+                     "_AUTH_EXEMPT", "_AUTH_EXEMPT_PREFIXES", "_NODE_TOKEN_PATHS")
+MIDDLEWARE_SHA256 = {
+    "_path_under": "9698fa45ff30acd0389d43f37b85953d5b7baffb8aa7caef67644197cfc4ae33",
+    "_is_read_post": "22115bfee3a1def5c831abcea88105f647d646984638ff7a3de6df4f36d10905",
+    "_required_scope": "20c5e416213a4fa1d0bca21f52a5e31c941890f7e9ca61474649cb73f3093c0f",
+}
+
+
+class GenError(Exception):
+    pass
+
+
+# ---------------------------------------------------------------------------
+# Small helpers
+# ---------------------------------------------------------------------------
+
+def sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def sha256_file(path: Path) -> str:
+    return sha256_bytes(path.read_bytes())
+
+
+def dump_json(value) -> str:
+    return json.dumps(value, indent=2, ensure_ascii=False) + "\n"
+
+
+def rel(path: Path) -> str:
+    try:
+        return path.resolve().relative_to(REPO).as_posix()
+    except ValueError:
+        return str(path)
+
+
+def contract_name(cap: str) -> str:
+    return f"{CONTRACT_PREFIX}.{cap}"
+
+
+def merge_patch(target, patch):
+    """RFC 7386 JSON merge patch. Arrays and scalars replace; null deletes."""
+    if not isinstance(patch, dict):
+        return copy.deepcopy(patch)
+    out = copy.deepcopy(target) if isinstance(target, dict) else {}
+    for key, value in patch.items():
+        if value is None:
+            out.pop(key, None)
+        else:
+            out[key] = merge_patch(out.get(key), value)
+    return out
+
+
+def name_segment(text: str) -> str:
+    """One segment of a dotted name (A4 revision 2): [a-z0-9][a-z0-9_-]*. `_` and `-` are kept."""
+    s = re.sub(r"[^a-z0-9_-]+", "_", text.lower())
+    s = re.sub(r"^[_-]+", "", s)
+    s = re.sub(r"_{2,}", "_", s).rstrip("_")
+    return s or "x"
+
+
+def topic_name(producer: str, legacy_topic: str) -> str:
+    """org.ozma.controller.<producer>.<legacy topic>; a final `*` stays a wildcard segment."""
+    parts = [p for p in legacy_topic.split(".") if p]
+    wildcard = bool(parts) and parts[-1] == "*"
+    if wildcard:
+        parts = parts[:-1]
+    if parts and name_segment(parts[0]) == name_segment(producer):
+        parts = parts[1:]
+    return ".".join([contract_name(producer)] + [name_segment(p) for p in parts] + (["*"] if wildcard else []))
+
+
+def wire_method(member: str) -> str:
+    """RPC method name (A4 revision 2): dotted segments of [a-z0-9][a-z0-9_-]*, dots kept."""
+    segs = [name_segment(p) for p in member.split(".") if p]
+    s = ".".join(segs) or "x"
+    if len(s) > 128:
+        s = s[:119] + "." + sha256_bytes(member.encode())[:8]
+    return s
+
+
+def normalize_path(path: str, converters: dict | None = None) -> tuple[str, list[str], list[str]]:
+    """OpenAPI/FastAPI path to an A4 path template. Returns (path, notes, issues).
+
+    `converters` maps a parameter name to its FastAPI converter, read from the
+    route decorator (OpenAPI drops converters). A final `{name:path}` stays a
+    tail (also before a trailing slash); a `:path` converter anywhere else
+    becomes `{name}` and is an issue, because A4 tails are final segments only.
+    A trailing slash is kept: ABI 1.1 templates may end in `/`, and FastAPI
+    matches a route declared with one only on paths that have it.
+    """
+    converters = converters or {}
+    notes, issues = [], []
+    segs = path.split("/")
+    out = []
+    for i, seg in enumerate(segs):
+        m = re.fullmatch(r"\{([^}:]+)(?::([a-z]+))?\}", seg)
+        if not m:
+            out.append(seg)
+            continue
+        name, conv = m.group(1), m.group(2) or converters.get(m.group(1))
+        norm = re.sub(r"(?<!^)(?=[A-Z])", "_", name).lower()
+        norm = re.sub(r"[^a-z0-9_]", "_", norm)
+        if not re.match(r"^[a-z_]", norm):
+            norm = "p_" + norm
+        if norm != name:
+            notes.append(f"parameter `{name}` renamed `{norm}`")
+        last = i == len(segs) - 1 or (i == len(segs) - 2 and segs[-1] == "")
+        if conv == "path" and last:
+            out.append("{" + norm + ":path}")
+            notes.append(f"`{{{name}:path}}` is a tail: matches one or more segments")
+            continue
+        if conv == "path":
+            issues.append(f"mid-path `{{{name}:path}}` (FastAPI matches several segments) becomes `{{{norm}}}`, "
+                          "one segment; A4 tails are final only")
+        elif conv:
+            notes.append(f"converter `:{conv}` on `{{{name}}}` dropped (A4 parameters are untyped segments)")
+        out.append("{" + norm + "}")
+    tmpl = "/".join(out)
+    if len(tmpl) > 1 and tmpl.endswith("/"):
+        notes.append("trailing slash kept: an ABI 1.1 template ending in `/` matches only paths ending in `/`")
+    return tmpl, notes, issues
+
+
+def route_id(path: str, suffix: str | None) -> str:
+    segs = path.split("/")[1:]
+    slash = path != "/" and path.endswith("/")
+    if segs and segs[-1] == "":
+        segs = segs[:-1]
+    if segs[:2] == ["api", "v1"]:
+        segs = segs[2:]
+    if slash:
+        segs = segs + ["slash"]
+    slug = ".".join(re.sub(r"[^a-z0-9_-]+", "-", re.sub(r":path$", "", s.strip("{}")).lower()).strip("-") or "x"
+                    for s in segs)
+    slug = slug or "root"
+    full = f"{slug}.{suffix}" if suffix else slug
+    if not re.match(r"^[a-z0-9]", full):
+        full = "r." + full
+    if len(full) > 64:
+        full = full[:55] + "." + sha256_bytes(f"{path}.{suffix}".encode())[:8]
+    return full
+
+
+# Path-template rules of A4 revision 4, as in tools/controller_capability.py
+# (template, shape, overlaps, route_conflict, core_conflict). Reimplemented so
+# the generator stays standard-library only; --verify runs the SDK's own. A
+# trailing slash is a final ('static', '') token; the root '/' is only that.
+
+def template(path: str) -> list[tuple[str, str]]:
+    out = []
+    for seg in path.split("/")[1:]:
+        if seg.startswith("{") and seg.endswith(":path}"):
+            out.append(("tail", seg[1:-6]))
+        elif seg.startswith("{"):
+            out.append(("param", seg[1:-1]))
+        else:
+            out.append(("static", seg))
+    return out
+
+
+def shape(path: str) -> tuple:
+    return tuple((k, v if k == "static" else None) for k, v in template(path))
+
+
+def _overlap(a, b) -> bool:
+    if a and a[0][0] == "tail":
+        return bool(b)
+    if b and b[0][0] == "tail":
+        return bool(a)
+    if not a or not b:
+        return not a and not b
+    if a[0][0] == b[0][0] == "static" and a[0][1] != b[0][1]:
+        return False
+    return _overlap(a[1:], b[1:])
+
+
+def _slash(tokens):
+    if tokens and tokens[-1] == ("static", ""):
+        return True, tokens[:-1]
+    return False, tokens
+
+
+def overlaps(p: str, q: str) -> bool:
+    (slash_p, a), (slash_q, b) = _slash(template(p)), _slash(template(q))
+    return slash_p == slash_q and _overlap(a, b)
+
+
+def methods_of(route: dict) -> set:
+    return set(route.get("methods") or HTTP_METHODS)
+
+
+def route_conflict(a: dict, b: dict) -> bool:
+    """Same shape, a shared method and the same kind: precedence cannot separate
+    them. An http and a websocket route may share a template (ABI 1.1); core
+    reserved routes have no kind and reserve both."""
+    return (shape(a["path"]) == shape(b["path"]) and bool(methods_of(a) & methods_of(b))
+            and a.get("kind") == b.get("kind"))
+
+
+def core_conflict(core_route: dict, route: dict) -> bool:
+    """A core route ending in a tail reserves its whole subtree for its methods,
+    paths with a trailing slash included."""
+    if not methods_of(core_route) & methods_of(route):
+        return False
+    if template(core_route["path"])[-1][0] == "tail":
+        return overlaps(core_route["path"], route["path"]) or overlaps(core_route["path"] + "/", route["path"])
+    return shape(core_route["path"]) == shape(route["path"])
+
+
+def unauthenticated_write(route: dict) -> bool:
+    return route["kind"] == "websocket" or bool(set(route["methods"]) - SAFE_METHODS)
+
+
+# ---------------------------------------------------------------------------
+# Inputs
+# ---------------------------------------------------------------------------
+
+class Inputs:
+    def __init__(self):
+        missing = [rel(p) for p in A3_FILES.values() if not p.exists()]
+        if missing:
+            raise GenError(f"missing A3 outputs: {missing}")
+        self.ownership = json.loads(A3_FILES["ownership"].read_text())
+        self.capmap = json.loads(A3_FILES["capability_map"].read_text())
+        self.graph = json.loads(A3_FILES["callback_graph"].read_text())
+        self.openapi = json.loads(A3_FILES["openapi_working_tree"].read_text())
+        hashes = {k: d["inventory"]["controller_inventory_sha256"]
+                  for k, d in (("ownership", self.ownership), ("capability_map", self.capmap),
+                               ("callback_graph", self.graph))}
+        if len(set(hashes.values())) != 1:
+            raise GenError(f"A3 outputs disagree on the inventory hash: {hashes}")
+        self.inventory_sha256 = next(iter(hashes.values()))
+        self.input_sha256 = {rel(p): sha256_file(p) for p in A3_FILES.values()}
+        self.capabilities = list(self.ownership["capabilities"])
+        self._ast: dict[Path, tuple[str, ast.Module]] = {}
+        self.middleware = Middleware(self)
+
+    def parse(self, path: Path):
+        if path not in self._ast:
+            src = path.read_text(encoding="utf-8")
+            self._ast[path] = (src, ast.parse(src, filename=str(path)))
+        return self._ast[path]
+
+
+def live_inventory_sha256() -> str:
+    """Same method as tools/controller_migration/capability_map.py::inventory()."""
+    files = sorted((p.relative_to(REPO).as_posix(), sha256_file(p))
+                   for p in CONTROLLER.rglob("*.py")
+                   if not any(x in SKIP_PARTS for x in p.relative_to(CONTROLLER).parts))
+    return sha256_bytes("".join(f"{path}\t{digest}\n" for path, digest in files).encode())
+
+
+# ---------------------------------------------------------------------------
+# Scope rules of the auth middleware
+# ---------------------------------------------------------------------------
+
+class Middleware:
+    def __init__(self, inputs: Inputs):
+        src, tree = inputs.parse(CONTROLLER / "api.py")
+        build = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "build_app")
+        consts, funcs = {}, {}
+        for node in ast.walk(build):
+            if isinstance(node, ast.Assign) and len(node.targets) == 1 \
+                    and isinstance(node.targets[0], ast.Name) and node.targets[0].id in MIDDLEWARE_CONSTS:
+                consts[node.targets[0].id] = ast.literal_eval(node.value)
+            if isinstance(node, ast.FunctionDef) and node.name in MIDDLEWARE_FUNCS:
+                funcs[node.name] = textwrap.dedent(ast.get_source_segment(src, node))
+        missing = [n for n in MIDDLEWARE_CONSTS + MIDDLEWARE_FUNCS if n not in consts and n not in funcs]
+        if missing:
+            raise GenError(f"controller/api.py: middleware names not found: {missing}")
+        self.changed = sorted(n for n, s in funcs.items() if sha256_bytes(s.encode()) != MIDDLEWARE_SHA256[n])
+        self.funcs_sha256 = {n: sha256_bytes(s.encode()) for n, s in sorted(funcs.items())}
+        ns = {"SCOPE_READ": "read", "SCOPE_WRITE": "write", "SCOPE_ADMIN": "admin", "__builtins__": {"any": any, "all": all, "len": len, "str": str, "isinstance": isinstance}}
+        ns.update(consts)
+        for name in MIDDLEWARE_FUNCS:
+            exec(compile(funcs[name], "controller/api.py:" + name, "exec"), ns)  # noqa: S102 - repo source, pure
+        self._required = ns["_required_scope"]
+        self.consts = consts
+
+    @staticmethod
+    def concrete(path: str) -> str:
+        return re.sub(r"\{[^}]+\}", "x", path)
+
+    def exempt(self, method: str, path: str) -> str | None:
+        """Why the middleware lets a request through without a scope, or None."""
+        p = self.concrete(path)
+        if p in self.consts["_AUTH_EXEMPT"]:
+            return "auth-exempt path (_AUTH_EXEMPT)"
+        if any(p.startswith(x) for x in self.consts["_AUTH_EXEMPT_PREFIXES"]):
+            return "auth-exempt prefix (_AUTH_EXEMPT_PREFIXES)"
+        if p.startswith("/static") or p == "/":
+            return "static/root"
+        if method in {"GET", "HEAD"} and (p in ("/ui", "/ui/") or p.startswith("/ui/")):
+            return "UI shell"
+        if method == "POST" and p.startswith("/api/v1/software/hosts/") and p.endswith("/inventory"):
+            return "node software inventory ingest"
+        if p.startswith("/api/v1/clipboard/sync/nodes/"):
+            return "node clipboard sync"
+        segs = p.split("/")
+        if (method == "GET" and p.startswith("/api/v1/node-components/nodes/")) or (
+                method == "POST" and len(segs) == 7
+                and segs[:5] == ["", "api", "v1", "node-components", "nodes"] and segs[6] == "status"):
+            return "node component token (distribution router)"
+        if p in self.consts["_NODE_TOKEN_PATHS"]:
+            return "per-node bearer token (_NODE_TOKEN_PATHS)"
+        return None
+
+    def scope(self, method: str, path: str) -> str:
+        return self._required(method, self.concrete(path))
+
+
+# ---------------------------------------------------------------------------
+# Handler analysis (AST)
+# ---------------------------------------------------------------------------
+
+def _const_scope(node):
+    if isinstance(node, ast.Name) and node.id in SCOPE_CONST:
+        return SCOPE_CONST[node.id]
+    if isinstance(node, ast.Attribute) and node.attr in SCOPE_CONST:
+        return SCOPE_CONST[node.attr]
+    if isinstance(node, ast.Constant) and node.value in SCOPE_RANK:
+        return node.value
+    return None
+
+
+def _call_name(call: ast.Call) -> str | None:
+    f = call.func
+    if isinstance(f, ast.Name):
+        return f.id
+    if isinstance(f, ast.Attribute):
+        return f.attr
+    return None
+
+
+def _walk_own(node):
+    """ast.walk that does not descend into nested function definitions."""
+    stack = list(ast.iter_child_nodes(node))
+    while stack:
+        n = stack.pop()
+        yield n
+        if not isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+            stack.extend(ast.iter_child_nodes(n))
+
+
+def ann_schema(node) -> dict:
+    """JSON Schema for a Python annotation expression (best effort)."""
+    if node is None:
+        return {}
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        try:
+            return ann_schema(ast.parse(node.value, mode="eval").body)
+        except SyntaxError:
+            return {"description": f"python: {node.value}"}
+    if isinstance(node, ast.Constant) and node.value is None:
+        return {"type": "null"}
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
+        parts = []
+        for side in (node.left, node.right):
+            s = ann_schema(side)
+            parts.extend(s["anyOf"] if set(s) == {"anyOf"} else [s])
+        return {"anyOf": parts}
+    if isinstance(node, ast.Name) or isinstance(node, ast.Attribute):
+        name = node.id if isinstance(node, ast.Name) else node.attr
+        return {"str": {"type": "string"}, "int": {"type": "integer"}, "float": {"type": "number"},
+                "bool": {"type": "boolean"}, "dict": {"type": "object"}, "Dict": {"type": "object"},
+                "list": {"type": "array"}, "List": {"type": "array"}, "bytes": {"type": "string", "contentEncoding": "base64"},
+                "Any": {}, "None": {"type": "null"}}.get(name, {"description": f"python: {name}"})
+    if isinstance(node, ast.Subscript):
+        base = node.value.id if isinstance(node.value, ast.Name) else getattr(node.value, "attr", "")
+        args = node.slice.elts if isinstance(node.slice, ast.Tuple) else [node.slice]
+        if base in ("list", "List", "Sequence", "Iterable", "set", "tuple", "Tuple"):
+            return {"type": "array", "items": ann_schema(args[0])} if args else {"type": "array"}
+        if base in ("dict", "Dict", "Mapping"):
+            out = {"type": "object"}
+            if len(args) == 2 and ann_schema(args[1]):
+                out["additionalProperties"] = ann_schema(args[1])
+            return out
+        if base == "Optional":
+            return {"anyOf": [ann_schema(args[0]), {"type": "null"}]}
+        if base == "Union":
+            return {"anyOf": [ann_schema(a) for a in args]}
+        if base == "Literal":
+            return {"enum": [a.value for a in args if isinstance(a, ast.Constant)]}
+    return {"description": "python: " + ast.unparse(node)}
+
+
+def value_schema(node) -> dict:
+    if isinstance(node, ast.Constant):
+        v = node.value
+        if isinstance(v, bool):
+            return {"type": "boolean"}
+        if isinstance(v, int):
+            return {"type": "integer"}
+        if isinstance(v, float):
+            return {"type": "number"}
+        if isinstance(v, str):
+            return {"type": "string"}
+        if v is None:
+            return {}
+    if isinstance(node, (ast.List, ast.ListComp, ast.Tuple)):
+        return {"type": "array"}
+    if isinstance(node, (ast.Dict, ast.DictComp)):
+        return {"type": "object"}
+    if isinstance(node, ast.Compare) or (isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not)):
+        return {"type": "boolean"}
+    if isinstance(node, ast.JoinedStr):
+        return {"type": "string"}
+    if isinstance(node, ast.Call) and _call_name(node) == "to_dict":
+        return {"type": "object"}
+    return {}
+
+
+class Handler:
+    """What the code of one route handler says."""
+
+    def __init__(self, inputs: Inputs, file: str, line: int, name: str):
+        self.file, self.line, self.name = file, line, name
+        name = name.rsplit(":", 1)[-1].rsplit(".", 1)[-1]
+        self.found = False
+        self.scopes: set[str] = set()
+        self.guards: list[str] = []
+        self.errors: dict[int, set[str]] = defaultdict(set)
+        self.body: dict | None = None
+        self.response: dict | None = None
+        self.decorator_paths: list[str] = []
+        self.scope_notes: list[str] = []        # how a non-constant scope argument was resolved
+        self.unresolved_args: list[str] = []    # scope arguments that could not be resolved
+        self._inputs = inputs
+        self._parent = None
+        path = REPO / file
+        if not path.exists():
+            return
+        src, tree = inputs.parse(path)
+        fn, parent = self._find(tree, line, name)
+        if fn is None:
+            return
+        self.found = True
+        for dec in fn.decorator_list:
+            if isinstance(dec, ast.Call):
+                args = list(dec.args) + [k.value for k in dec.keywords if k.arg == "path"]
+                self.decorator_paths += [a.value for a in args[:1] + args[1:]
+                                         if isinstance(a, ast.Constant) and isinstance(a.value, str)
+                                         and a.value.startswith("/")]
+        helpers = {}
+        if parent is not None:
+            for n in ast.walk(parent):
+                if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n is not fn:
+                    helpers.setdefault(n.name, n)
+        self._parent = parent
+        self._scan(fn, helpers)
+
+    @staticmethod
+    def _find(tree, line, name):
+        best = (None, None)
+        stack = [(tree, None)]
+        while stack:
+            node, parent = stack.pop()
+            for child in ast.iter_child_nodes(node):
+                if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    lines = {child.lineno} | {d.lineno for d in child.decorator_list}
+                    if child.name == name and line in lines:
+                        return child, node if not isinstance(node, ast.Module) else None
+                    if child.name == name and best[0] is None:
+                        best = (child, node if not isinstance(node, ast.Module) else None)
+                stack.append((child, child if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)) else parent))
+        return best
+
+    def converters(self, path: str) -> dict:
+        """FastAPI converters of the decorator path that registers `path` (OpenAPI drops them)."""
+        for d in self.decorator_paths:
+            plain = re.sub(r"\{([^}:]+):[a-z]+\}", r"{\1}", d)
+            if plain.rstrip("/") and (path.rstrip("/") == plain.rstrip("/") or path.rstrip("/").endswith(plain.rstrip("/"))):
+                return dict(re.findall(r"\{([^}:]+):([a-z]+)\}", d))
+        return {}
+
+    def _resolve_scope_name(self, name: str) -> set[str]:
+        """Scope of a name passed to a guard inside a router builder: a local
+        assignment in the enclosing function (`admin_scope = SCOPE_ADMIN`), or a
+        parameter of it bound at the builder's call sites (`build_router(...,
+        SCOPE_ADMIN, ...)`, through `import ... as` aliases). Names that are
+        neither (`request`) are not scope arguments and are ignored."""
+        parent = self._parent
+        if parent is None or not isinstance(parent, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            return set()
+        cache = self._inputs.__dict__.setdefault("_assigned", {})
+        if id(parent) not in cache:
+            assigned = {}
+            for n in _walk_own(parent):
+                if isinstance(n, ast.Assign):
+                    for t in n.targets:
+                        if isinstance(t, ast.Name):
+                            assigned.setdefault(t.id, n)
+            cache[id(parent)] = assigned
+        n = cache[id(parent)].get(name)
+        if n is not None:
+            s = _const_scope(n.value)
+            if s:
+                self.scope_notes.append(f"`{name}` = {s} ({self.file}:{n.lineno})")
+                return {s}
+            self.unresolved_args.append(f"{name} (assigned at {self.file}:{n.lineno})")
+            return set()
+        args = parent.args
+        positional = [a.arg for a in args.posonlyargs + args.args]
+        if name not in positional and name not in [a.arg for a in args.kwonlyargs]:
+            return set()
+        sites = builder_call_sites(self._inputs, self.file, parent.name)
+        found, unresolved = set(), []
+        for where, call in sites:
+            bound = None
+            if name in positional and positional.index(name) < len(call.args):
+                bound = call.args[positional.index(name)]
+            for k in call.keywords:
+                if k.arg == name:
+                    bound = k.value
+            s = _const_scope(bound) if bound is not None else None
+            if s is None:
+                unresolved.append(where)
+                continue
+            found.add(s)
+            self.scope_notes.append(f"`{name}` = {s} at the `{parent.name}` call site {where}")
+        if unresolved or not sites:
+            self.unresolved_args.append(f"{name} (call sites: {', '.join(unresolved) or 'none found'})")
+        return found
+
+    def _helper_guards(self, helper) -> bool:
+        return any(isinstance(n, ast.Call) and _call_name(n) in SCOPE_GUARDS for n in ast.walk(helper))
+
+    def _errors_in(self, node):
+        for n in _walk_own(node):
+            if isinstance(n, ast.Raise) and isinstance(n.exc, ast.Call) and _call_name(n.exc) == "HTTPException":
+                args = list(n.exc.args)
+                kw = {k.arg: k.value for k in n.exc.keywords}
+                status = args[0] if args else kw.get("status_code")
+                detail = args[1] if len(args) > 1 else kw.get("detail")
+                if isinstance(status, ast.Constant) and isinstance(status.value, int):
+                    text = ""
+                    if isinstance(detail, ast.Constant):
+                        text = str(detail.value)
+                    elif isinstance(detail, ast.JoinedStr):
+                        text = "".join(v.value if isinstance(v, ast.Constant) else "{" + ast.unparse(v.value) + "}"
+                                       for v in detail.values)
+                    elif detail is not None:
+                        text = "<" + ast.unparse(detail)[:60] + ">"
+                    self.errors[status.value].add(text)
+
+    def _scan(self, fn, helpers):
+        params = {a.arg: a for a in fn.args.args + fn.args.kwonlyargs}
+        str_names = {n for n, a in params.items() if a.annotation is not None and ann_schema(a.annotation) == {"type": "string"}}
+        body_var = None
+        required, optional = {}, {}
+        called_helpers = set()
+        for n in _walk_own(fn):
+            if isinstance(n, ast.Call):
+                cname = _call_name(n)
+                if cname in SCOPE_GUARDS or (cname in helpers and self._helper_guards(helpers[cname])):
+                    for a in list(n.args) + [k.value for k in n.keywords]:
+                        s = _const_scope(a)
+                        if s:
+                            self.scopes.add(s)
+                        elif isinstance(a, ast.Name):
+                            self.scopes |= self._resolve_scope_name(a.id)
+                elif cname and cname.startswith("_require_"):
+                    self.guards.append(cname)
+                if isinstance(n.func, ast.Name) and n.func.id in helpers:
+                    called_helpers.add(n.func.id)
+            if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name):
+                for m in ast.walk(n.value):
+                    if isinstance(m, ast.Await) and isinstance(m.value, ast.Call) \
+                            and isinstance(m.value.func, ast.Attribute) and m.value.func.attr == "json":
+                        body_var = n.targets[0].id
+        for h in sorted(called_helpers):
+            self._errors_in(helpers[h])
+            for n in ast.walk(helpers[h]):
+                if isinstance(n, ast.Call) and _call_name(n) and _call_name(n).startswith("_require_") \
+                        and _call_name(n) not in SCOPE_GUARDS:
+                    self.guards.append(_call_name(n))
+        self._errors_in(fn)
+        if "body" in params and body_var is None:
+            body_var = "body"
+        assigned_from_body = {}
+        if body_var:
+            for n in _walk_own(fn):
+                if isinstance(n, ast.Subscript) and isinstance(n.value, ast.Name) and n.value.id == body_var \
+                        and isinstance(n.slice, ast.Constant) and isinstance(n.slice.value, str) \
+                        and isinstance(n.ctx, ast.Load):
+                    required.setdefault(n.slice.value, {})
+                if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "get" \
+                        and isinstance(n.func.value, ast.Name) and n.func.value.id == body_var \
+                        and n.args and isinstance(n.args[0], ast.Constant):
+                    key = n.args[0].value
+                    sch = value_schema(n.args[1]) if len(n.args) > 1 else {}
+                    if len(n.args) > 1 and isinstance(n.args[1], ast.Constant) and n.args[1].value is not None:
+                        sch = dict(sch, default=n.args[1].value)
+                    optional[key] = sch
+                if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name) \
+                        and isinstance(n.value, ast.Call) and isinstance(n.value.func, ast.Attribute) \
+                        and n.value.func.attr == "get" and isinstance(n.value.func.value, ast.Name) \
+                        and n.value.func.value.id == body_var and n.value.args \
+                        and isinstance(n.value.args[0], ast.Constant):
+                    assigned_from_body[n.targets[0].id] = n.value.args[0].value
+            props = {}
+            for k in sorted(set(required) | set(optional)):
+                props[k] = dict(optional.get(k, {}))
+                if k in required:
+                    props[k].pop("default", None)
+            uses_kwargs = any(isinstance(n, ast.keyword) and n.arg is None and isinstance(n.value, ast.Name)
+                              and n.value.id == body_var for n in _walk_own(fn))
+            self.body = {"type": "object", "properties": props}
+            if required:
+                self.body["required"] = sorted(required)
+            if uses_kwargs:
+                self.body["x-ozma-note"] = "body is passed through as keyword arguments (open set of keys)"
+        dict_returns = []
+        for n in _walk_own(fn):
+            if isinstance(n, ast.Return) and n.value is not None:
+                if isinstance(n.value, ast.Dict) and all(isinstance(k, ast.Constant) for k in n.value.keys if k is not None):
+                    dict_returns.append(n.value)
+                elif isinstance(n.value, ast.Call) and _call_name(n.value) == "to_dict":
+                    dict_returns.append("object")
+        if dict_returns:
+            props, seen = {}, []
+            for d in dict_returns:
+                if d == "object":
+                    seen.append(set())
+                    continue
+                keys = set()
+                for k, v in zip(d.keys, d.values):
+                    if k is None:
+                        continue
+                    sch = value_schema(v)
+                    if isinstance(v, ast.Name) and (v.id in str_names or v.id in assigned_from_body):
+                        sch = {"type": "string"} if v.id in str_names or optional.get(assigned_from_body.get(v.id), {}).get("type") == "string" else sch
+                    props.setdefault(k.value, sch)
+                    keys.add(k.value)
+                seen.append(keys)
+            if all(isinstance(d, ast.Dict) for d in dict_returns):
+                self.response = {"type": "object", "properties": dict(sorted(props.items()))}
+                common = set.intersection(*seen) if seen else set()
+                if common:
+                    self.response["required"] = sorted(common)
+            else:
+                self.response = {"type": "object"}
+
+
+def _controller_sources() -> list[Path]:
+    return sorted(p for p in CONTROLLER.rglob("*.py")
+                  if not any(x in SKIP_PARTS for x in p.relative_to(CONTROLLER).parts))
+
+
+def builder_call_sites(inputs: Inputs, file: str, func: str) -> list[tuple[str, ast.Call]]:
+    """Calls of the module-level function `func` defined in `file`, across the
+    controller: by name in its own module, and through `from <module> import
+    func [as alias]` elsewhere. Returns (file:line, call) pairs in source order."""
+    key = (file, func)
+    cache = inputs.__dict__.setdefault("_call_sites", {})
+    if key in cache:
+        return cache[key]
+    module = Path(file).with_suffix("").relative_to("controller").as_posix().replace("/", ".")
+    out = []
+    for path in _controller_sources():
+        text = path.read_text(encoding="utf-8")
+        if func not in text:
+            continue
+        _, tree = inputs.parse(path)
+        names = {func} if path == REPO / file else set()
+        for n in ast.walk(tree):
+            if isinstance(n, ast.ImportFrom) and n.module and \
+                    (n.module == module or n.module.endswith("." + module) or module.endswith("." + n.module)):
+                for a in n.names:
+                    if a.name == func:
+                        names.add(a.asname or a.name)
+        for n in ast.walk(tree):
+            if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in names:
+                out.append((f"{rel(path)}:{n.lineno}", n))
+    out.sort(key=lambda x: (x[0].rsplit(":", 1)[0], int(x[0].rsplit(":", 1)[1])))
+    cache[key] = out
+    return out
+
+
+def function_signature(inputs: Inputs, module: str, member: str):
+    """Find def <member> in controller/<module>.py; return (request schema, response schema, location)."""
+    candidates = [CONTROLLER / (module.replace(".", "/") + ".py"), CONTROLLER / module.replace(".", "/") / "__init__.py"]
+    path = next((p for p in candidates if p.exists()), None)
+    if path is None or not re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", member):
+        return None
+    _, tree = inputs.parse(path)
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == member:
+            args = node.args
+            pos = args.posonlyargs + args.args
+            defaults = [None] * (len(pos) - len(args.defaults)) + list(args.defaults)
+            props, required = {}, []
+            for a, d in list(zip(pos, defaults)) + list(zip(args.kwonlyargs, args.kw_defaults)):
+                if a.arg in ("self", "cls"):
+                    continue
+                sch = ann_schema(a.annotation)
+                if d is not None and isinstance(d, ast.Constant) and d.value is not None:
+                    sch = dict(sch, default=d.value)
+                props[a.arg] = sch
+                if d is None:
+                    required.append(a.arg)
+            req = {"type": "object", "additionalProperties": False, "properties": props}
+            if required:
+                req["required"] = required
+            resp = ann_schema(node.returns) if node.returns is not None else {}
+            loc = f"{rel(path)}:{node.lineno}"
+            return req, resp, loc, isinstance(node, ast.AsyncFunctionDef)
+    return None
+
+
+QREF_FIELD = re.compile(r"(^|_)(user_id|owner_id|owner_user_id|user|session|session_id|principal|by|grantee|grantor)$")
+
+
+def mark_qref(schema: dict) -> dict:
+    """Flag legacy identity fields that must become {mesh, id} (A4-QREF)."""
+    for name, sub in schema.get("properties", {}).items():
+        if QREF_FIELD.search(name):
+            sub["x-ozma-todo"] = "A4-QREF: legacy unqualified identity; becomes {mesh, id} pending the joint A4 review"
+    return schema
+
+
+def event_data_schema(inputs: Inputs, source: str) -> dict:
+    """Infer the data of an event from the dict literal published at source (file:line)."""
+    file, _, line = source.rpartition(":")
+    path = REPO / file
+    if not path.exists() or not line.isdigit():
+        return {"type": "object"}
+    _, tree = inputs.parse(path)
+    best = None
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Dict) and node.lineno <= int(line) <= (node.end_lineno or node.lineno):
+            keys = [k.value for k in node.keys if isinstance(k, ast.Constant)]
+            if "type" in keys and (best is None or node.lineno >= best.lineno):
+                best = node
+    if best is None:
+        return {"type": "object"}
+    props = {}
+    for k, v in zip(best.keys, best.values):
+        if isinstance(k, ast.Constant) and k.value != "type":
+            props[k.value] = value_schema(v)
+    return {"type": "object", "properties": dict(sorted(props.items())), "required": sorted(props)}
+
+
+# ---------------------------------------------------------------------------
+# OpenAPI shapes
+# ---------------------------------------------------------------------------
+
+def _collect_refs(schema, out: set):
+    if isinstance(schema, dict):
+        ref = schema.get("$ref")
+        if isinstance(ref, str) and ref.startswith("#/components/schemas/"):
+            out.add(ref.rsplit("/", 1)[1])
+        for v in schema.values():
+            _collect_refs(v, out)
+    elif isinstance(schema, list):
+        for v in schema:
+            _collect_refs(v, out)
+
+
+def _rewrite_refs(schema):
+    if isinstance(schema, dict):
+        return {k: ("#/$defs/openapi." + v.rsplit("/", 1)[1] if k == "$ref" and isinstance(v, str)
+                    and v.startswith("#/components/schemas/") else _rewrite_refs(v))
+                for k, v in schema.items()}
+    if isinstance(schema, list):
+        return [_rewrite_refs(v) for v in schema]
+    return schema
+
+
+def _generic(schema) -> bool:
+    return not schema or (schema.get("type") == "object" and not schema.get("properties") and "$ref" not in schema)
+
+
+def openapi_op(inputs: Inputs, path: str, method: str) -> dict:
+    return inputs.openapi.get("paths", {}).get(path, {}).get(method.lower(), {})
+
+
+# ---------------------------------------------------------------------------
+# Building one capability
+# ---------------------------------------------------------------------------
+
+def load_overrides(out_dir: Path, cap: str) -> tuple[dict, str | None]:
+    for base in (out_dir, CAPS_DIR):
+        p = base / cap / "overrides.json"
+        if p.exists():
+            return json.loads(p.read_text()), sha256_file(p)
+    return {}, None
+
+
+def cap_operations(inputs: Inputs, cap: str) -> list[dict]:
+    ops = []
+    for path, entry in sorted(inputs.ownership["paths"].items()):
+        if entry["owner"] != cap:
+            continue
+        for op in entry["operations"]:
+            ops.append({"path": path, "method": op["method"].upper(), "handler": op["handler"],
+                        "file": op["file"], "line": op["line"], "kind": "http", "source": entry["spec"]})
+    for h in inputs.ownership.get("handlers_not_in_openapi", []):
+        if h["owner"] != cap:
+            continue
+        file, _, line = h["location"].rpartition(":")
+        ws = h["kind"] == "websocket"
+        ops.append({"path": h["path"], "method": "GET" if ws else h["method"].upper(), "handler": h["handler"],
+                    "file": file, "line": int(line), "kind": "websocket" if ws else "http",
+                    "source": h["kind"]})
+    return sorted(ops, key=lambda o: (o["path"], HTTP_METHODS.index(o["method"]) if o["method"] in HTTP_METHODS else 99))
+
+
+NODE_CREDENTIAL_EXEMPT = ("per-node bearer token", "node component token", "node software inventory",
+                          "node clipboard sync")
+ROUTE_OVERRIDE_KEYS = {"scope", "auth", "timeout_ms", "max_body_bytes", "reason", "local_policy",
+                       "principals", "client_cert", "max_message_bytes"}
+# Route fields of ABI 1.1 an override may set (revision 4); each makes the manifest minor 1.
+ROUTE_ABI11_FIELDS = ("principals", "client_cert", "max_message_bytes")
+# Core-local route listings that a 1.1 manifest declares as route fields instead.
+POLICY_REPLACED_BY = {"node_credentials": "principals", "client_certificates": "client_cert"}
+
+# Generated findings an overrides.json may mark as reviewed, with a decision
+# (`reviewed.<kind>.<key>`). A reviewed finding is rendered with its decision
+# and is not counted as a blocker; an entry that matches no finding is an error.
+REVIEW_KINDS = {
+    "mid_path": "mid-path `:path` parameter; key `METHOD /path` (A3 form), `template` must equal the generated template",
+    "published_pattern": "published topic pattern; key the legacy pattern, `topics` the concrete topics declared instead",
+    "node_credential": "auth none route whose legacy code authenticates a node or the caller itself; key `METHOD /path`",
+}
+
+
+class Review:
+    """The `reviewed` section of one overrides.json, and which entries matched."""
+
+    def __init__(self, cap: str, spec: dict, open_issue_ids: set):
+        unknown = sorted(set(spec) - set(REVIEW_KINDS))
+        if unknown:
+            raise GenError(f"{cap}/overrides.json: unknown reviewed kinds {unknown}; known: {sorted(REVIEW_KINDS)}")
+        self.cap, self.spec, self.used, self.rows = cap, spec, set(), []
+        for kind, entries in spec.items():
+            for key, entry in entries.items():
+                if not isinstance(entry, dict) or not str(entry.get("decision", "")).strip():
+                    raise GenError(f"{cap}/overrides.json: reviewed.{kind}[{key!r}] needs a non-empty decision")
+                extra = sorted(set(entry) - {"decision", "issue", "template", "topics"})
+                if extra:
+                    raise GenError(f"{cap}/overrides.json: reviewed.{kind}[{key!r}] has unknown keys {extra}")
+                if "issue" in entry and entry["issue"] not in open_issue_ids:
+                    raise GenError(f"{cap}/overrides.json: reviewed.{kind}[{key!r}].issue {entry['issue']!r} is "
+                                   f"not an open issue here or a core decision")
+
+    def take(self, kind: str, key: str, finding: str):
+        """The reviewed entry for this finding (and record it), or None."""
+        entry = self.spec.get(kind, {}).get(key)
+        if entry is None:
+            return None
+        self.used.add((kind, key))
+        self.rows.append({"kind": kind, "key": key, "finding": finding, **entry})
+        return entry
+
+    def check_unused(self):
+        stale = sorted(f"{k}[{key!r}]" for k, entries in self.spec.items() for key in entries
+                       if (k, key) not in self.used)
+        if stale:
+            raise GenError(f"{self.cap}/overrides.json: reviewed entries match no generated finding: {stale}")
+
+
+def dead_routes_of(inputs: Inputs, cap: str, spec: dict) -> dict:
+    """Validate `dead_routes`: legacy handlers declared unreachable today. Each
+    names an operation A3 assigns to the capability, a reason, and optionally
+    the live operation that shadows it (`shadowed_by`), which must have the
+    same path shape and method and be registered earlier in the same file and
+    function (FastAPI serves the first registered route). Returns key -> entry."""
+    ops = {f"{o['method']} {o['path']}": o for o in cap_operations(inputs, cap)}
+    out = {}
+    for key, entry in spec.items():
+        if key not in ops:
+            raise GenError(f"{cap}/overrides.json: dead_routes[{key!r}] is not an A3 operation of {cap}")
+        if not isinstance(entry, dict) or not str(entry.get("reason", "")).strip():
+            raise GenError(f"{cap}/overrides.json: dead_routes[{key!r}] needs a reason")
+        extra = sorted(set(entry) - {"reason", "shadowed_by", "issue"})
+        if extra:
+            raise GenError(f"{cap}/overrides.json: dead_routes[{key!r}] has unknown keys {extra}")
+        by = entry.get("shadowed_by")
+        if by is not None:
+            if by not in ops or by in spec:
+                raise GenError(f"{cap}/overrides.json: dead_routes[{key!r}].shadowed_by {by!r} is not a live A3 "
+                               f"operation of {cap}")
+            dead, live = ops[key], ops[by]
+            dp, _, _ = normalize_path(dead["path"])
+            lp, _, _ = normalize_path(live["path"])
+            if dead["method"] != live["method"] or shape(dp) != shape(lp):
+                raise GenError(f"{cap}/overrides.json: dead_routes[{key!r}] is not shadowed by {by!r} "
+                               "(different method or path shape)")
+            if dead["file"] != live["file"] or live["line"] >= dead["line"]:
+                raise GenError(f"{cap}/overrides.json: dead_routes[{key!r}]: {by!r} is not registered before it "
+                               f"in the same file ({live['file']}:{live['line']} vs {dead['file']}:{dead['line']})")
+            d_fn = Handler(inputs, dead["file"], dead["line"], dead["handler"])._parent
+            l_fn = Handler(inputs, live["file"], live["line"], live["handler"])._parent
+            if d_fn is None or d_fn is not l_fn:
+                raise GenError(f"{cap}/overrides.json: dead_routes[{key!r}]: {by!r} is not registered in the same "
+                               "function, so registration order cannot be read from the source")
+        out[key] = dict(entry, file=ops[key]["file"], line=ops[key]["line"], handler=ops[key]["handler"])
+    return out
+
+
+def analyze_routes(inputs: Inputs, cap: str, route_overrides: dict, issues: list, used: set,
+                   is_core: bool = False, review: Review | None = None, dead: dict | None = None):
+    """Return (routes for the manifest, per-operation details).
+
+    Auth class and scope (A4 revision 2): a route the legacy middleware lets
+    through without a user credential, whose handler checks no user scope, is
+    `auth: none`; otherwise its scope is the larger of the middleware's and the
+    handler's. Overrides may set `scope` or `"auth": "none"` with a reason.
+    Operations in `dead` (declared dead handlers) are left out.
+    """
+    details = []
+    dead = dead or {}
+    for op in cap_operations(inputs, cap):
+        key = f"{op['method']} {op['path']}"
+        if key in dead:
+            if key in route_overrides:
+                raise GenError(f"{cap}/overrides.json: routes[{key!r}] overrides a declared dead handler")
+            continue
+        h = Handler(inputs, op["file"], op["line"], op["handler"])
+        path, notes, path_issues = normalize_path(op["path"], h.converters(op["path"]))
+        if path_issues and review is not None:
+            entry = review.take("mid_path", key, "; ".join(path_issues))
+            if entry is not None:
+                if entry.get("template") != path:
+                    raise GenError(f"{cap}/overrides.json: reviewed.mid_path[{key!r}].template "
+                                   f"{entry.get('template')!r} differs from the generated template {path!r}; the "
+                                   "route path is generated from A3 and cannot change here")
+                notes = notes + [f"reviewed mid-path finding: {entry['decision']}"]
+                path_issues = []
+        issues += [f"`{key}`: {i}" for i in path_issues]
+        issues += [f"`{key}`: scope argument {a} not resolved to a scope constant" for a in h.unresolved_args]
+        mw_exempt = inputs.middleware.exempt(op["method"], op["path"])
+        mw_scope = inputs.middleware.scope(op["method"], op["path"])
+        basis = []
+        scope, auth = None, "required"
+        if mw_scope not in SCOPE_RANK:
+            basis.append(f"middleware: custom scope `{mw_scope}`")
+            mw_scope = None
+        candidates = set(h.scopes)
+        if mw_exempt:
+            basis.append(f"middleware: {mw_exempt}")
+        elif mw_scope:
+            candidates.add(mw_scope)
+            basis.append(f"middleware: {mw_scope}")
+        if h.scopes:
+            basis.append("handler: " + "+".join(sorted(h.scopes, key=SCOPE_RANK.get))
+                         + (f" ({'; '.join(h.scope_notes)})" if h.scope_notes else ""))
+        if h.guards:
+            basis.append("custom guard: " + ", ".join(sorted(set(h.guards))))
+        if candidates and not h.guards:
+            scope = max(candidates, key=SCOPE_RANK.get)
+        if mw_exempt and not h.scopes:
+            auth, scope = "none", None
+        derived = "auth none" if auth == "none" else scope
+        ov = route_overrides.get(key)
+        if ov is not None:
+            used.add(key)
+            extra = sorted(set(ov) - ROUTE_OVERRIDE_KEYS)
+            if extra:
+                raise GenError(f"{cap}: overrides.routes[{key!r}] has unknown keys {extra}")
+            if "scope" in ov and ov.get("auth") == "none":
+                raise GenError(f"{cap}: overrides.routes[{key!r}] sets both scope and auth none")
+            if "scope" in ov:
+                if ov["scope"] not in SCOPE_RANK:
+                    raise GenError(f"{cap}: overrides.routes[{key!r}].scope invalid")
+                was = scope or ("auth none" if auth == "none" else None)
+                if was is not None and ov["scope"] != was:
+                    basis.append(f"override: {ov['scope']} (code says {was}): {ov.get('reason', 'no reason given')}")
+                elif was is not None:
+                    basis.append(f"override: {ov['scope']} (the code gives the same; redundant): "
+                                 f"{ov.get('reason', 'no reason given')}")
+                else:
+                    basis.append(f"override: {ov['scope']}: {ov.get('reason', 'no reason given')}")
+                scope, auth = ov["scope"], "required"
+            elif ov.get("auth") == "none":
+                if auth != "none":
+                    basis.append(f"override: auth none (code says {scope}): {ov.get('reason', 'no reason given')}")
+                else:
+                    basis.append(f"override: auth none: {ov.get('reason', 'no reason given')}")
+                scope, auth = None, "none"
+            elif "auth" in ov:
+                raise GenError(f"{cap}: overrides.routes[{key!r}].auth must be \"none\"")
+        ov_fields = ov or {}
+        if "principals" in ov_fields:
+            pr = ov_fields["principals"]
+            if (not isinstance(pr, list) or not pr or len(set(pr)) != len(pr)
+                    or any(x not in PRINCIPAL_KINDS for x in pr)):
+                raise GenError(f"{cap}: overrides.routes[{key!r}].principals must be a non-empty list of distinct "
+                               f"{list(PRINCIPAL_KINDS)}")
+            if auth == "none":
+                raise GenError(f"{cap}: overrides.routes[{key!r}].principals is not allowed on an auth none route")
+            basis.append("principals " + "+".join(pr) + (": edge accepts node credentials" if "node" in pr else ""))
+        if "client_cert" in ov_fields:
+            if ov_fields["client_cert"] not in CLIENT_CERT_MODES:
+                raise GenError(f"{cap}: overrides.routes[{key!r}].client_cert must be one of {list(CLIENT_CERT_MODES)}")
+            basis.append(f"client_cert {ov_fields['client_cert']}: edge forwards the verified TLS client certificate")
+        if "max_message_bytes" in ov_fields:
+            mmb = ov_fields["max_message_bytes"]
+            if op["kind"] != "websocket":
+                raise GenError(f"{cap}: overrides.routes[{key!r}].max_message_bytes is for websocket routes only")
+            if not isinstance(mmb, int) or isinstance(mmb, bool) or not 1 <= mmb <= MAX_MESSAGE_BYTES:
+                raise GenError(f"{cap}: overrides.routes[{key!r}].max_message_bytes must be 1 to {MAX_MESSAGE_BYTES}")
+        if auth == "required" and scope is None:
+            issues.append(f"`{key}`: scope unresolved ({'; '.join(basis) or 'no guard found'}); "
+                          "set it in overrides.json routes")
+        # Under auth none the core strips credential headers, so a legacy check
+        # of a node token or of the caller cannot run. Choosing auth none in
+        # overrides does not settle that: only an explicit reviewed decision does.
+        self_auth = []
+        if auth == "none" and h.guards:
+            self_auth.append(f"auth none, but the handler authenticates the caller itself "
+                             f"({', '.join(sorted(set(h.guards)))}); the core strips credential headers on auth none "
+                             "routes, so this check cannot run as is")
+        if auth == "none" and not is_core and mw_exempt and mw_exempt.startswith(NODE_CREDENTIAL_EXEMPT):
+            self_auth.append(f"legacy route authenticates a node credential ({mw_exempt}); under auth none "
+                             "the core strips credential headers, so the capability needs the core node principal "
+                             "(NODE-PRINCIPAL) and a route scope instead")
+        if self_auth and review is not None:
+            entry = review.take("node_credential", key, "; ".join(self_auth))
+            if entry is not None:
+                basis.append(f"reviewed: {entry['decision']}")
+                self_auth = []
+        issues += [f"`{key}`: {i}" for i in self_auth]
+        policy_keys = (ov or {}).get("local_policy", [])
+        if not isinstance(policy_keys, list) or len(set(policy_keys)) != len(policy_keys):
+            raise GenError(f"{cap}: overrides.routes[{key!r}].local_policy must be a list of distinct keys")
+        if not PATH_RE.match(path):
+            issues.append(f"`{key}`: path `{path}` does not match the A4 path-template pattern")
+        if not h.found:
+            issues.append(f"`{key}`: handler {op['handler']} not found at {op['file']}:{op['line']}")
+        details.append({**op, "tpath": path, "notes": notes, "scope": scope, "auth": auth, "basis": basis, "h": h,
+                        "override": ov or {}, "derived": derived, "local_policy": list(policy_keys)})
+    groups = defaultdict(list)
+    for d in details:
+        cls = "public" if d["auth"] == "none" else (d["scope"] or "unresolved")
+        groups[(d["tpath"], d["kind"], cls)].append(d)
+    routes = []
+    for (path, kind, cls), ds in sorted(groups.items()):
+        rid = route_id(path, "ws" if kind == "websocket" else cls)
+        methods = sorted({d["method"] for d in ds}, key=HTTP_METHODS.index)
+        route = {"id": rid, "path": path, "methods": methods}
+        if cls == "public":
+            route["auth"] = "none"
+        else:
+            route["scope"] = None if cls == "unresolved" else cls
+        route["kind"] = kind
+        for field in ("timeout_ms", "max_body_bytes") + ROUTE_ABI11_FIELDS:
+            vals = {json.dumps(d["override"][field]) for d in ds if field in d["override"]}
+            if len(vals) > 1:
+                raise GenError(f"{cap}: route {rid} has conflicting {field} overrides")
+            if field in ROUTE_ABI11_FIELDS and vals and len([d for d in ds if field in d["override"]]) != len(ds):
+                raise GenError(f"{cap}: route {rid}: {field} must be set on every operation of the route "
+                               f"({', '.join(d['method'] for d in ds)})")
+            if vals:
+                route[field] = json.loads(vals.pop())
+        for d in ds:
+            d["route_id"] = rid
+        routes.append(route)
+    ids = [r["id"] for r in routes]
+    for dup in sorted({i for i in ids if ids.count(i) > 1}):
+        # Distinct paths with the same slug (case-only differences, /metrics vs
+        # /api/v1/metrics, {x} vs {x:path}): qualify each colliding ID with a path digest.
+        for r in routes:
+            if r["id"] == dup:
+                tag = sha256_bytes(r["path"].encode())[:6]
+                r["id"] = (dup[:57] + "." + tag) if len(dup) > 57 else f"{dup}.{tag}"
+                for d in details:
+                    if d.get("route_id") == dup and d["tpath"] == r["path"]:
+                        d["route_id"] = r["id"]
+    ids = [r["id"] for r in routes]
+    for dup in sorted({i for i in ids if ids.count(i) > 1}):
+        issues.append(f"duplicate route id `{dup}`")
+    for i, a in enumerate(routes):
+        for b in routes[i + 1:]:
+            if route_conflict(a, b):
+                issues.append(f"routes `{a['id']}` and `{b['id']}` conflict (same shape `{a['path']}` vs "
+                              f"`{b['path']}`, shared method {sorted(methods_of(a) & methods_of(b))})")
+    return routes, details
+
+
+def http_shapes(inputs: Inputs, details, http_overrides: dict, used: set, defs: dict):
+    shapes = []
+    for d in details:
+        key = f"{d['method']} {d['path']}"
+        oa = openapi_op(inputs, d["path"], d["method"])
+        params = [{"name": p["name"], "in": p["in"], "required": bool(p.get("required")),
+                   "schema": _rewrite_refs(p.get("schema", {}))} for p in oa.get("parameters", [])]
+        req = None
+        body = oa.get("requestBody", {}).get("content", {}).get("application/json", {}).get("schema")
+        if body and not _generic(body):
+            req = _rewrite_refs(body)
+            _collect_refs(body, refs := set())
+            for r in refs:
+                defs.setdefault("openapi." + r, None)
+        elif d["h"].body is not None:
+            req = d["h"].body
+        resp = None
+        rs = oa.get("responses", {}).get("200", {}).get("content", {}).get("application/json", {}).get("schema")
+        if rs and not _generic(rs):
+            resp = _rewrite_refs(rs)
+            _collect_refs(rs, refs := set())
+            for r in refs:
+                defs.setdefault("openapi." + r, None)
+        elif d["h"].response is not None:
+            resp = d["h"].response
+        elif rs is not None:
+            resp = {"type": "object"}
+        errors = {str(k): sorted(v) for k, v in sorted(d["h"].errors.items())}
+        if "422" in oa.get("responses", {}):
+            errors.setdefault("422", ["request validation failed (FastAPI)"])
+        ov = http_overrides.get(key)
+        notes = []
+        if ov is not None:
+            used.add(key)
+            req = ov.get("request", req)
+            resp = ov.get("response", resp)
+            if "errors" in ov:
+                errors = ov["errors"]
+            notes = ov.get("notes", [])
+        base = f"http.{d['route_id']}.{d['method']}"
+        if req is not None:
+            defs[base + ".request"] = req
+        if resp is not None:
+            defs[base + ".response"] = resp
+        shapes.append({"key": key, "detail": d, "params": params, "request": req is not None and base + ".request",
+                       "response": resp is not None and base + ".response", "errors": errors, "notes": notes,
+                       "summary": oa.get("description") or oa.get("summary") or ""})
+    for name in [k for k, v in defs.items() if v is None]:
+        comp = inputs.openapi.get("components", {}).get("schemas", {}).get(name[len("openapi."):])
+        defs[name] = _rewrite_refs(comp) if comp is not None else {}
+        _collect_refs(comp or {}, more := set())
+        for r in more:
+            if "openapi." + r not in defs:
+                defs["openapi." + r] = None
+    while any(v is None for v in defs.values()):
+        for name in [k for k, v in defs.items() if v is None]:
+            comp = inputs.openapi.get("components", {}).get("schemas", {}).get(name[len("openapi."):], {})
+            defs[name] = _rewrite_refs(comp)
+            _collect_refs(comp, more := set())
+            for r in more:
+                defs.setdefault("openapi." + r, None)
+    return shapes
+
+
+def core_topic_map(core_ov: dict) -> dict:
+    out = {}
+    for t in core_ov.get("topics", []):
+        for legacy in t.get("legacy", []):
+            out[legacy] = t["topic"]
+    return out
+
+
+def core_operation_minors(core_ov: dict) -> dict:
+    """Core operation -> the contract minor in which it got its current form (default 0)."""
+    return {m: int(spec.get("minor", 0)) for m, spec in core_ov.get("operations", {}).items()}
+
+
+def core_minor(core_ov: dict) -> int:
+    """Minor of org.ozma.controller.core: the newest operation, extension point or decision."""
+    items = list(core_ov.get("operations", {}).values()) + core_ov.get("extension_points", []) \
+        + core_ov.get("decisions", [])
+    return max([int(x.get("minor", 0)) for x in items] + [0])
+
+
+def core_decision_ids(core_ov: dict) -> set:
+    return {d["id"] for d in core_ov.get("decisions", [])} | {t["id"] for t in core_ov.get("todo", [])}
+
+
+def core_legacy_ops(core_ov: dict) -> dict:
+    """Legacy symbol -> core operation names, from core/overrides.json."""
+    out = {}
+    for method, spec in core_ov.get("operations", {}).items():
+        for sym in spec.get("legacy", []):
+            out.setdefault(sym, []).append(method)
+    return out
+
+
+def core_subscriptions(legacy: str, symbol: str, topic_core: dict) -> list[str]:
+    """Core topics a legacy subscription becomes. A legacy pattern (`*`, `node.*`)
+    becomes the same wildcard under org.ozma.controller.core.; a concrete legacy
+    topic the pattern caught that maps outside it (node.switched -> focus.changed)
+    is added exactly. A2 records the pattern in `topic` or in `symbol`."""
+    if "*" in symbol and "*" not in legacy:
+        legacy, symbol = symbol, legacy
+    if "*" not in legacy:
+        name = topic_core.get(legacy)
+        return [name] if name else []
+    pattern = topic_name(CORE, legacy)
+    out = [pattern]
+    concrete = topic_core.get(symbol)
+    if concrete and not (concrete.startswith(pattern[:-1]) and len(concrete) > len(pattern) - 1):
+        out.append(concrete)
+    return out
+
+
+def legacy_list(spec: dict) -> list[str]:
+    legacy = spec.get("legacy", [])
+    return [legacy] if isinstance(legacy, str) and legacy else list(legacy or [])
+
+
+def provider_legacy_map(rpc_ov: dict) -> dict:
+    out = {}
+    for method, spec in rpc_ov.items():
+        for sym in legacy_list(spec):
+            out[sym] = method
+    return out
+
+
+def edge_symbol(e: dict) -> str:
+    return e.get("symbol") or e["proposed"].split("#", 1)[-1]
+
+
+def required_methods(out_dir: Path, cap: str, dep: str, consumed: list, core_ov: dict) -> tuple[set, set]:
+    """(methods, unmapped symbols) of `dep` that `cap` calls, from A2 rpc and
+    shared-state edges; imports from the core add the operations its
+    `imports` table names."""
+    known, unknown = set(), set()
+    if dep == CORE:
+        ops = core_legacy_ops(core_ov)
+        decisions = core_ov.get("unmapped", {})
+        imports = core_ov.get("imports", {})
+        names = set(core_ov.get("operations", {}))
+    else:
+        dov, _ = load_overrides(out_dir, dep)
+        ops = {k: [v] for k, v in provider_legacy_map(dov.get("rpc", {})).items()}
+        decisions = dov.get("rpc_decisions", {})
+        imports, names = {}, set(dov.get("rpc", {}))
+    for e in consumed:
+        if e["producer"] != dep:
+            continue
+        if e["kind"] in ("rpc", "shared-state"):
+            sym = edge_symbol(e)
+            if sym in ops:
+                known |= set(ops[sym])
+            elif dep == CORE:
+                unknown.add(sym)
+            elif sym in decisions:
+                continue          # the provider recorded it as not an operation
+            elif "<" in sym:
+                unknown.add(sym)
+            else:
+                known.add(wire_method(sym))
+        elif e["kind"] == "import" and dep == CORE:
+            module = (e.get("proposed") or "").split("#", 1)[-1].split(".", 1)[0]
+            known |= {m for m in re.findall(r"`([a-z0-9_.-]+)`", imports.get(module, "")) if m in names}
+    return known, unknown
+
+
+def graph_edges(inputs: Inputs, cap: str):
+    produced = [e for e in inputs.graph["edges"] if e["producer"] == cap and e["consumer"] != cap]
+    consumed = [e for e in inputs.graph["edges"] if e["consumer"] == cap and e["producer"] != cap]
+    return produced, consumed
+
+
+def published_topics(inputs: Inputs, cap: str) -> list[tuple[str, list[dict]]]:
+    out = []
+    for topic, producers in sorted(inputs.graph["topics"].items()):
+        mine = [p for p in producers if p["capability"] == cap]
+        if mine:
+            out.append((topic, mine))
+    return out
+
+
+def resource_candidates(inputs: Inputs, cap: str) -> list[str]:
+    """Hints for resources, from the capability's modules. Reviewed into overrides.json."""
+    hints = set()
+    for module in inputs.capmap["modules_by_capability"].get(cap, []):
+        path = CONTROLLER / (module.replace(".", "/") + ".py")
+        if not path.exists():
+            continue
+        src, tree = inputs.parse(path)
+        for n in ast.walk(tree):
+            if isinstance(n, ast.Constant) and isinstance(n.value, str):
+                v = n.value
+                if v.startswith("/var/lib/ozma") or re.fullmatch(r"[a-z0-9_]+_data", v) or \
+                        re.fullmatch(r"[a-z0-9_.-]+\.(json|db|sqlite)", v):
+                    hints.add(f"storage `{v}` ({module})")
+                if re.fullmatch(r"_[a-z0-9-]+\._(tcp|udp)\.local\.", v):
+                    hints.add(f"mDNS service `{v}` ({module})")
+            if isinstance(n, ast.arg) and n.arg == "port":
+                hints.add(f"port parameter in {module}")
+            if isinstance(n, ast.Attribute) and n.attr in ("derive_subkey", "get_secret", "key_store"):
+                hints.add(f"secret use `{n.attr}` ({module})")
+    return sorted(hints)
+
+
+def entrypoint_for(inputs: Inputs, cap: str, details) -> str:
+    counts = defaultdict(int)
+    for path, entry in inputs.ownership["paths"].items():
+        if entry["owner"] == cap:
+            for op in entry["operations"]:
+                for m in op.get("modules", []):
+                    if m in inputs.capmap["modules_by_capability"].get(cap, []):
+                        counts[m] += 1
+    if not counts:
+        return "controller.api:build_app"
+    module = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[0][0]
+    path = CONTROLLER / (module.replace(".", "/") + ".py")
+    cls = None
+    if path.exists():
+        _, tree = inputs.parse(path)
+        classes = [(sum(isinstance(b, (ast.FunctionDef, ast.AsyncFunctionDef)) for b in n.body), n.name)
+                   for n in tree.body if isinstance(n, ast.ClassDef)]
+        preferred = [c for c in classes if re.search(r"(Service|Manager|Engine|Router|Monitor|Bridge)$", c[1])]
+        pick = sorted(preferred or classes, key=lambda c: (-c[0], c[1]))
+        cls = pick[0][1] if pick else None
+    return f"controller.{module}" + (f":{cls}" if cls else "")
+
+
+def abi_manifest_features(manifest: dict) -> list[str]:
+    """The ABI 1.1 manifest fields a manifest uses (revision 4), as
+    tools/controller_capability.py abi_manifest_features."""
+    used = []
+    for route in manifest["routes"]:
+        for field in ROUTE_ABI11_FIELDS:
+            if field in route:
+                used.append(f"route `{route['id']}` {field}")
+        if route["path"].endswith("/"):
+            used.append(f"route `{route['id']}` trailing-slash template")
+    for i, a in enumerate(manifest["routes"]):
+        for b in manifest["routes"][i + 1:]:
+            if shape(a["path"]) == shape(b["path"]) and methods_of(a) & methods_of(b) and a["kind"] != b["kind"]:
+                used.append(f"routes `{a['id']}` and `{b['id']}` share a template as http and websocket")
+    for lease in manifest.get("resources", []):
+        if lease["kind"] in HOST_LEASE_KINDS:
+            used.append(f"{lease['kind']} lease `{lease['id']}`")
+        if "overlap" in lease:
+            used.append(f"lease `{lease['id']}` overlap {lease['overlap']}")
+    if manifest.get("host_routes"):
+        used.append("host_routes")
+    for field in ("ping_interval_ms", "ping_timeout_ms"):
+        if field in manifest.get("lifecycle", {}):
+            used.append(f"lifecycle {field}")
+    return used
+
+
+def stream_modes(out_dir: Path, dep: str, core_ov: dict) -> dict:
+    """method -> {"streamed"|"response_stream": mode} of a provider's streamed rpc methods."""
+    if dep == CORE:
+        specs = core_ov.get("operations", {})
+    else:
+        specs = load_overrides(out_dir, dep)[0].get("rpc", {})
+    return {m: {f: spec[f] for f in ("streamed", "response_stream") if f in spec}
+            for m, spec in specs.items() if "streamed" in spec or "response_stream" in spec}
+
+
+def build_capability(inputs: Inputs, cap: str, out_dir: Path) -> dict:
+    ov, ov_sha = load_overrides(out_dir, cap)
+    core_ov, _ = load_overrides(out_dir, CORE)
+    known_keys = {"$comment", "manifest", "routes", "http", "rpc", "rpc_decisions", "events", "requires_remove",
+                  "requires_methods", "defs", "notes", "resource_notes", "reasons", "sections", "open_issues",
+                  "reviewed", "dead_routes", "abi_1_1", "overlap_reasons", "dropped_edges", "resolved_issues"}
+    unknown = sorted(set(ov) - known_keys)
+    if unknown:
+        raise GenError(f"{cap}/overrides.json: unknown keys {unknown}")
+    for dep, spec in ov.get("requires_methods", {}).items():
+        methods = spec.get("methods") if isinstance(spec, dict) else None
+        if not isinstance(methods, list) or not methods:
+            raise GenError(f"{cap}/overrides.json: requires_methods[{dep!r}].methods must be a non-empty list "
+                           "(an empty list would allow no call; drop the entry to allow every method)")
+    open_ids = [i["id"] for i in ov.get("open_issues", [])]
+    if len(open_ids) != len(set(open_ids)):
+        raise GenError(f"{cap}/overrides.json: duplicate open issue IDs")
+    resolved = ov.get("resolved_issues", [])
+    for i in resolved:
+        if not isinstance(i, dict) or set(i) != {"id", "text", "resolution"} or not str(i["resolution"]).strip():
+            raise GenError(f"{cap}/overrides.json: resolved_issues entries need exactly id, text and resolution")
+    resolved_ids = [i["id"] for i in resolved]
+    if len(resolved_ids) != len(set(resolved_ids)) or set(resolved_ids) & set(open_ids):
+        raise GenError(f"{cap}/overrides.json: a resolved issue ID is repeated or also open")
+    abi_ov = ov.get("abi_1_1")
+    if abi_ov is not None and (not isinstance(abi_ov, dict) or set(abi_ov) != {"reason"}
+                               or not str(abi_ov["reason"]).strip()):
+        raise GenError(f"{cap}/overrides.json: abi_1_1 must be {{\"reason\": \"...\"}}")
+    review = Review(cap, ov.get("reviewed", {}), set(open_ids) | set(resolved_ids) | core_decision_ids(core_ov))
+    dead = dead_routes_of(inputs, cap, ov.get("dead_routes", {}))
+    issues: list[str] = []
+    used_routes, used_http = set(), set()
+    routes, details = analyze_routes(inputs, cap, ov.get("routes", {}), issues, used_routes, review=review,
+                                     dead=dead)
+    for key in ov.get("http", {}):
+        if key in dead:
+            raise GenError(f"{cap}/overrides.json: http[{key!r}] describes a declared dead handler")
+    defs: dict = {}
+    shapes = http_shapes(inputs, details, ov.get("http", {}), used_http, defs)
+
+    # requires: the A3 dependency table, minus reviewed removals.
+    deps = inputs.capmap["dependencies"].get(cap, {})
+    removed = ov.get("requires_remove", {})
+    for dep in removed:
+        if dep not in deps:
+            raise GenError(f"{cap}/overrides.json: requires_remove names {dep}, not in the A3 dependency table")
+    req_deps = [CORE] + [d for d in sorted(deps) if d not in removed]
+
+    # events and RPCs from the A2 callback graph.
+    produced, consumed = graph_edges(inputs, cap)
+    topic_core = core_topic_map(core_ov)
+    publish, event_rows = [], []
+    pattern_reviews = []
+    for legacy, sources in published_topics(inputs, cap):
+        if "*" in legacy:
+            finding = (f"published topic `{legacy}` is a pattern (built at run time, {sources[0]['source']}); "
+                       "A4 publishes exact topics only, so each concrete topic needs a declaration")
+            entry = review.take("published_pattern", legacy, finding)
+            if entry is None:
+                issues.append(finding)
+            else:
+                pattern_reviews.append((legacy, entry))
+            continue
+        name = topic_name(cap, legacy)
+        if not NAME_RE.match(name):
+            issues.append(f"topic `{legacy}` -> `{name}` is not a valid A4 name")
+        publish.append({"topic": name, "major": 1})
+        consumers = sorted({e["consumer"] for e in inputs.graph["edges"]
+                            if e["producer"] == cap and e["kind"] == "event" and e.get("topic") == legacy})
+        defs.setdefault(f"event.{name}", event_data_schema(inputs, sources[0]["source"]))
+        event_rows.append((name, legacy, sources, consumers))
+    ev_ov = ov.get("events", {})
+    unknown_ev = sorted(set(ev_ov) - {"publish", "subscribe", "unsubscribe"})
+    if unknown_ev:
+        raise GenError(f"{cap}/overrides.json: unknown events keys {unknown_ev}")
+    dropped = ev_ov.get("unsubscribe", {})
+    subscribe, sub_rows = [], []
+    for e in sorted(consumed, key=lambda e: (e["producer"], e.get("topic") or "", e.get("symbol") or "")):
+        if e["kind"] != "event":
+            continue
+        legacy = e.get("topic") or ""
+        if e["producer"] == CORE:
+            names = core_subscriptions(legacy, e.get("symbol") or "", topic_core)
+            if not names:
+                issues.append(f"subscription to core topic `{legacy}` has no mapping in core/overrides.json")
+                continue
+        else:
+            names = [topic_name(e["producer"], legacy)]
+        for name in names:
+            if not SUB_RE.match(name):
+                issues.append(f"subscription `{legacy}` -> `{name}` is not a valid A4 subscription")
+            if name in dropped:
+                continue
+            entry = {"topic": name, "major": 1}
+            if entry not in subscribe:
+                subscribe.append(entry)
+                sub_rows.append((name, legacy, e["producer"], e["source"]))
+    for name, spec in ev_ov.get("subscribe", {}).items():
+        if not SUB_RE.match(name):
+            raise GenError(f"{cap}/overrides.json: subscription {name!r} is not a valid A4 subscription")
+        if {"topic": name, "major": 1} not in subscribe:
+            subscribe.append({"topic": name, "major": 1})
+            sub_rows.append((name, spec.get("legacy", "-"), spec.get("producer", "?"),
+                             spec.get("reason", "override")))
+    publish.sort(key=lambda t: t["topic"])
+    subscribe.sort(key=lambda t: t["topic"])
+    for name, spec in ev_ov.get("publish", {}).items():
+        if not NAME_RE.match(name):
+            raise GenError(f"{cap}/overrides.json: topic {name!r} is not a valid A4 name")
+        if {"topic": name, "major": 1} not in publish:
+            publish.append({"topic": name, "major": 1})
+            event_rows.append((name, spec.get("legacy"), [], spec.get("consumers", [])))
+        if "schema" in spec:
+            defs[f"event.{name}"] = spec["schema"]
+    publish.sort(key=lambda t: t["topic"])
+    for legacy, entry in pattern_reviews:
+        topics = entry.get("topics")
+        if not isinstance(topics, list) or not topics:
+            raise GenError(f"{cap}/overrides.json: reviewed.published_pattern[{legacy!r}] needs `topics`, the "
+                           "concrete topics declared instead of the pattern")
+        missing = sorted(set(topics) - {t["topic"] for t in publish})
+        if missing:
+            raise GenError(f"{cap}/overrides.json: reviewed.published_pattern[{legacy!r}] names topics this "
+                           f"capability does not publish: {missing}")
+
+    rpc_ov = ov.get("rpc", {})
+    rpc_decisions = ov.get("rpc_decisions", {})
+    legacy_to_method = provider_legacy_map(rpc_ov)
+    rpc_rows, decision_rows = [], []
+    used_decisions = set()
+    # Dropped A2 edges: an edge from this capability that the contract does not
+    # express, with the reason (key `<kind> <symbol> <source>`, A2 form).
+    dropped_spec = ov.get("dropped_edges", {})
+    dropped_keys = set()
+    for e in sorted(produced, key=lambda e: (e["kind"], edge_symbol(e), e["source"])):
+        k = f"{e['kind']} {edge_symbol(e)} {e['source']}"
+        if k in dropped_spec:
+            if not str(dropped_spec[k]).strip():
+                raise GenError(f"{cap}/overrides.json: dropped_edges[{k!r}] needs a reason")
+            dropped_keys.add(k)
+            decision_rows.append((edge_symbol(e), e["kind"], e["consumer"], e["source"],
+                                  "Dropped: " + dropped_spec[k]))
+    stale_dropped = sorted(set(dropped_spec) - dropped_keys)
+    if stale_dropped:
+        raise GenError(f"{cap}/overrides.json: dropped_edges match no A2 edge from {cap}: {stale_dropped}")
+    # An event edge that wires this capability to the shared queue (`*`) is
+    # expressed by the topics it publishes; with none it needs a decision.
+    if not publish:
+        for e in produced:
+            k = f"{e['kind']} {edge_symbol(e)} {e['source']}"
+            if e["kind"] == "event" and k not in dropped_keys and (e.get("topic") or "") == "*":
+                issues.append(f"A2 edge `{edge_symbol(e)}` ({e['source']}) publishes onto the shared queue, but "
+                              "this capability declares no topic; declare its topics or record it in dropped_edges")
+    for e in sorted(produced, key=lambda e: (e.get("symbol") or "", e["consumer"])):
+        if e["kind"] not in ("rpc", "shared-state"):
+            continue
+        if f"{e['kind']} {edge_symbol(e)} {e['source']}" in dropped_keys:
+            continue
+        symbol = edge_symbol(e)
+        if symbol in rpc_decisions:
+            used_decisions.add(symbol)
+            decision_rows.append((symbol, e["kind"], e["consumer"], e["source"], rpc_decisions[symbol]))
+            continue
+        module, _, member = symbol.rpartition(".")
+        method = legacy_to_method.get(symbol) or wire_method(symbol)
+        row = next((r for r in rpc_rows if r["method"] == method), None)
+        if row is None:
+            sig = function_signature(inputs, module, member) if module and method not in rpc_ov else None
+            row = {"method": method, "symbol": symbol, "kind": e["kind"], "consumers": set(), "sources": set(),
+                   "location": sig[2] if sig else None, "async": sig[3] if sig else None}
+            if sig:
+                defs[f"rpc.{method}.request"] = sig[0]
+                defs[f"rpc.{method}.response"] = sig[1]
+            elif method not in rpc_ov:
+                issues.append(f"RPC `{symbol}` ({e['kind']}): no function signature found; shape needs an override")
+            rpc_rows.append(row)
+        row["consumers"].add(e["consumer"])
+        row["sources"].add(e["source"])
+    unused_dec = sorted(set(rpc_decisions) - used_decisions)
+    if unused_dec:
+        raise GenError(f"{cap}/overrides.json: rpc_decisions match no A2 edge: {unused_dec}")
+    for method, spec in rpc_ov.items():
+        if not METHOD_RE.match(method):
+            raise GenError(f"{cap}/overrides.json: rpc method {method!r} is not a valid wire method")
+        row = next((r for r in rpc_rows if r["method"] == method), None)
+        if row is None:
+            row = {"method": method, "symbol": ", ".join(legacy_list(spec)), "kind": "rpc", "consumers": set(),
+                   "sources": set(), "location": None, "async": None}
+            rpc_rows.append(row)
+        elif legacy_list(spec):
+            row["symbol"] = ", ".join(legacy_list(spec))
+        row["description"] = spec.get("description", "")
+        for flag in ("streamed", "response_stream"):
+            if flag in spec:
+                if spec[flag] not in STREAM_MODES:
+                    raise GenError(f"{cap}/overrides.json: rpc[{method!r}].{flag} must be one of {list(STREAM_MODES)}")
+                row[flag] = spec[flag]
+        row["consumers"] |= set(spec.get("consumers", []))
+        if "location" in spec:
+            row["location"] = spec["location"]
+        for part in ("request", "response"):
+            if part in spec:
+                defs[f"rpc.{method}.{part}"] = spec[part]
+        if "request" not in spec and f"rpc.{method}.request" not in defs:
+            issues.append(f"RPC `{method}`: no request schema (override has none and no signature was found)")
+    rpc_rows.sort(key=lambda r: r["method"])
+    requires_rows = sorted(((e["producer"], e["kind"], e.get("proposed") or "", e["source"]) for e in consumed),
+                           key=lambda r: r)
+
+    # requires[].methods from the A2 edges into each provider, where every
+    # call edge maps to a provider method; otherwise the requirement allows all.
+    req_ov = ov.get("requires_methods", {})
+    for dep in req_ov:
+        if dep not in req_deps:
+            raise GenError(f"{cap}/overrides.json: requires_methods names {dep}, which is not required")
+    requires, req_notes = [], {}
+    core_minors = core_operation_minors(core_ov)
+    for dep in req_deps:
+        r = {"contract": contract_name(dep), "major": 1, "min_minor": 0}
+        known, unknown = required_methods(out_dir, cap, dep, consumed, core_ov)
+        if dep in req_ov:
+            r["methods"] = sorted(set(req_ov[dep]["methods"]))
+            req_notes[dep] = (f"methods from overrides.json: {req_ov[dep].get('reason', 'no reason given')}"
+                              + (f" (A2 edges give {', '.join('`' + m + '`' for m in sorted(known))})" if known else ""))
+        elif known and not unknown:
+            r["methods"] = sorted(known)
+            req_notes[dep] = "methods from A2 call edges"
+        elif unknown:
+            req_notes[dep] = ("all methods allowed: A2 edges without a known provider method: "
+                              + ", ".join(f"`{u}`" for u in sorted(unknown)))
+            issues.append(f"requires `{contract_name(dep)}`: no method list; unmapped A2 edges "
+                          + ", ".join(f"`{u}`" for u in sorted(unknown)))
+        else:
+            req_notes[dep] = "all methods allowed: no A2 call edge into this provider"
+        for m in r.get("methods", []):
+            if not METHOD_RE.match(m):
+                issues.append(f"requires `{contract_name(dep)}` method `{m}` is not a valid A4 method name")
+        if dep == CORE and "methods" in r:
+            newer = sorted(m for m in r["methods"] if core_minors.get(m, 0) > 0)
+            r["min_minor"] = max([core_minors.get(m, 0) for m in r["methods"]] + [0])
+            if newer:
+                req_notes[dep] += (f"; min_minor {r['min_minor']} for "
+                                   + ", ".join(f"`{m}` (minor {core_minors[m]})" for m in newer))
+        requires.append(r)
+
+    for name, sch in ov.get("defs", {}).items():
+        defs[name] = sch
+    # Reviewed findings that block the contract; counted like generated issues.
+    issues += [f"{i['id']}: {i['text']}" for i in ov.get("open_issues", [])]
+    review.check_unused()
+
+    unused = sorted(set(ov.get("routes", {})) - used_routes) + sorted(set(ov.get("http", {})) - used_http)
+    if unused:
+        raise GenError(f"{cap}/overrides.json: entries match no A3 route: {unused}")
+
+    is_python = True
+    manifest = {
+        "id": cap,
+        "version": VERSION,
+        "contract": dict(ABI),
+        "implementation": "python-process",
+        "origin": {"kind": "in-tree"},
+        "entrypoint": entrypoint_for(inputs, cap, details),
+        "worker_group": "legacy",
+        "provides": [{"contract": contract_name(cap), "major": 1, "minor": 0}],
+        "requires": requires,
+        "routes": routes,
+        "events": {"publish": publish, "subscribe": subscribe},
+        "resources": [],
+        "dispatch": {"template": {"id": f"controller.{cap}", "revision": "1"}, "instance_key": "singleton"},
+    }
+    if "manifest" in ov:
+        for forbidden in ("routes", "id", "provides", "events", "contract"):
+            if forbidden in ov["manifest"]:
+                raise GenError(f"{cap}/overrides.json: manifest.{forbidden} is generated; use routes/events overrides")
+        manifest = merge_patch(manifest, ov["manifest"])
+        is_python = manifest.get("implementation") == "python-process"
+    if not is_python:
+        manifest.pop("worker_group", None)
+
+    # Leases (revision 4): host-provider kinds carry no egress; `overlap` is set
+    # only to `allow`, only on an exclusive lease whose kind forbids overlap by
+    # default, and only with a recorded reason (the capability tolerates two holders).
+    overlap_reasons = ov.get("overlap_reasons", {})
+    overlap_ids = set()
+    for lease in manifest.get("resources", []):
+        if lease["kind"] in HOST_LEASE_KINDS and "egress" in lease:
+            raise GenError(f"{cap}/overrides.json: {lease['kind']} lease {lease['id']} cannot carry egress")
+        if "overlap" in lease:
+            if (lease["overlap"] != "allow" or lease.get("use") != "exclusive"
+                    or lease["kind"] not in OVERLAP_FORBID_KINDS):
+                raise GenError(f"{cap}/overrides.json: lease {lease['id']} overlap {lease['overlap']!r}: set overlap "
+                               "only to allow, on an exclusive storage, device, port or host-provider lease (the "
+                               "default is forbid there and allow elsewhere)")
+            if not str(overlap_reasons.get(lease["id"], "")).strip():
+                raise GenError(f"{cap}/overrides.json: lease {lease['id']} overlap allow needs overlap_reasons")
+            overlap_ids.add(lease["id"])
+    if set(overlap_reasons) - overlap_ids:
+        raise GenError(f"{cap}/overrides.json: overlap_reasons for leases without overlap allow: "
+                       f"{sorted(set(overlap_reasons) - overlap_ids)}")
+
+    # Contract ABI (revision 4): minor 1 exactly when the capability relies on an
+    # ABI 1.1 feature: a 1.1 manifest field, providing a streamed rpc method,
+    # calling a method that requires streaming, or a recorded wire reason
+    # (`abi_1_1`, for example a rule on `context.auth_method`). The manifest
+    # minor is the floor the worker must negotiate, so a 1.0 connection can
+    # never strand a 1.1 feature.
+    abi_reasons = abi_manifest_features(manifest)
+    abi_reasons += [f"provides streamed rpc `{r['method']}` ("
+                    + ", ".join(f"{f} {r[f]}" for f in ("streamed", "response_stream") if f in r) + ")"
+                    for r in rpc_rows if "streamed" in r or "response_stream" in r]
+    for r in requires:
+        dep = r["contract"][len(CONTRACT_PREFIX) + 1:]
+        modes = stream_modes(out_dir, dep, core_ov)
+        for m in r.get("methods", []):
+            if "required" in modes.get(m, {}).values():
+                abi_reasons.append(f"calls `{m}` of {dep}, which requires streamed rpc")
+    if abi_ov is not None:
+        abi_reasons.append(abi_ov["reason"])
+    manifest["contract"] = {"major": ABI["major"], "minor": 1 if abi_reasons else ABI["minor"]}
+    for r in manifest["requires"]:
+        if not NAME_RE.match(r["contract"]):
+            issues.append(f"required contract `{r['contract']}` is not a valid A4 name")
+    if not ID_RE.match(cap):
+        issues.append(f"capability id `{cap}` is not a valid A4 id")
+
+    # Route set gate: manifest (path, method) pairs == A3 ownership for cap,
+    # minus the operations declared dead (listed explicitly, never silently).
+    a3_ops = cap_operations(inputs, cap)
+    a3_pairs = {(d["tpath"], d["method"]) for d in details}
+    a3_raw = {(o["path"], o["method"]) for o in a3_ops}
+    if len(a3_raw) != len(details) + len(dead):
+        issues.append("A3 lists an operation twice")
+    man_pairs = {(r["path"], m) for r in manifest["routes"] for m in r["methods"]}
+    gate = {
+        "a3_paths": len({o["path"] for o in a3_ops if o["source"] in ("pinned", "working-tree")}),
+        "a3_operations": len(a3_ops),
+        "manifest_routes": len(manifest["routes"]),
+        "route_set_equal": a3_pairs == man_pairs,
+        "missing": sorted(f"{m} {p}" for p, m in a3_pairs - man_pairs),
+        "extra": sorted(f"{m} {p}" for p, m in man_pairs - a3_pairs),
+        "excluded_dead": sorted(dead),
+    }
+    if not gate["route_set_equal"]:
+        issues.append(f"route set differs from A3 ownership: missing={gate['missing']} extra={gate['extra']}")
+
+    # Core-local policy entries this capability's routes need (by route ID).
+    policy_defs = core_ov.get("local_policy", {})
+    local_policy: dict = {}
+    by_id = {r["id"]: r for r in manifest["routes"]}
+    for d in details:
+        for k in d["local_policy"]:
+            if k not in policy_defs or k == "unauthenticated" or policy_defs[k].get("per", "route") != "route":
+                raise GenError(f"{cap}/overrides.json: routes[{d['method']} {d['path']}].local_policy names "
+                               f"{k!r}; route keys in core/overrides.json local_policy: "
+                               f"{sorted(x for x, v in policy_defs.items() if x != 'unauthenticated' and v.get('per', 'route') == 'route')}")
+            if k in POLICY_REPLACED_BY and manifest["contract"]["minor"] >= 1:
+                raise GenError(f"{cap}/overrides.json: routes[{d['method']} {d['path']}].local_policy names {k!r}, "
+                               f"but this manifest is ABI 1.1 and declares route {POLICY_REPLACED_BY[k]!r} instead "
+                               "(revision 4: a set check rejects the listing for 1.1 manifests)")
+            need = policy_defs[k].get("auth", "any")
+            if need != "any" and (by_id[d["route_id"]].get("auth", "required") != need):
+                raise GenError(f"{cap}: route {d['route_id']} is listed for local policy {k!r}, which needs "
+                               f"auth {need}")
+            local_policy.setdefault(k, set()).add(d["route_id"])
+    local_policy = {k: sorted(v) for k, v in sorted(local_policy.items())}
+    redundant = sorted(f"{d['method']} {d['path']}: override {d['override'].get('scope') or 'auth none'} equals "
+                       f"the derived {d['derived']}"
+                       for d in details if ("scope" in d["override"] or d["override"].get("auth") == "none")
+                       and (d["override"].get("scope") or "auth none") == d["derived"])
+
+    schema_doc = contract_schema(cap, inputs, defs)
+    doc = {"schema": SCHEMA, "manifest": manifest}
+    md = render_contract_md(inputs, cap, manifest, details, shapes, rpc_rows, event_rows, sub_rows, requires_rows,
+                            deps, removed, issues, ov, gate, decision_rows, req_notes, review.rows, dead,
+                            local_policy, abi_reasons=abi_reasons)
+    if cap in DRAFT_CAPS:
+        files = {"manifest.draft.json": dump_json(doc)}
+    else:
+        files = {"manifest.json": dump_json(doc), "contract.md": md, "contract.schema.json": dump_json(schema_doc)}
+    index = {"overrides_sha256": ov_sha, "contract_minor": manifest["contract"]["minor"],
+             "routes": len(manifest["routes"]),
+             "operations": gate["a3_operations"], "route_set_equal": gate["route_set_equal"],
+             "issues": len(issues), "reviewed": len(review.rows)}
+    if resolved:
+        index["resolved_issues"] = len(resolved)
+    if dead:
+        index["excluded_dead"] = gate["excluded_dead"]
+    if local_policy:
+        index["local_policy"] = local_policy
+    if cap in DRAFT_CAPS:
+        index["draft"] = DRAFT_CAPS[cap]
+    return {
+        "files": files,
+        "index": index,
+        "issues": issues,
+        "manifest": manifest,
+        "rpc_rows": rpc_rows,
+        "reviewed": review.rows,
+        "redundant": redundant,
+        "details": details,
+        "open_issues": ov.get("open_issues", []),
+        "resolved_issues": resolved,
+    }
+
+
+def contract_schema(cap: str, inputs: Inputs, defs: dict) -> dict:
+    return {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": f"https://ozma.dev/schemas/controller/{cap}/contract-v1.schema.json",
+        "title": f"{contract_name(cap)}/1 payloads",
+        "$comment": (f"Generated by tools/controller_migration/manifest_gen.py from the A3 inventory "
+                     f"{inputs.inventory_sha256}. Definitions: http.<route id>.<METHOD>.request|response, "
+                     f"rpc.<method>.request|response, event.<topic>. Do not edit; use overrides.json."),
+        "$defs": dict(sorted(defs.items())),
+    }
+
+
+def _schema_inline(schema) -> str:
+    return "`" + json.dumps(schema, sort_keys=True, ensure_ascii=False) + "`"
+
+
+def render_sections(w, sections):
+    for sec in sections:
+        w(f"## {sec['title']}")
+        w("")
+        for para in sec.get("body", []):
+            w(para)
+            w("")
+
+
+def render_contract_md(inputs, cap, manifest, details, shapes, rpc_rows, event_rows, sub_rows, requires_rows,
+                       deps, removed, issues, ov, gate, decision_rows, req_notes, reviewed_rows=(), dead=None,
+                       local_policy=None, abi_reasons=()) -> str:
+    L = []
+    w = L.append
+    w(f"# Capability contract: `{contract_name(cap)}` major 1")
+    w("")
+    w("Generated by `tools/controller_migration/manifest_gen.py` from the A3 inventory; do not edit. "
+      "Refine through `overrides.json` in this directory and regenerate.")
+    w("")
+    w(f"- A3 inventory SHA-256: `{inputs.inventory_sha256}`")
+    w(f"- Manifest: `manifest.json` (unsigned source; signed at build/release). Payload schemas: `contract.schema.json`.")
+    w(f"- Implementation now: `{manifest['implementation']}`, entrypoint `{manifest['entrypoint']}` (legacy module).")
+    abi = manifest["contract"]
+    w(f"- Contract ABI {abi['major']}.{abi['minor']} ({CONTRACT_REVISION}): "
+      + ("uses ABI 1.1: " + "; ".join(abi_reasons) + "." if abi_reasons
+         else "uses no ABI 1.1 feature, so it stays 1.0 and loads on a 1.0 or 1.1 core."))
+    w(f"- Dispatch: template `{manifest['dispatch']['template']['id']}@{manifest['dispatch']['template']['revision']}`, "
+      f"instance key `{manifest['dispatch']['instance_key']}`.")
+    excl = gate.get("excluded_dead", [])
+    w(f"- Route gate: {gate['a3_operations']} A3 operations, {gate['manifest_routes']} manifest routes, "
+      f"route set equal to A3 ownership"
+      + (f" minus {len(excl)} declared dead handler{'s' if len(excl) != 1 else ''} ("
+         + ", ".join(f"`{k}`" for k in excl) + ")" if excl else "")
+      + f": **{'yes' if gate['route_set_equal'] else 'NO'}**.")
+    w("")
+    for note in ov.get("notes", []):
+        w(note)
+        w("")
+    render_sections(w, ov.get("sections", []))
+    w("## Provides")
+    w("")
+    for p in manifest["provides"]:
+        w(f"- `{p['contract']}` {p['major']}.{p['minor']}")
+    w("")
+    w("## Requires")
+    w("")
+    for r in manifest["requires"]:
+        dep = r["contract"][len(CONTRACT_PREFIX) + 1:]
+        ev = "implicit for every capability" if dep == CORE else "; ".join(deps.get(dep, []))
+        w(f"- `{r['contract']}` {r['major']}.{r['min_minor']}+ ({ev}). "
+          + (f"Methods: {', '.join('`' + m + '`' for m in r['methods'])}; " if "methods" in r else "")
+          + req_notes.get(dep, "") + ".")
+    for dep, reason in sorted(removed.items()):
+        w(f"- Not required: `{contract_name(dep)}` (A3 table: {'; '.join(deps.get(dep, []))}). {reason}")
+    w("")
+    if requires_rows:
+        w("Calls, reads and imports this capability makes into others today (A2 edges, consumer = this capability):")
+        w("")
+        w("| Provider | Kind | Proposed | Source |")
+        w("|---|---|---|---|")
+        for prod, kind, prop, src in requires_rows:
+            w(f"| {prod} | {kind} | `{prop}` | `{src}` |")
+        w("")
+    w("## Routes")
+    w("")
+    w("Paths are A4 revision 2 templates, matched exactly; `{name:path}` is a tail. Scopes are what the code "
+      "enforces today: the larger of the auth middleware's `_required_scope` and the handler's `_require_scope` "
+      "guards; `auth none` marks a route the middleware lets through without a user credential "
+      "(see `capabilities/README.md`).")
+    w("")
+    w("| Route ID | Methods | Path | Scope | Kind |")
+    w("|---|---|---|---|---|")
+    for r in manifest["routes"]:
+        extra = "".join(f", {k}={'+'.join(r[k]) if isinstance(r[k], list) else r[k]}"
+                        for k in ("principals", "client_cert", "timeout_ms", "max_body_bytes", "max_message_bytes")
+                        if k in r)
+        cls = "auth none" + (" (write)" if unauthenticated_write(r) else "") if r.get("auth") == "none" \
+            else r["scope"]
+        w(f"| `{r['id']}` | {', '.join(r['methods'])} | `{r['path']}` | {cls}{extra} | {r['kind']} |")
+    w("")
+    if dead:
+        w("Declared dead handlers (`dead_routes` in `overrides.json`): unreachable today, so they are not routes "
+          "of this contract. The A3 route gate excludes exactly these operations.")
+        w("")
+        w("| Operation | Handler | Shadowed by | Reason |")
+        w("|---|---|---|---|")
+        for key, e in sorted(dead.items()):
+            w(f"| `{key}` | `{e['handler']}` at `{e['file']}:{e['line']}` | "
+              f"{'`' + e['shadowed_by'] + '`' if e.get('shadowed_by') else '-'} | {e['reason']} |")
+        w("")
+    if local_policy:
+        w("Core-local policy entries these routes need (written to `capabilities/local-policy.json`):")
+        w("")
+        for k, ids in local_policy.items():
+            w(f"- `{k}`: {', '.join('`' + i + '`' for i in ids)}")
+        w("")
+    w("## HTTP operations")
+    w("")
+    for s in shapes:
+        d = s["detail"]
+        w(f"### `{s['key']}`")
+        w("")
+        if s["summary"]:
+            w(s["summary"].strip().splitlines()[0])
+            w("")
+        w(f"- Route `{d['route_id']}`, {'auth none' if d['auth'] == 'none' else 'scope `' + str(d['scope']) + '`'}; "
+          f"basis: {'; '.join(d['basis']) or 'none'}.")
+        w(f"- Handler `{d['handler']}` at `{d['file']}:{d['line']}` ({d['source']}).")
+        for n in d["notes"]:
+            w(f"- Note: {n}.")
+        for p in s["params"]:
+            w(f"- {p['in']} parameter `{p['name']}`{' (required)' if p['required'] else ''}: {_schema_inline(p['schema'])}")
+        w(f"- Request body: {'`#/$defs/' + s['request'] + '`' if s['request'] else 'none'}")
+        w(f"- Response 200: {'`#/$defs/' + s['response'] + '`' if s['response'] else 'unspecified'}")
+        for status, texts in s["errors"].items():
+            w(f"- Error {status}: " + "; ".join(f"`{t}`" for t in texts))
+        for n in s["notes"]:
+            w(f"- {n}")
+        w("")
+    w("## RPC operations provided")
+    w("")
+    if not rpc_rows:
+        w("None. No other capability calls or reads this capability today (A2).")
+    else:
+        w("Method names follow the A4 revision 2 grammar (dotted segments of `[a-z0-9][a-z0-9_-]*`). "
+          "Shapes: `rpc.<method>.request|response` in `contract.schema.json`.")
+        w("")
+        w("Streams: `streamed` (request body as `stream` data frames) and `response_stream` (streamed result), "
+          "ABI 1.1 streamed rpc; `optional` means small payloads may still travel inline.")
+        w("")
+        w("| Method | Legacy symbol | Kind | Consumers | Streams | Defined at |")
+        w("|---|---|---|---|---|---|")
+        for r in rpc_rows:
+            streams = ", ".join(f"{f} {r[f]}" for f in ("streamed", "response_stream") if f in r) or "-"
+            w(f"| `{r['method']}` | `{r['symbol'] or '-'}` | {r['kind']} | {', '.join(sorted(r['consumers'])) or '-'} | "
+              f"{streams} | `{r['location'] or '?'}` |")
+        described = [r for r in rpc_rows if r.get("description")]
+        if described:
+            w("")
+        for r in described:
+            w(f"- `{r['method']}`: {r['description']}")
+    w("")
+    if decision_rows:
+        w("A2 edges from this capability that are not RPC operations, with the recorded decision:")
+        w("")
+        w("| Legacy symbol | Kind | Consumer | Source | Decision |")
+        w("|---|---|---|---|---|")
+        for sym, kind, consumer, src, why in decision_rows:
+            w(f"| `{sym}` | {kind} | {consumer} | `{src}` | {why} |")
+        w("")
+    w("## Events")
+    w("")
+    if not event_rows:
+        w("Publishes: none.")
+    else:
+        w("| Topic (major 1) | Legacy topic | Published at | Consumers |")
+        w("|---|---|---|---|")
+        for name, legacy, sources, consumers in sorted(event_rows):
+            w(f"| `{name}` | `{legacy or '-'}` | {', '.join('`' + s['source'] + '`' for s in sources) or 'new'} | "
+              f"{', '.join(sorted(consumers)) or '-'} |")
+    w("")
+    if sub_rows:
+        w("| Subscribes to | Legacy topic | Producer | Consumed at |")
+        w("|---|---|---|---|")
+        for name, legacy, prod, src in sorted(sub_rows):
+            w(f"| `{name}` | `{legacy}` | {prod} | `{src}` |")
+    else:
+        w("Subscribes: none.")
+    w("")
+    w("## Resources")
+    w("")
+    if manifest["resources"]:
+        w("| ID | Kind | Name | Use | Access |")
+        w("|---|---|---|---|---|")
+        for r in manifest["resources"]:
+            use = r["use"] + (f" within {r['share_within']}" if "share_within" in r else "")
+            w(f"| `{r['id']}` | {r['kind']} | `{r['name']}` | {use} | {r['access']} |")
+    else:
+        w("No lease requests declared yet.")
+    w("")
+    for lid, why in sorted(ov.get("overlap_reasons", {}).items()):
+        w(f"- `{lid}` overlap allow: {why}")
+    for n in ov.get("resource_notes", []):
+        w(f"- {n}")
+    hints = resource_candidates(inputs, cap)
+    if hints:
+        w("")
+        w("Resource hints found in the capability's modules (review into `overrides.json`):")
+        w("")
+        for h in hints:
+            w(f"- {h}")
+    w("")
+    w("## Reviewed findings")
+    w("")
+    if reviewed_rows:
+        w("Generated findings marked reviewed in `overrides.json` (`reviewed`), with the decision. They are not "
+          "counted as blockers; a linked open issue still is.")
+        w("")
+        for r in sorted(reviewed_rows, key=lambda r: (r["kind"], r["key"])):
+            extra = ""
+            if r.get("template"):
+                extra = f" Template `{r['template']}`."
+            if r.get("topics"):
+                extra = " Declared instead: " + ", ".join(f"`{t}`" for t in r["topics"]) + "."
+            link = f" See {r['issue']}." if r.get("issue") else ""
+            w(f"- {r['kind']} `{r['key']}`: {r['decision']}{extra}{link} (finding: {r['finding']})")
+    else:
+        w("None.")
+    w("")
+    w("## Open issues")
+    w("")
+    if issues:
+        for i in issues:
+            w(f"- {i}")
+    else:
+        w("None.")
+    w("")
+    if ov.get("resolved_issues"):
+        w("## Resolved issues")
+        w("")
+        w("Former open issues (`resolved_issues` in `overrides.json`), kept with their resolution; not counted.")
+        w("")
+        for i in ov["resolved_issues"]:
+            w(f"- {i['id']}: **Resolved.** {i['resolution']} (Was: {i['text']})")
+        w("")
+    return "\n".join(L)
+
+
+# ---------------------------------------------------------------------------
+# Core
+# ---------------------------------------------------------------------------
+
+def build_core(inputs: Inputs, out_dir: Path) -> dict:
+    ov, ov_sha = load_overrides(out_dir, CORE)
+    if not ov:
+        raise GenError("capabilities/core/overrides.json is required: the core contract is designed, not inferred")
+    issues: list[str] = []
+    used_routes: set = set()
+    routes, details = analyze_routes(inputs, CORE, ov.get("routes", {}), issues, used_routes, is_core=True)
+    defs = dict(ov.get("defs", {}))
+    shapes = http_shapes(inputs, details, ov.get("http", {}), set(), defs)
+
+    # Every A2 edge whose producer is core must map to a core operation, a
+    # topic, an SDK type or an explicit decision.
+    produced, _ = graph_edges(inputs, CORE)
+    ops = ov.get("operations", {})
+    legacy_ops = {}
+    for method, spec in ops.items():
+        if not METHOD_RE.match(method):
+            raise GenError(f"core operation {method!r} is not a valid wire method")
+        for sym in spec.get("legacy", []):
+            legacy_ops.setdefault(sym, []).append(method)
+        for flag in ("streamed", "response_stream"):
+            if flag in spec and spec[flag] not in STREAM_MODES:
+                raise GenError(f"core operation {method}: {flag} must be one of {list(STREAM_MODES)}")
+        for part in ("request", "response"):
+            if part in spec:
+                defs[f"rpc.{method}.{part}"] = spec[part]
+    imports_map = ov.get("imports", {})
+    unmapped = ov.get("unmapped", {})
+    topics = ov.get("topics", [])
+    legacy_topics = core_topic_map(ov)
+    edge_rows = []
+    for e in sorted(produced, key=lambda e: (e["kind"], e.get("symbol") or e.get("topic") or "", e["consumer"])):
+        sym = e.get("symbol") or ""
+        if e["kind"] == "event":
+            names = core_subscriptions(e.get("topic") or "", sym, legacy_topics)
+            how = None
+            if names and "*" in (e.get("topic") or ""):
+                how = (f"wildcard subscription {', '.join('`' + n + '`' for n in names)} in "
+                       f"{e['consumer']}'s manifest")
+            elif names:
+                how = f"topic `{names[0]}`"
+            if e.get("topic") in unmapped:
+                how = "decision: " + unmapped[e["topic"]]
+        elif e["kind"] in ("rpc", "shared-state"):
+            how = ", ".join(f"`{m}`" for m in legacy_ops.get(sym, [])) or None
+            if how is None and sym in unmapped:
+                how = "decision: " + unmapped[sym]
+        else:
+            module = (e.get("proposed") or "").split("#", 1)[-1].split(".", 1)[0]
+            how = imports_map.get(module)
+            sym = f"{module}.{sym}"
+        if how is None:
+            issues.append(f"A2 edge core -> {e['consumer']} {e['kind']} `{sym or e.get('topic')}` is not mapped "
+                          "to a core operation, topic, SDK type or decision")
+            how = "**unmapped**"
+        edge_rows.append((e["kind"], sym or e.get("topic"), e["consumer"], e["source"], how))
+    for t in topics:
+        if not NAME_RE.match(t["topic"]):
+            issues.append(f"core topic `{t['topic']}` is not a valid A4 name")
+        if "schema" in t:
+            defs[f"event.{t['topic']}"] = t["schema"]
+        else:
+            src = next((p["source"] for legacy in t.get("legacy", [])
+                        for p in inputs.graph["topics"].get(legacy, []) if p["capability"] == CORE), None)
+            defs[f"event.{t['topic']}"] = mark_qref(event_data_schema(inputs, src)) if src else {"type": "object"}
+    known = {"$comment", "notes", "todo", "operations", "topics", "extension_points", "imports", "unmapped", "defs",
+             "routes", "http", "decisions", "local_policy", "fallback_routes", "a4_4", "revisions",
+             "group_notes"}
+    unknown = sorted(set(ov) - known)
+    if unknown:
+        raise GenError(f"core/overrides.json: unknown keys {unknown}")
+    points = [x["id"] for x in ov.get("extension_points", [])]
+    enum = (ops.get("extensions.register", {}).get("request", {}).get("properties", {}).get("point", {})
+            .get("enum"))
+    if enum is not None and sorted(enum) != sorted(points):
+        raise GenError(f"core/overrides.json: extensions.register point enum {sorted(enum)} differs from the "
+                       f"extension points {sorted(points)}")
+    minor = core_minor(ov)
+    for what, items in (("decision", ov.get("decisions", [])), ("a4_4", ov.get("a4_4", []))):
+        ids = [x["id"] for x in items]
+        if len(ids) != len(set(ids)):
+            raise GenError(f"core/overrides.json: duplicate {what} IDs")
+    # A4.4 entries reference open issues of capabilities (or core decisions and
+    # todos); each reference must exist, so the consolidated list cannot go stale.
+    issue_owner = {i: CORE for i in core_decision_ids(ov)}
+    issue_status = {i: "core" for i in issue_owner}
+    for c in inputs.capabilities:
+        if c == CORE:
+            continue
+        cov, _ = load_overrides(out_dir, c)
+        for status, key in (("open", "open_issues"), ("resolved", "resolved_issues")):
+            for i in cov.get(key, []):
+                if issue_owner.get(i["id"], c) != c or issue_status.get(i["id"], status) != status:
+                    raise GenError(f"issue ID {i['id']} is used by both {issue_owner[i['id']]} and {c}")
+                issue_owner[i["id"]] = c
+                issue_status[i["id"]] = status
+    for x in ov.get("a4_4", []):
+        missing = sorted(set(x.get("issues", [])) - set(issue_owner))
+        if missing:
+            raise GenError(f"core/overrides.json: a4_4 {x['id']} references unknown issues {missing}")
+        if x.get("status") not in ("resolved", "pending") or not str(x.get("revision_4", "")).strip():
+            raise GenError(f"core/overrides.json: a4_4 {x['id']} needs status resolved or pending and revision_4 "
+                           "(what A4.4 at 3a38e61 decided)")
+    for k, spec in ov.get("local_policy", {}).items():
+        if spec.get("auth", "any") not in ("any", "required", "none"):
+            raise GenError(f"core/overrides.json: local_policy.{k}.auth must be any, required or none")
+    fallback = []
+    for fr in ov.get("fallback_routes", []):
+        tmpl, _, fr_issues = normalize_path(fr["path"])
+        if fr_issues or not PATH_RE.match(tmpl):
+            raise GenError(f"core/overrides.json: fallback route {fr['path']} is not an A4 template")
+        fallback.append({"path": tmpl, "methods": fr["methods"], "decision": fr["decision"]})
+    core_legacy = {t for t, ps in inputs.graph["topics"].items() if any(p["capability"] == CORE for p in ps)}
+    for t in sorted(core_legacy - set(legacy_topics) - set(unmapped)):
+        issues.append(f"core-published legacy topic `{t}` has no core topic")
+    unused = sorted(set(ov.get("routes", {})) - used_routes)
+    if unused:
+        raise GenError(f"core/overrides.json: route entries match no A3 route: {unused}")
+
+    # reserved_routes: one entry per path template, methods merged across the
+    # scope groups of that path (A4 revision 2 `{path, methods, id}`).
+    by_path: dict = {}
+    for r in routes:
+        if PATH_RE.match(r["path"]):
+            by_path.setdefault(r["path"], set()).update(r["methods"])
+    reserved = [{"id": route_id(path, None), "path": path, "methods": sorted(ms, key=HTTP_METHODS.index)}
+                for path, ms in sorted(by_path.items())]
+    rids = [r["id"] for r in reserved]
+    for r in reserved:
+        if rids.count(r["id"]) > 1:
+            r["id"] = f"{r['id']}.{sha256_bytes(r['path'].encode())[:6]}"
+    for i, a in enumerate(reserved):
+        for b in reserved[i + 1:]:
+            if route_conflict(a, b):
+                issues.append(f"core routes `{a['path']}` and `{b['path']}` conflict")
+    core_doc = {
+        "$comment": ("The core's side of org.ozma.controller-capability/1, in the shape "
+                     "controller_capability.verify_set(docs, core) takes. Generated by "
+                     "tools/controller_migration/manifest_gen.py; edit capabilities/core/overrides.json."),
+        "a3_inventory_sha256": inputs.inventory_sha256,
+        "contract": dict(ABI_SERVED),
+        "contracts": [{"contract": contract_name(CORE), "major": 1, "minor": minor}],
+        "topics": [{"topic": t["topic"], "major": 1} for t in sorted(topics, key=lambda t: t["topic"])],
+        "reserved_routes": reserved,
+        "routes": routes,
+        "extension_points": ov.get("extension_points", []),
+    }
+    if fallback:
+        core_doc["fallback_routes"] = fallback
+    for fr in fallback:
+        for r in reserved:
+            if route_conflict(r, fr):
+                raise GenError(f"core/overrides.json: fallback route {fr['path']} is also a reserved core route")
+    schema_doc = contract_schema(CORE, inputs, defs)
+    md = render_core_md(inputs, ov, core_doc, shapes, edge_rows, issues, issue_owner, issue_status)
+    return {
+        "files": {"core.json": dump_json(core_doc), "contract.md": md, "contract.schema.json": dump_json(schema_doc)},
+        "index": {"overrides_sha256": ov_sha, "routes": len(routes), "operations": len(details),
+                  "issues": len(issues)},
+        "issues": issues,
+        "core": core_doc,
+        "operations": sorted(ops),
+        "a4_4": ov.get("a4_4", []),
+        "issue_owner": issue_owner,
+        "issue_status": issue_status,
+        "local_policy_defs": ov.get("local_policy", {}),
+    }
+
+
+def render_core_md(inputs, ov, core_doc, shapes, edge_rows, issues, issue_owner=None, issue_status=None) -> str:
+    L = []
+    w = L.append
+    w(f"# Core contract: `{contract_name(CORE)}` major 1")
+    w("")
+    w("Generated by `tools/controller_migration/manifest_gen.py` from `capabilities/core/overrides.json` "
+      "(the designed operations and topics) and the A3 inventory (legacy evidence, routes, scopes). Do not edit.")
+    w("")
+    w(f"- A3 inventory SHA-256: `{inputs.inventory_sha256}`")
+    w(f"- Contract version: `{contract_name(CORE)}` {core_doc['contracts'][0]['major']}."
+      f"{core_doc['contracts'][0]['minor']} on capability ABI {core_doc['contract']['major']}."
+      f"{core_doc['contract']['minor']} ({CONTRACT_REVISION}). A capability that requires a core method newer "
+      "than minor 0 gets that `min_minor`. The core serves ABI 1.1, so it admits manifests of contract 1.0 "
+      "and 1.1.")
+    w("- `core.json` is the A4 `core` object: ABI, provided contracts, published topics and `reserved_routes` "
+      "(path templates with methods), plus the core's own route table with scopes and auth class (input to C1).")
+    w("- The core is not a capability and has no manifest. Capabilities reach it only through `rpc` to "
+      f"`{contract_name(CORE)}` and through the topics below.")
+    w("")
+    for note in ov.get("notes", []):
+        w(note)
+        w("")
+    for rev in ov.get("revisions", []):
+        w(f"- Revision {rev['id']} (minor {rev['minor']}): {rev['text']}")
+    if ov.get("revisions"):
+        w("")
+    w("## Pending A4 joint review (TODO)")
+    w("")
+    for t in ov.get("todo", []):
+        w(f"- **TODO {t['id']}**: {t['text']}")
+    w("")
+    if ov.get("decisions"):
+        w("## Decisions")
+        w("")
+        w("Edge and registry rules of this contract, by ID. Capabilities cite these IDs in their open issues and "
+          "reviewed findings.")
+        w("")
+        for d in ov["decisions"]:
+            w(f"### {d['id']} (minor {d.get('minor', 0)})")
+            w("")
+            for para in ([d["text"]] if isinstance(d["text"], str) else d["text"]):
+                w(para)
+                w("")
+    if ov.get("local_policy"):
+        w("## Core-local policy")
+        w("")
+        w("Local configuration of a deployment, not manifest data. `capabilities/local-policy.json` holds the "
+          "entries the generated manifests need (written by `manifest_gen.py`, from route `local_policy` keys in "
+          "each `overrides.json`, the `auth: none` routes and the host-provider leases); `--verify` prints them "
+          "and checks that every listed route exists with the auth class the key needs.")
+        w("")
+        w("| Key | Shape | Route auth | Source | Meaning |")
+        w("|---|---|---|---|---|")
+        for k, spec in ov["local_policy"].items():
+            src = "generated" if spec.get("per", "route") in ("route", "lease") else "deployment"
+            w(f"| `{k}` | `{spec.get('shape', '')}` | {spec.get('auth', 'any')} | {src} | "
+              f"{spec.get('description', '')} |")
+        w("")
+    if core_doc.get("fallback_routes"):
+        w("## Fallback routes")
+        w("")
+        w("Answered by the core only when no loaded capability owns a matching route. They are not "
+          "`reserved_routes`, so a capability may own them.")
+        w("")
+        for fr in core_doc["fallback_routes"]:
+            w(f"- `{', '.join(fr['methods'])} {fr['path']}`: {fr['decision']}")
+        w("")
+    if ov.get("a4_4"):
+        w("## A4.4 contract changes")
+        w("")
+        w("Changes to `org.ozma.controller-capability/1` or `org.ozma.capability-wire/1` that this contract or a "
+          f"capability asked for, batched for A4.4 (plan, A4.4 row), and what {CONTRACT_REVISION} "
+          "decided. A pending item keeps its interim rule as core-local behaviour.")
+        w("")
+        for x in ov["a4_4"]:
+            q = f"queue item {x['queue']}" if x.get("queue") else "new"
+            refs = ", ".join(f"{(issue_owner or {}).get(i, '?')} {i} ({(issue_status or {}).get(i, '?')})"
+                             for i in x.get("issues", []))
+            w(f"- **{x['id']}** ({q}, **{x['status']}**): {x['text']} A4.4: {x['revision_4']}"
+              + (f" Issues: {refs}." if refs else ""))
+        w("")
+    w("## Operations")
+    w("")
+    w("Request and response schemas are `rpc.<method>.request|response` in `contract.schema.json`. "
+      "Method names are the plan names (A4 revision 2 dotted grammar). Who may call: every capability that requires "
+      "the core contract and lists the method in `requires[].methods` (or lists none), unless the row names "
+      "capabilities (local allow-list, TODO A4-GRANT above).")
+    w("")
+    groups = defaultdict(list)
+    for method, spec in ov.get("operations", {}).items():
+        groups[spec.get("group", "other")].append((method, spec))
+    unknown_groups = sorted(set(ov.get("group_notes", {})) - set(groups))
+    if unknown_groups:
+        raise GenError(f"core/overrides.json: group_notes for unknown operation groups {unknown_groups}")
+    for group in sorted(groups):
+        w(f"### {group}")
+        w("")
+        for para in ov.get("group_notes", {}).get(group, []):
+            w(para)
+            w("")
+        w("| Method | Minor | Who may call | Legacy | Streams | Description |")
+        w("|---|---|---|---|---|---|")
+        for method, spec in sorted(groups[group]):
+            legacy = ", ".join(f"`{s}`" for s in spec.get("legacy", [])) or "new"
+            streams = ", ".join(f"{f} {spec[f]}" for f in ("streamed", "response_stream") if f in spec) or "-"
+            w(f"| `{method}` | {spec.get('minor', 0)} | {spec.get('callers', 'any capability')} | {legacy} | "
+              f"{streams} | {spec.get('description', '')} |")
+        w("")
+    w("## Topics published by the core")
+    w("")
+    w("| Topic (major 1) | Legacy topics | Description |")
+    w("|---|---|---|")
+    for t in sorted(ov.get("topics", []), key=lambda t: t["topic"]):
+        w(f"| `{t['topic']}` | {', '.join('`' + x + '`' for x in t.get('legacy', [])) or 'new'} | "
+          f"{t.get('description', '')} |")
+    w("")
+    w("## Extension points")
+    w("")
+    for x in core_doc["extension_points"]:
+        w(f"### `{x['id']}` (minor {x.get('minor', 0)})")
+        w("")
+        w(x["description"])
+        w("")
+        for k in ("contributes", "contributor", "legacy", "failure", "policy"):
+            if k in x:
+                w(f"- {k.capitalize()}: {x[k] if isinstance(x[k], str) else ', '.join('`' + v + '`' for v in x[k])}")
+        w("")
+    w("## A2 edges from core, and how each is served")
+    w("")
+    w("| Kind | Legacy symbol or topic | Consumer | Source | Served by |")
+    w("|---|---|---|---|---|")
+    for kind, sym, consumer, src, how in edge_rows:
+        w(f"| {kind} | `{sym}` | {consumer} | `{src}` | {how} |")
+    w("")
+    w("## Core routes")
+    w("")
+    w("These stay in the core; `reserved_routes` in `core.json` lists their path templates and methods, one "
+      "entry per path. `auth none` means the legacy middleware lets the request through without a user "
+      "credential (A4 revision 2 `auth: none`). A core route ending in a tail (`{name:path}`) reserves its whole "
+      "subtree for its methods.")
+    w("")
+    w("| Method | Path | Scope | Basis |")
+    w("|---|---|---|---|")
+    for s in shapes:
+        d = s["detail"]
+        cls = "auth none" if d["auth"] == "none" else (d["scope"] or "unresolved")
+        cls += "".join(f", {k}={d['override'][k]}" for k in ROUTE_ABI11_FIELDS if k in d["override"])
+        w(f"| {d['method']} | `{d['tpath']}` | {cls} | {'; '.join(d['basis'])} |")
+    w("")
+    w("## Open issues")
+    w("")
+    for i in issues or ["None."]:
+        w(f"- {i}")
+    w("")
+    return "\n".join(L)
+
+
+# ---------------------------------------------------------------------------
+# Cross-capability checks (for --report and --all)
+# ---------------------------------------------------------------------------
+
+def cross_checks(results: dict) -> list[tuple[str, str]]:
+    """Set rules of A4 revision 2 across the generated capabilities: route
+    conflicts (same shape and method, or inside a core tail), one publisher per
+    topic, exact subscriptions with a publisher, and required methods that the
+    provider declares. Returns (capability, finding) pairs."""
+    out = []
+    reserved = results[CORE]["core"]["reserved_routes"] if CORE in results else []
+    core_topics = {t["topic"] for t in results[CORE]["core"]["topics"]} if CORE in results else set()
+    core_ops = set(results[CORE].get("operations", [])) if CORE in results else set()
+    caps = sorted(c for c in results if c != CORE)
+    owned = []
+    for cap in caps:
+        for r in results[cap]["manifest"]["routes"]:
+            for c in reserved:
+                if core_conflict(c, r):
+                    out.append((cap, f"route `{r['id']}` `{r['path']}` conflicts with core route `{c['path']}` "
+                                     f"{c['methods']}"))
+            for owner, o in owned:
+                if route_conflict(o, r):
+                    out.append((cap, f"route `{r['id']}` `{r['path']}` conflicts with {owner} route `{o['id']}` "
+                                     f"`{o['path']}`"))
+        owned += [(cap, r) for r in results[cap]["manifest"]["routes"]]
+    publishers = {t: CORE for t in core_topics}
+    for cap in caps:
+        for t in results[cap]["manifest"]["events"]["publish"]:
+            if t["topic"] in publishers:
+                out.append((cap, f"topic `{t['topic']}` is also published by {publishers[t['topic']]}"))
+            publishers.setdefault(t["topic"], cap)
+    for cap in caps if CORE in results else []:
+        for t in results[cap]["manifest"]["events"]["subscribe"]:
+            if not t["topic"].endswith(".*") and t["topic"] not in publishers:
+                out.append((cap, f"subscribes to `{t['topic']}`, which nothing in the generated set publishes"))
+    provided = {CORE: core_ops} if CORE in results else {}
+    for cap in caps:
+        provided[cap] = {r["method"] for r in results[cap].get("rpc_rows", [])}
+    for cap in caps:
+        for r in results[cap]["manifest"]["requires"]:
+            dep = r["contract"][len(CONTRACT_PREFIX) + 1:]
+            if dep in provided:
+                missing = sorted(set(r.get("methods", [])) - provided[dep])
+                if missing:
+                    out.append((cap, f"requires methods {', '.join('`' + m + '`' for m in missing)} that "
+                                     f"`{r['contract']}` does not declare"))
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Main
+# ---------------------------------------------------------------------------
+
+BLOCKER_KINDS = [
+    # Open issues first: their text mentions topics, scopes or auth none, which
+    # would otherwise classify them as generated findings of those kinds.
+    ("reviewed", "Open issues (overrides.json)", lambda i: bool(re.match(r"^[A-Z0-9]+-[A-Z0-9-]+: ", i))),
+    ("scope", "Unresolved scopes", lambda i: "scope unresolved" in i or "scope argument" in i),
+    ("auth", "Auth none needing a decision", lambda i: "auth none" in i or "node credential" in i),
+    ("rpc", "Unresolved RPC signatures", lambda i: i.startswith("RPC `")),
+    ("requires", "Requirements without a method list", lambda i: i.startswith("requires `") or "requires methods" in i),
+    ("conflict", "Route conflicts", lambda i: "conflict" in i),
+    ("tail", "Mid-path `:path` parameters", lambda i: "mid-path" in i),
+    ("events", "Events", lambda i: "topic" in i or "subscri" in i),
+    ("other", "Other", lambda i: True),
+]
+
+
+def blocker_kind(issue: str) -> str:
+    return next(k for k, _, test in BLOCKER_KINDS if test(issue))
+
+
+def blockers_md(inputs: Inputs, results: dict, cross: list) -> str:
+    """Unresolved items per capability, from one generation run, and the
+    contract changes queued for A4.4 consolidated from every open issue."""
+    per = {cap: list(res["issues"]) for cap, res in results.items()}
+    for cap, finding in cross:
+        per.setdefault(cap, []).append(finding)
+    L = []
+    w = L.append
+    w("# Capability contract blockers")
+    w("")
+    w("Generated by `tools/controller_migration/manifest_gen.py --all --out <tmp> --blockers capabilities/BLOCKERS.md` "
+      f"from a trial generation of every A3 capability against {CONTRACT_REVISION}; do not "
+      "edit. It lists only unresolved items: generated findings that no `overrides.json` marks as reviewed, "
+      "cross-capability findings, and the open issues each `overrides.json` records. Reviewed findings and their "
+      "decisions are listed in each capability's `contract.md` (*Reviewed findings*), resolved issues under "
+      "*Resolved issues*; neither is counted here. The local policy the manifests need (unauthenticated write "
+      "routes, host-provider leases, browser-session and set-cookie routes) is in "
+      f"`capabilities/{LOCAL_POLICY_FILE}`.")
+    w("")
+    w(f"- A3 inventory SHA-256: `{inputs.inventory_sha256}`")
+    reviewed = sorted(c for c in results if (CAPS_DIR / c / "overrides.json").exists())
+    w(f"- Reviewed with `overrides.json`: {', '.join('`' + c + '`' for c in reviewed)}")
+    drafts = sorted(c for c in results if c in DRAFT_CAPS)
+    if drafts:
+        w(f"- Inventory drafts (generator output only, no review): {', '.join('`' + c + '`' for c in drafts)}")
+    n_reviewed = sum(len(r.get("reviewed", [])) for r in results.values())
+    n_resolved = sum(len(r.get("resolved_issues", [])) for r in results.values())
+    w(f"- Unresolved: {sum(len(v) for v in per.values())} in {sum(1 for v in per.values() if v)} of {len(results)} "
+      f"directories; reviewed findings not counted: {n_reviewed}; resolved issues not counted: {n_resolved}")
+    abi11 = sorted(c for c, r in results.items() if c != CORE and r["manifest"]["contract"]["minor"] >= 1)
+    w(f"- Contract ABI 1.1 ({len(abi11)}): {', '.join('`' + c + '`' for c in abi11) or 'none'}; the others stay 1.0")
+    w("")
+    kinds = [(k, title) for k, title, _ in BLOCKER_KINDS[1:-1] + BLOCKER_KINDS[:1] + BLOCKER_KINDS[-1:]]
+    w("| Capability | Routes | " + " | ".join(title for _, title in kinds) + " | Unresolved | Reviewed (not counted) |")
+    w("|---|---|" + "---|" * (len(kinds) + 2))
+    order = [CORE] + sorted(c for c in results if c != CORE) if CORE in results else sorted(results)
+    for cap in order:
+        counts = defaultdict(int)
+        for i in per.get(cap, []):
+            counts[blocker_kind(i)] += 1
+        w(f"| `{cap}` | {results[cap]['index']['routes']} | " + " | ".join(str(counts[k] or "") for k, _ in kinds)
+          + f" | {len(per.get(cap, []))} | {len(results[cap].get('reviewed', [])) or ''} |")
+    w("")
+    for cap in order:
+        items = per.get(cap, [])
+        if not items:
+            continue
+        w(f"## `{cap}`")
+        w("")
+        for k, title in kinds:
+            rows = [i for i in items if blocker_kind(i) == k]
+            if not rows:
+                continue
+            w(f"{title}:")
+            w("")
+            for i in rows:
+                w(f"- {i}")
+            w("")
+    w("## Contract changes needed (A4.4)")
+    w("")
+    w("Consolidated from the open issues of every capability and the core's pending items "
+      "(`a4_4` in `core/overrides.json`, which must reference existing issue IDs, open or resolved), with what "
+      f"{CONTRACT_REVISION} decided. Each change lists the issues that needed it and their state now: "
+      "`resolved` (in that capability's *Resolved issues*), `open` (still counted above, for work A4.4 does not "
+      "cover) or `core` (a core decision or todo).")
+    w("")
+    core_res = results.get(CORE, {})
+    owner = core_res.get("issue_owner", {})
+    status = core_res.get("issue_status", {})
+    items = core_res.get("a4_4", [])
+    done = [x["id"] for x in items if x.get("status") == "resolved"]
+    pending = [x["id"] for x in items if x.get("status") != "resolved"]
+    w(f"- Resolved by A4.4: {len(done)} of {len(items)} ({', '.join(done) or 'none'}).")
+    w(f"- Pending: {', '.join(pending) or 'none'}.")
+    w("")
+    for x in items:
+        q = f"A4.4 queue item {x['queue']}" if x.get("queue") else "new for A4.4"
+        w(f"### {x['id']} ({q}): {'resolved by A4.4' if x.get('status') == 'resolved' else 'pending'}")
+        w("")
+        w(x["text"])
+        w("")
+        w(f"A4.4: {x.get('revision_4', '')}")
+        w("")
+        if x.get("issues"):
+            w("Needed by: " + ", ".join(f"`{owner.get(i, '?')}` {i} ({status.get(i, '?')})" for i in x["issues"])
+              + ".")
+            w("")
+    return "\n".join(L)
+
+
+def build(inputs: Inputs, cap: str, out_dir: Path) -> dict:
+    return build_core(inputs, out_dir) if cap == CORE else build_capability(inputs, cap, out_dir)
+
+
+def index_entry(inputs: Inputs, res: dict) -> dict:
+    entry = dict(res["index"])
+    entry["a3_inventory_sha256"] = inputs.inventory_sha256
+    entry["a3_inputs_sha256"] = inputs.input_sha256
+    entry["generator_sha256"] = sha256_file(SELF)
+    entry["middleware_sha256"] = inputs.middleware.funcs_sha256
+    entry["outputs_sha256"] = {name: sha256_bytes(text.encode()) for name, text in sorted(res["files"].items())}
+    return entry
+
+
+def read_index(out_dir: Path) -> dict:
+    p = out_dir / "index.json"
+    return json.loads(p.read_text()) if p.exists() else {}
+
+
+def index_doc(entries: dict) -> dict:
+    return {
+        "$comment": "Provenance of generated capability contracts. Written by tools/controller_migration/manifest_gen.py.",
+        "schema": "ozma.controller-migration.capability-index/1",
+        "capabilities": dict(sorted(entries.items())),
+    }
+
+
+def manifest_file(cap: str) -> str:
+    return "manifest.draft.json" if cap in DRAFT_CAPS else "manifest.json"
+
+
+def load_manifest_doc(out_dir: Path, cap: str) -> dict | None:
+    p = out_dir / cap / manifest_file(cap)
+    return json.loads(p.read_text()) if p.exists() else None
+
+
+def route_policy(docs) -> dict:
+    """Local policy for auth none routes: every capability that declares auth none routes,
+    with the IDs of its unauthenticated write routes (A4 revision 2)."""
+    policy = {}
+    for doc in docs:
+        m = doc["manifest"]
+        none = [r for r in m["routes"] if r.get("auth") == "none"]
+        if none:
+            policy[m["id"]] = {"write_routes": sorted(r["id"] for r in none if unauthenticated_write(r))}
+    return {"unauthenticated": dict(sorted(policy.items()))}
+
+
+def host_lease_policy(docs) -> dict:
+    """Local policy `host_leases` (revision 4): each capability's host-network and
+    host-service lease IDs, which a set is admitted with only when listed."""
+    out = {}
+    for doc in docs:
+        m = doc["manifest"]
+        ids = sorted(r["id"] for r in m.get("resources", []) if r["kind"] in HOST_LEASE_KINDS)
+        if ids:
+            out[m["id"]] = ids
+    return dict(sorted(out.items()))
+
+
+def local_policy(docs, entries: dict, keys) -> dict:
+    """Core-local policy the given manifests need: `unauthenticated` from their
+    auth none routes, `host_leases` from their host-provider leases, and each
+    other key from the route `local_policy` entries recorded in index.json at
+    generation."""
+    out = route_policy(docs)
+    ids = {d["manifest"]["id"] for d in docs}
+    for k, spec in keys.items():
+        if k == "host_leases":
+            out[k] = host_lease_policy(docs)
+            continue
+        if k == "unauthenticated" or spec.get("per", "route") != "route":
+            continue
+        out[k] = {cap: list(e["local_policy"][k]) for cap, e in sorted(entries.items())
+                  if cap in ids and k in e.get("local_policy", {})}
+    return out
+
+
+def local_policy_doc(policy: dict) -> dict:
+    return {"$comment": ("Core-local policy entries the generated manifests need. Written by "
+                         "tools/controller_migration/manifest_gen.py from the manifests (auth none routes) and the "
+                         "route local_policy keys in each overrides.json; see core/contract.md, Core-local policy. "
+                         "A deployment's real policy is its own configuration; do not edit."),
+            "schema": "ozma.controller-migration.local-policy/1", **policy}
+
+
+def core_policy_keys(out_dir: Path) -> dict:
+    ov, _ = load_overrides(out_dir, CORE)
+    return ov.get("local_policy", {})
+
+
+def full_local_policy(out_dir: Path) -> dict | None:
+    """The policy for every manifest in index.json, or None if one is missing."""
+    entries = read_index(out_dir).get("capabilities", {})
+    docs = []
+    for cap in sorted(entries):
+        if cap == CORE:
+            continue
+        doc = load_manifest_doc(out_dir, cap)
+        if doc is None:
+            return None
+        docs.append(doc)
+    return local_policy_doc(local_policy(docs, entries, core_policy_keys(out_dir)))
+
+
+def select(inputs: Inputs, args) -> list[str]:
+    if args.all:
+        return [CORE] + [c for c in inputs.capabilities if c != CORE]
+    if args.cap:
+        for c in args.cap:
+            if c != CORE and c not in inputs.capabilities:
+                raise GenError(f"unknown capability {c!r}; A3 has {inputs.capabilities}")
+        return list(dict.fromkeys(args.cap))
+    if args.check or args.verify:
+        idx = read_index(Path(args.out))
+        return list(idx.get("capabilities", {})) or [CORE]
+    raise GenError("give --cap ID (repeatable) or --all")
+
+
+def route_classes(manifest: dict) -> dict:
+    """(path, method) -> scope or `auth none`, for comparing two generations."""
+    return {(r["path"], m): ("auth none" if r.get("auth") == "none" else r.get("scope"))
+            for r in manifest["routes"] for m in r["methods"]}
+
+
+def cmd_generate(inputs, caps, out_dir: Path, write: bool, blockers: Path | None = None) -> int:
+    if inputs.middleware.changed:
+        raise GenError(f"middleware scope functions changed: {inputs.middleware.changed}; review manifest_gen.py "
+                       "scope derivation and update MIDDLEWARE_SHA256")
+    idx = read_index(out_dir).get("capabilities", {})
+    results = {}
+    changes, redundant = [], []
+    for cap in caps:
+        res = build(inputs, cap, out_dir)
+        results[cap] = res
+        if cap != CORE:
+            previous = load_manifest_doc(out_dir, cap)
+            if previous is not None:
+                old, new = route_classes(previous["manifest"]), route_classes(res["manifest"])
+                for pair in sorted(set(old) | set(new), key=lambda p: (p[0], p[1])):
+                    if old.get(pair) != new.get(pair):
+                        changes.append(f"{cap}: {pair[1]} {pair[0]}: {old.get(pair, 'no route')} -> "
+                                       f"{new.get(pair, 'no route')}")
+            redundant += [f"{cap}: {r}" for r in res.get("redundant", [])]
+        if write:
+            d = out_dir / cap
+            d.mkdir(parents=True, exist_ok=True)
+            for name, text in res["files"].items():
+                (d / name).write_text(text, encoding="utf-8")
+            idx[cap] = index_entry(inputs, res)
+        gate = res["index"]
+        print(f"{cap}: routes={gate['routes']} operations={gate['operations']} issues={gate['issues']}"
+              + ("" if cap == CORE else f" reviewed={gate['reviewed']} route_set_equal={gate['route_set_equal']}")
+              + (f" excluded_dead={gate['excluded_dead']}" if gate.get("excluded_dead") else "")
+              + (" (inventory draft: manifest.draft.json only)" if cap in DRAFT_CAPS else ""))
+        for i in res["issues"]:
+            print(f"  - {i}")
+    if write:
+        (out_dir / "index.json").write_text(dump_json(index_doc(idx)), encoding="utf-8")
+        policy = full_local_policy(out_dir)
+        if policy is not None:
+            (out_dir / LOCAL_POLICY_FILE).write_text(dump_json(policy), encoding="utf-8")
+            print(f"local policy written to {rel(out_dir / LOCAL_POLICY_FILE)}")
+    print(f"route scope changes against the previous output: {len(changes)}")
+    for c in changes:
+        print(f"  - {c}")
+    print(f"route overrides equal to the derived scope (redundant): {len(redundant)}")
+    for r in redundant:
+        print(f"  - {r}")
+    cross = cross_checks(results)
+    if cross:
+        print(f"cross-capability findings: {len(cross)}")
+        for cap, c in cross[:400]:
+            print(f"  - {cap}: {c}")
+    if blockers is not None:
+        blockers.write_text(blockers_md(inputs, results, cross), encoding="utf-8")
+        print(f"blockers written to {rel(blockers)}")
+    return 0
+
+
+def cmd_check(inputs, caps, out_dir: Path) -> int:
+    problems, notes = [], []
+    live = live_inventory_sha256()
+    if live != inputs.inventory_sha256:
+        problems.append(f"controller tree changed since A3 (live {live[:12]} != A3 {inputs.inventory_sha256[:12]}); "
+                        "rerun the A3 generators, then this one")
+    if inputs.middleware.changed:
+        problems.append(f"middleware scope functions changed: {inputs.middleware.changed}")
+    idx = read_index(out_dir).get("capabilities", {})
+    for cap in caps:
+        entry = idx.get(cap)
+        if entry is None:
+            problems.append(f"{cap}: not in index.json")
+            continue
+        if entry.get("a3_inventory_sha256") != inputs.inventory_sha256:
+            problems.append(f"{cap}: generated from A3 inventory {entry.get('a3_inventory_sha256', '?')[:12]}, "
+                            f"A3 is now {inputs.inventory_sha256[:12]}")
+        if entry.get("a3_inputs_sha256") != inputs.input_sha256:
+            problems.append(f"{cap}: A3 input files changed")
+        try:
+            res = build(inputs, cap, out_dir)
+        except GenError as error:
+            problems.append(f"{cap}: {error}")
+            continue
+        for name, text in res["files"].items():
+            p = out_dir / cap / name
+            if not p.exists() or p.read_text(encoding="utf-8") != text:
+                problems.append(f"{cap}: {name} is stale")
+        if index_entry(inputs, res) != entry:
+            problems.append(f"{cap}: index.json entry is stale")
+        if cap != CORE and not res["index"]["route_set_equal"]:
+            problems.append(f"{cap}: route set differs from A3 ownership")
+        if res["index"].get("excluded_dead"):
+            notes.append(f"{cap}: route set equals A3 ownership minus declared dead handlers "
+                         f"{res['index']['excluded_dead']} (overrides.json dead_routes)")
+    if idx:
+        policy = full_local_policy(out_dir)
+        p = out_dir / LOCAL_POLICY_FILE
+        if policy is None:
+            problems.append(f"{LOCAL_POLICY_FILE}: a manifest listed in index.json is missing")
+        elif not p.exists() or p.read_text(encoding="utf-8") != dump_json(policy):
+            problems.append(f"{LOCAL_POLICY_FILE} is stale")
+    for p in problems:
+        print(f"stale: {p}")
+    for n in notes:
+        print(f"note: {n}")
+    if not problems:
+        print(f"up to date: {', '.join(caps)} (A3 inventory {inputs.inventory_sha256[:12]})")
+    return 1 if problems else 0
+
+
+def closure(start: list[str], docs: dict, core: dict) -> tuple[list[str], list[str], list[str]]:
+    """The set a capability needs to load: itself, the providers of its
+    requirements and the publishers of its exact subscriptions, transitively.
+    Returns (members in order, added members, unmet items)."""
+    providers = {(c["contract"], c["major"]): CORE for c in core["contracts"]}
+    publishers = {(t["topic"], t["major"]): CORE for t in core["topics"]}
+    for cap, doc in sorted(docs.items()):
+        for p in doc["manifest"]["provides"]:
+            providers.setdefault((p["contract"], p["major"]), cap)
+        for t in doc["manifest"]["events"]["publish"]:
+            publishers.setdefault((t["topic"], t["major"]), cap)
+    members, queue, unmet = [], list(start), []
+    while queue:
+        cap = queue.pop(0)
+        if cap in members:
+            continue
+        members.append(cap)
+        m = docs[cap]["manifest"]
+        needs = [("requires", (r["contract"], r["major"]), providers) for r in m["requires"]]
+        needs += [("subscribes to", (t["topic"], t["major"]), publishers) for t in m["events"]["subscribe"]
+                  if not t["topic"].endswith(".*")]
+        for what, key, table in needs:
+            owner = table.get(key)
+            if owner is None:
+                unmet.append(f"{cap} {what} {key[0]}/{key[1]}: no generated manifest provides it")
+            elif owner != CORE and owner not in members and owner not in queue:
+                queue.append(owner)
+    added = [c for c in members if c not in start]
+    return members, added, sorted(set(unmet))
+
+
+def cmd_verify(caps, out_dir: Path, sdk: Path, keep: bool, with_closure: bool = False) -> int:
+    """K-x gate against the A4 checker. Signs temporary copies in /tmp only.
+
+    Returns 0 if every member and the set pass, 1 on any failure, 3 if the
+    members pass but the set is incomplete (a provider or publisher has no
+    generated manifest), so the set rules could not be checked."""
+    import importlib.util
+    import subprocess
+    import tempfile
+
+    tool = sdk / "tools" / "controller_capability.py"
+    golden = json.loads((sdk / "conformance" / "golden" / "controller-capability-v1.json").read_text())
+    spec = importlib.util.spec_from_file_location("a4_controller_capability", tool)
+    a4 = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(a4)
+    key_id = "pq-2025"
+    test_key = golden["test_keys"][key_id]
+    trusted = golden["trust"][key_id]
+    seeds = [bytes.fromhex(s) for s in test_key["seeds_hex"]]
+    if hasattr(a4, "evaluate_signatures"):
+        # A4.3 keys the trust store by (algorithm, key_id).
+        trust = {(trusted["algorithm"], key_id): bytes.fromhex(trusted["public_key_hex"])}
+    else:
+        trust = {key_id: (trusted["algorithm"], bytes.fromhex(trusted["public_key_hex"]))}
+    print(f"A4 checker: {tool}")
+    core = json.loads((out_dir / CORE / "core.json").read_text())
+    entries = read_index(out_dir).get("capabilities", {})
+    available = {}
+    for cap in entries:
+        if cap != CORE and (doc := load_manifest_doc(out_dir, cap)) is not None:
+            available[cap] = doc
+    requested = [c for c in caps if c != CORE]
+    for cap in requested:
+        if cap not in available:
+            raise GenError(f"{cap}: no generated {manifest_file(cap)} under {rel(out_dir)}; generate it first")
+    unmet: list[str] = []
+    if with_closure and requested:
+        members, added, unmet = closure(requested, available, core)
+        print(f"closure of {', '.join(requested)}: {len(members)} manifests; added "
+              f"{', '.join(added) if added else 'none'} (transitive providers and exact-subscription publishers)")
+    else:
+        members = requested
+    tmp = Path(tempfile.mkdtemp(prefix="ozma-k-gate-", dir="/tmp"))
+    failures, signed = 0, []
+
+    def short(error) -> str:
+        return (str(error).strip().splitlines() or ["?"])[0][:240]
+
+    try:
+        from jsonschema import Draft202012Validator
+    except ImportError:  # pragma: no cover - the A4 checker needs it anyway
+        Draft202012Validator = None
+    for cap in ([CORE] if CORE in caps or with_closure else []) + members:
+        schema_path = out_dir / cap / "contract.schema.json"
+        if Draft202012Validator is not None and schema_path.exists() and cap not in DRAFT_CAPS:
+            try:
+                Draft202012Validator.check_schema(json.loads(schema_path.read_text()))
+                print(f"{cap}: contract.schema.json is a valid 2020-12 schema")
+            except Exception as error:  # noqa: BLE001
+                print(f"{cap}: FAIL contract.schema.json {short(error)}")
+                failures += 1
+    for cap in members:
+        src = available[cap]
+        label = f"{cap} (inventory draft)" if cap in DRAFT_CAPS else cap
+        if "signatures" in src:
+            print(f"{label}: FAIL source manifest carries signatures")
+            failures += 1
+            continue
+        doc = dict(src, signatures=[])
+        a4.sign(doc, test_key["algorithm"], key_id, seeds)
+        path = tmp / f"{cap}.signed.json"
+        path.write_text(json.dumps(doc, indent=2))
+        run = subprocess.run([sys.executable, str(tool), "verify", str(path)], capture_output=True, text=True)
+        cli_ok = run.returncode == 0 and run.stdout.strip() == "ok"
+        cli_msg = "ok" if cli_ok else "FAIL " + ((run.stderr.strip().splitlines() or [run.stdout.strip()])[-1])[:240]
+        try:
+            counted = a4.admit(doc, trust, a4.DEFAULT_POLICY, verify=a4.crypto_verify)
+            admit_msg = "ok" if len(counted) == 1 else "FAIL"
+        except Exception as error:  # noqa: BLE001 - report every failure
+            admit_msg = "FAIL " + short(error)
+        tampered = copy.deepcopy(doc)
+        tampered["manifest"]["version"] = tampered["manifest"]["version"] + "-tampered"
+        try:
+            a4.admit(tampered, trust, a4.DEFAULT_POLICY, verify=a4.crypto_verify)
+            tamper_rejected = False
+        except Exception:  # noqa: BLE001
+            tamper_rejected = True
+        unsigned_rejected = False
+        try:
+            a4.verify_manifest(src)
+        except Exception:  # noqa: BLE001
+            unsigned_rejected = True
+        print(f"{label}: checker={cli_msg}; ml-dsa-65 admit={admit_msg}; tampered-rejected={tamper_rejected}; "
+              f"unsigned-source-rejected={unsigned_rejected}")
+        failures += (not cli_ok) + (admit_msg != "ok") + (not tamper_rejected) + (not unsigned_rejected)
+        if cli_ok:
+            signed.append(doc)
+    keys = core_policy_keys(out_dir)
+    policy = local_policy(signed, entries, keys)
+    print("local policy entries for this set:")
+    for k in ["unauthenticated"] + [k for k in keys if k != "unauthenticated"]:
+        if k in policy:
+            print(f"  {k}: {json.dumps(policy.get(k, {}), sort_keys=True)}")
+        else:
+            print(f"  {k}: deployment-defined ({keys[k].get('shape', '')}), not generated")
+    by_id = {d["manifest"]["id"]: {r["id"]: r for r in d["manifest"]["routes"]} for d in signed}
+    for k in keys:
+        if k in ("unauthenticated", "host_leases") or k not in policy:
+            continue
+        need = keys[k].get("auth", "any")
+        for cap, ids in policy.get(k, {}).items():
+            for rid in ids:
+                r = by_id.get(cap, {}).get(rid)
+                if r is None or (need != "any" and r.get("auth", "required") != need):
+                    print(f"local policy {k}: FAIL {cap} route {rid} is missing or not auth {need}")
+                    failures += 1
+    if not with_closure and set(members) == set(available):
+        full = full_local_policy(out_dir)
+        p = out_dir / LOCAL_POLICY_FILE
+        ok = full is not None and p.exists() and p.read_text(encoding="utf-8") == dump_json(full)
+        print(f"{rel(p)}: {'matches the full set' if ok else 'FAIL stale or missing; regenerate'}")
+        failures += not ok
+    if unmet:
+        print(f"set INCOMPLETE (not a member failure): {len(unmet)} unmet")
+        for u in unmet:
+            print(f"  - {u}")
+    elif signed and len(signed) == len(members):
+        try:
+            order = a4.verify_set(signed, core, {k: v for k, v in policy.items()})
+            print(f"set of {len(signed)}: ok against {rel(out_dir / CORE / 'core.json')}, load order {order}")
+        except Exception as error:  # noqa: BLE001
+            print(f"set of {len(signed)}: FAIL {short(error)}")
+            failures += 1
+    elif members:
+        print("set: not checked, a member failed")
+    if keep:
+        print(f"signed copies kept in {tmp}")
+    else:
+        for p in tmp.iterdir():
+            p.unlink()
+        tmp.rmdir()
+    if failures:
+        return 1
+    return 3 if unmet else 0
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=(__doc__ or "").split("\n")[0])
+    ap.add_argument("--cap", action="append", help="capability ID (repeatable); 'core' for the core contract")
+    ap.add_argument("--all", action="store_true", help="every A3 capability plus core")
+    ap.add_argument("--check", action="store_true", help="exit 1 if outputs or A3 inputs are stale")
+    ap.add_argument("--report", action="store_true", help="print issues only, write nothing")
+    ap.add_argument("--verify", action="store_true", help="run the A4 gate on signed temporary copies")
+    ap.add_argument("--sdk", default=str(DEFAULT_SDK), help="A4 SDK worktree for --verify")
+    ap.add_argument("--keep", action="store_true", help="with --verify, keep the signed copies in /tmp")
+    ap.add_argument("--out", default=str(CAPS_DIR), help="output directory (default capabilities/)")
+    ap.add_argument("--blockers", help="also write the remaining blockers per capability as Markdown to this file")
+    args = ap.parse_args(argv)
+    out_dir = Path(args.out).resolve()
+    try:
+        if args.verify:
+            caps = (list(read_index(out_dir).get("capabilities", {})) if args.all or not args.cap
+                    else list(dict.fromkeys(args.cap)))
+            return cmd_verify(caps, out_dir, Path(args.sdk), args.keep, with_closure=bool(args.cap) and not args.all)
+        inputs = Inputs()
+        caps = select(inputs, args)
+        if args.check:
+            return cmd_check(inputs, caps, out_dir)
+        return cmd_generate(inputs, caps, out_dir, write=not args.report,
+                            blockers=Path(args.blockers).resolve() if args.blockers else None)
+    except GenError as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

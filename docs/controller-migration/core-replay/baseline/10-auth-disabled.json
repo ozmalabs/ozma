@@ -1,0 +1,746 @@
+{
+  "boot": {
+    "events": [],
+    "state": {
+      "controller-jwt.key": {
+        "mode": "0600",
+        "redacted": "key material"
+      },
+      "controller-master.key": {
+        "mode": "0600",
+        "redacted": "key material"
+      },
+      "mesh_network.json": {
+        "ignored": "mesh-connect state written by build_app; random ULA prefix"
+      }
+    }
+  },
+  "description": "Auth disabled mode: anonymous identity, unauthenticated user management, named login still issues JWTs, bearer headers ignored, event stream open.",
+  "format": 1,
+  "profile": "open",
+  "profile_config": {
+    "admin_password": "",
+    "auth_enabled": false,
+    "node_api_token": ""
+  },
+  "scenario": "auth-disabled",
+  "steps": [
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "body.auth_enabled": false,
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 1,
+      "name": "me is anonymous",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/users/me"
+      },
+      "response": {
+        "body": {
+          "auth_enabled": false,
+          "display_name": "Admin",
+          "id": "",
+          "role": "owner",
+          "username": "admin"
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 2,
+      "name": "user list is empty",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/users"
+      },
+      "response": {
+        "body": {
+          "users": []
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": "unchanged"
+    },
+    {
+      "captured": {
+        "dora_id": true
+      },
+      "do": "http",
+      "events": [
+        {
+          "type": "user.created",
+          "user": {
+            "connect_account_id": "",
+            "created_at": "<time:created_at:1>",
+            "display_name": "dora",
+            "email": "",
+            "id": "<var:dora_id>",
+            "last_seen": "<time:last_seen:1>",
+            "role": "member",
+            "username": "dora"
+          }
+        }
+      ],
+      "expect": {
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 3,
+      "name": "create user without credentials",
+      "request": {
+        "json": {
+          "password": "dora-pass-1",
+          "username": "dora"
+        },
+        "method": "POST",
+        "path": "/api/v1/users"
+      },
+      "response": {
+        "body": {
+          "connect_account_id": "",
+          "created_at": "<time:created_at:1>",
+          "display_name": "dora",
+          "email": "",
+          "id": "<var:dora_id>",
+          "last_seen": "<time:last_seen:1>",
+          "role": "member",
+          "username": "dora"
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": {
+        "controller-jwt.key": {
+          "mode": "0600",
+          "redacted": "key material"
+        },
+        "controller-master.key": {
+          "mode": "0600",
+          "redacted": "key material"
+        },
+        "mesh_network.json": {
+          "ignored": "mesh-connect state written by build_app; random ULA prefix"
+        },
+        "users.json": {
+          "json": {
+            "users": [
+              {
+                "connect_account_id": "",
+                "created_at": "<time:created_at:1>",
+                "display_name": "dora",
+                "email": "",
+                "id": "<var:dora_id>",
+                "last_seen": "<time:last_seen:1>",
+                "password_hash": "<argon2id:1>",
+                "role": "member",
+                "username": "dora"
+              }
+            ]
+          },
+          "mode": "0600"
+        },
+        "users.json.lock": {
+          "lock": true,
+          "mode": "0600"
+        }
+      }
+    },
+    {
+      "captured": {
+        "dora_jwt": true
+      },
+      "do": "login",
+      "events": [],
+      "expect": {
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 4,
+      "name": "named login works",
+      "request": {
+        "json": {
+          "password": "dora-pass-1",
+          "username": "dora"
+        },
+        "method": "POST",
+        "path": "/api/v1/auth/token"
+      },
+      "response": {
+        "body": {
+          "expires_in": 86400,
+          "scopes": [
+            "read",
+            "write"
+          ],
+          "token": "<var:dora_jwt>",
+          "user": {
+            "connect_account_id": "",
+            "created_at": "<time:created_at:1>",
+            "display_name": "dora",
+            "email": "",
+            "id": "<var:dora_id>",
+            "last_seen": "<time:last_seen:2>",
+            "role": "member",
+            "username": "dora"
+          }
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": {
+        "controller-jwt.key": {
+          "mode": "0600",
+          "redacted": "key material"
+        },
+        "controller-master.key": {
+          "mode": "0600",
+          "redacted": "key material"
+        },
+        "mesh_network.json": {
+          "ignored": "mesh-connect state written by build_app; random ULA prefix"
+        },
+        "users.json": {
+          "json": {
+            "users": [
+              {
+                "connect_account_id": "",
+                "created_at": "<time:created_at:1>",
+                "display_name": "dora",
+                "email": "",
+                "id": "<var:dora_id>",
+                "last_seen": "<time:last_seen:2>",
+                "password_hash": "<argon2id:1>",
+                "role": "member",
+                "username": "dora"
+              }
+            ]
+          },
+          "mode": "0600"
+        },
+        "users.json.lock": {
+          "lock": true,
+          "mode": "0600"
+        }
+      }
+    },
+    {
+      "do": "login",
+      "events": [],
+      "expect": {
+        "status": 401
+      },
+      "expect_ok": true,
+      "index": 5,
+      "name": "legacy password-only login has no password",
+      "request": {
+        "json": {
+          "password": "anything"
+        },
+        "method": "POST",
+        "path": "/api/v1/auth/token"
+      },
+      "response": {
+        "body": {
+          "detail": "Invalid password"
+        },
+        "content_type": "application/json",
+        "status": 401
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 6,
+      "name": "garbage bearer is ignored",
+      "request": {
+        "headers": {
+          "Authorization": "Bearer garbage"
+        },
+        "method": "GET",
+        "path": "/api/v1/nodes"
+      },
+      "response": {
+        "body": {
+          "active_node_id": null,
+          "nodes": []
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [
+        {
+          "node": {
+            "api_port": 7382,
+            "audio_sink": "ozma-desk-1",
+            "audio_type": "pipewire",
+            "capabilities": [
+              "audio",
+              "screen",
+              "softnode",
+              "video"
+            ],
+            "display_outputs": [],
+            "fw_version": "1.0.0",
+            "host": "192.0.2.30",
+            "hw": "desktop-linux",
+            "id": "desk-1._ozma._udp.local.",
+            "last_seen": "<time:last_seen:3>",
+            "machine_class": "workstation",
+            "mesh_transports": [
+              "wg"
+            ],
+            "port": 7331,
+            "proto_major": 1,
+            "proto_minor": 0,
+            "proto_version": 1,
+            "role": "compute",
+            "seat_id": "desk-1-seat-0",
+            "stream_url": "http://192.0.2.30:7382/stream/stream.m3u8"
+          },
+          "type": "node.online"
+        }
+      ],
+      "expect": {
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 7,
+      "name": "register desktop",
+      "request": {
+        "json": {
+          "api_port": "7382",
+          "audio_sink": "ozma-desk-1",
+          "audio_type": "pipewire",
+          "cap": "softnode,screen,video,audio",
+          "capture_device": "",
+          "display_outputs": "[]",
+          "fw": "1.0.0",
+          "host": "192.0.2.30",
+          "hw": "desktop-linux",
+          "id": "desk-1._ozma._udp.local.",
+          "machine_class": "workstation",
+          "mesh_transports": [
+            "wg"
+          ],
+          "pci_devices": "[]",
+          "port": 7331,
+          "proto": "1",
+          "proto_major": "1",
+          "proto_minor": "0",
+          "protocol": {
+            "major": 1,
+            "minor": 0
+          },
+          "quic_port": "7384",
+          "role": "compute",
+          "seat_id": "desk-1-seat-0",
+          "stream_path": "/stream/stream.m3u8",
+          "stream_port": "7382"
+        },
+        "method": "POST",
+        "path": "/api/v1/nodes/register"
+      },
+      "response": {
+        "body": {
+          "node": {
+            "api_port": 7382,
+            "audio_sink": "ozma-desk-1",
+            "audio_type": "pipewire",
+            "capabilities": [
+              "audio",
+              "screen",
+              "softnode",
+              "video"
+            ],
+            "display_outputs": [],
+            "fw_version": "1.0.0",
+            "host": "192.0.2.30",
+            "hw": "desktop-linux",
+            "id": "desk-1._ozma._udp.local.",
+            "last_seen": "<time:last_seen:3>",
+            "machine_class": "workstation",
+            "mesh_transports": [
+              "wg"
+            ],
+            "port": 7331,
+            "proto_major": 1,
+            "proto_minor": 0,
+            "proto_version": 1,
+            "role": "compute",
+            "seat_id": "desk-1-seat-0",
+            "stream_url": "http://192.0.2.30:7382/stream/stream.m3u8"
+          },
+          "ok": true
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "body.configured": false,
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 8,
+      "name": "no enrollment token in open mode",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/nodes/desk-1._ozma._udp.local./token"
+      },
+      "response": {
+        "body": {
+          "configured": false,
+          "fallback_configured": false,
+          "node_id": "desk-1._ozma._udp.local.",
+          "revoked": false,
+          "source": null,
+          "updated_at": null
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 9,
+      "name": "rotate without credentials",
+      "request": {
+        "json": {
+          "token": "<secret:1>"
+        },
+        "method": "PUT",
+        "path": "/api/v1/nodes/desk-1._ozma._udp.local./token"
+      },
+      "response": {
+        "body": {
+          "changed": true,
+          "configured": true,
+          "fallback_configured": false,
+          "node_id": "desk-1._ozma._udp.local.",
+          "ok": true,
+          "revoked": false,
+          "rotated": true,
+          "source": "rotation",
+          "updated_at": "<time:updated_at:1>"
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": {
+        "controller-jwt.key": {
+          "mode": "0600",
+          "redacted": "key material"
+        },
+        "controller-master.key": {
+          "mode": "0600",
+          "redacted": "key material"
+        },
+        "mesh_network.json": {
+          "ignored": "mesh-connect state written by build_app; random ULA prefix"
+        },
+        "node_tokens.json": {
+          "json": {
+            "nodes": {
+              "desk-1._ozma._udp.local.": {
+                "source": "rotation",
+                "token": "<secret:1>",
+                "updated_at": "<time:updated_at:1>"
+              }
+            },
+            "revoked": [],
+            "version": 1
+          },
+          "mode": "0600"
+        },
+        "users.json": {
+          "json": {
+            "users": [
+              {
+                "connect_account_id": "",
+                "created_at": "<time:created_at:1>",
+                "display_name": "dora",
+                "email": "",
+                "id": "<var:dora_id>",
+                "last_seen": "<time:last_seen:2>",
+                "password_hash": "<argon2id:1>",
+                "role": "member",
+                "username": "dora"
+              }
+            ]
+          },
+          "mode": "0600"
+        },
+        "users.json.lock": {
+          "lock": true,
+          "mode": "0600"
+        }
+      }
+    },
+    {
+      "do": "http",
+      "events": [
+        {
+          "node_id": "desk-1._ozma._udp.local.",
+          "type": "node.switched"
+        }
+      ],
+      "expect": {
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 10,
+      "name": "focus without credentials",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/nodes/desk-1._ozma._udp.local./activate"
+      },
+      "response": {
+        "body": {
+          "active_node_id": "desk-1._ozma._udp.local.",
+          "ok": true
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "ws",
+      "events": [],
+      "expect": {
+        "accepted": true
+      },
+      "expect_ok": true,
+      "index": 11,
+      "name": "event stream without a token",
+      "request": {
+        "path": "/api/v1/events"
+      },
+      "response": {
+        "accepted": true,
+        "first_frame": {
+          "data": {
+            "active_node_id": "desk-1._ozma._udp.local.",
+            "nodes": {
+              "desk-1._ozma._udp.local.": {
+                "api_port": 7382,
+                "audio_sink": "ozma-desk-1",
+                "audio_type": "pipewire",
+                "capabilities": [
+                  "audio",
+                  "screen",
+                  "softnode",
+                  "video"
+                ],
+                "display_outputs": [],
+                "fw_version": "1.0.0",
+                "host": "192.0.2.30",
+                "hw": "desktop-linux",
+                "id": "desk-1._ozma._udp.local.",
+                "last_seen": "<time:last_seen:3>",
+                "machine_class": "workstation",
+                "mesh_transports": [
+                  "wg"
+                ],
+                "port": 7331,
+                "proto_major": 1,
+                "proto_minor": 0,
+                "proto_version": 1,
+                "role": "compute",
+                "seat_id": "desk-1-seat-0",
+                "stream_url": "http://192.0.2.30:7382/stream/stream.m3u8"
+              }
+            }
+          },
+          "type": "snapshot"
+        }
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "body.auth_enabled": false,
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 12,
+      "name": "me with a valid JWT is still anonymous",
+      "request": {
+        "headers": {
+          "Authorization": "Bearer <var:dora_jwt>"
+        },
+        "method": "GET",
+        "path": "/api/v1/users/me"
+      },
+      "response": {
+        "body": {
+          "auth_enabled": false,
+          "display_name": "Admin",
+          "id": "",
+          "role": "owner",
+          "username": "admin"
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [
+        {
+          "type": "user.deleted",
+          "user_id": "<var:dora_id>"
+        }
+      ],
+      "expect": {
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 13,
+      "name": "delete user without credentials",
+      "request": {
+        "method": "DELETE",
+        "path": "/api/v1/users/<var:dora_id>"
+      },
+      "response": {
+        "body": {
+          "ok": true
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": {
+        "controller-jwt.key": {
+          "mode": "0600",
+          "redacted": "key material"
+        },
+        "controller-master.key": {
+          "mode": "0600",
+          "redacted": "key material"
+        },
+        "mesh_network.json": {
+          "ignored": "mesh-connect state written by build_app; random ULA prefix"
+        },
+        "node_tokens.json": {
+          "json": {
+            "nodes": {
+              "desk-1._ozma._udp.local.": {
+                "source": "rotation",
+                "token": "<secret:1>",
+                "updated_at": "<time:updated_at:1>"
+              }
+            },
+            "revoked": [],
+            "version": 1
+          },
+          "mode": "0600"
+        },
+        "users.json": {
+          "json": {
+            "users": []
+          },
+          "mode": "0600"
+        },
+        "users.json.lock": {
+          "lock": true,
+          "mode": "0600"
+        }
+      }
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 14,
+      "name": "status",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/status"
+      },
+      "response": {
+        "body": {
+          "active_node_id": "desk-1._ozma._udp.local.",
+          "active_scenario_id": null,
+          "capabilities": [
+            "automation.workflow"
+          ],
+          "meeting_detect": {
+            "configured": false,
+            "status_url": "/api/v1/meeting/status"
+          },
+          "nodes": {
+            "desk-1._ozma._udp.local.": {
+              "api_port": 7382,
+              "audio_sink": "ozma-desk-1",
+              "audio_type": "pipewire",
+              "capabilities": [
+                "audio",
+                "screen",
+                "softnode",
+                "video"
+              ],
+              "display_outputs": [],
+              "fw_version": "1.0.0",
+              "host": "192.0.2.30",
+              "hw": "desktop-linux",
+              "id": "desk-1._ozma._udp.local.",
+              "last_seen": "<time:last_seen:3>",
+              "machine_class": "workstation",
+              "mesh_transports": [
+                "wg"
+              ],
+              "port": 7331,
+              "proto_major": 1,
+              "proto_minor": 0,
+              "proto_version": 1,
+              "role": "compute",
+              "seat_id": "desk-1-seat-0",
+              "stream_url": "http://192.0.2.30:7382/stream/stream.m3u8"
+            }
+          }
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": "unchanged"
+    }
+  ]
+}

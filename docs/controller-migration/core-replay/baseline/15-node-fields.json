@@ -1,0 +1,992 @@
+{
+  "boot": {
+    "events": [],
+    "state": {
+      "controller-jwt.key": {
+        "mode": "0600",
+        "redacted": "key material"
+      },
+      "controller-master.key": {
+        "mode": "0600",
+        "redacted": "key material"
+      },
+      "mesh_network.json": {
+        "ignored": "mesh-connect state written by build_app; random ULA prefix"
+      }
+    }
+  },
+  "description": "Controller-owned node fields: owner, sharing, seats and machine_class, their survival across re-registration, and 404s for an unknown node.",
+  "format": 1,
+  "profile": "open",
+  "profile_config": {
+    "admin_password": "",
+    "auth_enabled": false,
+    "node_api_token": ""
+  },
+  "scenario": "node-fields",
+  "steps": [
+    {
+      "do": "http",
+      "events": [
+        {
+          "node": {
+            "api_port": 7382,
+            "capabilities": [
+              "audio",
+              "hid",
+              "video"
+            ],
+            "capture_device": "/dev/video0",
+            "display_outputs": [],
+            "fw_version": "0.1.0",
+            "host": "192.0.2.10",
+            "hw": "milkv-duos",
+            "id": "hw-1._ozma._udp.local.",
+            "last_seen": "<time:last_seen:1>",
+            "machine_class": "workstation",
+            "mesh_quic_fingerprint": "abababababababababababababababababababababababababababababababab",
+            "mesh_quic_port": 51821,
+            "mesh_transports": [
+              "wg",
+              "quic"
+            ],
+            "port": 7331,
+            "proto_major": 1,
+            "proto_minor": 0,
+            "proto_version": 1,
+            "role": "compute",
+            "stream_url": "http://192.0.2.10:7382/stream/stream.m3u8"
+          },
+          "type": "node.online"
+        }
+      ],
+      "index": 1,
+      "name": "register hardware",
+      "request": {
+        "json": {
+          "api_port": "7382",
+          "api_token": "<secret:1>",
+          "audio_sink": "",
+          "audio_type": "",
+          "cap": "hid,video,audio",
+          "capture_device": "/dev/video0",
+          "display_outputs": "[]",
+          "fw": "0.1.0",
+          "host": "192.0.2.10",
+          "hw": "milkv-duos",
+          "id": "hw-1._ozma._udp.local.",
+          "machine_class": "workstation",
+          "mesh_quic_fingerprint": "abababababababababababababababababababababababababababababababab",
+          "mesh_quic_port": "51821",
+          "mesh_transports": [
+            "wg",
+            "quic"
+          ],
+          "pci_devices": "[]",
+          "port": 7331,
+          "proto": "1",
+          "proto_major": "1",
+          "proto_minor": "0",
+          "protocol": {
+            "major": 1,
+            "minor": 0
+          },
+          "quic_port": "7384",
+          "role": "compute",
+          "stream_path": "/stream/stream.m3u8",
+          "stream_port": "7382"
+        },
+        "method": "POST",
+        "path": "/api/v1/nodes/register"
+      },
+      "response": {
+        "body": {
+          "node": {
+            "api_port": 7382,
+            "capabilities": [
+              "audio",
+              "hid",
+              "video"
+            ],
+            "capture_device": "/dev/video0",
+            "display_outputs": [],
+            "fw_version": "0.1.0",
+            "host": "192.0.2.10",
+            "hw": "milkv-duos",
+            "id": "hw-1._ozma._udp.local.",
+            "last_seen": "<time:last_seen:1>",
+            "machine_class": "workstation",
+            "mesh_quic_fingerprint": "abababababababababababababababababababababababababababababababab",
+            "mesh_quic_port": 51821,
+            "mesh_transports": [
+              "wg",
+              "quic"
+            ],
+            "port": 7331,
+            "proto_major": 1,
+            "proto_minor": 0,
+            "proto_version": 1,
+            "role": "compute",
+            "stream_url": "http://192.0.2.10:7382/stream/stream.m3u8"
+          },
+          "ok": true
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": {
+        "controller-jwt.key": {
+          "mode": "0600",
+          "redacted": "key material"
+        },
+        "controller-master.key": {
+          "mode": "0600",
+          "redacted": "key material"
+        },
+        "mesh_network.json": {
+          "ignored": "mesh-connect state written by build_app; random ULA prefix"
+        },
+        "node_tokens.json": {
+          "json": {
+            "nodes": {
+              "hw-1._ozma._udp.local.": {
+                "source": "registration",
+                "token": "<secret:1>",
+                "updated_at": "<time:updated_at:1>"
+              }
+            },
+            "revoked": [],
+            "version": 1
+          },
+          "mode": "0600"
+        }
+      }
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 2,
+      "name": "owner empty",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/nodes/hw-1._ozma._udp.local./owner"
+      },
+      "response": {
+        "body": {
+          "node_id": "hw-1._ozma._udp.local.",
+          "owner_id": "",
+          "parent_node_id": ""
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": "unchanged"
+    },
+    {
+      "defect": "D11",
+      "do": "http",
+      "events": [
+        {
+          "changed_by": "admin",
+          "new_owner": "user-owner-1",
+          "node_id": "hw-1._ozma._udp.local.",
+          "old_owner": "",
+          "timestamp": "<time:timestamp:1>",
+          "type": "seat.owner_changed"
+        }
+      ],
+      "expect": {
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 3,
+      "name": "set owner",
+      "note": "write scope is enough to set any node's owner; the user is not checked to exist and there is no per-node permission check, unlike sharing",
+      "request": {
+        "json": {
+          "user_id": "user-owner-1"
+        },
+        "method": "PUT",
+        "path": "/api/v1/nodes/hw-1._ozma._udp.local./owner"
+      },
+      "response": {
+        "body": {
+          "node_id": "hw-1._ozma._udp.local.",
+          "ok": true,
+          "owner_id": "user-owner-1"
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 400
+      },
+      "expect_ok": true,
+      "index": 4,
+      "name": "set non-string owner",
+      "request": {
+        "json": {
+          "user_id": 5
+        },
+        "method": "PUT",
+        "path": "/api/v1/nodes/hw-1._ozma._udp.local./owner"
+      },
+      "response": {
+        "body": {
+          "detail": "user_id must be a string"
+        },
+        "content_type": "application/json",
+        "status": 400
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 5,
+      "name": "owner after set",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/nodes/hw-1._ozma._udp.local./owner"
+      },
+      "response": {
+        "body": {
+          "node_id": "hw-1._ozma._udp.local.",
+          "owner_id": "user-owner-1",
+          "parent_node_id": ""
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 6,
+      "name": "sharing empty",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/nodes/hw-1._ozma._udp.local./sharing"
+      },
+      "response": {
+        "body": {
+          "node_id": "hw-1._ozma._udp.local.",
+          "owner_id": "user-owner-1",
+          "shares": []
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [
+        {
+          "node_id": "hw-1._ozma._udp.local.",
+          "permission": "use",
+          "shared_by": "admin",
+          "timestamp": "<time:timestamp:2>",
+          "type": "seat.shared",
+          "user_id": "user-share-2"
+        }
+      ],
+      "expect": {
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 7,
+      "name": "share with a user",
+      "request": {
+        "json": {
+          "permission": "use",
+          "user_id": "user-share-2"
+        },
+        "method": "POST",
+        "path": "/api/v1/nodes/hw-1._ozma._udp.local./sharing"
+      },
+      "response": {
+        "body": {
+          "node_id": "hw-1._ozma._udp.local.",
+          "ok": true,
+          "permission": "use",
+          "user_id": "user-share-2"
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 400
+      },
+      "expect_ok": true,
+      "index": 8,
+      "name": "share with invalid permission",
+      "request": {
+        "json": {
+          "permission": "root",
+          "user_id": "user-share-3"
+        },
+        "method": "POST",
+        "path": "/api/v1/nodes/hw-1._ozma._udp.local./sharing"
+      },
+      "response": {
+        "body": {
+          "detail": "permission must be use, manage, or admin"
+        },
+        "content_type": "application/json",
+        "status": 400
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 9,
+      "name": "update share permission",
+      "request": {
+        "json": {
+          "permission": "manage"
+        },
+        "method": "PUT",
+        "path": "/api/v1/nodes/hw-1._ozma._udp.local./sharing/user-share-2"
+      },
+      "response": {
+        "body": {
+          "node_id": "hw-1._ozma._udp.local.",
+          "ok": true,
+          "permission": "manage",
+          "user_id": "user-share-2"
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 404
+      },
+      "expect_ok": true,
+      "index": 10,
+      "name": "update share for a user not in the list",
+      "request": {
+        "json": {
+          "permission": "use"
+        },
+        "method": "PUT",
+        "path": "/api/v1/nodes/hw-1._ozma._udp.local./sharing/user-share-9"
+      },
+      "response": {
+        "body": {
+          "detail": "User not in share list"
+        },
+        "content_type": "application/json",
+        "status": 404
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [
+        {
+          "node_id": "hw-1._ozma._udp.local.",
+          "revoked_by": "admin",
+          "timestamp": "<time:timestamp:3>",
+          "type": "seat.unshared",
+          "user_id": "user-share-2"
+        }
+      ],
+      "expect": {
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 11,
+      "name": "revoke share",
+      "request": {
+        "method": "DELETE",
+        "path": "/api/v1/nodes/hw-1._ozma._udp.local./sharing/user-share-2"
+      },
+      "response": {
+        "body": {
+          "node_id": "hw-1._ozma._udp.local.",
+          "ok": true,
+          "user_id": "user-share-2"
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 404
+      },
+      "expect_ok": true,
+      "index": 12,
+      "name": "revoke share again",
+      "request": {
+        "method": "DELETE",
+        "path": "/api/v1/nodes/hw-1._ozma._udp.local./sharing/user-share-2"
+      },
+      "response": {
+        "body": {
+          "detail": "User not in share list"
+        },
+        "content_type": "application/json",
+        "status": 404
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 400
+      },
+      "expect_ok": true,
+      "index": 13,
+      "name": "seats with mismatched profiles",
+      "request": {
+        "json": {
+          "profiles": [
+            "a"
+          ],
+          "seats": 3
+        },
+        "method": "PUT",
+        "path": "/api/v1/nodes/hw-1._ozma._udp.local./seats"
+      },
+      "response": {
+        "body": {
+          "detail": "profiles length must match seats count"
+        },
+        "content_type": "application/json",
+        "status": 400
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 400
+      },
+      "expect_ok": true,
+      "index": 14,
+      "name": "seats out of range",
+      "request": {
+        "json": {
+          "seats": 9
+        },
+        "method": "PUT",
+        "path": "/api/v1/nodes/hw-1._ozma._udp.local./seats"
+      },
+      "response": {
+        "body": {
+          "detail": "seats must be an integer 1-8"
+        },
+        "content_type": "application/json",
+        "status": 400
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [
+        {
+          "node_id": "hw-1._ozma._udp.local.",
+          "seat_config": {
+            "profiles": [],
+            "seats": 2
+          },
+          "seat_count": 2,
+          "type": "node.seat_config"
+        }
+      ],
+      "expect": {
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 15,
+      "name": "set seats to 2",
+      "request": {
+        "json": {
+          "seats": 2
+        },
+        "method": "PUT",
+        "path": "/api/v1/nodes/hw-1._ozma._udp.local./seats"
+      },
+      "response": {
+        "body": {
+          "node_id": "hw-1._ozma._udp.local.",
+          "ok": true,
+          "seat_config": {
+            "profiles": [],
+            "seats": 2
+          },
+          "seat_count": 2
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [
+        {
+          "node_id": "hw-1._ozma._udp.local.",
+          "permission": "admin",
+          "shared_by": "admin",
+          "timestamp": "<time:timestamp:4>",
+          "type": "seat.shared",
+          "user_id": "user-share-2"
+        }
+      ],
+      "index": 16,
+      "name": "share again before re-registration",
+      "request": {
+        "json": {
+          "permission": "admin",
+          "user_id": "user-share-2"
+        },
+        "method": "POST",
+        "path": "/api/v1/nodes/hw-1._ozma._udp.local./sharing"
+      },
+      "response": {
+        "body": {
+          "node_id": "hw-1._ozma._udp.local.",
+          "ok": true,
+          "permission": "admin",
+          "user_id": "user-share-2"
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "index": 17,
+      "name": "re-register hardware",
+      "request": {
+        "json": {
+          "api_port": "7382",
+          "api_token": "<secret:1>",
+          "audio_sink": "",
+          "audio_type": "",
+          "cap": "hid,video,audio",
+          "capture_device": "/dev/video0",
+          "display_outputs": "[]",
+          "fw": "0.1.0",
+          "host": "192.0.2.10",
+          "hw": "milkv-duos",
+          "id": "hw-1._ozma._udp.local.",
+          "machine_class": "workstation",
+          "mesh_quic_fingerprint": "abababababababababababababababababababababababababababababababab",
+          "mesh_quic_port": "51821",
+          "mesh_transports": [
+            "wg",
+            "quic"
+          ],
+          "pci_devices": "[]",
+          "port": 7331,
+          "proto": "1",
+          "proto_major": "1",
+          "proto_minor": "0",
+          "protocol": {
+            "major": 1,
+            "minor": 0
+          },
+          "quic_port": "7384",
+          "role": "compute",
+          "stream_path": "/stream/stream.m3u8",
+          "stream_port": "7382"
+        },
+        "method": "POST",
+        "path": "/api/v1/nodes/register"
+      },
+      "response": {
+        "body": {
+          "node": {
+            "api_port": 7382,
+            "capabilities": [
+              "audio",
+              "hid",
+              "video"
+            ],
+            "capture_device": "/dev/video0",
+            "display_outputs": [],
+            "fw_version": "0.1.0",
+            "host": "192.0.2.10",
+            "hw": "milkv-duos",
+            "id": "hw-1._ozma._udp.local.",
+            "last_seen": "<time:last_seen:2>",
+            "machine_class": "workstation",
+            "mesh_quic_fingerprint": "abababababababababababababababababababababababababababababababab",
+            "mesh_quic_port": 51821,
+            "mesh_transports": [
+              "wg",
+              "quic"
+            ],
+            "owner_id": "user-owner-1",
+            "port": 7331,
+            "proto_major": 1,
+            "proto_minor": 0,
+            "proto_version": 1,
+            "role": "compute",
+            "seat_config": {
+              "profiles": [],
+              "seats": 2
+            },
+            "seat_count": 2,
+            "share_permissions": {
+              "user-share-2": "admin"
+            },
+            "shared_with": [
+              "user-share-2"
+            ],
+            "stream_url": "http://192.0.2.10:7382/stream/stream.m3u8"
+          },
+          "ok": true
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 18,
+      "name": "owner, sharing and seats survive re-registration",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/nodes/hw-1._ozma._udp.local."
+      },
+      "response": {
+        "body": {
+          "api_port": 7382,
+          "capabilities": [
+            "audio",
+            "hid",
+            "video"
+          ],
+          "capture_device": "/dev/video0",
+          "display_outputs": [],
+          "displays": [],
+          "fw_version": "0.1.0",
+          "hid_active": false,
+          "host": "192.0.2.10",
+          "hw": "milkv-duos",
+          "id": "hw-1._ozma._udp.local.",
+          "last_seen": "<time:last_seen:2>",
+          "machine_class": "workstation",
+          "mesh_quic_fingerprint": "abababababababababababababababababababababababababababababababab",
+          "mesh_quic_port": 51821,
+          "mesh_transports": [
+            "wg",
+            "quic"
+          ],
+          "owner_id": "user-owner-1",
+          "port": 7331,
+          "proto_major": 1,
+          "proto_minor": 0,
+          "proto_version": 1,
+          "role": "compute",
+          "seat_config": {
+            "profiles": [],
+            "seats": 2
+          },
+          "seat_count": 2,
+          "share_permissions": {
+            "user-share-2": "admin"
+          },
+          "shared_with": [
+            "user-share-2"
+          ],
+          "stream_url": "http://192.0.2.10:7382/stream/stream.m3u8"
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 19,
+      "name": "seat config",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/nodes/hw-1._ozma._udp.local./seats"
+      },
+      "response": {
+        "body": {
+          "node_id": "hw-1._ozma._udp.local.",
+          "seat_config": {
+            "profiles": [],
+            "seats": 2
+          },
+          "seat_count": 2
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 404
+      },
+      "expect_ok": true,
+      "index": 20,
+      "name": "unknown node owner",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/nodes/ghost-9._ozma._udp.local./owner"
+      },
+      "response": {
+        "body": {
+          "detail": "Node not found"
+        },
+        "content_type": "application/json",
+        "status": 404
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 404
+      },
+      "expect_ok": true,
+      "index": 21,
+      "name": "unknown node set owner",
+      "request": {
+        "json": {
+          "user_id": "x"
+        },
+        "method": "PUT",
+        "path": "/api/v1/nodes/ghost-9._ozma._udp.local./owner"
+      },
+      "response": {
+        "body": {
+          "detail": "Node not found"
+        },
+        "content_type": "application/json",
+        "status": 404
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 404
+      },
+      "expect_ok": true,
+      "index": 22,
+      "name": "unknown node sharing",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/nodes/ghost-9._ozma._udp.local./sharing"
+      },
+      "response": {
+        "body": {
+          "detail": "Node not found"
+        },
+        "content_type": "application/json",
+        "status": 404
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 404
+      },
+      "expect_ok": true,
+      "index": 23,
+      "name": "unknown node share",
+      "request": {
+        "json": {
+          "user_id": "x"
+        },
+        "method": "POST",
+        "path": "/api/v1/nodes/ghost-9._ozma._udp.local./sharing"
+      },
+      "response": {
+        "body": {
+          "detail": "Node not found"
+        },
+        "content_type": "application/json",
+        "status": 404
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 404
+      },
+      "expect_ok": true,
+      "index": 24,
+      "name": "unknown node update share",
+      "request": {
+        "json": {
+          "permission": "use"
+        },
+        "method": "PUT",
+        "path": "/api/v1/nodes/ghost-9._ozma._udp.local./sharing/x"
+      },
+      "response": {
+        "body": {
+          "detail": "Node not found"
+        },
+        "content_type": "application/json",
+        "status": 404
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 404
+      },
+      "expect_ok": true,
+      "index": 25,
+      "name": "unknown node revoke share",
+      "request": {
+        "method": "DELETE",
+        "path": "/api/v1/nodes/ghost-9._ozma._udp.local./sharing/x"
+      },
+      "response": {
+        "body": {
+          "detail": "Node not found"
+        },
+        "content_type": "application/json",
+        "status": 404
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 404
+      },
+      "expect_ok": true,
+      "index": 26,
+      "name": "unknown node seats",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/nodes/ghost-9._ozma._udp.local./seats"
+      },
+      "response": {
+        "body": {
+          "detail": "Node not found"
+        },
+        "content_type": "application/json",
+        "status": 404
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 404
+      },
+      "expect_ok": true,
+      "index": 27,
+      "name": "unknown node set seats",
+      "request": {
+        "json": {
+          "seats": 1
+        },
+        "method": "PUT",
+        "path": "/api/v1/nodes/ghost-9._ozma._udp.local./seats"
+      },
+      "response": {
+        "body": {
+          "detail": "Node not found"
+        },
+        "content_type": "application/json",
+        "status": 404
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 404
+      },
+      "expect_ok": true,
+      "index": 28,
+      "name": "unknown node machine_class",
+      "request": {
+        "json": {
+          "machine_class": "server"
+        },
+        "method": "PUT",
+        "path": "/api/v1/nodes/ghost-9._ozma._udp.local./machine_class"
+      },
+      "response": {
+        "body": {
+          "detail": "Node not found"
+        },
+        "content_type": "application/json",
+        "status": 404
+      },
+      "state": "unchanged"
+    }
+  ]
+}

@@ -1,0 +1,150 @@
+{
+  "name": "node-sessions-errors",
+  "profile": "open",
+  "description": "Native node session and Setup plan routes (core, but proxied to the node HTTP API): only the controller-side rejections that need no node, for an unknown node and a node registered without an HTTP API port.",
+  "steps": [
+    {
+      "name": "register legacy node without api_port",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/register",
+      "body_ref": "legacy"
+    },
+    {
+      "name": "session availability, unknown node",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/nodes/ghost-9._ozma._udp.local./session-availability",
+      "expect": {
+        "status": 404
+      }
+    },
+    {
+      "name": "create session, unknown node",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/ghost-9._ozma._udp.local./sessions",
+      "json": {},
+      "expect": {
+        "status": 404
+      }
+    },
+    {
+      "name": "get session, unknown node",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/nodes/ghost-9._ozma._udp.local./sessions/s1",
+      "expect": {
+        "status": 404
+      }
+    },
+    {
+      "name": "start session, unknown node",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/ghost-9._ozma._udp.local./sessions/s1/start",
+      "expect": {
+        "status": 404
+      }
+    },
+    {
+      "name": "stop session, unknown node",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/ghost-9._ozma._udp.local./sessions/s1/stop",
+      "expect": {
+        "status": 404
+      }
+    },
+    {
+      "name": "setup plan, unknown node",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/ghost-9._ozma._udp.local./setup-plans",
+      "json": {},
+      "expect": {
+        "status": 404
+      }
+    },
+    {
+      "name": "accept setup plan, unknown node",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/ghost-9._ozma._udp.local./setup-plans/p1/accept",
+      "json": {
+        "alternative_id": "x"
+      },
+      "expect": {
+        "status": 404
+      }
+    },
+    {
+      "name": "session availability, node without api_port",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/nodes/legacy-1._ozma._udp.local./session-availability",
+      "expect": {
+        "status": 503
+      }
+    },
+    {
+      "name": "create session, node without api_port",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/legacy-1._ozma._udp.local./sessions",
+      "json": {},
+      "expect": {
+        "status": 503
+      }
+    },
+    {
+      "name": "get session, node without api_port",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/nodes/legacy-1._ozma._udp.local./sessions/s1",
+      "expect": {
+        "status": 503
+      }
+    },
+    {
+      "name": "start session, node without api_port",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/legacy-1._ozma._udp.local./sessions/s1/start",
+      "expect": {
+        "status": 503
+      }
+    },
+    {
+      "name": "stop session, node without api_port",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/legacy-1._ozma._udp.local./sessions/s1/stop",
+      "expect": {
+        "status": 503
+      }
+    },
+    {
+      "name": "setup plan, node without api_port",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/legacy-1._ozma._udp.local./setup-plans",
+      "json": {},
+      "expect": {
+        "status": 503
+      }
+    },
+    {
+      "name": "accept setup plan, node without api_port",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/legacy-1._ozma._udp.local./setup-plans/p1/accept",
+      "json": {
+        "alternative_id": "x"
+      },
+      "expect": {
+        "status": 503
+      }
+    }
+  ]
+}

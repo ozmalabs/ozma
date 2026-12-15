@@ -1,0 +1,190 @@
+{
+  "name": "reregister",
+  "profile": "open",
+  "description": "Duplicate and changed re-registration: merge rules (host overwrite, capability union, kept optional fields, machine_class and seat preservation) and token-store precedence over a new registration token.",
+  "steps": [
+    {
+      "name": "register hardware",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/register",
+      "body_ref": "hardware",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "duplicate registration, identical body",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/register",
+      "body_ref": "hardware",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "re-register from another host with fewer fields and a new api_token",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/register",
+      "body_ref": "hardware",
+      "body_patch": {
+        "host": "192.0.2.11",
+        "cap": "hid",
+        "capture_device": "",
+        "stream_port": null,
+        "stream_path": null,
+        "api_token": "replay-hw-node-token-2"
+      },
+      "expect": {
+        "status": 200
+      },
+      "note": "registration is unauthenticated even with auth enabled, so any caller can move a node to a new host (see D2)"
+    },
+    {
+      "name": "node after changed re-registration",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local.",
+      "expect": {
+        "status": 200,
+        "body.host": "192.0.2.11"
+      }
+    },
+    {
+      "name": "token metadata keeps the first registration token",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local./token",
+      "expect": {
+        "status": 200,
+        "body.source": "registration"
+      }
+    },
+    {
+      "name": "set machine_class kiosk",
+      "do": "http",
+      "method": "PUT",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local./machine_class",
+      "json": {
+        "machine_class": "kiosk"
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "re-register with default machine_class workstation",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/register",
+      "body_ref": "hardware",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "machine_class kiosk survives re-registration",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local.",
+      "expect": {
+        "status": 200,
+        "body.machine_class": "kiosk"
+      }
+    },
+    {
+      "name": "re-register with explicit machine_class server",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/register",
+      "body_ref": "hardware",
+      "body_patch": {
+        "machine_class": "server"
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "machine_class now server",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local.",
+      "expect": {
+        "status": 200,
+        "body.machine_class": "server"
+      }
+    },
+    {
+      "name": "set invalid machine_class",
+      "do": "http",
+      "method": "PUT",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local./machine_class",
+      "json": {
+        "machine_class": "toaster"
+      },
+      "expect": {
+        "status": 400
+      }
+    },
+    {
+      "name": "set seats to 2",
+      "do": "http",
+      "method": "PUT",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local./seats",
+      "json": {
+        "seats": 2
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "re-register after seat change",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/register",
+      "body_ref": "hardware",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "seat config survives re-registration",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local./seats",
+      "expect": {
+        "status": 200,
+        "body.seat_count": 2
+      }
+    },
+    {
+      "name": "re-register with empty mesh_transports",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/register",
+      "body_ref": "hardware",
+      "body_patch": {
+        "mesh_transports": []
+      },
+      "expect": {
+        "status": 200,
+        "body.node.mesh_transports": [
+          "wg"
+        ]
+      }
+    },
+    {
+      "name": "list nodes",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/nodes",
+      "expect": {
+        "status": 200
+      }
+    }
+  ]
+}

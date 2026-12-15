@@ -1,0 +1,401 @@
+{
+  "boot": {
+    "events": [],
+    "state": {
+      "controller-jwt.key": {
+        "mode": "0600",
+        "redacted": "key material"
+      },
+      "controller-master.key": {
+        "mode": "0600",
+        "redacted": "key material"
+      },
+      "mesh_network.json": {
+        "ignored": "mesh-connect state written by build_app; random ULA prefix"
+      }
+    }
+  },
+  "description": "Heartbeat from a registered node, an unknown node and malformed bodies.",
+  "format": 1,
+  "profile": "open",
+  "profile_config": {
+    "admin_password": "",
+    "auth_enabled": false,
+    "node_api_token": ""
+  },
+  "scenario": "heartbeat",
+  "steps": [
+    {
+      "do": "http",
+      "events": [
+        {
+          "node": {
+            "api_port": 7382,
+            "audio_sink": "ozma-desk-1",
+            "audio_type": "pipewire",
+            "capabilities": [
+              "audio",
+              "screen",
+              "softnode",
+              "video"
+            ],
+            "display_outputs": [],
+            "fw_version": "1.0.0",
+            "host": "192.0.2.30",
+            "hw": "desktop-linux",
+            "id": "desk-1._ozma._udp.local.",
+            "last_seen": "<time:last_seen:1>",
+            "machine_class": "workstation",
+            "mesh_transports": [
+              "wg"
+            ],
+            "port": 7331,
+            "proto_major": 1,
+            "proto_minor": 0,
+            "proto_version": 1,
+            "role": "compute",
+            "seat_id": "desk-1-seat-0",
+            "stream_url": "http://192.0.2.30:7382/stream/stream.m3u8"
+          },
+          "type": "node.online"
+        }
+      ],
+      "expect": {
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 1,
+      "name": "register desktop",
+      "request": {
+        "json": {
+          "api_port": "7382",
+          "audio_sink": "ozma-desk-1",
+          "audio_type": "pipewire",
+          "cap": "softnode,screen,video,audio",
+          "capture_device": "",
+          "display_outputs": "[]",
+          "fw": "1.0.0",
+          "host": "192.0.2.30",
+          "hw": "desktop-linux",
+          "id": "desk-1._ozma._udp.local.",
+          "machine_class": "workstation",
+          "mesh_transports": [
+            "wg"
+          ],
+          "pci_devices": "[]",
+          "port": 7331,
+          "proto": "1",
+          "proto_major": "1",
+          "proto_minor": "0",
+          "protocol": {
+            "major": 1,
+            "minor": 0
+          },
+          "quic_port": "7384",
+          "role": "compute",
+          "seat_id": "desk-1-seat-0",
+          "stream_path": "/stream/stream.m3u8",
+          "stream_port": "7382"
+        },
+        "method": "POST",
+        "path": "/api/v1/nodes/register"
+      },
+      "response": {
+        "body": {
+          "node": {
+            "api_port": 7382,
+            "audio_sink": "ozma-desk-1",
+            "audio_type": "pipewire",
+            "capabilities": [
+              "audio",
+              "screen",
+              "softnode",
+              "video"
+            ],
+            "display_outputs": [],
+            "fw_version": "1.0.0",
+            "host": "192.0.2.30",
+            "hw": "desktop-linux",
+            "id": "desk-1._ozma._udp.local.",
+            "last_seen": "<time:last_seen:1>",
+            "machine_class": "workstation",
+            "mesh_transports": [
+              "wg"
+            ],
+            "port": 7331,
+            "proto_major": 1,
+            "proto_minor": 0,
+            "proto_version": 1,
+            "role": "compute",
+            "seat_id": "desk-1-seat-0",
+            "stream_url": "http://192.0.2.30:7382/stream/stream.m3u8"
+          },
+          "ok": true
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 2,
+      "name": "node before heartbeat",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/nodes/desk-1._ozma._udp.local."
+      },
+      "response": {
+        "body": {
+          "api_port": 7382,
+          "audio_sink": "ozma-desk-1",
+          "audio_type": "pipewire",
+          "capabilities": [
+            "audio",
+            "screen",
+            "softnode",
+            "video"
+          ],
+          "display_outputs": [],
+          "displays": [],
+          "fw_version": "1.0.0",
+          "hid_active": false,
+          "host": "192.0.2.30",
+          "hw": "desktop-linux",
+          "id": "desk-1._ozma._udp.local.",
+          "last_seen": "<time:last_seen:1>",
+          "machine_class": "workstation",
+          "mesh_transports": [
+            "wg"
+          ],
+          "port": 7331,
+          "proto_major": 1,
+          "proto_minor": 0,
+          "proto_version": 1,
+          "role": "compute",
+          "seat_id": "desk-1-seat-0",
+          "stream_url": "http://192.0.2.30:7382/stream/stream.m3u8"
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "body.ok": true,
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 3,
+      "name": "heartbeat from registered node",
+      "request": {
+        "json": {
+          "node_id": "desk-1._ozma._udp.local."
+        },
+        "method": "POST",
+        "path": "/api/v1/nodes/heartbeat"
+      },
+      "response": {
+        "body": {
+          "ok": true
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 4,
+      "name": "node after heartbeat (last_seen changed)",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/nodes/desk-1._ozma._udp.local."
+      },
+      "response": {
+        "body": {
+          "api_port": 7382,
+          "audio_sink": "ozma-desk-1",
+          "audio_type": "pipewire",
+          "capabilities": [
+            "audio",
+            "screen",
+            "softnode",
+            "video"
+          ],
+          "display_outputs": [],
+          "displays": [],
+          "fw_version": "1.0.0",
+          "hid_active": false,
+          "host": "192.0.2.30",
+          "hw": "desktop-linux",
+          "id": "desk-1._ozma._udp.local.",
+          "last_seen": "<time:last_seen:2>",
+          "machine_class": "workstation",
+          "mesh_transports": [
+            "wg"
+          ],
+          "port": 7331,
+          "proto_major": 1,
+          "proto_minor": 0,
+          "proto_version": 1,
+          "role": "compute",
+          "seat_id": "desk-1-seat-0",
+          "stream_url": "http://192.0.2.30:7382/stream/stream.m3u8"
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 404
+      },
+      "expect_ok": true,
+      "index": 5,
+      "name": "heartbeat from unknown node",
+      "request": {
+        "json": {
+          "node_id": "ghost-9._ozma._udp.local."
+        },
+        "method": "POST",
+        "path": "/api/v1/nodes/heartbeat"
+      },
+      "response": {
+        "body": {
+          "detail": "Node not found"
+        },
+        "content_type": "application/json",
+        "status": 404
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 404
+      },
+      "expect_ok": true,
+      "index": 6,
+      "name": "heartbeat without node_id",
+      "request": {
+        "json": {},
+        "method": "POST",
+        "path": "/api/v1/nodes/heartbeat"
+      },
+      "response": {
+        "body": {
+          "detail": "Node not found"
+        },
+        "content_type": "application/json",
+        "status": 404
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 200
+      },
+      "expect_ok": true,
+      "index": 7,
+      "name": "heartbeat with extra fields",
+      "request": {
+        "json": {
+          "node_id": "desk-1._ozma._udp.local.",
+          "uptime": 12
+        },
+        "method": "POST",
+        "path": "/api/v1/nodes/heartbeat"
+      },
+      "response": {
+        "body": {
+          "ok": true
+        },
+        "content_type": "application/json",
+        "status": 200
+      },
+      "state": "unchanged"
+    },
+    {
+      "do": "http",
+      "events": [],
+      "expect": {
+        "status": 422
+      },
+      "expect_ok": true,
+      "index": 8,
+      "name": "heartbeat with a non-JSON body",
+      "request": {
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "method": "POST",
+        "path": "/api/v1/nodes/heartbeat",
+        "raw": "not json"
+      },
+      "response": {
+        "body": {
+          "detail": [
+            {
+              "ctx": {
+                "error": "Expecting value"
+              },
+              "input": {},
+              "loc": [
+                "body",
+                0
+              ],
+              "msg": "JSON decode error",
+              "type": "json_invalid"
+            }
+          ]
+        },
+        "content_type": "application/json",
+        "status": 422
+      },
+      "state": "unchanged"
+    },
+    {
+      "defect": "D7",
+      "do": "http",
+      "events": [],
+      "index": 9,
+      "name": "heartbeat with non-string node_id",
+      "note": "an unhashable node_id reaches dict.get: 500",
+      "request": {
+        "json": {
+          "node_id": [
+            "x"
+          ]
+        },
+        "method": "POST",
+        "path": "/api/v1/nodes/heartbeat"
+      },
+      "response": {
+        "content_type": "text/plain",
+        "status": 500,
+        "text": "Internal Server Error"
+      },
+      "state": "unchanged"
+    }
+  ]
+}

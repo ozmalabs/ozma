@@ -1,0 +1,243 @@
+{
+  "schema": "org.ozma.controller-capability/1",
+  "manifest": {
+    "id": "control-surfaces",
+    "version": "0.1.0",
+    "contract": {
+      "major": 1,
+      "minor": 0
+    },
+    "implementation": "python-process",
+    "origin": {
+      "kind": "in-tree"
+    },
+    "entrypoint": "controller.controls:ControlManager",
+    "worker_group": "legacy",
+    "provides": [
+      {
+        "contract": "org.ozma.controller.control-surfaces",
+        "major": 1,
+        "minor": 0
+      }
+    ],
+    "requires": [
+      {
+        "contract": "org.ozma.controller.core",
+        "major": 1,
+        "min_minor": 2,
+        "methods": [
+          "focus.active",
+          "nodes.get",
+          "nodes.http",
+          "nodes.list"
+        ]
+      },
+      {
+        "contract": "org.ozma.controller.audio",
+        "major": 1,
+        "min_minor": 0,
+        "methods": [
+          "audio.find_node",
+          "audio.set_mute",
+          "audio.set_volume"
+        ]
+      },
+      {
+        "contract": "org.ozma.controller.automation",
+        "major": 1,
+        "min_minor": 0,
+        "methods": [
+          "scenarios.activate",
+          "scenarios.active_id",
+          "scenarios.get",
+          "scenarios.list"
+        ]
+      },
+      {
+        "contract": "org.ozma.controller.observability",
+        "major": 1,
+        "min_minor": 0,
+        "methods": [
+          "alerts.acknowledge",
+          "alerts.dismiss"
+        ]
+      },
+      {
+        "contract": "org.ozma.controller.power-devices",
+        "major": 1,
+        "min_minor": 0,
+        "methods": [
+          "motion.go_to_preset",
+          "motion.move",
+          "motion.stop_axis"
+        ]
+      }
+    ],
+    "routes": [
+      {
+        "id": "controls.read",
+        "path": "/api/v1/controls",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "controls.action.write",
+        "path": "/api/v1/controls/action",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "controls.hotkey.write",
+        "path": "/api/v1/controls/hotkey",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "controls.triggers.read",
+        "path": "/api/v1/controls/triggers",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "controls.triggers.write",
+        "path": "/api/v1/controls/triggers",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "controls.triggers.rule_id.write",
+        "path": "/api/v1/controls/triggers/{rule_id}",
+        "methods": [
+          "DELETE"
+        ],
+        "scope": "write",
+        "kind": "http"
+      }
+    ],
+    "events": {
+      "publish": [
+        {
+          "topic": "org.ozma.controller.control-surfaces.evdev_surface.changed",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.control-surfaces.gamepad.changed",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.control-surfaces.midi.changed",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.control-surfaces.osc_surface.changed",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.control-surfaces.streamdeck_surface.changed",
+          "major": 1
+        }
+      ],
+      "subscribe": [
+        {
+          "topic": "org.ozma.controller.*",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.input.hotkey.pressed",
+          "major": 1
+        }
+      ]
+    },
+    "resources": [
+      {
+        "id": "state",
+        "kind": "storage",
+        "name": "control-surfaces/state",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "settings",
+        "kind": "setting",
+        "name": "control-surfaces",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "streamdeck",
+        "kind": "device",
+        "name": "Stream Deck USB HID (/dev/hidraw*)",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "midi",
+        "kind": "device",
+        "name": "ALSA MIDI ports (mido)",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "gamepads",
+        "kind": "device",
+        "name": "/dev/input/event* gamepads and auxiliary input surfaces",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "front-panel",
+        "kind": "device",
+        "name": "/dev/i2c-* front-panel OLED",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "drivers-ipc",
+        "kind": "device",
+        "name": "Rust drivers daemon Unix socket (app.state.ipc_path)",
+        "use": "shared",
+        "share_within": "mesh",
+        "access": "read"
+      },
+      {
+        "id": "osc-listen",
+        "kind": "port",
+        "name": "udp:9000",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "osc-feedback",
+        "kind": "network",
+        "name": "OSC feedback to the configured surface",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "osc-surfaces"
+        }
+      }
+    ],
+    "dispatch": {
+      "template": {
+        "id": "controller.control-surfaces",
+        "revision": "1"
+      },
+      "instance_key": "singleton"
+    }
+  }
+}

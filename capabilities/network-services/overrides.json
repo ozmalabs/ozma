@@ -1,0 +1,351 @@
+{
+  "$comment": "Handwritten refinements for K-network-services. Checked against controller/service_proxy.py, local_proxy.py, external_publish.py, failover.py, network_scan.py, router_mode.py, wifi_ap.py, ddns.py, dns_verify.py, speedtest_monitor.py, net_integrations/, network_ir/, state.py:240-248, main.py:645-650, 715-745, 855-870, the service proxy middleware (api.py:1086-1101) and the network handlers in controller/api.py (services 3590-3970, network inventory 6857-6905, failover 18580-18640).",
+  "notes": [
+    "Network-services groups the Host-header service proxy and service registry (`ServiceProxyManager`), the local HTTPS reverse proxy (`LocalProxyManager`, Caddy), external publishing, business-continuity failover through Connect (`FailoverManager`), network scanning (`NetworkScanManager`: nmap, nuclei, OpenVAS, Nessus), router mode (NAT, DHCP, DNS with nftables and dnsmasq), the built-in Wi-Fi AP (hostapd), dynamic DNS, DNS integrity checks, WAN speed tests, MikroTik integration and the read-only Network IR inventory.",
+    "Legacy behaviour to reproduce or consciously change:\n\n1. The service proxy is an HTTP middleware in the core's `build_app` (`api.py:1086-1101`): any request whose `Host` header matches a registered service is proxied before path routing, gated by the IdP session cookie when the service has `auth_required` (identity-services' `idp.validate_session`, IDS-COOKIE). A4 routes are path templates, so this cannot be a capability route (NS-SERVICE-PROXY).\n2. `AppState.network_inventory` (`state.py:240-248`) is created by the core but read only by network-services' `/api/v1/network/inventory` handlers.\n3. The core's sharing owner lookup calls `svc_proxy.get_service(resource_id).owner_user_id` for `resource_type == \"service\"` (`main.py:861-867`).\n4. `NetworkScanManager` opens ITSM tickets for findings and rogue devices through msp-it (`net_scan_mgr.itsm = itsm_mgr`, `main.py:648`; `network_scan.py:1308,1334`)."
+  ],
+  "rpc": {
+    "network_scan.status": {
+      "legacy": [
+        "network_scan.<reference>"
+      ],
+      "location": "controller/network_scan.py:1420",
+      "consumers": [
+        "security-filtering"
+      ],
+      "description": "Scan summary used as compliance evidence (`compliance_reports.py:395-420`, `_collect_network_scan`). The A2 edge is the manager injected whole into `ComplianceReportEngine.inject_managers(network_scan=...)` (`main.py:671`); `status()` is the only member the evidence collector calls.",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "response": {
+        "type": "object",
+        "additionalProperties": true,
+        "required": [
+          "hosts_known",
+          "rogue_hosts",
+          "findings",
+          "total_findings",
+          "suppressed_findings",
+          "last_discovery",
+          "last_vuln_scan",
+          "targets",
+          "scanners_enabled"
+        ],
+        "properties": {
+          "hosts_known": {
+            "type": "integer"
+          },
+          "rogue_hosts": {
+            "type": "integer"
+          },
+          "findings": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "active findings by severity"
+          },
+          "total_findings": {
+            "type": "integer"
+          },
+          "suppressed_findings": {
+            "type": "integer"
+          },
+          "last_discovery": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "last_vuln_scan": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "targets": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "scanners_enabled": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "boolean"
+            }
+          }
+        }
+      }
+    },
+    "service_proxy.host_routes": {
+      "legacy": [],
+      "consumers": [
+        "core"
+      ],
+      "location": "controller/service_proxy.py:349",
+      "description": "Contribution to the core extension point `edge.host_route` (EDGE-HOST-ROUTE): the Host names network-services' service proxy claims, each handed to its `https-proxy` listener (the Caddy local proxy) in `forward` mode, with `require_session` for services marked `auth_required` (validated through `auth.browser_session`, replacing the middleware's `idp.validate_session_from_request`). Built from the registered services (`{subdomain}.{user_domain}` and custom domains, `service_proxy.py:349-370`). network-services registers it at start and again when the service list changes. The edge keeps only claims local policy `host_routes` allows.",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "response": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "routes"
+        ],
+        "properties": {
+          "routes": {
+            "type": "array",
+            "maxItems": 256,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "host",
+                "listener",
+                "mode"
+              ],
+              "properties": {
+                "host": {
+                  "type": "string",
+                  "maxLength": 253,
+                  "pattern": "^(\\*\\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$"
+                },
+                "listener": {
+                  "const": "https-proxy"
+                },
+                "mode": {
+                  "enum": [
+                    "redirect",
+                    "forward"
+                  ]
+                },
+                "require_session": {
+                  "type": "boolean",
+                  "default": false
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "rpc_decisions": {
+    "state.network_inventory": "Not an operation. `ReadOnlyNetworkInventory` is constructed on AppState (`state.py:240-248`) but only network-services' `/api/v1/network/inventory` and `/api/v1/network/inventory/{scope}/explain` handlers read it (`api.py:6857-6905`). It leaves AppState and becomes internal to network-services; `OZMA_NETWORK_IR_FIXTURES` becomes a network-services setting.",
+    "service_proxy.get_service": "Not an operation. The core's sharing check asks the service proxy for a service's owner (`main.py:866-867`). Under K-core, network-services registers each service's owner with `resources.set_owner` when a service is registered or its owner changes and removes it with `resources.clear_owner` (`api.py:3601`, `3626`), and the core answers ownership from its own table (`resources.get_owner`)."
+  },
+  "requires_methods": {
+    "core": {
+      "methods": [
+        "extensions.register",
+        "resources.clear_owner",
+        "resources.set_owner",
+        "secrets.open",
+        "settings.get"
+      ],
+      "reason": "`resources.set_owner`/`resources.clear_owner` replace the core calling `service_proxy.get_service` for share ownership (see rpc_decisions); `secrets.open` for the DDNS, scanner, Wi-Fi and MikroTik credential leases; `settings.get` for the `settings` lease. `state.events` (failover `_emit`, `failover.py:500-505`; the scan, speedtest and DNS managers' `event_queue`) becomes the declared publications, not a core method, `extensions.register` to contribute `service_proxy.host_routes` at the core extension point `edge.host_route` (NS-SERVICE-PROXY)"
+    },
+    "automation": {
+      "methods": [
+        "scenarios.list",
+        "scenarios.upsert"
+      ],
+      "reason": "Failover's state sync reads and restores scenarios (`main.py:720`): legacy `scenarios.list_scenarios` and `upsert_scenario_from_dict`, which automation's contract names `scenarios.list` and `scenarios.upsert`"
+    }
+  },
+  "manifest": {
+    "entrypoint": "controller.service_proxy:ServiceProxyManager",
+    "resources": [
+      {
+        "id": "settings",
+        "kind": "setting",
+        "name": "network-services",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "state",
+        "kind": "storage",
+        "name": "network-services/state",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "scan-data",
+        "kind": "storage",
+        "name": "network-services/scan",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "caddy-data",
+        "kind": "storage",
+        "name": "network-services/caddy",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "credentials",
+        "kind": "secret",
+        "name": "network-services.credentials",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "tls-keys",
+        "kind": "secret",
+        "name": "network-services.tls",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "https-proxy",
+        "kind": "port",
+        "name": "tcp:443 and tcp:80 (Caddy local proxy and ACME)",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "caddy-admin",
+        "kind": "network",
+        "name": "Caddy admin API",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "protocol": "http",
+          "host": "localhost",
+          "port": 2019
+        }
+      },
+      {
+        "id": "service-backends",
+        "kind": "network",
+        "name": "registered service backends (service proxy and local proxy upstreams)",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "proxied-service-backends"
+        }
+      },
+      {
+        "id": "scan-targets",
+        "kind": "network",
+        "name": "network scan targets (nmap, nuclei) and OpenVAS/Nessus servers",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "network-scan-targets"
+        }
+      },
+      {
+        "id": "ddns-providers",
+        "kind": "network",
+        "name": "dynamic DNS provider APIs (Cloudflare, Namecheap, DuckDNS, No-IP, Dynu, Gandi) and public-IP lookups",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "ddns-providers"
+        }
+      },
+      {
+        "id": "dns-probes",
+        "kind": "network",
+        "name": "DNS integrity probes (resolvers, DoH, captive-portal checks)",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "dns-probes"
+        }
+      },
+      {
+        "id": "speedtest",
+        "kind": "network",
+        "name": "WAN speed test servers",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "speedtest-servers"
+        }
+      },
+      {
+        "id": "router-integrations",
+        "kind": "network",
+        "name": "MikroTik/RouterOS and OpenWrt management APIs",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "router-management"
+        }
+      },
+      {
+        "id": "router-nftables",
+        "kind": "host-network",
+        "name": "nftables (router-mode NAT and firewall ruleset)",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "router-dhcp-dns",
+        "kind": "host-network",
+        "name": "dnsmasq DHCP scopes and DNS for router mode",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "router-interfaces",
+        "kind": "host-network",
+        "name": "LAN and VLAN interfaces and IP forwarding (ip link, ip addr, sysctl)",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "wifi-ap",
+        "kind": "host-network",
+        "name": "hostapd Wi-Fi access point SSIDs (iw)",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "raw-scan",
+        "kind": "host-network",
+        "name": "raw-socket network scans (nmap SYN and OS detection)",
+        "use": "exclusive",
+        "access": "read-write"
+      }
+    ]
+  },
+  "resource_notes": [
+    "`settings`: keys of every manager's config (`Config` and the JSON config files the routes PATCH, which live in `state`). Read only.",
+    "`state`: `services.json` (`main.py:829`), `local_proxy_state.json`, `ddns_state.json`, `failover_state.json`, `speedtest_state.json`, `router_mode_state.json`, `wifi_ap_state.json` (legacy `/var/lib/ozma/...` and `controller/...`). `scan-data`: legacy `controller/scan_data` (`hosts.json`, `scan_results.json`, `network_scan.json`). `caddy-data`: legacy `/var/lib/ozma/caddy-data`.",
+    "`credentials`: DDNS provider tokens, OpenVAS and Nessus API keys, Wi-Fi passphrases, MikroTik passwords and backend admin keys of proxied services, today plain fields in the state files. `tls-keys`: Caddy's certificates and ACME account key.",
+    "`https-proxy`: Caddy binds 443 (and 80 for ACME HTTP-01) on the host (`local_proxy.py:100,279`).",
+    "Host network administration (router mode nftables and dnsmasq, hostapd, raw sockets for nmap) has no lease kind (NS-HOSTNET).",
+    "Failover talks to Connect through mesh-connect's methods (`connect.send_failover_heartbeat`, `push_sync_delta`, ...); it needs no network lease of its own.",
+    "Host network (NS-HOSTNET, resolved by A4.4): router mode (`router_mode.py`: nftables, dnsmasq, `ip link`/`ip addr`, `sysctl`), the Wi-Fi AP (`wifi_ap.py`: hostapd, `iw`) and raw-socket scans (`network_scan.py:444-460`, nmap) are `host-network` leases admitted by local policy `host_leases`. home-iot and security-filtering hold their own host-network leases from the same provider instead of calling network-services. Until a provider exists, a host without one refuses to register the capability, so it stays in the legacy worker group with host privileges, as today."
+  ],
+  "open_issues": [
+    {
+      "id": "NS-SCAN-TIMEOUTS",
+      "text": "Scan, speed-test and failover-sync routes can run longer than the default 30 s route timeout (nmap discovery, `POST /api/v1/network-scan/*`, speed tests). Measure the legacy durations and set `timeout_ms` per route, or make the routes start a job and return its ID (most already queue work in the background)."
+    }
+  ],
+  "events": {},
+  "resolved_issues": [
+    {
+      "id": "NS-HOSTNET",
+      "text": "Router mode, the Wi-Fi AP and IoT VLAN management (home-iot HIOT-HOSTNET) write nftables rulesets and dnsmasq/hostapd configuration on the host and nmap needs raw sockets; dns-filtering writes into router mode's dnsmasq conf-dir (security-filtering SF-DNSMASQ). No A4 lease kind covers host network administration. Proposal: network-services owns a host-network provider (ozmad or a privileged helper) with typed operations (ruleset apply, DHCP scope, DNS block list, SSID), which home-iot and security-filtering call over RPC; until then network-services stays in the legacy worker group with host privileges. Queued for A4.4 as the placeholder resource kind `host-network` (core A44-HOST-PROVIDERS).",
+      "resolution": "A4.4 placeholder lease kind `host-network` (revision 4 row 15): network-services declares `router-nftables`, `router-dhcp-dns`, `router-interfaces`, `wifi-ap` and `raw-scan`, admitted by local policy `host_leases`; each grants typed operations of the host provider (`ozmad` or a privileged helper), never `CAP_NET_ADMIN` or raw sockets. home-iot (`iot-*`) and security-filtering (`dns-blocklist`) take their own leases from the provider, which keeps their objects apart, so network-services does not have to host a provider for them. Until a provider exists, a host without one refuses to register the capability, so it stays in the legacy worker group with host privileges, as today."
+    },
+    {
+      "id": "NS-SERVICE-PROXY",
+      "text": "The Host-header service proxy runs as a core middleware before path routing and proxies whole requests (bodies, WebSockets) to service backends. A4 has no Host-based route and the core must not carry proxied service traffic over capability IPC. Proposal: network-services serves proxied services on its own data-plane listener (the existing Caddy local proxy, `https-proxy` lease) and the core edge only redirects or hands off matching Host names to it; the IdP gate becomes a Caddy forward-auth call to identity-services' `idp.validate_session` (IDS-COOKIE). Needs a K-core decision on Host-based hand-off. K-core.2 decision EDGE-HOST-ROUTE: the core offers extension point `edge.host_route` under local policy `host_routes`; network-services registers a method returning its claimed hosts and listener (`redirect` or `forward`, optional session gate through `auth.browser_session`). Remaining: declare that method and the listener lease here.",
+      "resolution": "A4.4 browser-session rules (revision 4 row 16) and core EDGE-HOST-ROUTE. network-services contributes `service_proxy.host_routes` at the core extension point `edge.host_route` (requires `extensions.register`); each claim hands a host to the `https-proxy` listener (Caddy local proxy) in `forward` mode, so proxied traffic, WebSockets included, never crosses capability IPC, and `require_session` replaces the IdP gate through `auth.browser_session`. Manifest `host_routes` (A4.4 *Host claims*) is not used: the host names are configured at run time per proxied service and user domain, and a static claim would need a wildcard wider than the services. Local policy `host_routes` stays deployment-defined. The middleware proxy runs in the legacy worker until S-network-services; share filters (plugins PLUG-HOST-HOOKS) are a separate item."
+    }
+  ]
+}

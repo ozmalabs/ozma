@@ -1,0 +1,223 @@
+{
+  "$comment": "Handwritten refinements for K-storage-backup. Checked against controller/backup_status.py, cloud_backup.py, cloud_drive.py, file_sharing.py, mesh_sync.py, storage_index.py, zfs_manager.py, the storage part of hardware_parity_api.py, main.py:715, 747-758, and the storage handlers in controller/api.py (node backup proxy 6185-6260, zfs 18440-18580, cloud drive wiring 18855-18871).",
+  "notes": [
+    "Storage-backup groups node backups proxied to the node agents' restic provider (`/api/v1/backup/nodes/*`, `_proxy_node_surface`) with fleet status and the default-on backup nudge (`BackupStatusTracker`, `BackupNudgeService`), M365 and Google Workspace cloud backup through rclone (`CloudBackupManager`), Ozma Cloud Drive sync against Connect storage (`CloudDriveManager`), SMB/NFS file sharing (`FileSharingManager`), zero-cloud peer sync (`MeshSyncManager`), the storage index (`storage_index`) and ZFS pools, datasets, snapshots and `zfs send` backups to Connect (`ZFSManager`).",
+    "Legacy behaviour to reproduce or consciously change:\n\n1. `POST /api/v1/zfs/managed/{dataset}/backup` gets the raw Connect bearer token (`connect.get_auth_token()`) and hands `Authorization: Bearer <token>` to the `zfs send` upload (`api.py:18510-18512`).\n2. Node backup routes keep typed node errors whose `code` starts with `backup.` instead of flattening them to 502 (`_is_typed_backup_error`, `api.py:6187-6199`). A2 reads that `backup.` prefix as a published topic pattern; it is not one.\n3. `BackupNudgeService` publishes `backup.not_configured` and `backup.onboarding_offer` for nodes without a configured backup and calls node agents directly with `node_api_headers_for_state` (`backup_status.py:385-430`).\n4. `POST /api/v1/hardware-parity/node/storage/analyze` calls a caller-supplied `node_url` with a caller-supplied `api_token` (`hardware_parity_api.py:169-174`), like home-iot's parity routes (HIOT-PARITY-SSRF there)."
+  ],
+  "requires_remove": {
+    "nodes-proxy": "The only A2 edge is the import of `node_parity_client.NodeParityClient` (`hardware_parity_api.py:20`) for `POST /api/v1/hardware-parity/node/storage/analyze`, an in-process HTTP client against a caller-supplied URL; no call into nodes-proxy's service. The node call becomes core `nodes.http` (SB-PARITY-NODE-URL)."
+  },
+  "requires_methods": {
+    "core": {
+      "methods": [
+        "nodes.get",
+        "nodes.http",
+        "nodes.list",
+        "secrets.open",
+        "settings.get"
+      ],
+      "reason": "`nodes.list` for the nudge and fleet scans (`backup_status.py:305,355,434`); `nodes.get` for node lookups (`backup_status.py:392,417`, node backup handlers); `nodes.http` for every node agent call (`node_api_headers_for_state` in `backup_status.py:393,418` and `_proxy_node_surface` in api.py); `secrets.open` for the backup and share credential leases; `settings.get` for the `settings` lease. `state.<reference>` at `main.py:756` is `BackupNudgeService(state=state)`, which uses only `nodes`"
+    },
+    "mesh-connect": {
+      "methods": [
+        "connect.download_storage_object",
+        "connect.get_storage_quota",
+        "connect.list_storage_objects",
+        "connect.upload_storage_object"
+      ],
+      "reason": "Names as declared in mesh-connect's overrides. Cloud Drive (`CloudDriveManager(connect_client=connect)`, `api.py:18865`): `list_storage_objects`, `upload_storage_object`, `download_storage_object`, `get_storage_quota` (`cloud_drive.py:532-638`); its `authenticated` checks become the faults of those calls. The ZFS backup's raw `connect.get_auth_token` (`api.py:18510`) is not offered by mesh-connect and is dropped (SB-CONNECT-TOKEN). Object bodies over the 32 KiB inline limit follow mesh-connect MC-BLOB (presigned URLs)"
+    }
+  },
+  "manifest": {
+    "entrypoint": "controller.zfs_manager:ZFSManager",
+    "resources": [
+      {
+        "id": "settings",
+        "kind": "setting",
+        "name": "storage-backup",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "state",
+        "kind": "storage",
+        "name": "storage-backup/state",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "cloud-backup-data",
+        "kind": "storage",
+        "name": "storage-backup/cloud-backup",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "cloud-drive-data",
+        "kind": "storage",
+        "name": "storage-backup/cloud-drive",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "mesh-sync-data",
+        "kind": "storage",
+        "name": "storage-backup/mesh-sync",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "cloud-backup-credentials",
+        "kind": "secret",
+        "name": "storage-backup.cloud-backup-credentials",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "file-sharing-passwords",
+        "kind": "secret",
+        "name": "storage-backup.file-sharing-users",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "zfs",
+        "kind": "device",
+        "name": "/dev/zfs",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "file-sharing",
+        "kind": "port",
+        "name": "tcp:445 and tcp:2049 (Samba and NFS served by the host daemons this capability configures)",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "mesh-sync-peers",
+        "kind": "network",
+        "name": "peer controllers and nodes for mesh sync blocks and indexes",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "mesh-sync-peers"
+        }
+      },
+      {
+        "id": "connect-backup",
+        "kind": "network",
+        "name": "Connect backup endpoint for zfs send (connect_backup_url)",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "connect-backup"
+        }
+      },
+      {
+        "id": "cloud-apis",
+        "kind": "network",
+        "name": "Microsoft Graph, Google Workspace APIs and rclone remotes",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "cloud-backup-remotes"
+        }
+      },
+      {
+        "id": "samba",
+        "kind": "host-service",
+        "name": "samba (smb.conf shares and users, smbd reload)",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "nfs",
+        "kind": "host-service",
+        "name": "nfs (exports, exportfs reload)",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "zfs-tools",
+        "kind": "host-service",
+        "name": "zfs (zpool and zfs commands: datasets, snapshots, send, prune)",
+        "use": "exclusive",
+        "access": "read-write"
+      }
+    ]
+  },
+  "resource_notes": [
+    "`settings`: ZFS, file-sharing, mesh-sync and nudge keys from `Config` and the managers' config files. Read only; config files the routes PATCH live in `state`.",
+    "`state`: `zfs_state.json`, `file_sharing_state.json`, `backup_fleet_status.json` (legacy `/var/lib/ozma/...`) and the storage index database. `cloud-backup-data`: legacy `controller/cloud_backup` (`cloud_backup_config.json`, `cloud_backup_state.json`, `.deleted.json`, `.removed.json`) plus the backed-up mail and files. `cloud-drive-data` and `mesh-sync-data`: the synced folders and block stores.",
+    "`cloud-backup-credentials`: today the plain file `cloud_backup_credentials.json` (M365 and Google service credentials, rclone remotes). `file-sharing-passwords`: Samba user passwords set through `POST /api/v1/file-sharing/users`.",
+    "`zfs`: `zpool`/`zfs` CLI access (create, destroy, snapshot, send). It is root-equivalent over the pools; local policy must admit it explicitly.",
+    "`file-sharing`: the capability writes Samba and NFS exports and reloads the host daemons, which listen on 445 and 2049; the lease records the ports it causes to be served. Host service control has no lease kind (SB-HOST-SERVICES).",
+    "`storage_index` scans operator-chosen roots anywhere on the host file system (`POST /api/v1/storage/index/roots`); that is broader than any storage lease (SB-INDEX-ROOTS).",
+    "Node backups go through core `nodes.http`; the restic data stays between node and repository.",
+    "Host services (SB-HOST-SERVICES, resolved by A4.4): `samba`, `nfs` and `zfs-tools` are `host-service` leases, typed operations of the host provider, admitted by local policy `host_leases`. They forbid overlap by default, so a hot update is a hand-off. The `zfs` device and `file-sharing` port leases stay for the legacy worker group, which runs the tools and configures the daemons itself until a provider exists."
+  ],
+  "open_issues": [
+    {
+      "id": "SB-DATASET-PATH",
+      "text": "Decision proposal for the generated mid-path findings on `zfs.managed.dataset.backup.write` and `zfs.managed.dataset.prune.write`: ZFS dataset names contain `/` (`pool/data/vm1`), so the one-segment template `{dataset}` does not match them as sent today. A4 matches the raw path without decoding, so a client that percent-encodes the slash (`/api/v1/zfs/managed/pool%2Fdata/backup`) matches `{dataset}` and the capability decodes it; FastAPI decodes `%2F` before routing, so the same request works against the legacy controller now. Proposal: clients (dashboard, CLI) send dataset names percent-encoded from now on; the tail routes (`/api/v1/zfs/managed/{dataset:path}`, `/api/v1/zfs/datasets/{dataset:path}`, `/api/v1/zfs/snapshots/{snapshot:path}`) keep working either way. The alternative, moving the verb before the dataset (`/api/v1/zfs/managed/backup/{dataset:path}`), changes the A3 route set. Decide before S-storage-backup."
+    },
+    {
+      "id": "SB-CONNECT-TOKEN",
+      "text": "The ZFS backup route takes the raw Connect bearer token (`connect.get_auth_token()`) and puts it into the `zfs send` upload headers. mesh-connect does not offer that method, so the route has no requirement for it and cannot work as written under K-core. A4.4 streamed rpc (MC-BLOB, resolved) makes a token-free form possible: mesh-connect adds a streamed method for the Connect backup endpoint (for example `connect.backup_upload {dataset, snapshot, size?}` with `streamed: required`) and storage-backup streams `zfs send` into it; the alternative is a presigned upload URL used under the `connect-backup` network lease, which keeps the stream off capability IPC. Decide with mesh-connect: a ZFS stream can be hundreds of GiB and lasts longer than the 300 s maximum route and call deadline, which favours the presigned URL."
+    },
+    {
+      "id": "SB-PARITY-NODE-URL",
+      "text": "`POST /api/v1/hardware-parity/node/storage/analyze` calls a caller-supplied `node_url` with a caller-supplied token. Proposal as in home-iot HIOT-PARITY-SSRF: take a `node_id` and call the node through core `nodes.http`; no network lease is granted for arbitrary URLs."
+    },
+    {
+      "id": "SB-INDEX-ROOTS",
+      "text": "The storage index scans any host path an operator adds as a root. A storage lease names one capability-owned area. Proposal: index roots become storage handles granted by local policy (read-only, per root), and the route rejects paths outside them."
+    },
+    {
+      "id": "SB-BACKUP-SOURCES",
+      "text": "Backing up other capabilities' data (identity-services' VAULT-BACKUP-PATHS gives host paths) needs a cross-capability snapshot contract: storage-backup defines an extension point `backup.sources` where capabilities contribute storage handles or sealed snapshots. Define it here before identity-services and others depend on it."
+    }
+  ],
+  "events": {},
+  "reviewed": {
+    "mid_path": {
+      "POST /api/v1/zfs/managed/{dataset}/backup": {
+        "decision": "Template `{dataset}` with percent-encoded dataset names (`pool%2Fdata`), as proposed in SB-DATASET-PATH; the choice between this and moving the verb before the dataset is still open there, so the issue stays counted.",
+        "template": "/api/v1/zfs/managed/{dataset}/backup",
+        "issue": "SB-DATASET-PATH"
+      },
+      "POST /api/v1/zfs/managed/{dataset}/prune": {
+        "decision": "Template `{dataset}` with percent-encoded dataset names (`pool%2Fdata`), as proposed in SB-DATASET-PATH; the choice between this and moving the verb before the dataset is still open there, so the issue stays counted.",
+        "template": "/api/v1/zfs/managed/{dataset}/prune",
+        "issue": "SB-DATASET-PATH"
+      }
+    }
+  },
+  "resolved_issues": [
+    {
+      "id": "SB-CLOUD-DRIVE-BYTES",
+      "text": "Cloud Drive upload and download (`PUT/GET /api/v1/cloud-drive/drives/{drive_id}/files`, `.../download`) and mesh-sync block reads (`GET /api/v1/mesh-sync/folders/{folder_id}/blocks/{block_hash}`) carry file contents in HTTP bodies, and `connect.upload_storage_object`/`download_storage_object` carry them in RPC payloads. Bodies over 32 KiB stream under A4, so the routes work, but `max_body_bytes` and `timeout_ms` must be set from the legacy limits once measured, and the Connect object transfers exceed the 32 KiB inline RPC limit and need mesh-connect's presigned URLs (MC-BLOB).",
+      "resolution": "Routes: `PUT /api/v1/cloud-drive/drives/{drive_id}/files` takes the legacy upload limit `MAX_FILE_UPLOAD_BYTES` (32 MiB, `cloud_drive.py:34`) as `max_body_bytes` 33554432, so the edge answers a larger declared body 413 before dispatch (legacy answered its own error after reading it), and the upload and `GET .../download` routes get `timeout_ms` 120000 for 32 MiB over slow links; bodies over 32 KiB stream as usual. Mesh-sync block reads are at most `MAX_CHUNK_SIZE` (4 MiB, `mesh_sync.py:38`) and keep the default deadline. RPC: A4.4 streamed rpc (revision 4 row 10, MC-BLOB resolved): `connect.upload_storage_object` and `connect.download_storage_object` carry objects over 32 KiB as stream data frames, so the cloud-drive Connect sync works without presigned URLs. The manifest declares contract ABI 1.1 for the streamed calls."
+    },
+    {
+      "id": "SB-HOST-SERVICES",
+      "text": "File sharing and ZFS manage host services and kernel state (Samba/NFS configuration and reloads, `zpool`/`zfs`). Leases cover the device and ports, not service control. Proposal: an ozmad host-service provider with typed operations, or the capability stays in the legacy worker group with host privileges until one exists. Queued for A4.4 as the placeholder resource kind `host-service` (core A44-HOST-PROVIDERS).",
+      "resolution": "A4.4 placeholder lease kind `host-service` (revision 4 row 15): the manifest declares `samba`, `nfs` and `zfs-tools` host-service leases, admitted by local policy `host_leases`. Each grants typed operations of the host provider (`ozmad` on OzmaOS, a privileged helper elsewhere) for that service, never raw privileges. Until a provider exists, a host refuses to register the capability through the provider path, so it stays in the legacy worker group with host privileges, as today."
+    }
+  ],
+  "abi_1_1": {
+    "reason": "the cloud-drive Connect sync sends and receives objects over 32 KiB with streamed rpc (`connect.upload_storage_object`, `connect.download_storage_object`; SB-CLOUD-DRIVE-BYTES)"
+  },
+  "routes": {
+    "PUT /api/v1/cloud-drive/drives/{drive_id}/files": {
+      "max_body_bytes": 33554432,
+      "timeout_ms": 120000,
+      "reason": "SB-CLOUD-DRIVE-BYTES: legacy rejects uploads over `MAX_FILE_UPLOAD_BYTES` (32 MiB, `cloud_drive.py:34`, checked at `cloud_drive.py:370`) after reading the whole body (`await request.body()`, `cloud_drive.py:742`); 120 s covers 32 MiB on a slow link"
+    },
+    "GET /api/v1/cloud-drive/drives/{drive_id}/download": {
+      "timeout_ms": 120000,
+      "reason": "SB-CLOUD-DRIVE-BYTES: returns a file of up to 32 MiB (`cloud_drive.py:747-756`); 120 s covers it on a slow link"
+    }
+  }
+}

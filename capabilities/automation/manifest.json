@@ -1,0 +1,553 @@
+{
+  "schema": "org.ozma.controller-capability/1",
+  "manifest": {
+    "id": "automation",
+    "version": "0.1.0",
+    "contract": {
+      "major": 1,
+      "minor": 0
+    },
+    "implementation": "python-process",
+    "origin": {
+      "kind": "in-tree"
+    },
+    "entrypoint": "controller.job_queue:JobQueue",
+    "worker_group": "legacy",
+    "provides": [
+      {
+        "contract": "org.ozma.controller.automation",
+        "major": 1,
+        "minor": 0
+      }
+    ],
+    "requires": [
+      {
+        "contract": "org.ozma.controller.core",
+        "major": 1,
+        "min_minor": 1,
+        "methods": [
+          "extensions.register",
+          "focus.activate",
+          "focus.active",
+          "focus.set_scenario",
+          "nodes.get",
+          "nodes.list",
+          "secrets.open",
+          "secrets.seal",
+          "secrets.unseal",
+          "settings.get",
+          "settings.set"
+        ]
+      }
+    ],
+    "routes": [
+      {
+        "id": "campaigns.read",
+        "path": "/api/v1/campaigns",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "campaigns.write",
+        "path": "/api/v1/campaigns",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "campaigns.campaign_id.read",
+        "path": "/api/v1/campaigns/{campaign_id}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "campaigns.campaign_id.cancel.write",
+        "path": "/api/v1/campaigns/{campaign_id}/cancel",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "campaigns.campaign_id.jobs.read",
+        "path": "/api/v1/campaigns/{campaign_id}/jobs",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "executions.id.read",
+        "path": "/api/v1/executions/{id}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "executions.id.cancel.write",
+        "path": "/api/v1/executions/{id}/cancel",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "hardware-parity.ahk.import.write",
+        "path": "/api/v1/hardware-parity/ahk/import",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "jobs.read",
+        "path": "/api/v1/jobs",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "jobs.write",
+        "path": "/api/v1/jobs",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "jobs.job_id.read",
+        "path": "/api/v1/jobs/{job_id}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "jobs.job_id.ack.write",
+        "path": "/api/v1/jobs/{job_id}/ack",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "jobs.job_id.cancel.write",
+        "path": "/api/v1/jobs/{job_id}/cancel",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "jobs.job_id.progress.write",
+        "path": "/api/v1/jobs/{job_id}/progress",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "jobs.job_id.result.write",
+        "path": "/api/v1/jobs/{job_id}/result",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "jobs.job_id.retry.write",
+        "path": "/api/v1/jobs/{job_id}/retry",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "maintenance.read",
+        "path": "/api/v1/maintenance",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "maintenance.write",
+        "path": "/api/v1/maintenance",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.config.ws.ws",
+        "path": "/api/v1/nodes/{node_id}/config/ws",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "websocket"
+      },
+      {
+        "id": "profiles.read",
+        "path": "/api/v1/profiles",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "profiles.write",
+        "path": "/api/v1/profiles",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "scenarios.read",
+        "path": "/api/v1/scenarios",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "scenarios.write",
+        "path": "/api/v1/scenarios",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "scenarios.scenario_id.read",
+        "path": "/api/v1/scenarios/{scenario_id}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "scenarios.scenario_id.write",
+        "path": "/api/v1/scenarios/{scenario_id}",
+        "methods": [
+          "DELETE"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "scenarios.scenario_id.activate.write",
+        "path": "/api/v1/scenarios/{scenario_id}/activate",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "scenarios.scenario_id.bind.write",
+        "path": "/api/v1/scenarios/{scenario_id}/bind",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "scenarios.scenario_id.setup-profile.write",
+        "path": "/api/v1/scenarios/{scenario_id}/setup-profile",
+        "methods": [
+          "PATCH"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "schedule.read",
+        "path": "/api/v1/schedule",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "schedule.write",
+        "path": "/api/v1/schedule",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "schedule.index.write",
+        "path": "/api/v1/schedule/{index}",
+        "methods": [
+          "DELETE"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "scheduler.rules.read",
+        "path": "/api/v1/scheduler/rules",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "trigger-fabric.capabilities.read",
+        "path": "/api/v1/trigger-fabric/capabilities",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "trigger-fabric.events.dispatch.write",
+        "path": "/api/v1/trigger-fabric/events/dispatch",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "trigger-fabric.flows.read",
+        "path": "/api/v1/trigger-fabric/flows",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "trigger-fabric.flows.write",
+        "path": "/api/v1/trigger-fabric/flows",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "workflows.read",
+        "path": "/api/v1/workflows",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "workflows.write",
+        "path": "/api/v1/workflows",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "workflows.id.read",
+        "path": "/api/v1/workflows/{id}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "workflows.id.write",
+        "path": "/api/v1/workflows/{id}",
+        "methods": [
+          "PUT",
+          "DELETE"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "workflows.id.disable.write",
+        "path": "/api/v1/workflows/{id}/disable",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "workflows.id.enable.write",
+        "path": "/api/v1/workflows/{id}/enable",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "workflows.id.executions.read",
+        "path": "/api/v1/workflows/{id}/executions",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "workflows.id.run.write",
+        "path": "/api/v1/workflows/{id}/run",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "workflows.id.webhook-path.read",
+        "path": "/api/v1/workflows/{id}/webhook-path",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      }
+    ],
+    "events": {
+      "publish": [
+        {
+          "topic": "org.ozma.controller.automation.maintenance.complete",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.automation.maintenance.failure",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.automation.scenario.activated",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.automation.scenario.created",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.automation.scenario.deleted",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.automation.scenario.transitioning",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.automation.scenario.updated",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.automation.workflow.created",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.automation.workflow.deleted",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.automation.workflow.disabled",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.automation.workflow.enabled",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.automation.workflow.executed",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.automation.workflow.execution_cancelled",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.automation.workflow.updated",
+          "major": 1
+        }
+      ],
+      "subscribe": []
+    },
+    "resources": [
+      {
+        "id": "state",
+        "kind": "storage",
+        "name": "automation/state",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "settings",
+        "kind": "setting",
+        "name": "automation",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "workflow-credentials",
+        "kind": "secret",
+        "name": "automation/workflow-credentials",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "workflow-egress",
+        "kind": "network",
+        "name": "workflow HTTP and webhook effects",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "automation-workflows"
+        }
+      }
+    ],
+    "dispatch": {
+      "template": {
+        "id": "controller.automation",
+        "revision": "1"
+      },
+      "instance_key": "singleton"
+    }
+  }
+}

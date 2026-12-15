@@ -1,0 +1,105 @@
+{
+  "name": "focus",
+  "profile": "open",
+  "description": "Focus switch between two nodes, to an unknown node, repeated activation, and the event-stream snapshot.",
+  "steps": [
+    {
+      "name": "register hardware",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/register",
+      "body_ref": "hardware"
+    },
+    {
+      "name": "register vm",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/register",
+      "body_ref": "vm"
+    },
+    {
+      "name": "no focus yet",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/nodes",
+      "expect": {
+        "status": 200,
+        "body.active_node_id": null
+      }
+    },
+    {
+      "name": "activate hardware",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local./activate",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "hid_active on hardware",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/nodes",
+      "expect": {
+        "status": 200,
+        "body.active_node_id": "hw-1._ozma._udp.local."
+      }
+    },
+    {
+      "name": "activate vm",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/vm-1._ozma._udp.local./activate",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "activate unknown node",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/ghost-9._ozma._udp.local./activate",
+      "expect": {
+        "status": 404
+      }
+    },
+    {
+      "name": "status after failed switch keeps vm",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/status",
+      "expect": {
+        "status": 200,
+        "body.active_node_id": "vm-1._ozma._udp.local."
+      }
+    },
+    {
+      "name": "activate vm again",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/vm-1._ozma._udp.local./activate",
+      "expect": {
+        "status": 200
+      },
+      "note": "re-activating the active node publishes node.switched again"
+    },
+    {
+      "name": "activate hardware",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local./activate",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "event stream snapshot",
+      "do": "ws",
+      "path": "/api/v1/events",
+      "expect": {
+        "accepted": true
+      }
+    }
+  ]
+}

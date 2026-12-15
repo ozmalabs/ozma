@@ -1,0 +1,70 @@
+{
+  "schema": "ozma.controller-migration.event-fixtures/1",
+  "capability": "grid",
+  "source": {
+    "capture": "capabilities/grid/fixtures/capture.py",
+    "app": "controller/api.py build_app(AppState, ScenarioManager, auth_config=AuthConfig(enabled=True, wireguard_bypass_subnets=[]), jwt_keypair=<per-run>, grid=GridService(name='Fixture Grid', port=7381, data_dir=<tmp>))",
+    "a3_inventory_sha256": "5b504329d0912e4873310925a8513af1de88dab55656b89b7a00d068fad3839e",
+    "principals": {
+      "read": [
+        "read"
+      ],
+      "write": [
+        "read",
+        "write"
+      ],
+      "admin": [
+        "admin"
+      ]
+    },
+    "volatile": "JSON pointers whose value is time.monotonic(); recorded as 0, compare type only"
+  },
+  "publishes": [],
+  "subscribes": [],
+  "observed_legacy_events": [],
+  "note": "Grid publishes no events today (grid.py has no event bus access; AppState.events stayed empty over every step). Each step therefore expects none.",
+  "expected": {
+    "state-empty": [],
+    "desks-list-empty": [],
+    "desk-register-a": [],
+    "desk-register-b-defaults": [],
+    "desk-register-missing-host": [],
+    "desk-register-invalid-json": [],
+    "desks-list": [],
+    "desk-get": [],
+    "desk-get-missing": [],
+    "desk-update": [],
+    "desk-update-missing": [],
+    "failover-candidates": [],
+    "failover-candidates-unknown": [],
+    "claims-list-empty": [],
+    "claim": [],
+    "claim-transfer": [],
+    "claim-missing-desk": [],
+    "claims-list": [],
+    "claim-release-not-holder": [],
+    "claim-release-json-body": [],
+    "claim-second": [],
+    "feeds-list-empty": [],
+    "feed-register": [],
+    "feed-register-missing-desk": [],
+    "feed-get": [],
+    "feed-get-missing": [],
+    "feed-subscribe": [],
+    "feed-subscribe-missing-desk": [],
+    "feed-subscribe-unknown": [],
+    "feeds-list": [],
+    "feed-unsubscribe": [],
+    "feed-unsubscribe-empty-desk": [],
+    "feed-unsubscribe-unknown": [],
+    "desk-update-any-attribute": [],
+    "failover-candidates-after-offline": [],
+    "state-full": [],
+    "desk-unregister": [],
+    "desk-unregister-unknown": [],
+    "state-after-unregister": [],
+    "feed-unregister": [],
+    "feed-unregister-missing": [],
+    "state-final": []
+  }
+}

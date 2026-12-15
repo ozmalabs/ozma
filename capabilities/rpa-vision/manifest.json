@@ -1,0 +1,574 @@
+{
+  "schema": "org.ozma.controller-capability/1",
+  "manifest": {
+    "id": "rpa-vision",
+    "version": "0.1.0",
+    "contract": {
+      "major": 1,
+      "minor": 0
+    },
+    "implementation": "python-process",
+    "origin": {
+      "kind": "in-tree"
+    },
+    "entrypoint": "controller.agent_engine:AgentEngine",
+    "worker_group": "legacy",
+    "provides": [
+      {
+        "contract": "org.ozma.controller.rpa-vision",
+        "major": 1,
+        "minor": 0
+      }
+    ],
+    "requires": [
+      {
+        "contract": "org.ozma.controller.core",
+        "major": 1,
+        "min_minor": 2,
+        "methods": [
+          "focus.active",
+          "nodes.credential.open",
+          "nodes.credential.revoke",
+          "nodes.get",
+          "nodes.http",
+          "nodes.list",
+          "secrets.open",
+          "settings.get"
+        ]
+      },
+      {
+        "contract": "org.ozma.controller.broadcast",
+        "major": 1,
+        "min_minor": 0,
+        "methods": [
+          "session_recording.start_recording",
+          "session_recording.stop_recording"
+        ]
+      },
+      {
+        "contract": "org.ozma.controller.input",
+        "major": 1,
+        "min_minor": 0,
+        "methods": [
+          "hid.send_reports"
+        ]
+      },
+      {
+        "contract": "org.ozma.controller.observability",
+        "major": 1,
+        "min_minor": 0,
+        "methods": [
+          "device_metrics.get_device",
+          "notifications.on_event"
+        ]
+      },
+      {
+        "contract": "org.ozma.controller.video-streams",
+        "major": 1,
+        "min_minor": 0,
+        "methods": [
+          "display_capture.list_sources"
+        ]
+      }
+    ],
+    "routes": [
+      {
+        "id": "agent.approvals.write",
+        "path": "/api/v1/agent/approvals",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "agent.approvals.pending.read",
+        "path": "/api/v1/agent/approvals/pending",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "agent.approvals.approval_id.always-allow.write",
+        "path": "/api/v1/agent/approvals/{approval_id}/always-allow",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "agent.approvals.approval_id.approve.write",
+        "path": "/api/v1/agent/approvals/{approval_id}/approve",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "agent.approvals.approval_id.deny.write",
+        "path": "/api/v1/agent/approvals/{approval_id}/deny",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "agent.config.admin",
+        "path": "/api/v1/agent/config",
+        "methods": [
+          "PUT"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "agent.config.read",
+        "path": "/api/v1/agent/config",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "agent.control.write",
+        "path": "/api/v1/agent/control",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "agent.pause.write",
+        "path": "/api/v1/agent/pause",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "agent.pending.read",
+        "path": "/api/v1/agent/pending",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "agent.resume.write",
+        "path": "/api/v1/agent/resume",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "agent.status.read",
+        "path": "/api/v1/agent/status",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "agent.tool-schema.read",
+        "path": "/api/v1/agent/tool-schema",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "agent.action_id.approve.write",
+        "path": "/api/v1/agent/{action_id}/approve",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "agent.action_id.reject.write",
+        "path": "/api/v1/agent/{action_id}/reject",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "approvals.pending.read",
+        "path": "/api/v1/approvals/pending",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "approvals.approval_id.decide.write",
+        "path": "/api/v1/approvals/{approval_id}/decide",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "automation.read",
+        "path": "/api/v1/automation",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "automation.run.write",
+        "path": "/api/v1/automation/run",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "automation.run_id.cancel.write",
+        "path": "/api/v1/automation/{run_id}/cancel",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "automation.run_id.status.read",
+        "path": "/api/v1/automation/{run_id}/status",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "captures.source_id.ocr.read",
+        "path": "/api/v1/captures/{source_id}/ocr",
+        "methods": [
+          "POST"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "captures.source_id.text.read",
+        "path": "/api/v1/captures/{source_id}/text",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "ocr-triggers.read",
+        "path": "/api/v1/ocr-triggers",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "ocr-triggers.write",
+        "path": "/api/v1/ocr-triggers",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "ocr.triggers.read",
+        "path": "/api/v1/ocr/triggers",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "ocr.triggers.write",
+        "path": "/api/v1/ocr/triggers",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "screen.find-button.read",
+        "path": "/api/v1/screen/find-button",
+        "methods": [
+          "POST"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "screen.read.read",
+        "path": "/api/v1/screen/read",
+        "methods": [
+          "POST"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "screen.read-prompt.read",
+        "path": "/api/v1/screen/read-prompt",
+        "methods": [
+          "POST"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "screen.vectors.read",
+        "path": "/api/v1/screen/vectors",
+        "methods": [
+          "POST"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "testbench.harnesses.read",
+        "path": "/api/v1/testbench/harnesses",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "testbench.harnesses.load.write",
+        "path": "/api/v1/testbench/harnesses/load",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "testbench.run.write",
+        "path": "/api/v1/testbench/run",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "testbench.run.parallel.write",
+        "path": "/api/v1/testbench/run/parallel",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "testbench.runs.read",
+        "path": "/api/v1/testbench/runs",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "testbench.suites.read",
+        "path": "/api/v1/testbench/suites",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "testbench.suites.run.write",
+        "path": "/api/v1/testbench/suites/run",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "tests.abort.test_id.write",
+        "path": "/api/v1/tests/abort/{test_id}",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "tests.history.read",
+        "path": "/api/v1/tests/history",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "tests.run.write",
+        "path": "/api/v1/tests/run",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "tests.test_id.read",
+        "path": "/api/v1/tests/{test_id}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "text_capture.font.read",
+        "path": "/api/v1/text_capture/font",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "vision.detect.read",
+        "path": "/api/v1/vision/detect",
+        "methods": [
+          "POST"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "vision.providers.read",
+        "path": "/api/v1/vision/providers",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      }
+    ],
+    "events": {
+      "publish": [
+        {
+          "topic": "org.ozma.controller.rpa-vision.agent.action_executed",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.rpa-vision.agent.approval_required",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.rpa-vision.ocr.trigger",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.rpa-vision.test.failed",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.rpa-vision.test.notification",
+          "major": 1
+        }
+      ],
+      "subscribe": []
+    },
+    "resources": [
+      {
+        "id": "state",
+        "kind": "storage",
+        "name": "rpa-vision/state",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "models",
+        "kind": "storage",
+        "name": "rpa-vision/models",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "settings",
+        "kind": "setting",
+        "name": "rpa-vision",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "vision-keys",
+        "kind": "secret",
+        "name": "rpa-vision/vision-providers",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "node-vnc",
+        "kind": "network",
+        "name": "node VNC displays (agent frame capture)",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "mesh-node-vnc"
+        }
+      },
+      {
+        "id": "node-gateway",
+        "kind": "network",
+        "name": "node screenshots through the core node gateway",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "core-node-gateway"
+        }
+      },
+      {
+        "id": "vision-providers",
+        "kind": "network",
+        "name": "Ollama and other configured vision providers",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "vision-providers"
+        }
+      }
+    ],
+    "dispatch": {
+      "template": {
+        "id": "controller.rpa-vision",
+        "revision": "1"
+      },
+      "instance_key": "singleton"
+    }
+  }
+}

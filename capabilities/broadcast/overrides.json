@@ -1,0 +1,187 @@
+{
+  "$comment": "Handwritten refinements for K-broadcast. Checked against controller/game_streaming.py, controller/gaming/*.py, controller/obs_studio.py, controller/session_recording.py, controller/replay_buffer.py, controller/broadcast.py, main.py:335, 451, 760-787, 982-984 and the broadcast handlers in controller/api.py (replay routes 13340-13366, Moonlight app mapping 16877-16900).",
+  "notes": [
+    "Broadcast groups game streaming (Sunshine instances on nodes, `SunshineManager`, `game_streaming.py`), the controller's own Moonlight server (`MoonlightServer`, `MoonlightProtocol`, the RTSP server on tcp:48010 and `CaptureToMoonlightManager`, `gaming/`), OBS Studio control over obs-websocket (`OBSStudioManager`, `obs_studio.py`), session recording of node HLS output to `static/recordings` (`SessionRecorder`) and the instant-replay routes.",
+    "Dormant or stub code the contract does not promise: `broadcast.py::ScreenBroadcast` (lock all screens, the only `state.nodes` reader A2 found) is never constructed; `replay_buffer.ReplayManager` is never constructed, and `POST /api/v1/replay/save` only appends a record with a fictitious `/var/ozma/replays/...` path and publishes `replay.saved`; `SunshineManager` stores `state` as `_state_ref` and never reads it.",
+    "`MoonlightAppMapper` (`gaming/moonlight_app_mapping.py:176-185`) reads `scenarios._state.nodes.get(node_id)` to prefer a node's VNC endpoint over HDMI capture. A2 does not record this edge; it becomes `nodes.get`.",
+    "Media stays off capability IPC: Moonlight video, audio and control run on their own UDP/TCP ports between the controller and Moonlight clients, and recordings are files. The HTTP routes only control them."
+  ],
+  "requires_remove": {
+    "audio": "The A3 edge has only the evidence `plan target`; A2 has no edge from broadcast into audio. Moonlight audio is captured by `CaptureToMoonlightManager` from the capture source, not through audio's router."
+  },
+  "requires_methods": {
+    "core": {
+      "methods": [
+        "nodes.get",
+        "nodes.list",
+        "settings.get"
+      ],
+      "reason": "`nodes.get` for `MoonlightAppMapper` VNC lookups (`gaming/moonlight_app_mapping.py:177`); `nodes.list` for `ScreenBroadcast.lock_all_screens` (`broadcast.py:86`, dormant); `settings.get` for the `settings` lease. `state.<reference>` at `main.py:762` is `SunshineManager(state=state)`, stored and never read"
+    }
+  },
+  "manifest": {
+    "entrypoint": "controller.game_streaming:SunshineManager",
+    "resources": [
+      {
+        "id": "settings",
+        "kind": "setting",
+        "name": "broadcast",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "sunshine-state",
+        "kind": "storage",
+        "name": "broadcast/sunshine",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "moonlight-state",
+        "kind": "storage",
+        "name": "broadcast/moonlight",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "obs-scenes",
+        "kind": "storage",
+        "name": "broadcast/obs",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "recordings",
+        "kind": "storage",
+        "name": "broadcast/recordings",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "moonlight-pairing-key",
+        "kind": "secret",
+        "name": "broadcast.moonlight-server-identity",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "moonlight-rtsp",
+        "kind": "port",
+        "name": "tcp:48010",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "moonlight-http",
+        "kind": "port",
+        "name": "tcp:47984-47990 (Moonlight HTTP/HTTPS pairing and app list)",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "moonlight-stream",
+        "kind": "port",
+        "name": "udp:47998-48000 and ephemeral UDP per session (video, control, audio)",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "capture-card",
+        "kind": "device",
+        "name": "/dev/video* (capture card of a DisplaySource)",
+        "use": "shared",
+        "share_within": "mesh",
+        "access": "read"
+      },
+      {
+        "id": "obs-websocket",
+        "kind": "network",
+        "name": "OBS Studio obs-websocket",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "protocol": "tcp",
+          "host": "127.0.0.1",
+          "port": 4455
+        }
+      },
+      {
+        "id": "node-sunshine",
+        "kind": "network",
+        "name": "Sunshine API on nodes and node HLS for session recording",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "mesh-node-api"
+        }
+      }
+    ]
+  },
+  "resource_notes": [
+    "`settings`: Sunshine, Moonlight and OBS keys (host, port, password) read from `Config`. Read only.",
+    "`sunshine-state`: legacy `controller/sunshine_data` (`sunshine_state.json`, per-node credentials, `main.py:761`). `moonlight-state`: legacy `controller/moonlight_data` (pairing database, certificates, `main.py:768`). `obs-scenes`: `obs_scenes.json`. `recordings`: legacy `controller/static/recordings`, today served by the core's static mount (BC-STATIC).",
+    "`moonlight-pairing-key`: the Moonlight server certificate and key and paired client certificates, today files in `moonlight_data`.",
+    "Ports: `MoonlightRTSPServer` binds `0.0.0.0:48010` (`gaming/moonlight_rtsp.py:107`); `MoonlightProtocol` uses the 47984-47990 base ports and per-session ephemeral UDP (`_find_free_port`). These are media data planes and stay off capability IPC.",
+    "`capture-card`: `CaptureToMoonlightManager` opens `DisplaySource.card.path` itself (`gaming/capture_to_moonlight.py:209-212`) while video-streams holds the same device (VS-CAPTURE-DEVICE in video-streams' contract).",
+    "`obs-websocket`: default `127.0.0.1:4455`; the host and port are settings, so a deployment pointing OBS elsewhere needs a profile instead of the fixed egress.",
+    "`node-sunshine`: Sunshine on nodes is reached at the node's announced `sunshine_port`; `SessionRecorder` reads node HLS through the controller's static mirror. Same egress profile name as video-streams (`mesh-node-api`)."
+  ],
+  "open_issues": [
+    {
+      "id": "BC-STATIC",
+      "text": "Session recordings are written to `controller/static/recordings` and served by the core's root StaticFiles mount; `SessionRecorder.start_recording` reads the node's HLS manifest from `controller/static/<hls_path>` (video-streams' output, `session_recording.py:82`), and `replay_buffer` reads `static/captures/<id>/seg_*.ts`. Under leases broadcast cannot read video-streams' storage, and the core must not serve capability output (VS-STATIC). Proposal: video-streams hands broadcast a stream or segment reference (data plane, not IPC), and broadcast serves its recordings from its own data-plane listener."
+    },
+    {
+      "id": "BC-CAPTURE-DEVICE",
+      "text": "Same as video-streams VS-CAPTURE-DEVICE: broadcast opens the capture card directly for Moonlight while video-streams runs ffmpeg on it. Decide with video-streams whether broadcast takes a shared device lease (declared here) or consumes a video-streams stream."
+    },
+    {
+      "id": "BC-SESSION-RECORDING-RPC",
+      "text": "`session_recording.start_recording` and `session_recording.stop_recording` are called by rpa-vision (`main.py:503`). The generated shapes come from the Python signatures; `start_recording` takes an HLS path that is a video-streams static path, so the request changes with BC-STATIC."
+    }
+  ],
+  "events": {
+    "publish": {
+      "org.ozma.controller.broadcast.replay.saved": {
+        "schema": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "clip"
+          ],
+          "properties": {
+            "clip": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "source_id",
+                "duration_s",
+                "timestamp",
+                "path"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "source_id": {
+                  "type": "string"
+                },
+                "duration_s": {
+                  "type": "number"
+                },
+                "timestamp": {
+                  "type": "number"
+                },
+                "path": {
+                  "type": "string",
+                  "description": "placeholder path; no file is written (stub)"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

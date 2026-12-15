@@ -1,0 +1,639 @@
+{
+  "$comment": "K-mesh-connect overrides (K-x, A4.3 87ddfe8). Handwritten; see capabilities/README.md.",
+  "notes": [
+    "Mesh-connect owns Ozma Connect (`connect.ConnectClient`), the mesh CA issuer and enrollment tokens (`mesh_ca`, `mesh_enrollment`, `mesh_revocations`), node pairing (`pairing.MeshCA`), mobile enrollment (`mobile_enrollment`), TURN credentials, WireGuard controller peering (`wg_peering`), mesh networking and mesh intelligence. It requires only the core.",
+    "Connect API methods for other capabilities are named by the legacy members they call (A2 `connect.<reference>` resolved from the consumer code): screens' `OzmaAppRegistry` calls `fetch_connect_app`, `list_connect_apps`, `publish_app` (`ozma_apps.py`); storage-backup's `CloudDriveManager` calls `get_storage_quota`, `list_storage_objects`, `upload_storage_object`, `download_storage_object` (`cloud_drive.py`); cameras' `CameraConnectManager` calls `authenticated`, `_api_post` and builds a DELETE from `_api_base` and `_token` (`camera_connect.py:313-335`), now `connect.api_post` and `connect.api_delete` with the Connect token kept inside mesh-connect; cameras' `CameraRecordingManager` calls `connect.upload_footage` (`camera_recording.py:571`), which `ConnectClient` does not define (legacy defect; the connect recording backend always fails), mapped to `connect.upload_storage_object` under prefix `footage/`; voice's `LiveTranscriptionManager` stores `connect` (`live_transcription.py:107`) and never uses it.",
+    "`connect.api_post` and `connect.api_delete` are restricted per caller: cameras may use paths under `/cameras/` only (`camera_connect.py:171,229,301`); other paths answer `denied`. The Connect bearer token never leaves mesh-connect.",
+    "Pairing identity used by the core today (`pairing.ca_public_key`, `controller_cert`, `controller_keypair` injected into `session.SessionManager`, `main.py:317`; `pairing.is_node_trusted` in the core's `_session_monitor`, `main.py:1085`; `controller_keypair.fingerprint` for `SharingManager` and discovery's `announce_controller`, `main.py:871`, `999`): the core never calls a capability. The controller identity and mesh CA keys are core key-store keys (`identity.public_keys` purposes `controller-identity` and `mesh-ca`, `identity.sign`); mesh-connect signs certificates and revocation feeds with `identity.sign` (domain `mesh-ca`) and keeps the node-certificate registry. The core asks mesh-connect for trust through the extension point `session.node_trust` (K-core.2), which mesh-connect registers; discovery reads the fingerprint from `identity.public_keys`.",
+    "Unauthenticated routes (`auth: none`, policy-listed): read `connect.status.public`, `mesh.ca.public`, `wg.info.public`; write `mesh.ca.enroll.public`, `mobile.enroll.public`, `mobile.renew.public`. `mobile.enroll` authenticates with a one-time token in the JSON body (`mobile_enrollment.py:2985-3001`), which survives header stripping. `mesh.ca.enroll` does not (MC-ENROLL-BEARER). `mobile.renew` receives the verified TLS client certificate as `context.client_cert` (A4.4 route `client_cert: optional`, MC-RENEW-MTLS resolved). Node-credential routes (A4.4 route `principals: [\"node\"]`): `mesh.ca.revocations.read`, `turn.credentials.read`. These route fields make the manifest contract ABI 1.1, so none of them is listed in core-local policy.",
+    "Event subscriptions to discovery (`peer.discovered`, `peer.online`, `main.py:1041`) are exact, so a set that loads mesh-connect must also load discovery (A4 resolved subscriptions); A3 has no mesh-connect -> discovery requirement and none is needed for events."
+  ],
+  "open_issues": [
+    {
+      "id": "MC-ENROLL-BEARER",
+      "text": "`POST /api/v1/mesh/ca/enroll` reads the one-time mesh enrollment token from `Authorization: Bearer` (`api.py:4372`), which the core strips on an `auth: none` route. Proposal: nodes send the token in the JSON body (`enrollment_token`, beside `csr`), node change N-mesh-enroll; the legacy worker accepts both until the cutover. The token is single-use and bound to node ID and CSR key, so moving it to the body does not weaken it."
+    }
+  ],
+  "routes": {
+    "GET /api/v1/mobile/devices": {
+      "scope": "read",
+      "reason": "`_require_auth_ctx` (mobile_enrollment.py:2950) only requires an authenticated caller, so the middleware scope applies; `_is_admin` branches (mobile_enrollment.py:2957) are per-object checks inside the handler (another user's devices or tokens), kept by the capability using `context.scopes`."
+    },
+    "GET /api/v1/mobile/devices/{device_id}": {
+      "scope": "read",
+      "reason": "`_require_auth_ctx` (mobile_enrollment.py:2950) only requires an authenticated caller, so the middleware scope applies; `_is_admin` branches (mobile_enrollment.py:2957) are per-object checks inside the handler (another user's devices or tokens), kept by the capability using `context.scopes`."
+    },
+    "DELETE /api/v1/mobile/devices/{device_id}": {
+      "scope": "write",
+      "reason": "`_require_auth_ctx` (mobile_enrollment.py:2950) only requires an authenticated caller, so the middleware scope applies; `_is_admin` branches (mobile_enrollment.py:2957) are per-object checks inside the handler (another user's devices or tokens), kept by the capability using `context.scopes`."
+    },
+    "POST /api/v1/mobile/enrollment-tokens": {
+      "scope": "write",
+      "reason": "`_require_auth_ctx` (mobile_enrollment.py:2950) only requires an authenticated caller, so the middleware scope applies; `_is_admin` branches (mobile_enrollment.py:2957) are per-object checks inside the handler (another user's devices or tokens), kept by the capability using `context.scopes`."
+    },
+    "POST /api/v1/nodes/register-phone": {
+      "scope": "write",
+      "reason": "`_require_auth_ctx` (mobile_enrollment.py:2950) only requires an authenticated caller, so the middleware scope applies; `_is_admin` branches (mobile_enrollment.py:2957) are per-object checks inside the handler (another user's devices or tokens), kept by the capability using `context.scopes`."
+    },
+    "GET /api/v1/nodes/{node_id}/phone-status": {
+      "scope": "read",
+      "reason": "`_require_auth_ctx` (mobile_enrollment.py:2950) only requires an authenticated caller, so the middleware scope applies; `_is_admin` branches (mobile_enrollment.py:2957) are per-object checks inside the handler (another user's devices or tokens), kept by the capability using `context.scopes`."
+    },
+    "GET /api/v1/mesh/ca/revocations": {
+      "scope": "read",
+      "principals": [
+        "node"
+      ],
+      "reason": "Node-facing: legacy `_NODE_TOKEN_PATHS` (api.py:771) plus `_require_mesh_node` (api.py:638) accept only a per-node or the controller-wide node bearer token when auth is enabled. Under A4.4 the route has scope read and `principals: [\"node\"]` (core NODE-PRINCIPAL), so the edge accepts only node credentials. Not `auth: none`: the core strips the bearer there."
+    },
+    "GET /api/v1/turn/credentials": {
+      "scope": "read",
+      "principals": [
+        "node"
+      ],
+      "reason": "Node-facing: `_NODE_TOKEN_PATHS` (api.py:771) and `_node_bearer_identity` in the handler (api.py:6806) require a node bearer token when auth is enabled. A4.4 `principals: [\"node\"]` (core NODE-PRINCIPAL); the handler scopes the credential to `principal.id` unless it is `controller`."
+    },
+    "POST /api/v1/mobile/renew": {
+      "client_cert": "optional",
+      "reason": "The device authenticates with its mTLS client certificate, which only the core edge sees. A4.4 route `client_cert: optional` (core EDGE-CLIENT-CERT): the edge puts the verified certificate into `context.client_cert`. Optional, not required: `MobileEnrollmentManager.renew` also accepts a renew proof (`renew_proof`, `signature`) without a certificate (`mobile_enrollment.py:3005-3017`). The route stays `auth: none`."
+    }
+  },
+  "rpc": {
+    "connect.authenticated": {
+      "description": "Whether the controller is signed in to Ozma Connect (property, `connect.py:70`).",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "response": {
+        "type": "boolean"
+      }
+    },
+    "connect.tier": {
+      "description": "Connect subscription tier (property, `connect.py:74`).",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "response": {
+        "type": "string"
+      }
+    },
+    "connect.api_post": {
+      "legacy": [
+        "connect._api_post"
+      ],
+      "description": "POST JSON to the Connect API with the controller's Connect token. Path restricted per caller (cameras: `/cameras/`). With `streamed: true` the request body is sent as data frames instead of `body` (JSON or binary such as an image, with `content_type`), for Connect API calls whose payload exceeds 32 KiB.",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "type": "string",
+            "pattern": "^/[A-Za-z0-9._~/%-]*$",
+            "maxLength": 512
+          },
+          "body": {
+            "type": "object"
+          },
+          "content_type": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "Streamed body only: content type sent to Connect."
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "oneOf": [
+          {
+            "required": [
+              "body"
+            ],
+            "not": {
+              "required": [
+                "content_type"
+              ]
+            }
+          },
+          {
+            "required": [
+              "content_type"
+            ],
+            "not": {
+              "required": [
+                "body"
+              ]
+            }
+          }
+        ]
+      },
+      "response": {
+        "anyOf": [
+          {
+            "type": "object",
+            "description": "Ozma Connect JSON response, passed through"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "streamed": "optional"
+    },
+    "connect.api_delete": {
+      "legacy": [
+        "connect._api_delete"
+      ],
+      "description": "DELETE on the Connect API with the controller's Connect token; replaces cameras reading `_api_base` and `_token` (`camera_connect.py:322-335`). Path restricted per caller.",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "type": "string",
+            "pattern": "^/[A-Za-z0-9._~/%-]*$",
+            "maxLength": 512
+          }
+        },
+        "required": [
+          "path"
+        ]
+      },
+      "response": {
+        "anyOf": [
+          {
+            "type": "object",
+            "description": "Ozma Connect JSON response, passed through"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "consumers": [
+        "cameras"
+      ]
+    },
+    "connect.fetch_connect_app": {
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "connect_app_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "connect_app_id"
+        ]
+      },
+      "response": {
+        "anyOf": [
+          {
+            "type": "object"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "consumers": [
+        "screens"
+      ],
+      "location": "controller/connect.py:1016"
+    },
+    "connect.list_connect_apps": {
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "category": {
+            "type": "string",
+            "default": ""
+          }
+        }
+      },
+      "response": {
+        "type": "array",
+        "items": {
+          "type": "object"
+        }
+      },
+      "consumers": [
+        "screens"
+      ],
+      "location": "controller/connect.py:1003"
+    },
+    "connect.publish_app": {
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "app_manifest": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "app_manifest"
+        ]
+      },
+      "response": {
+        "anyOf": [
+          {
+            "type": "object",
+            "description": "Ozma Connect JSON response, passed through"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "consumers": [
+        "screens"
+      ],
+      "location": "controller/connect.py:997"
+    },
+    "connect.get_storage_quota": {
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "response": {
+        "anyOf": [
+          {
+            "type": "object",
+            "description": "Ozma Connect JSON response, passed through"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "consumers": [
+        "storage-backup"
+      ],
+      "location": "controller/connect.py:861"
+    },
+    "connect.list_storage_objects": {
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "prefix": {
+            "type": "string",
+            "default": ""
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "default": 200
+          }
+        }
+      },
+      "response": {
+        "type": "array",
+        "items": {
+          "type": "object"
+        }
+      },
+      "consumers": [
+        "storage-backup"
+      ],
+      "location": "controller/connect.py:867"
+    },
+    "connect.upload_storage_object": {
+      "description": "Upload one object (optionally passphrase-encrypted, `connect.py:880`). Small objects inline as `data_b64`; larger ones as a streamed request body (ABI 1.1 streamed rpc): the call sets `streamed: true`, sends `size` and `sha256` in place of `data_b64` and the bytes follow as data frames. The capability checks the digest before uploading (MC-BLOB, resolved).",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "data_b64": {
+            "type": "string",
+            "maxLength": 43692
+          },
+          "content_type": {
+            "type": "string",
+            "default": "application/octet-stream"
+          },
+          "passphrase": {
+            "type": "string",
+            "default": ""
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Streamed body only: total bytes."
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "description": "Streamed body only: SHA-256 of the bytes, binding the body to the request (the receipt digest covers only the args)."
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "oneOf": [
+          {
+            "required": [
+              "data_b64"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "size"
+                  ]
+                },
+                {
+                  "required": [
+                    "sha256"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "required": [
+              "size",
+              "sha256"
+            ],
+            "not": {
+              "required": [
+                "data_b64"
+              ]
+            }
+          }
+        ]
+      },
+      "response": {
+        "anyOf": [
+          {
+            "type": "object",
+            "description": "Ozma Connect JSON response, passed through"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "consumers": [
+        "storage-backup",
+        "cameras"
+      ],
+      "location": "controller/connect.py:880",
+      "streamed": "optional"
+    },
+    "connect.download_storage_object": {
+      "description": "Download and optionally decrypt one object (`connect.py:927`). With `response_stream: true` the result is `{streamed: true, size, content_type}` and the bytes follow as data frames; without it, objects over 32 KiB answer `resource_exhausted` (MC-BLOB, resolved).",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "passphrase": {
+            "type": "string",
+            "default": ""
+          }
+        },
+        "required": [
+          "key"
+        ]
+      },
+      "response": {
+        "anyOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "data_b64": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "data_b64"
+            ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "streamed",
+              "size"
+            ],
+            "properties": {
+              "streamed": {
+                "const": true
+              },
+              "size": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "content_type": {
+                "type": "string"
+              }
+            },
+            "description": "Streamed result: the object bytes follow as data frames."
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "consumers": [
+        "storage-backup"
+      ],
+      "location": "controller/connect.py:927",
+      "response_stream": "optional"
+    },
+    "connect.get_mic_curves": {
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "response": {
+        "anyOf": [
+          {
+            "type": "object",
+            "description": "Ozma Connect JSON response, passed through"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "pairing.node_trust": {
+      "description": "Extension callback for the core's `session.node_trust` point (K-core.2): whether a node holds a valid, unexpired, unrevoked certificate (`pairing.py:440`), with the certificates the core's session init sends. Called by the core only.",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "node_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "node_id"
+        ]
+      },
+      "response": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "trusted": {
+            "type": "boolean"
+          },
+          "node_certificate": {
+            "type": "object"
+          },
+          "controller_certificate": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "trusted"
+        ]
+      },
+      "consumers": [
+        "core"
+      ]
+    }
+  },
+  "rpc_decisions": {
+    "connect.<reference>": "Served by the methods the consumers call: `connect.fetch_connect_app`, `connect.list_connect_apps`, `connect.publish_app` (screens), `connect.get_storage_quota`, `connect.list_storage_objects`, `connect.upload_storage_object`, `connect.download_storage_object` (storage-backup), `connect.upload_storage_object` (cameras recording; legacy called the undefined `upload_footage`); voice never uses the object.",
+    "connect._api_base": "Not an operation: cameras stops building Connect URLs; served by `connect.api_delete`.",
+    "connect._token": "Not an operation: the Connect token stays in mesh-connect; served by `connect.api_post` and `connect.api_delete`.",
+    "pairing.ca_public_key": "Core-owned: the mesh CA public key is `identity.public_keys` purpose `mesh-ca` (K-core).",
+    "pairing.controller_cert": "Served to the core by the `session.node_trust` extension (`pairing.node_trust` returns `controller_certificate`).",
+    "pairing.controller_keypair": "Core-owned: the controller identity key is in the core key store (`identity.sign`, `identity.public_keys` purpose `controller-identity`); no capability holds the key pair.",
+    "pairing.controller_keypair.fingerprint": "Core-owned: the `key_id` of `identity.public_keys` purpose `controller-identity`; discovery (`announce_controller`, `main.py:999`) and the core's `SharingManager` (`main.py:871`) read it there.",
+    "pairing.is_node_trusted": "Served to the core by the `session.node_trust` extension point (`pairing.node_trust`)."
+  },
+  "requires_methods": {
+    "core": {
+      "methods": [
+        "extensions.register",
+        "identity.public_keys",
+        "identity.sign",
+        "nodes.get",
+        "nodes.http",
+        "nodes.list",
+        "secrets.open",
+        "settings.get"
+      ],
+      "reason": "`nodes.list`/`nodes.get` for `state.nodes` (mesh_intelligence.py:254, phone status), `nodes.http` for node calls (node_auth import, mesh_intelligence.py:47), `identity.sign` (domain `mesh-ca`) for certificates and revocation feeds (mesh_ca), `identity.public_keys` for the CA and controller fingerprints (`GET /api/v1/mesh/ca`, pairing), `extensions.register` for `node.registration.response` (TURN credentials and CA issuance) and `session.node_trust`, `secrets.open` for the leased secrets, `settings.get` for the settings lease. `sessions.get` from the transport import is not called: session establishment is the core's."
+    }
+  },
+  "manifest": {
+    "resources": [
+      {
+        "id": "state",
+        "kind": "storage",
+        "name": "mesh-connect/state",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "settings",
+        "kind": "setting",
+        "name": "mesh-connect",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "connect-token",
+        "kind": "secret",
+        "name": "mesh-connect/connect-token",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "wg-keys",
+        "kind": "secret",
+        "name": "mesh-connect/wg-keys",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "turn-secret",
+        "kind": "secret",
+        "name": "mesh-connect/turn-hmac",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "mobile-ca",
+        "kind": "secret",
+        "name": "mesh-connect/mobile-ca",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "wg-port",
+        "kind": "port",
+        "name": "udp:51820",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "wg-interface",
+        "kind": "device",
+        "name": "net:wireguard controller interface (CAP_NET_ADMIN)",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "connect-api",
+        "kind": "network",
+        "name": "Ozma Connect API",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "protocol": "https",
+          "host": "connect.ozma.dev",
+          "port": 443
+        }
+      },
+      {
+        "id": "peer-controllers",
+        "kind": "network",
+        "name": "peer controllers (WireGuard info exchange, peering)",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "mesh-peer-controllers"
+        }
+      }
+    ]
+  },
+  "resource_notes": [
+    "`state`: `connect_cache.json`, `mic_curves_cache.json` (connect), `mesh-ca.rotation.json` (mesh_ca), `mesh-enrollment-tokens.json` (mesh_enrollment), `mesh-revocations.json` (mesh_revocations), `mesh_network.json` (mesh_network), `mesh_registry.json` (pairing node certificates), `mobile-enrollment-state.json` (mobile_enrollment), `wg_state.json` (wg_peering).",
+    "Secrets: the Connect session token (connect), WireGuard private keys (`wg_keys.json`, wg_peering), the TURN HMAC secret (turn_credentials; never returned, `api.py:6800`) and the mobile client CA. Opened with `secrets.open`; the mesh CA and controller identity keys are core keys used through `identity.sign`.",
+    "`wg-port`, `wg-interface`: `CTRL_WG_PORT = 51820` and the controller WireGuard interface (`wg_peering.py:62`, `303`, `347`).",
+    "`connect-api`: `CONNECT_API_BASE = \"https://connect.ozma.dev\"` (`connect.py:31`). `peer-controllers`: `wg_peering` and `/api/v1/peers` contact operator-added or discovered controllers, known only at run time."
+  ],
+  "resolved_issues": [
+    {
+      "id": "MC-RENEW-MTLS",
+      "text": "`POST /api/v1/mobile/renew` authenticates the device by its mTLS client certificate (`_extract_client_cert_pem`, `mobile_enrollment.py:2901`: ASGI TLS extension, or a proxy header from `OZMA_TRUST_CLIENT_CERT_PROXY` only). Behind the core edge the TLS session ends at the core. K-core.2 adds the edge rule (EDGE-CLIENT-CERT): on routes listed in core policy `client_certificates` the edge forwards the verified client certificate as `x-ozma-client-cert` and always removes a client-supplied copy; mesh-connect must trust only that header and drop the `OZMA_TRUST_CLIENT_CERT_PROXY` path. Open until the edge implements it (C-x) and `mobile.renew.public` is listed; the route stays in the legacy worker until then. `mobile.renew.public` is now listed under `client_certificates` in `capabilities/local-policy.json`; what remains is the edge implementation (C-x) and dropping the `OZMA_TRUST_CLIENT_CERT_PROXY` path.",
+      "resolution": "A4.4 route `client_cert` (revision 4 row 11, core EDGE-CLIENT-CERT): `mobile.renew.public` declares `client_cert: optional`, so the edge forwards the verified certificate as `context.client_cert` `{der_b64, sha256}` and removes any client-supplied `x-ozma-client-cert`. At S-mesh-connect the handler reads the certificate from `context.client_cert` (DER) instead of `_extract_client_cert_pem`, and the `OZMA_TRUST_CLIENT_CERT_PROXY` header path is dropped; until then the legacy worker serves the route unchanged. The route is no longer listed in core-local policy (`client_certificates` is rejected for ABI 1.1 manifests)."
+    },
+    {
+      "id": "MC-BLOB",
+      "text": "`connect.upload_storage_object` and `connect.download_storage_object` move file bytes (storage-backup cloud drive, cameras footage) over RPC; an rpc frame is at most 64 KiB, so `data_b64` is limited to 43692 characters (32 KiB). Proposal: add `connect.storage_presign {key, method, content_type} -> {url, headers, expires_at}` once Ozma Connect issues presigned object URLs, so storage-backup and cameras upload directly under their own egress lease; the inline form stays for small objects. Needs an Ozma Connect API change.",
+      "resolution": "A4.4 streamed rpc (revision 4 row 10): `connect.upload_storage_object` takes the object as a streamed request body (`streamed: optional`) and `connect.download_storage_object` answers with a streamed result (`response_stream: optional`), so objects larger than 32 KiB travel as `stream` data frames under the call's window and deadline; `data_b64` stays for small objects and 1.0 callers. Presigned URLs (`connect.storage_presign`) are no longer needed for correctness and remain an optional optimisation once Ozma Connect issues them. Callers: storage-backup (cloud drive, SB-CLOUD-DRIVE-BYTES) and cameras (footage, CAM-FOOTAGE-UPLOAD)."
+    }
+  ]
+}

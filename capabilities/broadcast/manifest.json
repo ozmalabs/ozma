@@ -1,0 +1,464 @@
+{
+  "schema": "org.ozma.controller-capability/1",
+  "manifest": {
+    "id": "broadcast",
+    "version": "0.1.0",
+    "contract": {
+      "major": 1,
+      "minor": 0
+    },
+    "implementation": "python-process",
+    "origin": {
+      "kind": "in-tree"
+    },
+    "entrypoint": "controller.game_streaming:SunshineManager",
+    "worker_group": "legacy",
+    "provides": [
+      {
+        "contract": "org.ozma.controller.broadcast",
+        "major": 1,
+        "minor": 0
+      }
+    ],
+    "requires": [
+      {
+        "contract": "org.ozma.controller.core",
+        "major": 1,
+        "min_minor": 0,
+        "methods": [
+          "nodes.get",
+          "nodes.list",
+          "settings.get"
+        ]
+      },
+      {
+        "contract": "org.ozma.controller.automation",
+        "major": 1,
+        "min_minor": 0,
+        "methods": [
+          "scenarios.activate",
+          "scenarios.list"
+        ]
+      },
+      {
+        "contract": "org.ozma.controller.cameras",
+        "major": 1,
+        "min_minor": 0,
+        "methods": [
+          "camera_manager.list_cameras"
+        ]
+      },
+      {
+        "contract": "org.ozma.controller.video-streams",
+        "major": 1,
+        "min_minor": 0,
+        "methods": [
+          "display_capture.get_source",
+          "display_capture.get_sources",
+          "display_capture.list_sources"
+        ]
+      }
+    ],
+    "routes": [
+      {
+        "id": "broadcast.audio.mute.write",
+        "path": "/api/v1/broadcast/audio/mute",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "broadcast.audio.volume.write",
+        "path": "/api/v1/broadcast/audio/volume",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "broadcast.record.start.write",
+        "path": "/api/v1/broadcast/record/start",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "broadcast.record.stop.write",
+        "path": "/api/v1/broadcast/record/stop",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "broadcast.scenes.read",
+        "path": "/api/v1/broadcast/scenes",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "broadcast.scenes.write",
+        "path": "/api/v1/broadcast/scenes",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "broadcast.scenes.scene_id.write",
+        "path": "/api/v1/broadcast/scenes/{scene_id}",
+        "methods": [
+          "DELETE"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "broadcast.scenes.scene_id.sources.write",
+        "path": "/api/v1/broadcast/scenes/{scene_id}/sources",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "broadcast.scenes.scene_id.switch.write",
+        "path": "/api/v1/broadcast/scenes/{scene_id}/switch",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "broadcast.sources.read",
+        "path": "/api/v1/broadcast/sources",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "broadcast.status.read",
+        "path": "/api/v1/broadcast/status",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "broadcast.stream.start.write",
+        "path": "/api/v1/broadcast/stream/start",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "broadcast.stream.stop.write",
+        "path": "/api/v1/broadcast/stream/stop",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "broadcast.transition.write",
+        "path": "/api/v1/broadcast/transition",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "moonlight.apps.read",
+        "path": "/api/v1/moonlight/apps",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "moonlight.launch.app_id.write",
+        "path": "/api/v1/moonlight/launch/{app_id}",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "moonlight.refresh.write",
+        "path": "/api/v1/moonlight/refresh",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "replay.save.write",
+        "path": "/api/v1/replay/save",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "replay.status.read",
+        "path": "/api/v1/replay/status",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "session-recording.list.read",
+        "path": "/api/v1/session-recording/list",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "session-recording.start.write",
+        "path": "/api/v1/session-recording/start",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "session-recording.status.read",
+        "path": "/api/v1/session-recording/status",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "session-recording.stop.write",
+        "path": "/api/v1/session-recording/stop",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "streaming.nodes.node_id.read",
+        "path": "/api/v1/streaming/nodes/{node_id}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "streaming.nodes.node_id.clients.read",
+        "path": "/api/v1/streaming/nodes/{node_id}/clients",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "streaming.nodes.node_id.clients.cert.write",
+        "path": "/api/v1/streaming/nodes/{node_id}/clients/{cert}",
+        "methods": [
+          "DELETE"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "streaming.nodes.node_id.disable.write",
+        "path": "/api/v1/streaming/nodes/{node_id}/disable",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "streaming.nodes.node_id.enable.write",
+        "path": "/api/v1/streaming/nodes/{node_id}/enable",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "streaming.nodes.node_id.moonlight-address.read",
+        "path": "/api/v1/streaming/nodes/{node_id}/moonlight-address",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "streaming.nodes.node_id.pair.write",
+        "path": "/api/v1/streaming/nodes/{node_id}/pair",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "streaming.nodes.node_id.register-remote.write",
+        "path": "/api/v1/streaming/nodes/{node_id}/register-remote",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "streaming.status.read",
+        "path": "/api/v1/streaming/status",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      }
+    ],
+    "events": {
+      "publish": [
+        {
+          "topic": "org.ozma.controller.broadcast.replay.saved",
+          "major": 1
+        }
+      ],
+      "subscribe": []
+    },
+    "resources": [
+      {
+        "id": "settings",
+        "kind": "setting",
+        "name": "broadcast",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "sunshine-state",
+        "kind": "storage",
+        "name": "broadcast/sunshine",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "moonlight-state",
+        "kind": "storage",
+        "name": "broadcast/moonlight",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "obs-scenes",
+        "kind": "storage",
+        "name": "broadcast/obs",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "recordings",
+        "kind": "storage",
+        "name": "broadcast/recordings",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "moonlight-pairing-key",
+        "kind": "secret",
+        "name": "broadcast.moonlight-server-identity",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "moonlight-rtsp",
+        "kind": "port",
+        "name": "tcp:48010",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "moonlight-http",
+        "kind": "port",
+        "name": "tcp:47984-47990 (Moonlight HTTP/HTTPS pairing and app list)",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "moonlight-stream",
+        "kind": "port",
+        "name": "udp:47998-48000 and ephemeral UDP per session (video, control, audio)",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "capture-card",
+        "kind": "device",
+        "name": "/dev/video* (capture card of a DisplaySource)",
+        "use": "shared",
+        "share_within": "mesh",
+        "access": "read"
+      },
+      {
+        "id": "obs-websocket",
+        "kind": "network",
+        "name": "OBS Studio obs-websocket",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "protocol": "tcp",
+          "host": "127.0.0.1",
+          "port": 4455
+        }
+      },
+      {
+        "id": "node-sunshine",
+        "kind": "network",
+        "name": "Sunshine API on nodes and node HLS for session recording",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "mesh-node-api"
+        }
+      }
+    ],
+    "dispatch": {
+      "template": {
+        "id": "controller.broadcast",
+        "revision": "1"
+      },
+      "instance_key": "singleton"
+    }
+  }
+}

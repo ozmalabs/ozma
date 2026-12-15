@@ -1,0 +1,150 @@
+{
+  "name": "auth-disabled",
+  "profile": "open",
+  "description": "Auth disabled mode: anonymous identity, unauthenticated user management, named login still issues JWTs, bearer headers ignored, event stream open.",
+  "steps": [
+    {
+      "name": "me is anonymous",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/users/me",
+      "expect": {
+        "status": 200,
+        "body.auth_enabled": false
+      }
+    },
+    {
+      "name": "user list is empty",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/users",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "create user without credentials",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/users",
+      "json": {
+        "username": "dora",
+        "password": "dora-pass-1"
+      },
+      "capture": {
+        "dora_id": "body.id"
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "named login works",
+      "do": "login",
+      "password": "dora-pass-1",
+      "username": "dora",
+      "as": "dora_jwt",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "legacy password-only login has no password",
+      "do": "login",
+      "password": "anything",
+      "expect": {
+        "status": 401
+      }
+    },
+    {
+      "name": "garbage bearer is ignored",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/nodes",
+      "headers": {
+        "Authorization": "Bearer garbage"
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "register desktop",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/register",
+      "body_ref": "desktop",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "no enrollment token in open mode",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/nodes/desk-1._ozma._udp.local./token",
+      "expect": {
+        "status": 200,
+        "body.configured": false
+      }
+    },
+    {
+      "name": "rotate without credentials",
+      "do": "http",
+      "method": "PUT",
+      "path": "/api/v1/nodes/desk-1._ozma._udp.local./token",
+      "json": {
+        "token": "replay-desk-token"
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "focus without credentials",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/desk-1._ozma._udp.local./activate",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "event stream without a token",
+      "do": "ws",
+      "path": "/api/v1/events",
+      "expect": {
+        "accepted": true
+      }
+    },
+    {
+      "name": "me with a valid JWT is still anonymous",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/users/me",
+      "auth": "dora_jwt",
+      "expect": {
+        "status": 200,
+        "body.auth_enabled": false
+      }
+    },
+    {
+      "name": "delete user without credentials",
+      "do": "http",
+      "method": "DELETE",
+      "path": "/api/v1/users/${dora_id}",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "status",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/status",
+      "expect": {
+        "status": 200
+      }
+    }
+  ]
+}

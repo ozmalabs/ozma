@@ -1,0 +1,188 @@
+{
+  "$comment": "K-input overrides (K-x, A4.3 87ddfe8). Handwritten; see capabilities/README.md.",
+  "notes": [
+    "Input owns local HID capture and forwarding (`hid.HIDForwarder`: evdev keyboards and mice, hotkeys, encrypted UDP HID to the active node, VNC injection through video-streams), paste typing, macros, keyboard (VIA) management, edge crossing, machine picker, accessibility, the clipboard ring, node clipboard sync and the peripheral mesh.",
+    "Node-credential routes (A4.4 route `principals: [\"node\"]`, core NODE-PRINCIPAL): `clipboard.sync.nodes.node_id.read` (GET) and `clipboard.sync.nodes.node_id.write` (POST). They are no longer `auth: none` (legacy middleware exemption); input has no unauthenticated routes. Route `principals` makes this manifest contract ABI 1.1, so the routes are not listed in core-local policy.",
+    "Hotkeys: `HIDForwarder` calls `ControlManager.on_control_changed(surface_id, control_name, True)` for mapped key codes (`hid.py:396-403`, wired at `main.py:422`). A3 has control-surfaces -> input, so input cannot call control-surfaces. Input publishes `org.ozma.controller.input.hotkey.pressed` instead and control-surfaces subscribes and runs the binding.",
+    "VS-INPUT-CYCLE (video-streams): `hid.input_device_kinds` (`hid.py:56`) is a pure classifier that video-streams' `routing/device_projection.py:94` imports. Input agrees to move it to a shared library rather than providing it as an operation, so video-streams needs no input requirement."
+  ],
+  "open_issues": [
+    {
+      "id": "IN-HID-SESSION",
+      "text": "Encrypted HID (`HIDForwarder._send_packet`, `hid.py:360-381`) seals every keyboard and mouse report with the core's X25519 session (`session.get_session`, wired at `main.py:422`) and sends it to the node over UDP. Under K-core the session key stays in the core: `sessions.get` plus one `secrets.seal` rpc per report puts an IPC round-trip in each keystroke and pointer move. Proposal (plan default): input is a Rust capability linked into the core process and uses the core session type directly (A4 'Rust capabilities linked into the core'); a process-isolated input would need a core data-plane sealing channel, which is not proposed. `paste_typing` and `macros` send their own UDP reports (`paste_typing.py:190`, `277`; `macros.py:133`) and follow the same decision."
+    }
+  ],
+  "routes": {
+    "GET /api/v1/clipboard/sync/nodes/{node_id}": {
+      "scope": "read",
+      "reason": "Node-facing: the middleware exempts `/api/v1/clipboard/sync/nodes/` (api.py:919) and `_clipboard_sync_node` (api.py:13120-13138) requires the node's own per-node bearer token (constant-time against `NodeInfo.api_token`) and an owned node. Under A4.4 the route keeps its ordinary scope and declares `principals: [\"node\"]` (core NODE-PRINCIPAL): the edge accepts only node credentials here, as legacy does; the handler requires `principal.id == node_id` (the controller-wide token, id `controller`, is refused as legacy refuses it), then reads `owner_id` with `nodes.get`.",
+      "principals": [
+        "node"
+      ]
+    },
+    "POST /api/v1/clipboard/sync/nodes/{node_id}": {
+      "scope": "write",
+      "reason": "Node-facing: the middleware exempts `/api/v1/clipboard/sync/nodes/` (api.py:919) and `_clipboard_sync_node` (api.py:13120-13138) requires the node's own per-node bearer token (constant-time against `NodeInfo.api_token`) and an owned node. Under A4.4 the route keeps its ordinary scope and declares `principals: [\"node\"]` (core NODE-PRINCIPAL): the edge accepts only node credentials here, as legacy does; the handler requires `principal.id == node_id` (the controller-wide token, id `controller`, is refused as legacy refuses it), then reads `owner_id` with `nodes.get`.",
+      "principals": [
+        "node"
+      ]
+    }
+  },
+  "rpc": {
+    "hid.send_reports": {
+      "consumers": [
+        "rpa-vision"
+      ],
+      "description": "Send a short sequence of HID boot reports to a node through its sealed transport session (`HIDForwarder._send_packet`, `hid.py:360-381`), for scripted automation that today sends plaintext UDP (RV-HID-PLAINTEXT). Control-rate only: at most 256 reports per call, paced by `interval_ms`; live input stays on input's own data path. Faults: `not_found` (node), `unavailable` (no session).",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "node_id": {
+            "type": "string"
+          },
+          "reports": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 256,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "keyboard",
+                    "mouse"
+                  ]
+                },
+                "report_b64": {
+                  "type": "string",
+                  "maxLength": 24
+                }
+              },
+              "required": [
+                "kind",
+                "report_b64"
+              ]
+            }
+          },
+          "interval_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000,
+            "default": 20
+          }
+        },
+        "required": [
+          "node_id",
+          "reports"
+        ]
+      },
+      "response": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "sent": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sent"
+        ]
+      }
+    }
+  },
+  "events": {
+    "publish": {
+      "org.ozma.controller.input.hotkey.pressed": {
+        "legacy": "ControlManager.on_control_changed call (hid.py:400)",
+        "consumers": [
+          "control-surfaces"
+        ],
+        "schema": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "surface_id": {
+              "type": "string"
+            },
+            "control_name": {
+              "type": "string"
+            },
+            "value": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "surface_id",
+            "control_name",
+            "value"
+          ]
+        }
+      }
+    }
+  },
+  "requires_methods": {
+    "core": {
+      "methods": [
+        "focus.active",
+        "nodes.get",
+        "nodes.list",
+        "secrets.seal",
+        "sessions.get",
+        "settings.get",
+        "settings.set"
+      ],
+      "reason": "`focus.active` for `state.get_active_node` (hid.py:314, macros.py:128, paste_typing.py:216, main.py:445, 448), `nodes.get`/`nodes.list` for `state.nodes` and clipboard-sync ownership (api.py:13131), `sessions.get` and `secrets.seal` for encrypted HID (hid.py:371-376, IN-HID-SESSION), `settings.get`/`settings.set` for edge-crossing and paste-typing configuration. `identity.sign` from the transport import is not called by input."
+    }
+  },
+  "manifest": {
+    "resources": [
+      {
+        "id": "state",
+        "kind": "storage",
+        "name": "input/state",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "settings",
+        "kind": "setting",
+        "name": "input",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "input-devices",
+        "kind": "device",
+        "name": "/dev/input/event*",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "hidraw",
+        "kind": "device",
+        "name": "/dev/hidraw*",
+        "use": "shared",
+        "share_within": "mesh",
+        "access": "read-write"
+      },
+      {
+        "id": "node-hid",
+        "kind": "network",
+        "name": "UDP HID reports to the active node",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "mesh-node-hid"
+        }
+      }
+    ]
+  },
+  "resource_notes": [
+    "`state`: `macros.json` (legacy `controller/macros.json`, `macros.py:82`), the clipboard ring and clipboard-sync queues (in memory today).",
+    "`input-devices`: evdev keyboards and mice grabbed by `HIDForwarder` (`hid.py:69`, `evdev.list_devices`); exclusive because a grab takes the device from other readers. video-streams' `input-devices` lease is shared and read-only (classification only).",
+    "`hidraw`: VIA keyboard commands (`keyboard_manager.py:240-248`).",
+    "`node-hid`: UDP to each node's `host:port` (`hid.py:378`, `paste_typing.py:277`, `macros.py:133`); destinations are the registered nodes, so local policy defines the `mesh-node-hid` profile."
+  ]
+}

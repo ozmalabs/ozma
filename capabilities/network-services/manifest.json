@@ -1,0 +1,913 @@
+{
+  "schema": "org.ozma.controller-capability/1",
+  "manifest": {
+    "id": "network-services",
+    "version": "0.1.0",
+    "contract": {
+      "major": 1,
+      "minor": 1
+    },
+    "implementation": "python-process",
+    "origin": {
+      "kind": "in-tree"
+    },
+    "entrypoint": "controller.service_proxy:ServiceProxyManager",
+    "worker_group": "legacy",
+    "provides": [
+      {
+        "contract": "org.ozma.controller.network-services",
+        "major": 1,
+        "minor": 0
+      }
+    ],
+    "requires": [
+      {
+        "contract": "org.ozma.controller.core",
+        "major": 1,
+        "min_minor": 1,
+        "methods": [
+          "extensions.register",
+          "resources.clear_owner",
+          "resources.set_owner",
+          "secrets.open",
+          "settings.get"
+        ]
+      },
+      {
+        "contract": "org.ozma.controller.automation",
+        "major": 1,
+        "min_minor": 0,
+        "methods": [
+          "scenarios.list",
+          "scenarios.upsert"
+        ]
+      },
+      {
+        "contract": "org.ozma.controller.mesh-connect",
+        "major": 1,
+        "min_minor": 0,
+        "methods": [
+          "connect.accept_failover",
+          "connect.authenticated",
+          "connect.check_failover_status",
+          "connect.decline_failover",
+          "connect.pull_sync_delta",
+          "connect.push_sync_delta",
+          "connect.send_failover_heartbeat",
+          "connect.signal_handoff_complete",
+          "connect.tier"
+        ]
+      },
+      {
+        "contract": "org.ozma.controller.msp-it",
+        "major": 1,
+        "min_minor": 0,
+        "methods": [
+          "itsm.create_ticket"
+        ]
+      }
+    ],
+    "routes": [
+      {
+        "id": "ddns.config.read",
+        "path": "/api/v1/ddns/config",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "ddns.config.write",
+        "path": "/api/v1/ddns/config",
+        "methods": [
+          "PATCH"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "ddns.records.read",
+        "path": "/api/v1/ddns/records",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "ddns.records.write",
+        "path": "/api/v1/ddns/records",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "ddns.records.record_id.write",
+        "path": "/api/v1/ddns/records/{record_id}",
+        "methods": [
+          "PATCH",
+          "DELETE"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "ddns.status.read",
+        "path": "/api/v1/ddns/status",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "ddns.update.write",
+        "path": "/api/v1/ddns/update",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "dns.challenge.write",
+        "path": "/api/v1/dns/challenge",
+        "methods": [
+          "POST",
+          "DELETE"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "dns.environment.write",
+        "path": "/api/v1/dns/environment",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "dns.environment.node_id.read",
+        "path": "/api/v1/dns/environment/{node_id}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "dns.integrity.read",
+        "path": "/api/v1/dns/integrity",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "dns.integrity.all.read",
+        "path": "/api/v1/dns/integrity/all",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "dns.integrity.run.write",
+        "path": "/api/v1/dns/integrity/run",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "dns.rebinding.allowlist.admin",
+        "path": "/api/v1/dns/rebinding/allowlist",
+        "methods": [
+          "POST",
+          "DELETE"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "failover.accept.write",
+        "path": "/api/v1/failover/accept",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "failover.decline.write",
+        "path": "/api/v1/failover/decline",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "failover.status.read",
+        "path": "/api/v1/failover/status",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "failover.sync.write",
+        "path": "/api/v1/failover/sync",
+        "methods": [
+          "GET",
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "network-scan.config.admin",
+        "path": "/api/v1/network-scan/config",
+        "methods": [
+          "PATCH"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "network-scan.config.read",
+        "path": "/api/v1/network-scan/config",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "network-scan.discovery.admin",
+        "path": "/api/v1/network-scan/discovery",
+        "methods": [
+          "POST"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "network-scan.findings.read",
+        "path": "/api/v1/network-scan/findings",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "network-scan.findings.finding_id.suppress.admin",
+        "path": "/api/v1/network-scan/findings/{finding_id}/suppress",
+        "methods": [
+          "POST",
+          "DELETE"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "network-scan.hosts.read",
+        "path": "/api/v1/network-scan/hosts",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "network-scan.hosts.write",
+        "path": "/api/v1/network-scan/hosts",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "network-scan.hosts.ip.read",
+        "path": "/api/v1/network-scan/hosts/{ip}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "network-scan.hosts.ip.mark-known.admin",
+        "path": "/api/v1/network-scan/hosts/{ip}/mark-known",
+        "methods": [
+          "POST"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "network-scan.results.read",
+        "path": "/api/v1/network-scan/results",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "network-scan.status.read",
+        "path": "/api/v1/network-scan/status",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "network-scan.vuln-scan.admin",
+        "path": "/api/v1/network-scan/vuln-scan",
+        "methods": [
+          "POST"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "proxy.ca-cert.read",
+        "path": "/api/v1/proxy/ca-cert",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "proxy.config.read",
+        "path": "/api/v1/proxy/config",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "proxy.config.write",
+        "path": "/api/v1/proxy/config",
+        "methods": [
+          "PATCH"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "proxy.routes.read",
+        "path": "/api/v1/proxy/routes",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "proxy.routes.write",
+        "path": "/api/v1/proxy/routes",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "proxy.routes.route_id.write",
+        "path": "/api/v1/proxy/routes/{route_id}",
+        "methods": [
+          "PATCH",
+          "DELETE"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "proxy.status.read",
+        "path": "/api/v1/proxy/status",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "publish.read",
+        "path": "/api/v1/publish",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "publish.write",
+        "path": "/api/v1/publish",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "publish.entry_id.admin",
+        "path": "/api/v1/publish/{entry_id}",
+        "methods": [
+          "PUT"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "publish.entry_id.write",
+        "path": "/api/v1/publish/{entry_id}",
+        "methods": [
+          "DELETE"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "router.camera-trust.write",
+        "path": "/api/v1/router/camera-trust",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "router.camera-trust.ip.write",
+        "path": "/api/v1/router/camera-trust/{ip}",
+        "methods": [
+          "DELETE"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "router.cloud-allow-rules.read",
+        "path": "/api/v1/router/cloud-allow-rules",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "router.cloud-allow-rules.write",
+        "path": "/api/v1/router/cloud-allow-rules",
+        "methods": [
+          "POST",
+          "DELETE"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "router.config.read",
+        "path": "/api/v1/router/config",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "router.config.write",
+        "path": "/api/v1/router/config",
+        "methods": [
+          "PATCH"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "router.frigate-autostart.write",
+        "path": "/api/v1/router/frigate-autostart",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "router.status.read",
+        "path": "/api/v1/router/status",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "services.read",
+        "path": "/api/v1/services",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "services.write",
+        "path": "/api/v1/services",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "services.proxy.service_name.path.read",
+        "path": "/api/v1/services/proxy/{service_name}/{path:path}",
+        "methods": [
+          "GET",
+          "HEAD",
+          "OPTIONS"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "services.proxy.service_name.path.write",
+        "path": "/api/v1/services/proxy/{service_name}/{path:path}",
+        "methods": [
+          "POST",
+          "PUT",
+          "PATCH",
+          "DELETE"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "services.service_id.read",
+        "path": "/api/v1/services/{service_id}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "services.service_id.write",
+        "path": "/api/v1/services/{service_id}",
+        "methods": [
+          "PUT",
+          "DELETE"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "services.service_id.health.read",
+        "path": "/api/v1/services/{service_id}/health",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "speedtest.config.read",
+        "path": "/api/v1/speedtest/config",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "speedtest.config.write",
+        "path": "/api/v1/speedtest/config",
+        "methods": [
+          "PATCH"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "speedtest.history.read",
+        "path": "/api/v1/speedtest/history",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "speedtest.run.write",
+        "path": "/api/v1/speedtest/run",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "speedtest.status.read",
+        "path": "/api/v1/speedtest/status",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "wifi-ap.config.read",
+        "path": "/api/v1/wifi-ap/config",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "wifi-ap.config.write",
+        "path": "/api/v1/wifi-ap/config",
+        "methods": [
+          "PATCH"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "wifi-ap.interfaces.read",
+        "path": "/api/v1/wifi-ap/interfaces",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "wifi-ap.status.read",
+        "path": "/api/v1/wifi-ap/status",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      }
+    ],
+    "events": {
+      "publish": [
+        {
+          "topic": "org.ozma.controller.network-services.failover.accepted",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.network-services.failover.declined",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.network-services.failover.handoff_complete",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.network-services.failover.offer_available",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.network-services.failover.recovery_complete",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.network-services.failover.recovery_started",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.network-services.failover.state_applied",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.network-services.failover.virtual_active",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.network-services.network_scan.discovery.complete",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.network-services.network_scan.rogue_device",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.network-services.network_scan.vuln_scan.complete",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.network-services.service.published",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.network-services.service.registered",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.network-services.service.removed",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.network-services.service.unpublished",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.network-services.speedtest.completed",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.network-services.speedtest.failed",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.network-services.speedtest.threshold_breach",
+          "major": 1
+        }
+      ],
+      "subscribe": []
+    },
+    "resources": [
+      {
+        "id": "settings",
+        "kind": "setting",
+        "name": "network-services",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "state",
+        "kind": "storage",
+        "name": "network-services/state",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "scan-data",
+        "kind": "storage",
+        "name": "network-services/scan",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "caddy-data",
+        "kind": "storage",
+        "name": "network-services/caddy",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "credentials",
+        "kind": "secret",
+        "name": "network-services.credentials",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "tls-keys",
+        "kind": "secret",
+        "name": "network-services.tls",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "https-proxy",
+        "kind": "port",
+        "name": "tcp:443 and tcp:80 (Caddy local proxy and ACME)",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "caddy-admin",
+        "kind": "network",
+        "name": "Caddy admin API",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "protocol": "http",
+          "host": "localhost",
+          "port": 2019
+        }
+      },
+      {
+        "id": "service-backends",
+        "kind": "network",
+        "name": "registered service backends (service proxy and local proxy upstreams)",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "proxied-service-backends"
+        }
+      },
+      {
+        "id": "scan-targets",
+        "kind": "network",
+        "name": "network scan targets (nmap, nuclei) and OpenVAS/Nessus servers",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "network-scan-targets"
+        }
+      },
+      {
+        "id": "ddns-providers",
+        "kind": "network",
+        "name": "dynamic DNS provider APIs (Cloudflare, Namecheap, DuckDNS, No-IP, Dynu, Gandi) and public-IP lookups",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "ddns-providers"
+        }
+      },
+      {
+        "id": "dns-probes",
+        "kind": "network",
+        "name": "DNS integrity probes (resolvers, DoH, captive-portal checks)",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "dns-probes"
+        }
+      },
+      {
+        "id": "speedtest",
+        "kind": "network",
+        "name": "WAN speed test servers",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "speedtest-servers"
+        }
+      },
+      {
+        "id": "router-integrations",
+        "kind": "network",
+        "name": "MikroTik/RouterOS and OpenWrt management APIs",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "router-management"
+        }
+      },
+      {
+        "id": "router-nftables",
+        "kind": "host-network",
+        "name": "nftables (router-mode NAT and firewall ruleset)",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "router-dhcp-dns",
+        "kind": "host-network",
+        "name": "dnsmasq DHCP scopes and DNS for router mode",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "router-interfaces",
+        "kind": "host-network",
+        "name": "LAN and VLAN interfaces and IP forwarding (ip link, ip addr, sysctl)",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "wifi-ap",
+        "kind": "host-network",
+        "name": "hostapd Wi-Fi access point SSIDs (iw)",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "raw-scan",
+        "kind": "host-network",
+        "name": "raw-socket network scans (nmap SYN and OS detection)",
+        "use": "exclusive",
+        "access": "read-write"
+      }
+    ],
+    "dispatch": {
+      "template": {
+        "id": "controller.network-services",
+        "revision": "1"
+      },
+      "instance_key": "singleton"
+    }
+  }
+}
