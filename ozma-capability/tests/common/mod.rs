@@ -147,3 +147,10 @@ pub fn init_tracing() {
         .with_test_writer()
         .try_init();
 }
+
+/// Leave a machine-readable result for a report under the target's tmp dir.
+pub fn write_result_json(name: &str, value: &serde_json::Value) {
+    let dir = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("b11");
+    let _ = std::fs::create_dir_all(&dir);
+    let _ = std::fs::write(dir.join(format!("{name}.json")), serde_json::to_vec_pretty(value).unwrap());
+}

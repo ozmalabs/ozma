@@ -144,6 +144,22 @@ pub fn edge_response_headers(
         .collect()
 }
 
+/// The CSRF check on a `browser_session` route: `None` to go on, or 403. A
+/// write method (not GET, HEAD, OPTIONS) needs an `Origin` equal to the
+/// controller's origin, or without `Origin` a `Referer` under it.
+pub fn browser_session_origin(method: Method, headers: &[(String, String)], origin: &str) -> Option<u16> {
+    if method.is_safe() {
+        return None;
+    }
+    let get = |name: &str| headers.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str());
+    if let Some(o) = get("origin") {
+        return (o != origin).then_some(403);
+    }
+    let referer = get("referer").unwrap_or("");
+    let ok = referer == origin || referer.strip_prefix(origin).is_some_and(|r| r.starts_with('/'));
+    (!ok).then_some(403)
+}
+
 /// What the core does with a connection whose `hello` it refused. A4.5
 /// defines whether a worker may send another hello; until then the core
 /// closes the connection ([`HelloRefusal::Close`]). `Retry` keeps it open
@@ -326,10 +342,13 @@ pub struct HostConfig {
     /// readmitted generations sent before its restart (it does not persist
     /// them: `lost`).
     pub core_receipts: CoreReceipts,
-    /// Capabilities whose `set-cookie` response headers the edge forwards
-    /// unfiltered: core-local and transitional, for the legacy capability
-    /// that still serves the old controller's own login (removed with it).
-    pub set_cookie_passthrough: std::collections::BTreeSet<String>,
+    /// Capabilities that still authenticate their own requests (the legacy
+    /// capability under the transitional `legacy_passthrough`, removed at
+    /// C1): their `set-cookie` response headers are forwarded unfiltered and
+    /// the WebSocket `token` query parameter is left in place, since the old
+    /// controller's login and event socket read them. Core-local, not a
+    /// contract feature.
+    pub legacy_passthrough: std::collections::BTreeSet<String>,
 }
 
 impl HostConfig {
@@ -351,7 +370,7 @@ impl HostConfig {
             )),
             readmission_window: Duration::ZERO,
             core_receipts: CoreReceipts::Lost,
-            set_cookie_passthrough: Default::default(),
+            legacy_passthrough: Default::default(),
         }
     }
 
@@ -1212,8 +1231,13 @@ impl Host {
                 Ok(Received::Request(env)) => self.on_capability_request(&conn, *env),
             }
         }
+        let closed_by_core = conn.closed.load(Ordering::SeqCst);
         conn.lost();
-        warn!(capability = %binding.capability, generation = binding.generation, "capability connection lost; its routes answer unavailable");
+        if closed_by_core {
+            debug!(capability = %binding.capability, generation = binding.generation, "capability connection closed");
+        } else {
+            warn!(capability = %binding.capability, generation = binding.generation, "capability connection lost; its routes answer unavailable");
+        }
     }
 
     /// A readmitted connection of a generation this host had serving:
@@ -2245,7 +2269,11 @@ impl Host {
                 route: route.id.clone(),
                 method: call.method,
                 path: call.path,
-                query: Some(edge_query(&call.query, route.kind)),
+                query: Some(if self.inner.config.legacy_passthrough.contains(&conn.binding.capability) {
+                    call.query
+                } else {
+                    edge_query(&call.query, route.kind)
+                }),
                 headers,
                 body_b64,
                 streamed: stream_body.as_ref().map(|_| true),
@@ -2324,7 +2352,13 @@ impl Host {
             // What the edge forwards to the client (revision 4 item 16).
             let capability = &conn.binding.capability;
             let raw = std::mem::take(&mut result.headers);
-            let cookies: Vec<(String, String)> = if self.inner.config.set_cookie_passthrough.contains(capability) {
+            // The edge sets its own content-length: from the body when it
+            // is inline, from the (checked) declared length when streamed,
+            // which the stream must then deliver exactly.
+            let declared = (result.streamed == Some(true))
+                .then(|| crate::wire::check_body_headers(&raw, None, true).ok().flatten())
+                .flatten();
+            let cookies: Vec<(String, String)> = if self.inner.config.legacy_passthrough.contains(capability) {
                 raw.iter().filter(|(n, _)| n.eq_ignore_ascii_case("set-cookie")).cloned().collect()
             } else {
                 Vec::new()
@@ -2333,6 +2367,9 @@ impl Host {
             if !cookies.is_empty() {
                 result.headers.retain(|(n, _)| !n.eq_ignore_ascii_case("set-cookie"));
                 result.headers.extend(cookies);
+            }
+            if let Some(n) = declared {
+                result.headers.push(("content-length".into(), n.to_string()));
             }
         }
         if result.status == 101 {
@@ -2542,7 +2579,16 @@ async fn pump_websocket_inner(
         };
         match out.send_message(&*conn, chunk, max_message_bytes, conn.minor).await {
             Ok(true) => {}
-            Ok(false) | Err(_) => return,
+            Ok(false) => {
+                // Over max_message_bytes: the capability got close 1009;
+                // the client gets it too.
+                if let Some(tx) = lock(&conn.feeds).remove(stream) {
+                    let _ = tx.try_send((Chunk::Close(Some(CLOSE_TOO_BIG)), Ack::new(|| {})));
+                }
+                lock(&conn.assemblers).remove(stream);
+                return;
+            }
+            Err(_) => return,
         }
     }
     let _ = out.finish(&*conn, Some(1000)).await;

@@ -2,7 +2,8 @@
 
 Rust implementation of the controller capability contract
 (`org.ozma.controller-capability/1`, `org.ozma.capability-wire/1`, draft 1
-revision 3, SDK `controller-migration/a4-capability-contract` at `87ddfe8`):
+revision 4, ABI 1.0 and 1.1, SDK `sdk-a44` at `3a38e61`; from revision 5 only
+exact receipt digests (v2) and the 1024-character number limit):
 the core's capability host and the capability end for Rust capabilities.
 
 Status: development (plan node B1). Depends on candidate SDK crates
@@ -78,11 +79,26 @@ connection closes), `readmit` (admit a generation a previous core process
 started, with its recorded number and launch handle, for re-adoption) and
 `reserve_generations` (never reuse generation numbers across core restarts).
 
+ABI 1.1 (negotiated per connection; 1.0 workers keep the 1.0 frames):
+`HostConfig::hello_refusal` (`HelloRefusal::Close` by default) for a second hello
+after a refused one; readmit hellos inside the readmission window; liveness
+pings (`ping_interval_ms`/`ping_timeout_ms`, default 10000/5000, two misses
+is hung); leases in `register` with epochs from a `LeaseProvider`
+(`TableLeases` in-crate; `OZMA_LEASES` stays for 1.0); the `overlap: forbid`
+hand-off in `activate`, with `hold_registration` so generation N+1 can say
+hello before N retires; streamed rpc relayed per hop (`response_stream`
+stripped toward 1.0 providers); WebSocket fragments (`continues`);
+`principals`, `client_cert` and `auth_method` in contexts; `admit_set` for
+atomic set admission. JSON keeps member order and exact numbers (serde_json
+`preserve_order` and `arbitrary_precision`, enabled workspace-wide).
+
 ## Tests
 
 `cargo test -p ozma-capability` runs the SDK vectors from
-`$OZMA_CAPABILITY_VECTORS` (default `../../sdk-a44/conformance/golden`) and a
-Python worker interop test using `$OZMA_CAPABILITY_PYTHON` /
+`$OZMA_CAPABILITY_VECTORS` (default `../../sdk-a44/conformance/golden`;
+`tests/vectors.rs` and the `revision_4` tables in `tests/vectors_r4.rs`), host
+tests for ABI 1.1 (`tests/host_r4.rs`) and Python worker interop tests
+(`tests/python_interop.rs`, `tests/python_interop_r4.rs`) using `$OZMA_CAPABILITY_PYTHON` /
 `$OZMA_CAPABILITY_PYTHON_SRC` (default the sdk-b2 venv); both skip with a
 message when absent.
 
@@ -90,4 +106,6 @@ The B5 suites (`tests/b5_set.rs`, `tests/b5_edges.rs`, `tests/b5_bus.rs`)
 load the 25 generated controller manifests, the core table and local policy
 from the ozma checkout (`$OZMA_B5_REPO`, default `../../../ozma`), check the
 A2 callback graph against them and route calls and events through one host;
-see `tests/B5-REPORT.md`.
+see `tests/B5-REPORT.md`. They skip when `core/core.json` declares a contract
+minor above 1 (an ABI 1.1 core must not admit such a set); point
+`OZMA_B5_REPO` at a set written for revision 4 to run them.

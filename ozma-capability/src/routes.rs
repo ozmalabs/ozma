@@ -271,6 +271,76 @@ pub fn resolve_request<'a, O: Clone>(
     }
 }
 
+/// How the edge serves a request with implicit `HEAD` (revision 4): the
+/// owner, and the method it forwards. A `HEAD` request goes to a route that
+/// lists `HEAD`; otherwise an `http` route that lists `GET` serves it as
+/// `GET` (the edge drops the body). In precedence a `GET` route counts as
+/// listing `HEAD`; among the routes of the winning template one that lists
+/// `HEAD` wins. WebSocket routes never serve `HEAD`.
+pub fn resolve_head<'a, O: Clone>(
+    matcher: &dyn RouteMatcher,
+    candidates: impl IntoIterator<Item = (O, RouteShape<'a>)>,
+    method: Method,
+    path: &str,
+) -> Resolution<(O, Method)> {
+    let candidates: Vec<(O, RouteShape<'a>)> = candidates.into_iter().collect();
+    if method != Method::Head {
+        return match resolve(matcher, candidates, method, path) {
+            Resolution::Route(o, p) => Resolution::Route((o, method), p),
+            Resolution::MethodNotAllowed => Resolution::MethodNotAllowed,
+            Resolution::NotFound => Resolution::NotFound,
+        };
+    }
+    let mut seen = false;
+    let mut best: Option<(O, Params, Vec<u8>, bool)> = None;
+    for (owner, route) in candidates {
+        let Some(params) = matcher.matches(route.path, path) else { continue };
+        seen = true;
+        let head = route.has(Method::Head);
+        let get = route.has(Method::Get) && route.kind.unwrap_or(RouteKind::Http) == RouteKind::Http;
+        if !head && !get {
+            continue;
+        }
+        let rank = matcher.precedence(route.path);
+        let better = match &best {
+            None => true,
+            Some((_, _, r, h)) => rank > *r || (rank == *r && head && !*h),
+        };
+        if better {
+            best = Some((owner, params, rank, head));
+        }
+    }
+    match best {
+        Some((o, p, _, head)) => Resolution::Route((o, if head { Method::Head } else { Method::Get }), p),
+        None if seen => Resolution::MethodNotAllowed,
+        None => Resolution::NotFound,
+    }
+}
+
+/// The methods the routes matching `path` serve, implicit `HEAD` included
+/// and `OPTIONS` left out (a CORS preflight's allowed methods), in schema
+/// order; `None` when no template matches.
+pub fn methods_at<'a>(matcher: &dyn RouteMatcher, routes: impl IntoIterator<Item = RouteShape<'a>>, path: &str) -> Option<Vec<Method>> {
+    let mut found = false;
+    let mut methods = std::collections::BTreeSet::new();
+    for r in routes {
+        if matcher.matches(r.path, path).is_none() {
+            continue;
+        }
+        found = true;
+        for m in ALL_METHODS {
+            if r.has(m) {
+                methods.insert(m);
+            }
+        }
+        if r.has(Method::Get) && r.kind.unwrap_or(RouteKind::Http) == RouteKind::Http {
+            methods.insert(Method::Head);
+        }
+    }
+    methods.remove(&Method::Options);
+    found.then(|| ALL_METHODS.iter().copied().filter(|m| methods.contains(m)).collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -707,3 +707,47 @@ pub fn forwarded_rpc(mut payload: crate::wire::RpcPayload, provider_minor: u32) 
 pub fn method_from_http(m: &str) -> Option<Method> {
     Method::parse(m)
 }
+
+/// The state of a WebSocket upgrade a call may name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SocketState {
+    Open,
+    Closed,
+    Abandoned,
+}
+
+/// An exchange a capability handles, as `exchange.call()` sees it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Exchange {
+    pub request_id: String,
+    pub operation: Operation,
+    pub has_principal: bool,
+    pub answered: bool,
+    pub fenced: bool,
+    pub websocket: Option<SocketState>,
+}
+
+/// What a capability SDK sends for a call made through a request it handles
+/// (revision 4 item 1): `Some(request_id)` to call on its behalf, `None`
+/// for the capability's own authority. A request with a principal calls on
+/// its behalf while it can be named and is refused with `denied` after
+/// (answered, fenced, its socket closed or abandoned); it never falls back
+/// to the capability's own authority. A request without a principal (an
+/// event, an `auth: none` request, an rpc without one) calls with the
+/// capability's own authority.
+pub fn exchange_call(x: &Exchange) -> Result<Option<String>, FaultError> {
+    if !matches!(x.operation, Operation::Http | Operation::Rpc) || !x.has_principal {
+        return Ok(None);
+    }
+    let deny = |m: &str| Err(FaultError::new(Fault::Denied, format!("{}: {m}", x.request_id)));
+    if x.fenced {
+        return deny("fenced");
+    }
+    match x.websocket {
+        Some(SocketState::Open) => {}
+        Some(_) => return deny("the socket is closed"),
+        None if x.answered => return deny("already answered"),
+        None => {}
+    }
+    Ok(Some(x.request_id.clone()))
+}

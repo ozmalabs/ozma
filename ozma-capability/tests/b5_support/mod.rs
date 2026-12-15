@@ -105,6 +105,24 @@ pub fn inputs() -> Option<Arc<Inputs>> {
                 );
                 return None;
             }
+            // A set written against a newer contract minor than this host
+            // serves is not admissible here (revision 5, ABI 1.2: "a manifest
+            // that uses a 1.2 field declares contract minor 2 and is not
+            // admitted by a core serving less"). Skip rather than report a
+            // schema error for fields this host does not know.
+            let core_minor = std::fs::read_to_string(caps_dir.join("core/core.json"))
+                .ok()
+                .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+                .and_then(|v| v["contract"]["minor"].as_u64())
+                .unwrap_or(0);
+            if core_minor > u64::from(ozma_capability::wire::ABI_1_1.minor) {
+                eprintln!(
+                    "SKIP: B5 inputs under {} are written against contract minor {core_minor}; this host serves {} (set OZMA_B5_REPO to a capability set at contract minor 1 or lower)",
+                    repo.display(),
+                    ozma_capability::wire::ABI_1_1
+                );
+                return None;
+            }
             let mut digests = BTreeMap::new();
             let mut caps: Vec<String> = std::fs::read_dir(&caps_dir)
                 .unwrap()

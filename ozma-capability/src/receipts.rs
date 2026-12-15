@@ -244,6 +244,20 @@ impl Receipts {
         }
     }
 
+    /// A handler returned with `result`: recorded if its execution is still
+    /// pending (`true`), else discarded (`false`). A handler that returns
+    /// after its work was cancelled (late-work cap, fence) neither replaces
+    /// the `uncertain` receipt nor creates one where the cancellation
+    /// dropped it (revision 4 item 3).
+    pub fn finish(&mut self, scope: &ReceiptScope, request_id: &str, digest: Digest, result: WireResult, now_ms: u64) -> bool {
+        let key = (scope.clone(), request_id.to_string());
+        let pending = matches!(self.rows.get(&key), Some(r @ Row { state: State::Pending(_), .. }) if r.matches(&digest));
+        if pending {
+            self.commit(scope, request_id, digest, result, now_ms);
+        }
+        pending
+    }
+
     /// Drop every receipt of a scope (a connection's lifecycle receipts when
     /// it ends).
     pub fn drop_scope(&mut self, scope: &ReceiptScope) {

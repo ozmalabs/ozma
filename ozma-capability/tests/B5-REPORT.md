@@ -7,6 +7,15 @@ checks; every subscriber receives every event.
 Branch `controller-migration/b5-bus-check` on top of `54a346847` (B1 + B4).
 Contract A4.3, `sdk-a4` at `87ddfe8`.
 
+**B1.1 note.** On `controller-migration/b1-1-host` (ABI 1.1) these suites
+run against a capability set written for revision 4: the
+`controller-migration/artifacts` snapshot `29636873b` (core contract minor 1)
+passes all three. The live set since `1628c038e` (GEN-5, A4.5) declares core
+contract minor 2, and seven manifests (grid, media, mesh-connect, msp-it,
+nodes-proxy, screens, video-streams) use ABI 1.2 fields (egress ranges, route
+`credential`, route `forward`). An ABI 1.1 core must not admit them, so the
+suites print `SKIP` for such a set. Running them against it is B1.2's work.
+
 ## Result
 
 | Gate item | Result |

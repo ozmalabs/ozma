@@ -222,3 +222,63 @@ impl Fence {
         self.inflight.remove(request_id);
     }
 }
+
+/// What a liveness check finds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Liveness {
+    Ok,
+    /// A probe passed its deadline without a reply.
+    Miss,
+    /// [`crate::wire::PING_MISSES`] consecutive misses: the connection is hung.
+    Hung,
+}
+
+/// The core's liveness probe of one connection (ABI 1.1): `ping`, or
+/// `health` on a 1.0 connection, every interval with a deadline; a reply
+/// before the deadline clears the miss count. Times are milliseconds.
+#[derive(Debug, Clone)]
+pub struct LivenessProbe {
+    pub phase: crate::wire::Phase,
+    pub timeout_ms: u64,
+    limit: u32,
+    misses: u32,
+    pending: Option<u64>,
+}
+
+impl LivenessProbe {
+    pub fn new(minor: u32, timeout_ms: u64) -> Self {
+        Self {
+            phase: if minor >= 1 { crate::wire::Phase::Ping } else { crate::wire::Phase::Health },
+            timeout_ms,
+            limit: crate::wire::PING_MISSES,
+            misses: 0,
+            pending: None,
+        }
+    }
+
+    /// A probe goes out now.
+    pub fn send(&mut self, now_ms: u64) {
+        self.pending = Some(now_ms + self.timeout_ms);
+    }
+
+    /// Its reply arrived.
+    pub fn reply(&mut self, now_ms: u64) {
+        if self.pending.is_some_and(|d| now_ms < d) {
+            self.misses = 0;
+            self.pending = None;
+        }
+    }
+
+    pub fn check(&mut self, now_ms: u64) -> Liveness {
+        if self.pending.is_some_and(|d| now_ms >= d) {
+            self.pending = None;
+            self.misses += 1;
+            return if self.misses >= self.limit { Liveness::Hung } else { Liveness::Miss };
+        }
+        if self.misses >= self.limit {
+            Liveness::Hung
+        } else {
+            Liveness::Ok
+        }
+    }
+}

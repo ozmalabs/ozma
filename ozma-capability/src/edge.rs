@@ -194,6 +194,60 @@ impl Edge {
     }
 }
 
+/// The edge's error profile (core-local `error_profile`, revision 4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ErrorProfile {
+    /// The bodies of the contract's Faults section and the scope hierarchy.
+    A4,
+    /// What legacy clients see: the legacy controller's 401, 403, 404 and
+    /// 405 bodies and its scope rule (admin implies every scope, otherwise
+    /// exact membership).
+    Legacy,
+}
+
+/// The edge's scope rule under a profile. The legacy rule never allows
+/// more than the hierarchy, so the capability's recheck never refuses what
+/// the edge let through.
+pub fn edge_scope_allows(profile: ErrorProfile, granted: &[crate::scopes::Scope], required: crate::scopes::Scope) -> bool {
+    use crate::scopes::Scope;
+    match profile {
+        ErrorProfile::A4 => crate::scopes::ScopeRule::Hierarchy.satisfies(granted, required),
+        ErrorProfile::Legacy => granted.contains(&Scope::Admin) || granted.contains(&required),
+    }
+}
+
+/// The body of an error the edge answers itself, before dispatch or from a
+/// fault.
+pub fn edge_error_body(profile: ErrorProfile, status: u16, scope: Option<crate::scopes::Scope>) -> serde_json::Value {
+    use serde_json::json;
+    if profile == ErrorProfile::Legacy {
+        match (status, scope) {
+            (401, _) => return json!({"error": "Authentication required", "auth_enabled": true}),
+            (403, Some(s)) => {
+                return json!({"detail": {"code": "insufficient_scope", "message": format!("Scope '{}' required", s.as_str())}})
+            }
+            (404, _) => return json!({"detail": "Not Found"}),
+            (405, _) => return json!({"detail": "Method Not Allowed"}),
+            _ => {}
+        }
+    }
+    let detail = match status {
+        400 => "invalid_request",
+        401 => "unauthenticated",
+        403 => "denied",
+        404 => "not_found",
+        405 => "method_not_allowed",
+        409 => "conflict",
+        413 => "body_too_large",
+        429 => "resource_exhausted",
+        501 => "unsupported",
+        502 => "backend_unavailable",
+        503 => "unavailable",
+        _ => "uncertain",
+    };
+    json!({ "detail": detail })
+}
+
 fn status(code: StatusCode, detail: &str) -> Response {
     (code, axum::Json(serde_json::json!({ "detail": detail }))).into_response()
 }
