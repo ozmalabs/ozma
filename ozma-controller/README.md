@@ -295,6 +295,24 @@ within the call's deadline, and logged on target `ozma_controller::audit`.
 as each lister, and checks answers, denials and faults; see
 `gate/C7-RESULTS.md`.
 
+## Core mDNS (C8, `--core-mdns`)
+
+With `--core-mdns` (`OZMA_CONTROLLER_CORE_MDNS=1`; off by default until the
+discovery cut) the core runs the host's mDNS (`ozma-controller-mdns`,
+decision DISC-MDNS-CORE, `src/core_mdns.rs`): the `_ozma._udp` node feed
+into the registry (`registration_source: mdns`, stale nodes evicted by
+NODE-LIVENESS), the `_ozma-ctrl._tcp` announcement under legacy's controller
+ID, signed with the controller identity by the key store (scoped domain
+`ozma-controller-identity-v1/core/mdns-controller-ad`), and `mdns.browse` /
+`mdns.service_changed` for capabilities (a proposed additive delta,
+`capabilities/core/mdns-delta.schema.json`). The legacy worker is started
+with `--core-mdns` too: main.py's `DiscoveryService` opens no zeroconf
+socket, and its peer browser and `GET /api/v1/peers/discover` use the
+core's browse. Environment: `OZMA_CORE_MDNS_INTERFACES`, `OZMA_CORE_MDNS_IPV6`,
+`OZMA_CORE_MDNS_ADDRESS`, `OZMA_API_PUBLIC_ORIGIN`, `OZMA_NODE_PORT`,
+`OZMA_MDNS_REQUERY_INTERVAL` (see `src/core_mdns.rs`). Gate:
+`gate/run_c8_gate.sh`, results in `gate/C8-RESULTS.md`.
+
 ## Listeners main.py opens that the core does not proxy
 
 They work as before; only the HTTP API moved to the core.
@@ -304,7 +322,7 @@ sandbox):
 
 | Socket | Owner |
 |---|---|
-| UDP 5353 (4 sockets, `0.0.0.0` and loopback) | mDNS: node discovery, controller advertisement (`_ozma-ctrl._tcp`, carries the core's port), peer-controller browser |
+| UDP 5353 (4 sockets, `0.0.0.0` and loopback) | mDNS: node discovery, controller advertisement (`_ozma-ctrl._tcp`, carries the core's port), peer-controller browser; none of them with `--core-mdns` (the core's endpoint instead), except grid's own `_ozma-grid._tcp` announcement while grid runs in main.py |
 | TCP 1716 | KDE Connect bridge (discovery broadcasts are outbound UDP 1716) |
 | TCP 127.0.0.1:7381 | MCP SSE server (`start_mcp_server`, fixed port) |
 | TCP 127.0.0.1:7391 | Screen WebSocket server (`screen_server.py`) |
