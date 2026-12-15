@@ -1,0 +1,113 @@
+{
+  "$comment": "Extract of capabilities/core/contract.schema.json $defs (sha256 729cbf465a07c35d8b83026a429ae9ca5f86808b20d379495d7561af15f5390a): the focus operations and topic.",
+  "$defs": {
+    "rpc.focus.activate.request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "node_id"
+      ],
+      "properties": {
+        "node_id": {
+          "$ref": "#/$defs/nodeId"
+        },
+        "scenario_id": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "session": {
+          "$ref": "#/$defs/sessionRef"
+        }
+      }
+    },
+    "rpc.focus.activate.response": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "active_node_id",
+        "previous_node_id"
+      ],
+      "properties": {
+        "active_node_id": {
+          "type": "string"
+        },
+        "previous_node_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "scenario_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "rpc.focus.active.request": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "session": {
+          "$ref": "#/$defs/sessionRef"
+        }
+      }
+    },
+    "rpc.focus.active.response": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "active_node_id"
+      ],
+      "properties": {
+        "active_node_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "scenario_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "node": {
+          "$ref": "#/$defs/nodeView"
+        }
+      }
+    },
+    "event.org.ozma.controller.core.focus.changed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "active_node_id",
+        "previous_node_id"
+      ],
+      "properties": {
+        "active_node_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "previous_node_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "scenario_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "session": {
+          "$ref": "#/$defs/sessionRef"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,279 @@
+{
+  "name": "c3-01-focus-routing",
+  "profile": "open",
+  "description": "C3 candidate-only steps: the input route follows focus (address only, delivered on change), D5 typed failure for a scenario bound to an offline node and scenario clearing on direct activation, D9 route and bound-scenario clearing when the active node leaves, D4 persistence of an unbound scenario, and the switch-latency recorder.",
+  "steps": [
+    {
+      "name": "register hardware",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/register",
+      "body_ref": "hardware"
+    },
+    {
+      "name": "register vm",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/register",
+      "body_ref": "vm"
+    },
+    {
+      "name": "input route on attach: no active node",
+      "do": "internal",
+      "op": "input_route",
+      "expect": {
+        "epoch": 1,
+        "target": null
+      }
+    },
+    {
+      "name": "activate hardware",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local./activate",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "input route follows focus to hw (address only)",
+      "do": "internal",
+      "op": "input_route",
+      "expect": {
+        "epoch": 2,
+        "target.node_id": "hw-1._ozma._udp.local.",
+        "target.host": "192.0.2.10",
+        "target.port": 7331
+      }
+    },
+    {
+      "name": "activate hardware again",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local./activate",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "same node: route not re-delivered",
+      "do": "internal",
+      "op": "input_route",
+      "expect": {
+        "epoch": 2,
+        "deliveries": 2
+      }
+    },
+    {
+      "name": "create scenario play bound to vm",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/scenarios",
+      "query": {
+        "scenario_id": "play"
+      },
+      "json": {
+        "name": "Play",
+        "node_id": "vm-1._ozma._udp.local."
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "activate play",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/scenarios/play/activate",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "status after play",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/status",
+      "expect": {
+        "status": 200,
+        "body.active_node_id": "vm-1._ozma._udp.local.",
+        "body.active_scenario_id": "play"
+      }
+    },
+    {
+      "name": "route on vm with its VNC endpoint",
+      "do": "internal",
+      "op": "input_route",
+      "expect": {
+        "epoch": 3,
+        "target.node_id": "vm-1._ozma._udp.local.",
+        "target.vnc.0": "127.0.0.1",
+        "target.vnc.1": 5901
+      }
+    },
+    {
+      "name": "create scenario ghost bound to an offline node",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/scenarios",
+      "query": {
+        "scenario_id": "ghost"
+      },
+      "json": {
+        "name": "Ghost",
+        "node_id": "ghost-9._ozma._udp.local."
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "D5: activate ghost is a typed failure",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/scenarios/ghost/activate",
+      "expect": {
+        "status": 409,
+        "body.detail.code": "scenario_node_offline"
+      }
+    },
+    {
+      "name": "D5: focus and scenario unchanged",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/status",
+      "expect": {
+        "status": 200,
+        "body.active_node_id": "vm-1._ozma._udp.local.",
+        "body.active_scenario_id": "play"
+      }
+    },
+    {
+      "name": "D5: route unchanged",
+      "do": "internal",
+      "op": "input_route",
+      "expect": {
+        "epoch": 3,
+        "target.node_id": "vm-1._ozma._udp.local."
+      }
+    },
+    {
+      "name": "D9: remove the active node",
+      "do": "internal",
+      "op": "nodes_remove",
+      "node_id": "vm-1._ozma._udp.local.",
+      "expect": {
+        "ok": true,
+        "was_present": true
+      }
+    },
+    {
+      "name": "D9: focus and the scenario bound to vm are cleared",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/status",
+      "expect": {
+        "status": 200,
+        "body.active_node_id": null,
+        "body.active_scenario_id": null
+      }
+    },
+    {
+      "name": "D9: route cleared",
+      "do": "internal",
+      "op": "input_route",
+      "expect": {
+        "epoch": 4,
+        "target": null
+      }
+    },
+    {
+      "name": "create unbound scenario idle",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/scenarios",
+      "query": {
+        "scenario_id": "idle"
+      },
+      "json": {
+        "name": "Idle"
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "activate idle",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/scenarios/idle/activate",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "unbound scenario active without focus",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/status",
+      "expect": {
+        "status": 200,
+        "body.active_node_id": null,
+        "body.active_scenario_id": "idle"
+      }
+    },
+    {
+      "name": "controller restart",
+      "do": "restart"
+    },
+    {
+      "name": "D4: scenario persisted",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/status",
+      "expect": {
+        "status": 200,
+        "body.active_node_id": null,
+        "body.active_scenario_id": "idle"
+      }
+    },
+    {
+      "name": "D5: direct activation",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/hw-1._ozma._udp.local./activate",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "D5: direct activation clears the scenario",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/status",
+      "expect": {
+        "status": 200,
+        "body.active_node_id": "hw-1._ozma._udp.local.",
+        "body.active_scenario_id": null
+      }
+    },
+    {
+      "name": "route after restart and activation",
+      "do": "internal",
+      "op": "input_route",
+      "expect": {
+        "epoch": 2,
+        "target.node_id": "hw-1._ozma._udp.local."
+      }
+    },
+    {
+      "name": "switch latency recorded",
+      "do": "internal",
+      "op": "focus_latency",
+      "expect": {
+        "count": 1,
+        "window": 1
+      }
+    }
+  ]
+}
