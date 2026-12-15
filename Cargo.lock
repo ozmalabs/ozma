@@ -5218,6 +5218,7 @@ dependencies = [
  "ozma-controller-auth",
  "ozma-controller-core",
  "ozma-controller-keystore",
+ "ozma-controller-mdns",
  "ozma-grid",
  "reqwest",
  "serde",

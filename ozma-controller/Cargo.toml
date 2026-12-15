@@ -16,6 +16,8 @@ ozma-grid = { path = "../ozma-grid" }
 ozma-controller-auth = { path = "../ozma-controller-auth" }
 ozma-controller-core = { path = "../ozma-controller-core" }
 ozma-controller-keystore = { path = "../ozma-controller-keystore" }
+# C8: core mDNS (DISC-MDNS-CORE).
+ozma-controller-mdns = { path = "../ozma-controller-mdns" }
 
 anyhow = { workspace = true }
 async-trait = { workspace = true }

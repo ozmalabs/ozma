@@ -46,3 +46,11 @@ The C7 conformance input `tests/fixtures/c7/manifest-requires.json` holds
 the core requirements, provided contracts and `setting`/`secret`/`network`
 leases of the 25 manifests under `capabilities/*/manifest.json`, with the
 SHA-256 of each source manifest.
+
+C8 added `mdns-delta.schema.json` next to the copies. It is not a copy: it
+is C8's proposed additive delta (`mdns.browse`, topic
+`org.ozma.controller.core.mdns.service_changed`, proposed x-ozma-minor 6,
+decision DISC-MDNS-CORE), which `src/contract.rs` merges into the
+contract's `$defs` (a delta definition never replaces a contract one).
+Delete it when the generator adopts the delta and the copies are refreshed
+(`gate/C8-RESULTS.md`, *Contract delta*).

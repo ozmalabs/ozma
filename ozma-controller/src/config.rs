@@ -74,6 +74,18 @@ pub struct Config {
     #[arg(long, env = "OZMA_CONTROLLER_LEGACY_NODE_TOKENS", default_value_t = true, action = clap::ArgAction::Set, num_args = 0..=1, default_missing_value = "true")]
     pub legacy_node_tokens: bool,
 
+    /// Run the host's mDNS in the core (plan node C8, DISC-MDNS-CORE): one
+    /// UDP 5353 endpoint, the `_ozma._udp` node feed into the registry, the
+    /// `_ozma-ctrl._tcp` announcement signed with the controller identity,
+    /// and `mdns.browse` / `mdns.service_changed` for capabilities. The
+    /// legacy capability is then started with `--core-mdns`, so main.py's
+    /// `DiscoveryService` opens no zeroconf socket and its peer browser and
+    /// `peers/discover` use the core's browse. Off by default until the
+    /// discovery cut; see `src/core_mdns.rs` for the environment it reads.
+    #[arg(long, env = "OZMA_CONTROLLER_CORE_MDNS", default_value_t = false, action = clap::ArgAction::Set, num_args = 0..=1,
+          default_missing_value = "true", value_parser = clap::builder::BoolishValueParser::new())]
+    pub core_mdns: bool,
+
     /// How long the legacy worker may take to import and start every
     /// controller service before it connects to the core.
     #[arg(long, env = "OZMA_CONTROLLER_CONNECT_TIMEOUT_SECS", default_value_t = 180)]

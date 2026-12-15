@@ -79,6 +79,14 @@ identity onto what ``controller/auth.py``'s users expect, without editing
   since the core now serves the user routes;
 * the core's ``user.created`` / ``user.deleted`` events are put on
   ``AppState.events`` as the Python handlers did.
+
+``--core-mdns`` (plan node C8, DISC-MDNS-CORE; passed when the core runs
+the host's mDNS): :class:`CoreMdnsShim` makes main.py's
+``discovery.DiscoveryService`` open no zeroconf socket. The core feeds the
+registry from ``_ozma._udp`` and announces this controller (signed with the
+controller identity); main.py's peer browser and ``discover_controllers``
+(``GET /api/v1/peers/discover``) run on the core's ``mdns.browse`` and
+``mdns.service_changed``, so the peer glue in main.py is unchanged.
 """
 import asyncio
 import contextvars
@@ -890,6 +898,169 @@ class CoreRegistryShim:
 REGISTRY_SHIM = None
 
 
+class CoreMdnsShim:
+    """``discovery.DiscoveryService`` on the core's mDNS (C8, ``--core-mdns``).
+
+    One mDNS responder per host: the core's. Without editing ``controller/``:
+
+    * ``start``/``stop``: no ``AsyncZeroconf``, no ``_ozma._udp`` browser, no
+      requery loop (the core feeds the registry, source ``mdns``, and the
+      registry evicts stale nodes, NODE-LIVENESS);
+    * ``announce_controller``/``withdraw_controller``: nothing (the core
+      announces this controller with the legacy ID and the identity
+      signature, and withdraws it at shutdown);
+    * ``start_peer_browser(on_found, on_lost)``: once connected,
+      ``mdns.browse {service_type: "_ozma-ctrl._tcp.local.", watch: true}``;
+      each service it answers and each later ``mdns.service_changed`` of that
+      type calls ``on_found`` with ``_resolve_peer``'s dict (``id``,
+      ``host`` = first IPv4 address, ``api_port``, ``base_url``) or
+      ``on_lost`` with the instance's first label, as ``_peer_lost`` did;
+    * ``discover_controllers(timeout)``: ``mdns.browse`` with
+      ``timeout_ms``, the same dicts (the core leaves out its own
+      announcement).
+    """
+
+    SERVICE_TYPE = '_ozma-ctrl._tcp.local.'
+
+    def __init__(self, registry):
+        self.registry = registry
+        self.on_found = None
+        self.on_lost = None
+        self.watching = False
+
+    def install(self):
+        try:
+            import discovery
+        except ImportError:
+            log.warning('core mDNS shim: controller/discovery.py not importable; not installed')
+            return
+        shim = self
+        cls = discovery.DiscoveryService
+
+        async def start(self_):
+            self_._loop = asyncio.get_running_loop()
+            log.info('mDNS is served by the core (--core-mdns): DiscoveryService opens no zeroconf socket')
+
+        async def stop(self_):
+            return None
+
+        async def announce_controller(self_, controller_id, api_port):
+            log.info('controller announcement is the core\'s (signed with the controller identity); not announcing %s',
+                     controller_id)
+
+        async def withdraw_controller(self_):
+            return None
+
+        async def start_peer_browser(self_, on_found, on_lost):
+            shim.on_found, shim.on_lost = on_found, on_lost
+            if shim.registry.session is not None:
+                await shim.watch()
+
+        async def discover_controllers(self_, timeout=5.0):
+            return await shim.discover(timeout)
+
+        cls.start = start
+        cls.stop = stop
+        cls.announce_controller = announce_controller
+        cls.withdraw_controller = withdraw_controller
+        cls.start_peer_browser = start_peer_browser
+        cls.discover_controllers = discover_controllers
+
+    async def _browse(self, timeout_ms, watch=False):
+        session = self.registry.session
+        if session is None:
+            from ozma_capability.faults import Fault
+            raise Fault('unavailable', 'the legacy capability is not connected to the core')
+        args = {'service_type': self.SERVICE_TYPE, 'timeout_ms': timeout_ms}
+        if watch:
+            args['watch'] = True
+        result = await session.call(CORE_CONTRACT, 1, 'mdns.browse', args, timeout_ms=timeout_ms + 10000)
+        return _plain(result).get('services') or []
+
+    @staticmethod
+    def peer(service):
+        """``_resolve_peer``'s dict for a resolved service, or None."""
+        name = service.get('instance') or ''
+        ipv4 = [a for a in service.get('addresses') or [] if ':' not in a]
+        if not ipv4:
+            log.warning('Could not resolve address for peer %s', name)
+            return None
+        props = {k: (v or '') for k, v in (service.get('txt') or {}).items()}
+        try:
+            api_port = int(props.get('api_port', '7380'))
+        except ValueError:
+            log.warning('Ignoring controller %s with invalid api_port', name)
+            return None
+        ctrl_id = props.get('controller_id', name.split('.')[0])
+        base_url = f'http://{ipv4[0]}:{api_port}'
+        try:
+            from api_origin import discovered_controller_origin
+        except ImportError:
+            discovered_controller_origin = None
+        if discovered_controller_origin is not None:
+            try:
+                base_url = discovered_controller_origin(props, ipv4[0], api_port)
+            except ValueError as error:
+                log.warning('Ignoring controller %s with invalid API origin: %s', ctrl_id, error)
+                return None
+        return {'id': ctrl_id, 'host': ipv4[0], 'api_port': api_port, 'base_url': base_url}
+
+    async def watch(self):
+        """Connected (or the browser started later): follow the core's browse."""
+        if self.on_found is None or self.watching:
+            return
+        self.watching = True
+        try:
+            services = await self._browse(3000, watch=True)
+        except Exception:  # noqa: BLE001 - later changes still arrive as events
+            log.exception('core mdns.browse for peer controllers failed')
+            return
+        for s in services:
+            await self._found(s)
+
+    async def attach(self):
+        await self.watch()
+
+    async def _found(self, service):
+        info = self.peer(service)
+        if info is None or self.on_found is None:
+            return
+        log.info('Peer controller seen: %s @ %s:%d', info['id'], info['host'], info['api_port'])
+        await self.on_found(info)
+
+    def on_event(self, event):
+        data = _plain(event.data)
+        if str(data.get('service_type', '')).lower() != self.SERVICE_TYPE or self.on_found is None:
+            return
+        asyncio.ensure_future(self._change(data))
+
+    async def _change(self, data):
+        try:
+            if data.get('change') == 'removed':
+                ctrl_id = str(data.get('instance', '')).split('.')[0]
+                log.info('Peer controller lost: %s', ctrl_id)
+                if self.on_lost is not None:
+                    await self.on_lost(ctrl_id)
+            elif data.get('service'):
+                await self._found(data['service'])
+            else:
+                log.warning('Could not resolve address for peer %s', data.get('instance'))
+        except Exception:  # noqa: BLE001 - one peer change; the next one retries
+            log.exception('peer controller change failed')
+
+    async def discover(self, timeout=5.0):
+        timeout_ms = max(100, min(10000, int(float(timeout) * 1000)))
+        found = []
+        for s in await self._browse(timeout_ms):
+            info = self.peer(s)
+            if info is not None:
+                found.append(info)
+        return found
+
+
+MDNS_SHIM = None
+
+
 class CoreAuditShim:
     """``audit_log.AuditLogger`` as a client of the core (C7, for C6).
 
@@ -1057,6 +1228,8 @@ async def serve_capability(server, app, manifest_path):
             capability.subscribe(topic, major)(CORE_SHIM.on_user_event)
         elif REGISTRY_SHIM is not None and ('.node.' in topic or '.seat.' in topic or topic.endswith('.focus.changed')):
             capability.subscribe(topic, major)(REGISTRY_SHIM.on_core_event)
+        elif MDNS_SHIM is not None and topic.endswith('.mdns.service_changed'):
+            capability.subscribe(topic, major)(MDNS_SHIM.on_event)
 
     @capability.on('unregister')
     def _unregistered(_request):
@@ -1076,6 +1249,8 @@ async def serve_capability(server, app, manifest_path):
                 AUDIT_SHIM.kick()
         except Exception:  # noqa: BLE001 - every request retries the mirror
             log.exception('mirroring the core node registry failed')
+    if MDNS_SHIM is not None:
+        asyncio.ensure_future(MDNS_SHIM.attach())
     server.started = True
     log.info('legacy capability connected to the core (generation %s)', session.generation)
     closed = asyncio.ensure_future(session.wait_closed())
@@ -1142,12 +1317,13 @@ def parse_args(argv):
     else:
         own, rest = argv, []
     options = {'--manifest': None, '--controller-dir': None, '--asgi-app': None, '--split-services': None,
-               '--core-auth': False}
+               '--core-auth': False, '--core-mdns': False}
+    flags = ('--core-auth', '--core-mdns')
     it = iter(own)
     for arg in it:
         if arg not in options:
             raise SystemExit(f'ozma_legacy_capability: unknown argument {arg}')
-        options[arg] = True if arg == '--core-auth' else next(it, None)
+        options[arg] = True if arg in flags else next(it, None)
     if not options['--manifest'] or not options['--controller-dir']:
         raise SystemExit('ozma_legacy_capability: --manifest and --controller-dir are required')
     return options, rest
@@ -1169,6 +1345,10 @@ def main(argv=None):
         global AUDIT_SHIM
         AUDIT_SHIM = CoreAuditShim(REGISTRY_SHIM)
         AUDIT_SHIM.install()
+        if options['--core-mdns']:
+            global MDNS_SHIM
+            MDNS_SHIM = CoreMdnsShim(REGISTRY_SHIM)
+            MDNS_SHIM.install()
     if options['--asgi-app']:
         run_asgi_app(options['--asgi-app'], manifest_path)
         return

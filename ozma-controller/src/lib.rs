@@ -36,6 +36,7 @@ pub mod config;
 pub mod contract;
 pub mod core_auth;
 pub mod core_ext;
+pub mod core_mdns;
 pub mod core_nodes;
 pub mod core_service;
 pub mod core_settings;

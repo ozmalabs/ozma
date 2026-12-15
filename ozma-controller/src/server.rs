@@ -302,6 +302,15 @@ pub async fn start(config: Config) -> anyhow::Result<Controller> {
     let host = Host::new(host_config, verifier, core_service.clone());
     let _ = host_cell.set(host.clone());
     core_service.attach(&host);
+    // C8: the host's mDNS in the core; the legacy worker then runs none.
+    let mdns = if config.core_mdns {
+        let settings = crate::core_mdns::MdnsSettings::from_env(config.listen.port())?;
+        let m = crate::core_mdns::CoreMdns::start(settings, core.nodes.registry.clone(), core.keys.clone(), host_cell.clone()).await?;
+        let _ = core_service.mdns.set(m.clone());
+        Some(m)
+    } else {
+        None
+    };
 
     // Bind first, so a busy port fails before the controller starts. The
     // listener accepts nothing until the legacy capability serves; clients
@@ -323,7 +332,7 @@ pub async fn start(config: Config) -> anyhow::Result<Controller> {
     // barrier, fencing before any restart, restart budget.
     let mut registry = LaunchRegistry::new();
     registry
-        .register(worker_spec(&config, &layout, local_addr, &digest, &core.worker_env)?)
+        .register(worker_spec(&config, &layout, local_addr, &digest, &core.worker_env, mdns.is_some())?)
         .map_err(|e| anyhow::anyhow!("launch spec: {e}"))?;
     for p in &plans {
         for spec in p.specs.iter().cloned() {
@@ -430,6 +439,7 @@ pub async fn start(config: Config) -> anyhow::Result<Controller> {
         socket: layout.socket.clone(),
         socket_task,
         registry: core.nodes.registry.clone(),
+        mdns,
     }));
     Ok(Controller {
         local_addr,
@@ -508,6 +518,7 @@ fn worker_spec(
     listen: SocketAddr,
     digest: &str,
     extra_env: &[(String, String)],
+    core_mdns: bool,
 ) -> anyhow::Result<LaunchSpec> {
     let controller_dir = std::fs::canonicalize(&config.controller_dir)
         .with_context(|| format!("controller dir {}", config.controller_dir.display()))?;
@@ -535,6 +546,10 @@ fn worker_spec(
     let table: serde_json::Value = serde_json::from_str(crate::catalog::SPLIT_SERVICES)?;
     spec = spec.arg("--split-services").arg(table["capabilities"].to_string());
     spec = spec.arg("--core-auth");
+    if core_mdns {
+        // C8: main.py's DiscoveryService opens no zeroconf socket.
+        spec = spec.arg("--core-mdns");
+    }
     spec = spec.arg("--");
     for a in &config.controller_args {
         spec = spec.arg(a.as_str());
@@ -749,6 +764,8 @@ struct ServeParts {
     socket_task: JoinHandle<()>,
     /// The core's node registry: pending focus writes are flushed last.
     registry: Arc<ozma_controller_core::nodes::NodeRegistry>,
+    /// The core's mDNS (C8): its announcement is withdrawn at shutdown.
+    mdns: Option<Arc<crate::core_mdns::CoreMdns>>,
 }
 
 async fn serve(parts: ServeParts) -> anyhow::Result<()> {
@@ -761,6 +778,7 @@ async fn serve(parts: ServeParts) -> anyhow::Result<()> {
         socket,
         socket_task,
         registry,
+        mdns,
     } = parts;
     let (http_stop_tx, mut http_stop_rx) = watch::channel(false);
     let app = edge.router().into_make_service_with_connect_info::<ConnInfo>();
@@ -826,6 +844,10 @@ async fn serve(parts: ServeParts) -> anyhow::Result<()> {
     }
     socket_task.abort();
     let _ = std::fs::remove_file(&socket);
+    if let Some(m) = mdns {
+        // Goodbyes for the controller announcement.
+        m.stop().await;
+    }
     // C3.1: focus-only changes are written asynchronously; write the last one.
     if let Err(e) = tokio::task::spawn_blocking(move || registry.flush()).await.unwrap_or_else(|e| Err(std::io::Error::other(e))) {
         warn!(%e, "flushing the node registry failed");

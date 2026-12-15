@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ozma.dev/schemas/controller/core/contract-v1-mdns-delta.schema.json",
+  "title": "org.ozma.controller.core/1 proposed delta (C8, DISC-MDNS-CORE): mdns.browse and mdns.service_changed",
+  "$comment": "Proposed additive K-core delta written by C8, not generated: merged into contract.schema.json's $defs by src/contract.rs until the generator adopts it (then delete this file). x-ozma-minor 6 is the minor proposed for adoption; the core still announces minor 5. See gate/C8-RESULTS.md, 'Contract delta'.",
+  "$defs": {
+    "mdnsServiceType": {
+      "description": "A DNS-SD service type in the local domain, `_<service>._tcp.local.` or `_<service>._udp.local.` (the trailing dot may be left out).",
+      "type": "string",
+      "pattern": "^_[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\._(?:tcp|udp)\\.local\\.?$",
+      "maxLength": 80
+    },
+    "mdnsService": {
+      "description": "A resolved DNS-SD service instance (zeroconf `ServiceInfo` after `async_request`): `host` is the SRV target, `addresses` its A then AAAA addresses, `txt` each TXT key with its value (UTF-8, invalid sequences replaced) or null for a key without `=`; the first occurrence of a key wins.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["instance", "host", "port", "addresses", "txt"],
+      "properties": {
+        "instance": {"type": "string", "minLength": 1, "maxLength": 255},
+        "host": {"type": "string", "maxLength": 255},
+        "port": {"type": "integer", "minimum": 0, "maximum": 65535},
+        "addresses": {"type": "array", "items": {"type": "string", "maxLength": 45}, "maxItems": 32},
+        "txt": {"type": "object", "additionalProperties": {"type": ["string", "null"]}}
+      }
+    },
+    "rpc.mdns.browse.request": {
+      "x-ozma-minor": 6,
+      "description": "One-shot browse with resolution: browse `service_type` for `timeout_ms` (default 3000, 100 to 10000), resolve every instance seen (3 s each, after it was seen), and answer the services that resolved to an address; the core's own announcements are left out. The call ends at most `timeout_ms` + 3000 ms after it started, so a caller's rpc timeout must allow that. `watch: true` also browses the type continuously for the calling generation (at most 8 types per generation; dropped when the generation stops serving): every later change is published on `mdns.service_changed`.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["service_type"],
+      "properties": {
+        "service_type": {"$ref": "#/$defs/mdnsServiceType"},
+        "timeout_ms": {"type": "integer", "minimum": 100, "maximum": 10000},
+        "watch": {"type": "boolean"}
+      }
+    },
+    "rpc.mdns.browse.response": {
+      "x-ozma-minor": 6,
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["services"],
+      "properties": {
+        "services": {"type": "array", "items": {"$ref": "#/$defs/mdnsService"}, "maxItems": 256},
+        "watching": {"description": "With `watch`: the service types the calling generation now watches.", "type": "array", "items": {"$ref": "#/$defs/mdnsServiceType"}}
+      }
+    },
+    "event.org.ozma.controller.core.mdns.service_changed": {
+      "x-ozma-minor": 6,
+      "description": "A change of a service type some capability watches (`mdns.browse` with `watch`), fanned out to every subscriber of the topic: `added` (PTR seen), `updated` (SRV or TXT changed), `removed` (goodbye or expiry). `service` is the resolved service on `added` and `updated`, absent on `removed` or when it did not resolve. Not for the core's own announcements.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["service_type", "instance", "change"],
+      "properties": {
+        "service_type": {"$ref": "#/$defs/mdnsServiceType"},
+        "instance": {"type": "string", "minLength": 1, "maxLength": 255},
+        "change": {"enum": ["added", "updated", "removed"]},
+        "service": {"$ref": "#/$defs/mdnsService"}
+      }
+    }
+  }
+}

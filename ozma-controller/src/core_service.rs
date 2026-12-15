@@ -25,6 +25,7 @@
 //! | `nodes.list/get/upsert/remove`, `focus.activate/active/set_scenario` | the registry and focus owner (C2, C3) |
 //! | `nodes.update_display_outputs`, `nodes.update_audio_ports` | the registry, publishing `node.updated` |
 //! | `nodes.http`, `nodes.credential.*` | [`crate::node_gateway`] |
+//! | `mdns.browse` (+ `mdns.service_changed`; C8, proposed minor 6) | [`crate::core_mdns`] |
 //! | `focus.route_current` | the input-routing hook's last delivery |
 //! | `extensions.*`, `resources.*` | [`crate::core_ext`] |
 //! | `controller.info`, `capabilities.list/get`, `sessions.get`, `audit.append` | here |
@@ -132,6 +133,8 @@ pub struct ControllerCore {
     pub audit: Arc<CoreAudit>,
     pub info: ControllerInfo,
     pub routes: Arc<crate::core_nodes::RouteLog>,
+    /// The core's mDNS (C8), when it runs (`--core-mdns`).
+    pub mdns: OnceLock<Arc<crate::core_mdns::CoreMdns>>,
 }
 
 /// What [`ControllerCore::build`] needs.
@@ -197,6 +200,7 @@ impl ControllerCore {
                 public_origin,
             },
             routes: p.setup.nodes.routes.clone(),
+            mdns: OnceLock::new(),
         }))
     }
 
@@ -305,6 +309,9 @@ impl ControllerCore {
     pub fn sweep(&self) {
         self.extensions.sweep();
         self.nodes.sweep();
+        if let Some(m) = self.mdns.get() {
+            m.sweep();
+        }
         if let Some(h) = self.host.get() {
             for ev in self.resources.sweep(h) {
                 self.publish(TOPIC_RESOURCE_OWNER_CHANGED, ev);
@@ -446,6 +453,10 @@ impl ControllerCore {
             "nodes.credential.open" => self.nodes.open(&caller, generation, args)?,
             "nodes.credential.revoke" => self.nodes.revoke(&caller, args),
             "keys.backup_blob.export" | "keys.backup_blob.import" => self.services.keys.call(call.clone()).await?,
+            "mdns.browse" => match self.mdns.get() {
+                Some(m) => m.browse(&caller, generation, args).await?,
+                None => return Err(FaultError::new(Fault::Unavailable, "the core's mDNS is not running (--core-mdns)")),
+            },
             _ => self.services.call(call.clone()).await?,
         };
         Ok(CoreReply::Value(v))

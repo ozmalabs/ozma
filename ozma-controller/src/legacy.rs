@@ -68,17 +68,21 @@ pub fn core_subscriptions() -> Vec<&'static str> {
             .iter()
             .filter(|t| t.contains(".node.") || t.contains(".seat.") || t.ends_with(".focus.changed")),
     );
+    // C8: main.py's peer browser follows the core's `_ozma-ctrl._tcp`
+    // browse when the core runs mDNS (`--core-mdns`).
+    t.push(crate::core_mdns::TOPIC_MDNS_SERVICE_CHANGED);
     t
 }
 
 /// The core contract methods the legacy launcher calls (the registry
 /// client of main.py's `AppState` and `ScenarioManager`, C6's shim).
-pub const LEGACY_CORE_METHODS: [&str; 9] = [
+pub const LEGACY_CORE_METHODS: [&str; 10] = [
     "focus.activate",
     "focus.active",
     "focus.set_scenario",
     "legacy.audit.append",
     "legacy.nodes.snapshot",
+    "mdns.browse",
     "nodes.get",
     "nodes.list",
     "nodes.remove",
@@ -216,6 +220,7 @@ pub fn core_descriptor() -> CoreDescriptor {
         crate::core_settings::TOPIC_SETTINGS_CHANGED,
         crate::core_ext::TOPIC_RESOURCE_OWNER_CHANGED,
         crate::core_service::TOPIC_CAPABILITY_STATE_CHANGED,
+        crate::core_mdns::TOPIC_MDNS_SERVICE_CHANGED,
     ]);
     CoreDescriptor::from_value(&json!({
         "contract": {"major": 1, "minor": 4},

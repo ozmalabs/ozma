@@ -23,6 +23,11 @@ use serde_json::{json, Map, Value};
 /// The contract schema (core minor 5).
 pub const SCHEMA_JSON: &str = include_str!("../capabilities/core/contract.schema.json");
 
+/// C8's proposed additive delta (`mdns.browse`, `mdns.service_changed`,
+/// x-ozma-minor 6), merged into [`SCHEMA_JSON`]'s definitions until the
+/// generator adopts it (`gate/C8-RESULTS.md`, *Contract delta*).
+pub const MDNS_DELTA_JSON: &str = include_str!("../capabilities/core/mdns-delta.schema.json");
+
 /// The core contract minor this core serves.
 pub const CORE_MINOR: u32 = 5;
 
@@ -98,6 +103,9 @@ pub const METHODS: &[Operation] = &[
     op("identity.sign", 5, Callers::Only(&["msp-it", "mesh-connect", "identity-services"])),
     op("keys.backup_blob.export", 4, Callers::AdminOnBehalf(&["mesh-connect"])),
     op("keys.backup_blob.import", 4, Callers::AdminOnBehalf(&["mesh-connect"])),
+    // C8 (DISC-MDNS-CORE), proposed minor 6: served by the core's mDNS
+    // when it runs (`unavailable` otherwise).
+    op("mdns.browse", 6, Callers::Any),
     op("secrets.close", 3, Callers::Any),
     op("secrets.derive", 4, Callers::Any),
     op("secrets.mac", 4, Callers::Any),
@@ -132,8 +140,14 @@ pub struct Schema {
 impl Schema {
     fn new() -> Self {
         let v: Value = serde_json::from_str(SCHEMA_JSON).expect("embedded contract.schema.json");
+        let delta: Value = serde_json::from_str(MDNS_DELTA_JSON).expect("embedded mdns-delta.schema.json");
+        let mut defs = v["$defs"].as_object().cloned().unwrap_or_default();
+        for (k, d) in delta["$defs"].as_object().cloned().unwrap_or_default() {
+            // Additive only: the delta never replaces a contract definition.
+            defs.entry(k).or_insert(d);
+        }
         Schema {
-            defs: v["$defs"].as_object().cloned().unwrap_or_default(),
+            defs,
             cache: Mutex::new(HashMap::new()),
         }
     }
@@ -211,5 +225,25 @@ mod tests {
         assert_eq!(schema().check_request("nodes.get", &args(json!({"node_id": ".."}))).unwrap_err().fault, Fault::InvalidRequest);
         assert!(schema().check_request("nodes.get", &args(json!({"node_id": "n", "x": 1}))).is_err());
         assert!(schema().check_request("settings.set", &args(json!({"key": "grid.name", "value": {"a": 1}}))).is_ok());
+    }
+
+    #[test]
+    fn the_mdns_delta_is_additive_and_checked() {
+        let base: Value = serde_json::from_str(SCHEMA_JSON).unwrap();
+        let delta: Value = serde_json::from_str(MDNS_DELTA_JSON).unwrap();
+        for k in delta["$defs"].as_object().unwrap().keys() {
+            assert!(base["$defs"].get(k).is_none(), "{k} is already in the contract");
+        }
+        let args = |v: Value| v.as_object().unwrap().clone();
+        let ok = |v: Value| schema().check_request("mdns.browse", &args(v)).is_ok();
+        assert!(ok(json!({"service_type": "_ozma-ctrl._tcp.local."})));
+        assert!(ok(json!({"service_type": "_ozma._udp.local", "timeout_ms": 5000, "watch": true})));
+        assert!(!ok(json!({"service_type": "_ozma-ctrl._tcp.example."})));
+        assert!(!ok(json!({"service_type": "ozma._tcp.local."})));
+        assert!(!ok(json!({"service_type": "_ozma._udp.local.", "timeout_ms": 20000})));
+        assert!(!ok(json!({"service_type": "_ozma._udp.local.", "x": 1})));
+        let ev = json!({"service_type": "_ozma-ctrl._tcp.local.", "instance": "p._ozma-ctrl._tcp.local.", "change": "added",
+                        "service": {"instance": "p._ozma-ctrl._tcp.local.", "host": "p.local.", "port": 7380, "addresses": ["192.0.2.1"], "txt": {"k": "v", "f": null}}});
+        assert!(schema().check("event.org.ozma.controller.core.mdns.service_changed", &ev).unwrap().is_ok());
     }
 }
