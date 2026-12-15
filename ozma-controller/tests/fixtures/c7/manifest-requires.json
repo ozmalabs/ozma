@@ -1,0 +1,1859 @@
+{
+ "$comment": "Core requirements of the 25 capability manifests (C7 conformance input), extracted from /applications/data/projects/ozma/capabilities/*/manifest.json; see PROVENANCE.md.",
+ "capabilities": {
+  "audio": {
+   "contract": {
+    "major": 1,
+    "minor": 0
+   },
+   "provides": [
+    {
+     "contract": "org.ozma.controller.audio",
+     "major": 1,
+     "minor": 0
+    }
+   ],
+   "requires": [
+    {
+     "contract": "org.ozma.controller.core",
+     "major": 1,
+     "methods": [
+      "focus.active",
+      "nodes.get",
+      "nodes.http",
+      "nodes.list",
+      "nodes.update_audio_ports",
+      "settings.get"
+     ],
+     "min_minor": 4
+    }
+   ],
+   "resources": [
+    {
+     "access": "read",
+     "id": "settings",
+     "kind": "setting",
+     "name": "audio",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "egress": {
+      "profile": "audio-outputs"
+     },
+     "id": "audio-outputs",
+     "kind": "network",
+     "name": "VBAN send to nodes and outputs, AirPlay and network audio sinks",
+     "use": "exclusive"
+    }
+   ]
+  },
+  "automation": {
+   "contract": {
+    "major": 1,
+    "minor": 3
+   },
+   "provides": [
+    {
+     "contract": "org.ozma.controller.automation",
+     "major": 1,
+     "minor": 0
+    }
+   ],
+   "requires": [
+    {
+     "contract": "org.ozma.controller.core",
+     "major": 1,
+     "methods": [
+      "extensions.register",
+      "focus.activate",
+      "focus.active",
+      "focus.set_scenario",
+      "nodes.get",
+      "nodes.list",
+      "secrets.open",
+      "secrets.seal",
+      "secrets.unseal",
+      "settings.get",
+      "settings.set"
+     ],
+     "min_minor": 4
+    }
+   ],
+   "resources": [
+    {
+     "access": "read-write",
+     "id": "settings",
+     "kind": "setting",
+     "name": "automation",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "id": "workflow-credentials",
+     "kind": "secret",
+     "name": "automation/workflow-credentials",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "egress": {
+      "profile": "automation-workflows"
+     },
+     "id": "workflow-egress",
+     "kind": "network",
+     "name": "workflow HTTP and webhook effects",
+     "use": "exclusive"
+    }
+   ]
+  },
+  "broadcast": {
+   "contract": {
+    "major": 1,
+    "minor": 1
+   },
+   "provides": [
+    {
+     "contract": "org.ozma.controller.broadcast",
+     "major": 1,
+     "minor": 0
+    }
+   ],
+   "requires": [
+    {
+     "contract": "org.ozma.controller.core",
+     "major": 1,
+     "methods": [
+      "focus.active",
+      "nodes.get",
+      "nodes.list",
+      "secrets.close",
+      "secrets.open",
+      "secrets.seal",
+      "secrets.unseal",
+      "settings.get"
+     ],
+     "min_minor": 4
+    }
+   ],
+   "resources": [
+    {
+     "access": "read",
+     "id": "settings",
+     "kind": "setting",
+     "name": "broadcast",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "id": "moonlight-pairing-key",
+     "kind": "secret",
+     "name": "broadcast.moonlight-server-identity",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "id": "obs-password",
+     "kind": "secret",
+     "name": "broadcast.obs-password",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "egress": {
+      "profile": "obs-websocket"
+     },
+     "id": "obs-websocket",
+     "kind": "network",
+     "name": "OBS Studio obs-websocket",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "egress": {
+      "profile": "mesh-node-api"
+     },
+     "id": "node-sunshine",
+     "kind": "network",
+     "name": "Sunshine API on nodes and node HLS for session recording",
+     "use": "exclusive"
+    }
+   ]
+  },
+  "cameras": {
+   "contract": {
+    "major": 1,
+    "minor": 1
+   },
+   "provides": [
+    {
+     "contract": "org.ozma.controller.cameras",
+     "major": 1,
+     "minor": 0
+    }
+   ],
+   "requires": [
+    {
+     "contract": "org.ozma.controller.core",
+     "major": 1,
+     "methods": [
+      "nodes.get",
+      "nodes.list",
+      "secrets.close",
+      "secrets.derive",
+      "secrets.open",
+      "secrets.seal",
+      "secrets.unseal",
+      "settings.get"
+     ],
+     "min_minor": 4
+    }
+   ],
+   "resources": [
+    {
+     "access": "read",
+     "id": "settings",
+     "kind": "setting",
+     "name": "cameras",
+     "use": "exclusive"
+    },
+    {
+     "access": "read",
+     "id": "footage-key",
+     "kind": "secret",
+     "name": "cameras.footage",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "id": "recording-backend-credentials",
+     "kind": "secret",
+     "name": "cameras.recording-backends",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "egress": {
+      "profile": "camera-devices"
+     },
+     "id": "camera-rtsp",
+     "kind": "network",
+     "name": "IP cameras (RTSP, ONVIF, HTTP snapshots)",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "egress": {
+      "profile": "frigate"
+     },
+     "id": "frigate",
+     "kind": "network",
+     "name": "Frigate API (snapshots, recording config)",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "egress": {
+      "profile": "camera-recording-backends"
+     },
+     "id": "recording-backends",
+     "kind": "network",
+     "name": "footage storage backends (S3-compatible, SMB/NFS hosts)",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "egress": {
+      "profile": "camera-push-webhooks"
+     },
+     "id": "push-webhooks",
+     "kind": "network",
+     "name": "operator-configured camera push webhooks",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "egress": {
+      "profile": "ai-model-endpoints"
+     },
+     "id": "camera-advisor",
+     "kind": "network",
+     "name": "AI model endpoint for camera advice",
+     "use": "exclusive"
+    }
+   ]
+  },
+  "control-surfaces": {
+   "contract": {
+    "major": 1,
+    "minor": 0
+   },
+   "provides": [
+    {
+     "contract": "org.ozma.controller.control-surfaces",
+     "major": 1,
+     "minor": 0
+    }
+   ],
+   "requires": [
+    {
+     "contract": "org.ozma.controller.core",
+     "major": 1,
+     "methods": [
+      "focus.active",
+      "nodes.get",
+      "nodes.http",
+      "nodes.list"
+     ],
+     "min_minor": 2
+    }
+   ],
+   "resources": [
+    {
+     "access": "read",
+     "id": "settings",
+     "kind": "setting",
+     "name": "control-surfaces",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "egress": {
+      "profile": "osc-surfaces"
+     },
+     "id": "osc-feedback",
+     "kind": "network",
+     "name": "OSC feedback to the configured surface",
+     "use": "exclusive"
+    }
+   ]
+  },
+  "discovery": {
+   "contract": {
+    "major": 1,
+    "minor": 0
+   },
+   "provides": [
+    {
+     "contract": "org.ozma.controller.discovery",
+     "major": 1,
+     "minor": 0
+    }
+   ],
+   "requires": [
+    {
+     "contract": "org.ozma.controller.core",
+     "major": 1,
+     "methods": [
+      "controller.info",
+      "identity.public_keys",
+      "nodes.get",
+      "nodes.list",
+      "nodes.remove",
+      "nodes.upsert",
+      "settings.get"
+     ],
+     "min_minor": 3
+    }
+   ],
+   "resources": [
+    {
+     "access": "read",
+     "id": "settings",
+     "kind": "setting",
+     "name": "discovery",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "egress": {
+      "profile": "lan-discovery"
+     },
+     "id": "lan-probes",
+     "kind": "network",
+     "name": "LAN and PoE-subnet probes (ARP/ping sweep, RTSP, ONVIF, HTTP fingerprinting, protocol probes)",
+     "use": "exclusive"
+    }
+   ]
+  },
+  "grid": {
+   "contract": {
+    "major": 1,
+    "minor": 2
+   },
+   "provides": [
+    {
+     "contract": "org.ozma.controller.grid",
+     "major": 1,
+     "minor": 0
+    }
+   ],
+   "requires": [
+    {
+     "contract": "org.ozma.controller.core",
+     "major": 1,
+     "methods": [
+      "settings.get"
+     ],
+     "min_minor": 0
+    }
+   ],
+   "resources": [
+    {
+     "access": "read",
+     "id": "settings",
+     "kind": "setting",
+     "name": "grid",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "egress": {
+      "cidr": "0.0.0.0/0",
+      "ports": [
+       {
+        "from": 1,
+        "to": 65535
+       }
+      ],
+      "protocol": "tcp"
+     },
+     "id": "desk-health",
+     "kind": "network",
+     "name": "grid desk health polls",
+     "use": "exclusive"
+    }
+   ]
+  },
+  "home-iot": {
+   "contract": {
+    "major": 1,
+    "minor": 1
+   },
+   "provides": [
+    {
+     "contract": "org.ozma.controller.home-iot",
+     "major": 1,
+     "minor": 0
+    }
+   ],
+   "requires": [
+    {
+     "contract": "org.ozma.controller.core",
+     "major": 1,
+     "methods": [
+      "nodes.get",
+      "nodes.http",
+      "nodes.list",
+      "settings.get",
+      "settings.set"
+     ],
+     "min_minor": 2
+    }
+   ],
+   "resources": [
+    {
+     "access": "read-write",
+     "id": "settings",
+     "kind": "setting",
+     "name": "home-iot",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "id": "esphome-credentials",
+     "kind": "secret",
+     "name": "home-iot.esphome-device-credentials",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "id": "kdeconnect-identity",
+     "kind": "secret",
+     "name": "home-iot.kdeconnect-tls-identity",
+     "use": "exclusive"
+    },
+    {
+     "access": "read",
+     "id": "home-assistant-token",
+     "kind": "secret",
+     "name": "home-iot.home-assistant-token",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "egress": {
+      "profile": "esphome-devices"
+     },
+     "id": "esphome-devices",
+     "kind": "network",
+     "name": "ESPHome native API on enrolled devices (default tcp:6053)",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "egress": {
+      "profile": "home-assistant"
+     },
+     "id": "home-assistant",
+     "kind": "network",
+     "name": "Home Assistant REST and WebSocket API",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "egress": {
+      "profile": "kdeconnect-peers"
+     },
+     "id": "kdeconnect-peers",
+     "kind": "network",
+     "name": "KDE Connect phones and desktops on the LAN",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "egress": {
+      "profile": "rgb-outputs"
+     },
+     "id": "rgb-outputs",
+     "kind": "network",
+     "name": "WLED, Art-Net and Ambilight (Adalight/DRGB) UDP destinations",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "egress": {
+      "profile": "parity-nodes"
+     },
+     "id": "parity-nodes",
+     "kind": "network",
+     "name": "node API origins for the admin-only `node_url` form of the node RGB graph routes",
+     "use": "exclusive"
+    }
+   ]
+  },
+  "identity-services": {
+   "contract": {
+    "major": 1,
+    "minor": 4
+   },
+   "provides": [
+    {
+     "contract": "org.ozma.controller.identity-services",
+     "major": 1,
+     "minor": 0
+    }
+   ],
+   "requires": [
+    {
+     "contract": "org.ozma.controller.core",
+     "major": 1,
+     "methods": [
+      "identity.sign",
+      "secrets.close",
+      "secrets.open",
+      "secrets.seal",
+      "secrets.unseal",
+      "sessions.create",
+      "settings.get",
+      "users.get"
+     ],
+     "min_minor": 5
+    }
+   ],
+   "resources": [
+    {
+     "access": "read",
+     "id": "settings",
+     "kind": "setting",
+     "name": "identity-services",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "id": "vault-admin-token",
+     "kind": "secret",
+     "name": "identity-services.vaultwarden-admin-token",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "id": "vault-oidc-client-secret",
+     "kind": "secret",
+     "name": "identity-services.vaultwarden-oidc-client-secret",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "egress": {
+      "host": "127.0.0.1",
+      "port": 8222,
+      "protocol": "http"
+     },
+     "id": "vault-health",
+     "kind": "network",
+     "name": "Vaultwarden container health checks",
+     "use": "exclusive"
+    }
+   ]
+  },
+  "input": {
+   "contract": {
+    "major": 1,
+    "minor": 1
+   },
+   "provides": [
+    {
+     "contract": "org.ozma.controller.input",
+     "major": 1,
+     "minor": 0
+    }
+   ],
+   "requires": [
+    {
+     "contract": "org.ozma.controller.core",
+     "major": 1,
+     "methods": [
+      "focus.active",
+      "focus.route_current",
+      "nodes.get",
+      "nodes.list",
+      "secrets.seal",
+      "sessions.get",
+      "settings.get",
+      "settings.set"
+     ],
+     "min_minor": 4
+    }
+   ],
+   "resources": [
+    {
+     "access": "read-write",
+     "id": "settings",
+     "kind": "setting",
+     "name": "input",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "egress": {
+      "profile": "mesh-node-hid"
+     },
+     "id": "node-hid",
+     "kind": "network",
+     "name": "UDP HID reports to the active node",
+     "use": "exclusive"
+    }
+   ]
+  },
+  "media": {
+   "contract": {
+    "major": 1,
+    "minor": 2
+   },
+   "provides": [
+    {
+     "contract": "org.ozma.controller.media",
+     "major": 1,
+     "minor": 0
+    }
+   ],
+   "requires": [
+    {
+     "contract": "org.ozma.controller.core",
+     "major": 1,
+     "methods": [
+      "secrets.close",
+      "secrets.open",
+      "secrets.unseal",
+      "settings.get",
+      "users.authenticate",
+      "users.get"
+     ],
+     "min_minor": 4
+    }
+   ],
+   "resources": [
+    {
+     "access": "read",
+     "id": "settings",
+     "kind": "setting",
+     "name": "media",
+     "use": "exclusive"
+    },
+    {
+     "access": "read",
+     "id": "jellyfin-api-key",
+     "kind": "secret",
+     "name": "media.jellyfin-api-key",
+     "use": "exclusive"
+    },
+    {
+     "access": "read",
+     "id": "jellyfin-admin-api-key",
+     "kind": "secret",
+     "name": "media.jellyfin-admin-api-key",
+     "use": "exclusive"
+    },
+    {
+     "access": "read",
+     "id": "seerr-api-key",
+     "kind": "secret",
+     "name": "media.seerr-api-key",
+     "use": "exclusive"
+    },
+    {
+     "access": "read",
+     "id": "radarr-api-key",
+     "kind": "secret",
+     "name": "media.radarr-api-key",
+     "use": "exclusive"
+    },
+    {
+     "access": "read",
+     "id": "kodi-credentials",
+     "kind": "secret",
+     "name": "media.kodi-credentials",
+     "use": "exclusive"
+    },
+    {
+     "access": "read",
+     "id": "home-assistant-token",
+     "kind": "secret",
+     "name": "media.home-assistant-token",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "id": "content-ticket-key",
+     "kind": "secret",
+     "name": "media.content-ticket-key",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "egress": {
+      "profile": "media-jellyfin"
+     },
+     "id": "jellyfin",
+     "kind": "network",
+     "name": "Jellyfin server API (catalog, search, PlaybackInfo, admin)",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "egress": {
+      "profile": "media-seerr"
+     },
+     "id": "seerr",
+     "kind": "network",
+     "name": "Seerr API",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "egress": {
+      "profile": "media-radarr"
+     },
+     "id": "radarr",
+     "kind": "network",
+     "name": "Radarr queue API (GET only)",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "egress": {
+      "profile": "media-kodi"
+     },
+     "id": "kodi",
+     "kind": "network",
+     "name": "Kodi receivers (JSON-RPC)",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "egress": {
+      "profile": "media-home-assistant"
+     },
+     "id": "home-assistant",
+     "kind": "network",
+     "name": "Home Assistant API (TV power entity)",
+     "use": "exclusive"
+    }
+   ]
+  },
+  "mesh-connect": {
+   "contract": {
+    "major": 1,
+    "minor": 2
+   },
+   "provides": [
+    {
+     "contract": "org.ozma.controller.mesh-connect",
+     "major": 1,
+     "minor": 0
+    }
+   ],
+   "requires": [
+    {
+     "contract": "org.ozma.controller.core",
+     "major": 1,
+     "methods": [
+      "extensions.register",
+      "identity.public_keys",
+      "identity.rotate_mesh_ca",
+      "identity.set_mesh_ca_overlap",
+      "identity.sign",
+      "keys.backup_blob.export",
+      "keys.backup_blob.import",
+      "nodes.get",
+      "nodes.http",
+      "nodes.list",
+      "secrets.mac",
+      "secrets.open",
+      "secrets.seal",
+      "secrets.unseal",
+      "settings.get"
+     ],
+     "min_minor": 4
+    }
+   ],
+   "resources": [
+    {
+     "access": "read",
+     "id": "settings",
+     "kind": "setting",
+     "name": "mesh-connect",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "id": "connect-token",
+     "kind": "secret",
+     "name": "mesh-connect/connect-token",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "id": "wg-keys",
+     "kind": "secret",
+     "name": "mesh-connect/wg-keys",
+     "use": "exclusive"
+    },
+    {
+     "access": "read",
+     "id": "turn-secret",
+     "kind": "secret",
+     "name": "mesh-connect/turn-hmac",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "id": "mobile-ca",
+     "kind": "secret",
+     "name": "mesh-connect/mobile-ca",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "egress": {
+      "host": "connect.ozma.dev",
+      "port": 443,
+      "protocol": "https"
+     },
+     "id": "connect-api",
+     "kind": "network",
+     "name": "Ozma Connect API",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "egress": {
+      "profile": "mesh-peer-controllers"
+     },
+     "id": "peer-controllers",
+     "kind": "network",
+     "name": "peer controllers (WireGuard info exchange, peering)",
+     "use": "exclusive"
+    }
+   ]
+  },
+  "msp-it": {
+   "contract": {
+    "major": 1,
+    "minor": 2
+   },
+   "provides": [
+    {
+     "contract": "org.ozma.controller.msp-it",
+     "major": 1,
+     "minor": 0
+    }
+   ],
+   "requires": [
+    {
+     "contract": "org.ozma.controller.core",
+     "major": 1,
+     "methods": [
+      "controller.info",
+      "identity.sign",
+      "nodes.get",
+      "nodes.list",
+      "secrets.open",
+      "settings.get"
+     ],
+     "min_minor": 4
+    }
+   ],
+   "resources": [
+    {
+     "access": "read",
+     "id": "settings",
+     "kind": "setting",
+     "name": "msp-it",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "id": "integration-credentials",
+     "kind": "secret",
+     "name": "msp-it.integration-credentials",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "id": "license-keys",
+     "kind": "secret",
+     "name": "msp-it.license-keys",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "id": "component-node-credentials",
+     "kind": "secret",
+     "name": "msp-it.component-update-credentials",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "egress": {
+      "profile": "itsm-integrations"
+     },
+     "id": "itsm-external",
+     "kind": "network",
+     "name": "external ITSM systems (ServiceNow, Jira, ...) and AI triage model endpoints",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "egress": {
+      "profile": "mdm-providers"
+     },
+     "id": "mdm-providers",
+     "kind": "network",
+     "name": "Google Workspace, Microsoft Intune/Graph and Jamf APIs",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "egress": {
+      "profile": "cloud-admin-apis"
+     },
+     "id": "saas-discovery",
+     "kind": "network",
+     "name": "Google and Microsoft admin APIs for SaaS discovery",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "egress": {
+      "profile": "msp-client-controllers"
+     },
+     "id": "msp-clients",
+     "kind": "network",
+     "name": "client controllers of the MSP dashboard (health polls, bulk operations)",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "egress": {
+      "profile": "ota-update-source"
+     },
+     "id": "update-source",
+     "kind": "network",
+     "name": "OTA update manifests and artifacts",
+     "use": "exclusive"
+    }
+   ]
+  },
+  "network-services": {
+   "contract": {
+    "major": 1,
+    "minor": 1
+   },
+   "provides": [
+    {
+     "contract": "org.ozma.controller.network-services",
+     "major": 1,
+     "minor": 0
+    }
+   ],
+   "requires": [
+    {
+     "contract": "org.ozma.controller.core",
+     "major": 1,
+     "methods": [
+      "extensions.register",
+      "resources.clear_owner",
+      "resources.set_owner",
+      "secrets.open",
+      "settings.get"
+     ],
+     "min_minor": 4
+    }
+   ],
+   "resources": [
+    {
+     "access": "read",
+     "id": "settings",
+     "kind": "setting",
+     "name": "network-services",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "id": "credentials",
+     "kind": "secret",
+     "name": "network-services.credentials",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "id": "tls-keys",
+     "kind": "secret",
+     "name": "network-services.tls",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "egress": {
+      "host": "localhost",
+      "port": 2019,
+      "protocol": "http"
+     },
+     "id": "caddy-admin",
+     "kind": "network",
+     "name": "Caddy admin API",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "egress": {
+      "profile": "proxied-service-backends"
+     },
+     "id": "service-backends",
+     "kind": "network",
+     "name": "registered service backends (service proxy and local proxy upstreams)",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "egress": {
+      "profile": "network-scan-targets"
+     },
+     "id": "scan-targets",
+     "kind": "network",
+     "name": "network scan targets (nmap, nuclei) and OpenVAS/Nessus servers",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "egress": {
+      "profile": "ddns-providers"
+     },
+     "id": "ddns-providers",
+     "kind": "network",
+     "name": "dynamic DNS provider APIs (Cloudflare, Namecheap, DuckDNS, No-IP, Dynu, Gandi) and public-IP lookups",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "egress": {
+      "profile": "dns-probes"
+     },
+     "id": "dns-probes",
+     "kind": "network",
+     "name": "DNS integrity probes (resolvers, DoH, captive-portal checks)",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "egress": {
+      "profile": "speedtest-servers"
+     },
+     "id": "speedtest",
+     "kind": "network",
+     "name": "WAN speed test servers",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "egress": {
+      "profile": "router-management"
+     },
+     "id": "router-integrations",
+     "kind": "network",
+     "name": "MikroTik/RouterOS and OpenWrt management APIs",
+     "use": "exclusive"
+    }
+   ]
+  },
+  "nodes-proxy": {
+   "contract": {
+    "major": 1,
+    "minor": 3
+   },
+   "provides": [
+    {
+     "contract": "org.ozma.controller.nodes-proxy",
+     "major": 1,
+     "minor": 0
+    }
+   ],
+   "requires": [
+    {
+     "contract": "org.ozma.controller.core",
+     "major": 1,
+     "methods": [
+      "controller.info",
+      "nodes.credential.open",
+      "nodes.get",
+      "nodes.http",
+      "nodes.list",
+      "nodes.update_display_outputs"
+     ],
+     "min_minor": 3
+    }
+   ],
+   "resources": []
+  },
+  "observability": {
+   "contract": {
+    "major": 1,
+    "minor": 0
+   },
+   "provides": [
+    {
+     "contract": "org.ozma.controller.observability",
+     "major": 1,
+     "minor": 0
+    }
+   ],
+   "requires": [
+    {
+     "contract": "org.ozma.controller.core",
+     "major": 1,
+     "methods": [
+      "nodes.get",
+      "nodes.http",
+      "nodes.list",
+      "secrets.close",
+      "secrets.open",
+      "secrets.unseal",
+      "settings.get"
+     ],
+     "min_minor": 4
+    }
+   ],
+   "resources": [
+    {
+     "access": "read",
+     "id": "settings",
+     "kind": "setting",
+     "name": "observability",
+     "use": "exclusive"
+    },
+    {
+     "access": "read",
+     "id": "credentials",
+     "kind": "secret",
+     "name": "observability/credentials",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "egress": {
+      "profile": "mesh-node-api"
+     },
+     "id": "node-probe",
+     "kind": "network",
+     "name": "TCP connect latency probe to node API ports",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "egress": {
+      "profile": "notification-destinations"
+     },
+     "id": "notification-destinations",
+     "kind": "network",
+     "name": "webhook, Slack, Discord, SMTP and messaging channel endpoints",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "egress": {
+      "profile": "metrics-exporters"
+     },
+     "id": "metrics-exporters",
+     "kind": "network",
+     "name": "Datadog, InfluxDB, syslog and StatsD exporters",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "egress": {
+      "profile": "ozma-telemetry"
+     },
+     "id": "telemetry",
+     "kind": "network",
+     "name": "opt-in telemetry report",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "egress": {
+      "profile": "observability-supervisor"
+     },
+     "id": "supervisor-status",
+     "kind": "network",
+     "name": "supervisor status document",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "egress": {
+      "profile": "camera-snapshots"
+     },
+     "id": "camera-snapshots",
+     "kind": "network",
+     "name": "alert camera snapshot URLs",
+     "use": "exclusive"
+    }
+   ]
+  },
+  "plugins": {
+   "contract": {
+    "major": 1,
+    "minor": 1
+   },
+   "provides": [
+    {
+     "contract": "org.ozma.controller.plugins",
+     "major": 1,
+     "minor": 0
+    }
+   ],
+   "requires": [
+    {
+     "contract": "org.ozma.controller.core",
+     "major": 1,
+     "methods": [
+      "secrets.open",
+      "settings.get"
+     ],
+     "min_minor": 4
+    }
+   ],
+   "resources": [
+    {
+     "access": "read-write",
+     "egress": {
+      "profile": "proxied-service-backends"
+     },
+     "id": "share-backends",
+     "kind": "network",
+     "name": "shared service backends (Audiobookshelf, Frigate, Home Assistant, Immich, Jellyfin admin APIs)",
+     "use": "exclusive"
+    }
+   ]
+  },
+  "power-devices": {
+   "contract": {
+    "major": 1,
+    "minor": 1
+   },
+   "provides": [
+    {
+     "contract": "org.ozma.controller.power-devices",
+     "major": 1,
+     "minor": 0
+    }
+   ],
+   "requires": [
+    {
+     "contract": "org.ozma.controller.core",
+     "major": 1,
+     "methods": [
+      "nodes.get",
+      "nodes.http",
+      "settings.get",
+      "settings.set"
+     ],
+     "min_minor": 2
+    }
+   ],
+   "resources": [
+    {
+     "access": "read-write",
+     "id": "settings",
+     "kind": "setting",
+     "name": "power-devices",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "egress": {
+      "profile": "lan-broadcast-wol"
+     },
+     "id": "wol",
+     "kind": "network",
+     "name": "Wake-on-LAN UDP broadcast",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "egress": {
+      "profile": "power-devices-network"
+     },
+     "id": "devices-network",
+     "kind": "network",
+     "name": "NUT upsd (default localhost:3493), HTTP and MQTT motion devices",
+     "use": "exclusive"
+    }
+   ]
+  },
+  "remote-access": {
+   "contract": {
+    "major": 1,
+    "minor": 1
+   },
+   "provides": [
+    {
+     "contract": "org.ozma.controller.remote-access",
+     "major": 1,
+     "minor": 0
+    }
+   ],
+   "requires": [
+    {
+     "contract": "org.ozma.controller.core",
+     "major": 1,
+     "methods": [
+      "focus.active",
+      "nodes.credential.open",
+      "nodes.credential.revoke",
+      "nodes.get",
+      "nodes.http",
+      "nodes.list",
+      "secrets.close",
+      "secrets.open",
+      "secrets.seal",
+      "secrets.unseal",
+      "settings.get",
+      "users.authenticate",
+      "users.find"
+     ],
+     "min_minor": 4
+    }
+   ],
+   "resources": [
+    {
+     "access": "read",
+     "id": "settings",
+     "kind": "setting",
+     "name": "remote-access",
+     "use": "exclusive"
+    },
+    {
+     "access": "read",
+     "id": "bastion-host-key",
+     "kind": "secret",
+     "name": "remote-access/ssh-host-key",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "egress": {
+      "profile": "core-node-gateway"
+     },
+     "id": "node-gateway",
+     "kind": "network",
+     "name": "node display snapshots through the core node gateway",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "egress": {
+      "profile": "guacamole"
+     },
+     "id": "guacamole",
+     "kind": "network",
+     "name": "Guacamole/guacd deployment and API",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "egress": {
+      "profile": "video-streams-media"
+     },
+     "id": "snapshot-media",
+     "kind": "network",
+     "name": "video-streams snapshot references (media listener)",
+     "use": "exclusive"
+    }
+   ]
+  },
+  "rpa-vision": {
+   "contract": {
+    "major": 1,
+    "minor": 0
+   },
+   "provides": [
+    {
+     "contract": "org.ozma.controller.rpa-vision",
+     "major": 1,
+     "minor": 0
+    }
+   ],
+   "requires": [
+    {
+     "contract": "org.ozma.controller.core",
+     "major": 1,
+     "methods": [
+      "focus.active",
+      "nodes.credential.open",
+      "nodes.credential.revoke",
+      "nodes.get",
+      "nodes.http",
+      "nodes.list",
+      "secrets.open",
+      "settings.get"
+     ],
+     "min_minor": 4
+    }
+   ],
+   "resources": [
+    {
+     "access": "read",
+     "id": "settings",
+     "kind": "setting",
+     "name": "rpa-vision",
+     "use": "exclusive"
+    },
+    {
+     "access": "read",
+     "id": "vision-keys",
+     "kind": "secret",
+     "name": "rpa-vision/vision-providers",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "egress": {
+      "profile": "mesh-node-vnc"
+     },
+     "id": "node-vnc",
+     "kind": "network",
+     "name": "node VNC displays (agent frame capture)",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "egress": {
+      "profile": "core-node-gateway"
+     },
+     "id": "node-gateway",
+     "kind": "network",
+     "name": "node screenshots through the core node gateway",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "egress": {
+      "profile": "vision-providers"
+     },
+     "id": "vision-providers",
+     "kind": "network",
+     "name": "Ollama and other configured vision providers",
+     "use": "exclusive"
+    }
+   ]
+  },
+  "screens": {
+   "contract": {
+    "major": 1,
+    "minor": 2
+   },
+   "provides": [
+    {
+     "contract": "org.ozma.controller.screens",
+     "major": 1,
+     "minor": 0
+    }
+   ],
+   "requires": [
+    {
+     "contract": "org.ozma.controller.core",
+     "major": 1,
+     "methods": [
+      "focus.active",
+      "nodes.get",
+      "nodes.list",
+      "secrets.open",
+      "settings.get",
+      "settings.set"
+     ],
+     "min_minor": 4
+    }
+   ],
+   "resources": [
+    {
+     "access": "read-write",
+     "id": "settings",
+     "kind": "setting",
+     "name": "screens",
+     "use": "exclusive"
+    },
+    {
+     "access": "read",
+     "id": "wallpaper-keys",
+     "kind": "secret",
+     "name": "screens/wallpaper-providers",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "egress": {
+      "profile": "screen-devices"
+     },
+     "id": "display-devices",
+     "kind": "network",
+     "name": "UDP and WLED screen and LED drivers",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "egress": {
+      "profile": "wallpaper-providers"
+     },
+     "id": "wallpaper-providers",
+     "kind": "network",
+     "name": "Unsplash, Pexels and Bing wallpaper APIs",
+     "use": "exclusive"
+    }
+   ]
+  },
+  "security-filtering": {
+   "contract": {
+    "major": 1,
+    "minor": 1
+   },
+   "provides": [
+    {
+     "contract": "org.ozma.controller.security-filtering",
+     "major": 1,
+     "minor": 0
+    }
+   ],
+   "requires": [
+    {
+     "contract": "org.ozma.controller.core",
+     "major": 1,
+     "methods": [
+      "secrets.open",
+      "settings.get"
+     ],
+     "min_minor": 4
+    }
+   ],
+   "resources": [
+    {
+     "access": "read",
+     "id": "settings",
+     "kind": "setting",
+     "name": "security-filtering",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "id": "credentials",
+     "kind": "secret",
+     "name": "security-filtering.credentials",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "egress": {
+      "profile": "threat-intel-feeds"
+     },
+     "id": "threat-feeds",
+     "kind": "network",
+     "name": "threat intelligence feeds (CISA KEV, ACSC, HIBP, crt.sh, GitHub raw)",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "egress": {
+      "profile": "dns-blocklist-sources"
+     },
+     "id": "dns-blocklists",
+     "kind": "network",
+     "name": "DNS block-list sources (firebog, GitHub raw)",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "egress": {
+      "profile": "email-posture-checks"
+     },
+     "id": "email-posture",
+     "kind": "network",
+     "name": "DNS lookups and MTA-STS policy fetches for monitored domains",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "egress": {
+      "profile": "cloud-admin-apis"
+     },
+     "id": "cloud-dlp",
+     "kind": "network",
+     "name": "Microsoft Graph and Google Workspace admin APIs for DLP",
+     "use": "exclusive"
+    }
+   ]
+  },
+  "storage-backup": {
+   "contract": {
+    "major": 1,
+    "minor": 1
+   },
+   "provides": [
+    {
+     "contract": "org.ozma.controller.storage-backup",
+     "major": 1,
+     "minor": 0
+    }
+   ],
+   "requires": [
+    {
+     "contract": "org.ozma.controller.core",
+     "major": 1,
+     "methods": [
+      "nodes.get",
+      "nodes.http",
+      "nodes.list",
+      "secrets.open",
+      "settings.get"
+     ],
+     "min_minor": 4
+    }
+   ],
+   "resources": [
+    {
+     "access": "read",
+     "id": "settings",
+     "kind": "setting",
+     "name": "storage-backup",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "id": "cloud-backup-credentials",
+     "kind": "secret",
+     "name": "storage-backup.cloud-backup-credentials",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "id": "file-sharing-passwords",
+     "kind": "secret",
+     "name": "storage-backup.file-sharing-users",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "egress": {
+      "profile": "mesh-sync-peers"
+     },
+     "id": "mesh-sync-peers",
+     "kind": "network",
+     "name": "peer controllers and nodes for mesh sync blocks and indexes",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "egress": {
+      "profile": "connect-backup"
+     },
+     "id": "connect-backup",
+     "kind": "network",
+     "name": "Connect backup endpoint for zfs send (connect_backup_url)",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "egress": {
+      "profile": "cloud-backup-remotes"
+     },
+     "id": "cloud-apis",
+     "kind": "network",
+     "name": "Microsoft Graph, Google Workspace APIs and rclone remotes",
+     "use": "exclusive"
+    }
+   ]
+  },
+  "video-streams": {
+   "contract": {
+    "major": 1,
+    "minor": 3
+   },
+   "provides": [
+    {
+     "contract": "org.ozma.controller.video-streams",
+     "major": 1,
+     "minor": 0
+    }
+   ],
+   "requires": [
+    {
+     "contract": "org.ozma.controller.core",
+     "major": 1,
+     "methods": [
+      "focus.active",
+      "nodes.credential.open",
+      "nodes.credential.revoke",
+      "nodes.get",
+      "nodes.http",
+      "nodes.list",
+      "settings.get"
+     ],
+     "min_minor": 2
+    }
+   ],
+   "resources": [
+    {
+     "access": "read",
+     "id": "settings",
+     "kind": "setting",
+     "name": "video-streams",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "egress": {
+      "profile": "core-node-gateway"
+     },
+     "id": "node-api",
+     "kind": "network",
+     "name": "node HTTP API for media bytes (HLS, snapshot, soft-node MJPEG) through the core node gateway",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "egress": {
+      "profile": "mesh-node-vnc"
+     },
+     "id": "node-vnc",
+     "kind": "network",
+     "name": "node VNC displays",
+     "use": "exclusive"
+    },
+    {
+     "access": "read-write",
+     "egress": {
+      "profile": "video-stream-routes"
+     },
+     "id": "stream-route-endpoints",
+     "kind": "network",
+     "name": "operator-configured stream route inputs and outputs (RTSP, RTP, SRT, RTMP, NDI)",
+     "use": "exclusive"
+    }
+   ]
+  },
+  "voice": {
+   "contract": {
+    "major": 1,
+    "minor": 1
+   },
+   "provides": [
+    {
+     "contract": "org.ozma.controller.voice",
+     "major": 1,
+     "minor": 0
+    }
+   ],
+   "requires": [
+    {
+     "contract": "org.ozma.controller.core",
+     "major": 1,
+     "methods": [
+      "settings.get"
+     ],
+     "min_minor": 0
+    }
+   ],
+   "resources": [
+    {
+     "access": "read",
+     "id": "settings",
+     "kind": "setting",
+     "name": "voice",
+     "use": "exclusive"
+    },
+    {
+     "access": "read",
+     "id": "seerr-api-key",
+     "kind": "secret",
+     "name": "voice.seerr-api-key",
+     "use": "exclusive"
+    },
+    {
+     "access": "read",
+     "id": "jellyfin-token",
+     "kind": "secret",
+     "name": "voice.jellyfin-token",
+     "use": "exclusive"
+    }
+   ]
+  }
+ },
+ "digests": {
+  "capabilities/audio/manifest.json": "7fbc40f7cf99518053843a5f252a76582021fcc6350d6c41ce5f218907d073af",
+  "capabilities/automation/manifest.json": "1742189ee6abd4446fe0e8c72850225a62c41e775bcc81f7ed62704c754176ca",
+  "capabilities/broadcast/manifest.json": "d51dbd286931582b400ac8d3cdd39436c492d59b15eebdf190185db40f981892",
+  "capabilities/cameras/manifest.json": "10e9c8b725badb90e9082418c1c8c82d29d7fc8dd44a9bab001a71c81514b254",
+  "capabilities/control-surfaces/manifest.json": "d2c6f8a588a215bdb12e1eca65efc4c3ca8c4a4a0608f9f0e66b2493f56a5607",
+  "capabilities/discovery/manifest.json": "0520ca2e68504867d342c3868521a35c59409a3be3cea0539fd259966727bffa",
+  "capabilities/grid/manifest.json": "8706bb7c3e5461049e9e6a09e95990397e084b1b652528ebb0b48a8a2294bbc3",
+  "capabilities/home-iot/manifest.json": "da66ca881dedad92841a908c8ffdee0541e553e872f89ddc22de0f9bb6869633",
+  "capabilities/identity-services/manifest.json": "7b554b77a0de566db0fc95487a3ff0a693bd565709b176a10c357ed98935d886",
+  "capabilities/input/manifest.json": "616d01b91bf66d6ef44b85aaab4f6fdc22ccf3700160651ad2168c75dc2236c9",
+  "capabilities/media/manifest.json": "58d57ea1c5a013801ba5eec79e05f9eeef904726484eb1dab830fd7522351588",
+  "capabilities/mesh-connect/manifest.json": "0a89cc2f379bfeb7bbb1041ee76bee8b5c5ce7c4cfa193ee04b2f4d764d7e600",
+  "capabilities/msp-it/manifest.json": "2238f62224d01b4259c958c06e4ebfe2876cbff97edaab23635fa9f2d46ec7f0",
+  "capabilities/network-services/manifest.json": "ff2c00d6cacea82905210eeba41757ca1ab2faa7c23b6b0b746f47844a9ff7eb",
+  "capabilities/nodes-proxy/manifest.json": "c25e938d76d2f26b2a96fa565282fe396f6f7d2bcba874338a56ff59b782897c",
+  "capabilities/observability/manifest.json": "0dc1159c20ed95928b1b41f6d766463f57ef52b17ba8ea3ef2ec99e4206227a2",
+  "capabilities/plugins/manifest.json": "12b27c450968576e6b0176bb11c02c1ea3bbb88140f78170e9e383afc69b6622",
+  "capabilities/power-devices/manifest.json": "4cb142c7eab7b8df9804abb23218cf9d6311e4b43d7e2b33d128625c68258c12",
+  "capabilities/remote-access/manifest.json": "a6ea767c7915019e7c2db2cefeb13d1754b8905a89f60b2d8ccfbe2404964182",
+  "capabilities/rpa-vision/manifest.json": "2f70016600af18a862266a518f48e0a5b1f36fd249649db676d52ca71f866b57",
+  "capabilities/screens/manifest.json": "247e4387d8f909e1d8fb8387d9f335b28112c4f55c2b1598d5f58b8764d48468",
+  "capabilities/security-filtering/manifest.json": "5dbc3c3eb2011a8d2ade7f70a45f5f137853fc99f16c96739bf8115bf867aa85",
+  "capabilities/storage-backup/manifest.json": "e88a1cb9295b0c70daa031f894c6e34d52b4c2637ba82d1de0312f4fce29d475",
+  "capabilities/video-streams/manifest.json": "4f8e805553c5f5dd0c843c41683c88d1313db4b6103adeca21e87a11f36f7274",
+  "capabilities/voice/manifest.json": "077e319cf868f87a3887dbf9ce0790e9c348e6e760168ee23a7f92c3e17b6bfa"
+ }
+}

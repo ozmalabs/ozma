@@ -36,3 +36,8 @@ http-body-util = { workspace = true }
 tracing-subscriber = { workspace = true }
 # B5 suites: schema-check the RPC and event payloads the stubs exchange.
 jsonschema = { version = "0.64", default-features = false }
+
+# C7: `ozma-controller/tests/b5_real_core.rs` builds the B5 suites with
+# `cfg(b5_real_core)` (its build script) to run them against the real core.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(b5_real_core)'] }

@@ -391,7 +391,8 @@ pub fn python() -> String {
 /// Run the Python helper (the A4 reference checker) with a JSON request.
 pub fn run_python(request: &Value) -> Result<Value, String> {
     use std::io::Write;
-    let helper = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/b5_support/a4_checker.py");
+    // `ozma-capability` (or a sibling crate including these suites, C7).
+    let helper = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../ozma-capability/tests/b5_support/a4_checker.py");
     let tool = sdk_dir().join("tools/controller_capability.py");
     if !tool.exists() {
         return Err(format!("{} not found", tool.display()));
@@ -907,9 +908,42 @@ async fn run_call(results: &PlanResults, label: &str, spec: &CallSpec, request_i
 
 /// The core's contract, stubbed: schema-checked arguments, schema-valid
 /// answers, every call recorded with its delegated authority.
+///
+/// With a real core (`real`, C7: the suites included by
+/// `ozma-controller/tests/b5_real_core.rs`, built with `cfg(b5_real_core)`),
+/// every call goes to the integrated core first. Its answer is passed on
+/// when it is schema-valid under the input set's contract; otherwise (a
+/// fault, or an answer in a newer contract minor's shape) the stub's sample
+/// stands in, so the routing assertions keep their meaning, and the real
+/// outcome is recorded in [`RealCoreOutcome`] for the report.
 pub struct CoreStub {
     schemas: Arc<Schemas>,
     rec: Arc<Recorder>,
+    real: Option<Arc<dyn CoreService>>,
+}
+
+/// What the real core answered one call (B5 against the real core, C7).
+#[derive(Debug, Clone)]
+pub struct RealCoreOutcome {
+    pub caller: String,
+    pub method: String,
+    pub args_valid: Option<Result<(), String>>,
+    /// `ok`, `ok-newer-shape` or the fault name.
+    pub outcome: String,
+    pub passed_on: bool,
+}
+
+pub static REAL_CORE_OUTCOMES: Mutex<Vec<RealCoreOutcome>> = Mutex::new(Vec::new());
+
+/// The real core for this test binary, if it has one.
+#[cfg(b5_real_core)]
+fn real_core(host_cell: Arc<OnceLock<Host>>) -> Option<Arc<dyn CoreService>> {
+    Some(crate::real_core(host_cell))
+}
+
+#[cfg(not(b5_real_core))]
+fn real_core(_host_cell: Arc<OnceLock<Host>>) -> Option<Arc<dyn CoreService>> {
+    None
 }
 
 #[async_trait]
@@ -931,9 +965,39 @@ impl CoreService for CoreStub {
             session: call.delegated.as_ref().and_then(|d| d.session.as_ref().map(|s| s.as_wire().to_string())),
         });
         self.rec.notify.notify_waiters();
-        self.schemas
+        let sample = self
+            .schemas
             .sample("core", &format!("rpc.{}.response", call.method))
-            .ok_or_else(|| FaultError::new(Fault::Unsupported, format!("core has no method {}", call.method)))
+            .ok_or_else(|| FaultError::new(Fault::Unsupported, format!("core has no method {}", call.method)));
+        let Some(real) = &self.real else { return sample };
+        let caller = call.caller.capability.clone();
+        let method = call.method.clone();
+        let args_valid = self.schemas.check("core", &format!("rpc.{method}.request"), &args);
+        let r = real.call(call).await;
+        let (outcome, passed) = match &r {
+            Ok(v) => match self.schemas.check("core", &format!("rpc.{method}.response"), v) {
+                Some(Ok(())) | None => ("ok".to_string(), true),
+                Some(Err(_)) => ("ok-newer-shape".to_string(), false),
+            },
+            Err(e) => (ozma_capability::fault::fault_name(e.fault).to_string(), false),
+        };
+        {
+            let mut all = REAL_CORE_OUTCOMES.lock().unwrap();
+            all.push(RealCoreOutcome { caller, method, args_valid, outcome, passed_on: passed });
+            let rows: Vec<Value> = all
+                .iter()
+                .map(|o| json!({"caller": o.caller, "method": o.method, "args_valid": o.args_valid.as_ref().map(|r| r.is_ok()),
+                                "outcome": o.outcome, "passed_on": o.passed_on}))
+                .collect();
+            let name = format!("real-core-{}", module_path!().replace("::", "-"));
+            let path = results_dir().join(format!("{name}.json"));
+            let _ = std::fs::write(&path, serde_json::to_vec_pretty(&json!({"calls": rows})).unwrap());
+        }
+        if passed {
+            r
+        } else {
+            sample
+        }
     }
 }
 
@@ -1025,7 +1089,10 @@ impl Fixture {
         let mut config = HostConfig::new(inputs.core_descriptor());
         config.route_policy = inputs.route_policy();
         config.event_queue = options.event_queue;
-        let host = Host::new(config, verifier(), Arc::new(CoreStub { schemas: schemas.clone(), rec: rec.clone() }));
+        let host_cell = Arc::new(OnceLock::new());
+        let real = real_core(host_cell.clone());
+        let host = Host::new(config, verifier(), Arc::new(CoreStub { schemas: schemas.clone(), rec: rec.clone(), real }));
+        let _ = host_cell.set(host.clone());
         let order = inputs.admission_order().expect("admission order");
         let mut docs = BTreeMap::new();
         let mut tickets = BTreeMap::new();
