@@ -1,17 +1,18 @@
 # ozma-controller
 
-Rust controller core, plan nodes B3 and P1 (`docs/controller-capability-migration-plan.md`).
-It serves the controller API and forwards every route, HTTP and WebSocket, to
-the unchanged Python controller, which runs as one capability with ID
-`legacy` over the capability contract (`ozma-capability`, A4.3). Capabilities
+Rust controller core, plan nodes B3, P1, B6 and INT-1
+(`docs/controller-capability-migration-plan.md`). It serves the controller
+API: the core authenticates every request (C1) and serves auth, users, the
+node registry, node tokens and focus itself (C2, C3, N3), with every key in
+its key store (C4, C4.1); every other route, HTTP and WebSocket, goes to the
+unchanged Python controller, which runs as one capability with ID `legacy`
+over the capability contract (`ozma-capability`, A4.4). Capabilities
 split out of it (grid, discovery so far) can instead be served by their own
 Python or Rust implementations, selected per capability by core-local
 configuration and switched at run time (B6).
 
-Status: development scaffolding. Without `--core-auth` the Python
-controller still owns every route and authenticates every request. With
-`--core-auth` (C1, experimental) the core authenticates and serves the
-token and user routes; see "Core authentication" below.
+Status: development scaffolding. See "Core authentication" and "Core node
+registry and focus" below; `gate/INT1-RESULTS.md` has the INT-1 gates.
 
 ## Run
 
@@ -33,7 +34,8 @@ target/release/ozma-controller \
 | `--python` | `OZMA_CONTROLLER_PYTHON` | `python3` (from `PATH`) | Interpreter with the controller requirements, a uvicorn WebSocket library and `jsonschema`. |
 | `--controller-dir` | `OZMA_CONTROLLER_DIR` | `controller` | Directory holding `main.py`; the worker's working directory. |
 | `--capability-sdk` | `OZMA_CAPABILITY_PYTHON_SRC` | unset | Prepended to `PYTHONPATH` when `ozma_capability` is not installed. |
-| `--core-auth` | `OZMA_CONTROLLER_CORE_AUTH` | off | EXPERIMENTAL (C1): the core authenticates (below). Without it the transitional pass-through applies; the `legacy_passthrough` setting is gone. |
+| `--core-auth` | `OZMA_CONTROLLER_CORE_AUTH` | on | The core authenticates (C1, below). Accepted for existing command lines; `false` is refused since INT-1 removed the B3 credential pass-through. |
+| `--legacy-node-tokens` | `OZMA_CONTROLLER_LEGACY_NODE_TOKENS` | on | Also write the plain Python-layout `node_tokens.json` (and `nodes_meta.json`) after every registry change, beside the core's sealed store, while main.py still reads them (C6 turns it off). |
 | `--connect-timeout-secs` | `OZMA_CONTROLLER_CONNECT_TIMEOUT_SECS` | 180 | Time for main.py to import and start its services before it connects. |
 | `--stop-timeout-secs` | `OZMA_CONTROLLER_STOP_TIMEOUT_SECS` | 30 | SIGTERM to SIGKILL for the worker. |
 | `--core-config` | `OZMA_CONTROLLER_CORE_CONFIG` | unset | Core-local JSON configuration (implementation per capability, leases, the legacy auth shim, CORS, error profile; below). Re-read on SIGHUP. |
@@ -54,10 +56,12 @@ gate uses (`gate/run_gate.sh`): main.py also binds fixed ports (below).
   ASGI adapter. Configuration, managers, background services, signal
   handling and the shutdown sequence are main.py's own. When the core closes
   the connection, the worker SIGTERMs itself so main.py shuts down.
-* **Manifest.** `legacy.read` (`/{rest:path}`: GET, HEAD, OPTIONS),
-  `legacy.write` (`/{rest:path}`: POST, PUT, PATCH, DELETE) and `legacy.ws`
-  (WebSocket, `/_ozma/legacy/ws`), all `auth: none`, 300 s deadlines;
-  `artifact_sha256` is the launcher's SHA-256. The A4 grammar has no
+* **Manifest.** ABI 1.1. The route table of C1's legacy policy (below,
+  "Legacy routes") without the paths the core serves, plus the launcher's
+  core-only control paths; 300 s deadlines; `artifact_sha256` is the
+  launcher's SHA-256. It requires the core methods the launcher's registry
+  shim calls and subscribes to the core's user, node, seat and focus
+  topics. The A4 grammar has no
   template for `/`, a trailing slash or an empty segment, and one route per
   method cannot be both HTTP and WebSocket, so the edge sends such paths and
   every WebSocket upgrade on a static tunnel path with the raw path in
@@ -76,32 +80,25 @@ gate uses (`gate/run_gate.sh`): main.py also binds fixed ports (below).
   Worker output goes to `<state>/workloads/logs/legacy.log`, not to the
   core's stderr. If the supervisor gives up (budget spent, or lost), the
   core exits non-zero.
-* **Core table.** ABI 1.0, no topics, no reserved routes: the 56 routes
-  `capabilities/core/core.json` reserves are forwarded too, since the core
-  serves none of them before C1.
+* **Core table.** ABI 1.1; the topics the core publishes (users, nodes,
+  seats, focus); reserved routes: the auth-token and user routes (C1) and
+  the 18 `/api/v1/nodes` routes of `capabilities/core/core.json` (copy in
+  `capabilities/core/`, `PROVENANCE.md`). The other reserved routes of
+  `core.json` (status, events, seats, audit, components, guests, keys,
+  shares, UI) still reach the legacy capability.
 * **Faults.** Through `ozma_capability::edge` (`http_status`). While the
   worker restarts, routes answer 503 `unavailable`.
 
-## Transitional credential pass-through (without `--core-auth`)
+## Credential pass-through (removed at INT-1)
 
-The pass-through is core-local behaviour that applies only to the
-capability `legacy`, on exactly when `--core-auth` is off (the
-`legacy_passthrough` setting was removed at C1). It is not a manifest field
-or a contract change. With it on:
-
-* legacy routes are `auth: none` at the edge, admitted by the local route
-  policy `{"unauthenticated": {"legacy": {"write_routes": ["legacy.write", "legacy.ws"]}}}`,
-  and the edge requires no principal;
-* `authorization`, `cookie` and `proxy-authorization`, which the host strips
-  by contract, travel as `x-ozma-legacy-credential-<name>`, and the TCP peer
-  and local address as `x-ozma-legacy-client-{host,port}` and
-  `x-ozma-legacy-server-{host,port}`. The launcher turns them back into the
-  original headers, `scope["client"]` and `scope["server"]`. The client
-  address matters: main.py's auth middleware trusts WireGuard sources and
-  falls back to `127.0.0.1` when the client is unknown;
-* the edge removes every client-sent `x-ozma-legacy-*` header and refuses
-  `/_ozma/legacy/*`, so only the core sets them;
-* the core logs a startup warning.
+B3's transitional pass-through (legacy routes `auth: none` at the edge,
+credentials carried to main.py in `x-ozma-legacy-credential-*` headers) is
+gone: the core authenticates every request. The edge still carries the TCP
+peer and local address (`x-ozma-legacy-client-{host,port}`,
+`x-ozma-legacy-server-{host,port}`), removes every client-sent
+`x-ozma-legacy-*` header and refuses `/_ozma/legacy/*`. The host still
+forwards the legacy capability's `set-cookie` headers (the Python IdP's
+social login sets session cookies).
 
 ## Capability selection (P1, generalised in B6)
 
@@ -157,8 +154,9 @@ or a contract change. With it on:
   never forwarded; capability `access-control-*` headers replaced),
   `error_profile` for the edge's own 401/403 (legacy bodies and scope rule,
   or A4 faults). The legacy tail keeps main.py's own HEAD and CORS answers.
-* Authentication for split-out routes: `auth.legacy_jwt`, a core-local shim
-  of the legacy rules, required as soon as one capability is not `legacy`.
+* Authentication for split-out routes: the core's (C1), with the legacy
+  scope rule under `error_profile: legacy`. B6's `auth.legacy_jwt` shim is
+  still parsed (a broken entry fails the start) and otherwise ignored.
 * Leases reach process workers as `OZMA_LEASES` (P1 format,
   `src/delivery.rs`) until the host negotiates ABI 1.1, where
   `delivery::register_leases` gives the `register` records.
@@ -189,14 +187,14 @@ or a contract change. With it on:
 
 `gate/run_p1_gate.sh` is the P1 gate (`gate/P1-RESULTS.md`);
 `gate/run_b6_gate.sh` runs it and the B6 gate (`gate/B6-RESULTS.md`).
-## Core authentication (`--core-auth`, C1, experimental)
+## Core authentication (C1; the default since INT-1)
 
 `ozma-controller-auth` does the work; `src/core_auth.rs` builds its state
 from the configuration main.py reads (`OZMA_AUTH`,
 `OZMA_AUTH_PASSWORD[_HASH]`, `<controller>/users.json`,
 `<controller>/state/controller-jwt.key` under the master key (through the
 C4 key store, which also serves `secrets.*` and `identity.*`),
-`mesh_network.json`, `OZMA_NODE_TOKEN_STORE`/`node_tokens.json`,
+`mesh_network.json`, the core's node registry for node tokens (below),
 `OZMA_NODE_API_TOKEN`, `OZMA_IDP` with `idp_config.json`) before the worker
 starts, and gives the worker `OZMA_AUTH_PASSWORD_HASH`, so both agree on
 the admin password and the core does main.py's first-run admin migration.
@@ -224,19 +222,55 @@ Existing JWTs stay valid: the key is the same file.
   take one tunnel per class.
 * **Edge.** `ozma_controller_auth::edge::CoreEdge` authenticates for the
   class, answers 401/403 with the Python middleware's bodies, removes the
-  WebSocket `token` parameter (EDGE-WS-AUTH), and forwards principal and
-  scopes; the host strips `authorization`, `cookie` and
-  `proxy-authorization`. The TCP addresses are still carried.
-* **Launcher shim.** With `--core-auth` the launcher maps the forwarded
+  WebSocket `token` parameter (EDGE-WS-AUTH), and forwards principal,
+  scopes and `auth_method`; the host strips `authorization`, `cookie` and
+  `proxy-authorization`. The TCP addresses are still carried. Auth-disabled
+  and WireGuard callers are `user` principals with `auth_method` `none` /
+  `wireguard`, never `service` (A4.4 refuses service principals on http
+  routes).
+* **Launcher shim.** The launcher maps the forwarded
   identity onto `controller/auth.py` without editing `controller/`:
   `auth.verify_jwt` accepts only a per-request marker for the forwarded
   user (claims from the core, scopes expanded), `auth.is_wireguard_source`
-  follows the core's WireGuard principal, a node principal gets its token
+  is true for a user principal with `auth_method: wireguard`, a node principal gets its token
   from the controller's own store, the IdP's session check returns the
   core's session user, and `UserManager` re-reads `users.json` when the
   core replaced it. Python never sees or verifies a client credential on
   user routes.
 * **Gates.** `ozma-controller-auth/gate/RESULTS.md`.
+
+## Core node registry and focus (INT-1)
+
+`src/core_nodes.rs` runs `ozma-controller-core` in the binary:
+
+* **Registry.** C2's `NodeRegistry` is authoritative, persisted in
+  `<state>/core/nodes.json` (0600) with node tokens sealed by the key
+  store's node-token key (`{sealed, lookup}` per entry, bound to the node
+  ID). On the first start it imports the Python token store
+  (`OZMA_NODE_TOKEN_STORE` or `<controller>/node_tokens.json`) and
+  `nodes_meta.json`. With `--legacy-node-tokens` it also writes the plain
+  Python-layout `node_tokens.json` and `nodes_meta.json` after every change.
+* **Routes.** The node, token and focus routes of `core.json` (the
+  `nodes`, `tokens` and `focus` groups: registration with the D-fixes,
+  heartbeat with N3's token verdicts, token rotation and revocation, owner,
+  seats, sharing, native sessions and setup plans, activation), authorized
+  by C1's rules (`CoreAuthNodes`).
+* **Contract methods.** `nodes.list`, `nodes.get`, `nodes.upsert` and
+  `nodes.remove` (writes for `discovery` and `legacy`), `focus.activate`,
+  `focus.active`, and for `legacy` only `focus.set_scenario` and
+  `legacy.nodes.snapshot` (transitional, C6).
+* **Events.** `node.*`, `seat.*` and `focus.changed` (and C1's `user.*`) on
+  the host bus, fanned out to every subscriber. The input-routing hook logs
+  every route it gets (`input route`, target `ozma_controller::audit`);
+  main.py's HID path follows focus through the launcher.
+* **Launcher registry shim** (`CoreRegistryShim`): main.py's
+  `AppState.nodes`/`active_node_id` mirror the core before every forwarded
+  request and after every core event; `add_node`, `remove_node` and
+  `set_active_node` call the core; the token setters do nothing;
+  `NodeTokenStore` is read-only; `ScenarioManager` activation calls
+  `focus.activate` (409 `scenario_node_offline` for an offline bound node,
+  D5) and reads the active scenario from the core. Core events reach
+  `AppState.events` under their core topic names.
 
 ## Listeners main.py opens that the core does not proxy
 
@@ -289,17 +323,17 @@ evdev HID capture with UDP output to nodes (outbound to 7331), and the
 ## Tests
 
 `cargo test -p ozma-controller`: unit tests, `tests/core_auth.rs`
-(`--core-auth` with a Python worker: core routes, principal forwarding
+(core auth with a Python worker: core routes, principal forwarding
 without credentials, D3/D6, node and capability credentials, WebSocket
 `?token=`), and `tests/edge.rs`, which
 starts the core with a real Python worker (`--legacy-asgi-app`, a FastAPI
-fixture) through the sdk-b2 venv: credentials and client address, tunnel
+fixture) through the sdk-b2 venv: client address, no credential reaching the app, tunnel
 paths, bodies inline and streamed, a slow stream, WebSockets, private files,
 and a crashed worker restarted by the supervisor. They skip when the Python
 SDK is absent.
 
 `tests/grid.rs`: the Rust grid in process and the Python grid worker behind
-the edge with the legacy FastAPI fixture: JWT shim, legacy and A4 error
+the edge with the legacy FastAPI fixture: core auth of split routes, legacy and A4 error
 profiles, implicit HEAD and CORS, and switching rust-inproc → python → rust
 while a writer runs (no committed claim lost, one live owner in every
 journal entry, epoch record equal to the marker), with both the B6 and the
@@ -307,4 +341,6 @@ P1 configuration forms.
 
 `gate/run_gate.sh` is the B3 gate against the full controller; see
 `gate/RESULTS.md`. `gate/run_p1_gate.sh` is the P1 gate; see
-`gate/P1-RESULTS.md`.
+`gate/P1-RESULTS.md`. `gate/int1/run_replay.sh` replays C0 scenarios 01-16
+and C2/C3's candidate-only scenarios through the integrated binary and
+judges every difference; `gate/INT1-RESULTS.md` has every INT-1 gate.
