@@ -28,6 +28,8 @@ pub enum Op {
     Seal,
     Unseal,
     Sign,
+    /// `secrets.mac` with a MAC key sealed under the lease.
+    Mac,
 }
 
 impl Op {
@@ -36,6 +38,7 @@ impl Op {
             Op::Seal => "seal",
             Op::Unseal => "unseal",
             Op::Sign => "sign",
+            Op::Mac => "mac",
         }
     }
 
@@ -44,6 +47,7 @@ impl Op {
             "seal" => Some(Op::Seal),
             "unseal" => Some(Op::Unseal),
             "sign" => Some(Op::Sign),
+            "mac" => Some(Op::Mac),
             _ => None,
         }
     }

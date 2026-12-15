@@ -4,21 +4,33 @@
 //!
 //! | Method | Arguments | Result |
 //! |---|---|---|
-//! | `secrets.open` | `{lease, operations, ttl_ms?}` or `{key: "controller-identity"\|"mesh-ca", operations: ["sign"], ttl_ms?}` | handle |
+//! | `secrets.open` | `{lease, operations, ttl_ms?}` or `{key: "controller-identity"\|"mesh-ca"\|"mesh-ca-x509", operations: ["sign"], ttl_ms?}` | handle |
 //! | `secrets.derive` | `{lease, purpose, operations, ttl_ms?}` | handle |
-//! | `secrets.seal` | `{handle, plaintext_b64, aad_b64?}` | `{sealed, algorithm, key_id}` |
+//! | `secrets.seal` | `{handle, plaintext_b64, aad_b64?, usage?: "data"\|"mac-key"}` | `{sealed, algorithm, key_id}` |
 //! | `secrets.unseal` | `{handle, sealed, aad_b64?}` | `{plaintext_b64}` |
+//! | `secrets.mac` | `{handle, key, aad_b64?, data_b64, algorithm: "hmac-sha1"\|"hmac-sha256"}` | `{mac_b64, algorithm, key_id}` |
 //! | `secrets.close` | `{handle}` | `{closed}` (proposed contract addition) |
-//! | `identity.sign` | `{handle, domain: "scoped", label, payload_b64}` or `{handle, domain: "mesh-node-certificate-v1", node_id, public_key_b64, capabilities, not_after}` | `{signature_b64, key_id, algorithm, domain}` |
-//! | `identity.public_keys` | `{}` | `{keys: [{purpose, algorithm, key_id, public_key_b64, current, verify_until?}]}` |
+//! | `identity.sign` | `{handle, domain: "scoped", label, payload_b64}`, `{handle, domain: "mesh-node-certificate-v1", node_id, public_key_b64, capabilities, not_after}`, `{handle, domain: "mesh-x509-tbs-v1", key_id, tbs_der_b64}` or `{handle, domain: "mesh-revocation-feed-v1", key_id, payload_b64}` | `{signature_b64, key_id, algorithm, domain}` |
+//! | `identity.public_keys` | `{}` | `{keys: [{purpose, algorithm, key_id, public_key_b64, current, verify_until?, certificate_der_b64?, not_after?, overlap_until?, can_sign?}]}` |
+//! | `identity.rotate_mesh_ca` | `{overlap_seconds}` | `{key_id, previous_key_id, overlap_until}` |
+//! | `identity.set_mesh_ca_overlap` | `{overlap_seconds}` | same; `conflict` without a previous CA |
 //!
 //! A handle result is `{handle, secret, operations, expires_at_ms,
 //! algorithm, key_id}`: never key bytes. `lease` is the ID of a `secret`
 //! lease in the caller's manifest (the serving generation's, from
-//! [`LeaseSource`]); `seal`/`unseal` are allowed on any secret lease (a key
-//! is useless for one without the other), `sign` only on core keys, and core
-//! keys only for the capabilities in [`CoreKey::allowed_callers`]. Lease
-//! names under `core.` are reserved. TTL defaults to 5 min, at most 1 h.
+//! [`LeaseSource`]); `seal`/`unseal`/`mac` are allowed on any secret lease
+//! (a key is useless for one without the other), `sign` only on core keys,
+//! and core keys only for the capabilities in [`CoreKey::allowed_callers`].
+//! Lease names and derive purposes under `core.` are reserved. TTL defaults
+//! to 5 min, at most 1 h. The rotation methods take no handle and are open
+//! to the X.509 mesh CA's allowed callers only.
+//!
+//! MAC keys (`secrets.mac`, for the TURN shared secret): `secrets.seal` with
+//! `usage: "mac-key"` seals a key under a separate subkey of the lease
+//! (purpose `core.mac:<purpose>`), which `secrets.unseal` never uses, so the
+//! sealed key can be stored by the capability and used through
+//! `secrets.mac`, but never opened again. HMAC-SHA-1 or HMAC-SHA-256 over
+//! `data_b64` with the key bytes, as `turn_credentials.credential_for`.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -38,15 +50,24 @@ use crate::signing::{CoreKey, SignDomain};
 use crate::store::KeyStore;
 
 pub const CORE_CONTRACT: &str = "org.ozma.controller.core";
-pub const METHODS: [&str; 7] = [
+pub const METHODS: [&str; 10] = [
     "secrets.open",
     "secrets.derive",
     "secrets.seal",
     "secrets.unseal",
+    "secrets.mac",
     "secrets.close",
     "identity.sign",
     "identity.public_keys",
+    "identity.rotate_mesh_ca",
+    "identity.set_mesh_ca_overlap",
 ];
+
+/// Largest MAC key and MAC input.
+pub const MAX_MAC_KEY_BYTES: usize = 1024;
+pub const MAX_MAC_DATA_BYTES: usize = 4096;
+/// Largest revocation body `mesh-revocation-feed-v1` takes.
+const MAX_FEED_BYTES: usize = crate::mesh_x509::feed::MAX_PAYLOAD_BYTES;
 
 /// The leases of a capability generation that is serving now.
 pub trait LeaseSource: Send + Sync {
@@ -90,6 +111,9 @@ fn key_fault(e: KeyError) -> FaultError {
             FaultError::new(Fault::Unavailable, e.to_string())
         }
         KeyError::Decrypt(_) | KeyError::Invalid(_) => bad(e.to_string()),
+        KeyError::Policy(_) => FaultError::new(Fault::Denied, e.to_string()),
+        KeyError::UnknownKey(_) => FaultError::new(Fault::NotFound, e.to_string()),
+        KeyError::Conflict(_) => FaultError::new(Fault::Conflict, e.to_string()),
         other => FaultError::new(Fault::Unavailable, other.to_string()),
     }
 }
@@ -134,7 +158,7 @@ fn ops_arg(args: &Map<String, Value>) -> Result<Vec<Op>, FaultError> {
     let list = args.get("operations").and_then(Value::as_array).ok_or_else(|| bad("operations must be a list"))?;
     let ops = list
         .iter()
-        .map(|o| o.as_str().and_then(Op::parse).ok_or_else(|| bad("operations: seal, unseal or sign")))
+        .map(|o| o.as_str().and_then(Op::parse).ok_or_else(|| bad("operations: seal, unseal, mac or sign")))
         .collect::<Result<Vec<_>, _>>()?;
     if ops.is_empty() {
         return Err(bad("operations must not be empty"));
@@ -195,6 +219,14 @@ impl KeystoreService {
                 let k = self.store.secret_key(name, purpose).map_err(key_fault)?;
                 (k.name.clone(), k.algorithm().to_string(), k.key_id.clone())
             }
+            Target::Key(CoreKey::MeshCaX509) => {
+                let ca = self
+                    .store
+                    .mesh_ca_x509()
+                    .map_err(key_fault)?
+                    .ok_or_else(|| FaultError::new(Fault::Unavailable, "the mesh-ca-x509 key is not available"))?;
+                (CoreKey::MeshCaX509.as_str().to_string(), crate::mesh_x509::ca::ALGORITHM.to_string(), ca.current.key_id())
+            }
             Target::Key(key) => {
                 let pk = self.store.public_key(*key).ok_or_else(|| FaultError::new(Fault::Unavailable, format!("the {} key is not available", key.as_str())))?;
                 (key.as_str().to_string(), crate::signing::ED25519.to_string(), crate::jwt_ring::kid(&pk))
@@ -236,10 +268,13 @@ impl KeystoreService {
             if !purpose.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.:".contains(&b)) {
                 return Err(bad("purpose must be [A-Za-z0-9._:-]"));
             }
+            if purpose.starts_with("core.") {
+                return Err(FaultError::new(Fault::Denied, "purposes under core. are reserved"));
+            }
             self.lease_target(call, purpose)?
         } else if call.args.contains_key("key") {
             only(&call.args, &["key", "operations", "ttl_ms"])?;
-            let key = CoreKey::parse(s(&call.args, "key", 64)?).ok_or_else(|| bad("key: controller-identity or mesh-ca"))?;
+            let key = CoreKey::parse(s(&call.args, "key", 64)?).ok_or_else(|| bad("key: controller-identity, mesh-ca or mesh-ca-x509"))?;
             self.serving_leases(call)?;
             if !key.allowed_callers().contains(&call.caller.capability.as_str()) {
                 return Err(FaultError::new(Fault::Denied, format!("{} signing is limited by local policy", key.as_str())));
@@ -251,7 +286,7 @@ impl KeystoreService {
         };
         let allowed: &[Op] = match target {
             Target::Key(_) => &[Op::Sign],
-            Target::Lease { .. } => &[Op::Seal, Op::Unseal],
+            Target::Lease { .. } => &[Op::Seal, Op::Unseal, Op::Mac],
         };
         if let Some(op) = ops.iter().find(|o| !allowed.contains(o)) {
             return Err(FaultError::new(Fault::Denied, format!("{} is not allowed on this secret", op.as_str())));
@@ -276,14 +311,75 @@ impl KeystoreService {
         }
     }
 
+    /// The subkey MAC keys of a lease are sealed under (never used by `unseal`).
+    fn mac_sealing_key(&self, h: &Handle) -> Result<crate::secrets::SecretKey, FaultError> {
+        match &h.target {
+            Target::Lease { name, purpose, .. } => self.store.secret_key(name, &format!("core.mac:{purpose}")).map_err(key_fault),
+            Target::Key(_) => Err(handle_fault(HandleError::OpDenied)),
+        }
+    }
+
     fn seal(&self, call: &CoreCall) -> Result<Value, FaultError> {
-        only(&call.args, &["handle", "plaintext_b64", "aad_b64"])?;
+        only(&call.args, &["handle", "plaintext_b64", "aad_b64", "usage"])?;
         let h = self.handle(call, Op::Seal)?;
-        let pt = zeroize::Zeroizing::new(b64_arg(&call.args, "plaintext_b64", true, MAX_SEAL_BYTES)?);
+        let mac_key = match call.args.get("usage").map(|u| u.as_str()) {
+            None | Some(Some("data")) => false,
+            Some(Some("mac-key")) => true,
+            _ => return Err(bad("usage: data or mac-key")),
+        };
+        let max = if mac_key { MAX_MAC_KEY_BYTES } else { MAX_SEAL_BYTES };
+        let pt = zeroize::Zeroizing::new(b64_arg(&call.args, "plaintext_b64", true, max)?);
         let aad = b64_arg(&call.args, "aad_b64", false, 4096)?;
-        let k = self.lease_key(&h)?;
+        if mac_key && pt.is_empty() {
+            return Err(bad("a MAC key must not be empty"));
+        }
+        let k = if mac_key { self.mac_sealing_key(&h)? } else { self.lease_key(&h)? };
         let sealed = k.seal(&pt, &aad).map_err(key_fault)?;
         Ok(json!({"sealed": sealed, "algorithm": k.algorithm(), "key_id": k.key_id}))
+    }
+
+    /// `secrets.mac`: HMAC with a MAC key sealed by `seal {usage: "mac-key"}`.
+    fn mac(&self, call: &CoreCall) -> Result<Value, FaultError> {
+        only(&call.args, &["handle", "key", "aad_b64", "data_b64", "algorithm"])?;
+        let h = self.handle(call, Op::Mac)?;
+        let sealed = s(&call.args, "key", 4 * MAX_MAC_KEY_BYTES + 512)?;
+        let aad = b64_arg(&call.args, "aad_b64", false, 4096)?;
+        let data = b64_arg(&call.args, "data_b64", true, MAX_MAC_DATA_BYTES)?;
+        let algorithm = s(&call.args, "algorithm", 32)?;
+        let k = self.mac_sealing_key(&h)?;
+        let key = k.unseal(sealed, &aad).map_err(key_fault)?;
+        use hmac::{Hmac, Mac};
+        let tag = match algorithm {
+            "hmac-sha1" => {
+                let mut m = Hmac::<sha1::Sha1>::new_from_slice(&key).expect("any key length");
+                m.update(&data);
+                m.finalize().into_bytes().to_vec()
+            }
+            "hmac-sha256" => {
+                let mut m = Hmac::<sha2::Sha256>::new_from_slice(&key).expect("any key length");
+                m.update(&data);
+                m.finalize().into_bytes().to_vec()
+            }
+            _ => return Err(bad("algorithm: hmac-sha1 or hmac-sha256")),
+        };
+        Ok(json!({"mac_b64": B64.encode(tag), "algorithm": algorithm, "key_id": k.key_id}))
+    }
+
+    /// `identity.rotate_mesh_ca` / `identity.set_mesh_ca_overlap`.
+    fn mesh_ca_rotation(&self, call: &CoreCall, rotate: bool) -> Result<Value, FaultError> {
+        only(&call.args, &["overlap_seconds"])?;
+        self.serving_leases(call)?;
+        if !CoreKey::MeshCaX509.allowed_callers().contains(&call.caller.capability.as_str()) {
+            return Err(FaultError::new(Fault::Denied, "mesh CA rotation is limited by local policy"));
+        }
+        let secs = call
+            .args
+            .get("overlap_seconds")
+            .and_then(Value::as_i64)
+            .filter(|v| (0..=crate::mesh_x509::ca::MAX_OVERLAP_SECONDS).contains(v))
+            .ok_or_else(|| bad("overlap_seconds must be an integer between 0 and 365 days"))?;
+        let r = if rotate { self.store.mesh_ca_x509_rotate(secs, None) } else { self.store.mesh_ca_x509_set_overlap(secs) }.map_err(key_fault)?;
+        Ok(json!({"key_id": r.key_id, "previous_key_id": r.previous_key_id, "overlap_until": r.overlap_until}))
     }
 
     fn unseal(&self, call: &CoreCall) -> Result<Value, FaultError> {
@@ -300,7 +396,24 @@ impl KeystoreService {
         let Target::Key(key) = h.target else {
             return Err(handle_fault(HandleError::OpDenied));
         };
-        let domain = match s(&call.args, "domain", 64)? {
+        let domain_name = s(&call.args, "domain", 64)?;
+        if [crate::mesh_x509::DOMAIN_TBS, crate::mesh_x509::DOMAIN_FEED].contains(&domain_name) {
+            if key != CoreKey::MeshCaX509 {
+                return Err(FaultError::new(Fault::Denied, format!("domain needs the mesh-ca-x509 key; the handle is for {}", key.as_str())));
+            }
+            let tbs = domain_name == crate::mesh_x509::DOMAIN_TBS;
+            let field = if tbs { "tbs_der_b64" } else { "payload_b64" };
+            only(&call.args, &["handle", "domain", "key_id", field])?;
+            let key_id = s(&call.args, "key_id", 128)?;
+            let max = if tbs { crate::mesh_x509::policy::MAX_TBS_BYTES } else { MAX_FEED_BYTES };
+            let bytes = b64_arg(&call.args, field, true, max)?;
+            let sig = if tbs { self.store.mesh_ca_x509_sign_tbs(key_id, &bytes) } else { self.store.mesh_ca_x509_sign_feed(key_id, &bytes) }.map_err(key_fault)?;
+            return Ok(json!({"signature_b64": B64.encode(sig), "key_id": key_id, "algorithm": crate::mesh_x509::ca::ALGORITHM, "domain": domain_name}));
+        }
+        if key == CoreKey::MeshCaX509 {
+            return Err(FaultError::new(Fault::Denied, "the mesh-ca-x509 key signs only mesh-x509-tbs-v1 and mesh-revocation-feed-v1"));
+        }
+        let domain = match domain_name {
             "scoped" => {
                 only(&call.args, &["handle", "domain", "label", "payload_b64"])?;
                 SignDomain::Scoped {
@@ -340,9 +453,9 @@ impl KeystoreService {
         Ok(json!({"signature_b64": B64.encode(sig.signature), "key_id": sig.key_id, "algorithm": sig.algorithm, "domain": name}))
     }
 
-    fn public_keys(&self) -> Value {
+    fn public_keys(&self) -> Result<Value, FaultError> {
         let now = crate::secrets::now_secs() as i64;
-        let keys: Vec<Value> = self
+        let mut keys: Vec<Value> = self
             .store
             .public_keys(now)
             .into_iter()
@@ -357,7 +470,21 @@ impl KeystoreService {
                 v
             })
             .collect();
-        json!({ "keys": keys })
+        for k in self.store.mesh_ca_x509_keys().map_err(key_fault)? {
+            let mut v = json!({
+                "purpose": CoreKey::MeshCaX509.as_str(), "algorithm": crate::mesh_x509::ca::ALGORITHM, "key_id": k.key_id,
+                "public_key_b64": B64.encode(&k.spki_der), "certificate_der_b64": B64.encode(&k.certificate_der),
+                "current": k.current, "not_after": crate::util::rfc3339(k.not_after),
+            });
+            if !k.current {
+                v["can_sign"] = json!(k.can_sign);
+                if let Some(u) = k.overlap_until {
+                    v["overlap_until"] = json!(u);
+                }
+            }
+            keys.push(v);
+        }
+        Ok(json!({ "keys": keys }))
     }
 }
 
@@ -372,6 +499,7 @@ impl CoreService for KeystoreService {
             "secrets.derive" => self.open(&call, true),
             "secrets.seal" => self.seal(&call),
             "secrets.unseal" => self.unseal(&call),
+            "secrets.mac" => self.mac(&call),
             "secrets.close" => {
                 only(&call.args, &["handle"])?;
                 let id = s(&call.args, "handle", 64)?;
@@ -380,8 +508,10 @@ impl CoreService for KeystoreService {
             "identity.sign" => self.sign(&call),
             "identity.public_keys" => {
                 only(&call.args, &[])?;
-                Ok(self.public_keys())
+                self.public_keys()
             }
+            "identity.rotate_mesh_ca" => self.mesh_ca_rotation(&call, true),
+            "identity.set_mesh_ca_overlap" => self.mesh_ca_rotation(&call, false),
             other => Err(FaultError::new(Fault::Unsupported, format!("{CORE_CONTRACT}.{other} is not implemented by the key store"))),
         }
     }
@@ -639,6 +769,61 @@ mod tests {
                 assert!(!text.contains(&form), "a response contains key material");
             }
             // And no 8-byte window of a key in hex.
+            for w in k.windows(8) {
+                assert!(!text.contains(&crate::fsio::hex(w)));
+            }
+        }
+    }
+
+    /// The X.509 mesh CA and MAC key methods, after a rotation with overlap:
+    /// no response carries either CA's private scalar or the MAC key.
+    #[tokio::test]
+    async fn x509_and_mac_responses_carry_no_key_material() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = KeyPaths::for_controller(&dir.path().join("ctl"));
+        paths.load_master_key(true).unwrap();
+        let opts = KeyStoreOptions {
+            mesh_ca_x509: crate::mesh_x509::MeshCaX509Options { enabled: true, legacy_dir: None, create_if_missing: true },
+            ..Default::default()
+        };
+        let store = Arc::new(KeyStore::open(paths.clone(), opts).unwrap());
+        let leases = Arc::new(StaticLeases::default());
+        leases.set("mesh-connect", 1, vec![lease("turn-secret", "mesh-connect/turn-hmac", LeaseKind::Secret)]);
+        let s = KeystoreService::new(store.clone(), leases);
+        let mut responses = Vec::new();
+        responses.push(call(&s, "mesh-connect", 1, "identity.public_keys", json!({})).await.unwrap());
+        responses.push(call(&s, "mesh-connect", 1, "identity.rotate_mesh_ca", json!({"overlap_seconds": 600})).await.unwrap());
+        let h = call(&s, "mesh-connect", 1, "secrets.open", json!({"key": "mesh-ca-x509", "operations": ["sign"]})).await.unwrap();
+        responses.push(h.clone());
+        let state = store.mesh_ca_x509().unwrap().unwrap();
+        let now = crate::secrets::now_secs() as i64;
+        for ca in [&state.current, &state.previous.as_ref().unwrap().ca] {
+            let body = crate::mesh_x509::feed::canonical_body(&crate::util::rfc3339(now), &crate::util::rfc3339(now + 60), &ca.key_id(), &[]).unwrap();
+            responses.push(call(&s, "mesh-connect", 1, "identity.sign", json!({"handle": h["handle"], "domain": "mesh-revocation-feed-v1", "key_id": ca.key_id(), "payload_b64": b64(&body)})).await.unwrap());
+        }
+        responses.push(call(&s, "mesh-connect", 1, "identity.public_keys", json!({})).await.unwrap());
+        responses.push(call(&s, "mesh-connect", 1, "identity.set_mesh_ca_overlap", json!({"overlap_seconds": 0})).await.unwrap());
+        let mac_key = b"Kp3x9QvT2mWz7LrB5nYc8HdJ4fGs6AeU";
+        let t = call(&s, "mesh-connect", 1, "secrets.open", json!({"lease": "turn-secret", "operations": ["seal", "unseal", "mac"]})).await.unwrap();
+        let sealed = call(&s, "mesh-connect", 1, "secrets.seal", json!({"handle": t["handle"], "plaintext_b64": b64(mac_key), "usage": "mac-key"})).await.unwrap();
+        responses.push(sealed.clone());
+        responses.push(call(&s, "mesh-connect", 1, "secrets.mac", json!({"handle": t["handle"], "key": sealed["sealed"], "data_b64": b64(b"u"), "algorithm": "hmac-sha1"})).await.unwrap());
+        if let Err(e) = call(&s, "mesh-connect", 1, "secrets.unseal", json!({"handle": t["handle"], "sealed": sealed["sealed"]})).await {
+            responses.push(json!({"error": e.to_string()}));
+        } else {
+            panic!("a MAC key must not unseal");
+        }
+        let text = responses.iter().map(Value::to_string).collect::<Vec<_>>().join("\n");
+        let mut secrets: Vec<Vec<u8>> = vec![mac_key.to_vec()];
+        for ca in [&state.current, &state.previous.as_ref().unwrap().ca] {
+            let der = ca.pkcs8_for_tests().unwrap();
+            let i = der.windows(5).position(|w| w == [0x02, 0x01, 0x01, 0x04, 0x20]).unwrap();
+            secrets.push(der[i + 5..i + 37].to_vec());
+        }
+        for k in &secrets {
+            for form in [crate::fsio::hex(k), B64.encode(k), URL_SAFE.encode(k), URL_SAFE_NO_PAD.encode(k), String::from_utf8_lossy(k).to_string()] {
+                assert!(!text.contains(&form), "a response contains key material");
+            }
             for w in k.windows(8) {
                 assert!(!text.contains(&crate::fsio::hex(w)));
             }
