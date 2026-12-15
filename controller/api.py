@@ -4069,6 +4069,31 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         node = state.nodes.get(node_id)
         if node is None:
             raise HTTPException(status_code=404, detail="Node not found")
+        core_gateway_request = getattr(state, "core_node_gateway_request", None)
+        if core_gateway_request is not None:
+            try:
+                content = await core_gateway_request(
+                    node.id,
+                    method,
+                    path,
+                    path_prefix="/api/v1/rpa/screenshot",
+                    purpose="rpa-screenshot",
+                    timeout=timeout,
+                )
+                # Successful responses from this node endpoint are JPEGs. Do
+                # not trust a node supplied Content-Type on controller origin.
+                return 200, "image/jpeg", content
+            except urllib.error.HTTPError as error:
+                content_type = (
+                    error.headers.get_content_type()
+                    if error.headers is not None
+                    else "application/json"
+                )
+                return error.code, content_type, error.read()
+            except Exception as error:
+                raise HTTPException(
+                    status_code=502, detail=f"Node unreachable: {error}"
+                ) from error
         url = _registered_node_api_url(node, path)
 
         def _fetch() -> tuple[int, str, bytes]:

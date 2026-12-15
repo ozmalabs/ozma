@@ -2987,6 +2987,41 @@ def test_rpa_screenshot_still_returns_real_jpeg_bytes(fake_node, tmp_path):
     assert record["headers"]["authorization"] == f"Bearer {TOKEN}"
 
 
+def test_rpa_screenshot_uses_scoped_gateway_and_fixes_success_mime(
+    fake_node, tmp_path
+):
+    calls = []
+
+    async def gateway(node_id, method, path, **kwargs):
+        calls.append((node_id, method, path, kwargs))
+        return JPEG
+
+    app, state = _build_app(
+        fake_node.server_address[1], tmp_path,
+        global_token=TOKEN, node_token="node-secret",
+    )
+    state.core_node_gateway_request = gateway
+
+    response = _client(app).get(f"/api/v1/nodes/{NODE_ID}/rpa/screenshot")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("image/jpeg")
+    assert response.content == JPEG
+    assert calls == [
+        (
+            NODE_ID,
+            "GET",
+            "/api/v1/rpa/screenshot",
+            {
+                "path_prefix": "/api/v1/rpa/screenshot",
+                "purpose": "rpa-screenshot",
+                "timeout": 10.0,
+            },
+        )
+    ]
+    assert fake_node.requests == []
+
+
 def test_display_read_returns_node_outputs_and_uses_the_bearer_token(
     fake_node, tmp_path
 ):
