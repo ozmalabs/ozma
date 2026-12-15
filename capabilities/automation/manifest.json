@@ -5,7 +5,7 @@
     "version": "0.1.0",
     "contract": {
       "major": 1,
-      "minor": 0
+      "minor": 3
     },
     "implementation": "python-process",
     "origin": {
@@ -24,7 +24,7 @@
       {
         "contract": "org.ozma.controller.core",
         "major": 1,
-        "min_minor": 1,
+        "min_minor": 4,
         "methods": [
           "extensions.register",
           "focus.activate",
@@ -210,7 +210,11 @@
           "GET"
         ],
         "scope": "read",
-        "kind": "websocket"
+        "kind": "websocket",
+        "principals": [
+          "user",
+          "node"
+        ]
       },
       {
         "id": "profiles.read",
@@ -507,7 +511,12 @@
           "major": 1
         }
       ],
-      "subscribe": []
+      "subscribe": [
+        {
+          "topic": "org.ozma.controller.core.node.updated",
+          "major": 1
+        }
+      ]
     },
     "resources": [
       {

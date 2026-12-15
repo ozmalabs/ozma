@@ -24,7 +24,7 @@
       {
         "contract": "org.ozma.controller.core",
         "major": 1,
-        "min_minor": 2,
+        "min_minor": 4,
         "methods": [
           "focus.active",
           "nodes.credential.open",
@@ -421,15 +421,6 @@
           "POST"
         ],
         "scope": "write",
-        "kind": "http"
-      },
-      {
-        "id": "tests.history.read",
-        "path": "/api/v1/tests/history",
-        "methods": [
-          "GET"
-        ],
-        "scope": "read",
         "kind": "http"
       },
       {

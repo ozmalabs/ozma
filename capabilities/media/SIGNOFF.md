@@ -8,18 +8,20 @@ then updates `overrides.json`, regenerates and closes MEDIA-SIGNOFF.
 Review this generation:
 
 - A3 controller inventory SHA-256
-  `2932c913ff9460e96d1dd2b89c0c07f12aab123d5afd4218c192e8e4d1179395`
-  (`capability_map.py --check` passes).
+  `2932c913ff9460e96d1dd2b89c0c07f12aab123d5afd4218c192e8e4d1179395`.
+  **Stale:** the live controller tree currently hashes to
+  `8e71de09a071`; rerun the A3 inventory generators and review the changed
+  inventory before sign-off.
 - Contract: [`contract.md`](contract.md), [`manifest.json`](manifest.json),
   [`contract.schema.json`](contract.schema.json), generated from
   [`overrides.json`](overrides.json). `capabilities/index.json` (`media`) holds the
   output digests.
 - Contract revision: A4.5, SDK `6e56c97` (revision 5). The manifest is ABI 1.2
   because it uses route `credential`.
-- Gates passed: `manifest_gen.py --all`, `--check`,
-  `--verify --all --sdk ../ozma-wt/sdk-a45` (25 manifests, set ok) and
-  `--verify --cap media` (closure: media only). Two runs gave byte-identical
-  output.
+- Current checks: M0 `capture.py --check` passes; the media manifest
+  regenerates, but `manifest_gen.py --check --cap media` fails because the
+  controller inventory is stale. The former A4.5 verification results do not
+  qualify this regenerated output.
 
 Sign-off: media Codex, date: ____________ (record the revision of this file.)
 
@@ -67,10 +69,18 @@ Sign-off: media Codex, date: ____________ (record the revision of this file.)
   `authorization` (the whole `MediaBrowser ..., Token="..."` value). The
   handler verifies the token against the compatibility store and reads the
   user through core `users.get`.
-- [ ] **Direct stream** (`Videos/{item_id}/stream`, 2 operations) uses
-  credential `jellyfin_stream`. The sources are query `api_key` (ticket),
-  then `x-emby-token`, then `authorization`. The handler tells the two kinds
-  apart by `context.credential.in`.
+- [ ] **Direct stream** (`Videos/{item_id}/stream`, 2 operations) remains
+  blocked. M0 has canonical and `/emby` vectors where invalid query `api_key`
+  plus a valid MediaBrowser header returns 206. A4.5 sends only the first
+  present source as `context.credential`, so this contract cannot pass those
+  vectors. The requested ordered `context.credentials` behavior needs a new
+  SDK contract revision; both vectors are in `fixtures/m0/catalog.json` and
+  must also enter that revision's credential-route conformance suite.
+- [ ] **Protected fallback cases** are fixture-reviewed only, not accepted as
+  complete route-by-route parity. `catalog.json` records JWT denials (404)
+  and trusted WireGuard outcomes (403/404/404/401) for the templated
+  non-UUID item/user, unsupported DisplayPreferences, and unlisted artwork
+  cases. Broader compatibility-route review remains open.
 - [ ] **HLS assets** (`Videos/.../hls/...`, 2 operations) use credential
   `jellyfin_stream` from query `api_key` only (a scoped ticket), as legacy
   does.

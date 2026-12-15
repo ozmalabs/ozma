@@ -2286,6 +2286,182 @@
       "route": "POST /Users/AuthenticateByName"
     },
     {
+      "id": "compat.system-info-controller-jwt-denied",
+      "principal": "controller-jwt",
+      "request": {
+        "expected": "controller JWT does not authenticate a protected Jellyfin route",
+        "headers": {
+          "Authorization": "Bearer <controller-jwt>"
+        }
+      },
+      "response": {
+        "json": {
+          "error": "Authentication required"
+        },
+        "json_text_key_order": "{\"error\":\"Authentication required\"}",
+        "status": 401
+      },
+      "route": "GET /System/Info"
+    },
+    {
+      "id": "compat.system-info-wireguard-denied",
+      "principal": "wireguard-source",
+      "request": {
+        "expected": "WireGuard bypass does not authenticate a protected Jellyfin route",
+        "source": "10.200.1.2"
+      },
+      "response": {
+        "json": {
+          "error": "Authentication required"
+        },
+        "json_text_key_order": "{\"error\":\"Authentication required\"}",
+        "status": 401
+      },
+      "route": "GET /System/Info"
+    },
+    {
+      "id": "compat.wireguard-fallthrough-non-uuid-item",
+      "principal": "wireguard-source-fallback",
+      "request": {
+        "expected": "WireGuard-authenticated compatibility fallthrough exposes no useful result",
+        "query": null,
+        "source": "10.200.1.2"
+      },
+      "response": {
+        "json": {
+          "detail": "Media catalog is not bound to this user"
+        },
+        "json_text_key_order": "{\"detail\":\"Media catalog is not bound to this user\"}",
+        "status": 403
+      },
+      "route": "GET /Items/{item_id}"
+    },
+    {
+      "id": "compat.wireguard-fallthrough-non-uuid-item-emby",
+      "principal": "wireguard-source-fallback",
+      "request": {
+        "expected": "WireGuard-authenticated compatibility fallthrough exposes no useful result",
+        "query": null,
+        "source": "10.200.1.2"
+      },
+      "response": {
+        "json": {
+          "detail": "Media catalog is not bound to this user"
+        },
+        "json_text_key_order": "{\"detail\":\"Media catalog is not bound to this user\"}",
+        "status": 403
+      },
+      "route": "GET /emby/Items/{item_id}"
+    },
+    {
+      "id": "compat.wireguard-fallthrough-non-uuid-user",
+      "principal": "wireguard-source-fallback",
+      "request": {
+        "expected": "WireGuard-authenticated compatibility fallthrough exposes no useful result",
+        "query": null,
+        "source": "10.200.1.2"
+      },
+      "response": {
+        "json": {
+          "detail": "User not found"
+        },
+        "json_text_key_order": "{\"detail\":\"User not found\"}",
+        "status": 404
+      },
+      "route": "GET /Users/{user_id}"
+    },
+    {
+      "id": "compat.wireguard-fallthrough-non-uuid-user-emby",
+      "principal": "wireguard-source-fallback",
+      "request": {
+        "expected": "WireGuard-authenticated compatibility fallthrough exposes no useful result",
+        "query": null,
+        "source": "10.200.1.2"
+      },
+      "response": {
+        "json": {
+          "detail": "User not found"
+        },
+        "json_text_key_order": "{\"detail\":\"User not found\"}",
+        "status": 404
+      },
+      "route": "GET /emby/Users/{user_id}"
+    },
+    {
+      "id": "compat.wireguard-fallthrough-unsupported-preference",
+      "principal": "wireguard-source-fallback",
+      "request": {
+        "expected": "WireGuard-authenticated compatibility fallthrough exposes no useful result",
+        "query": {
+          "client": "emby",
+          "userId": "<viewer-id>"
+        },
+        "source": "10.200.1.2"
+      },
+      "response": {
+        "json": {
+          "detail": "User not found"
+        },
+        "json_text_key_order": "{\"detail\":\"User not found\"}",
+        "status": 404
+      },
+      "route": "GET /DisplayPreferences/{preference_id}"
+    },
+    {
+      "id": "compat.wireguard-fallthrough-unsupported-preference-emby",
+      "principal": "wireguard-source-fallback",
+      "request": {
+        "expected": "WireGuard-authenticated compatibility fallthrough exposes no useful result",
+        "query": {
+          "client": "emby",
+          "userId": "<viewer-id>"
+        },
+        "source": "10.200.1.2"
+      },
+      "response": {
+        "json": {
+          "detail": "User not found"
+        },
+        "json_text_key_order": "{\"detail\":\"User not found\"}",
+        "status": 404
+      },
+      "route": "GET /emby/DisplayPreferences/{preference_id}"
+    },
+    {
+      "id": "compat.wireguard-fallthrough-unlisted-artwork",
+      "principal": "wireguard-source-fallback",
+      "request": {
+        "expected": "WireGuard-authenticated compatibility fallthrough exposes no useful result",
+        "query": null,
+        "source": "10.200.1.2"
+      },
+      "response": {
+        "json": {
+          "detail": "Authentication required"
+        },
+        "json_text_key_order": "{\"detail\":\"Authentication required\"}",
+        "status": 401
+      },
+      "route": "GET /Items/{item_id}/Images/{image_type}"
+    },
+    {
+      "id": "compat.wireguard-fallthrough-unlisted-artwork-emby",
+      "principal": "wireguard-source-fallback",
+      "request": {
+        "expected": "WireGuard-authenticated compatibility fallthrough exposes no useful result",
+        "query": null,
+        "source": "10.200.1.2"
+      },
+      "response": {
+        "json": {
+          "detail": "Authentication required"
+        },
+        "json_text_key_order": "{\"detail\":\"Authentication required\"}",
+        "status": 401
+      },
+      "route": "GET /emby/Items/{item_id}/Images/{image_type}"
+    },
+    {
       "id": "compat.login-lowercase",
       "principal": "anonymous",
       "request": {
@@ -2408,6 +2584,164 @@
         "status": 200
       },
       "route": "POST /emby/Users/AuthenticateByName"
+    },
+    {
+      "id": "compat.non-uuid-item-id-controller-jwt",
+      "principal": "controller-jwt-fallback",
+      "request": {
+        "expected": "legacy Ozma-auth fallthrough returns no useful Jellyfin result",
+        "headers": {
+          "Authorization": "Bearer <controller-jwt>"
+        },
+        "query": null
+      },
+      "response": {
+        "json": {
+          "detail": "Item not found"
+        },
+        "json_text_key_order": "{\"detail\":\"Item not found\"}",
+        "status": 404
+      },
+      "route": "GET /Items/{item_id}"
+    },
+    {
+      "id": "compat.emby-non-uuid-item-id-controller-jwt",
+      "principal": "controller-jwt-fallback",
+      "request": {
+        "expected": "legacy Ozma-auth fallthrough returns no useful Jellyfin result",
+        "headers": {
+          "Authorization": "Bearer <controller-jwt>"
+        },
+        "query": null
+      },
+      "response": {
+        "json": {
+          "detail": "Item not found"
+        },
+        "json_text_key_order": "{\"detail\":\"Item not found\"}",
+        "status": 404
+      },
+      "route": "GET /emby/Items/{item_id}"
+    },
+    {
+      "id": "compat.non-uuid-user-id-controller-jwt",
+      "principal": "controller-jwt-fallback",
+      "request": {
+        "expected": "legacy Ozma-auth fallthrough returns no useful Jellyfin result",
+        "headers": {
+          "Authorization": "Bearer <controller-jwt>"
+        },
+        "query": null
+      },
+      "response": {
+        "json": {
+          "detail": "User not found"
+        },
+        "json_text_key_order": "{\"detail\":\"User not found\"}",
+        "status": 404
+      },
+      "route": "GET /Users/{user_id}"
+    },
+    {
+      "id": "compat.emby-non-uuid-user-id-controller-jwt",
+      "principal": "controller-jwt-fallback",
+      "request": {
+        "expected": "legacy Ozma-auth fallthrough returns no useful Jellyfin result",
+        "headers": {
+          "Authorization": "Bearer <controller-jwt>"
+        },
+        "query": null
+      },
+      "response": {
+        "json": {
+          "detail": "User not found"
+        },
+        "json_text_key_order": "{\"detail\":\"User not found\"}",
+        "status": 404
+      },
+      "route": "GET /emby/Users/{user_id}"
+    },
+    {
+      "id": "compat.unsupported-display-preference-controller-jwt",
+      "principal": "controller-jwt-fallback",
+      "request": {
+        "expected": "legacy Ozma-auth fallthrough returns no useful Jellyfin result",
+        "headers": {
+          "Authorization": "Bearer <controller-jwt>"
+        },
+        "query": {
+          "client": "emby",
+          "userId": "<viewer-id>"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "Display preferences are unavailable"
+        },
+        "json_text_key_order": "{\"detail\":\"Display preferences are unavailable\"}",
+        "status": 404
+      },
+      "route": "GET /DisplayPreferences/{preference_id}"
+    },
+    {
+      "id": "compat.emby-unsupported-display-preference-controller-jwt",
+      "principal": "controller-jwt-fallback",
+      "request": {
+        "expected": "legacy Ozma-auth fallthrough returns no useful Jellyfin result",
+        "headers": {
+          "Authorization": "Bearer <controller-jwt>"
+        },
+        "query": {
+          "client": "emby",
+          "userId": "<viewer-id>"
+        }
+      },
+      "response": {
+        "json": {
+          "detail": "Display preferences are unavailable"
+        },
+        "json_text_key_order": "{\"detail\":\"Display preferences are unavailable\"}",
+        "status": 404
+      },
+      "route": "GET /emby/DisplayPreferences/{preference_id}"
+    },
+    {
+      "id": "compat.unlisted-artwork-type-controller-jwt",
+      "principal": "controller-jwt-fallback",
+      "request": {
+        "expected": "legacy Ozma-auth fallthrough returns no useful Jellyfin result",
+        "headers": {
+          "Authorization": "Bearer <controller-jwt>"
+        },
+        "query": null
+      },
+      "response": {
+        "json": {
+          "detail": "Artwork is unavailable"
+        },
+        "json_text_key_order": "{\"detail\":\"Artwork is unavailable\"}",
+        "status": 404
+      },
+      "route": "GET /Items/{item_id}/Images/{image_type}"
+    },
+    {
+      "id": "compat.emby-unlisted-artwork-type-controller-jwt",
+      "principal": "controller-jwt-fallback",
+      "request": {
+        "expected": "legacy Ozma-auth fallthrough returns no useful Jellyfin result",
+        "headers": {
+          "Authorization": "Bearer <controller-jwt>"
+        },
+        "query": null
+      },
+      "response": {
+        "json": {
+          "detail": "Artwork is unavailable"
+        },
+        "json_text_key_order": "{\"detail\":\"Artwork is unavailable\"}",
+        "status": 404
+      },
+      "route": "GET /emby/Items/{item_id}/Images/{image_type}"
     },
     {
       "id": "compat.public-info",
@@ -4319,6 +4653,30 @@
       "route": "GET /Videos/{item_id}/stream"
     },
     {
+      "id": "compat.direct-stream-invalid-ticket-header-fallback",
+      "principal": "media-browser-viewer",
+      "request": {
+        "expected": "invalid ticket falls back to valid MediaBrowser header",
+        "headers": {
+          "Range": "bytes=5-15",
+          "X-Emby-Token": "<media-browser-token>"
+        },
+        "query": {
+          "PlaySessionId": "{play_session_id}",
+          "api_key": "<invalid-ticket>"
+        }
+      },
+      "response": {
+        "binary": {
+          "content_type": "video/mp4",
+          "sha256": "d83dc7aec5027107cf92f4136353bec59d0b7723a548dae1e5010510e4303d58",
+          "size_bytes": 11
+        },
+        "status": 206
+      },
+      "route": "GET /Videos/{item_id}/stream"
+    },
+    {
       "id": "compat.session-playing",
       "principal": "media-browser-viewer",
       "request": {
@@ -4510,6 +4868,30 @@
         "query": {
           "PlaySessionId": "{play_session_id}",
           "api_key": "<ticket>"
+        }
+      },
+      "response": {
+        "binary": {
+          "content_type": "video/mp4",
+          "sha256": "d83dc7aec5027107cf92f4136353bec59d0b7723a548dae1e5010510e4303d58",
+          "size_bytes": 11
+        },
+        "status": 206
+      },
+      "route": "GET /emby/Videos/{item_id}/stream"
+    },
+    {
+      "id": "compat.emby.direct-stream-invalid-ticket-header-fallback",
+      "principal": "media-browser-viewer",
+      "request": {
+        "expected": "invalid ticket falls back to valid MediaBrowser header",
+        "headers": {
+          "Range": "bytes=5-15",
+          "X-Emby-Token": "<media-browser-token>"
+        },
+        "query": {
+          "PlaySessionId": "{play_session_id}",
+          "api_key": "<invalid-ticket>"
         }
       },
       "response": {
@@ -4720,6 +5102,14 @@
       "route": "POST /emby/Sessions/Logout"
     }
   ],
+  "compatibility_store_reopen": {
+    "active_token_survived_reopen": true,
+    "database_mode_private": true,
+    "owner_handoff_qualified": false,
+    "revocation_persisted_after_reopen": true,
+    "server_id_survived_reopen": true,
+    "token_serialized": false
+  },
   "controller_inventory_sha256": "2932c913ff9460e96d1dd2b89c0c07f12aab123d5afd4218c192e8e4d1179395",
   "fixture_set": "catalog-scoped-read",
   "schema": "org.ozma.controller-migration.media-m0-fixtures/1"

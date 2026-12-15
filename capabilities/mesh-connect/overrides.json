@@ -7,7 +7,8 @@
     "Pairing identity used by the core today (`pairing.ca_public_key`, `controller_cert`, `controller_keypair` injected into `session.SessionManager`, `main.py:317`; `pairing.is_node_trusted` in the core's `_session_monitor`, `main.py:1085`; `controller_keypair.fingerprint` for `SharingManager` and discovery's `announce_controller`, `main.py:871`, `999`): the core never calls a capability. The controller identity and mesh CA keys are core key-store keys (`identity.public_keys` purposes `controller-identity` and `mesh-ca`, `identity.sign`); mesh-connect signs certificates and revocation feeds with `identity.sign` (domain `mesh-ca`) and keeps the node-certificate registry. The core asks mesh-connect for trust through the extension point `session.node_trust` (K-core.2), which mesh-connect registers; discovery reads the fingerprint from `identity.public_keys`.",
     "Unauthenticated routes (`auth: none`, policy-listed): read `connect.status.public`, `mesh.ca.public`, `wg.info.public`; write `mesh.ca.enroll.public`, `mobile.enroll.public`, `mobile.renew.public`. `mobile.enroll` authenticates with a one-time token in the JSON body (`mobile_enrollment.py:2985-3001`), which survives header stripping. `mesh.ca.enroll` takes its one-time token from `Authorization: Bearer` as an A4.5 route `credential` (`mesh_enrollment`, MC-ENROLL-BEARER resolved). `mobile.renew` receives the verified TLS client certificate as `context.client_cert` (A4.4 route `client_cert: optional`, MC-RENEW-MTLS resolved). Node-credential routes (A4.4 route `principals: [\"node\"]`): `mesh.ca.revocations.read`, `turn.credentials.read`. These route fields make the manifest contract ABI 1.1 (the route `credential` makes it 1.2); the node-principal and client-certificate routes are not listed in core-local policy, the credential route is listed under `credential_routes`.",
     "Event subscriptions to discovery (`peer.discovered`, `peer.online`, `main.py:1041`) are exact, so a set that loads mesh-connect must also load discovery (A4 resolved subscriptions); A3 has no mesh-connect -> discovery requirement and none is needed for events.",
-    "`peer.linked` and `peer.unlinked` (GEN-5, from R-discovery) are published here: `POST /api/v1/peers` and `DELETE /api/v1/peers/{controller_id}` raise them (`api.py:3896`, `3906`). A2 attributed them to discovery by module; discovery's overrides move them. Mesh-connect subscribes to discovery's `peer.discovered` and takes over WireGuard peering (`wg_mgr.peer_with`, `main.py:1039-1042`)."
+    "`peer.linked` and `peer.unlinked` (GEN-5, from R-discovery) are published here: `POST /api/v1/peers` and `DELETE /api/v1/peers/{controller_id}` raise them (`api.py:3896`, `3906`). A2 attributed them to discovery by module; discovery's overrides move them. Mesh-connect subscribes to discovery's `peer.discovered` and takes over WireGuard peering (`wg_mgr.peer_with`, `main.py:1039-1042`).",
+    "GEN-6 (K-core.5), from R-mesh-connect (`ozma-mesh-connect/README.md`, *Needs*): the core X.509 mesh CA (C4.1) is used through `identity.public_keys` purpose `mesh-ca-x509`, `identity.sign` `mesh-x509-tbs-v1` and `mesh-revocation-feed-v1`, `identity.rotate_mesh_ca` and `identity.set_mesh_ca_overlap`; TURN credentials through `secrets.mac`; the registration callback is `pairing.registration_response` (MC-REG-METHOD); the core's sharing proxy reads peers through `peers.list` at the `sharing.peers` point (MC-PEERS); key-blob backup and restore call core `keys.backup_blob.export`/`import` (MC-KEY-BACKUP, core KEY-BACKUP-BLOB). Audio's room-correction telemetry calls `connect.submit_mic_measurement` (from R-audio). These need core minor 4."
   ],
   "open_issues": [],
   "routes": {
@@ -518,6 +519,182 @@
       "consumers": [
         "core"
       ]
+    },
+    "peers.list": {
+      "consumers": [
+        "core"
+      ],
+      "location": "controller/sharing.py:173",
+      "description": "Callback for the core's `sharing.peers` extension point (K-core.5, MC-PEERS): the peer controllers mesh-connect keeps in `peers.json` (`PeerController.to_dict`), which the core's sharing proxy reads. Called by the core only (`denied` otherwise). Registered with `extensions.register` at serve.",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "response": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "peers"
+        ],
+        "properties": {
+          "peers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/mesh-connect.peer"
+            }
+          }
+        }
+      }
+    },
+    "pairing.registration_response": {
+      "consumers": [
+        "core"
+      ],
+      "location": "controller/api.py register_node",
+      "description": "Callback for the core's `node.registration.response` extension point (MC-REG-METHOD, K-core.5): TURN credentials for the node (`turn_credentials.issue`) and, when the node sent a CSR and a mesh enrollment token, an X.509 leaf issued through core `identity.sign` `mesh-x509-tbs-v1`. A bad token or CSR omits the certificate members and never fails registration (logged by code). Called by the core only (`denied` otherwise). Members the core merges: the point's allowed keys, including `mesh_ca_expires_at` and `previous_ca_not_after` from core minor 4.",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "node_id"
+        ],
+        "properties": {
+          "node_id": {
+            "type": "string"
+          },
+          "mesh_node_id": {
+            "type": "string"
+          },
+          "mesh_ca_csr": {
+            "type": "string"
+          },
+          "mesh_enrollment_token": {
+            "type": "string"
+          }
+        }
+      },
+      "response": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "turn_credentials": {
+            "type": "object"
+          },
+          "mesh_ca_certificate": {
+            "type": "string"
+          },
+          "mesh_ca_chain": {
+            "type": "string"
+          },
+          "mesh_ca_trust_mode": {
+            "type": "string"
+          },
+          "mesh_ca_fingerprint": {
+            "type": "string"
+          },
+          "mesh_ca_serial": {
+            "type": "string"
+          },
+          "mesh_ca_not_after": {
+            "type": "string"
+          },
+          "mesh_ca_expires_at": {
+            "type": "string",
+            "description": "Leaf expiry, RFC 3339."
+          },
+          "previous_ca_not_after": {
+            "type": "string",
+            "description": "End of the CA rotation overlap, RFC 3339 with microseconds; only during an overlap."
+          }
+        }
+      }
+    },
+    "connect.submit_mic_measurement": {
+      "legacy": [
+        "connect.submit_mic_measurement"
+      ],
+      "consumers": [
+        "audio"
+      ],
+      "location": "controller/connect.py:687",
+      "description": "Submit a microphone frequency-response measurement to Connect's crowdsourced database (`ConnectClient.submit_mic_measurement`, `connect.py:687`; legacy called from audio's room-correction routes, `api.py:8100`, `8144`). Fire-and-forget as legacy: returns the Connect answer, or `null` when not authenticated or on failure. Audio calls it only when telemetry is enabled (from R-audio).",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "phone_model",
+          "raw_response",
+          "correction_applied"
+        ],
+        "properties": {
+          "phone_model": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "raw_response": {
+            "type": "array",
+            "maxItems": 1024,
+            "items": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "correction_applied": {
+            "type": "array",
+            "maxItems": 1024,
+            "items": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "target_curve": {
+            "type": "string",
+            "default": "harman"
+          },
+          "snr_estimate": {
+            "type": "number",
+            "default": 0.0
+          },
+          "mic_type": {
+            "type": "string",
+            "default": "phone"
+          },
+          "mic_model": {
+            "type": "string",
+            "default": ""
+          }
+        }
+      },
+      "response": {
+        "anyOf": [
+          {
+            "type": "object",
+            "description": "Ozma Connect JSON response, passed through"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
     }
   },
   "rpc_decisions": {
@@ -535,14 +712,21 @@
       "methods": [
         "extensions.register",
         "identity.public_keys",
+        "identity.rotate_mesh_ca",
+        "identity.set_mesh_ca_overlap",
         "identity.sign",
+        "keys.backup_blob.export",
+        "keys.backup_blob.import",
         "nodes.get",
         "nodes.http",
         "nodes.list",
+        "secrets.mac",
         "secrets.open",
+        "secrets.seal",
+        "secrets.unseal",
         "settings.get"
       ],
-      "reason": "`nodes.list`/`nodes.get` for `state.nodes` (mesh_intelligence.py:254, phone status), `nodes.http` for node calls (node_auth import, mesh_intelligence.py:47), `identity.sign` (domain `mesh-ca`) for certificates and revocation feeds (mesh_ca), `identity.public_keys` for the CA and controller fingerprints (`GET /api/v1/mesh/ca`, pairing), `extensions.register` for `node.registration.response` (TURN credentials and CA issuance) and `session.node_trust`, `secrets.open` for the leased secrets, `settings.get` for the settings lease. `sessions.get` from the transport import is not called: session establishment is the core's."
+      "reason": "`nodes.list`/`nodes.get` for `state.nodes` (mesh_intelligence.py:254, phone status), `nodes.http` for node calls (node_auth import, mesh_intelligence.py:47), `identity.sign` (domains `mesh-node-certificate-v1`, `mesh-x509-tbs-v1`, `mesh-revocation-feed-v1`, with a `secrets.open {key}` sign handle) for certificates and revocation feeds (mesh_ca), `identity.rotate_mesh_ca`/`identity.set_mesh_ca_overlap` for CA rotation (C4.1), `identity.public_keys` for the CA and controller fingerprints (`GET /api/v1/mesh/ca`, pairing), `extensions.register` for `node.registration.response` (TURN credentials and CA issuance) and `session.node_trust`, `secrets.open` for the leased secrets, `settings.get` for the settings lease. `sessions.get` from the transport import is not called: session establishment is the core's. K-core.5 (GEN-6): `secrets.seal`/`secrets.unseal` on the four secret leases; `secrets.mac` for TURN credentials, the TURN shared secret being sealed with `secrets.seal {usage: \"mac-key\"}` under `turn-secret` and never unsealed; `keys.backup_blob.export`/`import` for `POST /api/v1/keys/backup` and `/keys/restore` (MC-KEY-BACKUP)."
     }
   },
   "manifest": {
@@ -629,7 +813,7 @@
   },
   "resource_notes": [
     "`state`: `connect_cache.json`, `mic_curves_cache.json` (connect), `mesh-ca.rotation.json` (mesh_ca), `mesh-enrollment-tokens.json` (mesh_enrollment), `mesh-revocations.json` (mesh_revocations), `mesh_network.json` (mesh_network), `mesh_registry.json` (pairing node certificates), `mobile-enrollment-state.json` (mobile_enrollment), `wg_state.json` (wg_peering).",
-    "Secrets: the Connect session token (connect), WireGuard private keys (`wg_keys.json`, wg_peering), the TURN HMAC secret (turn_credentials; never returned, `api.py:6800`) and the mobile client CA. Opened with `secrets.open`; the mesh CA and controller identity keys are core keys used through `identity.sign`.",
+    "Secrets: the Connect session token (connect), WireGuard private keys (`wg_keys.json`, wg_peering), the TURN HMAC secret (turn_credentials; never returned, `api.py:6800`; sealed once with `secrets.seal {usage: \"mac-key\"}` under `turn-secret` at settings import, then used only through `secrets.mac`, so it never reaches mesh-connect in plaintext again) and the mobile client CA. Opened with `secrets.open`; the mesh CA (Ed25519 `mesh-ca` and X.509 `mesh-ca-x509`) and controller identity keys are core keys used through `secrets.open {key}` and `identity.sign`.",
     "`wg-port`, `wg-interface`: `CTRL_WG_PORT = 51820` and the controller WireGuard interface (`wg_peering.py:62`, `303`, `347`).",
     "`connect-api`: `CONNECT_API_BASE = \"https://connect.ozma.dev\"` (`connect.py:31`). `peer-controllers`: `wg_peering` and `/api/v1/peers` contact operator-added or discovered controllers, known only at run time."
   ],
@@ -648,6 +832,21 @@
       "id": "MC-ENROLL-BEARER",
       "text": "`POST /api/v1/mesh/ca/enroll` reads the one-time mesh enrollment token from `Authorization: Bearer` (`api.py:4372`), which the core strips on an `auth: none` route. Proposal: nodes send the token in the JSON body (`enrollment_token`, beside `csr`), node change N-mesh-enroll; the legacy worker accepts both until the cutover. The token is single-use and bound to node ID and CSR key, so moving it to the body does not weaken it.",
       "resolution": "A4.5 route `credential` (revision 5 *Credential routes*): `mesh.ca.enroll.public` declares `{kind: mesh_enrollment, sources: [authorization (Bearer)]}` and is listed in local policy `credential_routes`. The edge removes the header, forwards the token only as `context.credential` and never logs it, so nodes keep sending it as today; the body-token proposal (node change N-mesh-enroll) is dropped."
+    },
+    {
+      "id": "MC-REG-METHOD",
+      "text": "The `node.registration.response` callback is `pairing.registration_response`, not in the provided contract; its answer carries `mesh_ca_expires_at` and `previous_ca_not_after`, which the point's allowed keys omit (R-mesh-connect README, *Differences*).",
+      "resolution": "GEN-6: `pairing.registration_response` is a provided method (consumer core) and the core point `node.registration.response` (minor 4) allows both keys."
+    },
+    {
+      "id": "MC-PEERS",
+      "text": "The peer list is mesh-connect's (`peers.json`); legacy kept it in the core's `SharingManager`, which also proxies shares to peers; the core needs a way to read peers (R-mesh-connect).",
+      "resolution": "GEN-6: core extension point `sharing.peers` (minor 4), served by mesh-connect's `peers.list`; the core caches it and refreshes on `peer.linked`/`peer.unlinked`."
+    },
+    {
+      "id": "MC-KEY-BACKUP",
+      "text": "`POST /api/v1/keys/backup` and `/keys/restore` answered 503 because the key blob is the core key store's and no core operation exported or imported it (R-mesh-connect).",
+      "resolution": "GEN-6: core `keys.backup_blob.export` and `keys.backup_blob.import` (minor 4, admin `on_behalf_of`, mesh-connect only, decision KEY-BACKUP-BLOB); mesh-connect uploads and downloads the blob with its Connect session and never opens it."
     }
   ],
   "events": {
@@ -683,6 +882,51 @@
               "type": "string"
             }
           }
+        }
+      }
+    }
+  },
+  "defs": {
+    "mesh-connect.peer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "online",
+        "api_origin"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "owner_user_id": {
+          "type": "string",
+          "x-ozma-todo": "A4-QREF"
+        },
+        "name": {
+          "type": "string"
+        },
+        "host": {
+          "type": "string"
+        },
+        "port": {
+          "type": "integer"
+        },
+        "last_seen": {
+          "type": "number"
+        },
+        "online": {
+          "type": "boolean"
+        },
+        "transport": {
+          "type": "string"
+        },
+        "auto_discovered": {
+          "type": "boolean"
+        },
+        "api_origin": {
+          "type": "string",
+          "description": "Validated advertised HTTPS origin, or empty."
         }
       }
     }

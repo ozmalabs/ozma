@@ -10,7 +10,8 @@
     "Revision K-core.4, contract minor 3 (GEN-5, A4.5 `6e56c97`, ABI 1.2), additive. From R-nodes-proxy: `nodes.update_display_outputs` and `nodeView.last_seen_age_ms`. From C4: `secrets.close`. From R-input: `focus.route_current` (`nodeView.owner_id` was already present). From R-discovery: `nodeView.registration_source`, `controller.info` `api_port` and `public_origin`, decisions NODE-LIVENESS and DISC-MDNS-CORE (a proposal; `mdns.browse` and `mdns.service_changed` are not part of minor 3). From R-observability: decisions SETTINGS-KEY-NAMESPACE and SEALED-SECRET-FORMAT (`settings.changed` already exists). A4.5 adoption: route `credential` on `shares.verify.public`, local policy `credential_routes`, `set_cookie_insecure` and `egress_profiles` (deployment-defined). Nothing was removed or renamed; capabilities that need a minor-3 method get `min_minor: 3`.",
     "Client certificates at the edge (EDGE-CLIENT-CERT): route `client_cert` and `context.client_cert` (A4.4), see the decision of that ID.",
     "Capability events and the UI. The core relays every capability publish it delivers to the UI event stream (`GET /api/v1/events`, GraphQL subscriptions in `controller/gql/`) by topic, filtered by the subscriber's scopes, as it does for core topics; the core does not subscribe as a capability. This replaces the A2 edges where `gql/dispatcher.py` reads `alert.*`, automation and audio topics from the shared queue.",
-    "WebSocket credentials at the edge (EDGE-WS-AUTH): the `token` query parameter on WebSocket upgrades (A4.4), see the decision of that ID. The legacy handlers read a JWT from `token` or trust a WireGuard source address (`_ws_auth_context`, `api.py:4144-4168`); the capability never sees the JWT."
+    "WebSocket credentials at the edge (EDGE-WS-AUTH): the `token` query parameter on WebSocket upgrades (A4.4), see the decision of that ID. The legacy handlers read a JWT from `token` or trust a WireGuard source address (`_ws_auth_context`, `api.py:4144-4168`); the capability never sees the JWT.",
+    "Revision K-core.5, contract minor 4 (GEN-6, A4.6 `a7e1155`, ABI 1.3). From R-automation: `nodeView` always carries `seat_count`, `seat_config`, `share_permissions` (its A4-QREF marker dropped), `parent_node_id` and `api_port`; `node.updated` on seat changes; `GET /api/v1/status` composed from `status.section` registrations; node principals on automation's agent config socket (route `principals`, automation contract). From C4.1: purpose `mesh-ca-x509` and the new `identity.public_keys` members, `identity.sign` domains `mesh-x509-tbs-v1` and `mesh-revocation-feed-v1`, `identity.rotate_mesh_ca`, `identity.set_mesh_ca_overlap`, `secrets.mac`, `secrets.seal` `usage`, and the C4 field names (decision C4-WIRE-NAMES, the one non-additive change). From R-mesh-connect: `node.registration.response` keys `mesh_ca_expires_at` and `previous_ca_not_after` (MC-REG-METHOD), extension point `sharing.peers` (MC-PEERS), `keys.backup_blob.export`/`import` (MC-KEY-BACKUP, decision KEY-BACKUP-BLOB). From R-audio: `nodes.http` `port` (x-ozma-minor 4) and `nodes.update_audio_ports`. A4.6 adoption: the core serves ABI 1.3 (route `forward.pass_typed`, fault `code`); the core adds no code to faults it originates."
   ],
   "todo": [
     {
@@ -205,7 +206,7 @@
     },
     "nodes.http": {
       "group": "node registry",
-      "description": "Call a node's HTTP API through the core, which injects the per-node bearer token (or the controller-wide node token). Replaces `node_auth.node_api_headers*`: node tokens never leave the core. Bodies up to 32 KiB travel inline as `body_b64`; larger bodies use ABI 1.1 streamed rpc (NODES-HTTP-STREAMED): `streamed: true` sends the request body as data frames (set `content_length`), and `response_stream: true` lets the core answer `{streamed: true, status, headers}` with the node's body as data frames. Media and long-lived transfers use `nodes.credential.open` instead, so their bytes never cross the capability socket. Faults: `not_found` (unknown node), `backend_unavailable` (node unreachable), `resource_exhausted` (node body over 32 KiB on a call without `response_stream`, nothing returned), `invalid_request` (`authorization`, `cookie` or `proxy-authorization` in `headers`, or both `body_b64` and a streamed body).",
+      "description": "Call a node's HTTP API through the core, which injects the per-node bearer token (or the controller-wide node token). Replaces `node_auth.node_api_headers*`: node tokens never leave the core. Bodies up to 32 KiB travel inline as `body_b64`; larger bodies use ABI 1.1 streamed rpc (NODES-HTTP-STREAMED): `streamed: true` sends the request body as data frames (set `content_length`), and `response_stream: true` lets the core answer `{streamed: true, status, headers}` with the node's body as data frames. Media and long-lived transfers use `nodes.credential.open` instead, so their bytes never cross the capability socket. `port` (minor 4) selects the node's `api` (default) or `stream` port. Faults: `not_found` (unknown node), `unavailable` (the selected port is not declared), `backend_unavailable` (node unreachable), `resource_exhausted` (node body over 32 KiB on a call without `response_stream`, nothing returned), `invalid_request` (`authorization`, `cookie` or `proxy-authorization` in `headers`, or both `body_b64` and a streamed body).",
       "request": {
         "type": "object",
         "additionalProperties": false,
@@ -258,6 +259,15 @@
             "type": "integer",
             "minimum": 0,
             "description": "With a streamed request body: its length, forwarded to the node as `content-length`."
+          },
+          "port": {
+            "enum": [
+              "api",
+              "stream"
+            ],
+            "default": "api",
+            "x-ozma-minor": 4,
+            "description": "Which declared node port to call (K-core.5, from R-audio): `api` the nodeView `api_port`, `stream` its `stream_port`. Legacy audio fell back to `stream_port` for nodes without an API port; a caller reproduces that by choosing `stream` when the nodeView has no `api_port`. A port the node does not declare is `unavailable`. Sent only to cores from minor 4; a caller that uses it requires `min_minor` 4."
           }
         }
       },
@@ -613,7 +623,7 @@
     },
     "extensions.register": {
       "group": "extension points",
-      "description": "Register a callback for an extension point (see Extension points). The core later sends `rpc` to the caller's own provided contract with `method`. Registrations belong to the caller's generation and are dropped at drain. Minor 1: dotted method names (K-core.1 allowed none, which no capability method could meet) and the points `session.node_trust`, `auth.browser_session` and `edge.host_route`; every capability that registers therefore requires minor 1.",
+      "description": "Register a callback for an extension point (see Extension points). The core later sends `rpc` to the caller's own provided contract with `method`. Registrations belong to the caller's generation and are dropped at drain. Minor 1: dotted method names (K-core.1 allowed none, which no capability method could meet) and the points `session.node_trust`, `auth.browser_session` and `edge.host_route`; every capability that registers therefore requires minor 1. Minor 4 adds the point `sharing.peers`; a capability registering there requires minor 4.",
       "request": {
         "type": "object",
         "additionalProperties": false,
@@ -628,6 +638,7 @@
               "edge.host_route",
               "node.registration.response",
               "session.node_trust",
+              "sharing.peers",
               "status.section"
             ]
           },
@@ -682,59 +693,160 @@
     },
     "secrets.open": {
       "group": "secrets",
-      "description": "Open a scoped handle for a `secret` resource the caller's manifest leases (by lease ID). The handle is bound to the caller's capability and generation and revoked at unregister. No operation returns key material (gate C4).",
+      "description": "Open a scoped handle (C4 shape, K-core.5). Lease form `{lease, operations, ttl_ms?}`: a `secret` lease of the caller's serving manifest, operations from `seal`, `unseal`, `mac`; lease secret names under `core.` are reserved. Key form `{key, operations: [\"sign\"], ttl_ms?}`: a core key (`controller-identity`, `mesh-ca`, `mesh-ca-x509`) that only its local allow-list may open (controller identity: msp-it, mesh-connect; both mesh CA keys: mesh-connect; A4-GRANT). The handle is bound to the caller's capability, generation, operations and expiry, at most 64 per capability, and revoked at unregister; no operation returns key material (gate C4). Faults: `denied` (no such secret lease, reserved name, an operation the target does not allow, a key outside its allow-list, or a generation that is not serving), `invalid_request` (malformed arguments), `resource_exhausted` (64 open handles), `unavailable` (the key is not available, e.g. the mesh CA is disabled). Minor 4 renamed `resource` to `lease` and added `operations`, `ttl_ms` and the key form (C4-WIRE-NAMES).",
       "request": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "resource"
-        ],
-        "properties": {
-          "resource": {
-            "type": "string",
-            "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "lease",
+              "operations"
+            ],
+            "properties": {
+              "lease": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
+                "description": "ID of a `secret` lease in the caller's serving manifest (C4 `lease`; K-core.4 called it `resource`)."
+              },
+              "operations": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 3,
+                "uniqueItems": true,
+                "items": {
+                  "enum": [
+                    "seal",
+                    "unseal",
+                    "mac",
+                    "sign"
+                  ]
+                }
+              },
+              "ttl_ms": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Handle lifetime; default 300000 (5 min), capped at 3600000 (1 h)."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "key",
+              "operations"
+            ],
+            "properties": {
+              "key": {
+                "enum": [
+                  "controller-identity",
+                  "mesh-ca",
+                  "mesh-ca-x509"
+                ]
+              },
+              "operations": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 1,
+                "items": {
+                  "const": "sign"
+                }
+              },
+              "ttl_ms": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Handle lifetime; default 300000 (5 min), capped at 3600000 (1 h)."
+              }
+            }
           }
-        }
+        ]
       },
       "response": {
         "type": "object",
         "additionalProperties": false,
         "required": [
-          "handle"
+          "handle",
+          "secret",
+          "operations",
+          "expires_at_ms",
+          "algorithm",
+          "key_id"
         ],
         "properties": {
           "handle": {
             "$ref": "#/$defs/secretHandle"
           },
-          "algorithms": {
+          "secret": {
+            "type": "string",
+            "description": "The lease's secret name, or the core key name for a `key` handle."
+          },
+          "operations": {
             "type": "array",
             "items": {
-              "type": "string"
+              "enum": [
+                "seal",
+                "unseal",
+                "mac",
+                "sign"
+              ]
             }
+          },
+          "expires_at_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "algorithm": {
+            "type": "string"
+          },
+          "key_id": {
+            "type": "string"
           }
         }
-      }
+      },
+      "minor": 4
     },
     "secrets.derive": {
       "group": "secrets",
       "legacy": [
         "key_store.derive_subkey"
       ],
-      "description": "Derive a purpose-bound subkey and return a handle to it, not its bytes (cameras today receive raw bytes from `KeyStore.derive_subkey`).",
+      "description": "Open a handle to a purpose-bound subkey of one of the caller's `secret` leases, not its bytes (C4 shape, K-core.5; cameras today receive raw bytes from `KeyStore.derive_subkey`). Purposes are `[A-Za-z0-9._:-]`, at most 64 characters; purposes under `core.` are reserved (`denied`). `cameras.footage` with purpose `footage` is `key_store.py`'s footage subkey (only while that store is unlocked; `unavailable` otherwise). Minor 4 replaced `{handle, purpose}` with `{lease, purpose, operations, ttl_ms?}` (C4-WIRE-NAMES).",
       "request": {
         "type": "object",
         "additionalProperties": false,
         "required": [
-          "handle",
-          "purpose"
+          "lease",
+          "purpose",
+          "operations"
         ],
         "properties": {
-          "handle": {
-            "$ref": "#/$defs/secretHandle"
+          "lease": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
+            "description": "ID of a `secret` lease in the caller's serving manifest (C4 `lease`; K-core.4 called it `resource`)."
           },
           "purpose": {
             "type": "string",
-            "pattern": "^[a-z0-9][a-z0-9._-]{0,127}$"
+            "pattern": "^[A-Za-z0-9._:-]{1,64}$"
+          },
+          "operations": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 3,
+            "uniqueItems": true,
+            "items": {
+              "enum": [
+                "seal",
+                "unseal",
+                "mac"
+              ]
+            }
+          },
+          "ttl_ms": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Handle lifetime; default 300000 (5 min), capped at 3600000 (1 h)."
           }
         }
       },
@@ -742,18 +854,49 @@
         "type": "object",
         "additionalProperties": false,
         "required": [
-          "handle"
+          "handle",
+          "secret",
+          "operations",
+          "expires_at_ms",
+          "algorithm",
+          "key_id"
         ],
         "properties": {
           "handle": {
             "$ref": "#/$defs/secretHandle"
+          },
+          "secret": {
+            "type": "string",
+            "description": "The lease's secret name, or the core key name for a `key` handle."
+          },
+          "operations": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "seal",
+                "unseal",
+                "mac",
+                "sign"
+              ]
+            }
+          },
+          "expires_at_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "algorithm": {
+            "type": "string"
+          },
+          "key_id": {
+            "type": "string"
           }
         }
-      }
+      },
+      "minor": 4
     },
     "secrets.seal": {
       "group": "secrets",
-      "description": "AEAD-encrypt data under a handle. The algorithm comes from the crypto policy (A6), not the caller.",
+      "description": "AEAD-encrypt data under a handle with operation `seal`. The algorithm comes from the crypto policy (A6), not the caller. `usage` (minor 4, C4.1) is `data` (default; at most 16 KiB of plaintext) or `mac-key`: a MAC key (at most 1 KiB, not empty, for example the TURN shared secret) sealed under a separate subkey of the lease (purpose `core.mac:<purpose>`), which `secrets.unseal` never opens and only `secrets.mac` uses. AAD is bound as for unseal. Minor 4 renamed the result `envelope_b64` to `sealed` and added `algorithm` and `key_id` (C4-WIRE-NAMES).",
       "request": {
         "type": "object",
         "additionalProperties": false,
@@ -767,11 +910,18 @@
           },
           "plaintext_b64": {
             "type": "string",
-            "maxLength": 43692
+            "maxLength": 21848
           },
           "aad_b64": {
             "type": "string",
-            "maxLength": 1368
+            "maxLength": 5464
+          },
+          "usage": {
+            "enum": [
+              "data",
+              "mac-key"
+            ],
+            "default": "data"
           }
         }
       },
@@ -779,14 +929,24 @@
         "type": "object",
         "additionalProperties": false,
         "required": [
-          "envelope_b64"
+          "sealed",
+          "algorithm",
+          "key_id"
         ],
         "properties": {
-          "envelope_b64": {
+          "sealed": {
+            "type": "string",
+            "description": "The sealed value (C4 `sealed`); opaque to the caller."
+          },
+          "algorithm": {
+            "type": "string"
+          },
+          "key_id": {
             "type": "string"
           }
         }
-      }
+      },
+      "minor": 4
     },
     "secrets.unseal": {
       "group": "secrets",
@@ -795,19 +955,19 @@
         "additionalProperties": false,
         "required": [
           "handle",
-          "envelope_b64"
+          "sealed"
         ],
         "properties": {
           "handle": {
             "$ref": "#/$defs/secretHandle"
           },
-          "envelope_b64": {
+          "sealed": {
             "type": "string",
-            "maxLength": 43692
+            "maxLength": 87384
           },
           "aad_b64": {
             "type": "string",
-            "maxLength": 1368
+            "maxLength": 5464
           }
         }
       },
@@ -822,7 +982,9 @@
             "type": "string"
           }
         }
-      }
+      },
+      "minor": 4,
+      "description": "Open a value sealed with `secrets.seal` (`usage: data`) under a handle with operation `unseal`, with the same AAD. A `mac-key` value never opens here. Faults: `denied` (wrong AAD, lease or key), `not_found` (unknown, expired or foreign handle). Minor 4 renamed `envelope_b64` to `sealed` (C4-WIRE-NAMES)."
     },
     "secrets.close": {
       "group": "secrets",
@@ -859,52 +1021,160 @@
       "legacy": [
         "transport.sign"
       ],
-      "description": "Sign with the controller identity key under an explicit signing domain (A6: distinct domains, no implicit trust transfer). Replaces callers holding `IdentityKeyPair`.",
+      "description": "Sign under an explicit signing domain with a handle from `secrets.open {key, operations: [\"sign\"]}` (A6: distinct domains, no implicit trust transfer; C4 shape, K-core.5). Domains: `scoped` (controller identity; the core signs `ozma-controller-identity-v1/<caller>/<label>` over `payload_b64`, so a capability cannot sign another's domain), `mesh-node-certificate-v1` (mesh CA; `NodeCertificate.to_bytes()` built by the core from the typed fields), `mesh-x509-tbs-v1` (C4.1, `mesh-ca-x509` key, current CA only: a DER to-be-signed leaf certificate the core checks against its TBS policy: end-entity issued by this CA, BasicConstraints CA:false and critical, validity at most 366 days, notBefore within the clock-skew window, SAN one node ID equal to the subject CN; else `denied`) and `mesh-revocation-feed-v1` (C4.1, `mesh-ca-x509` key: the exact canonical revocation body naming `key_id`, issued within 300 s and expiring 1 to 3600 s later; the previous CA signs only while its overlap lasts, so dual-signed feeds call once per CA). Faults: `denied` (domain and key mismatch, policy refusal, previous CA outside the overlap), `not_found` (unknown `key_id` or handle), `invalid_request` (malformed fields). Replaces callers holding `IdentityKeyPair` and `MeshCaIssuer`. Minor 4 replaced `{domain, data_b64}` with these per-domain forms (C4-WIRE-NAMES).",
       "request": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "domain",
-          "data_b64"
-        ],
-        "properties": {
-          "domain": {
-            "type": "string",
-            "pattern": "^[a-z0-9][a-z0-9.-]{0,127}$"
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "handle",
+              "domain",
+              "label",
+              "payload_b64"
+            ],
+            "properties": {
+              "handle": {
+                "$ref": "#/$defs/secretHandle"
+              },
+              "domain": {
+                "const": "scoped"
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "payload_b64": {
+                "type": "string",
+                "maxLength": 21848
+              }
+            }
           },
-          "data_b64": {
-            "type": "string",
-            "maxLength": 43692
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "handle",
+              "domain",
+              "node_id",
+              "public_key_b64",
+              "capabilities",
+              "not_after"
+            ],
+            "properties": {
+              "handle": {
+                "$ref": "#/$defs/secretHandle"
+              },
+              "domain": {
+                "const": "mesh-node-certificate-v1"
+              },
+              "node_id": {
+                "type": "string",
+                "maxLength": 256
+              },
+              "public_key_b64": {
+                "type": "string",
+                "maxLength": 44
+              },
+              "capabilities": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "not_after": {
+                "type": "number"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "handle",
+              "domain",
+              "key_id",
+              "tbs_der_b64"
+            ],
+            "properties": {
+              "handle": {
+                "$ref": "#/$defs/secretHandle"
+              },
+              "domain": {
+                "const": "mesh-x509-tbs-v1"
+              },
+              "key_id": {
+                "type": "string",
+                "maxLength": 128
+              },
+              "tbs_der_b64": {
+                "type": "string",
+                "maxLength": 21848
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "handle",
+              "domain",
+              "key_id",
+              "payload_b64"
+            ],
+            "properties": {
+              "handle": {
+                "$ref": "#/$defs/secretHandle"
+              },
+              "domain": {
+                "const": "mesh-revocation-feed-v1"
+              },
+              "key_id": {
+                "type": "string",
+                "maxLength": 128
+              },
+              "payload_b64": {
+                "type": "string",
+                "maxLength": 87384
+              }
+            }
           }
-        }
+        ]
       },
       "response": {
         "type": "object",
         "additionalProperties": false,
         "required": [
-          "algorithm",
+          "signature_b64",
           "key_id",
-          "signature_b64"
+          "algorithm",
+          "domain"
         ],
         "properties": {
-          "algorithm": {
+          "signature_b64": {
             "type": "string"
           },
           "key_id": {
             "type": "string"
           },
-          "signature_b64": {
+          "algorithm": {
             "type": "string"
+          },
+          "domain": {
+            "type": "string",
+            "description": "The domain signed under; for `scoped`, `ozma-controller-identity-v1/<caller>/<label>`."
           }
         }
-      }
+      },
+      "minor": 4
     },
     "identity.public_keys": {
       "group": "secrets",
       "legacy": [
         "auth.public_key"
       ],
-      "description": "Public keys of the controller identity and JWT signing keys (JWKS source for identity-services).",
+      "description": "Public keys of the controller identity, the JWT signing ring and the mesh CAs (JWKS source for identity-services; mesh CA fingerprints for mesh-connect and discovery). Members from minor 4 (C4.1, `x-ozma-minor` 4): purpose `mesh-ca-x509` (ECDSA P-256 X.509 mesh CA: `key_id` = SHA-256 of the certificate DER, the legacy `mesh_ca_fingerprint`; `public_key_b64` = SPKI DER; `certificate_der_b64`, `not_after`), `current`, `verify_until` (JWT keys kept for verification after rotation), and for the previous mesh CA while it exists `overlap_until` and `can_sign` (key kept and overlap active).",
       "request": {
         "type": "object",
         "additionalProperties": false,
@@ -933,8 +1203,10 @@
                   "enum": [
                     "controller-identity",
                     "jwt",
-                    "mesh-ca"
-                  ]
+                    "mesh-ca",
+                    "mesh-ca-x509"
+                  ],
+                  "description": "`mesh-ca-x509` from minor 4."
                 },
                 "algorithm": {
                   "type": "string"
@@ -944,6 +1216,30 @@
                 },
                 "public_key_b64": {
                   "type": "string"
+                },
+                "current": {
+                  "type": "boolean",
+                  "x-ozma-minor": 4
+                },
+                "verify_until": {
+                  "type": "integer",
+                  "x-ozma-minor": 4
+                },
+                "certificate_der_b64": {
+                  "type": "string",
+                  "x-ozma-minor": 4
+                },
+                "not_after": {
+                  "type": "string",
+                  "x-ozma-minor": 4
+                },
+                "can_sign": {
+                  "type": "boolean",
+                  "x-ozma-minor": 4
+                },
+                "overlap_until": {
+                  "type": "string",
+                  "x-ozma-minor": 4
                 }
               }
             }
@@ -1411,6 +1707,312 @@
         }
       },
       "minor": 1
+    },
+    "secrets.mac": {
+      "group": "secrets",
+      "minor": 4,
+      "description": "HMAC data with a MAC key sealed by `secrets.seal {usage: \"mac-key\"}` (C4.1, from R-mesh-connect: the TURN shared secret never leaves the core). Needs a handle with operation `mac` on the lease the key was sealed under and the same AAD. `algorithm` is `hmac-sha1` (TURN REST credentials, `turn_credentials.credential_for`) or `hmac-sha256`; `mac_b64` is the tag. Faults: `denied` (wrong lease or AAD), `invalid_request` (unknown algorithm, data over 4 KiB), `not_found` (handle).",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "handle",
+          "key",
+          "data_b64",
+          "algorithm"
+        ],
+        "properties": {
+          "handle": {
+            "$ref": "#/$defs/secretHandle"
+          },
+          "key": {
+            "type": "string",
+            "maxLength": 6000,
+            "description": "The `sealed` value of the MAC key."
+          },
+          "aad_b64": {
+            "type": "string",
+            "maxLength": 5464
+          },
+          "data_b64": {
+            "type": "string",
+            "maxLength": 5464
+          },
+          "algorithm": {
+            "enum": [
+              "hmac-sha1",
+              "hmac-sha256"
+            ]
+          }
+        }
+      },
+      "response": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "mac_b64",
+          "algorithm",
+          "key_id"
+        ],
+        "properties": {
+          "mac_b64": {
+            "type": "string"
+          },
+          "algorithm": {
+            "enum": [
+              "hmac-sha1",
+              "hmac-sha256"
+            ]
+          },
+          "key_id": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "identity.rotate_mesh_ca": {
+      "group": "secrets",
+      "minor": 4,
+      "callers": "mesh-connect (allow-list, A4-GRANT)",
+      "description": "Rotate the X.509 mesh CA (C4.1, `MeshCaIssuer.rotate` semantics): a new current CA, the old one kept as previous until `overlap_until` (`overlap_seconds` 0 to 365 days; 0 ends the overlap at once and drops the previous key). Crash-safe in the key store (staged pair, commit point, recovery). Faults: `denied` (not mesh-connect), `invalid_request`, `unavailable` (mesh CA disabled).",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "overlap_seconds"
+        ],
+        "properties": {
+          "overlap_seconds": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 31536000
+          }
+        }
+      },
+      "response": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "key_id",
+          "previous_key_id",
+          "overlap_until"
+        ],
+        "properties": {
+          "key_id": {
+            "type": "string"
+          },
+          "previous_key_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "overlap_until": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "identity.set_mesh_ca_overlap": {
+      "group": "secrets",
+      "minor": 4,
+      "callers": "mesh-connect (allow-list, A4-GRANT)",
+      "description": "Change the remaining overlap of the previous X.509 mesh CA (C4.1); 0 ends it now and drops the previous key. Faults: `conflict` without a previous CA, `denied`, `invalid_request`, `unavailable`.",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "overlap_seconds"
+        ],
+        "properties": {
+          "overlap_seconds": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 31536000
+          }
+        }
+      },
+      "response": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "key_id",
+          "previous_key_id",
+          "overlap_until"
+        ],
+        "properties": {
+          "key_id": {
+            "type": "string"
+          },
+          "previous_key_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "overlap_until": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "keys.backup_blob.export": {
+      "group": "secrets",
+      "minor": 4,
+      "callers": "mesh-connect (allow-list, A4-GRANT)",
+      "description": "Export the key store's backup blob for account-level backup (MC-KEY-BACKUP, decision KEY-BACKUP-BLOB; legacy `POST /api/v1/keys/backup`, `key_store.py:744`). Admin only: the call must carry `on_behalf_of` a request whose principal has scope `admin`, else `denied`. The blob is sealed for transport by construction: it is the key store's own protected form (password method: Argon2id ciphertext; export method: no secret, the user holds the words) with the controller MAC, re-saved first so the copy carries the current MAC; it contains no key material a holder can use without the user's password or words. mesh-connect stores it in Connect (`store_key_blob`) and never opens it. Faults: `conflict` (backup method `none`: legacy 409), `not_found` (no blob: key store not initialised), `unavailable` (key store not enabled: legacy 503).",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "response": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "controller_id",
+          "method",
+          "blob_b64"
+        ],
+        "properties": {
+          "controller_id": {
+            "type": "string"
+          },
+          "method": {
+            "enum": [
+              "password",
+              "export"
+            ]
+          },
+          "blob_b64": {
+            "type": "string",
+            "maxLength": 87384
+          }
+        }
+      }
+    },
+    "keys.backup_blob.import": {
+      "group": "secrets",
+      "minor": 4,
+      "callers": "mesh-connect (allow-list, A4-GRANT)",
+      "description": "Write a backup blob fetched from Connect back into the key store (disaster recovery, MC-KEY-BACKUP, decision KEY-BACKUP-BLOB; legacy `POST /api/v1/keys/restore`, `key_store.py:773`). Admin only (`on_behalf_of` with scope `admin`). The core applies the legacy checks: at most the legacy blob size, a JSON object whose `controller_id` is this controller's, the blob structure and Argon2 policy, method not `none`, and a controller MAC that verifies here unless `allow_unauthenticated` (the operator confirmed the blob out of band; a fresh controller has no MAC key). The store stays locked; the user unlocks it with the password or words afterwards. Faults: `invalid_request` (rejected blob: legacy 400), `unavailable` (key store not enabled).",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "blob_b64"
+        ],
+        "properties": {
+          "blob_b64": {
+            "type": "string",
+            "maxLength": 87384
+          },
+          "allow_unauthenticated": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
+      "response": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "restored",
+          "method"
+        ],
+        "properties": {
+          "restored": {
+            "const": true
+          },
+          "method": {
+            "enum": [
+              "password",
+              "export"
+            ]
+          }
+        }
+      }
+    },
+    "nodes.update_audio_ports": {
+      "group": "node registry",
+      "minor": 4,
+      "callers": "audio (allow-list, A4-GRANT)",
+      "description": "Set or clear a node's VBAN ports (K-core.5, from R-audio; legacy `POST /api/v1/audio/vban` assigned `NodeInfo.audio_vban_port`/`mic_vban_port` and put `node.vban_config_changed` on the shared queue). Only these two fields change and only audio may call it; `null` clears a field, an absent member keeps it. Publishes `node.updated` with the changed `fields` when a value changed, so every capability reading `nodeView` sees the ports. Faults: `not_found` (unknown node), `invalid_request` (a port outside 1..65535 or no member given).",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "node_id"
+        ],
+        "minProperties": 2,
+        "properties": {
+          "node_id": {
+            "$ref": "#/$defs/nodeId"
+          },
+          "audio_vban_port": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 65535
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "mic_vban_port": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 65535
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "response": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "changed",
+          "node"
+        ],
+        "properties": {
+          "changed": {
+            "type": "boolean"
+          },
+          "node": {
+            "$ref": "#/$defs/nodeView"
+          }
+        }
+      }
     }
   },
   "topics": [
@@ -1443,7 +2045,7 @@
         "node.seat_config",
         "node.vban_config_changed"
       ],
-      "description": "Controller-side node fields changed (seat config, VBAN port, machine class, owner). RES-11 `node.updated`.",
+      "description": "Controller-side node fields changed, with the changed `fields` and the new `nodeView`. Published by the core for: seat changes (`PUT /api/v1/nodes/{node_id}/seats`, `fields: [\"seat_count\", \"seat_config\"]`, replacing legacy `node.seat_config` and the core route writing to automation's agent socket; automation subscribes and pushes the seat config, K-core.5), VBAN ports (`nodes.update_audio_ports`, replacing `node.vban_config_changed`), display outputs (`nodes.update_display_outputs`), machine class and owner and sharing changes. RES-11 `node.updated`.",
       "schema": {
         "type": "object",
         "additionalProperties": false,
@@ -1757,7 +2359,7 @@
   "extension_points": [
     {
       "id": "node.registration.response",
-      "description": "While answering `POST /api/v1/nodes/register`, the core calls each registered contributor with `{node_id, mesh_node_id, mesh_ca_csr, mesh_enrollment_token}` (the last two only when the node sent them) and merges the returned object into the response under the keys the point allows. mesh-connect registers here for TURN credentials and mesh-CA certificate issuance on registration.",
+      "description": "While answering `POST /api/v1/nodes/register`, the core calls each registered contributor with `{node_id, mesh_node_id, mesh_ca_csr, mesh_enrollment_token}` (the last two only when the node sent them) and merges the returned object into the response under the keys the point allows. mesh-connect registers `pairing.registration_response` here for TURN credentials and mesh-CA certificate issuance on registration. Minor 4 (K-core.5, MC-REG-METHOD) adds the allowed keys `mesh_ca_expires_at` (leaf expiry) and `previous_ca_not_after` (end of the CA rotation overlap), which mesh-connect answers as legacy did; an older core drops them.",
       "contributes": [
         "turn_credentials",
         "mesh_ca_certificate",
@@ -1765,17 +2367,21 @@
         "mesh_ca_trust_mode",
         "mesh_ca_fingerprint",
         "mesh_ca_serial",
-        "mesh_ca_not_after"
+        "mesh_ca_not_after",
+        "mesh_ca_expires_at",
+        "previous_ca_not_after"
       ],
       "legacy": [
         "controller/api.py register_node: _turn_issuer.issue(req.id)",
         "controller/api.py register_node: _mesh_enrollment_tokens.lookup + _issuance_from_token"
       ],
-      "failure": "A fault, timeout or disallowed key drops that contribution and is logged by its code; registration still succeeds, as today."
+      "failure": "A fault, timeout or disallowed key drops that contribution and is logged by its code; registration still succeeds, as today.",
+      "minor": 4,
+      "contributor": "mesh-connect (`pairing.registration_response`, MC-REG-METHOD)"
     },
     {
       "id": "status.section",
-      "description": "`GET /api/v1/status` merges one named section per contributor beside the core's node snapshot. Replaces the core reading `scenarios.active_id` (now `focus.active`) and `_workflow_host.capabilities()` (automation registers a `workflows` section).",
+      "description": "`GET /api/v1/status` is composed by the core from the capability registry (K-core.5, from R-automation). For each `status.section` registration of a serving capability, in capability-ID order, the core calls the registered method of that capability's provided contract with `{}` (in parallel, each bounded by its registration `timeout_ms`) and puts the returned object under the capability's ID. The document is the core's node snapshot (`state.snapshot()`), then `active_scenario_id` from the core's own focus (`focus.active`), `meeting_detect` as today, the sections, and `capabilities`, copied from automation's section member `workflows` (legacy `_workflow_host.capabilities()`), so legacy readers keep their keys. One registration per capability; a later one replaces it.",
       "contributes": [
         "<capability id>: object"
       ],
@@ -1783,7 +2389,9 @@
         "controller/api.py get_status: scenarios.active_id",
         "controller/api.py get_status: _workflow_host.capabilities()"
       ],
-      "failure": "A missing section is reported as `{\"available\": false}`."
+      "failure": "A fault, a timeout or a non-object answer gives that capability's section `{\"available\": false}` (and `capabilities: {}` for automation); the route still answers 200.",
+      "minor": 4,
+      "contributor": "automation (`scenarios.status_section`), any capability"
     },
     {
       "id": "session.node_trust",
@@ -1828,6 +2436,20 @@
       ],
       "policy": "`host_routes` (deployment-defined Host names per capability)",
       "failure": "No contributor or a failed call means no claims: requests are routed by path as usual. A claimed host whose listener is down is answered 502 by the edge."
+    },
+    {
+      "id": "sharing.peers",
+      "minor": 4,
+      "description": "Peer controllers for the core's sharing proxy (K-core.5, MC-PEERS). The peer list is mesh-connect's (`peers.json`, driven by discovery's `peer.discovered`/`peer.online`); legacy kept it in the core's `SharingManager`. When the core needs peers (share proxying to a peer, `GET /api/v1/sharing/...` listings), it calls the single contributor's registered method with `{}` and receives `{peers: [{id, owner_user_id, name, host, port, last_seen, online, transport, auto_discovered, api_origin}]}` (`PeerController.to_dict`, `sharing.py:173`). The core caches the answer for at most 5 s and refreshes on mesh-connect's `peer.linked`/`peer.unlinked`.",
+      "contributor": "mesh-connect (`peers.list`)",
+      "contributes": [
+        "peers"
+      ],
+      "legacy": [
+        "controller/sharing.py SharingManager._peers",
+        "controller/main.py _on_peer_found"
+      ],
+      "failure": "A fault, a timeout or no contributor means no peers: proxying to a peer answers 502 and listings show none."
     }
   ],
   "imports": {
@@ -2008,7 +2630,7 @@
     },
     "nodeView": {
       "type": "object",
-      "description": "NodeInfo.to_dict() (controller/state.py) plus hid_active, stream_port and stream_path (legacy to_dict folds the last two into stream_url; the core view sends both). Never includes api_token. `last_seen` is legacy time.monotonic() seconds, meaningful only inside one controller process. `last_seen_age_ms` (minor 3) is the portable heartbeat age.",
+      "description": "NodeInfo.to_dict() (controller/state.py) plus hid_active, stream_port and stream_path (legacy to_dict folds the last two into stream_url; the core view sends both). Never includes api_token. `last_seen` is legacy time.monotonic() seconds, meaningful only inside one controller process. `last_seen_age_ms` (minor 3) is the portable heartbeat age. From minor 4 the view always carries `seat_count`, `seat_config`, `share_permissions`, `parent_node_id` and `api_port` (K-core.5, from R-automation).",
       "required": [
         "id",
         "host",
@@ -2102,7 +2724,15 @@
         },
         "share_permissions": {
           "type": "object",
-          "x-ozma-todo": "A4-QREF"
+          "additionalProperties": {
+            "enum": [
+              "use",
+              "manage",
+              "admin"
+            ]
+          },
+          "x-ozma-minor": 4,
+          "description": "User ID in `shared_with` -> permission `use`, `manage` or `admin` (`state.py:105`); `{}` when unshared. Always sent from minor 4. Keys are the same user IDs as `shared_with` (local users; their qualification follows `shared_with`)."
         },
         "vnc_host": {
           "type": "string"
@@ -2114,7 +2744,11 @@
           "type": "string"
         },
         "api_port": {
-          "type": "integer"
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535,
+          "x-ozma-minor": 4,
+          "description": "Node HTTP API port; `0` when the node has none (legacy omitted it). Always sent from minor 4."
         },
         "audio_type": {
           "type": "string"
@@ -2144,13 +2778,27 @@
           "type": "integer"
         },
         "seat_count": {
-          "type": "integer"
+          "type": "integer",
+          "minimum": 1,
+          "x-ozma-minor": 4,
+          "description": "Seats of the node (`NodeInfo.seat_count`, default 1). Legacy `to_dict` sent it only with a non-default seat config; cores from minor 4 always send it (K-core.5, from R-automation: the agent config socket pushes it)."
         },
         "seat_config": {
-          "type": "object"
+          "type": "object",
+          "x-ozma-minor": 4,
+          "description": "`{seats, profiles}` as set by `PUT /api/v1/nodes/{node_id}/seats` (`api.py:5296-5297`); `{}` when unset. Always sent from minor 4."
         },
         "parent_node_id": {
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "x-ozma-minor": 4,
+          "description": "Parent node of a seat or child node, `null` for a top-level node. Always sent from minor 4."
         },
         "seat_id": {
           "type": "string"
@@ -2507,7 +3155,8 @@
       "id": "SEALED-SECRET-FORMAT",
       "minor": 3,
       "text": [
-        "A secret a capability stores inside its settings or state (a destination URL with a token, an SMTP password) is the object `{\"envelope_b64\": <secrets.seal envelope>}` sealed under one of its own `secret` leases, with AAD `org.ozma.controller.<cap>/<kind>/<id>/<field>` (for example `org.ozma.controller.observability/destination/<id>/url`), so an envelope copied to another field, record or capability does not open. The plaintext is opened with `secrets.open` and `secrets.unseal` for the one call that needs it, never logged, never returned by a read route (a listing shows `<sealed>`), and the handle is released with `secrets.close`. Proposed by R-observability (`ozma-observability` README, *Configuration*)."
+        "A secret a capability stores inside its settings or state (a destination URL with a token, an SMTP password) is the object `{\"envelope_b64\": <the `sealed` value of secrets.seal>}` sealed under one of its own `secret` leases, with AAD `org.ozma.controller.<cap>/<kind>/<id>/<field>` (for example `org.ozma.controller.observability/destination/<id>/url`), so an envelope copied to another field, record or capability does not open. The plaintext is opened with `secrets.open` and `secrets.unseal` for the one call that needs it, never logged, never returned by a read route (a listing shows `<sealed>`), and the handle is released with `secrets.close`. Proposed by R-observability (`ozma-observability` README, *Configuration*).",
+        "K-core.5 (C4-WIRE-NAMES): the wire members of `secrets.seal` and `secrets.unseal` are now `sealed`; the stored member keeps the name `envelope_b64`, because the observability and automation contracts and their ports store and document this object."
       ]
     },
     {
@@ -2524,6 +3173,23 @@
       "text": [
         "K-core proposal, not part of minor 3 (from R-discovery, `ozma-discovery/README.md`, *mDNS*): the mDNS endpoint (the one UDP 5353 socket per host, the record cache and the responder), the `_ozma._udp` node feed into the registry and the controller's `_ozma-ctrl._tcp` announcement move into the core, next to the node registry. The announcement is signed with the controller identity (`identity.sign`, which discovery may not call). Peer verification, the peer table, the `peer.*` topics and `GET /api/v1/peers/discover` stay in a capability (discovery, or mesh-connect) on top of a core browse interface.",
         "Proposed interface, for a later core minor: method `mdns.browse` `{service_type, timeout_ms?}` -> `{services: [{instance, host, port, addresses, txt}]}` (a one-shot browse with resolve; `peers/discover` uses it with 5 s browse plus 3 s resolve), and topic `org.ozma.controller.core.mdns.service_changed` `{service_type, instance, change: added|updated|removed, service?}` for continuous browsing of a service type the subscriber lists in an `mdns` setting or lease. Until a core serves them, discovery keeps its own engine on the shared `mdns` port lease (`SO_REUSEPORT`)."
+      ]
+    },
+    {
+      "id": "C4-WIRE-NAMES",
+      "minor": 4,
+      "text": [
+        "The core contract's secrets and identity methods take the shapes the C4 key store serves (`ozma-controller-keystore` README, *KeystoreService*), K-core.5 (GEN-6), decided for the C4.1 field-name mismatch: `secrets.open {lease, operations, ttl_ms?}` (was `{resource}`) or `{key, operations: [\"sign\"]}`, answering `{handle, secret, operations, expires_at_ms, algorithm, key_id}`; `secrets.derive {lease, purpose, operations, ttl_ms?}` (was `{handle, purpose}`); `secrets.seal` answers `{sealed, algorithm, key_id}` (was `{envelope_b64}`) and takes `usage`; `secrets.unseal {handle, sealed, aad_b64?}` (was `envelope_b64`); `identity.sign` takes a sign handle and per-domain fields (was `{domain, data_b64}`).",
+        "Why these names: C4 serves them and its tests, C4.1's crash tests and mesh-connect's PKI tests run against them; no capability contract (manifest or payload schema) names `resource` or `envelope_b64`, so nothing generated depends on the old names. The one exception is the stored object of SEALED-SECRET-FORMAT, which keeps its member name `envelope_b64` (observability's and automation's contracts cite it). The ports that call the old names (R-automation `src/core.rs`, R-observability, the R-mesh-connect mock core) must switch before their cut; their contracts are unchanged apart from `min_minor` 4.",
+        "Each changed method records minor 4, so every capability that calls one requires core minor 4 and is not admitted against a core that still takes the old names. This is the only non-additive part of K-core.5; it is allowed because no capability has cut over to these methods yet (no `R-x.cut` has passed)."
+      ]
+    },
+    {
+      "id": "KEY-BACKUP-BLOB",
+      "minor": 4,
+      "text": [
+        "Key-blob backup to Ozma Connect (MC-KEY-BACKUP): the blob stays the core key store's; mesh-connect owns only the Connect transport. `POST /api/v1/keys/backup` (mesh-connect) calls `keys.backup_blob.export` on behalf of the admin request and uploads the blob with its Connect session; `POST /api/v1/keys/restore` downloads it and calls `keys.backup_blob.import` with the request's `allow_unauthenticated`. Both methods need `on_behalf_of` with scope `admin`, are allowed for mesh-connect only, and keep the legacy faults (`conflict` for method `none`, `invalid_request` for a rejected blob, `unavailable` without a key store).",
+        "Sealed for transport: the blob is already the store's protected form (Argon2id ciphertext or no secret) bound to the controller ID and MAC, and must open on a fresh controller during disaster recovery, so the core adds no second envelope a fresh controller could not open. No raw key, subkey or master key crosses the capability socket."
       ]
     }
   ],
@@ -2775,6 +3441,34 @@
       "issues": [],
       "text": "Calls to the core and between capabilities had no stated deadline outside a request (B2.5).",
       "revision_5": "Every `rpc` carries `timeout_ms`, default 30000 ms, bounded by the handled request; the core ends an `on_behalf_of` call no later than the named request. Slow node calls therefore need route `timeout_ms` (nodes-proxy Bluetooth pair, RPA waits, RPA script)."
+    }
+  ],
+  "a4_6": [
+    {
+      "id": "A46-FORWARD-TYPED",
+      "status": "resolved",
+      "issues": [
+        "NP-FORWARD-TYPED"
+      ],
+      "text": "Edge-forward `errors: map` turned ozma-node's typed `{code, error}` and `{supported: false}` documents into 502 (R-nodes-proxy).",
+      "revision_6": "Route `forward.pass_typed` (ABI 1.3): up to eight matchers of statuses and a JSON Schema subset predicate with literal-prefix `pattern`; node 401/403 never passed; bodies over 64 KiB, encoded or not strict JSON are no documents. Applied: nodes-proxy video (`video.`), display MJPEG (`display.`/`video.`), serial stream (`serial.`), RPA screenshot (`supported: false` only), and video-streams HLS, node snapshot and remote screenshot (any code). Deliberate: node bytes passed as is, typed node 403 is the credential 502."
+    },
+    {
+      "id": "A46-FAULT-CODE",
+      "status": "resolved",
+      "issues": [],
+      "text": "A fault with several causes could not be told apart by callers (R-automation: `conflict` for a scenario whose node is offline).",
+      "revision_6": "ABI 1.3 `code` beside `Err` (`[a-z0-9_.]{1,64}`, never user text), relayed to 1.3 callers and rendered as top-level `code` by the edge. Applied: automation `scenarios.activate` `conflict`/`scenario_node_offline` (contract minor 3). The core originates no codes in this revision."
+    },
+    {
+      "id": "A46-JOINT-REVIEW",
+      "status": "pending",
+      "issues": [
+        "A4-QREF",
+        "A4-GRANT"
+      ],
+      "text": "Qualified identity on the wire and provider grants (plan A4.6 row: after the joint review).",
+      "revision_6": "Not in revision 6 (*Pending joint review*); the interim rules of A4-QREF and A4-GRANT stay core-local."
     }
   ]
 }

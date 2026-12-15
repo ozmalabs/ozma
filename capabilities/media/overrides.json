@@ -2695,7 +2695,7 @@
     },
     {
       "id": "MEDIA-JF-STREAM-CRED",
-      "text": "`GET /Videos/{item_id}/stream` (and `/emby`): legacy checks `?api_key=` as a playback ticket and, when it is not one, falls back to the MediaBrowser token in the headers (`api.py:864-887`). The edge forwards only the first present credential source, so a request with an invalid `api_key` and a valid header token is 401 where legacy served it. Decide: accept, or treat a non-ticket `api_key` as a MediaBrowser token in the handler (broader than legacy)."
+      "text": "`GET /Videos/{item_id}/stream` (and `/emby`): the M0 capture proves that an invalid `?api_key=` plus a valid MediaBrowser header must return 206, matching legacy ticket-first/header-fallback behavior (`api.py:864-887`). A4.5 permits only first-present `context.credential`, which cannot represent this case. Contract correction requested before sign-off: preserve every present declared source, in declaration order, in a secret-redacted `context.credentials` list of `{kind, in, name, value}` entries; strip every source from forwarded headers/query and never log values. The handler validates the query ticket first, then falls back to `x-emby-token` or MediaBrowser `authorization`. Add both canonical and `/emby` M0 vectors to credential-route conformance. Do not emulate this by treating an invalid ticket as a MediaBrowser token."
     },
     {
       "id": "MEDIA-JF-OZMA-FALLBACK",

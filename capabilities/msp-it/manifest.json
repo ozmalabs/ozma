@@ -24,7 +24,7 @@
       {
         "contract": "org.ozma.controller.core",
         "major": 1,
-        "min_minor": 1,
+        "min_minor": 4,
         "methods": [
           "controller.info",
           "identity.sign",
@@ -746,15 +746,6 @@
         "kind": "http"
       },
       {
-        "id": "saas.apps.read",
-        "path": "/api/v1/saas/apps",
-        "methods": [
-          "GET"
-        ],
-        "scope": "read",
-        "kind": "http"
-      },
-      {
         "id": "saas.apps.write",
         "path": "/api/v1/saas/apps",
         "methods": [
@@ -787,24 +778,6 @@
         "path": "/api/v1/saas/apps/{app_id}/approve",
         "methods": [
           "POST"
-        ],
-        "scope": "write",
-        "kind": "http"
-      },
-      {
-        "id": "saas.config.read",
-        "path": "/api/v1/saas/config",
-        "methods": [
-          "GET"
-        ],
-        "scope": "read",
-        "kind": "http"
-      },
-      {
-        "id": "saas.config.write",
-        "path": "/api/v1/saas/config",
-        "methods": [
-          "PATCH"
         ],
         "scope": "write",
         "kind": "http"
@@ -846,53 +819,8 @@
         "kind": "http"
       },
       {
-        "id": "saas.duplicates.read",
-        "path": "/api/v1/saas/duplicates",
-        "methods": [
-          "GET"
-        ],
-        "scope": "read",
-        "kind": "http"
-      },
-      {
         "id": "saas.offboarding.user_id.read",
         "path": "/api/v1/saas/offboarding/{user_id}",
-        "methods": [
-          "GET"
-        ],
-        "scope": "read",
-        "kind": "http"
-      },
-      {
-        "id": "saas.renewals.read",
-        "path": "/api/v1/saas/renewals",
-        "methods": [
-          "GET"
-        ],
-        "scope": "read",
-        "kind": "http"
-      },
-      {
-        "id": "saas.shadow-it.read",
-        "path": "/api/v1/saas/shadow-it",
-        "methods": [
-          "GET"
-        ],
-        "scope": "read",
-        "kind": "http"
-      },
-      {
-        "id": "saas.status.read",
-        "path": "/api/v1/saas/status",
-        "methods": [
-          "GET"
-        ],
-        "scope": "read",
-        "kind": "http"
-      },
-      {
-        "id": "saas.vendor-risk.read",
-        "path": "/api/v1/saas/vendor-risk",
         "methods": [
           "GET"
         ],

@@ -5,7 +5,7 @@
     "version": "0.1.0",
     "contract": {
       "major": 1,
-      "minor": 2
+      "minor": 3
     },
     "implementation": "python-process",
     "origin": {
@@ -287,7 +287,51 @@
             "keep": [
               "content-type"
             ]
-          }
+          },
+          "pass_typed": [
+            {
+              "body": {
+                "properties": {
+                  "code": {
+                    "pattern": "^(display\\.|video\\.)",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code"
+                ],
+                "type": "object"
+              },
+              "status": [
+                {
+                  "from": 400,
+                  "to": 499
+                },
+                501,
+                503
+              ]
+            },
+            {
+              "body": {
+                "properties": {
+                  "capability": {
+                    "type": "string"
+                  },
+                  "supported": {
+                    "const": false
+                  }
+                },
+                "required": [
+                  "supported",
+                  "capability"
+                ],
+                "type": "object"
+              },
+              "status": [
+                501
+              ]
+            }
+          ]
         }
       },
       {
@@ -504,7 +548,29 @@
             "keep": [
               "content-type"
             ]
-          }
+          },
+          "pass_typed": [
+            {
+              "body": {
+                "properties": {
+                  "capability": {
+                    "type": "string"
+                  },
+                  "supported": {
+                    "const": false
+                  }
+                },
+                "required": [
+                  "supported",
+                  "capability"
+                ],
+                "type": "object"
+              },
+              "status": [
+                501
+              ]
+            }
+          ]
         }
       },
       {
@@ -680,7 +746,55 @@
             "keep": [
               "content-type"
             ]
-          }
+          },
+          "pass_typed": [
+            {
+              "body": {
+                "properties": {
+                  "code": {
+                    "pattern": "^serial\\.",
+                    "type": "string"
+                  },
+                  "error": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code",
+                  "error"
+                ],
+                "type": "object"
+              },
+              "status": [
+                {
+                  "from": 400,
+                  "to": 499
+                },
+                501,
+                503
+              ]
+            },
+            {
+              "body": {
+                "properties": {
+                  "capability": {
+                    "type": "string"
+                  },
+                  "supported": {
+                    "const": false
+                  }
+                },
+                "required": [
+                  "supported",
+                  "capability"
+                ],
+                "type": "object"
+              },
+              "status": [
+                501
+              ]
+            }
+          ]
         }
       },
       {
@@ -901,7 +1015,55 @@
               "x-ozma-fps",
               "x-ozma-quality"
             ]
-          }
+          },
+          "pass_typed": [
+            {
+              "body": {
+                "properties": {
+                  "code": {
+                    "pattern": "^video\\.",
+                    "type": "string"
+                  },
+                  "error": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code",
+                  "error"
+                ],
+                "type": "object"
+              },
+              "status": [
+                {
+                  "from": 400,
+                  "to": 499
+                },
+                501,
+                503
+              ]
+            },
+            {
+              "body": {
+                "properties": {
+                  "capability": {
+                    "type": "string"
+                  },
+                  "supported": {
+                    "const": false
+                  }
+                },
+                "required": [
+                  "supported",
+                  "capability"
+                ],
+                "type": "object"
+              },
+              "status": [
+                501
+              ]
+            }
+          ]
         }
       },
       {

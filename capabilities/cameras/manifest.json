@@ -24,7 +24,7 @@
       {
         "contract": "org.ozma.controller.core",
         "major": 1,
-        "min_minor": 0,
+        "min_minor": 4,
         "methods": [
           "nodes.get",
           "nodes.list",
@@ -114,15 +114,6 @@
         "kind": "http"
       },
       {
-        "id": "camera-connect.registrations.node_id.relay-url.read",
-        "path": "/api/v1/camera-connect/registrations/{node_id}/relay-url",
-        "methods": [
-          "GET"
-        ],
-        "scope": "read",
-        "kind": "http"
-      },
-      {
         "id": "cameras.read",
         "path": "/api/v1/cameras",
         "methods": [
@@ -138,24 +129,6 @@
           "POST"
         ],
         "scope": "write",
-        "kind": "http"
-      },
-      {
-        "id": "cameras.access-log.read",
-        "path": "/api/v1/cameras/access-log",
-        "methods": [
-          "GET"
-        ],
-        "scope": "read",
-        "kind": "http"
-      },
-      {
-        "id": "cameras.guest-tokens.read",
-        "path": "/api/v1/cameras/guest-tokens",
-        "methods": [
-          "GET"
-        ],
-        "scope": "read",
         "kind": "http"
       },
       {
@@ -177,15 +150,6 @@
         "kind": "http"
       },
       {
-        "id": "cameras.push-webhooks.read",
-        "path": "/api/v1/cameras/push-webhooks",
-        "methods": [
-          "GET"
-        ],
-        "scope": "read",
-        "kind": "http"
-      },
-      {
         "id": "cameras.push-webhooks.write",
         "path": "/api/v1/cameras/push-webhooks",
         "methods": [
@@ -201,15 +165,6 @@
           "DELETE"
         ],
         "scope": "write",
-        "kind": "http"
-      },
-      {
-        "id": "cameras.whip.read",
-        "path": "/api/v1/cameras/whip",
-        "methods": [
-          "GET"
-        ],
-        "scope": "read",
         "kind": "http"
       },
       {

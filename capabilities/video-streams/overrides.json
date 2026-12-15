@@ -6,7 +6,7 @@
     "RES-11: the core stops constructing the routing graph. Today `AppState.add_node`, `remove_node` and `set_active_node` call `GraphBuilder.apply_node_added`, `apply_node_removed` and `rebuild` and invalidate the pipeline cache (`state.py:367-369`, `429-430`, `446-448`). Video-streams subscribes to `org.ozma.controller.core.node.*` (registered, updated, removed, token_changed, heartbeat) and `org.ozma.controller.core.focus.changed` and keeps the graph itself; it reads the registry with `nodes.list` / `nodes.get` and the focus with `focus.active`. The core handlers that call `StreamManager` directly today (`POST /api/v1/nodes/register` -> `streams.register_node`, `api.py:4284`; `PUT` and `DELETE /api/v1/nodes/{node_id}/token` -> `streams.update_node_token`, `api.py:4894`, `4926`) become the same subscriptions; A2 does not list these core-to-capability calls.",
     "Legacy behaviour the port must keep or change consciously:\n\n1. `GET /api/v1/streams/{node_id:path}` is a tail and is registered last (`api.py:11405-11407`) so that `/codec` and `/stats` stay reachable; A4 precedence (parameter beats tail) gives the same result without ordering.\n2. Five routes use a mid-path `{node_id:path}` in FastAPI (`/streams/{node_id}/mjpeg`, `/hls/...`, `/snapshot`, `/webrtc`, `/webrtc/candidate`); A4 matches one raw segment there. Node IDs are mDNS instance names (dots, no `/`), so only IDs containing `/` change; raw `%2F` is passed through undecoded, where Starlette decoded it.\n3. Overlays (`/api/v1/overlays`) live in a list inside `build_app` (`api.py:11939`), are lost on restart and are never rendered; `overlay_sources.OverlayManager` is not constructed anywhere, and the `broadcast.ScreenBroadcast` code that imports `OverlaySource` is never instantiated.\n4. `POST /api/v1/codecs/resolve` is a read (`_READ_POST_EXACT`).\n5. The input WebSocket checks the scope itself after `_ws_auth_context` and closes with 4001/4003; under the core edge the scope is checked before the upgrade.\n6. `stream.codec_changed` is published from two places with different fields (`api.py:11358` adds `applied` for node-side encoders).",
     "Resolved by K-core.2 (VS-NODE-CREDENTIAL, VS-NODEVIEW): JSON control calls to nodes (WebRTC offer and candidate, codec get/set) use `nodes.http`; node HLS segments, node snapshots and soft-node MJPEG read by the local ffmpeg use a scoped node-credential handle (`nodes.credential.open`, path prefix `/stream`, `/display/snapshot` or the soft-node MJPEG path, TTL up to 300 s, renewed per session) through the core node gateway (`node-gateway` lease) or as an edge forward to the client; `nodes.credential.revoke` ends it when a stream stops. Node tokens never reach video-streams, and `StreamManager.update_node_token` becomes a no-op because the gateway injects the current token. `StreamManager.node_api_endpoint` reads `stream_port` from `nodeView`, which now lists it with `stream_path`.",
-    "GEN-5 (A4.5): the three node-sourced edge-forward routes (`streams.node_id.hls.filename.read`, `streams.node_id.snapshot.read`, `remote.node_id.screenshot.read`) declare route `forward`, which makes this manifest contract ABI 1.2. Typed node error documents become 502 under `errors: map` (nodes-proxy NP-FORWARD-TYPED)."
+    "GEN-5 (A4.5): the three node-sourced edge-forward routes (`streams.node_id.hls.filename.read`, `streams.node_id.snapshot.read`, `remote.node_id.screenshot.read`) declare route `forward`, which makes this manifest contract ABI 1.2. GEN-6 (A4.6, ABI 1.3): the same three routes declare `forward.pass_typed`, so ozma-node's typed error documents keep their status (nodes-proxy NP-FORWARD-TYPED, resolved); this manifest declares contract minor 3."
   ],
   "sections": [
     {
@@ -55,6 +55,10 @@
     {
       "id": "VS-CAPTURE-DEVICE",
       "text": "broadcast's `CaptureToMoonlightManager` opens the capture card at `DisplaySource.card.path` (`gaming/capture_to_moonlight.py:209-212`) while video-streams holds it for its own ffmpeg pipeline. With leases, either broadcast takes a device lease on the card (exclusive use conflicts with `video-capture` here) or video-streams hands broadcast a stream instead of a device path."
+    },
+    {
+      "id": "VS-PRECEDENCE",
+      "text": "Precedence review (GEN-6): `GET /api/v1/captures/resolutions` (`list_resolutions`, `api.py:9860`) is registered after `GET /api/v1/captures/{source_id}` (`api.py:9715`), so it is unreachable today and is declared dead to keep that behaviour. Proposal for the owner: accept the A4 order, i.e. move the `resolutions` handler above `{source_id}` in `controller/api.py` (or let the A4 manifest serve it), rerun the A3 generators, drop the `dead_routes` entry and regenerate; a capture source can then no longer be named `resolutions`."
     }
   ],
   "defs": {
@@ -816,9 +820,56 @@
           "keep": [
             "content-type"
           ]
-        }
+        },
+        "pass_typed": [
+          {
+            "status": [
+              {
+                "from": 400,
+                "to": 499
+              },
+              501,
+              503
+            ],
+            "body": {
+              "type": "object",
+              "required": [
+                "code",
+                "error"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "error": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          {
+            "status": [
+              501
+            ],
+            "body": {
+              "type": "object",
+              "required": [
+                "supported",
+                "capability"
+              ],
+              "properties": {
+                "supported": {
+                  "const": false
+                },
+                "capability": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        ]
       },
-      "reason": "Edge forward of the node HLS file (VS-MEDIA-ROUTES, K-core.2). `stream_hls_proxy` (`api.py:10018-10032`) sets the content type from the file name (`application/vnd.apple.mpegurl` or `video/mp2t`) and no other header; `forward.headers.add` is per route, so the node's `content-type` is kept instead (ozma-node serves the same two types). Legacy answered every node failure 503 `HLS not available`; under the edge a node error is 502. A node 401/403 is 502 `node_credential_rejected` and an unreachable node 502 `Node unreachable` (A4.5, `errors: map`)."
+      "reason": "Edge forward of the node HLS file (VS-MEDIA-ROUTES, K-core.2). `stream_hls_proxy` (`api.py:10018-10032`) sets the content type from the file name (`application/vnd.apple.mpegurl` or `video/mp2t`) and no other header; `forward.headers.add` is per route, so the node's `content-type` is kept instead (ozma-node serves the same two types). Legacy answered every node failure 503 `HLS not available`; under the edge a node error is 502. A node 401/403 is 502 `node_credential_rejected` and an unreachable node 502 `Node unreachable` (A4.5, `errors: map`). A4.6 `pass_typed` (ABI 1.3, GEN-6, NP-FORWARD-TYPED): ozma-node's typed `{code, error}` documents at 400-499 (not 401 or 403), 501 and 503, and `{supported: false, capability}` at 501, pass with the node's status and bytes; any code prefix, since legacy tested none here. This is a deliberate difference from legacy, which passed no typed document: `stream_hls_proxy` answered every node failure with 503 `HLS not available`. Untyped node errors stay 502 under `errors: map`."
     },
     "GET /api/v1/streams/{node_id}/snapshot": {
       "forward": {
@@ -828,9 +879,56 @@
           "add": {
             "content-type": "image/jpeg"
           }
-        }
+        },
+        "pass_typed": [
+          {
+            "status": [
+              {
+                "from": 400,
+                "to": 499
+              },
+              501,
+              503
+            ],
+            "body": {
+              "type": "object",
+              "required": [
+                "code",
+                "error"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "error": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          {
+            "status": [
+              501
+            ],
+            "body": {
+              "type": "object",
+              "required": [
+                "supported",
+                "capability"
+              ],
+              "properties": {
+                "supported": {
+                  "const": false
+                },
+                "capability": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        ]
       },
-      "reason": "Edge forward of the node snapshot. `stream_snapshot` (`api.py:10112-10134`) returns the bytes as `image/jpeg` and no other header, and answers 503 `Snapshot unavailable` on any other node answer, including a 200 that is not `image/*`; under the edge a node error is 502 and a non-image 200 is relayed as `image/jpeg`. A node 401/403 is 502 `node_credential_rejected` and an unreachable node 502 `Node unreachable` (A4.5, `errors: map`)."
+      "reason": "Edge forward of the node snapshot. `stream_snapshot` (`api.py:10112-10134`) returns the bytes as `image/jpeg` and no other header, and answers 503 `Snapshot unavailable` on any other node answer, including a 200 that is not `image/*`; under the edge a node error is 502 and a non-image 200 is relayed as `image/jpeg`. A node 401/403 is 502 `node_credential_rejected` and an unreachable node 502 `Node unreachable` (A4.5, `errors: map`). A4.6 `pass_typed` (ABI 1.3, GEN-6, NP-FORWARD-TYPED): ozma-node's typed `{code, error}` documents at 400-499 (not 401 or 403), 501 and 503, and `{supported: false, capability}` at 501, pass with the node's status and bytes; any code prefix, since legacy tested none here. This is a deliberate difference from legacy, which passed no typed document: `stream_snapshot` answered every node failure with 503 `Snapshot unavailable`. Untyped node errors stay 502 under `errors: map`."
     },
     "GET /api/v1/remote/{node_id}/screenshot": {
       "forward": {
@@ -840,9 +938,63 @@
           "add": {
             "content-type": "image/jpeg"
           }
-        }
+        },
+        "pass_typed": [
+          {
+            "status": [
+              {
+                "from": 400,
+                "to": 499
+              },
+              501,
+              503
+            ],
+            "body": {
+              "type": "object",
+              "required": [
+                "code",
+                "error"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "error": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          {
+            "status": [
+              501
+            ],
+            "body": {
+              "type": "object",
+              "required": [
+                "supported",
+                "capability"
+              ],
+              "properties": {
+                "supported": {
+                  "const": false
+                },
+                "capability": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        ]
       },
-      "reason": "Edge forward of the node-snapshot branch only. `remote_screenshot` (`api.py:12733-12757`) returns the node snapshot as `image/jpeg` with `Content-Disposition: inline; filename=\"<node_id>.jpg\"`, which depends on the node ID and so cannot be a fixed `forward.headers.add`; it is dropped. On a node failure legacy fell back to one MJPEG frame from the local pipeline, which an edge forward cannot do: the capability must probe the node (or use the fallback) before it answers with `ozma-node-forward`. A node 401/403 is 502 `node_credential_rejected` and an unreachable node 502 `Node unreachable` (A4.5, `errors: map`)."
+      "reason": "Edge forward of the node-snapshot branch only. `remote_screenshot` (`api.py:12733-12757`) returns the node snapshot as `image/jpeg` with `Content-Disposition: inline; filename=\"<node_id>.jpg\"`, which depends on the node ID and so cannot be a fixed `forward.headers.add`; it is dropped. On a node failure legacy fell back to one MJPEG frame from the local pipeline, which an edge forward cannot do: the capability must probe the node (or use the fallback) before it answers with `ozma-node-forward`. A node 401/403 is 502 `node_credential_rejected` and an unreachable node 502 `Node unreachable` (A4.5, `errors: map`). A4.6 `pass_typed` (ABI 1.3, GEN-6, NP-FORWARD-TYPED): ozma-node's typed `{code, error}` documents at 400-499 (not 401 or 403), 501 and 503, and `{supported: false, capability}` at 501, pass with the node's status and bytes; any code prefix, since legacy tested none here. This is a deliberate difference from legacy, which passed no typed document: `remote_screenshot` fell back to the MJPEG frame and then 503 `No stream available`. Untyped node errors stay 502 under `errors: map`."
+    }
+  },
+  "dead_routes": {
+    "GET /api/v1/captures/resolutions": {
+      "reason": "FastAPI serves the first registered route that matches: `GET /api/v1/captures/{source_id}` (`api.py:9715`) is registered before this literal route (`api.py:9860`) in `build_app` and its `{source_id}` matches `resolutions`, so this handler is unreachable today and `GET /api/v1/captures/{source_id}` answers `404 Capture source not found` (or `404 No capture sources`) with `source_id = \"resolutions\"`. Under A4 precedence the literal route would win, which changes behaviour, so it is declared dead (precedence review, GEN-6) and the parameter route keeps serving the path. The fix is proposed in VS-PRECEDENCE.",
+      "shadowed_by": "GET /api/v1/captures/{source_id}",
+      "issue": "VS-PRECEDENCE"
     }
   }
 }

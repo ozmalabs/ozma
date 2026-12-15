@@ -4,9 +4,9 @@ Each directory here declares one controller capability's contract (node K-x of
 `docs/controller-capability-migration-plan.md`). `core/` declares the core's
 own contract, which every capability calls. The capability manifest and wire
 are defined by the SDK candidate `org.ozma.controller-capability/1` and
-`org.ozma.capability-wire/1` (A4, worktree `ozma-wt/sdk-a45`), here at
-A4.5 (branch `controller-migration/a45-contract`, commit `6e56c97`,
-revision 5, ABI 1.2): path-template routes, `auth: none` routes, the scope
+`org.ozma.capability-wire/1` (A4), here at
+A4.6 (branch `controller-migration/a46-contract`, commit `a7e1155`,
+revision 6, ABI 1.3; worktree `ozma-wt/sdk-a46`): path-template routes, `auth: none` routes, the scope
 hierarchy, one dotted naming grammar, wildcard subscriptions, per-method
 `requires`, `network` leases, signatures under the A6 crypto suite
 (`org.ozma.crypto-suite/1`), and the additive ABI 1.1 features: route
@@ -21,14 +21,19 @@ edge-forwarded node response) and egress ranges `{protocol, cidr, ports}` in
 `network` leases. Revision 5 also makes receipt digests exact, lets
 `set-cookie` through on plain http for listed routes and for deletions, and
 gives every rpc a deadline. Manifests that verified under revision 4 still
-verify.
+verify. Revision 6 adds ABI 1.3: route `forward.pass_typed` (typed node
+error documents keep their status and bytes) and a fault `code` beside `Err`;
+a manifest that uses either declares contract minor 3 (rpc fault lists are
+`faults` entries in `overrides.json`). Every capability is checked for
+literal/parameter precedence; a literal route that legacy registers after a
+matching parameter route is declared in `dead_routes` with `shadowed_by`.
 
 ## Layout
 
 ```
 capabilities/
   index.json                provenance: A3 inventory hash, input, generator and output digests and contract minor per directory
-  BLOCKERS.md               generated: unresolved items per capability and the A4.4 and A4.5 contract changes, from a trial `--all` run
+  BLOCKERS.md               generated: unresolved items per capability and the A4.4, A4.5 and A4.6 contract changes, from a trial `--all` run
   local-policy.json         generated: core-local policy entries the manifests need (see Local policy)
   <cap>/
     overrides.json          handwritten refinements (optional; the only file you edit)
@@ -251,8 +256,8 @@ each imported core module is replaced), `unmapped` (recorded decisions),
 `group_notes` (paragraphs under an operation group), `a4_4` (contract
 changes queued for A4.4, each referencing the open or resolved issues that
 needed it, with `status` `resolved` or `pending` and `revision_4`, what A4.4
-at `3a38e61` decided) and `a4_5` (the same for A4.5 at `6e56c97`, with
-`revision_5`). A response field added after its method carries
+at `3a38e61` decided) `a4_5` (the same for A4.5 at `6e56c97`, with
+`revision_5`) and `a4_6` (A4.6 at `a7e1155`, `revision_6`). A response field added after its method carries
 `x-ozma-minor` (for example `nodeView.last_seen_age_ms`, minor 3), so the
 method's own `minor` and every caller's `min_minor` stay unchanged. Core operations may carry `streamed` and
 `response_stream` like capability rpc (`nodes.http`, NODES-HTTP-STREAMED). Every
@@ -315,7 +320,7 @@ To validate during development, sign a temporary copy with an A4 test-vector
 key:
 
 ```
-python3 tools/controller_migration/manifest_gen.py --verify [--cap grid] [--sdk ../ozma-wt/sdk-a45] [--keep]
+python3 tools/controller_migration/manifest_gen.py --verify [--cap grid] [--sdk ../ozma-wt/sdk-a46] [--keep]
 ```
 
 Without `--cap` (or with `--all`) the set is every manifest in `index.json`,

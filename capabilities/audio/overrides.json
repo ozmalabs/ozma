@@ -9,7 +9,7 @@
   "open_issues": [
     {
       "id": "AU-PHONE-PCM",
-      "text": "`POST /api/v1/nodes/{node_id}/phone-audio`, `POST .../phone-audio-downlink` and `GET .../phone-audio-downlink/latest` carry PCM audio as base64 in JSON (`pcm_base64`, `mobile_enrollment.py:3119-3200`), so audio samples would cross capability IPC, and the handler state lives in mesh-connect's `MobileEnrollmentManager`. Proposal: phone audio moves to ozma-transport (the phone as a transport peer, RTP/Opus) and these routes become control only (start, stop, status), served by audio; until then they stay in the legacy worker. A3 should also record the audio -> mesh-connect call (`manager.ingest_phone_audio`) or move the routes to mesh-connect."
+      "text": "`POST /api/v1/nodes/{node_id}/phone-audio`, `POST .../phone-audio-downlink` and `GET .../phone-audio-downlink/latest` carry PCM audio as base64 in JSON (`pcm_base64`, `mobile_enrollment.py:3119-3200`), so audio samples would cross capability IPC, and the handler state lives in mesh-connect's `MobileEnrollmentManager`. Proposal: phone audio moves to ozma-transport (the phone as a transport peer, RTP/Opus) and these routes become control only (start, stop, status), served by audio; until then they stay in the legacy worker. A3 should also record the audio -> mesh-connect call (`manager.ingest_phone_audio`) or move the routes to mesh-connect. Until it is resolved, the three phone-audio routes stay on the legacy worker at cutover (R-audio refuses them: 413 with a body, else 501 `audio.phone_pcm_not_served`), so `R-audio.cut` must exclude them."
     }
   ],
   "routes": {
@@ -100,10 +100,21 @@
       "methods": [
         "focus.active",
         "nodes.get",
+        "nodes.http",
         "nodes.list",
+        "nodes.update_audio_ports",
         "settings.get"
       ],
-      "reason": "`nodes.list`/`nodes.get` for `state.nodes` (audio.py:131, main.py:284, VBAN node lookup), `focus.active` for the active node's audio routing on focus changes, `settings.get` for the settings lease. `state.events` becomes the declared topics (audio.py:191) and the `node.*`/`focus.changed` subscriptions."
+      "reason": "`nodes.list`/`nodes.get` for `state.nodes` (audio.py:131, main.py:284, VBAN node lookup), `focus.active` for the active node's audio routing on focus changes, `settings.get` for the settings lease. `state.events` becomes the declared topics (audio.py:191) and the `node.*`/`focus.changed` subscriptions. K-core.5 (GEN-6, from R-audio `ozma-audio-capability/README.md`): `nodes.http` for the node legs (legacy node HTTP calls), with `port: stream` for nodes that have no API port (legacy fell back to `stream_port`); `nodes.update_audio_ports` for `POST /api/v1/audio/vban`, which sets the node's `audio_vban_port`/`mic_vban_port` in the core registry and so publishes `node.updated` (legacy mutated `NodeInfo` and queued `node.vban_config_changed`).",
+      "min_minor": 4,
+      "min_minor_reason": "`nodes.http` `port` (x-ozma-minor 4) and `nodes.update_audio_ports` (minor 4)"
+    },
+    "mesh-connect": {
+      "methods": [
+        "connect.get_mic_curves",
+        "connect.submit_mic_measurement"
+      ],
+      "reason": "`connect.get_mic_curves` for the mic compensation curves (`main.py:485`); `connect.submit_mic_measurement` for room-correction telemetry from `measure`/`contribute` (`api.py:8100`, `8144`; from R-audio, A1 route rpc)."
     }
   },
   "events": {

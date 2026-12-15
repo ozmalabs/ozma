@@ -24,15 +24,22 @@
       {
         "contract": "org.ozma.controller.core",
         "major": 1,
-        "min_minor": 2,
+        "min_minor": 4,
         "methods": [
           "extensions.register",
           "identity.public_keys",
+          "identity.rotate_mesh_ca",
+          "identity.set_mesh_ca_overlap",
           "identity.sign",
+          "keys.backup_blob.export",
+          "keys.backup_blob.import",
           "nodes.get",
           "nodes.http",
           "nodes.list",
+          "secrets.mac",
           "secrets.open",
+          "secrets.seal",
+          "secrets.unseal",
           "settings.get"
         ]
       }

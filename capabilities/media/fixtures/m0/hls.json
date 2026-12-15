@@ -61,5 +61,12 @@
       "#EXT-X-ENDLIST"
     ]
   },
+  "restart_cleanup": {
+    "abandoned_build_removed_after_30_minutes": true,
+    "cleanup_trigger": "next HLS create invokes cleanup; no startup cleanup hook",
+    "expired_ready_session_and_package_removed": true,
+    "path_rebind_survives": false,
+    "ready_session_survived_reopen_before_expiry": true
+  },
   "schema": "org.ozma.controller-migration.media-m0-fixtures/1"
 }

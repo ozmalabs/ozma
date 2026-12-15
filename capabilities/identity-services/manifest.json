@@ -24,7 +24,7 @@
       {
         "contract": "org.ozma.controller.core",
         "major": 1,
-        "min_minor": 1,
+        "min_minor": 4,
         "methods": [
           "extensions.register",
           "identity.public_keys",

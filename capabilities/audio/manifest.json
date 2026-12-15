@@ -24,11 +24,13 @@
       {
         "contract": "org.ozma.controller.core",
         "major": 1,
-        "min_minor": 0,
+        "min_minor": 4,
         "methods": [
           "focus.active",
           "nodes.get",
+          "nodes.http",
           "nodes.list",
+          "nodes.update_audio_ports",
           "settings.get"
         ]
       },
@@ -37,7 +39,8 @@
         "major": 1,
         "min_minor": 0,
         "methods": [
-          "connect.get_mic_curves"
+          "connect.get_mic_curves",
+          "connect.submit_mic_measurement"
         ]
       }
     ],

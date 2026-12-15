@@ -6,7 +6,7 @@
     "Streams and media bytes (K-core.2 edge forward). `GET /api/v1/nodes/{node_id}/video` (MJPEG or encoded video, `api.py:9350`), `GET .../display/mjpeg` (`api.py:9445`), `GET .../rpa/screenshot` and `POST .../rpa/screenshot` (JPEG, `api.py:10489`) and `GET .../serial/stream` (unbounded SSE, `api.py:9275`) validate the request, then call `nodes.credential.open` with `for_request` set to the forwarded request, the single node path and method, `max_uses: 1` and a TTL of 10 s, and answer with `ozma-node-forward` and `ozma-node-path`; the edge streams the node's response to the client. No stream or image byte crosses capability IPC, and no node token reaches nodes-proxy. The 300000 ms route timeout does not bound these streams, because after the forward answer the exchange is the edge's.",
     "Mid-path `{node_id:path}` on `POST /api/v1/nodes/{node_id}/proxy/input/key`, `/input/mouse`, `/input/type` and `/proxy/webrtc/bitrate` (`api.py:8498-8516`): node IDs are mDNS instance names (`<name>._ozma._udp.local.`, dots and no `/`, `discovery.py:210-255`) or registration IDs validated by `POST /api/v1/nodes/register`. Proposed template `/api/v1/nodes/{node_id}/proxy/...` with one segment, as generated; a node ID containing `/` would have to be sent percent-encoded. Every other nodes-proxy route already uses a one-segment `{node_id}`, so this aligns the four outliers.",
     "Caller identity: `POST /api/v1/remote-control` requires a user JWT (`ctx.auth_method != \"jwt\"` answers 403, `api.py:4745`) and fails closed when controller auth is disabled. Under A4 the capability sees `context.principal.kind`: it requires `user` and refuses `node` and `service`. The fail-closed 503 when controller auth is disabled reads `controller.info.auth_enabled`.",
-    "GEN-5 (A4.5, ABI 1.2), from R-nodes-proxy (`ozma-nodes-proxy/README.md`, *Differences*): the four edge-forwarded routes declare route `forward` (contract minor 2), the slow node calls declare route `timeout_ms` (Bluetooth pair 45000, scan and connect 35000, RPA `wait_for_text`, `wait_for_any_text` and `enter_bios` 70000, `script` 90000: the legacy node timeout plus 5 s), `display/select` updates the cached display outputs through core `nodes.update_display_outputs`, and `remote-control` reads `nodeView.last_seen_age_ms`; both need core minor 3. Still different from legacy: request and node bodies over 32 KiB on a 1.0 or 1.1 connection without streamed `nodes.http`, empty tail segments (edge 404), and the typed error documents below (NP-FORWARD-TYPED)."
+    "GEN-5 (A4.5, ABI 1.2), from R-nodes-proxy (`ozma-nodes-proxy/README.md`, *Differences*): the four edge-forwarded routes declare route `forward` (contract minor 2), the slow node calls declare route `timeout_ms` (Bluetooth pair 45000, scan and connect 35000, RPA `wait_for_text`, `wait_for_any_text` and `enter_bios` 70000, `script` 90000: the legacy node timeout plus 5 s), `display/select` updates the cached display outputs through core `nodes.update_display_outputs`, and `remote-control` reads `nodeView.last_seen_age_ms`; both need core minor 3. Still different from legacy: request and node bodies over 32 KiB on a 1.0 or 1.1 connection without streamed `nodes.http`, empty tail segments (edge 404), and typed node 403s and typed documents at 500, 502 and 504 (NP-FORWARD-TYPED, resolved by A4.6 `pass_typed` at contract minor 3)."
   ],
   "requires_methods": {
     "core": {
@@ -93,9 +93,57 @@
             "x-ozma-fps",
             "x-ozma-quality"
           ]
-        }
+        },
+        "pass_typed": [
+          {
+            "status": [
+              {
+                "from": 400,
+                "to": 499
+              },
+              501,
+              503
+            ],
+            "body": {
+              "type": "object",
+              "required": [
+                "code",
+                "error"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "pattern": "^video\\."
+                },
+                "error": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          {
+            "status": [
+              501
+            ],
+            "body": {
+              "type": "object",
+              "required": [
+                "supported",
+                "capability"
+              ],
+              "properties": {
+                "supported": {
+                  "const": false
+                },
+                "capability": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        ]
       },
-      "reason": "Edge forward (`nodes.credential.open`). Headers as `node_video_stream` (`api.py:9419-9438`): the node's `cache-control`, `pragma`, `x-accel-buffering`, `x-ozma-codec`, `x-ozma-fps` and `x-ozma-quality`, and its complete `content-type` (the MJPEG multipart boundary). Legacy defaulted a missing content-type to `application/octet-stream`; the edge sends none. Errors `map` (A4.5): an unreachable node is 502 `Node unreachable`, a node 401/403 502 `node_credential_rejected` (legacy: the token 502), a node error whose JSON has `detail` keeps its status, any other node error 502 `Node returned HTTP <status>`. Legacy also kept ozma-node's typed error documents (`{code, error}`, `supported: false`) with their status; `map` turns them into 502 (NP-FORWARD-TYPED)."
+      "reason": "Edge forward (`nodes.credential.open`). Headers as `node_video_stream` (`api.py:9419-9438`): the node's `cache-control`, `pragma`, `x-accel-buffering`, `x-ozma-codec`, `x-ozma-fps` and `x-ozma-quality`, and its complete `content-type` (the MJPEG multipart boundary). Legacy defaulted a missing content-type to `application/octet-stream`; the edge sends none. Errors `map` (A4.5): an unreachable node is 502 `Node unreachable`, a node 401/403 502 `node_credential_rejected` (legacy: the token 502), a node error whose JSON has `detail` keeps its status, any other node error 502 `Node returned HTTP <status>`. A4.6 `pass_typed` (ABI 1.3, NP-FORWARD-TYPED resolved): `{code, error}` with a `video.` code (legacy `typed_video`, `api.py:9406-9417`) and `{supported: false, capability}`, at node status 400-499 (401 and 403 excluded by the edge), 501 or 503, pass with the node's status and bytes. Deliberate differences from legacy (revision 6): the node's bytes are passed, not re-serialised; legacy passed a typed `video.` 403 as 403, which is now the credential 502; and a typed document at 500, 502 or 504 is 502 `Node returned HTTP <status>` (legacy kept it with its status), because the matcher statuses follow the A4.6 typed-error set."
     },
     "GET /api/v1/nodes/{node_id}/display/mjpeg": {
       "forward": {
@@ -104,9 +152,53 @@
           "keep": [
             "content-type"
           ]
-        }
+        },
+        "pass_typed": [
+          {
+            "status": [
+              {
+                "from": 400,
+                "to": 499
+              },
+              501,
+              503
+            ],
+            "body": {
+              "type": "object",
+              "required": [
+                "code"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "pattern": "^(display\\.|video\\.)"
+                }
+              }
+            }
+          },
+          {
+            "status": [
+              501
+            ],
+            "body": {
+              "type": "object",
+              "required": [
+                "supported",
+                "capability"
+              ],
+              "properties": {
+                "supported": {
+                  "const": false
+                },
+                "capability": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        ]
       },
-      "reason": "Edge forward. `node_display_mjpeg` (`api.py:9496`) sets only `Content-Type` from the node (default `multipart/x-mixed-replace`, which the edge cannot supply). Errors `map` (A4.5): an unreachable node is 502 `Node unreachable`, a node 401/403 502 `node_credential_rejected` (legacy: the token 502), a node error whose JSON has `detail` keeps its status, any other node error 502 `Node returned HTTP <status>`. Legacy also kept ozma-node's typed error documents (`{code, error}`, `supported: false`) with their status; `map` turns them into 502 (NP-FORWARD-TYPED)."
+      "reason": "Edge forward. `node_display_mjpeg` (`api.py:9496`) sets only `Content-Type` from the node (default `multipart/x-mixed-replace`, which the edge cannot supply). Errors `map` (A4.5): an unreachable node is 502 `Node unreachable`, a node 401/403 502 `node_credential_rejected` (legacy: the token 502), a node error whose JSON has `detail` keeps its status, any other node error 502 `Node returned HTTP <status>`. A4.6 `pass_typed` (ABI 1.3, NP-FORWARD-TYPED resolved): a document whose `code` starts `display.` or `video.` (legacy needs no `error` member, `api.py:9488-9493`) and `{supported: false, capability}`, at node status 400-499 (401 and 403 excluded by the edge), 501 or 503, pass with the node's status and bytes. Deliberate differences from legacy (revision 6): the node's bytes are passed, not re-serialised; legacy had no 401/403 rule, so a typed 401 or 403 kept its status and an untyped one became `502 Node returned HTTP n`; both are now the credential 502; and a typed document at 500, 502 or 504 is 502 `Node returned HTTP <status>` (legacy kept it with its status), because the matcher statuses follow the A4.6 typed-error set."
     },
     "GET /api/v1/nodes/{node_id}/serial/stream": {
       "forward": {
@@ -118,9 +210,57 @@
           "add": {
             "cache-control": "no-store"
           }
-        }
+        },
+        "pass_typed": [
+          {
+            "status": [
+              {
+                "from": 400,
+                "to": 499
+              },
+              501,
+              503
+            ],
+            "body": {
+              "type": "object",
+              "required": [
+                "code",
+                "error"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "pattern": "^serial\\."
+                },
+                "error": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          {
+            "status": [
+              501
+            ],
+            "body": {
+              "type": "object",
+              "required": [
+                "supported",
+                "capability"
+              ],
+              "properties": {
+                "supported": {
+                  "const": false
+                },
+                "capability": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        ]
       },
-      "reason": "Edge forward. `node_serial_stream` (`api.py:9331-9347`) answers with the node's media type and adds `Cache-Control: no-store`. Legacy dropped content-type parameters and defaulted to `text/event-stream`; the edge keeps the node's value as is. Legacy also used a typed serial error's `error` text as the 502 detail. Errors `map` (A4.5): an unreachable node is 502 `Node unreachable`, a node 401/403 502 `node_credential_rejected` (legacy: the token 502), a node error whose JSON has `detail` keeps its status, any other node error 502 `Node returned HTTP <status>`. Legacy also kept ozma-node's typed error documents (`{code, error}`, `supported: false`) with their status; `map` turns them into 502 (NP-FORWARD-TYPED)."
+      "reason": "Edge forward. `node_serial_stream` (`api.py:9331-9347`) answers with the node's media type and adds `Cache-Control: no-store`. Legacy dropped content-type parameters and defaulted to `text/event-stream`; the edge keeps the node's value as is. Legacy also used a typed serial error's `error` text as the 502 detail. Errors `map` (A4.5): an unreachable node is 502 `Node unreachable`, a node 401/403 502 `node_credential_rejected` (legacy: the token 502), a node error whose JSON has `detail` keeps its status, any other node error 502 `Node returned HTTP <status>`. A4.6 `pass_typed` (ABI 1.3, NP-FORWARD-TYPED resolved): `{code, error}` with a `serial.` code (`_is_typed_serial_error`, `api.py:9316-9324`) and `{supported: false, capability}`, at node status 400-499 (401 and 403 excluded by the edge), 501 or 503, pass with the node's status and bytes. Deliberate differences from legacy (revision 6): the node's bytes are passed, not re-serialised; legacy passed a typed 403 as 403, which is now the credential 502; legacy also used an untyped error's `error` text as the 502 detail; and a typed document at 500, 502 or 504 is 502 `Node returned HTTP <status>` (legacy kept it with its status), because the matcher statuses follow the A4.6 typed-error set."
     },
     "GET /api/v1/nodes/{node_id}/rpa/screenshot": {
       "forward": {
@@ -129,9 +269,31 @@
           "keep": [
             "content-type"
           ]
-        }
+        },
+        "pass_typed": [
+          {
+            "status": [
+              501
+            ],
+            "body": {
+              "type": "object",
+              "required": [
+                "supported",
+                "capability"
+              ],
+              "properties": {
+                "supported": {
+                  "const": false
+                },
+                "capability": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        ]
       },
-      "reason": "Edge forward. `node_rpa_screenshot` (`api.py:10487-10517`) returns the node's content type (default `image/jpeg`). Legacy dropped content-type parameters and used a node error's `error` text as the 502 detail. Errors `map` (A4.5): an unreachable node is 502 `Node unreachable`, a node 401/403 502 `node_credential_rejected` (legacy: the token 502), a node error whose JSON has `detail` keeps its status, any other node error 502 `Node returned HTTP <status>`. Legacy also kept ozma-node's typed error documents (`{code, error}`, `supported: false`) with their status; `map` turns them into 502 (NP-FORWARD-TYPED)."
+      "reason": "Edge forward. `node_rpa_screenshot` (`api.py:10487-10517`) returns the node's content type (default `image/jpeg`). Legacy dropped content-type parameters and used a node error's `error` text as the 502 detail. Errors `map` (A4.5): an unreachable node is 502 `Node unreachable`, a node 401/403 502 `node_credential_rejected` (legacy: the token 502), a node error whose JSON has `detail` keeps its status, any other node error 502 `Node returned HTTP <status>`. A4.6 `pass_typed` (ABI 1.3, NP-FORWARD-TYPED resolved): only `{supported: false, capability}` (`_is_typed_unsupported`, `api.py:10510-10512`; legacy passed no `{code, error}` document here), at node status 400-499 (401 and 403 excluded by the edge), 501 or 503, pass with the node's status and bytes. Deliberate differences from legacy (revision 6): the node's bytes are passed, not re-serialised; legacy used an untyped error's `error` text as the 502 detail; and a typed document at 500, 502 or 504 is 502 `Node returned HTTP <status>` (legacy kept it with its status), because the matcher statuses follow the A4.6 typed-error set."
     },
     "POST /api/v1/nodes/{node_id}/rpa/screenshot": {
       "forward": {
@@ -140,15 +302,39 @@
           "keep": [
             "content-type"
           ]
-        }
+        },
+        "pass_typed": [
+          {
+            "status": [
+              501
+            ],
+            "body": {
+              "type": "object",
+              "required": [
+                "supported",
+                "capability"
+              ],
+              "properties": {
+                "supported": {
+                  "const": false
+                },
+                "capability": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        ]
       },
-      "reason": "Edge forward. `node_rpa_screenshot` (`api.py:10487-10517`) returns the node's content type (default `image/jpeg`). Legacy dropped content-type parameters and used a node error's `error` text as the 502 detail. Errors `map` (A4.5): an unreachable node is 502 `Node unreachable`, a node 401/403 502 `node_credential_rejected` (legacy: the token 502), a node error whose JSON has `detail` keeps its status, any other node error 502 `Node returned HTTP <status>`. Legacy also kept ozma-node's typed error documents (`{code, error}`, `supported: false`) with their status; `map` turns them into 502 (NP-FORWARD-TYPED)."
+      "reason": "Edge forward. `node_rpa_screenshot` (`api.py:10487-10517`) returns the node's content type (default `image/jpeg`). Legacy dropped content-type parameters and used a node error's `error` text as the 502 detail. Errors `map` (A4.5): an unreachable node is 502 `Node unreachable`, a node 401/403 502 `node_credential_rejected` (legacy: the token 502), a node error whose JSON has `detail` keeps its status, any other node error 502 `Node returned HTTP <status>`. A4.6 `pass_typed` (ABI 1.3, NP-FORWARD-TYPED resolved): only `{supported: false, capability}` (`_is_typed_unsupported`, `api.py:10510-10512`; legacy passed no `{code, error}` document here), at node status 400-499 (401 and 403 excluded by the edge), 501 or 503, pass with the node's status and bytes. Deliberate differences from legacy (revision 6): the node's bytes are passed, not re-serialised; legacy used an untyped error's `error` text as the 502 detail; and a typed document at 500, 502 or 504 is 502 `Node returned HTTP <status>` (legacy kept it with its status), because the matcher statuses follow the A4.6 typed-error set."
     }
   },
-  "open_issues": [
+  "open_issues": [],
+  "resolved_issues": [
     {
       "id": "NP-FORWARD-TYPED",
-      "text": "A4.5 `forward` `errors: map` keeps a node error's status only when its JSON body has a `detail` member; ozma-node answers typed errors as `{code, error}` (`video.*`, `display.*`, `serial.*`) or `{supported: false, capability}`, which the legacy handlers passed through with their status (`api.py:9406-9417`, `9488-9493`, `9318-9324`, `10510-10512`) and `map` turns into 502 `Node returned HTTP <status>`; `relay` would keep them but also relay untyped node errors that legacy mapped to 502. Affects the four nodes-proxy edge-forward routes and video-streams' node snapshot and HLS. Proposal: A4.6 adds a `typed` matcher to `forward` (for example `errors: {\"keep_json_members\": [\"code\", \"supported\"]}`), or ozma-node wraps typed errors in `{detail: {...}}`; until then the dashboard sees 502 for these cases."
+      "text": "A4.5 `forward` `errors: map` keeps a node error's status only when its JSON body has a `detail` member; ozma-node answers typed errors as `{code, error}` (`video.*`, `display.*`, `serial.*`) or `{supported: false, capability}`, which the legacy handlers passed through with their status (`api.py:9406-9417`, `9488-9493`, `9318-9324`, `10510-10512`) and `map` turns into 502 `Node returned HTTP <status>`; `relay` would keep them but also relay untyped node errors that legacy mapped to 502. Affects the four nodes-proxy edge-forward routes and video-streams' node snapshot and HLS. Proposal: A4.6 adds a `typed` matcher to `forward` (for example `errors: {\"keep_json_members\": [\"code\", \"supported\"]}`), or ozma-node wraps typed errors in `{detail: {...}}`; until then the dashboard sees 502 for these cases.",
+      "resolution": "A4.6 (SDK `a7e1155`, revision 6) route `forward.pass_typed`, ABI 1.3, applied by GEN-6. Matchers per route as legacy tested them: `video` passes `{code, error}` with a `video.` code, `display/mjpeg` a `code` starting `display.` or `video.`, `serial/stream` `{code, error}` with a `serial.` code, each at 400-499, 501 and 503, and all five operations pass `{supported: false, capability}` at 501 (`rpa/screenshot` only that one, as legacy). The manifest declares contract minor 3. The prefixes legacy used on other surfaces (`usb.`/`usb-`, `backup.`, `storage.`/`apps.`/`self.`/`thermal.`, `desktop.`/`wallpaper.`, `bluetooth`, `mesh`, bus errors) belong to routes that call the node through `nodes.http`, where nodes-proxy renders the node's typed document itself with its status, so they need no `pass_typed`. Deliberate differences, recorded: (1) the edge passes the node's bytes where legacy re-serialised them; (2) a typed node 403, which legacy's video, serial and display handlers passed as 403, is now 502 `node_credential_rejected`, because the edge never passes a node 401 or 403 (revision 6, *Evaluation* step 2); (3) a typed document at 500, 502 or 504 becomes 502 `Node returned HTTP <status>`, where legacy kept its status."
     }
   ]
 }

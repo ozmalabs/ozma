@@ -5,7 +5,7 @@
     "version": "0.1.0",
     "contract": {
       "major": 1,
-      "minor": 2
+      "minor": 3
     },
     "implementation": "python-process",
     "origin": {
@@ -40,15 +40,6 @@
       {
         "id": "captures.read",
         "path": "/api/v1/captures",
-        "methods": [
-          "GET"
-        ],
-        "scope": "read",
-        "kind": "http"
-      },
-      {
-        "id": "captures.resolutions.read",
-        "path": "/api/v1/captures/resolutions",
         "methods": [
           "GET"
         ],
@@ -241,7 +232,54 @@
               "content-type": "image/jpeg"
             },
             "keep": []
-          }
+          },
+          "pass_typed": [
+            {
+              "body": {
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "error": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code",
+                  "error"
+                ],
+                "type": "object"
+              },
+              "status": [
+                {
+                  "from": 400,
+                  "to": 499
+                },
+                501,
+                503
+              ]
+            },
+            {
+              "body": {
+                "properties": {
+                  "capability": {
+                    "type": "string"
+                  },
+                  "supported": {
+                    "const": false
+                  }
+                },
+                "required": [
+                  "supported",
+                  "capability"
+                ],
+                "type": "object"
+              },
+              "status": [
+                501
+              ]
+            }
+          ]
         }
       },
       {
@@ -465,7 +503,54 @@
             "keep": [
               "content-type"
             ]
-          }
+          },
+          "pass_typed": [
+            {
+              "body": {
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "error": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code",
+                  "error"
+                ],
+                "type": "object"
+              },
+              "status": [
+                {
+                  "from": 400,
+                  "to": 499
+                },
+                501,
+                503
+              ]
+            },
+            {
+              "body": {
+                "properties": {
+                  "capability": {
+                    "type": "string"
+                  },
+                  "supported": {
+                    "const": false
+                  }
+                },
+                "required": [
+                  "supported",
+                  "capability"
+                ],
+                "type": "object"
+              },
+              "status": [
+                501
+              ]
+            }
+          ]
         }
       },
       {
@@ -492,7 +577,54 @@
               "content-type": "image/jpeg"
             },
             "keep": []
-          }
+          },
+          "pass_typed": [
+            {
+              "body": {
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "error": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code",
+                  "error"
+                ],
+                "type": "object"
+              },
+              "status": [
+                {
+                  "from": 400,
+                  "to": 499
+                },
+                501,
+                503
+              ]
+            },
+            {
+              "body": {
+                "properties": {
+                  "capability": {
+                    "type": "string"
+                  },
+                  "supported": {
+                    "const": false
+                  }
+                },
+                "required": [
+                  "supported",
+                  "capability"
+                ],
+                "type": "object"
+              },
+              "status": [
+                501
+              ]
+            }
+          ]
         }
       },
       {

@@ -113,5 +113,129 @@
       "text": "UPS auto-shutdown executes `shutdown -h +2` (`ups_monitor.py:476`). A4.3 leases have no host power action. Proposal: the core (or `ozmad` under OzmaOS) offers a `host.shutdown` request guarded by admin policy, and power-devices calls it; until then auto-shutdown stays in the legacy worker, which runs with that privilege today.",
       "resolution": "A4.4 placeholder lease kind `host-service` (revision 4 row 15, host power actions): power-devices declares the `host-power` lease, admitted by local policy `host_leases`; the host provider (`ozmad` or a privileged helper) performs the shutdown as a typed operation, so the capability needs no root privilege. Until a provider exists, a host without one refuses to register the capability, so it stays in the legacy worker group with host privileges, as today."
     }
-  ]
+  ],
+  "dropped_edges": {
+    "rpc motion.on_scenario_switch controller/main.py:328": "Not a call any more (RES-04, GEN-6 from R-power-devices): automation no longer calls `motion.on_scenario_switch`; power-devices applies the scenario's `motion` itself from `org.ozma.controller.automation.scenario.activated`, and automation's manifest does not require it. The method stays provided (declared in `rpc`) with no listed consumer.",
+    "rpc bluetooth.on_scenario_switch controller/main.py:328": "Not a call any more (RES-04, GEN-6 from R-power-devices): automation no longer calls `bluetooth.on_scenario_switch`; power-devices applies the scenario's `bluetooth` itself from `org.ozma.controller.automation.scenario.activated`, and automation's manifest does not require it. The method stays provided (declared in `rpc`) with no listed consumer."
+  },
+  "rpc": {
+    "motion.go_to_preset": {
+      "legacy": [
+        "motion.go_to_preset"
+      ],
+      "consumers": [
+        "control-surfaces"
+      ],
+      "location": "controller/motion.py:452",
+      "description": "Move a motion device to a named preset (`MotionManager.go_to_preset(device_id, preset_name)`, `motion.py:452`; GEN-6, PD-GOTO-PRESET-SCHEMA: the generated schema had taken the driver method `go_to_preset(preset: MotionPreset)` at `motion.py:142`). `preset` is accepted as an alias of `preset_name`; give exactly one. Returns whether the device accepted the move.",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "device_id"
+        ],
+        "properties": {
+          "device_id": {
+            "type": "string"
+          },
+          "preset_name": {
+            "type": "string"
+          },
+          "preset": {
+            "type": "string",
+            "description": "Alias of `preset_name`."
+          }
+        },
+        "oneOf": [
+          {
+            "required": [
+              "preset_name"
+            ],
+            "not": {
+              "required": [
+                "preset"
+              ]
+            }
+          },
+          {
+            "required": [
+              "preset"
+            ],
+            "not": {
+              "required": [
+                "preset_name"
+              ]
+            }
+          }
+        ]
+      },
+      "response": {
+        "type": "boolean"
+      }
+    },
+    "motion.on_scenario_switch": {
+      "legacy": [
+        "motion.on_scenario_switch"
+      ],
+      "location": "controller/motion.py:466",
+      "description": "Apply a scenario's motion presets (`MotionManager.on_scenario_switch`). Kept as a provided method; no capability lists it since RES-04 (power-devices applies `scenario.activated` itself).",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "motion_presets": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "number"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "motion_presets"
+        ]
+      },
+      "response": {
+        "type": "null"
+      }
+    },
+    "bluetooth.on_scenario_switch": {
+      "legacy": [
+        "bluetooth.on_scenario_switch"
+      ],
+      "location": "controller/bluetooth.py:316",
+      "description": "Apply a scenario's Bluetooth connect list (`BluetoothManager.on_scenario_switch`). Kept as a provided method; no capability lists it since RES-04.",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "bt_config": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "bt_config"
+        ]
+      },
+      "response": {
+        "type": "null"
+      }
+    }
+  }
 }

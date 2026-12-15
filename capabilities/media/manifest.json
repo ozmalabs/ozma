@@ -24,7 +24,7 @@
       {
         "contract": "org.ozma.controller.core",
         "major": 1,
-        "min_minor": 3,
+        "min_minor": 4,
         "methods": [
           "secrets.close",
           "secrets.open",

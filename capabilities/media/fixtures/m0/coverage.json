@@ -380,8 +380,13 @@
       "Jellyfin paged full sync, overlap delta, metadata revision without DateLastSaved, partial failure, changed page totals, and rejected credential outcomes",
       "FFmpeg local presentation probing, AV1 codec identification, bounded subprocess outcomes, and build fingerprint stability",
       "durable catalog and sync cursor state across index reopen",
+      "Jellyfin compatibility token, server identity, revocation, and private SQLite permissions across runtime reopen (not owner hand-off)",
+      "Jellyfin direct-stream fallback from an invalid playback ticket to a valid MediaBrowser header on canonical and /emby routes",
+      "protected Jellyfin endpoint rejects a valid controller JWT and trusted WireGuard source without a MediaBrowser token",
+      "canonical and /emby non-UUID item/user, unsupported DisplayPreferences, and unlisted artwork fallthroughs return no useful content for JWT/WireGuard principals",
       "idempotent acquisition recovery and state progression across restarts",
       "successful synthetic HLS package manifest and segment publication",
+      "ready HLS session reopen, abandoned-build cleanup, and expired-session/package cleanup",
       "authorized HLS API session creation, playlist/segment delivery, cross-principal denial, close, and post-close denial",
       "ambiguous playback decision",
       "Seerr lost-reply recovery",
@@ -415,6 +420,8 @@
       },
       {
         "fixtures": [
+          "compat.wireguard-fallthrough-unsupported-preference",
+          "compat.unsupported-display-preference-controller-jwt",
           "compat.display-preferences"
         ],
         "handler": "display_preferences",
@@ -465,6 +472,8 @@
       },
       {
         "fixtures": [
+          "compat.wireguard-fallthrough-non-uuid-item",
+          "compat.non-uuid-item-id-controller-jwt",
           "compat.item-detail"
         ],
         "handler": "user_item",
@@ -495,6 +504,8 @@
       },
       {
         "fixtures": [
+          "compat.wireguard-fallthrough-unlisted-artwork",
+          "compat.unlisted-artwork-type-controller-jwt",
           "compat.item-artwork"
         ],
         "handler": "item_artwork",
@@ -666,6 +677,8 @@
       },
       {
         "fixtures": [
+          "compat.system-info-controller-jwt-denied",
+          "compat.system-info-wireguard-denied",
           "compat.system-info"
         ],
         "handler": "system_info",
@@ -756,6 +769,8 @@
       },
       {
         "fixtures": [
+          "compat.wireguard-fallthrough-non-uuid-user",
+          "compat.non-uuid-user-id-controller-jwt",
           "compat.get-user"
         ],
         "handler": "get_user",
@@ -826,7 +841,8 @@
       },
       {
         "fixtures": [
-          "compat.direct-stream-range"
+          "compat.direct-stream-range",
+          "compat.direct-stream-invalid-ticket-header-fallback"
         ],
         "handler": "stream_video",
         "location": "controller/jellyfin_compat.py:1727",
@@ -846,6 +862,8 @@
       },
       {
         "fixtures": [
+          "compat.wireguard-fallthrough-unsupported-preference-emby",
+          "compat.emby-unsupported-display-preference-controller-jwt",
           "compat.emby-display-preferences"
         ],
         "handler": "display_preferences",
@@ -896,6 +914,8 @@
       },
       {
         "fixtures": [
+          "compat.wireguard-fallthrough-non-uuid-item-emby",
+          "compat.emby-non-uuid-item-id-controller-jwt",
           "compat.emby-item-detail"
         ],
         "handler": "user_item",
@@ -926,6 +946,8 @@
       },
       {
         "fixtures": [
+          "compat.wireguard-fallthrough-unlisted-artwork-emby",
+          "compat.emby-unlisted-artwork-type-controller-jwt",
           "compat.emby-item-artwork"
         ],
         "handler": "item_artwork",
@@ -1186,6 +1208,8 @@
       },
       {
         "fixtures": [
+          "compat.wireguard-fallthrough-non-uuid-user-emby",
+          "compat.emby-non-uuid-user-id-controller-jwt",
           "compat.emby-get-user"
         ],
         "handler": "get_user",
@@ -1256,7 +1280,8 @@
       },
       {
         "fixtures": [
-          "compat.emby.direct-stream-range"
+          "compat.emby.direct-stream-range",
+          "compat.emby.direct-stream-invalid-ticket-header-fallback"
         ],
         "handler": "stream_video",
         "location": "controller/jellyfin_compat.py:1727",

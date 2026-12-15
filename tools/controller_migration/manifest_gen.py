@@ -22,17 +22,20 @@ Inputs, all read-only:
   middleware, which is executed in an empty namespace)
   capabilities/<cap>/overrides.json (optional, handwritten, merged last)
 
-The contract is A4.5 (SDK commit 6e56c97, revision 5 of
-org.ozma.controller-capability/1, ABI 1.2): route path templates (with the
+The contract is A4.6 (SDK commit a7e1155, revision 6 of
+org.ozma.controller-capability/1, ABI 1.3): route path templates (with the
 root, trailing slashes and HTTP and WebSocket routes on one template), auth
 none routes, route principals and client certificates, WebSocket message
 limits, the scope hierarchy, one dotted naming grammar, wildcard
 subscriptions, per-method requires, network and host-provider leases, lease
 overlap, streamed rpc, the A6 crypto suite and the ABI 1.2 manifest fields:
 route `credential` (a token the handler verifies itself), route `forward`
-(edge-forward response policy) and egress ranges in network leases. A
-manifest declares contract minor 2 when it uses an ABI 1.2 field, minor 1
-when it uses an ABI 1.1 feature and no 1.2 field, 1.0 otherwise.
+(edge-forward response policy) and egress ranges in network leases, and the
+ABI 1.3 features: route `forward.pass_typed` (typed node errors) and fault
+`code`s beside `Err`. A manifest declares contract minor 3 when it uses
+`pass_typed` or provides a method whose fault list names a code, minor 2
+when it uses an ABI 1.2 field, minor 1 when it uses an ABI 1.1 feature, 1.0
+otherwise.
 
 Standard library only. Output is deterministic; capabilities/index.json
 records the A3 inventory hash, the input digests and the output digests.
@@ -83,14 +86,14 @@ A3_FILES = {
     "openapi_working_tree": A3_DIR / "openapi-working-tree.json",
 }
 CAPS_DIR = REPO / "capabilities"
-DEFAULT_SDK = REPO.parent / "ozma-wt" / "sdk-a45"
+DEFAULT_SDK = REPO.parent / "ozma-wt" / "sdk-a46"
 SELF = Path(__file__).resolve()
 
 SCHEMA = "org.ozma.controller-capability/1"
 CONTRACT_PREFIX = "org.ozma.controller"
-ABI = {"major": 1, "minor": 0}            # capability contract ABI of a manifest without 1.1 or 1.2 features
-ABI_SERVED = {"major": 1, "minor": 2}     # ABI the core serves (A4.5, revision 5: 1.2)
-CONTRACT_REVISION = "A4.5, SDK `6e56c97`, revision 5"
+ABI = {"major": 1, "minor": 0}            # capability contract ABI of a manifest without 1.1, 1.2 or 1.3 features
+ABI_SERVED = {"major": 1, "minor": 3}     # ABI the core serves (A4.6, revision 6: 1.3)
+CONTRACT_REVISION = "A4.6, SDK `a7e1155`, revision 6"
 CORE = "core"
 # Capabilities generated only as an inventory draft (manifest.draft.json), whose
 # directory is otherwise owned by someone else. Empty since K-media generates
@@ -109,7 +112,7 @@ LOCAL_POLICY_FILE = "local-policy.json"
 VERSION = "0.1.0"
 SKIP_PARTS = {"tests", "__pycache__", "node_modules"}   # same as capability_map.SKIP_PARTS
 
-# Patterns from the A4 schemas (controller-capability-v1 at 6e56c97, revision 5).
+# Patterns from the A4 schemas (controller-capability-v1 at a7e1155, revision 6).
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
 SEGMENT = r"[a-z0-9][a-z0-9_-]*"
 NAME_RE = re.compile(rf"^(?=.{{1,128}}$){SEGMENT}(\.{SEGMENT})+$")          # contract and topic names
@@ -160,7 +163,8 @@ MIDDLEWARE_SHA256 = {
 
 # Contract revision batches recorded in core/overrides.json: (key, decision field, revision).
 CONTRACT_BATCHES = (("a4_4", "revision_4", "A4.4, SDK `3a38e61`, revision 4"),
-                    ("a4_5", "revision_5", CONTRACT_REVISION))
+                    ("a4_5", "revision_5", "A4.5, SDK `6e56c97`, revision 5"),
+                    ("a4_6", "revision_6", CONTRACT_REVISION))
 
 
 class GenError(Exception):
@@ -1013,10 +1017,11 @@ def check_forward(where: str, fwd, kind: str) -> str:
     and return its description for the route basis."""
     if kind != "http":
         raise GenError(f"{where}.forward is for http routes")
-    if not isinstance(fwd, dict) or set(fwd) - {"errors", "headers"}:
-        raise GenError(f"{where}.forward must be {{errors?, headers?}}")
+    if not isinstance(fwd, dict) or set(fwd) - {"errors", "headers", "pass_typed"}:
+        raise GenError(f"{where}.forward must be {{errors?, headers?, pass_typed?}}")
     if fwd.get("errors", "map") not in ("map", "relay"):
         raise GenError(f"{where}.forward.errors must be map or relay")
+    typed = check_pass_typed(where, fwd["pass_typed"], fwd.get("errors", "map")) if "pass_typed" in fwd else ""
     headers = fwd.get("headers", {})
     if not isinstance(headers, dict) or set(headers) - {"keep", "add"}:
         raise GenError(f"{where}.forward.headers must be {{keep?, add?}}")
@@ -1034,7 +1039,121 @@ def check_forward(where: str, fwd, kind: str) -> str:
     return (f"forward errors {fwd.get('errors', 'map')}, keeps "
             + (", ".join(f"`{h}`" for h in kept) or "no node header")
             + (" (default)" if keep is None else "")
-            + ("".join(f", sets `{k}: {v}`" for k, v in sorted(add.items()))))
+            + ("".join(f", sets `{k}: {v}`" for k, v in sorted(add.items())))
+            + (f"; {typed}" if typed else ""))
+
+
+# ABI 1.3 typed-error matchers (revision 6, *Typed node errors*), as the schema
+# $defs typedErrorMatcher/typedErrorBody/typedErrorProperty and
+# tools/controller_capability.py check_forward_policy.
+NODE_CREDENTIAL_STATUSES = frozenset({401, 403})
+TYPED_PROPERTY_TYPES = ("string", "integer", "number", "boolean", "null", "object", "array")
+_TYPED_LIT = r"(?:[A-Za-z0-9_-]|\\\.){1,64}"
+TYPED_PATTERN_RE = re.compile(rf"^\^(?:{_TYPED_LIT}|\({_TYPED_LIT}(?:\|{_TYPED_LIT}){{0,7}}\))$")
+JSON_SAFE_INT = 2 ** 53 - 1
+
+
+def _typed_scalar_ok(value) -> bool:
+    if value is None or isinstance(value, bool):
+        return True
+    if isinstance(value, int):
+        return -JSON_SAFE_INT <= value <= JSON_SAFE_INT
+    return isinstance(value, str) and len(value) <= 256
+
+
+def _typed_type_is(value, name: str) -> bool:
+    if name == "integer":
+        return isinstance(value, int) and not isinstance(value, bool)
+    if name == "number":
+        return isinstance(value, (int, float)) and not isinstance(value, bool)
+    return {"string": str, "boolean": bool, "null": type(None), "object": dict, "array": list}[name] is type(value)
+
+
+def typed_prefixes(pattern: str) -> list[str]:
+    """The literal prefixes of a pass_typed pattern (`^lit` or `^(lit|...)`, `\\.` a dot)."""
+    body = pattern[1:]
+    if body.startswith("("):
+        body = body[1:-1]
+    return [alt.replace("\\.", ".") for alt in body.split("|")]
+
+
+def check_pass_typed(where: str, matchers, errors: str) -> str:
+    """Validate route `forward.pass_typed` (ABI 1.3) and return its description."""
+    where = f"{where}.forward.pass_typed"
+    if errors != "map":
+        raise GenError(f"{where} needs errors map; relay already passes every node error")
+    if not isinstance(matchers, list) or not 1 <= len(matchers) <= 8:
+        raise GenError(f"{where} must list one to eight matchers")
+    shown = []
+    for i, m in enumerate(matchers):
+        w = f"{where}[{i}]"
+        if not isinstance(m, dict) or set(m) != {"status", "body"}:
+            raise GenError(f"{w} must be exactly {{status, body}}")
+        statuses = m["status"]
+        if not isinstance(statuses, list) or not 1 <= len(statuses) <= 16:
+            raise GenError(f"{w}.status must list one to sixteen statuses or ranges")
+        st_text = []
+        for st in statuses:
+            if isinstance(st, int) and not isinstance(st, bool):
+                if not 400 <= st <= 599:
+                    raise GenError(f"{w}.status {st} is not within 400-599")
+                if st in NODE_CREDENTIAL_STATUSES:
+                    raise GenError(f"{w}.status lists {st}: a node 401 or 403 is never passed")
+                st_text.append(str(st))
+            elif isinstance(st, dict) and set(st) == {"from", "to"} and all(
+                    isinstance(st[k], int) and not isinstance(st[k], bool) and 400 <= st[k] <= 599 for k in st):
+                if st["from"] > st["to"]:
+                    raise GenError(f"{w}.status range {st['from']}-{st['to']} is empty")
+                st_text.append(f"{st['from']}-{st['to']}")
+            else:
+                raise GenError(f"{w}.status entry {st!r} is not a status or a range {{from, to}} within 400-599")
+        body = m["body"]
+        if not isinstance(body, dict) or set(body) - {"type", "required", "properties"} or body.get("type") != "object":
+            raise GenError(f"{w}.body root is {{type: object, required, properties?}}")
+        req = body.get("required")
+        if (not isinstance(req, list) or not 1 <= len(req) <= 16 or len(set(req)) != len(req)
+                or any(not isinstance(n, str) or not 1 <= len(n) <= 64 for n in req)):
+            raise GenError(f"{w}.body.required must name one to sixteen distinct members")
+        props = body.get("properties", {})
+        if not isinstance(props, dict) or len(props) > 16:
+            raise GenError(f"{w}.body.properties must map at most sixteen members")
+        p_text = []
+        for name, prop in props.items():
+            pw = f"{w}.body.properties[{name!r}]"
+            if not 1 <= len(name) <= 64:
+                raise GenError(f"{pw}: member names are 1 to 64 characters")
+            if not isinstance(prop, dict) or not prop or set(prop) - {"type", "const", "enum", "pattern"}:
+                raise GenError(f"{pw} has one or more of type, const, enum, pattern and nothing else")
+            if "type" in prop and prop["type"] not in TYPED_PROPERTY_TYPES:
+                raise GenError(f"{pw}.type must be one of {list(TYPED_PROPERTY_TYPES)}")
+            values = ([prop["const"]] if "const" in prop else []) + list(prop.get("enum", []))
+            if "enum" in prop and (not isinstance(prop["enum"], list) or not 1 <= len(prop["enum"]) <= 16):
+                raise GenError(f"{pw}.enum lists one to sixteen values")
+            for v in values:
+                if not _typed_scalar_ok(v):
+                    raise GenError(f"{pw}: {v!r} is not a string of at most 256 characters, a safe integer, a "
+                                   "boolean or null")
+                if "type" in prop and not _typed_type_is(v, prop["type"]):
+                    raise GenError(f"{pw}: {json.dumps(v)} is not of type {prop['type']}")
+            if "pattern" in prop:
+                if prop.get("type") != "string":
+                    raise GenError(f"{pw}: pattern needs type string")
+                if not isinstance(prop["pattern"], str) or not TYPED_PATTERN_RE.match(prop["pattern"]):
+                    raise GenError(f"{pw}.pattern must be ^lit or ^(lit|...) with up to eight literals of "
+                                   "[A-Za-z0-9_-] and \\. for a dot")
+            t = []
+            if "type" in prop:
+                t.append(prop["type"])
+            if "const" in prop:
+                t.append(f"= {json.dumps(prop['const'])}")
+            if "enum" in prop:
+                t.append("in " + ", ".join(json.dumps(v) for v in prop["enum"]))
+            if "pattern" in prop:
+                t.append("starting " + " or ".join(f"`{x}`" for x in typed_prefixes(prop["pattern"])))
+            p_text.append(f"`{name}` " + " ".join(t))
+        shown.append(f"{'/'.join(st_text)} with {', '.join('`' + n + '`' for n in req)}"
+                     + (f" ({'; '.join(p_text)})" if p_text else ""))
+    return "passes typed node errors (ABI 1.3): " + " | ".join(shown)
 
 
 # Generated findings an overrides.json may mark as reviewed, with a decision
@@ -1044,6 +1163,9 @@ REVIEW_KINDS = {
     "mid_path": "mid-path `:path` parameter; key `METHOD /path` (A3 form), `template` must equal the generated template",
     "published_pattern": "published topic pattern; key the legacy pattern, `topics` the concrete topics declared instead",
     "node_credential": "auth none route whose legacy code authenticates a node or the caller itself; key `METHOD /path`",
+    "precedence": ("literal/parameter pair whose legacy registration order disagrees with A4 precedence and that "
+                   "`dead_routes` cannot express (the A4 winner also serves other paths); key `METHOD <winner path> "
+                   "over <loser path>` (A3 paths)"),
 }
 
 
@@ -1082,12 +1204,30 @@ class Review:
             raise GenError(f"{self.cap}/overrides.json: reviewed entries match no generated finding: {stale}")
 
 
+def subsumes(general: str, specific: str) -> bool:
+    """Whether every path the template `specific` matches is also matched by `general`
+    (a parameter covers any one segment, a tail the rest; same trailing slash)."""
+    (slash_g, g), (slash_s, sp) = _slash(template(general)), _slash(template(specific))
+    if slash_g != slash_s:
+        return False
+    for i, tok in enumerate(g):
+        if tok[0] == "tail":
+            return len(sp) > i
+        if i >= len(sp) or sp[i][0] == "tail":
+            return False
+        if tok[0] == "static" and sp[i] != tok:
+            return False
+    return len(g) == len(sp)
+
+
 def dead_routes_of(inputs: Inputs, cap: str, spec: dict) -> dict:
     """Validate `dead_routes`: legacy handlers declared unreachable today. Each
     names an operation A3 assigns to the capability, a reason, and optionally
     the live operation that shadows it (`shadowed_by`), which must have the
-    same path shape and method and be registered earlier in the same file and
-    function (FastAPI serves the first registered route). Returns key -> entry."""
+    same method, match every path the dead one matches (the same shape, or a
+    parameter where the dead route has a literal segment) and be registered
+    earlier in the same file and function (FastAPI serves the first registered
+    route). Returns key -> entry."""
     ops = {f"{o['method']} {o['path']}": o for o in cap_operations(inputs, cap)}
     out = {}
     for key, entry in spec.items():
@@ -1104,11 +1244,13 @@ def dead_routes_of(inputs: Inputs, cap: str, spec: dict) -> dict:
                 raise GenError(f"{cap}/overrides.json: dead_routes[{key!r}].shadowed_by {by!r} is not a live A3 "
                                f"operation of {cap}")
             dead, live = ops[key], ops[by]
-            dp, _, _ = normalize_path(dead["path"])
-            lp, _, _ = normalize_path(live["path"])
-            if dead["method"] != live["method"] or shape(dp) != shape(lp):
+            dp, _, _ = normalize_path(dead["path"], Handler(inputs, dead["file"], dead["line"],
+                                                            dead["handler"]).converters(dead["path"]))
+            lp, _, _ = normalize_path(live["path"], Handler(inputs, live["file"], live["line"],
+                                                            live["handler"]).converters(live["path"]))
+            if dead["method"] != live["method"] or not (shape(dp) == shape(lp) or subsumes(lp, dp)):
                 raise GenError(f"{cap}/overrides.json: dead_routes[{key!r}] is not shadowed by {by!r} "
-                               "(different method or path shape)")
+                               "(different method, or the live template does not match every path of the dead one)")
             if dead["file"] != live["file"] or live["line"] >= dead["line"]:
                 raise GenError(f"{cap}/overrides.json: dead_routes[{key!r}]: {by!r} is not registered before it "
                                f"in the same file ({live['file']}:{live['line']} vs {dead['file']}:{dead['line']})")
@@ -1581,6 +1723,41 @@ def abi12_manifest_features(manifest: dict) -> list[str]:
     return used
 
 
+def abi13_manifest_features(manifest: dict) -> list[str]:
+    """The ABI 1.3 manifest fields a manifest uses (revision 6), as
+    tools/controller_capability.py abi13_manifest_features: route forward.pass_typed."""
+    return [f"route `{route['id']}` forward pass_typed" for route in manifest["routes"]
+            if "pass_typed" in route.get("forward", {})]
+
+
+# Fault values of org.ozma.capability-wire/1 and the ABI 1.3 fault code grammar (revision 6, *Fault codes*).
+FAULTS = ("invalid_request", "denied", "not_found", "conflict", "resource_exhausted", "unsupported",
+          "backend_unavailable", "unavailable", "uncertain")
+FAULT_CODE_RE = re.compile(r"[a-z0-9_.]{1,64}")
+
+
+def check_faults(where: str, faults) -> list[dict]:
+    """Validate an rpc method's documented fault list `[{fault, code?, when}]`.
+    A `code` (ABI 1.3) is sent beside `Err` on a 1.3 connection only."""
+    if not isinstance(faults, list) or not faults:
+        raise GenError(f"{where}.faults must be a non-empty list of {{fault, code?, when}}")
+    seen = set()
+    for f in faults:
+        if not isinstance(f, dict) or set(f) - {"fault", "code", "when"} or not {"fault", "when"} <= set(f):
+            raise GenError(f"{where}.faults entries are {{fault, code?, when}}")
+        if f["fault"] not in FAULTS:
+            raise GenError(f"{where}.faults: {f['fault']!r} is not a wire fault ({', '.join(FAULTS)})")
+        if "code" in f and (not isinstance(f["code"], str) or not FAULT_CODE_RE.fullmatch(f["code"])):
+            raise GenError(f"{where}.faults: code {f.get('code')!r} must be 1 to 64 characters of [a-z0-9_.]")
+        if not str(f["when"]).strip():
+            raise GenError(f"{where}.faults: each entry needs `when`")
+        key = (f["fault"], f.get("code"))
+        if key in seen:
+            raise GenError(f"{where}.faults: {key} is listed twice")
+        seen.add(key)
+    return faults
+
+
 def check_egress(cap: str, lease: dict):
     """An egress range (ABI 1.2): CIDR with host bits zero, one to sixteen ports or
     non-empty inclusive ranges within 1..65535."""
@@ -1910,20 +2087,28 @@ def build_capability(inputs: Inputs, cap: str, out_dir: Path) -> dict:
                 req_deps.remove(dep)
     library_rows = {lib["name"]: library_api(inputs, lib) for lib in libraries}
 
-    # Precedence of literal and parameter templates (opt-in, reviewed): A4
-    # dispatches by precedence, FastAPI by registration order.
+    # Precedence of literal and parameter templates (every capability, GEN-6): A4
+    # dispatches by precedence, FastAPI by registration order. A literal route that
+    # legacy registers after a parameter route matching it is unreachable today and is
+    # declared in `dead_routes` with `shadowed_by` (so it drops out of `details`); any
+    # other disagreement is an issue unless reviewed. `precedence.reason` is optional.
     prec_ov = ov.get("precedence")
-    prec_pairs = []
-    if prec_ov is not None:
-        if not isinstance(prec_ov, dict) or set(prec_ov) != {"reason"} or not str(prec_ov["reason"]).strip():
-            raise GenError(f"{cap}/overrides.json: precedence must be {{\"reason\": \"...\"}}")
-        prec_pairs = precedence_pairs(details)
-        for p in prec_pairs:
-            if p["legacy"] in ("disagrees", "undetermined"):
-                issues.append(
-                    f"`{p['method']} {p['winner']['path']}`: A4 precedence dispatches it to `{p['winner']['handler']}` "
-                    f"over `{p['loser']['path']}`, but legacy registration order {p['legacy']} "
-                    f"({p['winner']['file']}:{p['winner']['line']} vs {p['loser']['file']}:{p['loser']['line']})")
+    if prec_ov is not None and (not isinstance(prec_ov, dict) or set(prec_ov) != {"reason"}
+                                or not str(prec_ov["reason"]).strip()):
+        raise GenError(f"{cap}/overrides.json: precedence must be {{\"reason\": \"...\"}}")
+    prec_pairs = precedence_pairs(details)
+    for p in prec_pairs:
+        if p["legacy"] in ("disagrees", "undetermined"):
+            finding = (f"`{p['method']} {p['winner']['path']}`: A4 precedence dispatches it to "
+                       f"`{p['winner']['handler']}` over `{p['loser']['path']}`, but legacy registration order "
+                       f"{p['legacy']} ({p['winner']['file']}:{p['winner']['line']} vs "
+                       f"{p['loser']['file']}:{p['loser']['line']})")
+            entry = review.take("precedence", f"{p['method']} {p['winner']['path']} over {p['loser']['path']}",
+                                finding)
+            if entry is None:
+                issues.append(finding)
+            else:
+                p["reviewed"] = entry["decision"]
 
     # events and RPCs from the A2 callback graph.
     topic_core = core_topic_map(core_ov)
@@ -2087,6 +2272,8 @@ def build_capability(inputs: Inputs, cap: str, out_dir: Path) -> dict:
         elif legacy_list(spec):
             row["symbol"] = ", ".join(legacy_list(spec))
         row["description"] = spec.get("description", "")
+        if "faults" in spec:
+            row["faults"] = check_faults(f"{cap}/overrides.json: rpc[{method!r}]", spec["faults"])
         for flag in ("streamed", "response_stream"):
             if flag in spec:
                 if spec[flag] not in STREAM_MODES:
@@ -2230,7 +2417,15 @@ def build_capability(inputs: Inputs, cap: str, out_dir: Path) -> dict:
     # Revision 5: minor 2 exactly when the manifest uses an ABI 1.2 field. A 1.2
     # manifest also gets every 1.1 feature, so its 1.1 reasons are kept beside it.
     abi12_reasons = abi12_manifest_features(manifest)
-    minor = 2 if abi12_reasons else (1 if abi_reasons else ABI["minor"])
+    # Revision 6: minor 3 when a route uses pass_typed or a provided method documents
+    # a fault code (codes are sent only on a 1.3 connection, so a 1.2 connection
+    # would strand them).
+    abi13_reasons = abi13_manifest_features(manifest)
+    abi13_reasons += [f"provides `{r['method']}` with fault code"
+                      + ("s " if sum("code" in f for f in r["faults"]) > 1 else " ")
+                      + ", ".join(f"`{f['fault']}`/`{f['code']}`" for f in r["faults"] if "code" in f)
+                      for r in rpc_rows if any("code" in f for f in r.get("faults", []))]
+    minor = 3 if abi13_reasons else (2 if abi12_reasons else (1 if abi_reasons else ABI["minor"]))
     manifest["contract"] = {"major": ABI["major"], "minor": minor}
     for r in manifest["requires"]:
         if not NAME_RE.match(r["contract"]):
@@ -2289,6 +2484,7 @@ def build_capability(inputs: Inputs, cap: str, out_dir: Path) -> dict:
     md = render_contract_md(inputs, cap, manifest, details, shapes, rpc_rows, event_rows, sub_rows, requires_rows,
                             deps, removed, issues, ov, gate, decision_rows, req_notes, review.rows, dead,
                             local_policy, abi_reasons=abi_reasons, abi12_reasons=abi12_reasons,
+                            abi13_reasons=abi13_reasons,
                             libraries=libraries, library_rows=library_rows, library_edges=library_edges,
                             prec_pairs=prec_pairs, fixture_prov=fixture_prov, fixtures=fixtures)
     if cap in DRAFT_CAPS:
@@ -2406,7 +2602,8 @@ def render_libraries(w, cap, libraries, library_rows, library_edges):
 
 def render_contract_md(inputs, cap, manifest, details, shapes, rpc_rows, event_rows, sub_rows, requires_rows,
                        deps, removed, issues, ov, gate, decision_rows, req_notes, reviewed_rows=(), dead=None,
-                       local_policy=None, abi_reasons=(), abi12_reasons=(), libraries=(), library_rows=None,
+                       local_policy=None, abi_reasons=(), abi12_reasons=(), abi13_reasons=(), libraries=(),
+                       library_rows=None,
                        library_edges=(), prec_pairs=(), fixture_prov=None, fixtures=()) -> str:
     L = []
     w = L.append
@@ -2419,14 +2616,20 @@ def render_contract_md(inputs, cap, manifest, details, shapes, rpc_rows, event_r
     w(f"- Manifest: `manifest.json` (unsigned source; signed at build/release). Payload schemas: `contract.schema.json`.")
     w(f"- Implementation now: `{manifest['implementation']}`, entrypoint `{manifest['entrypoint']}` (legacy module).")
     abi = manifest["contract"]
-    if abi12_reasons:
+    if abi13_reasons:
+        w(f"- Contract ABI {abi['major']}.{abi['minor']} ({CONTRACT_REVISION}): uses ABI 1.3: "
+          + "; ".join(abi13_reasons) + "."
+          + (" Also ABI 1.2: " + "; ".join(abi12_reasons) + "." if abi12_reasons else "")
+          + (" Also ABI 1.1: " + "; ".join(abi_reasons) + "." if abi_reasons else "")
+          + " Loads only on a core serving 1.3.")
+    elif abi12_reasons:
         w(f"- Contract ABI {abi['major']}.{abi['minor']} ({CONTRACT_REVISION}): uses ABI 1.2: "
           + "; ".join(abi12_reasons) + "." + (" Also ABI 1.1: " + "; ".join(abi_reasons) + "." if abi_reasons else "")
           + " Loads only on a core serving 1.2.")
     else:
         w(f"- Contract ABI {abi['major']}.{abi['minor']} ({CONTRACT_REVISION}): "
           + ("uses ABI 1.1: " + "; ".join(abi_reasons) + "." if abi_reasons
-             else "uses no ABI 1.1 or 1.2 feature, so it stays 1.0 and loads on any core from 1.0."))
+             else "uses no ABI 1.1, 1.2 or 1.3 feature, so it stays 1.0 and loads on any core from 1.0."))
     w(f"- Dispatch: template `{manifest['dispatch']['template']['id']}@{manifest['dispatch']['template']['revision']}`, "
       f"instance key `{manifest['dispatch']['instance_key']}`.")
     excl = gate.get("excluded_dead", [])
@@ -2490,7 +2693,8 @@ def render_contract_md(inputs, cap, manifest, details, shapes, rpc_rows, event_r
         if "credential" in r:
             extra += f", credential={r['credential']['kind']}"
         if "forward" in r:
-            extra += f", forward={r['forward'].get('errors', 'map')}"
+            extra += f", forward={r['forward'].get('errors', 'map')}" + (
+                "+pass_typed" if "pass_typed" in r["forward"] else "")
         cls = "auth none" + (" (write)" if unauthenticated_write(r) else "") if r.get("auth") == "none" \
             else r["scope"]
         w(f"| `{r['id']}` | {', '.join(r['methods'])} | `{r['path']}` | {cls}{extra} | {r['kind']} |")
@@ -2521,19 +2725,25 @@ def render_contract_md(inputs, cap, manifest, details, shapes, rpc_rows, event_r
         w("")
     fwd_routes = [r for r in manifest["routes"] if "forward" in r]
     if fwd_routes:
-        w("Edge-forward routes (ABI 1.2, A4.5 *Edge-forward responses*): when the capability answers with "
+        w("Edge-forward routes (ABI 1.2, A4.5 *Edge-forward responses*; A4.6 *Typed node errors*): when the capability answers with "
           "`ozma-node-forward`, the edge renders the node's response with this policy. A node 401 or 403 is always "
           "502 `node_credential_rejected` and an unreachable node 502 `Node unreachable`.")
         w("")
-        w("| Route ID | Errors | Node headers kept | Headers set |")
-        w("|---|---|---|---|")
+        w("A4.6 `pass_typed` (ABI 1.3): a node error document that a matcher accepts (status listed, body "
+          "predicate true, at most 64 KiB, identity encoding, strict JSON) passes with the node's status and bytes; "
+          "a node 401 or 403 never does.")
+        w("")
+        w("| Route ID | Errors | Node headers kept | Headers set | Typed node errors passed |")
+        w("|---|---|---|---|---|")
         for r in fwd_routes:
             f = r["forward"]
             keep = f.get("headers", {}).get("keep")
             kept = "default (" + ", ".join(FORWARD_HEADERS_DEFAULT) + ")" if keep is None else (", ".join(
                 f"`{h}`" for h in keep) or "none")
             add = ", ".join(f"`{k}: {v}`" for k, v in sorted(f.get("headers", {}).get("add", {}).items())) or "none"
-            w(f"| `{r['id']}` | {f.get('errors', 'map')} | {kept} | {add} |")
+            typed = (check_pass_typed(r["id"], f["pass_typed"], f.get("errors", "map")).split(": ", 1)[1]
+                     if "pass_typed" in f else "none")
+            w(f"| `{r['id']}` | {f.get('errors', 'map')} | {kept} | {add} | {typed} |")
         w("")
     if local_policy:
         w("Core-local policy entries these routes need (written to `capabilities/local-policy.json`):")
@@ -2541,14 +2751,17 @@ def render_contract_md(inputs, cap, manifest, details, shapes, rpc_rows, event_r
         for k, ids in local_policy.items():
             w(f"- `{k}`: {', '.join('`' + i + '`' for i in ids)}")
         w("")
-    if ov.get("precedence") is not None:
+    if ov.get("precedence") is not None or prec_pairs or any(e.get("shadowed_by") for e in (dead or {}).values()):
         w("### Literal and parameter templates")
         w("")
         w("Templates of this capability that match a common path with different shapes. A4 dispatches by "
           "precedence (compared segment by segment from the left, a static segment beats a parameter and a "
           "parameter beats a tail); FastAPI dispatches by registration order, which within one module is definition "
           "order. `agrees`: the more specific handler is registered first, so legacy and A4 dispatch every path the "
-          "same way; `disagrees` or `undetermined` is an open issue. " + ov["precedence"]["reason"])
+          "same way; `disagrees` or `undetermined` is an open issue unless reviewed. A literal route that legacy "
+          "registers after a parameter route matching it is unreachable today and is declared dead (see *Declared "
+          "dead handlers*), so the parameter route keeps serving it under A4. "
+          + (ov["precedence"]["reason"] if ov.get("precedence") else ""))
         w("")
         if prec_pairs:
             w("| Method | Wins (A4) | Handler | Over | Handler | Segment | Legacy order |")
@@ -2561,7 +2774,9 @@ def render_contract_md(inputs, cap, manifest, details, shapes, rpc_rows, event_r
             for p in prec_pairs:
                 counts[p["legacy"]] += 1
             w("")
-            w(f"{len(prec_pairs)} pairs: " + ", ".join(f"{n} {k}" for k, n in sorted(counts.items())) + ".")
+            w(f"{len(prec_pairs)} pairs: " + ", ".join(f"{n} {k}" for k, n in sorted(counts.items())) + "."
+              + "".join(f" Reviewed `{p['method']} {p['winner']['tpath']}` over `{p['loser']['tpath']}`: "
+                        f"{p['reviewed']}" for p in prec_pairs if p.get("reviewed")))
         else:
             w("None.")
         w("")
@@ -2610,6 +2825,19 @@ def render_contract_md(inputs, cap, manifest, details, shapes, rpc_rows, event_r
             w("")
         for r in described:
             w(f"- `{r['method']}`: {r['description']}")
+        faulted = [r for r in rpc_rows if r.get("faults")]
+        if faulted:
+            w("")
+            w("Documented faults (`faults` in `overrides.json`). A code (ABI 1.3, revision 6 *Fault codes*) is sent "
+              "beside `Err` only on a 1.3 connection and rendered by the edge as a top-level `code` member; the "
+              "fault alone decides the HTTP status and retries.")
+            w("")
+            w("| Method | Fault | Code | When |")
+            w("|---|---|---|---|")
+            for r in faulted:
+                for f in r["faults"]:
+                    w(f"| `{r['method']}` | `{f['fault']}` | {'`' + f['code'] + '`' if 'code' in f else '-'} | "
+                      f"{f['when']} |")
     w("")
     if decision_rows:
         w("A2 edges from this capability that are not RPC operations, with the recorded decision:")
@@ -2793,7 +3021,7 @@ def build_core(inputs: Inputs, out_dir: Path) -> dict:
                         for p in inputs.graph["topics"].get(legacy, []) if p["capability"] == CORE), None)
             defs[f"event.{t['topic']}"] = mark_qref(event_data_schema(inputs, src)) if src else {"type": "object"}
     known = {"$comment", "notes", "todo", "operations", "topics", "extension_points", "imports", "unmapped", "defs",
-             "routes", "http", "decisions", "local_policy", "fallback_routes", "a4_4", "a4_5", "revisions",
+             "routes", "http", "decisions", "local_policy", "fallback_routes", "a4_4", "a4_5", "a4_6", "revisions",
              "group_notes"}
     unknown = sorted(set(ov) - known)
     if unknown:
@@ -2806,7 +3034,7 @@ def build_core(inputs: Inputs, out_dir: Path) -> dict:
                        f"extension points {sorted(points)}")
     minor = core_minor(ov)
     for what, items in (("decision", ov.get("decisions", [])), ("a4_4", ov.get("a4_4", [])),
-                        ("a4_5", ov.get("a4_5", []))):
+                        ("a4_5", ov.get("a4_5", [])), ("a4_6", ov.get("a4_6", []))):
         ids = [x["id"] for x in items]
         if len(ids) != len(set(ids)):
             raise GenError(f"core/overrides.json: duplicate {what} IDs")
@@ -2893,6 +3121,7 @@ def build_core(inputs: Inputs, out_dir: Path) -> dict:
         "operations": sorted(ops),
         "a4_4": ov.get("a4_4", []),
         "a4_5": ov.get("a4_5", []),
+        "a4_6": ov.get("a4_6", []),
         "issue_owner": issue_owner,
         "issue_status": issue_status,
         "local_policy_defs": ov.get("local_policy", {}),
@@ -2911,8 +3140,8 @@ def render_core_md(inputs, ov, core_doc, shapes, edge_rows, issues, issue_owner=
     w(f"- Contract version: `{contract_name(CORE)}` {core_doc['contracts'][0]['major']}."
       f"{core_doc['contracts'][0]['minor']} on capability ABI {core_doc['contract']['major']}."
       f"{core_doc['contract']['minor']} ({CONTRACT_REVISION}). A capability that requires a core method newer "
-      "than minor 0 gets that `min_minor`. The core serves ABI 1.2, so it admits manifests of contract 1.0, "
-      "1.1 and 1.2.")
+      f"than minor 0 gets that `min_minor`. The core serves ABI {ABI_SERVED['major']}.{ABI_SERVED['minor']}, so "
+      "it admits manifests of contract " + ", ".join(f"1.{m}" for m in range(ABI_SERVED["minor"] + 1)) + ".")
     w("- `core.json` is the A4 `core` object: ABI, provided contracts, published topics and `reserved_routes` "
       "(path templates with methods), plus the core's own route table with scopes and auth class (input to C1).")
     w("- The core is not a capability and has no manifest. Capabilities reach it only through `rpc` to "
@@ -3162,8 +3391,10 @@ def blockers_md(inputs: Inputs, results: dict, cross: list) -> str:
     n_resolved = sum(len(r.get("resolved_issues", [])) for r in results.values())
     w(f"- Unresolved: {sum(len(v) for v in per.values())} in {sum(1 for v in per.values() if v)} of {len(results)} "
       f"directories; reviewed findings not counted: {n_reviewed}; resolved issues not counted: {n_resolved}")
-    abi12 = sorted(c for c, r in results.items() if c != CORE and r["manifest"]["contract"]["minor"] >= 2)
+    abi13 = sorted(c for c, r in results.items() if c != CORE and r["manifest"]["contract"]["minor"] >= 3)
+    abi12 = sorted(c for c, r in results.items() if c != CORE and r["manifest"]["contract"]["minor"] == 2)
     abi11 = sorted(c for c, r in results.items() if c != CORE and r["manifest"]["contract"]["minor"] == 1)
+    w(f"- Contract ABI 1.3 ({len(abi13)}): {', '.join('`' + c + '`' for c in abi13) or 'none'}")
     w(f"- Contract ABI 1.2 ({len(abi12)}): {', '.join('`' + c + '`' for c in abi12) or 'none'}")
     w(f"- Contract ABI 1.1 ({len(abi11)}): {', '.join('`' + c + '`' for c in abi11) or 'none'}; the others stay 1.0")
     w("")

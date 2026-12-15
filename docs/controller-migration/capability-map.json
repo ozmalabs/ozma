@@ -3,7 +3,7 @@
  "inventory": {
   "ozma_head": "d6e7d653728b6174a34d6c07e556f8682bbe3425",
   "controller_files": 369,
-  "controller_inventory_sha256": "2932c913ff9460e96d1dd2b89c0c07f12aab123d5afd4218c192e8e4d1179395",
+  "controller_inventory_sha256": "8e71de09a071f716efbc6c57bf4d024e21bc77efcbf110eaa98fec6b684fefb5",
   "inventory_method": "sha256 over sorted lines '<repo-relative path>\\t<sha256>\\n' of every controller/**/*.py outside tests/, __pycache__/, node_modules/ (working-tree contents, including modified and untracked files)",
   "openapi_pinned_sha256": "e8e821b086b20e3d2cc0a703c1fffd19272a40a36a733d85487ff0f2e9c7322d",
   "openapi_working_tree_sha256": "a9f43e49d6ba5ef0649746096d6f84b20bee4d2220854e0b732366bc7322c1c6",

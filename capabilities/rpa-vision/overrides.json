@@ -26,6 +26,10 @@
     {
       "id": "RV-APPROVAL-STATE",
       "text": "The ten agent and approval routes A3 assigns to rpa-vision are served by mesh-connect's `MobileEnrollmentManager` (`mobile_enrollment.py:3236-3300`) over `AgentApprovalQueue` (`mobile_enrollment.py:665`, built at `1072`). Proposal: move `AgentApprovalQueue` into rpa-vision (it is self-contained) and let mobile clients use these routes; otherwise A3 should reassign the routes to mesh-connect."
+    },
+    {
+      "id": "RV-PRECEDENCE",
+      "text": "Precedence review (GEN-6): `GET /api/v1/tests/history` (`test_history`, `api.py:11036`) is registered after `GET /api/v1/tests/{test_id}` (`api.py:11026`), so it is unreachable today and is declared dead to keep that behaviour. Proposal for the owner: accept the fix (register `history` first in `controller/api.py`, rerun A3, drop the `dead_routes` entry, regenerate), which makes the test history reachable; a test can then no longer be named `history`."
     }
   ],
   "routes": {
@@ -162,5 +166,12 @@
     "`state`: `setup_vision` `config.json`, test bench `report.json`/`ozma_results.json`, test runner `result.json`, OCR trigger patterns. `models`: OmniParser and YOLO weights (`vision_providers.py:113`, legacy `~/.cache/ozma/omniparser`).",
     "`node-vnc`: `asyncvnc.connect(node.vnc_host, node.vnc_port)` (`agent_engine.py:390`). `vision-providers`: Ollama (default `http://localhost:11434`, `vision_providers.py:435`) and operator-configured providers. The Connect provider is RV-CONNECT-VISION.",
     "No raw HID socket lease: RV-HID-PLAINTEXT routes HID through input."
-  ]
+  ],
+  "dead_routes": {
+    "GET /api/v1/tests/history": {
+      "reason": "FastAPI serves the first registered route that matches: `GET /api/v1/tests/{test_id}` (`api.py:11026`) is registered before this literal route (`api.py:11036`) in `build_app` and its `{test_id}` matches `history`, so this handler is unreachable today and `GET /api/v1/tests/{test_id}` answers `404 Test not found` (or `503 Test runner not available`) with `test_id = \"history\"`. Under A4 precedence the literal route would win, which changes behaviour, so it is declared dead (precedence review, GEN-6) and the parameter route keeps serving the path. The fix is proposed in RV-PRECEDENCE.",
+      "shadowed_by": "GET /api/v1/tests/{test_id}",
+      "issue": "RV-PRECEDENCE"
+    }
+  }
 }
