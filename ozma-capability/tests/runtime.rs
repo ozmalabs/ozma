@@ -607,6 +607,49 @@ mod unix_socket {
         assert!(matches!(r, HttpOutcome::Fault(Fault::Unavailable)), "{r:?}");
     }
 
+    /// The core sends `register` right behind the hello reply. The client
+    /// must be bound before it reads that frame (single-threaded runtime,
+    /// both frames in one write): it answers `register`, it does not close.
+    #[tokio::test(flavor = "current_thread")]
+    async fn register_right_behind_hello_is_answered() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        init_tracing();
+        let (core_end, cap_end) = tokio::net::UnixStream::pair().unwrap();
+        let mut em = echo_manifest("1.0.0", 500, 5000);
+        em["implementation"] = json!("rust-process");
+        let doc = signed(em);
+        let (cap, _h) = echo("x", true);
+        let runtime = CapabilityRuntime::new(Arc::new(doc.manifest.clone()), cap);
+        let endpoint = ozma_capability::transport::unix::framed(cap_end, "echo");
+        let client = tokio::spawn(async move { runtime.connect_endpoint(endpoint, "lh-test-handle-0001").await.map(|_c| ()) });
+        let mut s = core_end;
+        let frame = |v: Value| {
+            let b = serde_json::to_vec(&v).unwrap();
+            let mut out = (b.len() as u32).to_be_bytes().to_vec();
+            out.extend(b);
+            out
+        };
+        let mut p = [0u8; 4];
+        s.read_exact(&mut p).await.unwrap();
+        let mut b = vec![0u8; u32::from_be_bytes(p) as usize];
+        s.read_exact(&mut b).await.unwrap();
+        let hello: Value = serde_json::from_slice(&b).unwrap();
+        let mut both = frame(json!({"protocol_version": 1, "request_id": hello["request_id"], "result": {"Ok": {
+            "contract": {"major": 1, "minor": 0}, "capability": "echo", "generation": 4,
+            "max_frame_bytes": 65536, "receipt_ttl_ms": 600000, "stream_window": 8}}}));
+        both.extend(frame(json!({"protocol_version": 1, "request_id": "r-1", "operation": "lifecycle",
+            "payload": {"phase": "register", "generation": 4, "timeout_ms": 1000}})));
+        s.write_all(&both).await.unwrap();
+        let n = tokio::time::timeout(Duration::from_secs(2), s.read_exact(&mut p)).await.unwrap();
+        assert!(n.is_ok(), "client closed instead of answering register");
+        let mut b = vec![0u8; u32::from_be_bytes(p) as usize];
+        s.read_exact(&mut b).await.unwrap();
+        let reply: Value = serde_json::from_slice(&b).unwrap();
+        assert_eq!(reply["request_id"], "r-1");
+        assert!(reply["result"].get("Ok").is_some(), "{reply}");
+        client.await.unwrap().unwrap();
+    }
+
     #[tokio::test]
     async fn wrong_launch_handle_is_denied() {
         init_tracing();

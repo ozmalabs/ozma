@@ -150,22 +150,13 @@ impl CapabilityRuntime {
                 return Err(FaultError::new(f, "hello refused"));
             }
         };
-        if hello.capability != self.manifest.id || hello.contract != offered {
+        if hello.capability != self.manifest.id || hello.contract != offered || lock(&inner.lifecycle).is_none() {
             inner.shutdown("hello bound another capability or ABI");
             return Err(FaultError::new(
                 Fault::Denied,
                 "core bound the handle to another capability or ABI",
             ));
         }
-        {
-            let mut receipts = lock(&self.receipts);
-            if receipts.ttl_ms() != hello.receipt_ttl_ms {
-                *receipts = Receipts::new(hello.receipt_ttl_ms);
-            }
-        }
-        inner.window.store(u64::from(hello.stream_window), Ordering::Relaxed);
-        *lock(&inner.streams) = StreamReceiver::new(hello.stream_window as usize);
-        *lock(&inner.lifecycle) = Some(Lifecycle::new(hello.generation));
         debug!(capability = %hello.capability, generation = hello.generation, "capability bound");
         Ok(Connection {
             core: CoreClient { inner },
@@ -439,6 +430,27 @@ impl Inner {
         }
     }
 
+    /// Apply a successful hello result (bound state for this connection).
+    /// Leaves the connection unbound if it names another capability or ABI.
+    fn bind(&self, v: &Value) {
+        let Ok(hello) = serde_json::from_value::<HelloResult>(v.clone()) else {
+            return;
+        };
+        let runtime = &self.runtime;
+        if hello.capability != runtime.manifest.id || hello.contract != runtime.manifest.contract {
+            return;
+        }
+        {
+            let mut receipts = lock(&runtime.receipts);
+            if receipts.ttl_ms() != hello.receipt_ttl_ms {
+                *receipts = Receipts::new(hello.receipt_ttl_ms);
+            }
+        }
+        self.window.store(u64::from(hello.stream_window), Ordering::Relaxed);
+        *lock(&self.streams) = StreamReceiver::new(hello.stream_window as usize);
+        *lock(&self.lifecycle) = Some(Lifecycle::new(hello.generation));
+    }
+
     async fn on_frame(self: &Arc<Self>, body: &[u8]) -> Result<(), String> {
         let runtime = &self.runtime;
         match check_core_request(body, &runtime.manifest, &runtime.rules) {
@@ -448,6 +460,14 @@ impl Inner {
                 };
                 if let Some(sent) = self.outstanding.sent(&response.request_id) {
                     let result = check_response(&response, &sent);
+                    if matches!(sent, Sent::Hello) {
+                        // Bind before reading the next frame: the core sends
+                        // `register` right after the hello reply, and this
+                        // loop may read it before `connect_endpoint` resumes.
+                        if let Ok(v) = &result {
+                            self.bind(v);
+                        }
+                    }
                     self.outstanding.resolve(&response.request_id, result);
                 }
                 Ok(())
