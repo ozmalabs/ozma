@@ -1,0 +1,22 @@
+{
+  "scenario": "03-heartbeat",
+  "steps": [
+    {
+      "step": 3,
+      "fix": "evidence",
+      "kinds": [],
+      "baseline": "Python only moves last_seen.",
+      "candidate": "Same response; the core also publishes node.heartbeat (A1 core-only topic).",
+      "expect": [[["response", "status"], 200]],
+      "events_include": ["org.ozma.controller.core.node.heartbeat"]
+    },
+    {
+      "step": 9,
+      "fix": "D7",
+      "kinds": ["status"],
+      "baseline": "500: an unhashable node_id reaches dict.get.",
+      "candidate": "422 validation error (A6: 422 bodies are compared by status only).",
+      "expect": [[["response", "status"], 422]]
+    }
+  ]
+}

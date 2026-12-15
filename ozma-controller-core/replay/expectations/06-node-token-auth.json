@@ -1,0 +1,214 @@
+{
+  "scenario": "06-node-token-auth",
+  "steps": [
+    {
+      "step": 15,
+      "fix": "D1",
+      "kinds": [
+        "body",
+        "state"
+      ],
+      "baseline": "Unauthenticated re-registration after DELETE /token mints a new enrollment token and clears the tombstone.",
+      "candidate": "Registration succeeds but no token is minted; node_tokens.json keeps the tombstone written at step 12, so the state is unchanged.",
+      "expect": [
+        [
+          [
+            "response",
+            "status"
+          ],
+          200
+        ],
+        [
+          [
+            "response",
+            "body",
+            "node_enrollment_token"
+          ],
+          null
+        ],
+        [
+          [
+            "response",
+            "body",
+            "node_enrollment_token_returned_once"
+          ],
+          null
+        ],
+        [
+          [
+            "response",
+            "body",
+            "node_enrollment_token_required"
+          ],
+          true
+        ],
+        [
+          [
+            "state"
+          ],
+          "unchanged"
+        ]
+      ],
+      "events_exclude": [
+        "org.ozma.controller.core.node.token_changed"
+      ]
+    },
+    {
+      "step": 16,
+      "fix": "D1",
+      "kinds": [
+        "body"
+      ],
+      "baseline": "Metadata shows a configured enrollment token.",
+      "candidate": "Metadata still shows the revocation.",
+      "expect": [
+        [
+          [
+            "response",
+            "status"
+          ],
+          200
+        ],
+        [
+          [
+            "response",
+            "body",
+            "revoked"
+          ],
+          true
+        ],
+        [
+          [
+            "response",
+            "body",
+            "configured"
+          ],
+          false
+        ]
+      ]
+    },
+    {
+      "step": 17,
+      "fix": "D1",
+      "kinds": [
+        "status"
+      ],
+      "baseline": "The re-minted token authenticates (503 turn_not_configured after node auth).",
+      "candidate": "No token was minted at step 15, so the request carries none: 401 mesh_node_token_required.",
+      "expect": [
+        [
+          [
+            "response",
+            "status"
+          ],
+          401
+        ],
+        [
+          [
+            "response",
+            "body",
+            "detail",
+            "code"
+          ],
+          "mesh_node_token_required"
+        ]
+      ]
+    },
+    {
+      "step": 20,
+      "fix": "D2",
+      "kinds": [
+        "body",
+        "state"
+      ],
+      "baseline": "A new node's caller-chosen api_token is stored as its token; no enrollment token is returned.",
+      "candidate": "The caller-chosen token is ignored; the core issues an enrollment token and returns it once.",
+      "expect": [
+        [
+          [
+            "response",
+            "status"
+          ],
+          200
+        ],
+        [
+          [
+            "response",
+            "body",
+            "node_enrollment_token_returned_once"
+          ],
+          true
+        ],
+        [
+          [
+            "state",
+            "node_tokens.json",
+            "json",
+            "nodes",
+            "vm-1._ozma._udp.local.",
+            "source"
+          ],
+          "enrollment"
+        ]
+      ],
+      "events_include": [
+        "org.ozma.controller.core.node.registered",
+        "org.ozma.controller.core.node.token_changed"
+      ]
+    },
+    {
+      "step": 21,
+      "fix": "D2",
+      "kinds": [
+        "status"
+      ],
+      "baseline": "The self-chosen token passes the node-token route.",
+      "candidate": "401 mesh_node_token_required.",
+      "expect": [
+        [
+          [
+            "response",
+            "status"
+          ],
+          401
+        ],
+        [
+          [
+            "response",
+            "body",
+            "detail",
+            "code"
+          ],
+          "mesh_node_token_required"
+        ]
+      ]
+    },
+    {
+      "step": 28,
+      "fix": "D1",
+      "kinds": [
+        "status"
+      ],
+      "baseline": "The token re-minted at step 15 reads the revocation feed (404 mesh_ca_not_configured after node auth).",
+      "candidate": "Consequence of D1 at step 15: no such token exists, so 401.",
+      "expect": [
+        [
+          [
+            "response",
+            "status"
+          ],
+          401
+        ],
+        [
+          [
+            "response",
+            "body",
+            "detail",
+            "code"
+          ],
+          "mesh_node_token_required"
+        ]
+      ]
+    }
+  ]
+}

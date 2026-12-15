@@ -1,0 +1,31 @@
+{
+  "$comment": "C0 --target-config for ozma-core-nodes-testserver. Run the harness with the ozma-c2 worktree root as the working directory; see ozma-controller-core/replay/README.md.",
+  "profiles": {
+    "open": {
+      "base_url": "http://127.0.0.1:17391",
+      "reset_cmd": "ozma-controller-core/replay/target.sh reset",
+      "restart_cmd": "ozma-controller-core/replay/target.sh restart",
+      "internal_cmd": "ozma-controller-core/replay/target.sh internal",
+      "state_export_cmd": "ozma-controller-core/replay/target.sh export",
+      "event_settle_seconds": 0.3
+    },
+    "auth": {
+      "base_url": "http://127.0.0.1:17392",
+      "reset_cmd": "ozma-controller-core/replay/target.sh reset",
+      "restart_cmd": "ozma-controller-core/replay/target.sh restart",
+      "internal_cmd": "ozma-controller-core/replay/target.sh internal",
+      "state_export_cmd": "ozma-controller-core/replay/target.sh export",
+      "events_token": "c2-replay-events-read-token",
+      "event_settle_seconds": 0.3
+    },
+    "auth-fallback": {
+      "base_url": "http://127.0.0.1:17393",
+      "reset_cmd": "ozma-controller-core/replay/target.sh reset",
+      "restart_cmd": "ozma-controller-core/replay/target.sh restart",
+      "internal_cmd": "ozma-controller-core/replay/target.sh internal",
+      "state_export_cmd": "ozma-controller-core/replay/target.sh export",
+      "events_token": "c2-replay-events-read-token",
+      "event_settle_seconds": 0.3
+    }
+  }
+}
