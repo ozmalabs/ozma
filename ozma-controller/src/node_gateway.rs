@@ -47,14 +47,14 @@ use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
 use bytes::Bytes;
 use futures_util::StreamExt;
-use ozma_capability::host::{CoreReply, Host, HttpOutcome, NodeForward, NodeForwardRequest, ReplyBody};
+use ozma_capability::host::{CoreReply, Host, NodeFetch, NodeForwarder, NodeForwardRequest};
 use ozma_capability::manifest::Method;
 use ozma_capability::session::{Ack, Chunk, ChunkStream};
 use ozma_capability::{Fault, FaultError};
 use ozma_controller_core::nodes::node_api::node_api_url;
 use ozma_controller_core::nodes::{NodeInfo, NodeRegistry};
 use serde_json::{json, Map, Value};
-use tokio::sync::watch;
+use tokio::sync::{mpsc, watch};
 use tracing::{info, warn};
 
 /// The egress profile of `network` leases that reach the gateway.
@@ -582,32 +582,31 @@ async fn gateway(State(access): State<Arc<NodeAccess>>, Path(params): Path<HashM
 }
 
 #[async_trait]
-impl NodeForward for NodeAccess {
-    async fn forward(&self, r: NodeForwardRequest) -> HttpOutcome {
+impl NodeForwarder for NodeAccess {
+    async fn fetch(&self, r: NodeForwardRequest) -> NodeFetch {
         let method = r.method.as_str();
         let Some(h) = self.use_handle(&r.handle, method, &r.path, Some((&r.capability, r.generation, &r.request_id))) else {
             warn!(capability = %r.capability, request_id = %r.request_id, "edge forward with an invalid node credential");
-            return HttpOutcome::Fault(Fault::BackendUnavailable);
+            return NodeFetch::Unreachable;
         };
         if !r.path.starts_with('/') {
-            return HttpOutcome::Fault(Fault::BackendUnavailable);
+            return NodeFetch::Unreachable;
         }
-        match self.fetch(&h, method, &r.path, Vec::new(), None).await {
-            // A4.5: node 401/403 are never relayed.
-            Ok((401 | 403, _, _)) => HttpOutcome::Fault(Fault::BackendUnavailable),
+        match NodeAccess::fetch(self, &h, method, &r.path, r.headers, None).await {
             Ok((status, headers, resp)) => {
-                let headers = headers
-                    .into_iter()
-                    .filter(|(n, _)| !n.starts_with("ozma-") && n != "set-cookie")
-                    .collect();
-                let body = if method == "HEAD" {
-                    ReplyBody::Bytes(Bytes::new())
-                } else {
-                    ReplyBody::Stream(chunked(resp.bytes_stream(), Bytes::new(), Some(h.revoked.subscribe())))
-                };
-                HttpOutcome::Response { status, headers, body }
+                let (tx, body) = mpsc::channel(8);
+                let stream = cut_stream(resp.bytes_stream(), h.revoked.subscribe());
+                tokio::spawn(async move {
+                    futures_util::pin_mut!(stream);
+                    while let Some(item) = stream.next().await {
+                        if tx.send(item.map_err(|_| ())).await.is_err() {
+                            return;
+                        }
+                    }
+                });
+                NodeFetch::Response { status, headers, body }
             }
-            Err(_) => HttpOutcome::Fault(Fault::BackendUnavailable),
+            Err(_) => NodeFetch::Unreachable,
         }
     }
 }

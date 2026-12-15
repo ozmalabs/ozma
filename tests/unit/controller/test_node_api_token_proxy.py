@@ -5215,6 +5215,77 @@ def test_serial_stream_proxy_forwards_sse_and_token(fake_node, tmp_path):
     assert TOKEN not in response.text
 
 
+@pytest.mark.parametrize(
+    "route,node_path,path_prefix,purpose",
+    [
+        (
+            "serial/stream?since=0&idle_ms=150",
+            "/serial/stream?since=0&idle_ms=150",
+            "/serial/stream",
+            "serial-stream",
+        ),
+        ("video?codec=mjpeg", "/video?codec=mjpeg", "/video", "node-video"),
+        (
+            "display/mjpeg?quality=70",
+            "/display/mjpeg?quality=70",
+            "/display/mjpeg",
+            "display-mjpeg",
+        ),
+    ],
+)
+def test_node_streams_use_request_bound_core_edge_forward(
+    tmp_path, monkeypatch, route, node_path, path_prefix, purpose
+):
+    import sys
+    from types import ModuleType, SimpleNamespace
+
+    calls = []
+    exchange = SimpleNamespace(request_id="request-123")
+
+    async def open_handle(contract, major, method, args, *, timeout_ms):
+        calls.append((contract, major, method, args, timeout_ms))
+        return {"handle": "scoped-handle"}
+
+    exchange.call = open_handle
+    capability = ModuleType("ozma_capability")
+    asgi = ModuleType("ozma_capability.asgi")
+    asgi.capability_context = lambda _request: exchange
+    capability.asgi = asgi
+    monkeypatch.setitem(sys.modules, "ozma_capability", capability)
+    monkeypatch.setitem(sys.modules, "ozma_capability.asgi", asgi)
+
+    app, state = _build_app(43123, tmp_path, global_token=TOKEN)
+    state.core_node_http = object()
+
+    @app.middleware("http")
+    async def add_core_context(request, call_next):
+        request.scope.setdefault("extensions", {})["ozma.capability"] = exchange
+        return await call_next(request)
+
+    response = _client(app).get(f"/api/v1/nodes/{NODE_ID}/{route}")
+
+    assert response.status_code == 200
+    assert response.headers["ozma-node-forward"] == "scoped-handle"
+    assert response.headers["ozma-node-path"] == node_path
+    assert calls == [
+        (
+            "org.ozma.controller.core",
+            1,
+            "nodes.credential.open",
+            {
+                "node_id": NODE_ID,
+                "methods": ["GET"],
+                "path_prefix": path_prefix,
+                "ttl_ms": 300_000,
+                "max_uses": 1,
+                "for_request": "request-123",
+                "purpose": purpose,
+            },
+            5_000,
+        )
+    ]
+
+
 def test_node_video_stream_forwards_query_auth_and_closes_upstream(
     tmp_path, monkeypatch
 ):

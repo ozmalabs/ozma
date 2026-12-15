@@ -4134,6 +4134,54 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         except Exception as e:
             raise HTTPException(status_code=502, detail=f"Node unreachable: {e}")
 
+    async def _forward_node_stream(
+        request: Request,
+        node: NodeInfo,
+        path: str,
+        *,
+        path_prefix: str,
+        purpose: str,
+    ) -> Response:
+        """Ask the Rust edge to stream a node response to the HTTP client.
+
+        The one-use handle is bound to this in-flight request. Node response
+        bytes and credentials stay in the core data path rather than crossing
+        the Python capability IPC.
+        """
+        try:
+            from ozma_capability.asgi import capability_context
+            exchange = capability_context(request)
+            opened = await exchange.call(
+                "org.ozma.controller.core",
+                1,
+                "nodes.credential.open",
+                {
+                    "node_id": node.id,
+                    "methods": ["GET"],
+                    "path_prefix": path_prefix,
+                    "ttl_ms": 300_000,
+                    "max_uses": 1,
+                    "for_request": exchange.request_id,
+                    "purpose": purpose,
+                },
+                timeout_ms=5_000,
+            )
+            handle = opened["handle"]
+            if not isinstance(handle, str) or not handle:
+                raise ValueError("core returned an invalid node handle")
+        except Exception as error:
+            raise HTTPException(
+                status_code=502,
+                detail=f"Node stream could not be opened: {type(error).__name__}",
+            ) from error
+        return Response(
+            status_code=200,
+            headers={
+                "ozma-node-forward": handle,
+                "ozma-node-path": path,
+            },
+        )
+
     @app.get("/api/v1/nodes/{node_id}/display")
     async def node_display(request: Request, node_id: str) -> dict[str, Any]:
         """Read a node's advertised consoles and active capture console."""
@@ -7052,6 +7100,14 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         path = "/serial/stream"
         if params:
             path = f"{path}?{urlencode(params)}"
+        if getattr(state, "core_node_http", None) is not None:
+            return await _forward_node_stream(
+                request,
+                node,
+                path,
+                path_prefix="/serial/stream",
+                purpose="serial-stream",
+            )
         url = _registered_node_api_url(node, path)
         client = httpx.AsyncClient(
             timeout=None, trust_env=False, follow_redirects=False
@@ -7148,6 +7204,14 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         path = "/video"
         if params:
             path += "?" + urlencode(params)
+        if getattr(state, "core_node_http", None) is not None:
+            return await _forward_node_stream(
+                request,
+                node,
+                path,
+                path_prefix="/video",
+                purpose="node-video",
+            )
         url = _registered_node_api_url(node, path)
         client = httpx.AsyncClient(timeout=None, trust_env=False, follow_redirects=False)
         try:
@@ -7234,6 +7298,14 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         path = "/display/mjpeg"
         if params:
             path += "?" + urlencode(params)
+        if getattr(state, "core_node_http", None) is not None:
+            return await _forward_node_stream(
+                request,
+                node,
+                path,
+                path_prefix="/display/mjpeg",
+                purpose="display-mjpeg",
+            )
         client = httpx.AsyncClient(timeout=None, trust_env=False, follow_redirects=False)
         try:
             upstream = client.build_request("GET", _registered_node_api_url(node, path), headers=_node_headers(node))

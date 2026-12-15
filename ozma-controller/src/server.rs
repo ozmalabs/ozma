@@ -267,7 +267,7 @@ pub async fn start(config: Config) -> anyhow::Result<Controller> {
     // forwarded. Core-local; the edge credential pass-through is gone and
     // the core removes the WebSocket `token` parameter itself.
     host_config.legacy_passthrough.insert(legacy::LEGACY_ID.to_string());
-    host_config.node_forward = Some(node_access.clone());
+    host_config.node_forwarder = Some(node_access.clone());
     // The core's methods (C7): settings (persistent, with the legacy
     // sources and the core-local plan values read through), extensions,
     // resources, audit, registry and info, then auth, key store, nodes and
@@ -597,7 +597,7 @@ impl CapabilityPlan {
         // address, a wildcard port: A4.5's egress ranges) keep the
         // environment delivery as well, so the worker enforces the whole
         // profile; the `register` records still carry what they can.
-        let (_, unexpressible) = crate::delivery::register_leases(&leases, &BTreeMap::new());
+        let (_, unexpressible) = crate::delivery::register_leases(&leases, &BTreeMap::new(), false);
         if !unexpressible.is_empty() {
             warn!(capability = d.id, ?unexpressible, "egress rules without an A4.4 record form: the grant also goes in OZMA_LEASES");
         }

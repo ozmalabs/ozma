@@ -94,7 +94,9 @@ pub fn manifest(artifact_sha256: &str) -> Value {
     json!({
         "id": LEGACY_ID,
         "version": env!("CARGO_PKG_VERSION"),
-        "contract": {"major": 1, "minor": 1},
+        // ABI 1.2 adds request-bound node edge forwarding for the controller's
+        // long-lived serial/video/display streams.
+        "contract": {"major": 1, "minor": 2},
         "implementation": "python-process",
         "origin": {"kind": "in-tree"},
         "entrypoint": format!("ozma-controller/legacy/{LAUNCHER_FILE}"),
@@ -132,6 +134,42 @@ pub fn routes() -> Vec<Value> {
         .into_iter()
         .filter(|r| !r["path"].as_str().is_some_and(|p| reserved.iter().any(|c| c == p)))
         .collect();
+    for (id, path, keep) in [
+        (
+            "legacy.node-stream.serial",
+            "/api/v1/nodes/{node_id}/serial/stream",
+            vec!["content-type", "cache-control"],
+        ),
+        (
+            "legacy.node-stream.video",
+            "/api/v1/nodes/{node_id}/video",
+            vec![
+                "content-type",
+                "cache-control",
+                "x-ozma-codec",
+                "x-ozma-fps",
+                "x-ozma-quality",
+            ],
+        ),
+        (
+            "legacy.node-stream.display-mjpeg",
+            "/api/v1/nodes/{node_id}/display/mjpeg",
+            vec!["content-type"],
+        ),
+    ] {
+        // The catch-all legacy routes still serve Python's rollback mode. These
+        // more specific capability routes attach the edge-forward policy while
+        // preserving the same authenticated read scope.
+        routes.push(json!({
+            "id": id,
+            "path": path,
+            "methods": ["GET"],
+            "scope": "read",
+            "kind": "http",
+            "timeout_ms": ROUTE_TIMEOUT_MS,
+            "forward": {"errors": "relay", "headers": {"keep": keep}}
+        }));
+    }
     for (id, path) in [
         ("legacy.control.capability", crate::selection::CONTROL_PATH),
         ("legacy.control.core", crate::core_service::BRIDGE_PATH),
@@ -188,7 +226,7 @@ pub fn core_descriptor() -> CoreDescriptor {
     topics.extend(crate::core_nodes::published_topics());
     topics.extend([crate::core_settings::TOPIC_SETTINGS_CHANGED, crate::core_ext::TOPIC_RESOURCE_OWNER_CHANGED]);
     CoreDescriptor::from_value(&json!({
-        "contract": {"major": 1, "minor": 1},
+        "contract": {"major": 1, "minor": 4},
         "contracts": [{"contract": "org.ozma.controller.core", "major": 1, "minor": crate::contract::CORE_MINOR}],
         "topics": topics.iter().map(|t| json!({"topic": t, "major": 1})).collect::<Vec<_>>(),
         "reserved_routes": reserved_routes()
@@ -227,7 +265,7 @@ mod tests {
         assert_eq!(owner(Method::Get, "/api/v1/status").as_deref(), Some("legacy:legacy.read"));
         assert_eq!(owner(Method::Get, "/api/v1/events").as_deref(), Some("legacy:legacy.read"));
         assert_eq!(owner(Method::Post, "/api/v1/scenarios/s/activate").as_deref(), Some("legacy:legacy.write"));
-        assert_eq!(owner(Method::Get, "/api/v1/nodes/n1/serial/stream").as_deref(), Some("legacy:legacy.read"));
+        assert_eq!(owner(Method::Get, "/api/v1/nodes/n1/serial/stream").as_deref(), Some("legacy:legacy.node-stream.serial"));
         // A method the core route does not list stays legacy's.
         assert_eq!(owner(Method::Delete, "/api/v1/nodes/n1").as_deref(), Some("legacy:legacy.write"));
         assert_eq!(owner(Method::Get, WS_TUNNEL_PATH).as_deref(), Some("legacy:legacy.ws"));
@@ -241,12 +279,23 @@ mod tests {
         let doc = document(&launcher_digest()).unwrap();
         ozma_capability::set::check_route_policy(&doc.manifest, &route_policy()).unwrap();
         assert!(ozma_capability::set::check_route_policy(&doc.manifest, &RoutePolicy::default()).is_err());
+        assert_eq!(doc.manifest.contract.minor, 2);
         let requirement = &doc.manifest.requires[0];
         assert_eq!(requirement.min_minor, 4);
         assert!(requirement
             .methods
             .as_ref()
             .is_some_and(|methods| methods.iter().any(|m| m == "nodes.http")));
+        let raw = manifest(&launcher_digest());
+        for path in [
+            "/api/v1/nodes/{node_id}/serial/stream",
+            "/api/v1/nodes/{node_id}/video",
+            "/api/v1/nodes/{node_id}/display/mjpeg",
+        ] {
+            assert!(raw["routes"].as_array().unwrap().iter().any(|route| {
+                route["path"] == path && route["forward"]["errors"] == "relay"
+            }), "edge-forward relay policy missing for {path}");
+        }
     }
 
     #[test]

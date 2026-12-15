@@ -383,7 +383,7 @@ async fn world() -> World {
     })
     .unwrap();
     let mut config = HostConfig::new(ozma_controller::legacy::core_descriptor());
-    config.node_forward = Some(nodes.clone());
+    config.node_forwarder = Some(nodes.clone());
     let host = Host::new(config, verifier(), core.clone());
     let _ = host_cell.set(host.clone());
     core.attach(&host);
@@ -881,7 +881,13 @@ async fn c7_core_contract_conformance() {
     assert_eq!(forwarded.1["target"], "/display/frame", "the node's answer reached the client");
     *w.stubs["remote-access"].plan.lock().unwrap() = Some(HttpPlan::Forward { node_id: "n1".into(), path: "/display/forbidden".into() });
     let out = w.host.http(get("/c7/remote-access", user(&[Scope::Read]))).await;
-    assert!(matches!(out, HttpOutcome::Fault(Fault::BackendUnavailable)), "outside the prefix or node 403: never relayed: {out:?}");
+    match out {
+        HttpOutcome::Response { status: 502, body: ReplyBody::Bytes(bytes), .. } => {
+            let body: Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(body["detail"]["code"], "node_credential_rejected");
+        }
+        other => panic!("outside the prefix or node 403: never relayed: {other:?}"),
+    }
     *w.stubs["remote-access"].plan.lock().unwrap() = None;
     report.insert("gateway".into(), json!({"bearer_injected": true, "outside_prefix": 403, "wrong_method": 403, "after_revoke": 403, "edge_forward_status": forwarded.0}));
 
