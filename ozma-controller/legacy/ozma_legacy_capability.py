@@ -687,6 +687,10 @@ class CoreRegistryShim:
         st = self.app_state
         st.core_node_http = self.node_http
         st.core_node_gateway_request = self.node_gateway_request
+        # Direct-Python rollback owns the controller fallback token. The
+        # capability must never reconstruct node bearer headers, even if a
+        # caller accidentally reaches its rollback HTTP branch.
+        st.node_api_token = ''
         fields = {f.name for f in dataclasses.fields(state_module.NodeInfo)}
         mirror = {}
         for record in snap.get('nodes') or []:

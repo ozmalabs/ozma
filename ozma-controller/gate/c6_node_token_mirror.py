@@ -61,6 +61,7 @@ def main() -> None:
     app_state = SimpleNamespace(
         nodes={"node-1": existing},
         active_node_id=None,
+        node_api_token="stale-controller-fallback",
         node_tokens=SimpleNamespace(get=lambda _node_id: "stored-token"),
     )
     shim = worker.CoreRegistryShim()
@@ -83,6 +84,7 @@ def main() -> None:
     assert node.api_token == "", "the registry shim copied a node token into NodeInfo"
     assert app_state.core_node_http == shim.node_http
     assert app_state.core_node_gateway_request == shim.node_gateway_request
+    assert app_state.node_api_token == "", "the capability retained the controller node-token fallback"
 
     # The capability worker's NodeTokenStore facade must not read, return, or
     # rewrite the core-owned compatibility file.
