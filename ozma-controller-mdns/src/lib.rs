@@ -376,11 +376,15 @@ async fn node_feed(svc: Arc<MdnsService>, feed: Arc<dyn NodeFeed>) {
             }
             _ = tick.tick() => {
                 // _requery_all, for the nodes this feed registered and the
-                // registry still holds (eviction is the registry's).
+                // registry still holds (eviction is the registry's). Each
+                // node on its own: one that no longer resolves (up to the
+                // resolve timeout) must not delay the others' refresh past
+                // the stale window.
                 let snapshot: Vec<String> = lock(&registered).iter().cloned().collect();
                 for i in snapshot {
                     if feed.holds(&i) {
-                        resolve_and_add(&svc, feed.as_ref(), &registered, &i).await;
+                        let (svc, feed, reg) = (svc.clone(), feed.clone(), registered.clone());
+                        tokio::spawn(async move { resolve_and_add(&svc, feed.as_ref(), &reg, &i).await; });
                     } else {
                         lock(&registered).remove(&i);
                     }
