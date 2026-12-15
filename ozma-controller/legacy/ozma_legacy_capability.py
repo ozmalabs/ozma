@@ -504,7 +504,12 @@ class CoreIdentityShim:
         token = None
         if ident.kind == 'user':
             token = ident.marker
-        elif ident.kind == 'node':
+        elif (ident.kind == 'node'
+              and scope.get('path', '') not in {
+                  '/api/v1/turn/credentials',
+                  '/api/v1/mesh/ca/revocations',
+              }
+              and not scope.get('path', '').startswith('/api/v1/clipboard/sync/nodes/')):
             token = self.node_token(ident.id)
         if token:
             if scope['type'] == 'websocket':

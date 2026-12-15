@@ -24,6 +24,7 @@ import os
 import secrets
 import time
 import unicodedata
+from collections.abc import Mapping
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
@@ -601,9 +602,28 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     def _node_bearer_identity(request: Request) -> str:
         """Resolve a mesh-node bearer token to a node id, or ``""``.
 
-        Only the per-node store and the controller-wide OZMA_NODE_API_TOKEN are
-        accepted. Tokens are compared constant-time and never logged.
+        Capability mode trusts C1's authenticated principal; direct-Python
+        rollback accepts the per-node store and controller-wide fallback.
+        Tokens are compared constant-time and never logged.
         """
+        if getattr(state, "core_node_http", None) is not None:
+            # C1 has already validated node credentials at the Rust edge and
+            # forwards the authenticated principal through the capability
+            # request context. Do not resolve the incoming bearer from Python's
+            # mirrored token store in capability mode.
+            try:
+                from ozma_capability.asgi import capability_context
+                principal = capability_context(request).principal
+            except (ImportError, KeyError, AttributeError):
+                return ""
+            if (
+                isinstance(principal, Mapping)
+                and principal.get("kind") == "node"
+            ):
+                node_id = principal.get("id")
+                return node_id if isinstance(node_id, str) else ""
+            return ""
+
         header = request.headers.get("authorization", "")
         if not header.lower().startswith("bearer "):
             return ""
@@ -10985,11 +11005,25 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
 
     def _clipboard_sync_node(request: Request, node_id: str) -> Any:
         node = state.nodes.get(node_id)
-        expected = str(getattr(node, "api_token", "") or "").strip() if node else ""
-        authorization = request.headers.get("authorization", "")
-        supplied = authorization[7:].strip() if authorization.startswith("Bearer ") else ""
-        if not expected or not supplied or not secrets.compare_digest(expected, supplied):
-            raise HTTPException(401, "Valid node bearer token required")
+        if getattr(state, "core_node_http", None) is not None:
+            # The Rust edge already authenticated node credentials for this
+            # route. Trust its per-request principal instead of reading the
+            # Python token mirror or asking the compatibility shim to mint a
+            # second bearer token.
+            try:
+                principal_id = _node_bearer_identity(request)
+            except Exception:
+                principal_id = ""
+            if principal_id != node_id:
+                raise HTTPException(401, "Valid node bearer token required")
+        else:
+            # Direct-Python whole-product rollback still authenticates against
+            # its local token store.
+            expected = str(getattr(node, "api_token", "") or "").strip() if node else ""
+            authorization = request.headers.get("authorization", "")
+            supplied = authorization[7:].strip() if authorization.startswith("Bearer ") else ""
+            if not expected or not supplied or not secrets.compare_digest(expected, supplied):
+                raise HTTPException(401, "Valid node bearer token required")
         if not getattr(node, "owner_id", ""):
             raise HTTPException(403, "Clipboard sync requires an explicitly owned node")
         return node
