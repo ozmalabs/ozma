@@ -627,10 +627,15 @@ Default paths per tier:
   mirrors and the transitional node snapshot are removed, and the full C6 gate
   passes before G-core. Clipboard sync, TURN credentials and mesh revocation
   now use the node principal forwarded by C1 in capability mode; direct-Python
-  rollback retains its local token check. The expanded gateway, rollback and
-  clipboard suite passes (468 Python tests), and the C1 core-auth integration
-  test passes. Remaining custom authenticated streams in `api.py` include
-  serial SSE, video and display MJPEG; these still need core edge forwarding.
+  rollback retains its local token check. Serial SSE, video and display MJPEG
+  now return request-bound `nodes.credential.open` handles for the Rust edge to
+  stream, with route-specific error relay and response header allowlists.
+  `cargo test -p ozma-controller --test c7_conformance`, the legacy manifest
+  admission test, and the C1 core-auth integration test pass. The expanded
+  gateway, rollback and clipboard suite passes (468 Python tests); the full
+  node-proxy suite passes (420 tests), including direct-Python streaming
+  rollback and core-forward marker coverage. C6.1 remains open for the
+  remaining caller audit, token mirror/snapshot removal and full C6 gate.
 - C8 core mDNS gate **passed** on `controller-migration/c8-core-mdns`
   (`1cb2b0852` records the result; implementation `b8885e87a`). Private
   loopback multicast verified one signed core announcement, node feed,
