@@ -1,0 +1,52 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+"""ASGI app for the --core-auth edge tests: reports what reached it."""
+from fastapi import FastAPI, Request, WebSocket
+from ozma_capability.asgi import capability_context
+
+app = FastAPI()
+
+
+def seen(request):
+    ctx = capability_context(request)
+    return {
+        'path': request.url.path,
+        'query': request.url.query,
+        'authorization': request.headers.getlist('authorization'),
+        'cookie': request.headers.get('cookie'),
+        'carriers': [n for n in request.headers.keys() if n.startswith('x-ozma-legacy-')],
+        'principal': ctx.principal,
+        'scopes': list(ctx.scopes),
+    }
+
+
+@app.get('/health')
+async def health(request: Request):
+    return seen(request)
+
+
+@app.api_route('/echo', methods=['GET', 'POST'])
+async def echo(request: Request):
+    return seen(request)
+
+
+@app.api_route('/api/v1/turn/credentials', methods=['GET', 'POST'])
+async def turn(request: Request):
+    return seen(request)
+
+
+@app.post('/api/v1/mesh/ca/enroll')
+async def enroll(request: Request):
+    return seen(request)
+
+
+@app.get('/api/v1/pairing')
+async def pairing(request: Request):
+    return seen(request)
+
+
+@app.websocket('/api/v1/events')
+async def events(ws: WebSocket):
+    ctx = capability_context(ws)
+    await ws.accept()
+    await ws.send_json({'query': ws.url.query, 'principal': dict(ctx.principal) if ctx.principal else None, 'scopes': list(ctx.scopes)})
+    await ws.close()

@@ -25,13 +25,43 @@ the edge forwarded on a tunnel path. The edge removes any client-sent
 ``x-ozma-legacy-*`` header, so only the core sets them.
 
 ``--asgi-app MOD:ATTR`` serves that ASGI app instead of main.py (tests).
+
+``--core-auth`` (plan node C1, experimental): the core authenticates every
+request and forwards ``context.principal`` and ``scopes``; no user or node
+credential reaches this process. :class:`CoreIdentityShim` maps the forwarded
+identity onto what ``controller/auth.py``'s users expect, without editing
+``controller/``:
+
+* ``auth.verify_jwt`` (and so ``api.verify_jwt``, ``graphql_api``) accepts
+  only a per-request random marker that :class:`EdgeScope` puts in the
+  ``authorization`` header (or the WebSocket ``token`` parameter) for a user
+  principal, and returns that principal's claims (``sub`` = the user ID, or
+  ``admin`` for the legacy admin; ``scopes`` expanded, since Python's
+  ``has_scope`` is not hierarchical). Every real JWT is refused: the core
+  already checked it, against the current user and role;
+* ``auth.is_wireguard_source`` is true only for the core's WireGuard
+  principal, so the middleware's WireGuard branch follows the core;
+* a node principal gets ``authorization: Bearer <its token>`` from the
+  controller's own token store (``controller`` → ``OZMA_NODE_API_TOKEN``), so
+  the node-token handlers (``_node_bearer_identity``, clipboard sync) check
+  it unchanged; the core sent only the node ID;
+* ``IdentityProvider.validate_session_from_request`` returns the user the
+  core resolved from the ``ozma_session`` cookie (``x-ozma-legacy-session-user``);
+* ``users.UserManager`` re-reads ``users.json`` when the core replaced it,
+  since the core now serves the user routes;
+* the core's ``user.created`` / ``user.deleted`` events are put on
+  ``AppState.events`` as the Python handlers did.
 """
 import asyncio
+import contextvars
+import hmac
 import importlib
 import logging
 import os
+import secrets
 import signal
 import sys
+import time
 import types
 from urllib.parse import unquote
 
@@ -68,7 +98,8 @@ wire.read_frame = _read_frame_then_yield
 
 CARRIER = b'x-ozma-legacy-'
 CREDENTIAL = b'x-ozma-legacy-credential-'
-TUNNELS = ('/_ozma/legacy/ws', '/_ozma/legacy/http')
+TUNNELS = ('/_ozma/legacy/ws', '/_ozma/legacy/http', '/_ozma/legacy/ws/write', '/_ozma/legacy/http/credential',
+           '/_ozma/legacy/http/read', '/_ozma/legacy/http/write', '/_ozma/legacy/http/admin', '/_ozma/legacy/grant')
 
 
 def restore_scope(scope):
@@ -96,6 +127,176 @@ def restore_scope(scope):
     return scope
 
 
+class CoreIdentity:
+    """The identity the core forwarded for one request."""
+
+    __slots__ = ('kind', 'id', 'scopes', 'marker', 'session_user')
+
+    def __init__(self, kind, principal_id, scopes, marker, session_user):
+        self.kind, self.id, self.scopes = kind, principal_id, scopes
+        self.marker, self.session_user = marker, session_user
+
+    def claims(self):
+        now = int(time.time())
+        return {'sub': self.id, 'scopes': list(self.scopes), 'iat': now, 'exp': now + 60}
+
+
+_CORE_IDENTITY = contextvars.ContextVar('ozma_core_identity', default=None)
+_HIERARCHY = ('read', 'write', 'admin')
+
+
+def _expand(scopes):
+    """The explicit scope list Python's has_scope needs (admin ⊇ write ⊇ read)."""
+    top = max((_HIERARCHY.index(s) for s in scopes if s in _HIERARCHY), default=-1)
+    return _HIERARCHY[:top + 1]
+
+
+class CoreIdentityShim:
+    """``--core-auth``: map the core's principal onto controller/auth.py (module docs)."""
+
+    def __init__(self):
+        self.app_state = None
+
+    def install(self):
+        import auth
+        import state as state_module
+        import users
+
+        def verify_jwt(token, public_key, expected_audience=None, expected_issuer=None):
+            ident = _CORE_IDENTITY.get()
+            if ident is None or ident.kind != 'user' or not ident.marker or not isinstance(token, str):
+                return None
+            if not hmac.compare_digest(token.encode('utf-8', 'replace'), ident.marker.encode()):
+                return None
+            return ident.claims()
+
+        def is_wireguard_source(client_ip, config):
+            ident = _CORE_IDENTITY.get()
+            return ident is not None and ident.kind == 'service' and ident.id.startswith('wireguard:')
+
+        auth.verify_jwt = verify_jwt
+        auth.is_wireguard_source = is_wireguard_source
+
+        shim = self
+        original_init = state_module.AppState.__init__
+
+        def app_state_init(self_, *args, **kwargs):
+            original_init(self_, *args, **kwargs)
+            shim.app_state = self_
+
+        state_module.AppState.__init__ = app_state_init
+        self._fresh_user_manager(users.UserManager)
+        try:
+            import idp
+        except ImportError:  # pragma: no cover - idp is part of the controller
+            return
+        original_validate = idp.IdentityProvider.validate_session_from_request
+
+        def validate_session_from_request(self_, request):
+            ident = _CORE_IDENTITY.get()
+            if ident is not None:
+                return ident.session_user
+            return original_validate(self_, request)
+
+        idp.IdentityProvider.validate_session_from_request = validate_session_from_request
+
+    @staticmethod
+    def _fresh_user_manager(cls):
+        """Re-read users.json before each use when another process replaced it."""
+
+        def stamp(path):
+            try:
+                st = os.stat(path)
+            except OSError:
+                return None
+            return (st.st_ino, st.st_size, st.st_mtime_ns)
+
+        def refresh(self_):
+            current = stamp(self_._path)
+            if getattr(self_, '_ozma_stamp', None) != current or current is None:
+                self_._users = {}
+                self_._zone = None
+                self_._load()
+                self_._ozma_stamp = current
+
+        def wrap(name):
+            original = getattr(cls, name)
+
+            def method(self_, *args, **kwargs):
+                refresh(self_)
+                try:
+                    return original(self_, *args, **kwargs)
+                finally:
+                    self_._ozma_stamp = stamp(self_._path)
+            method.__name__ = name
+            setattr(cls, name, method)
+
+        for name in ('get_user', 'get_by_username', 'list_users', 'has_users', 'create_user',
+                     'create_user_with_hash', 'update_user', 'delete_user', 'authenticate', 'set_zone'):
+            wrap(name)
+        count = cls.user_count.fget
+
+        def user_count(self_):
+            refresh(self_)
+            return count(self_)
+        cls.user_count = property(user_count)
+
+    def identity(self, scope, headers_meta):
+        """The CoreIdentity for a request, or None on an auth: none route."""
+        try:
+            from ozma_capability.asgi import capability_context
+            principal = capability_context(scope).principal
+            scopes = capability_context(scope).scopes
+        except (KeyError, AttributeError):
+            principal, scopes = None, ()
+        session_user = headers_meta.get(b'session-user')
+        session_user = session_user.decode('latin-1') if session_user else None
+        if not principal:
+            return CoreIdentity('none', '', (), None, session_user)
+        kind, pid = principal.get('kind'), principal.get('id', '')
+        marker = secrets.token_urlsafe(32) if kind == 'user' else None
+        return CoreIdentity(kind, pid, _expand(scopes), marker, session_user)
+
+    def node_token(self, node_id):
+        if node_id == 'controller':
+            return os.environ.get('OZMA_NODE_API_TOKEN', '').strip()
+        store = getattr(self.app_state, 'node_tokens', None)
+        return store.get(node_id) if store is not None else ''
+
+    def apply(self, scope, ident):
+        """Put the credential Python's own checks look for into the scope."""
+        headers = [(n, v) for n, v in scope['headers'] if n not in (b'authorization',)]
+        token = None
+        if ident.kind == 'user':
+            token = ident.marker
+        elif ident.kind == 'node':
+            token = self.node_token(ident.id)
+        if token:
+            if scope['type'] == 'websocket':
+                qs = scope.get('query_string', b'')
+                extra = b'token=' + token.encode()
+                scope['query_string'] = qs + b'&' + extra if qs else extra
+            headers.append((b'authorization', b'Bearer ' + token.encode()))
+        else:
+            headers.extend((n, v) for n, v in scope['headers'] if n == b'authorization')
+        scope['headers'] = headers
+        return scope
+
+    def on_user_event(self, event):
+        """A core user event, put on AppState.events as the Python handlers did."""
+        if self.app_state is None:
+            return
+        data = dict(event.data)
+        if event.topic.endswith('.user.created'):
+            item = {'type': 'user.created', 'user': data.get('user')}
+        else:
+            item = {'type': 'user.deleted', 'user_id': data.get('user_id')}
+        self.app_state.events.put_nowait(item)
+
+
+CORE_SHIM = None
+
+
 class EdgeScope:
     """ASGI middleware: restore what the core's edge carried (see module docs)."""
 
@@ -103,7 +304,10 @@ class EdgeScope:
         self.app = app
 
     async def __call__(self, scope, receive, send):
+        token = None
         if scope['type'] in ('http', 'websocket'):
+            meta = {n[len(CARRIER):]: v for n, v in scope['headers']
+                    if n.startswith(CARRIER) and not n.startswith(CREDENTIAL)}
             scope = restore_scope(scope)
             if scope['path'] in TUNNELS and scope.get('raw_path', b'').decode('latin-1') in TUNNELS:
                 # A tunnel path without its carrier never comes from the edge.
@@ -114,7 +318,15 @@ class EdgeScope:
                                 'headers': [(b'content-type', b'application/json')]})
                     await send({'type': 'http.response.body', 'body': b'{"detail":"Not Found"}'})
                 return
-        await self.app(scope, receive, send)
+            if CORE_SHIM is not None:
+                ident = CORE_SHIM.identity(scope, meta)
+                scope = CORE_SHIM.apply(scope, ident)
+                token = _CORE_IDENTITY.set(ident)
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            if token is not None:
+                _CORE_IDENTITY.reset(token)
 
 
 class LegacyAdapter(AsgiAdapter):
@@ -229,6 +441,9 @@ async def serve_capability(server, app, manifest_path):
     adapter = LegacyAdapter(EdgeScope(app))
     capability = Capability(manifest_path, app=adapter)
     unregistered = False
+    if CORE_SHIM is not None:
+        for topic, major in capability.manifest.subscribes:
+            capability.subscribe(topic, major)(CORE_SHIM.on_user_event)
 
     @capability.on('unregister')
     def _unregistered(_request):
@@ -306,12 +521,12 @@ def parse_args(argv):
         own, rest = argv[:index], argv[index + 1:]
     else:
         own, rest = argv, []
-    options = {'--manifest': None, '--controller-dir': None, '--asgi-app': None}
+    options = {'--manifest': None, '--controller-dir': None, '--asgi-app': None, '--core-auth': False}
     it = iter(own)
     for arg in it:
         if arg not in options:
             raise SystemExit(f'ozma_legacy_capability: unknown argument {arg}')
-        options[arg] = next(it, None)
+        options[arg] = True if arg == '--core-auth' else next(it, None)
     if not options['--manifest'] or not options['--controller-dir']:
         raise SystemExit('ozma_legacy_capability: --manifest and --controller-dir are required')
     return options, rest
@@ -324,6 +539,11 @@ def main(argv=None):
     # As `python main.py` from the controller directory: cwd and sys.path[0].
     os.chdir(controller_dir)
     sys.path[0] = controller_dir
+    if options['--core-auth']:
+        global CORE_SHIM
+        CORE_SHIM = CoreIdentityShim()
+        if not options['--asgi-app']:
+            CORE_SHIM.install()
     if options['--asgi-app']:
         run_asgi_app(options['--asgi-app'], manifest_path)
         return

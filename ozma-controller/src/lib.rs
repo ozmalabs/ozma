@@ -10,10 +10,13 @@
 //! * worker supervision: `ozma-capability-workload` (B4's `Supervisor`
 //!   over `NativeProcessBackend`);
 //! * [`edge`]: tunnel paths and the transitional credential pass-through
-//!   (removed at C1);
+//!   (off with `--core-auth`);
+//! * [`core_auth`]: `--core-auth` (C1, experimental): the core's auth
+//!   state, from `ozma-controller-auth`;
 //! * [`server`]: startup, serving and ordered shutdown.
 
 pub mod config;
+pub mod core_auth;
 pub mod devkey;
 pub mod edge;
 pub mod legacy;
