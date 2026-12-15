@@ -8,6 +8,10 @@ license = "AGPL-3.0-only"
 [lib]
 path = "src/lib.rs"
 
+[[bin]]
+name = "ozma-core-nodes-testserver"
+path = "src/bin/testserver/main.rs"
+
 [dependencies]
 ozma-capability = { path = "../ozma-capability" }
 
@@ -25,6 +29,12 @@ tokio = { workspace = true }
 tracing = { workspace = true }
 async-trait = { workspace = true }
 reqwest = { version = "0.12", default-features = false, features = ["json"] }
+
+# Test server only (src/bin/testserver): the users stand-in hashes passwords
+# with Argon2id like controller/users.py, so the Python-layout export matches.
+argon2 = "0.5"
+clap = { workspace = true }
+tracing-subscriber = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }
