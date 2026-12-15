@@ -52,13 +52,16 @@ pub struct Config {
     #[arg(long, env = "OZMA_CAPABILITY_PYTHON_SRC")]
     pub capability_sdk: Option<PathBuf>,
 
-    /// Transitional credential pass-through for the `legacy` capability
-    /// (removed at C1). The Python controller still authenticates, so the
-    /// core forwards `authorization`, `cookie` and `proxy-authorization` to
-    /// it and requires no principal. `false` is refused until the core
-    /// authenticates (C1).
-    #[arg(long, env = "OZMA_CONTROLLER_LEGACY_PASSTHROUGH", default_value_t = true, action = clap::ArgAction::Set)]
-    pub legacy_passthrough: bool,
+    /// EXPERIMENTAL (plan node C1): the core authenticates every request
+    /// (users, JWTs, scopes, node credentials), serves `POST
+    /// /api/v1/auth/token` and the user routes itself, strips credentials
+    /// and forwards principal and scopes to the `legacy` capability, whose
+    /// launcher maps them onto the Python controller's auth context.
+    /// Without it the B3 transitional credential pass-through applies (the
+    /// `legacy_passthrough` setting is gone: pass-through is on exactly when
+    /// core auth is off).
+    #[arg(long, env = "OZMA_CONTROLLER_CORE_AUTH", default_value_t = false, action = clap::ArgAction::Set, num_args = 0..=1, default_missing_value = "true")]
+    pub core_auth: bool,
 
     /// How long the legacy worker may take to import and start every
     /// controller service before it connects to the core.
@@ -260,14 +263,14 @@ impl Config {
         Duration::from_secs(self.stop_timeout_secs)
     }
 
-    /// Refuse settings B3 cannot honour.
+    /// The B3 transitional credential pass-through: on exactly when the core
+    /// does not authenticate.
+    pub fn legacy_passthrough(&self) -> bool {
+        !self.core_auth
+    }
+
+    /// Refuse settings the core cannot honour.
     pub fn validate(&self) -> anyhow::Result<()> {
-        if !self.legacy_passthrough {
-            anyhow::bail!(
-                "legacy_passthrough=false needs core authentication, which arrives at C1; \
-                 in B3 the Python controller authenticates every request"
-            );
-        }
         for arg in &self.controller_args {
             let name = arg.split('=').next().unwrap_or(arg);
             if name == "--host" || name == "--port" {

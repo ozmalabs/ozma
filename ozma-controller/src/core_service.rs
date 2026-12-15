@@ -158,6 +158,9 @@ pub struct ControllerCore {
     pub settings: Settings,
     /// The host, set after it is built (it owns this service).
     pub host: Arc<OnceLock<Host>>,
+    /// Methods this service does not serve (with `--core-auth`: auth's
+    /// `users.*`, the key store's `secrets.*` and `identity.*`).
+    pub fallback: Option<Arc<dyn CoreService>>,
 }
 
 impl ControllerCore {
@@ -226,7 +229,10 @@ impl CoreService for ControllerCore {
                     }
                 }
             }
-            other => Err(FaultError::new(Fault::Unsupported, format!("core method {other} is not implemented"))),
+            _ => match &self.fallback {
+                Some(f) => return f.call(call).await,
+                None => Err(FaultError::new(Fault::Unsupported, format!("core method {} is not implemented", call.method))),
+            },
         };
         tracing::info!(target: "ozma_controller::audit", capability = %caller,
             generation = call.caller.generation, method = %call.method,

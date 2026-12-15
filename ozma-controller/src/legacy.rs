@@ -1,12 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! The `legacy` capability: the whole Python controller behind one manifest.
 //!
-//! Routes (all `auth: none`, see [`crate::edge`] for the transitional
-//! credential pass-through):
+//! Routes without `--core-auth` (all `auth: none`, see [`crate::edge`] for
+//! the transitional credential pass-through):
 //!
 //! * `legacy.read`: `/{rest:path}` for GET, HEAD, OPTIONS;
 //! * `legacy.write`: `/{rest:path}` for POST, PUT, PATCH, DELETE;
 //! * `legacy.ws`: the WebSocket tunnel [`WS_TUNNEL_PATH`].
+//!
+//! With `--core-auth` the route table comes from
+//! [`ozma_controller_auth::legacy_policy::routes`]: `auth: none` for the
+//! routes the Python middleware exempted, `scope` for the rest, one tunnel
+//! path per class, and subscriptions to the core's user topics.
 //!
 //! The A4 route grammar has no template for `/`, a trailing slash or an
 //! empty segment, and one route per method decides between HTTP and
@@ -47,8 +52,49 @@ pub fn launcher_digest() -> String {
     crate::devkey::hex(&Sha256::digest(LAUNCHER_SOURCE.as_bytes()))
 }
 
+/// Core topics the legacy capability subscribes to with `--core-auth`: the
+/// core now owns user management and the launcher replays these onto the
+/// Python controller's event queue.
+pub const CORE_USER_TOPICS: [&str; 2] = [
+    ozma_controller_auth::api::TOPIC_USER_CREATED,
+    ozma_controller_auth::api::TOPIC_USER_DELETED,
+];
+
 /// The legacy manifest object (unsigned).
-pub fn manifest(artifact_sha256: &str) -> Value {
+pub fn manifest(artifact_sha256: &str, core_auth: bool) -> Value {
+    let mut m = manifest_passthrough(artifact_sha256);
+    if core_auth {
+        // ABI 1.1 (A4.4): route `principals`, so node credentials reach the
+        // node-credential routes, and `auth_method` in every context.
+        m["contract"]["minor"] = json!(1);
+        m["routes"] = Value::Array(core_auth_routes());
+        m["events"]["subscribe"] = Value::Array(CORE_USER_TOPICS.iter().map(|t| json!({"topic": t, "major": 1})).collect());
+    }
+    m
+}
+
+/// The route table with `--core-auth`: C1's legacy policy, plus the
+/// launcher's two core-only control paths (B6 stand-in grants, the
+/// registry bridge). They are `auth: none` because only the core calls
+/// them, on [`Host::http`](ozma_capability::host::Host::http) with the
+/// control header; the edge answers 404 for every client request under
+/// [`TUNNEL_PREFIX`], and the launcher also requires the control header and
+/// no raw-path carrier.
+pub fn core_auth_routes() -> Vec<Value> {
+    let mut routes = ozma_controller_auth::legacy_policy::routes(ROUTE_TIMEOUT_MS).routes;
+    for (id, path) in [
+        ("legacy.control.capability", crate::selection::CONTROL_PATH),
+        ("legacy.control.core", crate::core_service::BRIDGE_PATH),
+    ] {
+        routes.push(json!({
+            "id": id, "path": path, "methods": ["POST"], "auth": "none",
+            "kind": "http", "timeout_ms": ROUTE_TIMEOUT_MS
+        }));
+    }
+    routes
+}
+
+fn manifest_passthrough(artifact_sha256: &str) -> Value {
     let http = |id: &str, methods: &[&str]| {
         json!({
             "id": id, "path": "/{rest:path}", "methods": methods, "auth": "none",
@@ -82,11 +128,11 @@ pub fn manifest(artifact_sha256: &str) -> Value {
 }
 
 /// An unsigned document for [`manifest`]; sign it before admission.
-pub fn document(artifact_sha256: &str) -> anyhow::Result<ManifestDocument> {
+pub fn document(artifact_sha256: &str, core_auth: bool) -> anyhow::Result<ManifestDocument> {
     // The strict parser wants a signature entry; the caller replaces it.
     ManifestDocument::from_value(json!({
         "schema": "org.ozma.controller-capability/1",
-        "manifest": manifest(artifact_sha256),
+        "manifest": manifest(artifact_sha256, core_auth),
         "signatures": [{"algorithm": "ml-dsa-65", "key_id": "unsigned", "signature": "00"}]
     }))
     .map_err(|e| anyhow::anyhow!("legacy manifest: {e}"))
@@ -94,9 +140,14 @@ pub fn document(artifact_sha256: &str) -> anyhow::Result<ManifestDocument> {
 
 /// Local route policy: the legacy capability may expose its `auth: none`
 /// routes, including the write routes. Core-local, never a manifest field.
-pub fn route_policy() -> RoutePolicy {
+pub fn route_policy(core_auth: bool) -> RoutePolicy {
+    let writes: Vec<String> = if core_auth {
+        ozma_controller_auth::legacy_policy::unauthenticated_write_routes(&core_auth_routes())
+    } else {
+        vec!["legacy.write".into(), "legacy.ws".into()]
+    };
     serde_json::from_value(json!({
-        "unauthenticated": {LEGACY_ID: {"write_routes": ["legacy.write", "legacy.ws"]}}
+        "unauthenticated": {LEGACY_ID: {"write_routes": writes}}
     }))
     .expect("static route policy")
 }
@@ -106,12 +157,28 @@ pub fn route_policy() -> RoutePolicy {
 /// no reserved routes. The generated `capabilities/core/core.json` reserves
 /// 56 routes the Rust core will serve from C1 on; in B3 the core serves
 /// none of them, so every one is forwarded to the legacy capability.
-pub fn core_descriptor() -> CoreDescriptor {
+///
+/// With `--core-auth` (C1) the core serves the auth-token and user routes
+/// itself (`users.user_id` includes PUT: D6) and publishes the user topics.
+pub fn core_descriptor(core_auth: bool) -> CoreDescriptor {
+    let (topics, reserved) = if core_auth {
+        (
+            CORE_USER_TOPICS.iter().map(|t| json!({"topic": t, "major": 1})).collect::<Vec<_>>(),
+            vec![
+                json!({"id": "auth.token", "path": "/api/v1/auth/token", "methods": ["POST"]}),
+                json!({"id": "users", "path": "/api/v1/users", "methods": ["GET", "POST"]}),
+                json!({"id": "users.me", "path": "/api/v1/users/me", "methods": ["GET"]}),
+                json!({"id": "users.user_id", "path": "/api/v1/users/{user_id}", "methods": ["GET", "PUT", "DELETE"]}),
+            ],
+        )
+    } else {
+        (Vec::new(), Vec::new())
+    };
     CoreDescriptor::from_value(&json!({
         "contract": {"major": 1, "minor": 1},
         "contracts": [{"contract": "org.ozma.controller.core", "major": 1, "minor": 0}],
-        "topics": [],
-        "reserved_routes": []
+        "topics": topics,
+        "reserved_routes": reserved
     }))
     .expect("static core descriptor")
 }
@@ -123,7 +190,7 @@ mod tests {
     use ozma_capability::routes::{resolve, Resolution, TemplateMatcher};
 
     fn resolve_route(method: Method, path: &str) -> Option<String> {
-        let doc = document(&launcher_digest()).unwrap();
+        let doc = document(&launcher_digest(), false).unwrap();
         let routes = doc.manifest.routes.clone();
         match resolve(
             &TemplateMatcher,
@@ -153,8 +220,21 @@ mod tests {
 
     #[test]
     fn policy_admits_the_manifest() {
-        let doc = document(&launcher_digest()).unwrap();
-        ozma_capability::set::check_route_policy(&doc.manifest, &route_policy()).unwrap();
-        assert!(ozma_capability::set::check_route_policy(&doc.manifest, &RoutePolicy::default()).is_err());
+        for core_auth in [false, true] {
+            let doc = document(&launcher_digest(), core_auth).unwrap();
+            ozma_capability::set::check_route_policy(&doc.manifest, &route_policy(core_auth)).unwrap();
+            assert!(ozma_capability::set::check_route_policy(&doc.manifest, &RoutePolicy::default()).is_err());
+        }
+    }
+
+    #[test]
+    fn core_auth_set_verifies_against_the_core_descriptor() {
+        use ozma_capability::routes::TemplateMatcher;
+        use ozma_capability::set::{verify_set, SetRules};
+        use ozma_capability::topics::WildcardTopics;
+        let doc = document(&launcher_digest(), true).unwrap();
+        let policy = route_policy(true);
+        let rules = SetRules { routes: &TemplateMatcher, topics: &WildcardTopics, policy: &policy };
+        verify_set(&[&doc.manifest], &core_descriptor(true), &rules).expect("legacy set with core routes");
     }
 }

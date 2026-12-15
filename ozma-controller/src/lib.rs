@@ -10,7 +10,9 @@
 //! * worker supervision: `ozma-capability-workload` (B4's `Supervisor`
 //!   over `NativeProcessBackend`);
 //! * [`edge`]: tunnel paths and the transitional credential pass-through
-//!   (removed at C1);
+//!   (off with `--core-auth`);
+//! * [`core_auth`]: `--core-auth` (C1): the core's auth state, from
+//!   `ozma-controller-auth`, and the key store (C4);
 //! * [`server`]: startup, serving and ordered shutdown;
 //! * [`selection`] (B6, generalising P1): per-capability selection of
 //!   `legacy`, `python`, `rust-process` or `rust-inproc`, one switch
@@ -24,6 +26,7 @@
 pub mod auth;
 pub mod catalog;
 pub mod config;
+pub mod core_auth;
 pub mod core_service;
 pub mod cors;
 pub mod delivery;

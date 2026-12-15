@@ -1,0 +1,162 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! `--core-auth` through the edge with a real Python worker serving
+//! `tests/fixtures/core_auth_app.py`: the core authenticates, serves the
+//! token and user routes, strips credentials and forwards principal and
+//! scopes. Same Python requirements and SKIP rule as `tests/edge.rs`.
+//!
+//! One test per binary: the core reads its auth configuration from the
+//! process environment (`OZMA_AUTH`, `OZMA_AUTH_PASSWORD`, `OZMA_NODE_API_TOKEN`),
+//! as main.py does.
+
+use std::path::{Path, PathBuf};
+
+use clap::Parser;
+use futures_util::StreamExt;
+use ozma_controller::{Config, Controller};
+use serde_json::{json, Value};
+
+fn python() -> Option<(PathBuf, PathBuf)> {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../sdk-b2/python/ozma-capability");
+    let py = std::env::var_os("OZMA_CAPABILITY_PYTHON")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| root.join(".venv/bin/python"));
+    let src = std::env::var_os("OZMA_CAPABILITY_PYTHON_SRC")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| root.join("src"));
+    let ok = py.exists()
+        && src.exists()
+        && std::process::Command::new(&py)
+            .args(["-c", "import ozma_capability, fastapi"])
+            .env("PYTHONPATH", &src)
+            .status()
+            .is_ok_and(|s| s.success());
+    if !ok {
+        eprintln!("SKIP: Python SDK with FastAPI not found ({})", py.display());
+        return None;
+    }
+    Some((py, src))
+}
+
+async fn start(state: &Path, controller_dir: &Path) -> Option<Controller> {
+    let (py, src) = python()?;
+    std::fs::copy(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/core_auth_app.py"),
+        controller_dir.join("core_auth_app.py"),
+    )
+    .unwrap();
+    let config = Config::try_parse_from([
+        "ozma-controller".into(),
+        "--listen".into(),
+        "127.0.0.1:0".into(),
+        "--state-dir".into(),
+        state.display().to_string(),
+        "--python".into(),
+        py.display().to_string(),
+        "--controller-dir".into(),
+        controller_dir.display().to_string(),
+        "--capability-sdk".into(),
+        src.display().to_string(),
+        "--legacy-asgi-app".into(),
+        "core_auth_app:app".into(),
+        "--core-auth".into(),
+        "--connect-timeout-secs".into(),
+        "30".into(),
+        "--stop-timeout-secs".into(),
+        "5".into(),
+    ])
+    .unwrap();
+    Some(ozma_controller::start(config).await.expect("controller starts"))
+}
+
+async fn send(req: reqwest::RequestBuilder) -> (u16, Value) {
+    let r = req.send().await.unwrap();
+    let status = r.status().as_u16();
+    (status, r.json().await.unwrap_or(Value::Null))
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn core_authenticates_and_forwards_identity() {
+    std::env::set_var("OZMA_AUTH", "1");
+    std::env::set_var("OZMA_AUTH_PASSWORD", "core-auth-test-pw");
+    std::env::set_var("OZMA_NODE_API_TOKEN", "global-node-token");
+    for k in ["OZMA_AUTH_PASSWORD_HASH", "OZMA_JWT_KEY_FILE", "OZMA_CONTROLLER_MASTER_KEY_FILE", "OZMA_CONTROLLER_KEY_PASSPHRASE_FILE", "OZMA_NODE_TOKEN_STORE", "OZMA_IDP"] {
+        std::env::remove_var(k);
+    }
+    let state = tempfile::tempdir().unwrap();
+    let ctl = tempfile::tempdir().unwrap();
+    std::fs::write(ctl.path().join("node_tokens.json"), r#"{"nodes": {"n1": {"token": "node-tok-1"}}}"#).unwrap();
+    let Some(controller) = start(state.path(), ctl.path()).await else { return };
+    let base = format!("http://{}", controller.local_addr);
+    let c = reqwest::Client::new();
+
+    // The core migrated the admin password to a user and created the JWT key
+    // where the Python controller keeps it.
+    assert!(ctl.path().join("state/controller-jwt.key").exists());
+    let users: Value = serde_json::from_str(&std::fs::read_to_string(ctl.path().join("users.json")).unwrap()).unwrap();
+    assert_eq!(users["users"][0]["username"], "admin");
+
+    // Core routes.
+    let (s, b) = send(c.post(format!("{base}/api/v1/auth/token")).json(&json!({"password": "core-auth-test-pw"}))).await;
+    assert_eq!(s, 200);
+    let admin = b["token"].as_str().unwrap().to_string();
+    assert_eq!(send(c.post(format!("{base}/api/v1/auth/token")).json(&json!({"password": "x"}))).await.0, 401);
+    let (s, b) = send(c.get(format!("{base}/api/v1/users")).bearer_auth(&admin)).await;
+    assert_eq!((s, b["users"].as_array().map(Vec::len)), (200, Some(1)));
+
+    // Legacy routes: 401 from the core; with a token the app sees the
+    // principal and scopes and never the JWT.
+    let (s, b) = send(c.get(format!("{base}/echo"))).await;
+    assert_eq!((s, b), (401, json!({"error": "Authentication required", "auth_enabled": true})));
+    let (s, b) = send(c.get(format!("{base}/echo?x=1")).bearer_auth(&admin).header("cookie", "a=b")).await;
+    assert_eq!(s, 200);
+    assert_eq!(b["principal"], json!({"kind": "user", "id": "admin"}));
+    assert_eq!(b["scopes"], json!(["read", "write", "admin"]));
+    let auth_seen = b["authorization"][0].as_str().unwrap();
+    assert!(auth_seen.starts_with("Bearer ") && !auth_seen.contains(&admin), "JWT never reaches the capability");
+    assert_eq!(b["cookie"], Value::Null);
+    assert_eq!(b["carriers"], json!([]));
+    // Public route: no principal, no credentials.
+    let (s, b) = send(c.get(format!("{base}/health")).bearer_auth(&admin)).await;
+    assert_eq!((s, &b["principal"], &b["authorization"]), (200, &Value::Null, &json!([])));
+
+    // D6 and D3 through the core's user routes and the legacy write route.
+    let (s, milo) = send(c.post(format!("{base}/api/v1/users")).bearer_auth(&admin).json(&json!({"username": "milo", "password": "m-1"}))).await;
+    assert_eq!(s, 200);
+    let mid = milo["id"].as_str().unwrap();
+    let (_, b) = send(c.post(format!("{base}/api/v1/auth/token")).json(&json!({"username": "milo", "password": "m-1"}))).await;
+    let member = b["token"].as_str().unwrap().to_string();
+    let (s, b) = send(c.put(format!("{base}/api/v1/users/{mid}")).bearer_auth(&member).json(&json!({"display_name": "Milo M"}))).await;
+    assert_eq!((s, b["display_name"].as_str()), (200, Some("Milo M")), "D6: self-update");
+    let (s, b) = send(c.get(format!("{base}/api/v1/pairing")).bearer_auth(&member)).await;
+    assert_eq!((s, b["detail"]["code"].as_str()), (403, Some("insufficient_scope")));
+    assert_eq!(send(c.post(format!("{base}/echo")).bearer_auth(&member)).await.0, 200);
+    assert_eq!(send(c.put(format!("{base}/api/v1/users/{mid}")).bearer_auth(&admin).json(&json!({"role": "guest"}))).await.0, 200);
+    let (s, b) = send(c.post(format!("{base}/echo")).bearer_auth(&member)).await;
+    assert_eq!((s, b["detail"]["code"].as_str()), (403, Some("insufficient_scope")), "D3: demotion applies at once");
+    assert_eq!(send(c.delete(format!("{base}/api/v1/users/{mid}")).bearer_auth(&admin)).await.0, 200);
+    assert_eq!(send(c.get(format!("{base}/echo")).bearer_auth(&member)).await.0, 401, "D3: deleted user");
+
+    // Node credentials on a node-credential route only.
+    let (s, b) = send(c.post(format!("{base}/api/v1/turn/credentials")).bearer_auth("node-tok-1")).await;
+    assert_eq!((s, b["principal"].clone()), (200, json!({"kind": "node", "id": "n1"})));
+    let (_, b) = send(c.get(format!("{base}/api/v1/turn/credentials")).bearer_auth("global-node-token")).await;
+    assert_eq!(b["principal"], json!({"kind": "node", "id": "controller"}));
+    let (s, b) = send(c.post(format!("{base}/api/v1/turn/credentials"))).await;
+    assert_eq!((s, b["detail"]["code"].as_str()), (401, Some("mesh_node_token_required")));
+    assert_eq!(send(c.get(format!("{base}/echo")).bearer_auth("node-tok-1")).await.0, 401);
+
+    // A capability-verified credential is carried to the handler.
+    let (s, b) = send(c.post(format!("{base}/api/v1/mesh/ca/enroll")).bearer_auth("one-time-enroll")).await;
+    assert_eq!((s, b["authorization"].clone(), b["principal"].clone()), (200, json!(["Bearer one-time-enroll"]), Value::Null));
+
+    // EDGE-WS-AUTH: ?token= checked at the upgrade and removed.
+    let url = format!("ws://{}/api/v1/events", controller.local_addr);
+    assert!(tokio_tungstenite::connect_async(url.clone()).await.is_err(), "no token: upgrade refused");
+    let (mut ws, _) = tokio_tungstenite::connect_async(format!("{url}?a=1&token={admin}")).await.unwrap();
+    let msg = ws.next().await.unwrap().unwrap();
+    let first: Value = serde_json::from_str(msg.to_text().unwrap()).unwrap_or_else(|e| panic!("{e}: {msg:?}; worker log: {}", std::fs::read_to_string(&controller.worker_log).unwrap_or_default()));
+    assert_eq!(first["principal"], json!({"kind": "user", "id": "admin"}));
+    assert!(!first["query"].as_str().unwrap().contains(&admin));
+
+    controller.shutdown().await.unwrap();
+}

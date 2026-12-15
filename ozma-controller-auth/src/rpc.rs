@@ -1,0 +1,191 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! The auth part of the core contract (`org.ozma.controller.core` major 1)
+//! as an [`ozma_capability::host::CoreService`]:
+//!
+//! * `users.authenticate` (allow-list: identity-services, remote-access,
+//!   media; A4-GRANT): checks a username and password, answers the
+//!   principal and its scopes, never the hash; `denied` on failure; at most
+//!   [`MAX_FAILURES_PER_MINUTE`] failures per username and minute, then
+//!   `resource_exhausted`;
+//! * `users.find`, `users.get`: the public profile (`userView`).
+//!
+//! `identity.*` and `secrets.*` are the key store's
+//! (`ozma_controller_keystore::KeystoreService`, C4).
+//!
+//! References are `{mesh, id}` (A4-QREF); this controller answers for its
+//! own mesh only, and a reference to another mesh is `not_found`. Every
+//! other method is `unsupported` (C2 serves `nodes.*`, C4 `secrets.*` and `identity.*`;
+//! `audit.append` waits until the core is the audit log's only writer).
+
+use std::collections::HashMap;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use async_trait::async_trait;
+use ozma_capability::fault::{Fault, FaultError};
+use ozma_capability::host::{CoreCall, CoreService};
+use serde_json::{json, Map, Value};
+
+use crate::authn::CoreAuth;
+use crate::users::User;
+
+pub const CORE_CONTRACT: &str = "org.ozma.controller.core";
+pub const AUTHENTICATE_CALLERS: [&str; 3] = ["identity-services", "remote-access", "media"];
+pub const MAX_FAILURES_PER_MINUTE: usize = 10;
+
+/// The auth methods of the core contract.
+pub struct AuthCoreService {
+    auth: CoreAuth,
+    /// This controller's mesh ID for qualified references.
+    mesh: String,
+    failures: Mutex<HashMap<String, Vec<Instant>>>,
+}
+
+impl AuthCoreService {
+    pub fn new(auth: CoreAuth, mesh: impl Into<String>) -> Self {
+        Self {
+            auth,
+            mesh: mesh.into(),
+            failures: Mutex::new(HashMap::new()),
+        }
+    }
+
+    fn user_view(&self, u: &User) -> Value {
+        json!({
+            "user": {"mesh": self.mesh, "id": u.id},
+            "username": u.username,
+            "display_name": u.display_name,
+            "role": u.role,
+            "scopes": crate::scopes::names(u.role().scopes()),
+        })
+    }
+
+    fn str_arg<'a>(args: &'a Map<String, Value>, k: &str, max: usize) -> Result<&'a str, FaultError> {
+        args.get(k)
+            .and_then(Value::as_str)
+            .filter(|s| s.chars().count() <= max)
+            .ok_or_else(|| FaultError::new(Fault::InvalidRequest, format!("{k} must be a string of at most {max} characters")))
+    }
+
+    fn only(args: &Map<String, Value>, keys: &[&str]) -> Result<(), FaultError> {
+        match args.keys().find(|k| !keys.contains(&k.as_str())) {
+            Some(k) => Err(FaultError::new(Fault::InvalidRequest, format!("unknown field {k}"))),
+            None => Ok(()),
+        }
+    }
+
+    fn throttled(&self, username: &str) -> bool {
+        let mut f = self.failures.lock().unwrap();
+        let now = Instant::now();
+        let list = f.entry(username.to_string()).or_default();
+        list.retain(|t| now.duration_since(*t) < Duration::from_secs(60));
+        list.len() >= MAX_FAILURES_PER_MINUTE
+    }
+
+    fn record_failure(&self, username: &str) {
+        self.failures.lock().unwrap().entry(username.to_string()).or_default().push(Instant::now());
+    }
+
+    async fn authenticate(&self, call: &CoreCall) -> Result<Value, FaultError> {
+        if !AUTHENTICATE_CALLERS.contains(&call.caller.capability.as_str()) {
+            return Err(FaultError::new(Fault::Denied, "users.authenticate is limited by local policy"));
+        }
+        Self::only(&call.args, &["username", "password"])?;
+        let username = Self::str_arg(&call.args, "username", 128)?.to_string();
+        let password = Self::str_arg(&call.args, "password", 1024)?.to_string();
+        if self.throttled(&username) {
+            return Err(FaultError::new(Fault::ResourceExhausted, "too many failed attempts"));
+        }
+        let users = self.auth.users.clone();
+        let name = username.clone();
+        let found = tokio::task::spawn_blocking(move || users.authenticate(&name, &password))
+            .await
+            .map_err(|_| FaultError::new(Fault::Unavailable, "authenticate task failed"))?
+            .map_err(|e| FaultError::new(Fault::Unavailable, e.to_string()))?;
+        match found {
+            Some(u) => Ok(json!({
+                "user": {"kind": "user", "ref": {"mesh": self.mesh, "id": u.id}},
+                "scopes": crate::scopes::names(u.role().scopes()),
+            })),
+            None => {
+                self.record_failure(&username);
+                Err(FaultError::new(Fault::Denied, "invalid credentials"))
+            }
+        }
+    }
+}
+
+#[async_trait]
+impl CoreService for AuthCoreService {
+    async fn call(&self, call: CoreCall) -> Result<Value, FaultError> {
+        if call.contract != CORE_CONTRACT || call.major != 1 {
+            return Err(FaultError::new(Fault::Unsupported, format!("{}/{} is not served", call.contract, call.major)));
+        }
+        match call.method.as_str() {
+            "users.authenticate" => self.authenticate(&call).await,
+            "users.find" => {
+                Self::only(&call.args, &["mesh", "username"])?;
+                let mesh = Self::str_arg(&call.args, "mesh", 128)?;
+                let username = Self::str_arg(&call.args, "username", 128)?;
+                let u = (mesh == self.mesh).then(|| self.auth.users.find_by_username(username)).flatten();
+                u.map(|u| self.user_view(&u)).ok_or_else(|| FaultError::new(Fault::NotFound, "no such user"))
+            }
+            "users.get" => {
+                Self::only(&call.args, &["user"])?;
+                let r = call.args.get("user").and_then(Value::as_object).ok_or_else(|| FaultError::new(Fault::InvalidRequest, "user must be {mesh, id}"))?;
+                Self::only(r, &["mesh", "id"])?;
+                let mesh = Self::str_arg(r, "mesh", 128)?;
+                let id = Self::str_arg(r, "id", 256)?;
+                let u = (mesh == self.mesh).then(|| self.auth.users.get(id)).flatten();
+                u.map(|u| self.user_view(&u)).ok_or_else(|| FaultError::new(Fault::NotFound, "no such user"))
+            }
+            other => Err(FaultError::new(Fault::Unsupported, format!("{CORE_CONTRACT}.{other} is not implemented by this core"))),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ozma_capability::context::Caller;
+
+    fn call(cap: &str, method: &str, args: Value) -> CoreCall {
+        CoreCall {
+            caller: Caller {
+                capability: cap.into(),
+                generation: 1,
+            },
+            contract: CORE_CONTRACT.into(),
+            major: 1,
+            method: method.into(),
+            args: args.as_object().unwrap().clone(),
+            delegated: None,
+            timeout_ms: 30_000,
+        }
+    }
+
+    #[tokio::test]
+    async fn users_and_keys() {
+        let (_d, auth) = crate::authn::tests::test_auth(true);
+        let u = auth.users.create_user("olga", "Olga", "o-1", "", "owner").unwrap();
+        let svc = AuthCoreService::new(auth, "mesh-a");
+        let ok = svc.call(call("identity-services", "users.authenticate", json!({"username": "olga", "password": "o-1"}))).await.unwrap();
+        assert_eq!(ok["user"]["ref"]["id"], u.id.as_str());
+        assert_eq!(ok["scopes"], json!(["read", "write", "admin"]));
+        assert!(ok.to_string().find("argon2").is_none());
+        let denied = svc.call(call("grid", "users.authenticate", json!({"username": "olga", "password": "o-1"}))).await.unwrap_err();
+        assert_eq!(denied.fault, Fault::Denied);
+        for _ in 0..MAX_FAILURES_PER_MINUTE {
+            let e = svc.call(call("media", "users.authenticate", json!({"username": "olga", "password": "x"}))).await.unwrap_err();
+            assert_eq!(e.fault, Fault::Denied);
+        }
+        let e = svc.call(call("media", "users.authenticate", json!({"username": "olga", "password": "o-1"}))).await.unwrap_err();
+        assert_eq!(e.fault, Fault::ResourceExhausted);
+        let v = svc.call(call("grid", "users.find", json!({"mesh": "mesh-a", "username": "olga"}))).await.unwrap();
+        assert_eq!(v["user"], json!({"mesh": "mesh-a", "id": u.id}));
+        let other = svc.call(call("grid", "users.get", json!({"user": {"mesh": "mesh-b", "id": u.id}}))).await.unwrap_err();
+        assert_eq!(other.fault, Fault::NotFound, "equal local IDs on another mesh are a different user");
+        let e = svc.call(call("grid", "secrets.open", json!({}))).await.unwrap_err();
+        assert_eq!(e.fault, Fault::Unsupported);
+    }
+}

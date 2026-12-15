@@ -1,0 +1,4 @@
+{"ts": 1765762457.25, "type": "scenario", "source": "controller", "data": {"from": "a", "to": "b"}, "hash": "d415f368bc6161fbd7ad7f0582933403"}
+{"ts": 1765762458.25, "type": "power", "source": "node-1._ozma._udp.local.", "data": {"action": "reset"}, "hash": "d2354fe3e41013d38d22de881a17a9e4"}
+{"ts": 1765762459.25, "type": "hid_session", "source": "node-1", "data": {"duration_s": 12.5, "keystrokes": 40, "ratio": 1e-05}, "hash": "c4c2873a739164a3459149dc3cadf8b9"}
+{"ts": 1765762460.25, "type": "serial", "source": "console-1", "data": {"text": "h\u00e9llo \"quoted\" \\ \u0001 \ud83d\ude00", "nested": {"b": [1, 2.0], "a": null}}, "hash": "ca24105d0b707b5aecdba98be3948d84"}

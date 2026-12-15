@@ -817,7 +817,7 @@ mod tests {
             .iter()
             .map(|d| Arc::new(d.reference().unwrap().manifest))
             .collect();
-        let legacy = crate::legacy::document(&crate::legacy::launcher_digest()).unwrap();
+        let legacy = crate::legacy::document(&crate::legacy::launcher_digest(), false).unwrap();
         RouteTable::new(caps, Arc::new(legacy.manifest))
     }
 

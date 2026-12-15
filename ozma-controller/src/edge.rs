@@ -22,7 +22,15 @@
 //! The launcher reverses 3 and 4 before the app sees the request. The
 //! pass-through is core-local configuration for the capability with ID
 //! `legacy` only; it is not a manifest field or a contract change, and is
-//! removed at C1 when the core authenticates.
+//! off whenever the core authenticates.
+//!
+//! With `--core-auth` (C1), steps 3 and 4 are replaced by
+//! [`ozma_controller_auth::edge::CoreEdge::prepare`]: the core authenticates
+//! for the route's class, answers 401/403 itself, forwards principal and
+//! scopes, and picks the tunnel path by class. The addresses are still
+//! carried (they are not credentials; handlers log and rate-limit by them).
+//! Core routes (`POST /api/v1/auth/token`, the user routes) go to the
+//! core's router, and with the IdP enabled so do the local-login routes.
 //!
 //! Requests that resolve to a route of a capability in the catalog
 //! ([`crate::selection`]) take the split path instead:
@@ -59,6 +67,8 @@ use ozma_capability::host::RouteLookup;
 use ozma_capability::manifest::Method;
 use ozma_capability::naming::valid_raw_path;
 use ozma_capability::Fault;
+use ozma_controller_auth::authn::PeerAddr;
+use ozma_controller_auth::edge::CoreEdge;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -106,12 +116,30 @@ impl Connected<IncomingStream<'_>> for ConnInfo {
     }
 }
 
+/// Core authentication at the edge (`--core-auth`).
+#[derive(Clone)]
+pub struct CoreAuthEdge {
+    pub prepare: CoreEdge,
+    /// `POST /auth/login`, `POST /auth/logout`, `GET /auth/userinfo` and
+    /// `GET /auth/jwks`, served by the core when the IdP is enabled.
+    pub local_login: Option<axum::Router>,
+}
+
+const LOCAL_LOGIN_ROUTES: [(&str, &str); 4] = [
+    ("POST", "/auth/login"),
+    ("POST", "/auth/logout"),
+    ("GET", "/auth/userinfo"),
+    ("GET", "/auth/jwks"),
+];
+
 /// The controller edge.
 #[derive(Clone)]
 pub struct ControllerEdge {
     pub edge: Edge,
-    /// Transitional credential pass-through for the `legacy` capability.
+    /// Transitional credential pass-through for the `legacy` capability
+    /// (on exactly when `core_auth` is `None`).
     pub legacy_passthrough: bool,
+    pub core_auth: Option<CoreAuthEdge>,
     /// Routing of catalog capabilities; `None` keeps B3's behaviour.
     pub split: Option<SplitEdge>,
 }
@@ -150,6 +178,18 @@ impl ControllerEdge {
     pub async fn dispatch(&self, conn: ConnInfo, mut req: Request) -> Response {
         if req.extensions().get::<ConnectInfo<ConnInfo>>().is_none() {
             req.extensions_mut().insert(ConnectInfo(conn));
+        }
+        if let Some(login) = self.core_auth.as_ref().and_then(|c| c.local_login.clone()) {
+            let (m, p) = (req.method().as_str(), req.uri().path());
+            if LOCAL_LOGIN_ROUTES.iter().any(|(lm, lp)| *lm == m && *lp == p) {
+                strip_carriers(req.headers_mut());
+                req.extensions_mut().insert(PeerAddr(conn.peer.ip()));
+                use tower::ServiceExt;
+                return match login.oneshot(req).await {
+                    Ok(r) => r,
+                    Err(e) => match e {},
+                };
+            }
         }
         if let Some(split) = &self.split {
             if let Some(kind) = split_kind(split, &req) {
@@ -265,14 +305,18 @@ impl ControllerEdge {
         if query.as_deref().is_some_and(|q| q.chars().count() > MAX_QUERY_CHARS) {
             return Err(detail(StatusCode::URI_TOO_LONG, "query too long"));
         }
-        let headers = req.headers_mut();
-        let carried: Vec<HeaderName> = headers
-            .keys()
-            .filter(|n| n.as_str().starts_with(CARRIER_PREFIX))
-            .cloned()
-            .collect();
-        for name in carried {
-            headers.remove(name);
+        strip_carriers(req.headers_mut());
+        if let Some(core) = &self.core_auth {
+            let core_route = Method::parse(req.method().as_str()).is_some_and(|m| self.edge.host.is_core_route(m, &path));
+            let mut req = if core_route {
+                req.extensions_mut().insert(PeerAddr(conn.peer.ip()));
+                req
+            } else {
+                core.prepare.prepare(req, conn.peer, plain_path(&path))?
+            };
+            add_addresses(req.headers_mut(), conn);
+            check_head(req.headers(), req.uri())?;
+            return Ok(req);
         }
         let upgrade = req.method() == axum::http::Method::GET
             && req
@@ -301,13 +345,7 @@ impl ControllerEdge {
         }
         if self.legacy_passthrough {
             carry_credentials(req.headers_mut());
-            let h = req.headers_mut();
-            h.insert(CLIENT_HOST_HEADER, header_value(&conn.peer.ip().to_string()));
-            h.insert(CLIENT_PORT_HEADER, header_value(&conn.peer.port().to_string()));
-            if let Some(local) = conn.local {
-                h.insert(SERVER_HOST_HEADER, header_value(&local.ip().to_string()));
-                h.insert(SERVER_PORT_HEADER, header_value(&local.port().to_string()));
-            }
+            add_addresses(req.headers_mut(), conn);
         }
         check_head(req.headers(), req.uri())?;
         Ok(req)
@@ -379,6 +417,29 @@ fn legacy_scope_denied(scope: ozma_capability::scopes::Scope) -> Response {
         .into_response()
 }
 
+/// Remove every client-sent `x-ozma-legacy-*` header.
+fn strip_carriers(headers: &mut HeaderMap) {
+    let carried: Vec<HeaderName> = headers
+        .keys()
+        .filter(|n| n.as_str().starts_with(CARRIER_PREFIX))
+        .cloned()
+        .collect();
+    for name in carried {
+        headers.remove(name);
+    }
+}
+
+/// The TCP peer and local address the Python controller reads as
+/// `request.client` / `scope["server"]`.
+fn add_addresses(h: &mut HeaderMap, conn: ConnInfo) {
+    h.insert(CLIENT_HOST_HEADER, header_value(&conn.peer.ip().to_string()));
+    h.insert(CLIENT_PORT_HEADER, header_value(&conn.peer.port().to_string()));
+    if let Some(local) = conn.local {
+        h.insert(SERVER_HOST_HEADER, header_value(&local.ip().to_string()));
+        h.insert(SERVER_PORT_HEADER, header_value(&local.port().to_string()));
+    }
+}
+
 /// A raw path some `legacy` template matches as received.
 pub fn plain_path(path: &str) -> bool {
     path.len() > 1
@@ -440,7 +501,7 @@ mod tests {
 
     fn edge() -> ControllerEdge {
         let host = Host::new(
-            HostConfig::new(crate::legacy::core_descriptor()),
+            HostConfig::new(crate::legacy::core_descriptor(false)),
             ManifestVerifier::default_policy(&[]).unwrap(),
             Arc::new(NoCoreService),
         );
@@ -448,6 +509,7 @@ mod tests {
             edge: Edge::new(host, Arc::new(Anonymous)),
             legacy_passthrough: true,
             split: None,
+            core_auth: None,
         }
     }
 
