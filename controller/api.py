@@ -9033,6 +9033,35 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         import httpx
 
         host, port = endpoint
+        core_request = getattr(state, "core_node_http", None)
+        if core_request is not None:
+            if node is None:
+                raise HTTPException(status_code=404, detail="Node not found")
+            try:
+                response = await core_request(
+                    node.id,
+                    method,
+                    "/codec",
+                    headers=(
+                        {"Content-Type": "application/json"}
+                        if method == "POST"
+                        else None
+                    ),
+                    body=json.dumps(body or {}).encode() if method == "POST" else None,
+                    timeout=5.0,
+                )
+            except Exception as error:
+                raise HTTPException(
+                    status_code=502, detail=f"Node unreachable: {error}"
+                ) from error
+            try:
+                content = json.loads(response.content)
+            except (ValueError, UnicodeDecodeError):
+                content = {
+                    "detail": response.text or f"Node returned HTTP {response.status_code}"
+                }
+            return JSONResponse(status_code=response.status_code, content=content)
+
         url = _node_api_url(host, port, "/codec")
         headers = _node_headers(node)
         try:

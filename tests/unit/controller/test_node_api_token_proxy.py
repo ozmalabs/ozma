@@ -26,7 +26,7 @@ import api as controller_api
 from device_metrics import MetricSource, MetricsCollector
 from scenarios import ScenarioManager
 from state import AppState, NodeInfo
-from stream import StreamManager
+from stream import StreamManager, _RemoteStream
 
 pytestmark = pytest.mark.unit
 
@@ -3595,6 +3595,44 @@ def test_codec_proxy_passes_node_401_through(fake_node, tmp_path):
     assert response.status_code == 401
     assert response.json() == {"ok": False, "error": "unauthorized"}
     assert TOKEN not in response.text
+
+
+def test_remote_stream_codec_query_uses_core_gateway(fake_node, tmp_path):
+    from types import SimpleNamespace
+
+    calls = []
+
+    async def node_http(node_id, method, path, **kwargs):
+        calls.append((node_id, method, path, kwargs))
+        return SimpleNamespace(
+            status_code=200,
+            content=b'{"codec":"h264","available":[]}',
+            text='{"codec":"h264","available":[]}',
+        )
+
+    state = AppState()
+    node = _node(fake_node.server_address[1], api_token="node-secret")
+    state.nodes[NODE_ID] = node
+    streams = StreamManager(state)
+    streams._captures[NODE_ID] = _RemoteStream(
+        NODE_ID, f"http://127.0.0.1:{fake_node.server_address[1]}/stream.m3u8"
+    )
+    state.core_node_http = node_http
+    app = build_app(
+        state,
+        ScenarioManager(tmp_path / "scenarios.json", state),
+        streams=streams,
+        node_api_token=TOKEN,
+    )
+
+    response = _client(app).get(f"/api/v1/streams/{NODE_ID}/codec")
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {"codec": "h264", "available": []}
+    assert calls == [
+        (NODE_ID, "GET", "/codec", {"headers": None, "body": None, "timeout": 5.0})
+    ]
+    assert fake_node.requests == []
 
 
 @pytest.mark.parametrize(
