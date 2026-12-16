@@ -940,6 +940,50 @@ impl SupervisorBackend for NativeProcessBackend {
 mod tests {
     use super::*;
 
+    struct RecordingBackend {
+        native: NativeProcessBackend,
+        spawns_calls: Arc<std::sync::atomic::AtomicUsize>,
+        views_calls: Arc<std::sync::atomic::AtomicUsize>,
+    }
+
+    impl WorkloadBackend for RecordingBackend {
+        fn capabilities(&self) -> ozma_capability::workload::BackendCapabilities {
+            self.native.capabilities()
+        }
+        fn inspect(&mut self, id: &WorkloadId) -> Result<ozma_capability::workload::WorkloadObserved, WorkloadError> {
+            self.native.inspect(id)
+        }
+        fn apply(&mut self, desired: &WorkloadDesired) -> Result<(), WorkloadError> {
+            self.native.apply(desired)
+        }
+        fn prepare_launch(&mut self, id: &WorkloadId, secret: LaunchSecret) -> Result<(), WorkloadError> {
+            self.native.prepare_launch(id, secret)
+        }
+    }
+
+    impl SupervisorBackend for RecordingBackend {
+        fn generation_high_water(&self) -> u64 { self.native.generation_high_water() }
+        fn report(&self) -> CapabilityReport { self.native.report() }
+        fn stop_timeouts(&self) -> (Duration, Duration) { (self.native.config().stop_grace, self.native.config().kill_wait) }
+        fn claim(&mut self, capability: &str) -> Result<Claim, WorkloadError> { self.native.claim(capability) }
+        fn pid(&self, id: &WorkloadId) -> Option<u32> { self.native.pid(id) }
+        fn prune(&mut self, capability: &str, generation: u64) { self.native.prune(capability, generation) }
+        fn rotate_logs(&self, capability: &str) { self.native.rotate_logs(capability) }
+        fn refresh(&mut self, id: &WorkloadId) -> Result<Exit, WorkloadError> { self.native.refresh(id) }
+        fn begin_stop(&mut self, id: &WorkloadId, requested: bool) -> Result<(), WorkloadError> { self.native.begin_stop(id, requested) }
+        fn signal(&mut self, id: &WorkloadId, signal: i32) -> Result<Exit, WorkloadError> { self.native.signal(id, signal) }
+        fn give_up(&mut self, id: &WorkloadId, reason: &str) -> Result<(), WorkloadError> { self.native.give_up(id, reason) }
+        fn fence_unclaimed(&mut self, keep: &BTreeSet<String>) -> Result<Vec<WorkloadId>, WorkloadError> { self.native.fence_unclaimed(keep) }
+        fn views(&self) -> Vec<WorkloadView> {
+            self.views_calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            self.native.views()
+        }
+        fn spawns(&self, capability: &str) -> u64 {
+            self.spawns_calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            self.native.spawns(capability)
+        }
+    }
+
     #[test]
     fn backoff_grows_and_is_capped() {
         let p = RestartPolicy {
@@ -958,5 +1002,37 @@ mod tests {
             let d = j.backoff(2);
             assert!(d >= Duration::from_millis(100) && d <= Duration::from_millis(300));
         }
+    }
+
+    #[tokio::test]
+    async fn supervisor_uses_injected_backend_for_queries_and_fencing() {
+        let dir = tempfile::tempdir().unwrap();
+        let native = NativeProcessBackend::open(
+            crate::native::NativeConfig::new(dir.path()),
+            crate::spec::LaunchRegistry::default(),
+        ).unwrap();
+        let spawns_calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let views_calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let backend = RecordingBackend {
+            native,
+            spawns_calls: spawns_calls.clone(),
+            views_calls: views_calls.clone(),
+        };
+        let core = ozma_capability::set::CoreDescriptor::from_value(&serde_json::json!({
+            "contract": {"major": 1, "minor": 0}, "contracts": [], "topics": [], "reserved_routes": []
+        })).unwrap();
+        let host = Host::new(
+            ozma_capability::host::HostConfig::new(core),
+            ozma_capability::signing::ManifestVerifier::default_policy(&[]).unwrap(),
+            Arc::new(ozma_capability::host::NoCoreService),
+        );
+        let supervisor = Supervisor::new(host, backend, SupervisorConfig::default());
+
+        assert_eq!(supervisor.spawns("demo").await.unwrap(), 0);
+        assert!(supervisor.workloads().await.unwrap().is_empty());
+        assert!(supervisor.fence_unclaimed().await.unwrap().is_empty());
+        assert_eq!(spawns_calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert_eq!(views_calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+        supervisor.detach().await;
     }
 }
