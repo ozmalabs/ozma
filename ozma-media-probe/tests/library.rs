@@ -65,6 +65,12 @@ fn gpu_order_matches_python_m0_vectors() {
             "{}",
             case["id"]
         );
+        assert_eq!(
+            needs_pci_order(encoder, command_ref),
+            case["needs_pci_order"],
+            "{}",
+            case["id"]
+        );
 
         let source_environment: BTreeMap<OsString, OsString> = case["source_environment"]
             .as_object()
