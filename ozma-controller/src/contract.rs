@@ -31,6 +31,17 @@ pub const MDNS_DELTA_JSON: &str = include_str!("../capabilities/core/mdns-delta.
 /// The core contract minor this core serves.
 pub const CORE_MINOR: u32 = 6;
 
+/// Proposed delta C42-STREAMED-SEAL (C4.2): the streamed forms of
+/// `secrets.seal` and `secrets.unseal`, as `rpc-stream.<method>.request`
+/// and `.response` definitions merged beside the contract's own. Not part
+/// of the generated contract copy (which stays byte-identical).
+pub const STREAMED_DELTA_JSON: &str = include_str!("../capabilities/core-delta/c42-streamed-seal.schema.json");
+
+/// Core methods that take a streamed request body, besides `nodes.http`
+/// (whose streamed form is in the contract): checked against
+/// `rpc-stream.<method>.request`.
+pub const STREAMED_DELTA_METHODS: &[&str] = &["secrets.seal", "secrets.unseal"];
+
 /// Who may call an operation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Callers {
@@ -138,11 +149,15 @@ pub struct Schema {
 impl Schema {
     fn new() -> Self {
         let v: Value = serde_json::from_str(SCHEMA_JSON).expect("embedded contract.schema.json");
-        let delta: Value = serde_json::from_str(MDNS_DELTA_JSON).expect("embedded mdns-delta.schema.json");
         let mut defs = v["$defs"].as_object().cloned().unwrap_or_default();
-        for (k, d) in delta["$defs"].as_object().cloned().unwrap_or_default() {
-            // Additive only: the delta never replaces a contract definition.
-            defs.entry(k).or_insert(d);
+        for (source, name) in [
+            (MDNS_DELTA_JSON, "mdns-delta.schema.json"),
+            (STREAMED_DELTA_JSON, "C42 delta"),
+        ] {
+            let delta: Value = serde_json::from_str(source).expect(name);
+            for (k, d) in delta["$defs"].as_object().cloned().unwrap_or_default() {
+                assert!(defs.insert(k.clone(), d).is_none(), "duplicate core definition: {k}");
+            }
         }
         Schema {
             defs,
@@ -191,6 +206,20 @@ impl Schema {
     }
 }
 
+impl Schema {
+    /// The request rule for a call with a streamed body: `nodes.http` keeps
+    /// its contract schema; the C42 methods use their streamed form.
+    pub fn check_streamed_request(&self, method: &str, args: &Map<String, Value>) -> Result<(), FaultError> {
+        if !STREAMED_DELTA_METHODS.contains(&method) {
+            return self.check_request(method, args);
+        }
+        match self.check(&format!("rpc-stream.{method}.request"), &Value::Object(args.clone())) {
+            Some(Err(e)) => Err(FaultError::new(Fault::InvalidRequest, format!("{method} (streamed): {e}"))),
+            _ => Ok(()),
+        }
+    }
+}
+
 pub fn schema() -> &'static Schema {
     static S: OnceLock<Schema> = OnceLock::new();
     S.get_or_init(Schema::new)
@@ -226,6 +255,7 @@ mod tests {
     }
 
     #[test]
+<<<<<<< HEAD
     fn the_mdns_delta_is_additive_and_checked() {
         let base: Value = serde_json::from_str(SCHEMA_JSON).unwrap();
         let delta: Value = serde_json::from_str(MDNS_DELTA_JSON).unwrap();
@@ -243,5 +273,25 @@ mod tests {
         let ev = json!({"service_type": "_ozma-ctrl._tcp.local.", "instance": "p._ozma-ctrl._tcp.local.", "change": "added",
                         "service": {"instance": "p._ozma-ctrl._tcp.local.", "host": "p.local.", "port": 7380, "addresses": ["192.0.2.1"], "txt": {"k": "v", "f": null}}});
         assert!(schema().check("event.org.ozma.controller.core.mdns.service_changed", &ev).unwrap().is_ok());
+=======
+    fn streamed_seal_requests_are_checked_against_the_delta() {
+        let args = |v: Value| v.as_object().unwrap().clone();
+        let h = "sh-0123456789abcdef0123456789abcdef";
+        assert!(schema().check_streamed_request("secrets.seal", &args(json!({"handle": h, "content_length": 5}))).is_ok());
+        assert!(schema().check_streamed_request("secrets.seal", &args(json!({"handle": h}))).is_err(), "content_length required");
+        assert!(schema().check_streamed_request("secrets.seal", &args(json!({"handle": h, "content_length": 5, "plaintext_b64": ""}))).is_err());
+        assert!(schema().check_streamed_request("secrets.seal", &args(json!({"handle": h, "content_length": 5, "usage": "mac-key"}))).is_err());
+        assert!(schema().check_streamed_request("secrets.unseal", &args(json!({"handle": h, "content_length": 5, "aad_b64": ""}))).is_ok());
+        assert!(schema().check_streamed_request("secrets.unseal", &args(json!({"handle": h, "sealed": "x", "content_length": 1}))).is_err());
+        // Inline forms unchanged.
+        assert!(schema().check_request("secrets.seal", &args(json!({"handle": h, "content_length": 5}))).is_err());
+        assert!(schema().check_request("secrets.seal", &args(json!({"handle": h, "plaintext_b64": ""}))).is_ok());
+        // The delta's limits are the key store's.
+        let max = |d: &str| schema().def(d).unwrap()["properties"]["content_length"]["maximum"].as_u64().unwrap();
+        assert_eq!(max("rpc-stream.secrets.seal.request"), ozma_controller_keystore::stream::MAX_STREAM_BYTES);
+        assert_eq!(max("rpc-stream.secrets.unseal.request"), ozma_controller_keystore::stream::MAX_STREAM_SEALED_BYTES);
+        // The contract copy itself is unchanged by the merge.
+        assert!(!SCHEMA_JSON.contains("rpc-stream."));
+>>>>>>> controller-migration/c4-2-streamed-seal
     }
 }

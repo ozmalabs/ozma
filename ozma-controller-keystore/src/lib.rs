@@ -67,6 +67,7 @@ pub mod secrets;
 pub mod service;
 pub mod signing;
 pub mod store;
+pub mod stream;
 pub mod zk_store;
 mod util;
 

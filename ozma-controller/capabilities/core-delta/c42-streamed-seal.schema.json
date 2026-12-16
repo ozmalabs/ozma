@@ -1,0 +1,63 @@
+{
+  "$comment": "Proposed core contract delta C42-STREAMED-SEAL (plan node C4.2), additive to org.ozma.controller.core 1.5. Not part of the generated contract: the core checks streamed secrets.seal / secrets.unseal calls against these definitions until the contract adopts them (ozma-controller/gate/C42-RESULTS.md, Contract delta). Definitions reference the core contract's $defs (secretHandle).",
+  "$defs": {
+    "rpc-stream.secrets.seal.request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["handle", "content_length"],
+      "description": "secrets.seal with `streamed: true`: the plaintext follows as stream data frames instead of `plaintext_b64`, ended by `close`.",
+      "x-ozma-minor": 6,
+      "properties": {
+        "handle": {"$ref": "#/$defs/secretHandle"},
+        "content_length": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1073741824,
+          "description": "The plaintext's length in bytes. A body of another length, or one aborted or ended without close, is invalid_request; over the maximum resource_exhausted."
+        },
+        "aad_b64": {"type": "string", "maxLength": 5464},
+        "usage": {"const": "data", "default": "data", "description": "mac-key values are sealed inline only."}
+      }
+    },
+    "rpc-stream.secrets.seal.response": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["streamed", "algorithm", "key_id", "sealed_format", "sealed_length"],
+      "description": "Answer to a streamed seal with `response_stream: true`, given after the body's close; the sealed bytes follow as data frames. Without response_stream the answer is rpc.secrets.seal.response when the plaintext is at most 16 KiB, else resource_exhausted.",
+      "x-ozma-minor": 6,
+      "properties": {
+        "streamed": {"const": true},
+        "algorithm": {"type": "string"},
+        "key_id": {"type": "string"},
+        "sealed_format": {
+          "enum": ["nonce-ct", "json-v1"],
+          "description": "nonce-ct: the frames are nonce ‖ ciphertext ‖ tag (camera profile, cameras.footage/footage); the single-shot `sealed` of the same message is their standard base64. json-v1: the frames are the UTF-8 text of the single-shot `sealed` value itself."
+        },
+        "sealed_length": {"type": "integer", "minimum": 0, "description": "Total bytes of the data frames that follow."}
+      }
+    },
+    "rpc-stream.secrets.unseal.request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["handle", "content_length"],
+      "description": "secrets.unseal with `streamed: true`: the sealed bytes (in the handle's sealed_format) follow as stream data frames instead of `sealed`, ended by `close`.",
+      "x-ozma-minor": 6,
+      "properties": {
+        "handle": {"$ref": "#/$defs/secretHandle"},
+        "content_length": {"type": "integer", "minimum": 0, "maximum": 1431659884},
+        "aad_b64": {"type": "string", "maxLength": 5464}
+      }
+    },
+    "rpc-stream.secrets.unseal.response": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["streamed", "plaintext_length"],
+      "description": "Answer to a streamed unseal with `response_stream: true`, given only after the whole ciphertext authenticated; the plaintext follows as data frames. A stream that ends with a close code other than none is not valid plaintext. Without response_stream the answer is rpc.secrets.unseal.response when the plaintext is at most 16 KiB, else resource_exhausted.",
+      "x-ozma-minor": 6,
+      "properties": {
+        "streamed": {"const": true},
+        "plaintext_length": {"type": "integer", "minimum": 0}
+      }
+    }
+  }
+}

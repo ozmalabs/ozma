@@ -463,11 +463,18 @@ impl CoreClient {
         );
         let sent = if call.response_stream { Sent::RpcStream } else { Sent::Rpc };
         let (answered_tx, answered_rx) = watch::channel(None::<u16>);
+        // Body frames go out only after the call itself was written: the
+        // core attaches the body's feed when it reads the call, and drops
+        // frames of a stream it does not know yet.
+        let (written_tx, written_rx) = oneshot::channel::<()>();
         let pump = call.body.map(|mut body| {
             let out = StreamOut::new(&request_id, inner.window(), timeout_ms);
             let port = inner.clone();
             let mut answered = answered_rx.clone();
             crate::spawn_named("ozma-capability-call-body", async move {
+                if written_rx.await.is_err() {
+                    return;
+                }
                 loop {
                     tokio::select! {
                         next = body.recv() => match next {
@@ -491,7 +498,7 @@ impl CoreClient {
                 }
             })
         });
-        let result = inner.request(env, sent, timeout_ms).await;
+        let result = inner.request_then(env, sent, timeout_ms, Some(written_tx)).await;
         if let Some(pump) = &pump {
             if !pump.is_finished() {
                 let code = match &result {
@@ -637,11 +644,20 @@ impl Inner {
     }
 
     async fn request(&self, env: RequestEnvelope, sent: Sent, timeout_ms: u64) -> Result<Value, FaultError> {
+        self.request_then(env, sent, timeout_ms, None).await
+    }
+
+    /// [`Self::request`], signalling `written` once the request frame is on
+    /// the connection (a streamed call's body may follow from then on).
+    async fn request_then(&self, env: RequestEnvelope, sent: Sent, timeout_ms: u64, written: Option<oneshot::Sender<()>>) -> Result<Value, FaultError> {
         let (tx, rx) = oneshot::channel();
         self.outstanding.insert(&env.request_id, sent, Waiter::Result(tx));
         if let Err(e) = self.writer.request(&env).await {
             self.outstanding.forget(&env.request_id);
             return Err(e);
+        }
+        if let Some(w) = written {
+            let _ = w.send(());
         }
         match tokio::time::timeout(Duration::from_millis(timeout_ms), rx).await {
             Ok(Ok(Ok(v))) => Ok(v),

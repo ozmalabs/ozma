@@ -87,7 +87,7 @@ pub enum Profile {
     CameraSegmentV2,
 }
 
-/// A secret's key. Bytes stay in the crate.
+/// A secret's key. Bytes stay in this module.
 pub(crate) struct SecretKey {
     pub(crate) name: String,
     key: Zeroizing<Vec<u8>>,
@@ -105,7 +105,7 @@ impl SecretKey {
         }
     }
 
-    fn aad(&self, alg: &str, caller: &[u8]) -> Vec<u8> {
+    pub(crate) fn aad(&self, alg: &str, caller: &[u8]) -> Vec<u8> {
         let mut a = SEAL_DOMAIN.to_vec();
         for part in [self.name.as_bytes(), alg.as_bytes(), self.key_id.as_bytes()] {
             a.extend_from_slice(part);
@@ -179,6 +179,73 @@ impl SecretKey {
                 providers().open(&alg("chacha20-poly1305"), &self.key, &raw[..12], caller_aad, &raw[12..]).map_err(|_| fail())
             }
         }
+    }
+
+    /// The streamed form of this key's seal (C4.2): the algorithm and the
+    /// layout of the sealed bytes on the stream. `Err` for a policy
+    /// algorithm with no incremental implementation here.
+    pub(crate) fn stream_alg(&self) -> Result<crate::stream::StreamAlg, KeyError> {
+        crate::stream::StreamAlg::parse(self.algorithm())
+            .ok_or_else(|| KeyError::Invalid(format!("{} has no streamed form", self.algorithm())))
+    }
+
+    /// A fresh random nonce for [`Self::stream_aead`].
+    pub(crate) fn stream_nonce(&self) -> Result<Vec<u8>, KeyError> {
+        let mut nonce = vec![0u8; self.stream_alg()?.nonce_len()];
+        rng(&mut nonce)?;
+        Ok(nonce)
+    }
+
+    /// The incremental AEAD for one streamed message, with the same
+    /// associated data as [`Self::seal`] / [`Self::unseal`]: the caller's
+    /// AAD for the camera profile, the bound `aad(alg, caller)` for the
+    /// policy profile. The key bytes are copied into the cipher state only.
+    pub(crate) fn stream_aead(&self, alg: &str, nonce: &[u8], caller_aad: &[u8]) -> Result<crate::stream::StreamAead, KeyError> {
+        let a = crate::stream::StreamAlg::parse(alg).ok_or_else(|| KeyError::Invalid(format!("{alg} has no streamed form")))?;
+        match self.profile {
+            Profile::Policy => crate::stream::StreamAead::new(a, &self.key, nonce, &self.aad(alg, caller_aad)),
+            Profile::CameraSegmentV2 => crate::stream::StreamAead::new(a, &self.key, nonce, caller_aad),
+        }
+    }
+
+    /// The layout of the sealed bytes on a stream for `nonce`: the camera
+    /// profile's raw `nonce ‖ ct ‖ tag`, or the policy profile's JSON text
+    /// split around the `ct` value, built by the same serializer as
+    /// [`Self::seal`] so the streamed text is byte-identical to it.
+    pub(crate) fn stream_format(&self, nonce: &[u8]) -> crate::stream::SealedFormat {
+        match self.profile {
+            Profile::CameraSegmentV2 => crate::stream::SealedFormat::NonceCt,
+            Profile::Policy => {
+                const MARK: &str = "@@C42-CT@@";
+                let text = json!({"v": 1, "alg": self.algorithm(), "kid": self.key_id, "nonce": B64.encode(nonce), "ct": MARK}).to_string();
+                let (prefix, suffix) = text.split_once(MARK).expect("marker present");
+                crate::stream::SealedFormat::JsonV1 { prefix: prefix.to_string(), suffix: suffix.to_string() }
+            }
+        }
+    }
+
+    /// Check a streamed policy envelope's members (the text around `ct`,
+    /// with `ct` empty) as [`Self::unseal`] does; returns the algorithm and
+    /// the nonce.
+    pub(crate) fn stream_envelope(&self, members: &str) -> Result<(String, Vec<u8>), KeyError> {
+        let fail = || KeyError::Decrypt("sealed data does not open under this secret (wrong secret, aad or tampered)".into());
+        let v: Value = serde_json::from_str(members).map_err(|_| fail())?;
+        if v.get("v").and_then(Value::as_u64) != Some(1) || v.get("ct").and_then(Value::as_str) != Some("") {
+            return Err(fail());
+        }
+        let a = v.get("alg").and_then(Value::as_str).ok_or_else(fail)?;
+        if policy().check(a, Purpose::Aead, now_secs()).is_err() {
+            return Err(KeyError::Decrypt(format!("sealed data uses {a}, which the crypto policy does not allow")));
+        }
+        let alg = crate::stream::StreamAlg::parse(a).ok_or_else(|| KeyError::Invalid(format!("{a} has no streamed form")))?;
+        if v.get("kid").and_then(Value::as_str) != Some(self.key_id.as_str()) {
+            return Err(fail());
+        }
+        let nonce = B64.decode(v.get("nonce").and_then(Value::as_str).ok_or_else(fail)?).map_err(|_| fail())?;
+        if nonce.len() != alg.nonce_len() {
+            return Err(fail());
+        }
+        Ok((a.to_string(), nonce))
     }
 
     #[cfg(test)]
