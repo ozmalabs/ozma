@@ -144,9 +144,11 @@ are integrated and evidenced.
 
 Run the cross-process check by building the endpoint in the OzmaOS workspace
 with `cargo build -p ozmad --features qemu-smoke --bin o1-p2-dev-endpoint`, then
-running `OZMA_O1_DEV_ENDPOINT_BIN=/absolute/path/to/o1-p2-dev-endpoint cargo test
--p ozma-capability-workload --test ozmad_o1_dev_endpoint -- --ignored --nocapture`
-in this controller workspace.
+running `OZMA_O1_DEV_ENDPOINT_BIN=/absolute/path/to/o1-p2-dev-endpoint
+OZMA_O1_DEV_EVIDENCE_PATH=/absolute/path/to/o1-p2-dev-endpoint-audit.json cargo
+test -p ozma-capability-workload --test ozmad_o1_dev_endpoint -- --ignored
+--nocapture` in this controller workspace. The retained audit from the passing
+run is `ozma-capability-workload/evidence/o1-p2-dev-endpoint-audit.json`.
 
 ## Behaviour
 

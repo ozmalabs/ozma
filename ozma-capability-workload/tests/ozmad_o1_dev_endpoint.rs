@@ -221,6 +221,18 @@ fn actual_o1_client_replays_committed_prepare_after_backend_reopen() {
         );
         thread::sleep(Duration::from_millis(10));
     };
+    if let Some(evidence_path) = std::env::var_os("OZMA_O1_DEV_EVIDENCE_PATH") {
+        let evidence_path = PathBuf::from(evidence_path);
+        let parent = evidence_path
+            .parent()
+            .expect("evidence output path has a parent");
+        fs::create_dir_all(parent).unwrap();
+        fs::write(
+            evidence_path,
+            serde_json::to_vec_pretty(&audit).expect("serialize endpoint audit"),
+        )
+        .unwrap();
+    }
     eprintln!("O1 endpoint audit: {audit}");
     assert_eq!(audit["mode"], "qemu-smoke-synthetic-owner");
     assert_eq!(audit["receipt_executed"], 9);
