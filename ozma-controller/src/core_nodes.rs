@@ -429,7 +429,6 @@ impl NodeService {
     pub async fn call(&self, call: &CoreCall) -> Result<Value, FaultError> {
         let caller = call.caller.capability.as_str();
         let args = &call.args;
-        let legacy = caller == crate::legacy::LEGACY_ID;
         match call.method.as_str() {
             "nodes.list" => {
                 only(args, &[])?;
