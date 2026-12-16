@@ -650,7 +650,12 @@ Default paths per tier:
   only for whole-product rollback. It also found the hardware-parity API
   accepted caller-supplied node URLs and bearer tokens; capability mode now
   resolves origins to registered nodes and uses one-use exact-path gateway
-  handles, while direct Python keeps its existing client. C6.1 remains
+  handles, while direct Python keeps its existing client. Review then found
+  that the gateway used core authority without applying the caller's per-node
+  permission. Capability gateway calls now apply the node-session `use`
+  policy (owned nodes require node `use`; contexts without a user identity
+  require controller `admin`) before dispatch. The direct-Python rollback
+  client path is unchanged. C6.1 remains
   open for the full authenticated-caller audit and C6 gate. The source scan
   now classifies shared node-header sites as core-adapted or rollback-only,
   confirms token-management routes are Rust-reserved, and documents the
@@ -663,6 +668,9 @@ Default paths per tier:
   `c788f0404` (HLS gateway), `8a3911933`/`b19e73464` (registered-node
   hardware-parity gateway and ambiguity rejection), `fb5e5b0ee` (static caller
   audit), and `791d28e2e` (warning-free Rust check).
+  Commit `de84d3b67` applies the per-node authorization check to capability
+  hardware-parity gateway calls. `python3 -m py_compile` for the changed API
+  modules and `git diff --check` pass; no C6 tests or full gate were run.
   The C6.1 branch now includes the B1.2 ABI 1.4 host series (`ce83eaa8f`…
   `0361e2029`) and request-bound serial/video/MJPEG edge forwarding
   (`771ca387e`). The capability host vectors, B5 suites, revision 4–7 tests,
