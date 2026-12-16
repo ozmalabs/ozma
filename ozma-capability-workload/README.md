@@ -46,7 +46,11 @@ let report = supervisor.report();                           // enforcement, pers
 ## Candidate Ozmad O1 adapter
 
 On Linux, `OzmadWorkloadBackend` sends the O1 schema-v3 framed request to a
-configured local socket and authenticates its peer. Other Unix targets reject
+configured local socket and authenticates its peer. The OzmaOS development
+runtime listens at `/run/ozma/capability-control.sock`; its current handler
+denies all requests after forwarding them through the existing broker owner
+queue (capacity 16). This exercises transport and owner-thread serialization,
+not lifecycle effects. Other Unix targets reject
 the request because this peer check is not implemented there. A trusted caller
 registers an `OzmadWorkloadBinding` that preserves qualified principal, instance, session,
 dispatch, generation, manifest digest, artifact digest and O1 authorization
@@ -57,7 +61,9 @@ the same token for a stable request ID after an uncertain reply. `pg1_`
 provider-effect grants are not accepted by this adapter.
 
 Prepare/start/stop request IDs are deterministic over the exact dispatch,
-workload, generation, revision and operation. The adapter caches each control
+workload, generation, revision and operation. Cancel and revoke use stable IDs
+scoped to the dispatch and generation. Cancel reaches O1 and succeeds only
+after the backend confirms fence and drain release. The adapter caches each control
 credential for exact in-process replay, zeroizes it on drop, verifies the O1
 response request ID/schema, and checks dispatch/workload/revision/generation
 binding in observations. It maps controller revisions locally without
@@ -76,8 +82,9 @@ registry and verifier substrate (`c1ab509`): it stores token hashes, validates
 the trusted issuer/provider and dispatch-bound claims, and applies boot-epoch,
 expiry and revocation checks. Commit `b6e1454` makes issuance require a verified
 controller context built from opaque peer credentials captured from the
-accepted Unix socket. These changes provide trusted primitives; they do not
-install an issuance transport or production O1 listener/owner loop. The
+accepted Unix socket. These changes provide trusted primitives; the development
+listener remains deny-all and does not have the authenticated authorizer,
+effect receipt composition, or grant issuance transport connected. The
 adapter's `O1ControlGrantSource` still has no wired production implementation.
 
 The adapter's local state path is owner-checked and single-writer. It stores
@@ -114,10 +121,10 @@ The source review found additional joined-run blockers in both trees:
   with no wired production implementation. OzmaOS supplies a root-owned
   issuer/verifier registry substrate and fd-derived authenticated peer context,
   but no issuance transport or owner-loop composition.
-* OzmaOS has transport and authorizer traits, but production `main` does not
-  install the O1 listener/owner queue. Its new trusted authorizer yields
-  `AuthorizedCapabilityControl`; the development lifecycle handler consumes
-  `AuthorizedCapabilityLifecycle`. No production resolver joins those
+* OzmaOS has a local O1 listener and forwards requests through the existing
+  owner queue, but its development handler denies all requests. Its trusted
+  authorizer yields `AuthorizedCapabilityControl`; the development lifecycle
+  handler consumes `AuthorizedCapabilityLifecycle`. No resolver joins those
   contexts, the receipt journal and workload effects. Lost issuance replies,
   authenticated revocation, and grant/revocation journal compaction also need
   explicit service policies.

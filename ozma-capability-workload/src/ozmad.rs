@@ -584,7 +584,19 @@ impl<C: O1ControlGrantSource> WorkloadBackend for OzmadWorkloadBackend<C> {
     }
 
     fn cancel_launch(&mut self, id: &WorkloadId) -> Result<(), WorkloadError> {
-        self.binding(id)?;
+        let binding = self.binding(id)?.clone();
+        let cancel_id = Self::stable_request_id(&binding, 0, O1Operation::Cancel);
+        let cancelled = self.call_bound(id, O1Operation::Cancel, Some(&cancel_id))?;
+        validate_observation(&cancelled, &binding)?;
+        let disposition = cancelled
+            .get("effect")
+            .and_then(|effect| effect.get("disposition"))
+            .and_then(Value::as_str);
+        if disposition != Some("released") {
+            return Err(WorkloadError::Backend(
+                "Ozmad cancel has not confirmed fence and drain".into(),
+            ));
+        }
         Ok(())
     }
 }
@@ -1351,15 +1363,8 @@ mod tests {
             }
         });
         ready_rx.recv().unwrap();
-        let mut backend = OzmadWorkloadBackend::new(
-            &path,
-            dir.path().join("adapter-state.json"),
-            Duration::from_secs(1),
-            unsafe { libc::getuid() },
-            unsafe { libc::getgid() },
-            Credentials::default(),
-        )
-        .unwrap();
+        let credentials = Credentials::default();
+        let mut backend = new_backend(&dir, &path, credentials.clone());
         backend.bind_dispatch(binding.clone()).unwrap();
         let desired = WorkloadDesired {
             id: binding.workload_id.clone(),
@@ -1371,7 +1376,9 @@ mod tests {
             admission_reservation_id: None,
         };
         assert!(backend.apply(&desired).is_err());
-        backend.apply(&desired).unwrap();
+        drop(backend);
+        let mut reopened = new_backend(&dir, &path, credentials);
+        reopened.apply(&desired).unwrap();
         server.join().unwrap();
         let requests = seen.lock().unwrap();
         assert_eq!(requests.len(), 3);
@@ -1590,6 +1597,43 @@ mod tests {
             assert_eq!(backend.apply(&desired).is_ok(), expected_success);
             server.join().unwrap();
             assert_eq!(seen.lock().unwrap()[0]["operation"], "stop");
+            drop(dir);
+        }
+    }
+
+    #[test]
+    fn cancel_launch_uses_o1_and_waits_for_fence_and_drain_release() {
+        for (disposition, expected_success) in
+            [("released", true), ("pending_fence_or_drain", false)]
+        {
+            let (dir, path) = temporary_socket();
+            let binding = binding();
+            let seen = Arc::new(Mutex::new(Vec::new()));
+            let result = lifecycle_result(
+                &binding,
+                "stopped",
+                1,
+                serde_json::json!({
+                    "observed_stopped": true,
+                    "disposition": disposition,
+                    "desired_revision": 1,
+                }),
+            );
+            let server = serve_one(&path, result, seen.clone());
+            let mut backend = new_backend(&dir, &path, Credentials::default());
+            backend.bind_dispatch(binding.clone()).unwrap();
+            assert_eq!(
+                backend.cancel_launch(&binding.workload_id).is_ok(),
+                expected_success
+            );
+            server.join().unwrap();
+            let requests = seen.lock().unwrap();
+            assert_eq!(requests.len(), 1);
+            assert_eq!(requests[0]["operation"], "cancel");
+            assert_eq!(requests[0]["payload"]["dispatch_id"], binding.dispatch_id);
+            assert!(requests[0]["context"].get("provider_grant").is_none());
+            drop(requests);
+            drop(backend);
             drop(dir);
         }
     }
