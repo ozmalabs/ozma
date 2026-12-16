@@ -1,0 +1,26 @@
+{
+  "streams": [
+    {
+      "index": 0, "codec_type": "video", "codec_name": "hevc", "profile": "Main 10",
+      "width": 3840, "height": 2160, "avg_frame_rate": "24000/1001",
+      "pix_fmt": "yuv420p10le", "color_primaries": "bt2020",
+      "color_transfer": "smpte2084", "color_space": "bt2020nc", "color_range": "tv",
+      "side_data_list": [
+        {"side_data_type": "Mastering display metadata", "max_luminance": "1000 cd/m2"},
+        {"side_data_type": "Content light level metadata", "max_content": 1000}
+      ]
+    },
+    {
+      "index": 1, "codec_type": "audio", "codec_name": "eac3",
+      "profile": "Dolby Digital Plus", "sample_rate": "48000", "channels": 6,
+      "channel_layout": "5.1", "bit_rate": "768000", "tags": {"language": "eng"},
+      "disposition": {"comment": 0}
+    },
+    {
+      "index": 2, "codec_type": "subtitle", "codec_name": "hdmv_pgs_subtitle",
+      "tags": {"language": "eng"},
+      "disposition": {"default": 1, "forced": 0, "hearing_impaired": 1}
+    }
+  ],
+  "format": {"format_name": "matroska,webm", "duration": "125.5"}
+}

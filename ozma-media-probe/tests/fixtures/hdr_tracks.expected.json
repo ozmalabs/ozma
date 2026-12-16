@@ -1,0 +1,272 @@
+{
+  "audio_tracks": [
+    {
+      "bit_depth": 16,
+      "bitrate_bps": 768000,
+      "channel_layout": "5.1",
+      "channels": 6,
+      "codec": "eac3",
+      "evidence": {
+        "bitrate_bps": {
+          "basis": "probed",
+          "expires_at": "2026-12-12T11:00:00Z",
+          "observed_at": "2026-12-12T10:00:00Z",
+          "source": "ffprobe"
+        },
+        "channel_layout": {
+          "basis": "probed",
+          "expires_at": "2026-12-12T11:00:00Z",
+          "observed_at": "2026-12-12T10:00:00Z",
+          "source": "ffprobe"
+        },
+        "channels": {
+          "basis": "probed",
+          "expires_at": "2026-12-12T11:00:00Z",
+          "observed_at": "2026-12-12T10:00:00Z",
+          "source": "ffprobe"
+        },
+        "codec": {
+          "basis": "probed",
+          "expires_at": "2026-12-12T11:00:00Z",
+          "observed_at": "2026-12-12T10:00:00Z",
+          "source": "ffprobe"
+        },
+        "language": {
+          "basis": "probed",
+          "expires_at": "2026-12-12T11:00:00Z",
+          "observed_at": "2026-12-12T10:00:00Z",
+          "source": "ffprobe"
+        },
+        "profile": {
+          "basis": "probed",
+          "expires_at": "2026-12-12T11:00:00Z",
+          "observed_at": "2026-12-12T10:00:00Z",
+          "source": "ffprobe"
+        },
+        "sample_rate": {
+          "basis": "probed",
+          "expires_at": "2026-12-12T11:00:00Z",
+          "observed_at": "2026-12-12T10:00:00Z",
+          "source": "ffprobe"
+        },
+        "stream_index": {
+          "basis": "probed",
+          "expires_at": "2026-12-12T11:00:00Z",
+          "observed_at": "2026-12-12T10:00:00Z",
+          "source": "ffprobe"
+        }
+      },
+      "language": "eng",
+      "lossy": false,
+      "profile": "Dolby Digital Plus",
+      "sample_rate": 48000,
+      "schema_version": 2,
+      "stream_index": 1
+    }
+  ],
+  "container": "matroska,webm",
+  "duration_ms": 125500,
+  "evidence": {
+    "container": {
+      "basis": "probed",
+      "expires_at": "2026-12-12T11:00:00Z",
+      "observed_at": "2026-12-12T10:00:00Z",
+      "source": "ffprobe"
+    },
+    "duration_ms": {
+      "basis": "probed",
+      "expires_at": "2026-12-12T11:00:00Z",
+      "observed_at": "2026-12-12T10:00:00Z",
+      "source": "ffprobe"
+    }
+  },
+  "schema_version": 1,
+  "source_revision": "rev-1",
+  "subtitle_tracks": [
+    {
+      "codec": "hdmv_pgs_subtitle",
+      "default": true,
+      "evidence": {
+        "codec": {
+          "basis": "probed",
+          "expires_at": "2026-12-12T11:00:00Z",
+          "observed_at": "2026-12-12T10:00:00Z",
+          "source": "ffprobe"
+        },
+        "default": {
+          "basis": "probed",
+          "expires_at": "2026-12-12T11:00:00Z",
+          "observed_at": "2026-12-12T10:00:00Z",
+          "source": "ffprobe"
+        },
+        "forced": {
+          "basis": "probed",
+          "expires_at": "2026-12-12T11:00:00Z",
+          "observed_at": "2026-12-12T10:00:00Z",
+          "source": "ffprobe"
+        },
+        "hearing_impaired": {
+          "basis": "probed",
+          "expires_at": "2026-12-12T11:00:00Z",
+          "observed_at": "2026-12-12T10:00:00Z",
+          "source": "ffprobe"
+        },
+        "kind": {
+          "basis": "inferred",
+          "expires_at": "2026-12-12T11:00:00Z",
+          "observed_at": "2026-12-12T10:00:00Z",
+          "source": "ffprobe"
+        },
+        "language": {
+          "basis": "probed",
+          "expires_at": "2026-12-12T11:00:00Z",
+          "observed_at": "2026-12-12T10:00:00Z",
+          "source": "ffprobe"
+        },
+        "role": {
+          "basis": "inferred",
+          "expires_at": "2026-12-12T11:00:00Z",
+          "observed_at": "2026-12-12T10:00:00Z",
+          "source": "ffprobe"
+        },
+        "stream_index": {
+          "basis": "probed",
+          "expires_at": "2026-12-12T11:00:00Z",
+          "observed_at": "2026-12-12T10:00:00Z",
+          "source": "ffprobe"
+        }
+      },
+      "forced": false,
+      "hearing_impaired": true,
+      "kind": "image",
+      "language": "eng",
+      "role": "SDH",
+      "schema_version": 1,
+      "stream_index": 2
+    }
+  ],
+  "video": {
+    "bit_depth": 10,
+    "chroma_subsampling": "4:2:0",
+    "codec": "hevc",
+    "color_primaries": "bt2020",
+    "color_range": "tv",
+    "content_light": {
+      "max_content": 1000,
+      "side_data_type": "Content light level metadata"
+    },
+    "evidence": {
+      "bit_depth": {
+        "basis": "inferred",
+        "expires_at": "2026-12-12T11:00:00Z",
+        "observed_at": "2026-12-12T10:00:00Z",
+        "source": "ffprobe"
+      },
+      "chroma_subsampling": {
+        "basis": "inferred",
+        "expires_at": "2026-12-12T11:00:00Z",
+        "observed_at": "2026-12-12T10:00:00Z",
+        "source": "ffprobe"
+      },
+      "codec": {
+        "basis": "probed",
+        "expires_at": "2026-12-12T11:00:00Z",
+        "observed_at": "2026-12-12T10:00:00Z",
+        "source": "ffprobe"
+      },
+      "color_primaries": {
+        "basis": "probed",
+        "expires_at": "2026-12-12T11:00:00Z",
+        "observed_at": "2026-12-12T10:00:00Z",
+        "source": "ffprobe"
+      },
+      "color_range": {
+        "basis": "probed",
+        "expires_at": "2026-12-12T11:00:00Z",
+        "observed_at": "2026-12-12T10:00:00Z",
+        "source": "ffprobe"
+      },
+      "content_light": {
+        "basis": "probed",
+        "expires_at": "2026-12-12T11:00:00Z",
+        "observed_at": "2026-12-12T10:00:00Z",
+        "source": "ffprobe"
+      },
+      "framerate": {
+        "basis": "probed",
+        "expires_at": "2026-12-12T11:00:00Z",
+        "observed_at": "2026-12-12T10:00:00Z",
+        "source": "ffprobe"
+      },
+      "hdr": {
+        "basis": "inferred",
+        "expires_at": "2026-12-12T11:00:00Z",
+        "observed_at": "2026-12-12T10:00:00Z",
+        "source": "ffprobe"
+      },
+      "hdr_format": {
+        "basis": "inferred",
+        "expires_at": "2026-12-12T11:00:00Z",
+        "observed_at": "2026-12-12T10:00:00Z",
+        "source": "ffprobe"
+      },
+      "height": {
+        "basis": "probed",
+        "expires_at": "2026-12-12T11:00:00Z",
+        "observed_at": "2026-12-12T10:00:00Z",
+        "source": "ffprobe"
+      },
+      "mastering_display": {
+        "basis": "probed",
+        "expires_at": "2026-12-12T11:00:00Z",
+        "observed_at": "2026-12-12T10:00:00Z",
+        "source": "ffprobe"
+      },
+      "matrix_coefficients": {
+        "basis": "probed",
+        "expires_at": "2026-12-12T11:00:00Z",
+        "observed_at": "2026-12-12T10:00:00Z",
+        "source": "ffprobe"
+      },
+      "pixel_format": {
+        "basis": "probed",
+        "expires_at": "2026-12-12T11:00:00Z",
+        "observed_at": "2026-12-12T10:00:00Z",
+        "source": "ffprobe"
+      },
+      "profile": {
+        "basis": "probed",
+        "expires_at": "2026-12-12T11:00:00Z",
+        "observed_at": "2026-12-12T10:00:00Z",
+        "source": "ffprobe"
+      },
+      "transfer_characteristics": {
+        "basis": "probed",
+        "expires_at": "2026-12-12T11:00:00Z",
+        "observed_at": "2026-12-12T10:00:00Z",
+        "source": "ffprobe"
+      },
+      "width": {
+        "basis": "probed",
+        "expires_at": "2026-12-12T11:00:00Z",
+        "observed_at": "2026-12-12T10:00:00Z",
+        "source": "ffprobe"
+      }
+    },
+    "framerate": 23.976023976023978,
+    "hdr": true,
+    "hdr_format": "hdr10",
+    "height": 2160,
+    "lossy": false,
+    "mastering_display": {
+      "max_luminance": "1000 cd/m2",
+      "side_data_type": "Mastering display metadata"
+    },
+    "matrix_coefficients": "bt2020nc",
+    "pixel_format": "yuv420p10le",
+    "profile": "Main 10",
+    "schema_version": 3,
+    "transfer_characteristics": "smpte2084",
+    "width": 3840
+  }
+}
