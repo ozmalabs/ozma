@@ -87,6 +87,7 @@
         "command_uses_nvenc": false,
         "encoder": "h264_nvenc",
         "id": "gpu-order.encoder-selection",
+        "needs_pci_order": true,
         "parent_environment_unchanged": true,
         "source_environment": {
           "CUDA_DEVICE_ORDER": "FASTEST_FIRST",
@@ -110,6 +111,7 @@
         "command_uses_nvenc": true,
         "encoder": null,
         "id": "gpu-order.command-selection",
+        "needs_pci_order": true,
         "parent_environment_unchanged": true,
         "source_environment": {
           "CUDA_DEVICE_ORDER": "FASTEST_FIRST",
@@ -130,6 +132,7 @@
         "command_uses_nvenc": false,
         "encoder": "libx264",
         "id": "gpu-order.software-encoder",
+        "needs_pci_order": false,
         "parent_environment_unchanged": true,
         "source_environment": {
           "CUDA_DEVICE_ORDER": "FASTEST_FIRST",
