@@ -1,6 +1,6 @@
 use chrono::{DateTime, Duration, TimeZone, Utc};
 use ozma_media_probe::{
-    discover_ffmpeg_build, ffmpeg_command_uses_nvenc, nvenc_child_environment,
+    discover_ffmpeg_build, ffmpeg_command_uses_nvenc, needs_pci_order, nvenc_child_environment,
     probe_av1_rfc6381_codec, probe_local_file, uses_nvenc, AudioFormat, EvidenceBasis,
     EvidenceFreshness, FfmpegBuildInventory, MediaPresentationFormat, PropertyEvidence,
     SubtitleFormat, VideoFormat,
@@ -46,10 +46,7 @@ fn public_gpu_order_helpers_select_pci_order_for_nvenc() {
 
 #[test]
 fn gpu_order_matches_python_m0_vectors() {
-    let fixture: Value = serde_json::from_str(include_str!(
-        "../../docs/media-migration/m0/fixtures/probe.json"
-    ))
-    .unwrap();
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/probe.json")).unwrap();
     for case in fixture["gpu_order"]["cases"].as_array().unwrap() {
         let encoder = case["encoder"].as_str();
         let command = case["command"].as_array().map(|args| {
@@ -254,10 +251,7 @@ fn probes_a_real_10_bit_av1_file_and_reads_its_rfc6381_header() {
     .unwrap()
     .to_dict();
     actual["source_revision"] = "<source-revision>".into();
-    let m0: Value = serde_json::from_str(include_str!(
-        "../../docs/media-migration/m0/fixtures/probe.json"
-    ))
-    .unwrap();
+    let m0: Value = serde_json::from_str(include_str!("fixtures/probe.json")).unwrap();
     let inventory = discover_ffmpeg_build(None, None, StdDuration::from_secs(15)).unwrap();
     let expected_inventory = &m0["ffmpeg_build_inventory"];
     assert_eq!(inventory.version, expected_inventory["version"]);
