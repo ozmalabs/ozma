@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use ozma_capability::workload::{
     BackendKind, DesiredPhase, WorkloadBackend, WorkloadDesired, WorkloadId,
@@ -124,7 +124,11 @@ fn actual_o1_client_replays_committed_prepare_after_backend_reopen() {
     let endpoint_state = dir.path().join("endpoint-state");
     fs::create_dir(&endpoint_state).unwrap();
     fs::set_permissions(&endpoint_state, fs::Permissions::from_mode(0o700)).unwrap();
-    let _endpoint = start_endpoint(PathBuf::from(binary), socket.clone(), endpoint_state);
+    let _endpoint = start_endpoint(
+        PathBuf::from(binary),
+        socket.clone(),
+        endpoint_state.clone(),
+    );
 
     let binding = binding();
     let adapter_dir = dir.path().join("adapter-state");
@@ -176,6 +180,22 @@ fn actual_o1_client_replays_committed_prepare_after_backend_reopen() {
     );
     assert_eq!(observed.applied_revision, Some(1));
 
+    let reconciliation = reopened.reconcile(&binding.workload_id).unwrap();
+    assert_eq!(reconciliation["recovery"]["readmission"], "unsupported");
+    assert_eq!(reconciliation["recovery"]["replacement_started"], false);
+
+    let revoked = reopened.revoke(&binding.workload_id).unwrap();
+    assert_eq!(revoked["effect"]["disposition"], "released");
+    assert_eq!(
+        revoked["observation"]["lifecycle"]["phase"]["phase"],
+        "revoked"
+    );
+    reopened.cancel_launch(&binding.workload_id).unwrap();
+    assert_eq!(
+        reopened.inspect(&binding.workload_id).unwrap().phase,
+        ozma_capability::workload::ObservedPhase::Stopped
+    );
+
     let stopped = WorkloadDesired {
         revision: 2,
         phase: DesiredPhase::Stopped,
@@ -186,4 +206,33 @@ fn actual_o1_client_replays_committed_prepare_after_backend_reopen() {
         reopened.inspect(&binding.workload_id).unwrap().phase,
         ozma_capability::workload::ObservedPhase::Stopped
     );
+
+    let audit_path = endpoint_state.join("endpoint-audit.json");
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let audit = loop {
+        let audit: serde_json::Value =
+            serde_json::from_slice(&fs::read(&audit_path).unwrap()).unwrap();
+        if audit["latest_operation"] == "observe" {
+            break audit;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "endpoint audit did not record final Observe"
+        );
+        thread::sleep(Duration::from_millis(10));
+    };
+    eprintln!("O1 endpoint audit: {audit}");
+    assert_eq!(audit["mode"], "qemu-smoke-synthetic-owner");
+    assert_eq!(audit["receipt_executed"], 9);
+    assert_eq!(audit["receipt_replayed"], 1);
+    assert_eq!(audit["dropped_prepare_replies"], 1);
+    assert_eq!(audit["committed_start_effects"], 1);
+    assert_eq!(audit["live_owner_count"], 0);
+    assert_eq!(audit["fence_effects"], 1);
+    assert_eq!(audit["launch_deliveries"], 1);
+    assert!(audit["limitations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|entry| entry == "same-owner endpoint restart adoption is unsupported"));
 }

@@ -534,8 +534,8 @@ impl<C: O1ControlGrantSource> WorkloadBackend for OzmadWorkloadBackend<C> {
                     Self::stable_request_id(&binding, desired.revision, O1Operation::Start);
                 let started = self.call_bound(&desired.id, O1Operation::Start, Some(&start_id))?;
                 let started = parse_observation(&started, &binding)?;
-                if started.lifecycle.get("generation").and_then(Value::as_u64)
-                    != Some(binding.generation)
+                if lifecycle_phase_name(&started.lifecycle) != Some("process_observed")
+                    || lifecycle_generation(&started.lifecycle) != Some(binding.generation)
                 {
                     return Err(WorkloadError::Backend(
                         "O1 start response lacks the bound generation".into(),
@@ -890,11 +890,7 @@ fn parse_observation(
             "O1 observation binding mismatch".into(),
         ));
     }
-    if let Some(generation) = observation
-        .lifecycle
-        .get("generation")
-        .and_then(Value::as_u64)
-    {
+    if let Some(generation) = lifecycle_generation(&observation.lifecycle) {
         if generation != binding.generation {
             return Err(WorkloadError::Backend(
                 "O1 generation binding mismatch".into(),
@@ -912,6 +908,20 @@ fn parse_observation(
         ));
     }
     Ok(observation)
+}
+
+fn lifecycle_generation(lifecycle: &Value) -> Option<u64> {
+    lifecycle
+        .get("phase")
+        .and_then(|phase| phase.get("generation"))
+        .and_then(Value::as_u64)
+}
+
+fn lifecycle_phase_name(lifecycle: &Value) -> Option<&str> {
+    lifecycle
+        .get("phase")
+        .and_then(|phase| phase.get("phase"))
+        .and_then(Value::as_str)
 }
 
 fn exchange_unix(
@@ -1105,7 +1115,16 @@ mod tests {
             "ozma_resource_fencing_epoch": 3,
             "desired_revision": revision,
             "process": {"phase": phase, "applied_revision": revision, "failure": null},
-            "lifecycle": {"phase": "process_observed", "resource_fencing_epoch": 3, "desired_revision": revision, "generation": binding.generation},
+            "lifecycle": {
+                "revision": revision,
+                "phase": {
+                    "phase": "process_observed",
+                    "resource_fencing_epoch": 3,
+                    "desired_revision": revision,
+                    "generation": binding.generation
+                },
+                "readiness": null
+            },
             "recovery_required": false
         })
     }

@@ -82,10 +82,10 @@ registry and verifier substrate (`c1ab509`): it stores token hashes, validates
 the trusted issuer/provider and dispatch-bound claims, and applies boot-epoch,
 expiry and revocation checks. Commit `b6e1454` makes issuance require a verified
 controller context built from opaque peer credentials captured from the
-accepted Unix socket. These changes provide trusted primitives; the development
-listener remains deny-all and does not have the authenticated authorizer,
-effect receipt composition, or grant issuance transport connected. The
-adapter's `O1ControlGrantSource` still has no wired production implementation.
+accepted Unix socket. These changes provide trusted primitives. The production
+O1 listener remains deny-all; the feature-gated P2 endpoint below uses a
+synthetic fixture authorizer and lease backend. No production grant issuer is
+connected to the adapter's `O1ControlGrantSource`.
 
 The adapter's local state path is owner-checked and single-writer. It stores
 only dispatch bindings and applied revisions in a bounded, checksummed,
@@ -94,8 +94,9 @@ mapping needed to send Reconcile, while the source must still recover the same
 credential for exact replay. The journal is bounded and no terminal-binding
 compaction path exists yet, so it eventually refuses additional bindings.
 
-Production composition still needs lifecycle effect receipts around those
-checks and effects, and durable controller-to-Ozmad dispatch/state transfer.
+Production composition still needs an authenticated resolver, lifecycle
+effect receipts around production checks and effects, and durable
+controller-to-Ozmad dispatch/state transfer.
 An issuance reply lost after durable insertion cannot recover the original
 bearer token from its stored hash; revocation has no authenticated caller
 service, and bounded grant/revocation journals have no compaction policy. Actual
@@ -121,18 +122,31 @@ The source review found additional joined-run blockers in both trees:
   with no wired production implementation. OzmaOS supplies a root-owned
   issuer/verifier registry substrate and fd-derived authenticated peer context,
   but no issuance transport or owner-loop composition.
-* OzmaOS has a local O1 listener and forwards requests through the existing
-  owner queue, but its development handler denies all requests. Its trusted
-  authorizer yields `AuthorizedCapabilityControl`; the development lifecycle
-  handler consumes `AuthorizedCapabilityLifecycle`. No resolver joins those
-  contexts, the receipt journal and workload effects. Lost issuance replies,
+* OzmaOS has a production O1 listener forwarded through the existing owner
+  queue; its production handler remains deny-all. A separate QEMU-feature
+  endpoint exercises the O1 protocol, fixture authorizer, receipt journal and
+  synthetic lease effects. Production still lacks a resolver joining verified
+  authority to dispatch and lifecycle effects. Lost issuance replies,
   authenticated revocation, and grant/revocation journal compaction also need
   explicit service policies.
 
-Joined P2 remains unpassed. The local O1 fixture tests verify wire encoding,
-exact interrupted-reply retry, and binding/revision reopen against a protocol
-fixture only; they do not verify the OzmaOS owner loop, worker readiness bridge,
-restart adoption, or cleanup end to end.
+The opt-in cross-process adapter test passed against the QEMU-feature endpoint.
+It exercised actual O1 framing and authorization, Prepare with a committed but
+lost reply, exact receipt replay after adapter reopen, Start/Observe, Reconcile,
+signed fixture Revoke, Cancel, and fence-and-drain Stop/Observe. The endpoint
+audit recorded one dropped Prepare reply, one replay, one committed start
+effect, one launch-handle delivery, one fence, and zero live owners after
+cleanup. It uses a synthetic VM lease without verifying an artifact, spawning
+a worker, or exposing readiness; same-owner endpoint restart adoption is
+explicitly unsupported. The test also does not join the controller
+`Supervisor` or its readiness host. Joined P2 remains unpassed until those paths
+are integrated and evidenced.
+
+Run the cross-process check by building the endpoint in the OzmaOS workspace
+with `cargo build -p ozmad --features qemu-smoke --bin o1-p2-dev-endpoint`, then
+running `OZMA_O1_DEV_ENDPOINT_BIN=/absolute/path/to/o1-p2-dev-endpoint cargo test
+-p ozma-capability-workload --test ozmad_o1_dev_endpoint -- --ignored --nocapture`
+in this controller workspace.
 
 ## Behaviour
 
@@ -177,11 +191,12 @@ backend kind, enforcement requirements and optional reservation ID. An O1
 adapter additionally needs a trusted mapping from that record to the exact
 SDK dispatch, instance and generation; stable request IDs and O1 authorization
 credentials for exact replay; and an Ozmad endpoint that resolves Prepare
-authority from trusted provider state. The current O1 development handler is
-test/QEMU-only and its Prepare inputs are supplied out of band. Until those
-pieces and the controller adapter lifecycle are joined, this crate only
-demonstrates the conventional-host backend. No compatibility fallback is
-needed for the unpublished contract.
+authority from trusted provider state. The QEMU-feature O1 endpoint exercises
+the adapter against a synthetic authorization and lease fixture; Prepare
+inputs remain supplied out of band. Production grant issuance, trusted
+dispatch-to-workload state transfer, worker readiness and Supervisor
+integration are still open. No compatibility fallback is needed for the
+unpublished contract.
 
 ## Enforcement reported
 
