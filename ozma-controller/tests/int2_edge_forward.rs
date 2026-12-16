@@ -52,6 +52,7 @@ async fn fake_node(log: NodeLog) -> u16 {
             log.lock().unwrap().push((target.clone(), auth));
             let r = axum::response::Response::builder();
             match target.as_str() {
+                "/display/stall" => std::future::pending().await,
                 "/display/denied" => r.status(401).header("www-authenticate", "Bearer").body(axum::body::Body::from("who?")),
                 "/display/forbidden" => r.status(403).body(axum::body::Body::from("no")),
                 "/display/missing" => r
@@ -101,7 +102,8 @@ impl Capability for Viewer {
             })));
         }
         let name = request.path.rsplit('/').next().unwrap_or_default().to_string();
-        let args = json!({"node_id": "n1", "methods": ["GET"], "path_prefix": "/display", "ttl_ms": 10_000,
+        let ttl_ms = if name == "stall" { 1_000 } else { 10_000 };
+        let args = json!({"node_id": "n1", "methods": ["GET"], "path_prefix": "/display", "ttl_ms": ttl_ms,
                           "purpose": "int2-forward", "for_request": cx.request_id, "max_uses": 1});
         let v = cx.core.call(CORE, 1, "nodes.credential.open", args).await.map_err(HandlerError::Fault)?;
         let path = if request.route == "stale" { format!("/other/{name}") } else { format!("/display/{name}") };
@@ -258,6 +260,14 @@ async fn edge_forward_reaches_the_node_and_never_relays_401() {
     assert_eq!(body["target"], "/display/frame");
     assert_eq!(body["frame"].as_str().unwrap().len(), 50_000, "the whole node body streamed");
     assert_eq!(log.lock().unwrap().last().cloned(), Some(("/display/frame".into(), Some(format!("Bearer {NODE_TOKEN}")))));
+
+    // A stalled node cannot hold an edge-forward request past the credential lifetime.
+    let stalled = tokio::time::timeout(std::time::Duration::from_secs(3), get("/api/v1/int2/frame/stall"))
+        .await
+        .expect("node fetch must end at the 1 s handle deadline")
+        .unwrap();
+    assert_eq!(stalled.status(), 502);
+    assert_eq!(log.lock().unwrap().last().unwrap().0, "/display/stall");
 
     // A node 401 and 403 are never relayed: 502 node_credential_rejected.
     for path in ["denied", "forbidden"] {

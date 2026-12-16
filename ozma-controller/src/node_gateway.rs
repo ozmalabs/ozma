@@ -55,7 +55,7 @@ use ozma_capability::{Fault, FaultError};
 use ozma_controller_core::nodes::node_api::node_api_url;
 use ozma_controller_core::nodes::{NodeInfo, NodeRegistry};
 use serde_json::{json, Map, Value};
-use tokio::sync::{mpsc, watch};
+use tokio::sync::watch;
 use tracing::{info, warn};
 
 /// The egress profile of `network` leases that reach the gateway.
@@ -468,8 +468,11 @@ impl NodeAccess {
     async fn fetch(&self, h: &Handle, method: &str, path: &str, headers: Vec<(String, String)>, body: Option<reqwest::Body>) -> Result<(u16, Vec<(String, String)>, reqwest::Response), StatusCode> {
         let node = self.registry.get(&h.node_id).ok_or(StatusCode::BAD_GATEWAY)?;
         let url = Self::url(&node, "api", path).map_err(|_| StatusCode::BAD_GATEWAY)?;
-        let remaining = h.expires.saturating_duration_since(Instant::now()).max(Duration::from_secs(1));
-        let mut b = self.request(&h.node_id, method, &url, remaining.max(Duration::from_secs(300))).map_err(|_| StatusCode::BAD_REQUEST)?;
+        let remaining = h.expires.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(StatusCode::FORBIDDEN);
+        }
+        let mut b = self.request(&h.node_id, method, &url, remaining).map_err(|_| StatusCode::BAD_REQUEST)?;
         for (n, v) in headers {
             b = b.header(n, v);
         }

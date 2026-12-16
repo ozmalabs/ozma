@@ -255,7 +255,6 @@ mod tests {
     }
 
     #[test]
-<<<<<<< HEAD
     fn the_mdns_delta_is_additive_and_checked() {
         let base: Value = serde_json::from_str(SCHEMA_JSON).unwrap();
         let delta: Value = serde_json::from_str(MDNS_DELTA_JSON).unwrap();
@@ -273,7 +272,9 @@ mod tests {
         let ev = json!({"service_type": "_ozma-ctrl._tcp.local.", "instance": "p._ozma-ctrl._tcp.local.", "change": "added",
                         "service": {"instance": "p._ozma-ctrl._tcp.local.", "host": "p.local.", "port": 7380, "addresses": ["192.0.2.1"], "txt": {"k": "v", "f": null}}});
         assert!(schema().check("event.org.ozma.controller.core.mdns.service_changed", &ev).unwrap().is_ok());
-=======
+    }
+
+    #[test]
     fn streamed_seal_requests_are_checked_against_the_delta() {
         let args = |v: Value| v.as_object().unwrap().clone();
         let h = "sh-0123456789abcdef0123456789abcdef";
@@ -292,6 +293,5 @@ mod tests {
         assert_eq!(max("rpc-stream.secrets.unseal.request"), ozma_controller_keystore::stream::MAX_STREAM_SEALED_BYTES);
         // The contract copy itself is unchanged by the merge.
         assert!(!SCHEMA_JSON.contains("rpc-stream."));
->>>>>>> controller-migration/c4-2-streamed-seal
     }
 }

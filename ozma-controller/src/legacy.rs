@@ -333,7 +333,7 @@ mod tests {
         assert!(ozma_capability::set::check_route_policy(&doc.manifest, &RoutePolicy::default()).is_err());
         assert_eq!(doc.manifest.contract.minor, 2);
         let requirement = &doc.manifest.requires[0];
-        assert_eq!(requirement.min_minor, 4);
+        assert_eq!(requirement.min_minor, 6);
         assert!(requirement
             .methods
             .as_ref()
