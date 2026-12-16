@@ -82,6 +82,17 @@ async def gateway_request(call, node_id, method, path, *, path_prefix,
         raise ValueError("unsupported streamed node HTTP method")
     if not isinstance(purpose, str) or not purpose or len(purpose) > 64:
         raise ValueError("credential handle purpose is invalid")
+    request_headers = {}
+    for name, value in (headers or {}).items():
+        lower = str(name).lower()
+        if lower in {"authorization", "cookie", "host", "content-length",
+                     "connection", "transfer-encoding", "proxy-authorization"}:
+            raise ValueError(f"forbidden node HTTP header: {name}")
+        if "\r" in str(name) or "\n" in str(name) or "\r" in str(value) or "\n" in str(value):
+            raise ValueError("node HTTP headers cannot contain line breaks")
+        request_headers[str(name)] = str(value)
+
+    import aiohttp
 
     opened = await call("nodes.credential.open", {
         "node_id": node_id,
@@ -92,27 +103,18 @@ async def gateway_request(call, node_id, method, path, *, path_prefix,
         "purpose": purpose,
     })
     handle = opened["handle"]
-    gateway_url = opened["gateway_url"]
-    parsed = urlsplit(gateway_url)
     try:
-        loopback = ipaddress.ip_address(parsed.hostname or "").is_loopback
-    except ValueError:
-        loopback = False
-    if parsed.scheme != "http" or not loopback or not parsed.port or not parsed.path.startswith("/n/"):
-        await call("nodes.credential.revoke", {"handle": handle})
-        raise RuntimeError("core returned a non-loopback node gateway URL")
+        gateway_url = opened["gateway_url"]
+        parsed = urlsplit(gateway_url)
+        try:
+            loopback = ipaddress.ip_address(parsed.hostname or "").is_loopback
+        except ValueError:
+            loopback = False
+        if (parsed.scheme != "http" or not loopback or not parsed.port
+                or not parsed.path.startswith("/n/")):
+            raise RuntimeError("core returned a non-loopback node gateway URL")
 
-    import aiohttp
-
-    url = gateway_url.rstrip("/") + path
-    request_headers = {}
-    for name, value in (headers or {}).items():
-        lower = str(name).lower()
-        if lower in {"authorization", "cookie", "host", "content-length",
-                     "connection", "transfer-encoding", "proxy-authorization"}:
-            raise ValueError(f"forbidden node HTTP header: {name}")
-        request_headers[str(name)] = str(value)
-    try:
+        url = gateway_url.rstrip("/") + path
         async with aiohttp.ClientSession(
             timeout=aiohttp.ClientTimeout(total=timeout), trust_env=False
         ) as session:

@@ -288,9 +288,26 @@ impl NodeInfo {
             .collect()
     }
 
+    /// A client-safe HLS URL, only for manifests served on the gateway's API port.
+    fn proxy_stream_url(&self) -> Option<String> {
+        (self.stream_path.as_deref() == Some("/stream/stream.m3u8")
+            && self.stream_port.is_some_and(|port| port > 0 && port <= 65535)
+            && self.api_port == self.stream_port)
+            .then(|| format!(
+                "/api/v1/streams/{}/hls/stream.m3u8",
+                urlencoding::encode(&self.id)
+            ))
+    }
+
     /// The `GET /api/v1/nodes` and `GET /api/v1/nodes/{id}` body.
     pub fn api_dict(&self, active_node_id: Option<&str>) -> Map<String, Value> {
         let mut d = self.legacy_dict();
+        // The core owns node credentials; never expose an advertised direct
+        // authenticated HTTP origin through its client-facing node API.
+        d.remove("stream_url");
+        if let Some(url) = self.proxy_stream_url() {
+            d.insert("stream_url".into(), json!(url));
+        }
         d.insert("hid_active".into(), json!(active_node_id == Some(self.id.as_str())));
         d.insert("displays".into(), json!(self.displays()));
         d
@@ -318,6 +335,12 @@ impl NodeInfo {
     /// (minor 6, before the legacy view substitutes `vm_guest_ip`).
     pub fn view(&self, active_node_id: Option<&str>) -> Map<String, Value> {
         let mut d = self.legacy_dict();
+        // The core contract and event bus carry this view to capabilities;
+        // never publish a direct authenticated node origin there either.
+        d.remove("stream_url");
+        if let Some(url) = self.proxy_stream_url() {
+            d.insert("stream_url".into(), json!(url));
+        }
         // `host` follows the legacy public view (VM guest IP when configured).
         // Registry consumers routing HID traffic also need the registered host.
         d.insert("registered_host".into(), json!(self.host));
@@ -361,6 +384,30 @@ mod tests {
         assert_eq!(v["stream_port"], 7382);
         assert_eq!(v["stream_path"], "/stream/stream.m3u8");
         assert_eq!(v["hid_active"], true);
+    }
+
+    #[test]
+    fn node_api_only_advertises_proxyable_hls_streams() {
+        let mut n = NodeInfo::new("vm._ozma._udp.local.", "192.0.2.20");
+        n.stream_port = Some(7382);
+        n.api_port = Some(7382);
+        n.stream_path = Some("/stream/stream.m3u8".into());
+        let direct = n.legacy_dict();
+        assert_eq!(direct["stream_url"], "http://192.0.2.20:7382/stream/stream.m3u8");
+        let api = n.api_dict(None);
+        let view = n.view(None);
+        assert_eq!(api["stream_url"], "/api/v1/streams/vm._ozma._udp.local./hls/stream.m3u8");
+        assert_eq!(view["stream_url"], api["stream_url"]);
+        assert!(!serde_json::to_string(&api).unwrap().contains("http://192.0.2.20"));
+        assert!(!serde_json::to_string(&view).unwrap().contains("http://192.0.2.20"));
+
+        n.api_port = Some(7390);
+        assert!(!n.api_dict(None).contains_key("stream_url"));
+        assert!(!n.view(None).contains_key("stream_url"));
+        n.api_port = n.stream_port;
+        n.stream_path = Some("/private/stream.m3u8".into());
+        assert!(!n.api_dict(None).contains_key("stream_url"));
+        assert!(!n.view(None).contains_key("stream_url"));
     }
 
     #[test]

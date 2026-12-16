@@ -429,6 +429,17 @@ class StreamManager:
         if entry is None:
             return None
         if isinstance(entry, _RemoteStream):
+            if getattr(self._state, "core_node_http", None) is not None:
+                # Never advertise a direct authenticated node URL to clients
+                # in capability mode. Only the fixed manifest route can be
+                # served through the core-scoped HLS proxy on the API port.
+                node = self._state.nodes.get(node_id)
+                if (node is None or node.stream_path != "/stream/stream.m3u8"
+                        or not node.api_port or node.api_port != node.stream_port
+                        or getattr(self._state, "core_node_gateway_request", None) is None):
+                    return None
+                from urllib.parse import quote
+                return f"/api/v1/streams/{quote(node_id, safe='')}/hls/stream.m3u8"
             return entry.remote_url
         return f"/{entry.stream_path}"
 
@@ -468,12 +479,12 @@ class StreamManager:
     def list_streams(self) -> list[dict]:
         out = []
         for entry in self._captures.values():
-            if isinstance(entry, _RemoteStream):
-                out.append({"node_id": entry.node_id, "url": entry.remote_url,
-                             "active": entry.active, "type": "hls-remote"})
-            else:
-                out.append({"node_id": entry.node_id, "url": f"/{entry.stream_path}",
-                             "active": entry.active, "type": "mjpeg"})
+            url = self.stream_url(entry.node_id)
+            if url is None:
+                continue
+            out.append({"node_id": entry.node_id, "url": url,
+                        "active": entry.active,
+                        "type": "hls-remote" if isinstance(entry, _RemoteStream) else "mjpeg"})
         return out
 
     def vnc_dimensions(self, node_id: str) -> tuple[int, int] | None:
