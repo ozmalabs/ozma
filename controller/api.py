@@ -1035,6 +1035,23 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             raise HTTPException(401, "Authentication required")
         if not has_scope(ctx, scope):
             raise HTTPException(403, f"Scope '{scope}' required")
+        # The capability's node gateway carries core authority. Apply the
+        # caller's node grant to every path-addressed node route before its
+        # handler can use that gateway. Direct-Python rollback keeps its
+        # historical scope-only behavior.
+        core_node_http = getattr(state, "core_node_http", None)
+        node_id = request.path_params.get("node_id")
+        if core_node_http is not None and isinstance(node_id, str):
+            node = state.nodes.get(node_id)
+            if node is not None and node.owner_id:
+                if ctx.user_id:
+                    allowed = check_node_permission(node, ctx.user_id, "use", state)
+                else:
+                    allowed = has_scope(ctx, SCOPE_ADMIN)
+                if not allowed:
+                    raise HTTPException(
+                        403, "Use permission required for this node"
+                    )
         return ctx
 
     # --- Auth endpoints ---
