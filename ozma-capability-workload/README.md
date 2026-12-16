@@ -80,6 +80,13 @@ accepted Unix socket. These changes provide trusted primitives; they do not
 install an issuance transport or production O1 listener/owner loop. The
 adapter's `O1ControlGrantSource` still has no wired production implementation.
 
+The adapter's local state path is owner-checked and single-writer. It stores
+only dispatch bindings and applied revisions in a bounded, checksummed,
+atomic journal; it never stores O1 bearer credentials. Reopening restores the
+mapping needed to send Reconcile, while the source must still recover the same
+credential for exact replay. The journal is bounded and no terminal-binding
+compaction path exists yet, so it eventually refuses additional bindings.
+
 Production composition still needs lifecycle effect receipts around those
 checks and effects, and durable controller-to-Ozmad dispatch/state transfer.
 An issuance reply lost after durable insertion cannot recover the original
@@ -99,13 +106,14 @@ The source review found additional joined-run blockers in both trees:
   deliver its own launch handle; `prepare_launch` discards the controller
   secret. There is no authenticated connection that joins Ozmad readiness to
   the B1 host readiness ticket.
-* The O1 wire payload selects only a dispatch. That is intentional, but the
-  controller has no durable per-workload dispatch-binding store or supervisor
-  state transfer yet. The candidate's bindings and applied revisions are
-  memory-only, and its credential source is an interface with no wired
-  production implementation. OzmaOS now supplies a root-owned issuer/verifier
-  registry substrate and fd-derived authenticated peer context, but no
-  issuance transport or owner-loop composition.
+* The O1 wire payload selects only a dispatch. That is intentional. The
+  controller now has a single-writer local journal for per-workload dispatch
+  bindings and applied revisions, so it can reopen that mapping and issue
+  Reconcile after its own restart. This is not supervisor state transfer or
+  same-owner workload adoption. Its credential source is still an interface
+  with no wired production implementation. OzmaOS supplies a root-owned
+  issuer/verifier registry substrate and fd-derived authenticated peer context,
+  but no issuance transport or owner-loop composition.
 * OzmaOS has transport and authorizer traits, but production `main` does not
   install the O1 listener/owner queue. Its new trusted authorizer yields
   `AuthorizedCapabilityControl`; the development lifecycle handler consumes
@@ -114,9 +122,10 @@ The source review found additional joined-run blockers in both trees:
   authenticated revocation, and grant/revocation journal compaction also need
   explicit service policies.
 
-Joined P2 remains unpassed. The local O1 fixture tests verify
-wire encoding and exact retry behavior only; they do not verify the OzmaOS
-owner loop, worker readiness bridge, restart adoption, or cleanup end to end.
+Joined P2 remains unpassed. The local O1 fixture tests verify wire encoding,
+exact interrupted-reply retry, and binding/revision reopen against a protocol
+fixture only; they do not verify the OzmaOS owner loop, worker readiness bridge,
+restart adoption, or cleanup end to end.
 
 ## Behaviour
 

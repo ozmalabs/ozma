@@ -7,10 +7,11 @@
 //! The O1 service is not installed in production yet.
 
 use std::collections::BTreeMap;
+use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 #[cfg(target_os = "linux")]
 use std::os::fd::AsRawFd;
-use std::os::unix::fs::{FileTypeExt, MetadataExt};
+use std::os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -29,6 +30,9 @@ const O1_SCHEMA_VERSION: u16 = 3;
 const MAX_FRAME_BYTES: usize = 64 * 1024;
 const MAX_ID_BYTES: usize = 128;
 const MAX_REPLAY_TOKENS: usize = 8192;
+const MAX_BINDINGS: usize = 16_384;
+const MAX_STATE_BYTES: u64 = 4 * 1024 * 1024;
+const STATE_VERSION: u32 = 1;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -41,7 +45,8 @@ pub struct QualifiedRef {
 /// retained as distinct values for local correlation; only `dispatch_id` is
 /// sent in the O1 payload because Ozmad resolves the other fields from its
 /// authenticated dispatch record.
-#[derive(Clone)]
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct OzmadWorkloadBinding {
     pub workload_id: WorkloadId,
     pub dispatch_id: String,
@@ -244,10 +249,13 @@ struct O1Observation {
 /// generation, desired revision and operation, so retries replay exactly.
 pub struct OzmadWorkloadBackend<C: O1ControlGrantSource> {
     socket_path: PathBuf,
+    state_path: PathBuf,
+    _state_lock: File,
     expected_peer_uid: u32,
     expected_peer_gid: u32,
     timeout: Duration,
     credentials: C,
+    state_poisoned: bool,
     capabilities: BackendCapabilities,
     bindings: BTreeMap<WorkloadId, OzmadWorkloadBinding>,
     applied_revisions: BTreeMap<WorkloadId, u64>,
@@ -257,37 +265,101 @@ pub struct OzmadWorkloadBackend<C: O1ControlGrantSource> {
 }
 
 impl<C: O1ControlGrantSource> OzmadWorkloadBackend<C> {
+    /// Open the O1 adapter with a single-writer local state journal.
+    ///
+    /// `state_path` must be beneath an existing owner-only directory. The
+    /// journal persists dispatch mappings and effect revisions, but never O1
+    /// bearer credentials.
     pub fn new(
         socket_path: impl Into<PathBuf>,
+        state_path: impl Into<PathBuf>,
         timeout: Duration,
         expected_peer_uid: u32,
         expected_peer_gid: u32,
         credentials: C,
     ) -> Result<Self, WorkloadError> {
         let socket_path = socket_path.into();
-        if !socket_path.is_absolute() || timeout.is_zero() {
+        let state_path = state_path.into();
+        if !socket_path.is_absolute() || !state_path.is_absolute() || timeout.is_zero() {
             return Err(WorkloadError::Invalid("Ozmad O1 endpoint"));
+        }
+        let (state_lock, state) = open_state(&state_path)?;
+        let bindings = state.bindings;
+        let applied_revisions = state.applied_revisions;
+        if bindings.len() > MAX_BINDINGS
+            || applied_revisions
+                .iter()
+                .any(|(id, revision)| !bindings.contains_key(id) || *revision == 0)
+        {
+            return Err(WorkloadError::Backend(
+                "invalid Ozmad adapter state records".into(),
+            ));
+        }
+        for binding in bindings.values() {
+            binding.validate()?;
         }
         Ok(Self {
             socket_path,
+            state_path,
+            _state_lock: state_lock,
             expected_peer_uid,
             expected_peer_gid,
             timeout,
             credentials,
+            state_poisoned: false,
             capabilities: unsupported_capabilities(),
-            bindings: BTreeMap::new(),
-            applied_revisions: BTreeMap::new(),
+            bindings,
+            applied_revisions,
             replay_tokens: BTreeMap::new(),
         })
     }
 
     pub fn bind_dispatch(&mut self, binding: OzmadWorkloadBinding) -> Result<(), WorkloadError> {
+        self.ensure_state_healthy()?;
         binding.validate()?;
         if self.bindings.contains_key(&binding.workload_id) {
             return Err(WorkloadError::Invalid("duplicate Ozmad workload binding"));
         }
-        self.bindings.insert(binding.workload_id.clone(), binding);
+        if self.bindings.len() >= MAX_BINDINGS {
+            return Err(WorkloadError::Backend(
+                "Ozmad adapter binding capacity exhausted".into(),
+            ));
+        }
+        let key = binding.workload_id.clone();
+        self.bindings.insert(key.clone(), binding);
+        if let Err(error) = self.persist_state() {
+            self.state_poisoned = true;
+            return Err(error);
+        }
         Ok(())
+    }
+
+    fn persist_state(&self) -> Result<(), WorkloadError> {
+        persist_state(&self.state_path, &self.bindings, &self.applied_revisions)
+    }
+
+    fn record_applied_revision(
+        &mut self,
+        id: &WorkloadId,
+        revision: u64,
+    ) -> Result<(), WorkloadError> {
+        self.ensure_state_healthy()?;
+        self.applied_revisions.insert(id.clone(), revision);
+        if let Err(error) = self.persist_state() {
+            self.state_poisoned = true;
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    fn ensure_state_healthy(&self) -> Result<(), WorkloadError> {
+        if self.state_poisoned {
+            Err(WorkloadError::Backend(
+                "O1 adapter state persistence is uncertain".into(),
+            ))
+        } else {
+            Ok(())
+        }
     }
 
     /// Refresh truthful enforcement claims through the authenticated O1
@@ -323,6 +395,7 @@ impl<C: O1ControlGrantSource> OzmadWorkloadBackend<C> {
     }
 
     fn binding(&self, id: &WorkloadId) -> Result<&OzmadWorkloadBinding, WorkloadError> {
+        self.ensure_state_healthy()?;
         self.bindings.get(id).ok_or(WorkloadError::MissingWorkload)
     }
 
@@ -477,8 +550,7 @@ impl<C: O1ControlGrantSource> WorkloadBackend for OzmadWorkloadBackend<C> {
                         "Ozmad start did not observe a running process".into(),
                     ));
                 }
-                self.applied_revisions
-                    .insert(desired.id.clone(), desired.revision);
+                self.record_applied_revision(&desired.id, desired.revision)?;
             }
             DesiredPhase::Stopped => {
                 let stop_id =
@@ -494,8 +566,7 @@ impl<C: O1ControlGrantSource> WorkloadBackend for OzmadWorkloadBackend<C> {
                         "Ozmad stop has not confirmed fence and drain".into(),
                     ));
                 }
-                self.applied_revisions
-                    .insert(desired.id.clone(), desired.revision);
+                self.record_applied_revision(&desired.id, desired.revision)?;
             }
         }
         Ok(())
@@ -516,6 +587,243 @@ impl<C: O1ControlGrantSource> WorkloadBackend for OzmadWorkloadBackend<C> {
         self.binding(id)?;
         Ok(())
     }
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AdapterStatePayload {
+    version: u32,
+    bindings: BTreeMap<WorkloadId, OzmadWorkloadBinding>,
+    applied_revisions: BTreeMap<WorkloadId, u64>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AdapterStateEnvelope {
+    payload: AdapterStatePayload,
+    digest: String,
+}
+
+type AdapterBindings = BTreeMap<WorkloadId, OzmadWorkloadBinding>;
+type AppliedRevisions = BTreeMap<WorkloadId, u64>;
+
+struct LoadedAdapterState {
+    bindings: AdapterBindings,
+    applied_revisions: AppliedRevisions,
+}
+
+/// Open the controller-owned binding journal under a single-writer lock.
+/// The journal contains dispatch metadata only; O1 bearer tokens are never
+/// persisted here.
+fn open_state(path: &Path) -> Result<(File, LoadedAdapterState), WorkloadError> {
+    let parent = path
+        .parent()
+        .ok_or(WorkloadError::Invalid("adapter state parent"))?;
+    let parent_metadata = fs::symlink_metadata(parent)?;
+    let owner = unsafe { libc::geteuid() };
+    if !parent_metadata.is_dir()
+        || parent_metadata.file_type().is_symlink()
+        || parent_metadata.uid() != owner
+        || parent_metadata.mode() & 0o077 != 0
+    {
+        return Err(WorkloadError::Backend(
+            "unsafe O1 adapter state directory".into(),
+        ));
+    }
+
+    let lock_path = state_lock_path(path)?;
+    let mut lock_options = OpenOptions::new();
+    lock_options
+        .read(true)
+        .write(true)
+        .create(true)
+        .mode(0o600)
+        .custom_flags(libc::O_CLOEXEC | libc::O_NOFOLLOW);
+    let lock = lock_options.open(lock_path)?;
+    let lock_metadata = lock.metadata()?;
+    if !lock_metadata.is_file()
+        || lock_metadata.uid() != owner
+        || lock_metadata.mode() & 0o077 != 0
+        || lock_metadata.nlink() != 1
+    {
+        return Err(WorkloadError::Backend(
+            "unsafe O1 adapter state lock".into(),
+        ));
+    }
+    if unsafe {
+        libc::flock(
+            std::os::fd::AsRawFd::as_raw_fd(&lock),
+            libc::LOCK_EX | libc::LOCK_NB,
+        )
+    } != 0
+    {
+        return Err(WorkloadError::Backend(
+            "O1 adapter state already has a writer".into(),
+        ));
+    }
+
+    let state = read_state(path, owner)?;
+    match state {
+        Some(state) => Ok((lock, state)),
+        None => {
+            let bindings = BTreeMap::new();
+            let applied_revisions = BTreeMap::new();
+            persist_state(path, &bindings, &applied_revisions)?;
+            Ok((
+                lock,
+                LoadedAdapterState {
+                    bindings,
+                    applied_revisions,
+                },
+            ))
+        }
+    }
+}
+
+fn read_state(path: &Path, owner: u32) -> Result<Option<LoadedAdapterState>, WorkloadError> {
+    let mut options = OpenOptions::new();
+    options
+        .read(true)
+        .custom_flags(libc::O_CLOEXEC | libc::O_NOFOLLOW);
+    let file = match options.open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
+    let metadata = file.metadata()?;
+    if !metadata.is_file()
+        || metadata.uid() != owner
+        || metadata.mode() & 0o077 != 0
+        || metadata.nlink() != 1
+        || metadata.len() > MAX_STATE_BYTES
+    {
+        return Err(WorkloadError::Backend(
+            "unsafe O1 adapter state file".into(),
+        ));
+    }
+    let mut bytes = Vec::with_capacity(metadata.len() as usize);
+    file.take(MAX_STATE_BYTES + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_STATE_BYTES {
+        return Err(WorkloadError::Backend(
+            "O1 adapter state exceeds size limit".into(),
+        ));
+    }
+    let envelope: AdapterStateEnvelope = serde_json::from_slice(&bytes)
+        .map_err(|_| WorkloadError::Backend("corrupt O1 adapter state".into()))?;
+    let payload_bytes = serde_json::to_vec(&envelope.payload)
+        .map_err(|_| WorkloadError::Backend("invalid O1 adapter state".into()))?;
+    if envelope.payload.version != STATE_VERSION
+        || envelope.payload.bindings.len() > MAX_BINDINGS
+        || !constant_time_eq(
+            envelope.digest.as_bytes(),
+            state_digest(&payload_bytes).as_bytes(),
+        )
+        || envelope
+            .payload
+            .bindings
+            .iter()
+            .any(|(id, binding)| id != &binding.workload_id)
+    {
+        return Err(WorkloadError::Backend("corrupt O1 adapter state".into()));
+    }
+    Ok(Some(LoadedAdapterState {
+        bindings: envelope.payload.bindings,
+        applied_revisions: envelope.payload.applied_revisions,
+    }))
+}
+
+fn persist_state(
+    path: &Path,
+    bindings: &BTreeMap<WorkloadId, OzmadWorkloadBinding>,
+    applied_revisions: &BTreeMap<WorkloadId, u64>,
+) -> Result<(), WorkloadError> {
+    let payload = AdapterStatePayload {
+        version: STATE_VERSION,
+        bindings: bindings.clone(),
+        applied_revisions: applied_revisions.clone(),
+    };
+    let payload_bytes = serde_json::to_vec(&payload)
+        .map_err(|_| WorkloadError::Backend("O1 adapter state serialization failed".into()))?;
+    let envelope = AdapterStateEnvelope {
+        digest: state_digest(&payload_bytes),
+        payload,
+    };
+    let bytes = serde_json::to_vec(&envelope)
+        .map_err(|_| WorkloadError::Backend("O1 adapter state serialization failed".into()))?;
+    if bytes.len() as u64 > MAX_STATE_BYTES {
+        return Err(WorkloadError::Backend(
+            "O1 adapter state capacity exhausted".into(),
+        ));
+    }
+
+    static NEXT_TEMP: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let parent = path
+        .parent()
+        .ok_or(WorkloadError::Invalid("adapter state parent"))?;
+    let mut temp_path = path.to_path_buf();
+    let mut temp_file = None;
+    for _ in 0..16 {
+        let sequence = NEXT_TEMP.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let name = path
+            .file_name()
+            .ok_or(WorkloadError::Invalid("adapter state filename"))?
+            .to_string_lossy();
+        temp_path = parent.join(format!(".{name}.{}.{}.tmp", std::process::id(), sequence));
+        let mut options = OpenOptions::new();
+        options
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .custom_flags(libc::O_CLOEXEC | libc::O_NOFOLLOW);
+        match options.open(&temp_path) {
+            Ok(file) => {
+                temp_file = Some(file);
+                break;
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error.into()),
+        }
+    }
+    let mut file = temp_file.ok_or_else(|| {
+        WorkloadError::Backend("cannot allocate O1 adapter state temporary".into())
+    })?;
+    let write_result = (|| -> std::io::Result<()> {
+        file.write_all(&bytes)?;
+        file.sync_all()?;
+        fs::rename(&temp_path, path)?;
+        File::open(parent)?.sync_all()?;
+        Ok(())
+    })();
+    if let Err(error) = write_result {
+        let _ = fs::remove_file(&temp_path);
+        return Err(error.into());
+    }
+    Ok(())
+}
+
+fn state_lock_path(path: &Path) -> Result<PathBuf, WorkloadError> {
+    let name = path
+        .file_name()
+        .ok_or(WorkloadError::Invalid("adapter state filename"))?
+        .to_string_lossy();
+    Ok(path.with_file_name(format!("{name}.lock")))
+}
+
+fn state_digest(payload: &[u8]) -> String {
+    let mut hash = Sha256::new();
+    hash.update(b"ozma.controller.o1.adapter-state.v1\0");
+    hash.update(payload);
+    hex(&hash.finalize())
+}
+
+fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
+    if left.len() != right.len() {
+        return false;
+    }
+    left.iter()
+        .zip(right)
+        .fold(0u8, |difference, (a, b)| difference | (a ^ b))
+        == 0
 }
 
 fn unsupported_capabilities() -> BackendCapabilities {
@@ -807,29 +1115,39 @@ mod tests {
         result: Value,
         seen: Arc<Mutex<Vec<Value>>>,
     ) -> thread::JoinHandle<()> {
+        serve_requests(path, vec![result], seen)
+    }
+
+    fn serve_requests(
+        path: &Path,
+        results: Vec<Value>,
+        seen: Arc<Mutex<Vec<Value>>>,
+    ) -> thread::JoinHandle<()> {
         let path = path.to_owned();
         let (ready_tx, ready_rx) = std::sync::mpsc::channel();
         let server = thread::spawn(move || {
             let listener = UnixListener::bind(&path).unwrap();
             std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
             ready_tx.send(()).unwrap();
-            let (mut stream, _) = listener.accept().unwrap();
-            let mut length = [0u8; 4];
-            stream.read_exact(&mut length).unwrap();
-            let mut bytes = vec![0; u32::from_be_bytes(length) as usize];
-            stream.read_exact(&mut bytes).unwrap();
-            let request: Value = serde_json::from_slice(&bytes).unwrap();
-            seen.lock().unwrap().push(request.clone());
-            let response = serde_json::json!({
-                "schema_version": O1_SCHEMA_VERSION,
-                "request_id": request["request_id"],
-                "result": {"Ok": result}
-            });
-            let bytes = serde_json::to_vec(&response).unwrap();
-            stream
-                .write_all(&(bytes.len() as u32).to_be_bytes())
-                .unwrap();
-            stream.write_all(&bytes).unwrap();
+            for result in results {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut length = [0u8; 4];
+                stream.read_exact(&mut length).unwrap();
+                let mut bytes = vec![0; u32::from_be_bytes(length) as usize];
+                stream.read_exact(&mut bytes).unwrap();
+                let request: Value = serde_json::from_slice(&bytes).unwrap();
+                seen.lock().unwrap().push(request.clone());
+                let response = serde_json::json!({
+                    "schema_version": O1_SCHEMA_VERSION,
+                    "request_id": request["request_id"],
+                    "result": {"Ok": result}
+                });
+                let bytes = serde_json::to_vec(&response).unwrap();
+                stream
+                    .write_all(&(bytes.len() as u32).to_be_bytes())
+                    .unwrap();
+                stream.write_all(&bytes).unwrap();
+            }
         });
         ready_rx.recv().unwrap();
         server
@@ -840,6 +1158,22 @@ mod tests {
         std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
         let path = dir.path().join("o1.sock");
         (dir, path)
+    }
+
+    fn new_backend<C: O1ControlGrantSource>(
+        dir: &tempfile::TempDir,
+        socket: &Path,
+        credentials: C,
+    ) -> OzmadWorkloadBackend<C> {
+        OzmadWorkloadBackend::new(
+            socket,
+            dir.path().join("adapter-state.json"),
+            Duration::from_secs(1),
+            unsafe { libc::getuid() },
+            unsafe { libc::getgid() },
+            credentials,
+        )
+        .unwrap()
     }
 
     #[test]
@@ -888,6 +1222,7 @@ mod tests {
         let credentials = Credentials::default();
         let mut backend = OzmadWorkloadBackend::new(
             &path,
+            dir.path().join("adapter-state.json"),
             Duration::from_secs(1),
             unsafe { libc::getuid() },
             unsafe { libc::getgid() },
@@ -917,6 +1252,10 @@ mod tests {
         };
         backend.apply(&desired).unwrap();
         acceptor.join().unwrap();
+        let persisted_state =
+            std::fs::read_to_string(dir.path().join("adapter-state.json")).unwrap();
+        assert!(!persisted_state.contains("ozc1_"));
+        assert!(!persisted_state.contains("controller-secret"));
         let requests = seen.lock().unwrap();
         assert_eq!(requests.len(), 2);
         assert_eq!(requests[0]["operation"], "prepare");
@@ -1014,6 +1353,7 @@ mod tests {
         ready_rx.recv().unwrap();
         let mut backend = OzmadWorkloadBackend::new(
             &path,
+            dir.path().join("adapter-state.json"),
             Duration::from_secs(1),
             unsafe { libc::getuid() },
             unsafe { libc::getgid() },
@@ -1043,6 +1383,101 @@ mod tests {
         let wire = wire.lock().unwrap();
         assert_eq!(wire[0], wire[1]);
         drop(wire);
+        drop(dir);
+    }
+
+    #[test]
+    fn dispatch_binding_and_applied_revision_survive_reopen_for_reconcile() {
+        let (dir, path) = temporary_socket();
+        let binding = binding();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let server = serve_requests(
+            &path,
+            vec![
+                lifecycle_result(
+                    &binding,
+                    "stopped",
+                    1,
+                    serde_json::json!({"prepared": true}),
+                ),
+                lifecycle_result(&binding, "running", 1, serde_json::json!({"started": true})),
+            ],
+            seen.clone(),
+        );
+        let credentials = Credentials::default();
+        let mut backend = new_backend(&dir, &path, credentials.clone());
+        backend.bind_dispatch(binding.clone()).unwrap();
+        let desired = WorkloadDesired {
+            id: binding.workload_id.clone(),
+            revision: 1,
+            backend: ozma_capability::workload::BackendKind::NativeProcess,
+            phase: DesiredPhase::Running,
+            artifact_digest: binding.artifact_digest.clone(),
+            requirements: Default::default(),
+            admission_reservation_id: None,
+        };
+        backend.apply(&desired).unwrap();
+        server.join().unwrap();
+        std::fs::remove_file(&path).unwrap();
+        let state_bytes = std::fs::read(dir.path().join("adapter-state.json")).unwrap();
+        assert!(String::from_utf8_lossy(&state_bytes).contains(&binding.dispatch_id));
+        assert!(!String::from_utf8_lossy(&state_bytes).contains("ozc1_"));
+        drop(backend);
+
+        let recovery = serde_json::json!({
+            "recovery": {"required": true, "readmission": "unsupported"},
+            "observation": observation(&binding, "running", 1),
+        });
+        let reconcile_server = serve_one(&path, recovery, seen.clone());
+        let mut reopened = new_backend(&dir, &path, credentials);
+        assert_eq!(
+            reopened
+                .applied_revisions
+                .get(&binding.workload_id)
+                .copied(),
+            Some(1)
+        );
+        let result = reopened.reconcile(&binding.workload_id).unwrap();
+        reconcile_server.join().unwrap();
+        assert!(result["recovery"]["required"].as_bool().unwrap());
+        let requests = seen.lock().unwrap();
+        assert_eq!(requests.len(), 3);
+        assert_eq!(requests[0]["payload"]["dispatch_id"], binding.dispatch_id);
+        assert_eq!(requests[2]["operation"], "reconcile");
+        assert_eq!(requests[2]["payload"]["dispatch_id"], binding.dispatch_id);
+        drop(requests);
+        drop(reopened);
+        drop(dir);
+    }
+
+    #[test]
+    fn adapter_state_is_single_writer_and_corruption_fails_closed() {
+        let (dir, path) = temporary_socket();
+        let state_path = dir.path().join("adapter-state.json");
+        let backend = new_backend(&dir, &path, Credentials::default());
+        assert!(OzmadWorkloadBackend::new(
+            &path,
+            &state_path,
+            Duration::from_secs(1),
+            unsafe { libc::getuid() },
+            unsafe { libc::getgid() },
+            Credentials::default(),
+        )
+        .is_err());
+        drop(backend);
+
+        let mut bytes = std::fs::read(&state_path).unwrap();
+        bytes[0] ^= 0xff;
+        std::fs::write(&state_path, bytes).unwrap();
+        assert!(OzmadWorkloadBackend::new(
+            &path,
+            &state_path,
+            Duration::from_secs(1),
+            unsafe { libc::getuid() },
+            unsafe { libc::getgid() },
+            Credentials::default(),
+        )
+        .is_err());
         drop(dir);
     }
 
@@ -1093,6 +1528,7 @@ mod tests {
         ready_rx.recv().unwrap();
         let mut backend = OzmadWorkloadBackend::new(
             &path,
+            dir.path().join("adapter-state.json"),
             Duration::from_secs(1),
             unsafe { libc::getuid() },
             unsafe { libc::getgid() },
@@ -1134,6 +1570,7 @@ mod tests {
             let server = serve_one(&path, result, seen.clone());
             let mut backend = OzmadWorkloadBackend::new(
                 &path,
+                dir.path().join("adapter-state.json"),
                 Duration::from_secs(1),
                 unsafe { libc::getuid() },
                 unsafe { libc::getgid() },
@@ -1169,6 +1606,7 @@ mod tests {
         );
         let mut backend = OzmadWorkloadBackend::new(
             &path,
+            dir.path().join("adapter-state.json"),
             Duration::from_secs(1),
             unsafe { libc::getuid() },
             unsafe { libc::getgid() },
@@ -1203,6 +1641,7 @@ mod tests {
         let server = serve_one(&path, recovered, Arc::new(Mutex::new(Vec::new())));
         let mut backend = OzmadWorkloadBackend::new(
             &path,
+            dir.path().join("adapter-state.json"),
             Duration::from_secs(1),
             unsafe { libc::getuid() },
             unsafe { libc::getgid() },
@@ -1222,6 +1661,7 @@ mod tests {
         let (dir, path) = temporary_socket();
         let mut backend = OzmadWorkloadBackend::new(
             &path,
+            dir.path().join("adapter-state.json"),
             Duration::from_secs(1),
             unsafe { libc::getuid() },
             unsafe { libc::getgid() },
