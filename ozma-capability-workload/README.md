@@ -2,8 +2,11 @@
 
 Self-supervising workload backend for process capabilities on conventional
 hosts (plan node B4, `docs/controller-capability-migration-plan.md`). Under
-OzmaOS the controller does not use it; it submits workloads to `ozmad`
-(node O1) through the same `WorkloadBackend` trait.
+OzmaOS, the intended design is to submit workloads to `ozmad` (node O1).
+That controller adapter and the joined O1 lifecycle run are not implemented.
+The trait's method shape mirrors `ozmad::workload::WorkloadBackend`, but this
+crate's `Supervisor` currently owns `NativeProcessBackend` directly and cannot
+be constructed with an arbitrary `WorkloadBackend`.
 
 Status: development. Linux implementation with native-host tests; macOS
 and Windows compile paths report every capability as unsupported and start
@@ -72,6 +75,19 @@ let report = supervisor.report();                           // enforcement, pers
   generation starts. A PID whose start time differs is never signalled.
 * Logs: stdout/stderr appended to `<state>/logs/<capability>.log`;
   copy-and-truncate rotation to `.1`..`.keep` on every poll.
+
+## OzmaOS adapter gap
+
+`WorkloadDesired` currently contains workload ID, revision, artifact digest,
+backend kind, enforcement requirements and optional reservation ID. An O1
+adapter additionally needs a trusted mapping from that record to the exact
+SDK dispatch, instance and generation; stable request IDs and O1 authorization
+credentials for exact replay; and an Ozmad endpoint that resolves Prepare
+authority from trusted provider state. The current O1 development handler is
+test/QEMU-only and its Prepare inputs are supplied out of band. Until those
+pieces and the controller adapter lifecycle are joined, this crate only
+demonstrates the conventional-host backend. No compatibility fallback is
+needed for the unpublished contract.
 
 ## Enforcement reported
 
