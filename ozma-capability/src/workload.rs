@@ -5,18 +5,18 @@
 //! trait (`ozmad::workload::WorkloadBackend` at `ozmaos f286171`):
 //! `capabilities`, `inspect`, `apply` over desired/observed records, and
 //! `prepare_launch`. The conventional-host B4 backend implements this trait.
-//! No O1 `ozmad` adapter exists yet, and the current
-//! [`supervisor::Supervisor`] owns `NativeProcessBackend` directly instead of
-//! accepting this trait. Records carry workload intent only, never a PID,
+//! The candidate `ozma-capability-workload::ozmad::OzmadWorkloadBackend`
+//! implements this trait over O1, but the current `Supervisor` still requires
+//! native PID and signal operations through `SupervisorBackend`; it cannot yet
+//! use that adapter. Records carry workload intent only, never a PID,
 //! path or command; executables are resolved from trusted local policy by
 //! `artifact_digest`. The launch handle travels separately in
 //! [`LaunchSecret`] and reaches the worker only through its environment.
 //!
-//! An O1 adapter also needs trusted per-workload dispatch/generation mapping,
-//! stable request IDs and authorization credentials for exact replay, plus a
-//! provider operation that resolves Prepare authority from trusted OS state.
-//! Those are not fields in [`WorkloadDesired`] and must not be inferred from
-//! `workload_id` or `artifact_digest`.
+//! O1 dispatch/generation mapping is supplied separately from trusted
+//! controller state and is never inferred from `workload_id` or
+//! `artifact_digest`. A production credential issuer, provider Prepare
+//! authority and joined supervisor integration remain open.
 //!
 //! The trait is synchronous like the original; async callers run it with
 //! `tokio::task::spawn_blocking` when a backend blocks.

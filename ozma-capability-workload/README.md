@@ -3,12 +3,13 @@
 Self-supervising workload backend for process capabilities on conventional
 hosts (plan node B4, `docs/controller-capability-migration-plan.md`). Under
 OzmaOS, the intended design is to submit workloads to `ozmad` (node O1).
-That controller adapter and the joined O1 lifecycle run are not implemented.
+A candidate transport-backed O1 `WorkloadBackend` now exists, but it is not
+integrated with `Supervisor` and the joined O1 lifecycle run is not complete.
 The desired/observed trait mirrors `ozmad::workload::WorkloadBackend`.
 `Supervisor` is generic over `SupervisorBackend`, which extends that trait
 with adoption, fencing, termination, and reporting operations. The native
-implementation remains the conventional-host adapter; this seam does not
-implement the Ozmad adapter or establish O1/P2 coverage.
+implementation remains the conventional-host adapter. The O1 candidate and
+its test evidence do not establish joined O1/P2 coverage.
 
 Status: development. Linux implementation with native-host tests; macOS
 and Windows compile paths report every capability as unsupported and start
@@ -41,6 +42,41 @@ let report = supervisor.report();                           // enforcement, pers
   supervisor gives up (`failed`, `lost`). `status`, `watch`, `history`
   (bounded event log), `workloads`, `spawns`, `detach` (stop supervising,
   leave workers running for the next controller).
+
+## Candidate Ozmad O1 adapter
+
+On Linux, `OzmadWorkloadBackend` sends the O1 schema-v3 framed request to a
+configured local socket and authenticates its peer. Other Unix targets reject
+the request because this peer check is not implemented there. A trusted caller
+registers an `OzmadWorkloadBinding` that preserves qualified principal, instance, session,
+dispatch, generation, manifest digest, artifact digest and O1 authorization
+provider as separate values. The wire payload contains only the dispatch
+selector; Ozmad resolves all authority from its durable dispatch record.
+`O1ControlGrantSource` supplies the distinct `ozc1_` credential and must return
+the same token for a stable request ID after an uncertain reply. `pg1_`
+provider-effect grants are not accepted by this adapter.
+
+Prepare/start/stop request IDs are deterministic over the exact dispatch,
+workload, generation, revision and operation. The adapter caches each control
+credential for exact in-process replay, zeroizes it on drop, verifies the O1
+response request ID/schema, and checks dispatch/workload/revision/generation
+binding in observations. It maps controller revisions locally without
+confusing them with Ozmad's independent workload revision. A
+`recovery_required` observation maps to `Lost` and cannot trigger a replacement.
+Stop succeeds only when O1 reports fence and drain released. Until the
+production endpoint reports trusted enforcement, the adapter declares all
+isolation capabilities unsupported. The caller must explicitly refresh those
+declarations through an authenticated O1 `capabilities` request before hard
+requirements can pass.
+`prepare_launch` drops the controller's launch secret because Ozmad must mint
+and deliver its own.
+
+This is a backend candidate only. Production still needs a durable trusted
+`O1ControlGrantSource`, production O1 listener/owner-loop composition, actual
+same-owner restart adoption and controller state mapping. The current
+`SupervisorBackend` also includes PID, signal and termination methods that are
+specific to `NativeProcessBackend`, so the candidate cannot yet be passed to
+`Supervisor`. No joined P2 acceptance is claimed.
 
 ## Behaviour
 
