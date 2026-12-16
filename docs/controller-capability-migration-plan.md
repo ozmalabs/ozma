@@ -655,6 +655,9 @@ Default paths per tier:
   now classifies shared node-header sites as core-adapted or rollback-only,
   confirms token-management routes are Rust-reserved, and documents the
   separate clipboard principal path; this does not substitute for the C6 gate.
+  `cargo check -p ozma-controller` passes at core minor 6 after removing a
+  stale dispatcher flag; Python syntax and contract JSON parsing pass. The
+  C6 test and rollback gates remain unrun.
   The C6.1 branch now includes the B1.2 ABI 1.4 host series (`ce83eaa8f`…
   `0361e2029`) and request-bound serial/video/MJPEG edge forwarding
   (`771ca387e`). The capability host vectors, B5 suites, revision 4–7 tests,
