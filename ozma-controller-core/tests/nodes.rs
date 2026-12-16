@@ -180,6 +180,10 @@ async fn open_registration_matches_python_and_adopts_the_node_token() {
     let (_, list) = call(&f.app, "GET", "/api/v1/nodes", None, None).await;
     assert_eq!(list["nodes"][0]["hid_active"], false);
     assert_eq!(list["nodes"][0]["displays"], json!([]));
+    assert_eq!(list["nodes"][0]["stream_url"], "/api/v1/streams/hw-1._ozma._udp.local./hls/stream.m3u8");
+    let (_, detail) = call(&f.app, "GET", HW, None, None).await;
+    assert_eq!(detail["stream_url"], list["nodes"][0]["stream_url"]);
+    assert!(!list.to_string().contains("http://192.0.2.10:7382/stream"));
     assert_eq!(f.events.topics(), vec![events::NODE_TOKEN_CHANGED, events::NODE_REGISTERED]);
 }
 

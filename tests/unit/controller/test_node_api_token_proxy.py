@@ -1407,6 +1407,134 @@ def test_capability_node_gateway_requires_node_use_permission(
     assert calls == [(NODE_ID, "GET", "/usb")]
 
 
+@pytest.mark.parametrize(
+    "method,url,body,node_path,gateway",
+    [
+        ("get", f"/api/v1/audio/nodes?node_id={NODE_ID}", None, "/audio/nodes", False),
+        ("get", f"/api/v1/audio/graph?node_id={NODE_ID}", None, "/audio/graph", False),
+        ("post", "/api/v1/audio/media/artwork", {"node_id": NODE_ID, "artwork": "x" * (40 * 1024)}, "/audio/media/artwork", True),
+        ("post", "/api/v1/audio/room-correction/sweep", {"node_id": NODE_ID, "source": "mic", "sink": "speakers"}, "/audio/sweep", False),
+        ("get", f"/api/v1/audio/room-correction/profile?node_id={NODE_ID}", None, "/audio/room-correction/profile", False),
+        ("post", "/api/v1/audio/room-correction/play", {"node_id": NODE_ID, "track": "demo", "sink": "speakers"}, "/audio/play", False),
+    ],
+)
+def test_capability_audio_node_selection_requires_use_before_gateway(
+    fake_node, tmp_path, monkeypatch, method, url, body, node_path, gateway
+):
+    from types import SimpleNamespace
+
+    calls = []
+
+    async def node_http(node_id, verb, path, **kwargs):
+        calls.append((node_id, verb, path, kwargs))
+        return SimpleNamespace(status_code=200, content=b'{"ok":true}', text='{"ok":true}')
+
+    async def gateway_request(node_id, verb, path, **kwargs):
+        calls.append((node_id, verb, path, kwargs))
+        return b'{"ok":true}'
+
+    mesh_ca = SimpleNamespace(controller_keypair=SimpleNamespace(public_key=b"test-public-key"))
+    monkeypatch.setattr(controller_api, "verify_jwt", lambda _token, _key: {"sub": "reader", "scopes": ["read", "write"]})
+    app, state = _build_app(
+        fake_node.server_port, tmp_path, global_token=TOKEN,
+        auth_enabled=True, mesh_ca=mesh_ca,
+    )
+    node = state.nodes[NODE_ID]
+    node.owner_id = "other-user"
+    state.core_node_http = node_http
+    state.core_node_gateway_request = gateway_request
+    client = _client(app)
+    headers = {"Authorization": "Bearer reader-token"}
+
+    def send():
+        return (client.post(url, json=body, headers=headers) if method == "post"
+                else client.get(url, headers=headers))
+
+    denied = send()
+    assert denied.status_code == 403, denied.text
+    assert denied.json()["detail"] == "Use permission required for this node"
+    assert calls == []
+    assert fake_node.requests == []
+
+    node.share_permissions["reader"] = "use"
+    allowed = send()
+    assert allowed.status_code == 200, allowed.text
+    assert allowed.json() == {"ok": True}
+    assert len(calls) == 1
+    assert calls[0][:3] == (NODE_ID, "POST" if method == "post" else "GET", node_path)
+    if gateway:
+        assert calls[0][3]["path_prefix"] == node_path
+        assert "headers" in calls[0][3]
+    else:
+        assert "authorization" not in str(calls[0][3]).lower()
+    assert TOKEN not in str(calls)
+    assert fake_node.requests == []
+
+
+def test_capability_bluetooth_pair_key_push_requires_node_use(
+    fake_node, tmp_path, monkeypatch
+):
+    from types import SimpleNamespace
+
+    calls = []
+
+    async def node_http(*args, **kwargs):
+        calls.append((args, kwargs))
+        return SimpleNamespace(status_code=204, content=b"")
+
+    key = SimpleNamespace(
+        adapter_mac="AA:BB:CC:DD:EE:01", device_mac="AA:BB:CC:DD:EE:02",
+        device_name="headset", info_contents="opaque-pairing-data",
+    )
+    bt = SimpleNamespace(available=True, export_pair_key=lambda _address: key)
+    mesh_ca = SimpleNamespace(controller_keypair=SimpleNamespace(public_key=b"test-public-key"))
+    monkeypatch.setattr(controller_api, "verify_jwt", lambda _token, _key: {"sub": "reader", "scopes": ["write"]})
+    app, state = _build_app(
+        fake_node.server_port, tmp_path, global_token=TOKEN,
+        auth_enabled=True, mesh_ca=mesh_ca, bt=bt,
+    )
+    node = state.nodes[NODE_ID]
+    node.owner_id = "other-user"
+    state.core_node_http = node_http
+    client = _client(app)
+    url = "/api/v1/bluetooth/pair-keys/push-to-node"
+    body = {"address": key.device_mac, "node_id": NODE_ID}
+    headers = {"Authorization": "Bearer reader-token"}
+
+    denied = client.post(url, json=body, headers=headers)
+    assert denied.status_code == 403, denied.text
+    assert calls == []
+    assert fake_node.requests == []
+
+    node.share_permissions["reader"] = "use"
+    allowed = client.post(url, json=body, headers=headers)
+    assert allowed.status_code == 200, allowed.text
+    assert len(calls) == 1
+    assert calls[0][0][:3] == (NODE_ID, "POST", "/bluetooth/pair-keys/import")
+    assert "authorization" not in str(calls[0][1]).lower()
+    assert fake_node.requests == []
+
+
+def test_direct_python_audio_node_selection_keeps_rollback_scope_policy(
+    fake_node, tmp_path, monkeypatch
+):
+    from types import SimpleNamespace
+
+    mesh_ca = SimpleNamespace(controller_keypair=SimpleNamespace(public_key=b"test-public-key"))
+    monkeypatch.setattr(controller_api, "verify_jwt", lambda _token, _key: {"sub": "reader", "scopes": ["read"]})
+    app, state = _build_app(
+        fake_node.server_port, tmp_path, global_token=TOKEN,
+        auth_enabled=True, mesh_ca=mesh_ca,
+    )
+    state.nodes[NODE_ID].owner_id = "other-user"
+    response = _client(app).get(
+        f"/api/v1/audio/nodes?node_id={NODE_ID}",
+        headers={"Authorization": "Bearer reader-token"},
+    )
+    assert response.status_code == 200, response.text
+    assert fake_node.requests[-1]["headers"]["authorization"] == f"Bearer {TOKEN}"
+
+
 def test_bluetooth_pair_key_push_uses_core_gateway_without_node_token(
     fake_node, tmp_path
 ):
@@ -4650,6 +4778,145 @@ def test_node_api_proxy_rejects_invalid_registered_api_port(
 
     assert response.status_code == 503
     assert "valid HTTP API port" in response.json()["detail"]
+
+
+def test_capability_stream_discovery_only_advertises_gateway_proxy(
+    fake_node, tmp_path
+):
+    app, state = _build_app(
+        fake_node.server_port, tmp_path, global_token=TOKEN, node_token="per-node-secret"
+    )
+    calls = []
+
+    async def node_http(*_args, **_kwargs):
+        pytest.fail("stream discovery must not fetch node HTTP")
+
+    async def gateway_request(node_id, method, path, **kwargs):
+        calls.append((node_id, method, path, kwargs))
+        return b"#EXTM3U\nseg_00000.ts\n"
+
+    state.core_node_http = node_http
+    state.core_node_gateway_request = gateway_request
+    client = _client(app)
+    url = f"/api/v1/streams/{NODE_ID}/hls/stream.m3u8"
+
+    listing = client.get("/api/v1/streams")
+    single = client.get(f"/api/v1/streams/{NODE_ID}")
+    nodes = client.get("/api/v1/nodes")
+    detail = client.get(f"/api/v1/nodes/{NODE_ID}")
+    for response in (listing, single, nodes, detail):
+        assert response.status_code == 200, response.text
+        assert "http://127.0.0.1" not in response.text
+        assert TOKEN not in response.text
+        assert "per-node-secret" not in response.text
+    assert listing.json()["streams"][0]["url"] == url
+    assert single.json()["url"] == url
+    assert nodes.json()["nodes"][0]["stream_url"] == url
+    assert detail.json()["stream_url"] == url
+    assert fake_node.requests == []
+    assert calls == []
+
+    proxied = client.get(url)
+    assert proxied.status_code == 200, proxied.text
+    assert proxied.content == b"#EXTM3U\nseg_00000.ts\n"
+    assert calls[0][:3] == (NODE_ID, "GET", "/stream/stream.m3u8")
+    assert calls[0][3]["path_prefix"] == "/stream"
+    assert fake_node.requests == []
+
+
+def test_capability_hls_proxy_requires_node_use_before_gateway(
+    fake_node, tmp_path, monkeypatch
+):
+    from types import SimpleNamespace
+
+    mesh_ca = SimpleNamespace(controller_keypair=SimpleNamespace(public_key=b"test-public-key"))
+    monkeypatch.setattr(controller_api, "verify_jwt", lambda _token, _key: {"sub": "reader", "scopes": ["read"]})
+    app, state = _build_app(
+        fake_node.server_port, tmp_path, global_token=TOKEN,
+        auth_enabled=True, mesh_ca=mesh_ca,
+    )
+    node = state.nodes[NODE_ID]
+    node.owner_id = "other-user"
+    calls = []
+
+    async def gateway_request(node_id, method, path, **kwargs):
+        calls.append((node_id, method, path, kwargs))
+        return b"#EXTM3U\n"
+
+    state.core_node_http = gateway_request
+    state.core_node_gateway_request = gateway_request
+    client = _client(app)
+    headers = {"Authorization": "Bearer reader-token"}
+    url = f"/api/v1/streams/{NODE_ID}/hls/stream.m3u8"
+
+    denied = client.get(url, headers=headers)
+    assert denied.status_code == 403, denied.text
+    assert calls == []
+    assert fake_node.requests == []
+
+    node.share_permissions["reader"] = "use"
+    allowed = client.get(url, headers=headers)
+    assert allowed.status_code == 200, allowed.text
+    assert len(calls) == 1
+    assert calls[0][:3] == (NODE_ID, "GET", "/stream/stream.m3u8")
+    assert fake_node.requests == []
+
+@pytest.mark.parametrize("stream_path,api_port_matches,gateway_attached", [
+    ("/private/live.m3u8", True, True),
+    ("/stream/stream.m3u8", False, True),
+    ("/stream/stream.m3u8", True, False),
+])
+def test_capability_stream_discovery_omits_unproxyable_node_urls(
+    fake_node, tmp_path, stream_path, api_port_matches, gateway_attached
+):
+    app, state = _build_app(fake_node.server_port, tmp_path)
+    node = state.nodes[NODE_ID]
+    node.stream_path = stream_path
+    if not api_port_matches:
+        node.api_port = fake_node.server_port + 1
+    # Capture was registered before the fields changed; a stale cached
+    # direct URL must not be returned even when metadata later changes.
+    async def node_http(*_args, **_kwargs):
+        pytest.fail("stream discovery must not fetch node HTTP")
+
+    async def gateway_request(*_args, **_kwargs):
+        pytest.fail("unproxyable stream must not open a gateway handle")
+
+    state.core_node_http = node_http
+    if gateway_attached:
+        state.core_node_gateway_request = gateway_request
+    client = _client(app)
+
+    listing = client.get("/api/v1/streams")
+    single = client.get(f"/api/v1/streams/{NODE_ID}")
+    nodes = client.get("/api/v1/nodes")
+    detail = client.get(f"/api/v1/nodes/{NODE_ID}")
+    assert listing.status_code == 200, listing.text
+    assert listing.json()["streams"] == []
+    assert single.status_code == 404
+    assert nodes.status_code == 200, nodes.text
+    assert "stream_url" not in nodes.json()["nodes"][0]
+    assert detail.status_code == 200, detail.text
+    assert "stream_url" not in detail.json()
+    if not gateway_attached:
+        unavailable = client.get(f"/api/v1/streams/{NODE_ID}/hls/stream.m3u8")
+        assert unavailable.status_code == 503, unavailable.text
+    assert fake_node.requests == []
+
+
+def test_direct_python_stream_discovery_retains_advertised_node_url(fake_node, tmp_path):
+    app, _ = _build_app(fake_node.server_port, tmp_path, global_token=TOKEN)
+    client = _client(app)
+    expected = f"http://127.0.0.1:{fake_node.server_port}/stream/stream.m3u8"
+
+    listing = client.get("/api/v1/streams")
+    single = client.get(f"/api/v1/streams/{NODE_ID}")
+    nodes = client.get("/api/v1/nodes")
+    detail = client.get(f"/api/v1/nodes/{NODE_ID}")
+    assert listing.json()["streams"][0]["url"] == expected
+    assert single.json()["url"] == expected
+    assert nodes.json()["nodes"][0]["stream_url"] == expected
+    assert detail.json()["stream_url"] == expected
 
 
 def test_hls_proxy_forwards_a_per_console_playlist_path(fake_node, tmp_path):

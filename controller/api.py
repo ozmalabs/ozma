@@ -1029,29 +1029,32 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
                 return RR(url=redirect, status_code=303)
         return await service_proxy.proxy_request(request, matched)
 
+    def _require_node_use(request: Request, node: NodeInfo) -> None:
+        """Gate a core node request by the authenticated caller's node grant."""
+        if getattr(state, "core_node_http", None) is None or not node.owner_id:
+            return  # Whole-product Python rollback retains its previous scope policy.
+        ctx = request.state.auth
+        allowed = (
+            check_node_permission(node, ctx.user_id, "use", state)
+            if ctx.user_id else has_scope(ctx, SCOPE_ADMIN)
+        )
+        if not allowed:
+            raise HTTPException(403, "Use permission required for this node")
+
     def _require_scope(request: Request, scope: str) -> AuthContext:
         ctx = getattr(request.state, "auth", None)
         if not ctx or not ctx.authenticated:
             raise HTTPException(401, "Authentication required")
         if not has_scope(ctx, scope):
             raise HTTPException(403, f"Scope '{scope}' required")
-        # The capability's node gateway carries core authority. Apply the
-        # caller's node grant to every path-addressed node route before its
-        # handler can use that gateway. Direct-Python rollback keeps its
-        # historical scope-only behavior.
-        core_node_http = getattr(state, "core_node_http", None)
+        # The capability's node gateway carries core authority. Path-addressed
+        # node routes are checked here; audio routes select nodes in query/body
+        # fields and are checked before their proxy dispatch below.
         node_id = request.path_params.get("node_id")
-        if core_node_http is not None and isinstance(node_id, str):
+        if isinstance(node_id, str):
             node = state.nodes.get(node_id)
-            if node is not None and node.owner_id:
-                if ctx.user_id:
-                    allowed = check_node_permission(node, ctx.user_id, "use", state)
-                else:
-                    allowed = has_scope(ctx, SCOPE_ADMIN)
-                if not allowed:
-                    raise HTTPException(
-                        403, "Use permission required for this node"
-                    )
+            if node is not None:
+                _require_node_use(request, node)
         return ctx
 
     # --- Auth endpoints ---
@@ -2260,6 +2263,13 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         nodes = []
         for n in state.nodes.values():
             d = n.to_dict()
+            if getattr(state, "core_node_http", None) is not None:
+                # The node model's stream_url is a direct node authority;
+                # capability clients only receive the controller HLS proxy.
+                d.pop("stream_url", None)
+                url = streams.stream_url(n.id) if streams else None
+                if url and streams.stream_type(n.id) == "hls-remote":
+                    d["stream_url"] = url
             d["hid_active"] = (n.id == active)
             # Expose display geometry derived from display_outputs
             display_outputs = d.get("display_outputs") or []
@@ -2285,6 +2295,11 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         if node is None:
             raise HTTPException(status_code=404, detail="Node not found")
         d = node.to_dict()
+        if getattr(state, "core_node_http", None) is not None:
+            d.pop("stream_url", None)
+            url = streams.stream_url(node_id) if streams else None
+            if url and streams.stream_type(node_id) == "hls-remote":
+                d["stream_url"] = url
         d["hid_active"] = (node_id == state.active_node_id)
         display_outputs = d.get("display_outputs") or []
         d["displays"] = [
@@ -5274,12 +5289,13 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
 
     # --- Audio endpoints ---
 
-    def _audio_proxy_registered_node(node_id: str) -> Any:
+    def _audio_proxy_registered_node(node_id: str, request: Request) -> Any:
         if not node_id or not node_id.strip():
             raise HTTPException(status_code=400, detail="node_id is required")
         node = state.nodes.get(node_id.strip())
         if node is None:
             raise HTTPException(status_code=404, detail="Node not found")
+        _require_node_use(request, node)
         if not getattr(node, "api_port", 0):
             raise HTTPException(status_code=503, detail="Node has no API port")
         return node
@@ -5294,13 +5310,13 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         node_id = payload.pop("node_id", "")
         if not isinstance(node_id, str) or not node_id.strip():
             raise HTTPException(status_code=400, detail="node_id is required")
-        return _audio_proxy_registered_node(node_id), payload
+        return _audio_proxy_registered_node(node_id, request), payload
 
     @app.get("/api/v1/audio/graph")
     async def proxy_audio_graph(request: Request) -> Any:
         _require_scope(request, SCOPE_READ)
         node_id = request.query_params.get("node_id", "")
-        node = _audio_proxy_registered_node(node_id)
+        node = _audio_proxy_registered_node(node_id, request)
         from urllib.parse import urlencode
 
         forwarded = [
@@ -5317,14 +5333,14 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     async def proxy_audio_routing_preflight(request: Request) -> Any:
         _require_scope(request, SCOPE_READ)
         node_id = request.query_params.get("node_id", "")
-        node = _audio_proxy_registered_node(node_id)
+        node = _audio_proxy_registered_node(node_id, request)
         return await _proxy_audio_node("GET", node, "/audio/routing-preflight")
 
     @app.get("/api/v1/audio/routing-reconciliation-preview")
     async def proxy_audio_routing_reconciliation_preview(request: Request) -> Any:
         _require_scope(request, SCOPE_READ)
         node_id = request.query_params.get("node_id", "")
-        node = _audio_proxy_registered_node(node_id)
+        node = _audio_proxy_registered_node(node_id, request)
         return await _proxy_audio_node(
             "GET", node, "/audio/routing-reconciliation-preview"
         )
@@ -5335,7 +5351,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     ) -> Any:
         _require_scope(request, SCOPE_WRITE)
         node_id = request.query_params.get("node_id", "")
-        node = _audio_proxy_registered_node(node_id)
+        node = _audio_proxy_registered_node(node_id, request)
         from urllib.parse import quote
 
         encoded_route_id = quote(route_id, safe="")
@@ -5365,7 +5381,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     async def proxy_audio_routing_intent_get(request: Request) -> Any:
         _require_scope(request, SCOPE_READ)
         node_id = request.query_params.get("node_id", "")
-        node = _audio_proxy_registered_node(node_id)
+        node = _audio_proxy_registered_node(node_id, request)
         from urllib.parse import urlencode
 
         forwarded = [
@@ -5388,7 +5404,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     async def proxy_audio_endpoint_controls_get(request: Request) -> Any:
         _require_scope(request, SCOPE_READ)
         node_id = request.query_params.get("node_id", "")
-        node = _audio_proxy_registered_node(node_id)
+        node = _audio_proxy_registered_node(node_id, request)
         from urllib.parse import urlencode
 
         forwarded = [
@@ -5411,7 +5427,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     async def proxy_audio_channel_test_get(request: Request) -> Any:
         _require_scope(request, SCOPE_READ)
         node_id = request.query_params.get("node_id", "")
-        node = _audio_proxy_registered_node(node_id)
+        node = _audio_proxy_registered_node(node_id, request)
         from urllib.parse import urlencode
 
         forwarded = [
@@ -5434,7 +5450,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     async def proxy_audio_channel_test_cancel(request: Request) -> Any:
         _require_scope(request, SCOPE_WRITE)
         node_id = request.query_params.get("node_id", "")
-        node = _audio_proxy_registered_node(node_id)
+        node = _audio_proxy_registered_node(node_id, request)
         from urllib.parse import urlencode
 
         forwarded = [
@@ -5451,7 +5467,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     async def proxy_audio_stream_controls_get(request: Request) -> Any:
         _require_scope(request, SCOPE_READ)
         node_id = request.query_params.get("node_id", "")
-        node = _audio_proxy_registered_node(node_id)
+        node = _audio_proxy_registered_node(node_id, request)
         from urllib.parse import urlencode
 
         forwarded = [
@@ -5474,7 +5490,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     async def proxy_audio_native_channel_configuration_get(request: Request) -> Any:
         _require_scope(request, SCOPE_READ)
         node_id = request.query_params.get("node_id", "")
-        node = _audio_proxy_registered_node(node_id)
+        node = _audio_proxy_registered_node(node_id, request)
         from urllib.parse import urlencode
 
         forwarded = [
@@ -5517,7 +5533,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     async def proxy_audio_process_relays_get(request: Request) -> Any:
         _require_scope(request, SCOPE_READ)
         node_id = request.query_params.get("node_id", "")
-        node = _audio_proxy_registered_node(node_id)
+        node = _audio_proxy_registered_node(node_id, request)
         return await _proxy_audio_node("GET", node, "/audio/process-relays")
 
     @app.post("/api/v1/audio/process-relays")
@@ -5530,7 +5546,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     async def proxy_audio_process_relay_stop(request: Request, route_id: str) -> Any:
         _require_scope(request, SCOPE_WRITE)
         node_id = request.query_params.get("node_id", "")
-        node = _audio_proxy_registered_node(node_id)
+        node = _audio_proxy_registered_node(node_id, request)
         from urllib.parse import quote
 
         return await _proxy_audio_node(
@@ -5555,6 +5571,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
                 getattr(node, "api_port", 0) or getattr(node, "stream_port", 0)
             ):
                 raise HTTPException(status_code=503, detail="Node has no API port")
+            _require_node_use(request, node)
             return await _proxy_audio_node("GET", node, "/audio/nodes")
         if not audio:
             return {"nodes": {}, "links": []}
@@ -5659,6 +5676,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         port = node.api_port or node.stream_port
         if not port:
             raise HTTPException(status_code=503, detail="Node has no API port")
+        _require_node_use(request, node)
         return await _proxy_audio_node("GET", node, "/audio/nodes")
 
     @app.get("/api/v1/audio/room-correction/usb-mics")
@@ -5715,6 +5733,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             payload = {key: body[key] for key in forward if body.get(key) is not None}
             payload["source"] = source
             payload["sink"] = sink
+            _require_node_use(request, node)
             return await _proxy_audio_node("POST", node, "/audio/sweep", payload)
 
         # Local sweep (controller has audio hardware)
@@ -5740,6 +5759,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         node = state.nodes.get(node_id) if node_id else None
         if not node:
             raise HTTPException(status_code=404, detail="Node not found")
+        _require_node_use(request, node)
         return await _proxy_audio_node("GET", node, "/audio/room-correction/profile")
 
     @app.post("/api/v1/audio/room-correction/profile")
@@ -5751,6 +5771,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         if not node:
             raise HTTPException(status_code=404, detail="Node not found")
         payload = {key: value for key, value in body.items() if key != "node_id"}
+        _require_node_use(request, node)
         return await _proxy_audio_node(
             "POST", node, "/audio/room-correction/profile", payload
         )
@@ -5762,6 +5783,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         node = state.nodes.get(node_id) if node_id else None
         if not node:
             raise HTTPException(status_code=404, detail="Node not found")
+        _require_node_use(request, node)
         return await _proxy_audio_node(
             "DELETE", node, "/audio/room-correction/profile", None
         )
@@ -5877,6 +5899,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             for key in ("sink", "target_sink", "rate", "channels"):
                 if body.get(key) is not None:
                     payload[key] = body[key]
+            _require_node_use(request, node)
             return await _proxy_to_audio_node(
                 node, "/audio/room-correction/apply", payload
             )
@@ -5894,6 +5917,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         node_id = body.get("node_id", "") if body else ""
         node = state.nodes.get(node_id) if node_id else None
         if node and node.api_port:
+            _require_node_use(request, node)
             return await _proxy_audio_node(
                 "DELETE", node, "/audio/room-correction/apply"
             )
@@ -5912,6 +5936,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         node = state.nodes.get(node_id) if node_id else None
         if not node or not node.api_port:
             raise HTTPException(status_code=400, detail="node_id with api_port required")
+        _require_node_use(request, node)
         return await _proxy_to_audio_node(node, "/audio/play", {"track": track, "sink": sink})
 
     @app.post("/api/v1/audio/room-correction/stop")
@@ -5922,6 +5947,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         node = state.nodes.get(node_id) if node_id else None
         if not node or not node.api_port:
             raise HTTPException(status_code=400, detail="node_id with api_port required")
+        _require_node_use(request, node)
         return await _proxy_to_audio_node(node, "/audio/stop", {})
 
     async def _proxy_to_audio_node(node: Any, path: str, body: dict) -> Any:
@@ -6720,6 +6746,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         node = state.nodes.get(node_id)
         if not node or not node.api_port:
             raise HTTPException(status_code=404, detail="Node not found or no API")
+        _require_node_use(request, node)
         try:
             payload = json.dumps({
                 "adapter_mac": key.adapter_mac,
@@ -7894,7 +7921,11 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             except Exception as error:
                 raise HTTPException(status_code=503, detail="HLS not available") from error
 
-        # Direct node HTTP is retained for whole-product Python rollback.
+        # Direct node HTTP is retained only for whole-product Python rollback.
+        # A capability with the inline adapter but no scoped gateway must
+        # never fall through to this authenticated node URL.
+        if getattr(state, "core_node_http", None) is not None:
+            raise HTTPException(status_code=503, detail="HLS not available")
         import aiohttp as _aiohttp
         content_type = "application/vnd.apple.mpegurl" if filename.endswith(".m3u8") else "video/mp2t"
         try:

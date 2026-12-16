@@ -490,6 +490,49 @@ async def test_gateway_request_opens_one_use_handle_and_revokes(monkeypatch):
     assert calls[2] == ("core", "nodes.credential.revoke", {"handle": "handle-1"})
 
 
+@pytest.mark.parametrize("headers", [
+    {"Authorization": "Bearer secret"},
+    {"Cookie": "session=secret"},
+    {"X-Test": "ok\r\nAuthorization: Bearer secret"},
+])
+async def test_gateway_request_rejects_headers_before_opening_handle(headers):
+    from core_node_http import gateway_request
+
+    async def call(*_args):
+        pytest.fail("invalid request opened a node credential handle")
+
+    with pytest.raises(ValueError):
+        await gateway_request(
+            call, "node-1", "GET", "/serial/read",
+            path_prefix="/serial/read", purpose="serial-read", headers=headers,
+        )
+
+
+@pytest.mark.parametrize("gateway_url", [
+    "http://node.example:32000/n/handle-1",
+    "http://[::1/n/handle-1",
+    "http://127.0.0.1:not-a-port/n/handle-1",
+])
+async def test_gateway_request_revokes_handle_on_invalid_gateway_url(gateway_url):
+    from core_node_http import gateway_request
+
+    calls = []
+
+    async def call(method, args):
+        calls.append(method)
+        if method == "nodes.credential.open":
+            return {"handle": "handle-1", "gateway_url": gateway_url}
+        assert method == "nodes.credential.revoke"
+        assert args == {"handle": "handle-1"}
+
+    with pytest.raises((RuntimeError, ValueError)):
+        await gateway_request(
+            call, "node-1", "GET", "/serial/read",
+            path_prefix="/serial/read", purpose="serial-read",
+        )
+    assert calls == ["nodes.credential.open", "nodes.credential.revoke"]
+
+
 async def test_serial_poll_uses_scoped_gateway_for_large_cursor_reads():
     node = SimpleNamespace(
         id="node-1", capabilities=["serial"], api_port=7381, host="192.0.2.1"
