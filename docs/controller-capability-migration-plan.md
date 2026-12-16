@@ -662,7 +662,7 @@ Default paths per tier:
   separate clipboard principal path; this does not substitute for the C6 gate.
   `cargo check -p ozma-controller` passes at core minor 6 after removing a
   stale dispatcher flag; Python syntax and contract JSON parsing pass. The
-  C6 test and rollback gates remain unrun.
+  At that point the C6 test and rollback gates remained unrun.
   Follow-up C6.1 commits: `5c05c89a0` (registered host contract and snapshot
   removal), `a83c1f591`/`5bdc57ab3` (remove capability fallback-token sources),
   `c788f0404` (HLS gateway), `8a3911933`/`b19e73464` (registered-node
@@ -670,7 +670,7 @@ Default paths per tier:
   audit), and `791d28e2e` (warning-free Rust check).
   Commit `de84d3b67` applies the per-node authorization check to capability
   hardware-parity gateway calls. `python3 -m py_compile` for the changed API
-  modules and `git diff --check` pass; no C6 tests or full gate were run.
+  modules and `git diff --check` pass.
   Follow-up review found the same authority-boundary issue on path-addressed
   node proxy routes: route-level read/write scopes alone could expose the
   gateway's broader node authority. Capability-mode `_require_scope` now
@@ -678,9 +678,12 @@ Default paths per tier:
   parameter before its handler can call the gateway; body-addressed
   hardware-parity targets use their explicit authorization callback. The
   guard is inactive in direct-Python rollback. Commit `23ff84f7b` records the
-  shared guard, and `python3 -m py_compile` plus `git diff --check` pass.
-  C6 authorization and rollback tests remain necessary before this behavior
-  can count as gate evidence.
+  shared guard. Regression coverage in `aacaad137` denies an ungranted caller
+  before gateway dispatch and allows a `use` share. The full node-proxy suite
+  passes (422 tests), focused hardware-parity coverage passes (6 tests), and
+  direct token/API-governance coverage passes (40 tests). The node token-mirror
+  gate passes. These checks verify the authorization and rollback changes;
+  the full C6 suite and cutover gate are still outstanding.
   The C6.1 branch now includes the B1.2 ABI 1.4 host series (`ce83eaa8f`…
   `0361e2029`) and request-bound serial/video/MJPEG edge forwarding
   (`771ca387e`). The capability host vectors, B5 suites, revision 4–7 tests,
