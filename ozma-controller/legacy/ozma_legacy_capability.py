@@ -69,10 +69,8 @@ identity onto what ``controller/auth.py``'s users expect, without editing
   ``auth_method`` ``wireguard``, so the middleware's WireGuard branch follows
   the core (auth-disabled and WireGuard callers are user principals with
   ``auth_method`` ``none`` / ``wireguard`` and get no marker);
-* a node principal gets ``authorization: Bearer <its token>`` from the
-  controller's own token store (``controller`` → ``OZMA_NODE_API_TOKEN``), so
-  the node-token handlers (``_node_bearer_identity``, clipboard sync) check
-  it unchanged; the core sent only the node ID;
+* a node principal is available through the SDK request context; the core's
+  node bearer is never reconstructed or copied into an HTTP header in Python;
 * ``IdentityProvider.validate_session_from_request`` returns the user the
   core resolved from the ``ozma_session`` cookie (``x-ozma-legacy-session-user``);
 * ``users.UserManager`` re-reads ``users.json`` when the core replaced it,
@@ -237,6 +235,17 @@ def install_standins(controller_main, table):
                 raise SystemExit(f'ozma_legacy_capability: main.py has no {spec["symbol"]} ({capability})')
             setattr(controller_main, spec['symbol'], switchable(capability, spec, real))
             log.info('%s: main.%s is switchable', capability, spec['symbol'])
+
+
+def disable_node_fallback(controller_main):
+    """Keep the controller-wide node token inside the Rust core."""
+    original = controller_main.build_app
+
+    def build_app(*args, **kwargs):
+        kwargs['node_api_token'] = ''
+        return original(*args, **kwargs)
+
+    controller_main.build_app = build_app
 
 
 def record_state(controller_main):
@@ -514,27 +523,22 @@ class CoreIdentityShim:
         marker = secrets.token_urlsafe(32) if kind == 'user' and auth_method not in ('none', 'wireguard') else None
         return CoreIdentity(kind, pid, _expand(scopes), marker, session_user, auth_method)
 
-    def node_token(self, node_id):
-        if node_id == 'controller':
-            return os.environ.get('OZMA_NODE_API_TOKEN', '').strip()
-        store = getattr(self.app_state, 'node_tokens', None)
-        return store.get(node_id) if store is not None else ''
-
     def apply(self, scope, ident):
-        """Put the credential Python's own checks look for into the scope."""
+        """Expose user markers while keeping core node credentials in the core."""
         headers = [(n, v) for n, v in scope['headers'] if n not in (b'authorization',)]
         token = None
         if ident.kind == 'user':
             token = ident.marker
-        elif ident.kind == 'node':
-            token = self.node_token(ident.id)
         if token:
             if scope['type'] == 'websocket':
                 qs = scope.get('query_string', b'')
                 extra = b'token=' + token.encode()
                 scope['query_string'] = qs + b'&' + extra if qs else extra
             headers.append((b'authorization', b'Bearer ' + token.encode()))
-        else:
+        elif ident.kind != 'node':
+            # Keep route-declared capability credentials (for example the
+            # component-update bearer) intact. Core node credentials are
+            # represented only by the authenticated principal.
             headers.extend((n, v) for n, v in scope['headers'] if n == b'authorization')
         scope['headers'] = headers
         return scope
@@ -591,7 +595,7 @@ def _plain(value):
 
 
 class CoreRegistryShim:
-    """main.py's node registry as a client of the core (INT-1; C6 removes it).
+    """main.py's node registry as a client of the core (INT-1/C6).
 
     The core's registry (C2) and focus owner (C3) are authoritative. Without
     editing ``controller/``, this patches:
@@ -602,10 +606,10 @@ class CoreRegistryShim:
       main.py's background loops); ``add_node`` is core ``nodes.upsert``
       (source ``mdns``, or ``auto-configure`` for a directly registered
       node), ``remove_node`` is ``nodes.remove``, ``set_active_node`` is
-      ``focus.activate``; the token setters do nothing (the core owns node
-      tokens and serves the token routes);
-    * ``node_tokens.NodeTokenStore``: read-only, re-read when the core
-      rewrites the plain ``node_tokens.json`` (``--legacy-node-tokens``);
+      ``focus.activate``; ``NodeInfo.api_token`` stays empty and the token
+      setters do nothing (the core owns node tokens and serves token routes);
+    * ``node_tokens.NodeTokenStore``: an empty compatibility facade; this
+      capability process neither loads nor writes the core-owned token file;
     * ``scenarios.ScenarioManager``: activation calls ``focus.activate
       {node_id, scenario_id}`` (or ``focus.set_scenario`` for a scenario
       with no bound node) first; ``not_found`` answers 409
@@ -635,9 +639,33 @@ class CoreRegistryShim:
         result = await self.session.call(CORE_CONTRACT, 1, method, args or {})
         return _plain(result)
 
+    async def node_http(self, node_id, method, path, *, port='api', headers=None,
+                        body=None, timeout=5.0):
+        """Call a registered node through the core-owned node gateway.
+
+        This is intentionally an inline, bounded request API. Media and other
+        large or long-lived responses must use a scoped credential handle or
+        the core edge-forward path instead of being buffered here.
+        """
+        from core_node_http import request
+        return await request(self.call, node_id, method, path, port=port,
+                             headers=headers, body=body, timeout=timeout)
+
+    async def node_gateway_request(self, node_id, method, path, *, path_prefix,
+                                   purpose, timeout=5.0, body=None, headers=None):
+        """Fetch a large response through a one-use core-scoped node handle."""
+        from core_node_http import gateway_request
+        return await gateway_request(
+            self.call, node_id, method, path, path_prefix=path_prefix,
+            purpose=purpose, timeout=timeout, body=body, headers=headers,
+        )
+
     async def attach(self, session):
         """Connected: replay what main.py did before, then mirror the core."""
         self.session = session
+        if self.app_state is not None:
+            self.app_state.core_node_http = self.node_http
+            self.app_state.core_node_gateway_request = self.node_gateway_request
         pending, self._pending = self._pending, []
         for method, args in pending:
             try:
@@ -667,7 +695,7 @@ class CoreRegistryShim:
         return result
 
     async def fresh(self):
-        """Mirror a core snapshot taken after this call started."""
+        """Mirror core node and focus views after this call started."""
         if self.session is None or self.app_state is None:
             return
         if self._lock is None:
@@ -678,25 +706,35 @@ class CoreRegistryShim:
             if self._synced >= mine:
                 return
             target = self._requested
-            snap = await self.call('legacy.nodes.snapshot')
+            # Public node views retain the legacy presentation host, so use
+            # registered_host to reconstruct NodeInfo's routing host.
+            snap = await self.call('nodes.list')
+            focus = await self.call('focus.active')
+            snap['scenario_id'] = focus.get('scenario_id')
             self._apply(snap)
             self._synced = target
-
-    def node_token(self, node_id):
-        st = self.app_state
-        store = getattr(st, 'node_tokens', None)
-        token = store.get(node_id) if store is not None else ''
-        return token or getattr(st, 'node_api_token', '') or ''
 
     def _apply(self, snap):
         import dataclasses
         import state as state_module
         st = self.app_state
+        st.core_node_http = self.node_http
+        st.core_node_gateway_request = self.node_gateway_request
+        # Direct-Python rollback owns the controller fallback token. The
+        # capability must never reconstruct node bearer headers, even if a
+        # caller accidentally reaches its rollback HTTP branch.
+        st.node_api_token = ''
         fields = {f.name for f in dataclasses.fields(state_module.NodeInfo)}
         mirror = {}
         for record in snap.get('nodes') or []:
-            kwargs = {k: v for k, v in record.items() if k in fields}
-            kwargs['api_token'] = self.node_token(record['id'])
+            normalized = dict(record)
+            normalized['host'] = record.get('registered_host', record.get('host', ''))
+            kwargs = {k: v for k, v in normalized.items() if k in fields}
+            # The core snapshot has no credential fields. Never rehydrate a
+            # node token from Python's read-only compatibility store into the
+            # general NodeInfo object graph; all capability-mode node HTTP
+            # goes through the core adapters installed above.
+            kwargs['api_token'] = ''
             node = st.nodes.get(record['id'])
             if node is None:
                 node = state_module.NodeInfo(**kwargs)
@@ -801,40 +839,32 @@ class CoreRegistryShim:
         cls.set_active_node = set_active_node
         for name in ('set_node_token', 'clear_node_token', 'forget_node_token'):
             setattr(cls, name, token_setter(name))
-        self._read_only_tokens(node_tokens.NodeTokenStore)
+        self._disable_node_tokens(node_tokens.NodeTokenStore)
         self._scenarios(scenarios.ScenarioManager)
 
     @staticmethod
-    def _read_only_tokens(store_cls):
-        """Python reads node tokens from the file the core writes; never writes."""
+    def _disable_node_tokens(store_cls):
+        """Keep the Python token facade empty; credentials stay in Rust."""
 
-        def stamp(path):
-            try:
-                st = os.stat(path)
-            except OSError:
-                return None
-            return (st.st_ino, st.st_size, st.st_mtime_ns)
-
-        def refresh(self_):
-            current = stamp(self_._path)
-            if getattr(self_, '_ozma_stamp', _UNSET) != current:
-                with self_._lock:
-                    self_._nodes, self_._revoked = {}, set()
-                    self_._load()
-                self_._ozma_stamp = current
-
-        for name in ('get', 'has', 'find_by_token', 'is_revoked', 'metadata', 'node_ids'):
-            original = getattr(store_cls, name)
-
-            def method(self_, *args, _original=original, **kwargs):
-                refresh(self_)
-                return _original(self_, *args, **kwargs)
-            method.__name__ = name
-            setattr(store_cls, name, method)
+        def load(self_):
+            # AppState still constructs NodeTokenStore for whole-product Python
+            # mode. In this worker, prevent even transient loading of the
+            # core's compatibility file into the capability process.
+            self_._nodes = {}
+            self_._revoked = set()
 
         def save(self_):
-            log.warning('node token store write ignored: the core owns node tokens (%s)', self_._path)
+            log.warning('node token store write ignored: the Rust core owns node tokens')
+
+        def mutate(self_, *args, **kwargs):
+            log.warning('node token store mutation ignored: the Rust core owns node tokens')
+            return False
+
+        store_cls._load = load
         store_cls._save = save
+        store_cls.set = mutate
+        store_cls.clear = mutate
+        store_cls.forget = mutate
 
     def _scenarios(self, manager_cls):
         shim = self
@@ -1355,6 +1385,8 @@ def main(argv=None):
     sys.argv = [os.path.join(controller_dir, 'main.py'), *rest]
     import uvicorn
     controller_main = importlib.import_module('main')
+    if options['--core-auth']:
+        disable_node_fallback(controller_main)
     controller_main.uvicorn = uvicorn_shim(uvicorn, manifest_path)
     install_standins(controller_main, json.loads(options['--split-services'] or '{}'))
     record_state(controller_main)

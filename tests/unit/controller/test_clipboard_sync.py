@@ -31,7 +31,9 @@ def _app(tmp_path):
         "unowned": _node("unowned", "", "node-unowned"),
     })
     scenarios = ScenarioManager(tmp_path / "scenarios.json", state)
-    return build_app(state, scenarios, auth_config=AuthConfig(enabled=True))
+    app = build_app(state, scenarios, auth_config=AuthConfig(enabled=True))
+    app.state.node_test_state = state
+    return app
 
 
 def test_node_bearer_upload_and_poll_are_owner_scoped(tmp_path):
@@ -87,6 +89,47 @@ def test_node_sync_requires_exact_node_token_and_explicit_owner(tmp_path):
             "/api/v1/clipboard/sync/nodes/unowned",
             headers={"Authorization": "Bearer node-unowned"},
         ).status_code == 403
+
+
+def test_capability_mode_uses_the_core_authenticated_node_principal(
+    tmp_path, monkeypatch
+):
+    import sys
+    from types import SimpleNamespace
+    from types import ModuleType
+
+    from fastapi.testclient import TestClient
+
+    capability = ModuleType("ozma_capability")
+    asgi = ModuleType("ozma_capability.asgi")
+    asgi.capability_context = lambda request: request.scope["extensions"][
+        "ozma.capability"
+    ]
+    capability.asgi = asgi
+    monkeypatch.setitem(sys.modules, "ozma_capability", capability)
+    monkeypatch.setitem(sys.modules, "ozma_capability.asgi", asgi)
+
+    app = _app(tmp_path)
+    app.state.node_test_state.core_node_http = object()
+    principal = {"kind": "node", "id": "a"}
+
+    @app.middleware("http")
+    async def add_core_identity(request, call_next):
+        request.scope.setdefault("extensions", {})["ozma.capability"] = (
+            SimpleNamespace(principal=principal)
+        )
+        return await call_next(request)
+
+    with TestClient(app) as client:
+        uploaded = client.post(
+            "/api/v1/clipboard/sync/nodes/a",
+            json={"revision": 1, "text": "core-authenticated"},
+        )
+        assert uploaded.status_code == 200
+
+        principal = {"kind": "node", "id": "b"}
+        denied = client.get("/api/v1/clipboard/sync/nodes/a?after=0")
+        assert denied.status_code == 401
 
 
 def test_sync_queue_is_bounded_and_rejects_stale_or_unsafe_content():

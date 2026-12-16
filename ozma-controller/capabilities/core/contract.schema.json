@@ -1517,7 +1517,7 @@
     },
     "nodeView": {
       "type": "object",
-      "description": "NodeInfo.to_dict() (controller/state.py) plus hid_active, stream_port and stream_path (legacy to_dict folds the last two into stream_url; the core view sends both). Never includes api_token. `last_seen` is legacy time.monotonic() seconds, meaningful only inside one controller process. `last_seen_age_ms` (minor 3) is the portable heartbeat age. From minor 4 the view always carries `seat_count`, `seat_config`, `share_permissions`, `parent_node_id` and `api_port` (K-core.5, from R-automation).",
+      "description": "NodeInfo.to_dict() (controller/state.py) plus hid_active, stream_port and stream_path (legacy to_dict folds the last two into stream_url; the core view sends both). Never includes api_token. `registered_host` (minor 6) preserves the registry host when `host` is replaced by vm_guest_ip for legacy presentation. `last_seen` is the core monotonic timestamp. `last_seen_age_ms` (minor 3) is the portable heartbeat age. From minor 4 the view always carries `seat_count`, `seat_config`, `share_permissions`, `parent_node_id` and `api_port` (K-core.5, from R-automation).",
       "required": [
         "id",
         "host",
@@ -1538,6 +1538,11 @@
         },
         "host": {
           "type": "string"
+        },
+        "registered_host": {
+          "type": "string",
+          "x-ozma-minor": 6,
+          "description": "Registered node host before `host` is replaced by vm_guest_ip for legacy presentation. Added for C6.1 registry consumers."
         },
         "port": {
           "type": "integer"

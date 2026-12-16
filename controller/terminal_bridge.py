@@ -510,16 +510,33 @@ class TerminalBridgeManager:
         async def _grab() -> bytes | None:
             # 1. Node HTTP snapshot (fastest for soft nodes: QMP screendump)
             if node.api_port:
-                url = f"http://127.0.0.1:{node.api_port}/display/snapshot"
-                try:
-                    async with httpx.AsyncClient(timeout=2.0) as client:
-                        r = await client.get(
-                            url, headers=node_api_headers_for_state(node, self._state)
+                core_gateway_request = getattr(
+                    self._state, "core_node_gateway_request", None
+                )
+                if core_gateway_request is not None:
+                    try:
+                        return await core_gateway_request(
+                            node_id,
+                            "GET",
+                            "/display/snapshot",
+                            path_prefix="/display/snapshot",
+                            purpose="terminal-snapshot",
+                            timeout=2.0,
                         )
-                        if r.status_code == 200:
-                            return r.content
-                except Exception:
-                    pass
+                    except Exception:
+                        pass
+
+                if core_gateway_request is None:
+                    url = f"http://127.0.0.1:{node.api_port}/display/snapshot"
+                    try:
+                        async with httpx.AsyncClient(timeout=2.0) as client:
+                            r = await client.get(
+                                url, headers=node_api_headers_for_state(node, self._state)
+                            )
+                            if r.status_code == 200:
+                                return r.content
+                    except Exception:
+                        pass
 
             # 2. Controller stream capture snapshot
             if self._streams:

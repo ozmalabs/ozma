@@ -24,6 +24,7 @@ import os
 import secrets
 import time
 import unicodedata
+from collections.abc import Mapping
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
@@ -601,9 +602,28 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     def _node_bearer_identity(request: Request) -> str:
         """Resolve a mesh-node bearer token to a node id, or ``""``.
 
-        Only the per-node store and the controller-wide OZMA_NODE_API_TOKEN are
-        accepted. Tokens are compared constant-time and never logged.
+        Capability mode trusts C1's authenticated principal; direct-Python
+        rollback accepts the per-node store and controller-wide fallback.
+        Tokens are compared constant-time and never logged.
         """
+        if getattr(state, "core_node_http", None) is not None:
+            # C1 has already validated node credentials at the Rust edge and
+            # forwards the authenticated principal through the capability
+            # request context. Do not resolve the incoming bearer from Python's
+            # mirrored token store in capability mode.
+            try:
+                from ozma_capability.asgi import capability_context
+                principal = capability_context(request).principal
+            except (ImportError, KeyError, AttributeError):
+                return ""
+            if (
+                isinstance(principal, Mapping)
+                and principal.get("kind") == "node"
+            ):
+                node_id = principal.get("id")
+                return node_id if isinstance(node_id, str) else ""
+            return ""
+
         header = request.headers.get("authorization", "")
         if not header.lower().startswith("bearer "):
             return ""
@@ -1015,6 +1035,23 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             raise HTTPException(401, "Authentication required")
         if not has_scope(ctx, scope):
             raise HTTPException(403, f"Scope '{scope}' required")
+        # The capability's node gateway carries core authority. Apply the
+        # caller's node grant to every path-addressed node route before its
+        # handler can use that gateway. Direct-Python rollback keeps its
+        # historical scope-only behavior.
+        core_node_http = getattr(state, "core_node_http", None)
+        node_id = request.path_params.get("node_id")
+        if core_node_http is not None and isinstance(node_id, str):
+            node = state.nodes.get(node_id)
+            if node is not None and node.owner_id:
+                if ctx.user_id:
+                    allowed = check_node_permission(node, ctx.user_id, "use", state)
+                else:
+                    allowed = has_scope(ctx, SCOPE_ADMIN)
+                if not allowed:
+                    raise HTTPException(
+                        403, "Use permission required for this node"
+                    )
         return ctx
 
     # --- Auth endpoints ---
@@ -2384,7 +2421,11 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         return await seat_groups.group_seats_with_node_reports(
             state.nodes.values(),
             seat_groups.fetch_node_seat_report,
-            fallback_token=_node_api_token,
+            fallback_token=(
+                "" if getattr(state, "core_node_http", None) is not None
+                else _node_api_token
+            ),
+            core_request=getattr(state, "core_node_http", None),
         )
 
     # ── Per-node bearer-token store / rotation ────────────────────────────────
@@ -2950,6 +2991,34 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         node = state.nodes.get(node_id)
         if node is None:
             raise HTTPException(status_code=404, detail="Node not found")
+        core_request = getattr(state, "core_node_http", None)
+        if core_request is not None:
+            try:
+                response = await core_request(
+                    node.id, "GET", "/usb", timeout=5.0
+                )
+                if not 200 <= response.status_code < 300:
+                    raise HTTPException(
+                        status_code=502,
+                        detail=f"Node returned HTTP {response.status_code}",
+                    )
+                try:
+                    payload = json.loads(response.content)
+                except (ValueError, UnicodeDecodeError) as error:
+                    raise HTTPException(
+                        status_code=502, detail="Node returned invalid JSON"
+                    ) from error
+                if not isinstance(payload, dict):
+                    raise HTTPException(
+                        status_code=502, detail="Node returned invalid USB data"
+                    )
+                return payload
+            except HTTPException:
+                raise
+            except Exception as error:
+                raise HTTPException(
+                    status_code=502, detail=f"Node unreachable: {error}"
+                ) from error
         url = _registered_node_api_url(node, "/usb")
         try:
             loop = asyncio.get_running_loop()
@@ -2982,6 +3051,27 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         node = bound_node if bound_node is not None else state.nodes.get(node_id)
         if node is None:
             raise HTTPException(status_code=404, detail="Node not found")
+        core_request = getattr(state, "core_node_http", None)
+        if core_request is not None:
+            headers = {"Content-Type": "application/json"} if body is not None else None
+            payload = json.dumps(body).encode() if body is not None else None
+            try:
+                response = await core_request(
+                    node.id, method, path, headers=headers, body=payload,
+                    timeout=timeout,
+                )
+            except Exception as error:
+                raise HTTPException(status_code=502, detail=f"Node unreachable: {error}")
+            try:
+                try:
+                    decoded = json.loads(response.content)
+                except (ValueError, UnicodeDecodeError):
+                    if response.status_code < 400:
+                        raise
+                    decoded = {"error": response.text or f"Node returned HTTP {response.status_code}"}
+            except (ValueError, UnicodeDecodeError):
+                decoded = response.text
+            return response.status_code, decoded
         url = _registered_node_api_url(node, path)
 
         def _fetch() -> tuple[int, Any]:
@@ -4016,6 +4106,31 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         node = state.nodes.get(node_id)
         if node is None:
             raise HTTPException(status_code=404, detail="Node not found")
+        core_gateway_request = getattr(state, "core_node_gateway_request", None)
+        if core_gateway_request is not None:
+            try:
+                content = await core_gateway_request(
+                    node.id,
+                    method,
+                    path,
+                    path_prefix="/api/v1/rpa/screenshot",
+                    purpose="rpa-screenshot",
+                    timeout=timeout,
+                )
+                # Successful responses from this node endpoint are JPEGs. Do
+                # not trust a node supplied Content-Type on controller origin.
+                return 200, "image/jpeg", content
+            except urllib.error.HTTPError as error:
+                content_type = (
+                    error.headers.get_content_type()
+                    if error.headers is not None
+                    else "application/json"
+                )
+                return error.code, content_type, error.read()
+            except Exception as error:
+                raise HTTPException(
+                    status_code=502, detail=f"Node unreachable: {error}"
+                ) from error
         url = _registered_node_api_url(node, path)
 
         def _fetch() -> tuple[int, str, bytes]:
@@ -4035,6 +4150,54 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             return await loop.run_in_executor(None, _fetch)
         except Exception as e:
             raise HTTPException(status_code=502, detail=f"Node unreachable: {e}")
+
+    async def _forward_node_stream(
+        request: Request,
+        node: NodeInfo,
+        path: str,
+        *,
+        path_prefix: str,
+        purpose: str,
+    ) -> Response:
+        """Ask the Rust edge to stream a node response to the HTTP client.
+
+        The one-use handle is bound to this in-flight request. Node response
+        bytes and credentials stay in the core data path rather than crossing
+        the Python capability IPC.
+        """
+        try:
+            from ozma_capability.asgi import capability_context
+            exchange = capability_context(request)
+            opened = await exchange.call(
+                "org.ozma.controller.core",
+                1,
+                "nodes.credential.open",
+                {
+                    "node_id": node.id,
+                    "methods": ["GET"],
+                    "path_prefix": path_prefix,
+                    "ttl_ms": 300_000,
+                    "max_uses": 1,
+                    "for_request": exchange.request_id,
+                    "purpose": purpose,
+                },
+                timeout_ms=5_000,
+            )
+            handle = opened["handle"]
+            if not isinstance(handle, str) or not handle:
+                raise ValueError("core returned an invalid node handle")
+        except Exception as error:
+            raise HTTPException(
+                status_code=502,
+                detail=f"Node stream could not be opened: {type(error).__name__}",
+            ) from error
+        return Response(
+            status_code=200,
+            headers={
+                "ozma-node-forward": handle,
+                "ozma-node-path": path,
+            },
+        )
 
     @app.get("/api/v1/nodes/{node_id}/display")
     async def node_display(request: Request, node_id: str) -> dict[str, Any]:
@@ -5783,6 +5946,80 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         port = getattr(node, "api_port", 0) or getattr(node, "stream_port", 0)
         if not port:
             raise HTTPException(status_code=503, detail="Node has no API port")
+        core_request = getattr(state, "core_node_http", None)
+        if core_request is not None:
+            port_name = "api" if getattr(node, "api_port", 0) else "stream"
+            headers = {"Content-Type": "application/json"}
+            payload = json.dumps(body).encode() if body is not None else None
+            try:
+                if path.split("?", 1)[0] == "/audio/media/artwork" or (
+                    payload is not None and len(payload) > 32 * 1024
+                ):
+                    gateway_request = getattr(state, "core_node_gateway_request", None)
+                    if gateway_request is None:
+                        raise RuntimeError("core node gateway is not connected")
+                    raw = await gateway_request(
+                        node.id,
+                        method,
+                        path,
+                        path_prefix=path.split("?", 1)[0],
+                        purpose="audio-proxy",
+                        timeout=30.0,
+                        body=payload,
+                        headers=headers,
+                    )
+                    decoded = json.loads(raw)
+                    return decoded
+
+                response = await core_request(
+                    node.id,
+                    method,
+                    path,
+                    port=port_name,
+                    headers=headers,
+                    body=payload,
+                    timeout=30.0,
+                )
+                decoded = json.loads(response.content)
+                if response.status_code >= 400:
+                    error_body = decoded if isinstance(decoded, dict) else {
+                        "error": response.text or f"Node returned HTTP {response.status_code}"
+                    }
+                    if response.status_code in (401, 403):
+                        error_body.setdefault("error", _node_auth_error(response.status_code))
+                        error_body.setdefault("code", "node.unauthorized")
+                    error_body.setdefault("ok", False)
+                    return JSONResponse(status_code=response.status_code, content=error_body)
+                return decoded
+            except urllib.error.HTTPError as error:
+                raw = error.read()
+                try:
+                    error_body = json.loads(raw)
+                    if not isinstance(error_body, dict):
+                        raise ValueError("node error body is not an object")
+                except Exception:
+                    message = raw.decode("utf-8", "replace").strip()[:500]
+                    error_body = {
+                        "ok": False,
+                        "status": error.code,
+                        "error": message or f"Node returned HTTP {error.code}",
+                    }
+                if error.code in (401, 403):
+                    error_body.setdefault("error", _node_auth_error(error.code))
+                    error_body.setdefault("code", "node.unauthorized")
+                error_body.setdefault("ok", False)
+                return JSONResponse(status_code=error.code, content=error_body)
+            except Exception as e:
+                return JSONResponse(
+                    status_code=502,
+                    content={
+                        "ok": False,
+                        "available": False,
+                        "code": "audio.proxy_failed",
+                        "error": str(e),
+                    },
+                )
+
         url = _registered_node_api_url(node, path, port)
         headers = {"Content-Type": "application/json", **_node_headers(node)}
         try:
@@ -6017,6 +6254,33 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         api_port = getattr(node, "api_port", 0)
         if not api_port:
             raise HTTPException(status_code=503, detail="Node has no API port")
+        core_request = getattr(state, "core_node_http", None)
+        if core_request is not None:
+            try:
+                response = await core_request(
+                    node.id,
+                    "POST",
+                    path,
+                    headers={"Content-Type": "application/json"},
+                    body=json.dumps(body).encode(),
+                    timeout=5.0,
+                )
+                if response.status_code in (401, 403):
+                    raise HTTPException(
+                        status_code=502,
+                        detail=_node_auth_error(response.status_code),
+                    )
+                try:
+                    return json.loads(response.content or b"null")
+                except (ValueError, UnicodeDecodeError):
+                    raise HTTPException(
+                        status_code=502,
+                        detail=f"Node returned invalid JSON (HTTP {response.status_code})",
+                    )
+            except HTTPException:
+                raise
+            except Exception as error:
+                raise HTTPException(status_code=502, detail=str(error))
         # Use localhost for nodes on the same host (container --net=host)
         host = "127.0.0.1"
         import aiohttp as _aiohttp
@@ -6456,16 +6720,32 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         node = state.nodes.get(node_id)
         if not node or not node.api_port:
             raise HTTPException(status_code=404, detail="Node not found or no API")
-        # Push to node's /bluetooth/pair-keys/import endpoint
         try:
-            import urllib.request
-            loop = asyncio.get_running_loop()
             payload = json.dumps({
                 "adapter_mac": key.adapter_mac,
                 "device_mac": key.device_mac,
                 "device_name": key.device_name,
                 "info_contents": key.info_contents,
             }).encode()
+            core_request = getattr(state, "core_node_http", None)
+            if core_request is not None:
+                response = await core_request(
+                    node.id,
+                    "POST",
+                    "/bluetooth/pair-keys/import",
+                    headers={"Content-Type": "application/json"},
+                    body=payload,
+                    timeout=10.0,
+                )
+                if not 200 <= response.status_code < 300:
+                    raise HTTPException(
+                        status_code=502,
+                        detail=f"Node returned HTTP {response.status_code}",
+                    )
+                return {"ok": True, "address": addr, "node_id": node_id}
+
+            import urllib.request
+            loop = asyncio.get_running_loop()
             url = _registered_node_api_url(
                 node, "/bluetooth/pair-keys/import"
             )
@@ -6475,6 +6755,8 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
                                         method="POST")
             await loop.run_in_executor(None, lambda: urllib.request.urlopen(req, timeout=10))
             return {"ok": True, "address": addr, "node_id": node_id}
+        except HTTPException:
+            raise
         except Exception as e:
             raise HTTPException(status_code=502, detail=f"Push to node failed: {e}")
 
@@ -6835,6 +7117,14 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         path = "/serial/stream"
         if params:
             path = f"{path}?{urlencode(params)}"
+        if getattr(state, "core_node_http", None) is not None:
+            return await _forward_node_stream(
+                request,
+                node,
+                path,
+                path_prefix="/serial/stream",
+                purpose="serial-stream",
+            )
         url = _registered_node_api_url(node, path)
         client = httpx.AsyncClient(
             timeout=None, trust_env=False, follow_redirects=False
@@ -6931,6 +7221,14 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         path = "/video"
         if params:
             path += "?" + urlencode(params)
+        if getattr(state, "core_node_http", None) is not None:
+            return await _forward_node_stream(
+                request,
+                node,
+                path,
+                path_prefix="/video",
+                purpose="node-video",
+            )
         url = _registered_node_api_url(node, path)
         client = httpx.AsyncClient(timeout=None, trust_env=False, follow_redirects=False)
         try:
@@ -7017,6 +7315,14 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         path = "/display/mjpeg"
         if params:
             path += "?" + urlencode(params)
+        if getattr(state, "core_node_http", None) is not None:
+            return await _forward_node_stream(
+                request,
+                node,
+                path,
+                path_prefix="/display/mjpeg",
+                purpose="display-mjpeg",
+            )
         client = httpx.AsyncClient(timeout=None, trust_env=False, follow_redirects=False)
         try:
             upstream = client.build_request("GET", _registered_node_api_url(node, path), headers=_node_headers(node))
@@ -7560,6 +7866,35 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         if not match:
             raise HTTPException(status_code=404, detail="Invalid HLS file")
         target = filename
+        core_gateway_request = getattr(state, "core_node_gateway_request", None)
+        if core_gateway_request is not None:
+            import urllib.error
+
+            node_path = f"/stream/{target}"
+            try:
+                data = await core_gateway_request(
+                    node.id,
+                    "GET",
+                    node_path,
+                    path_prefix="/stream",
+                    purpose="hls-proxy",
+                    timeout=10.0,
+                )
+                return Response(content=data, media_type=(
+                    "application/vnd.apple.mpegurl"
+                    if filename.endswith(".m3u8")
+                    else "video/mp2t"
+                ))
+            except urllib.error.HTTPError as error:
+                if error.code in (401, 403):
+                    raise HTTPException(
+                        status_code=502, detail=_node_auth_error(error.code)
+                    ) from error
+                raise HTTPException(status_code=503, detail="HLS not available") from error
+            except Exception as error:
+                raise HTTPException(status_code=503, detail="HLS not available") from error
+
+        # Direct node HTTP is retained for whole-product Python rollback.
         import aiohttp as _aiohttp
         content_type = "application/vnd.apple.mpegurl" if filename.endswith(".m3u8") else "video/mp2t"
         try:
@@ -7620,6 +7955,44 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         api_port = getattr(node, "api_port", 0)
         if not api_port:
             raise HTTPException(status_code=503, detail="Node has no API port")
+        core_gateway_request = getattr(state, "core_node_gateway_request", None)
+        if core_gateway_request is not None:
+            import urllib.error
+
+            try:
+                payload = json.dumps(body).encode()
+                raw = await core_gateway_request(
+                    node.id,
+                    "POST",
+                    path,
+                    path_prefix=path.split("?", 1)[0],
+                    purpose="webrtc-signaling",
+                    timeout=10.0,
+                    body=payload,
+                    headers={"Content-Type": "application/json"},
+                )
+                return Response(
+                    content=raw, media_type="application/json", status_code=200
+                )
+            except urllib.error.HTTPError as error:
+                if error.code in (401, 403):
+                    raise HTTPException(
+                        status_code=502, detail=_node_auth_error(error.code)
+                    ) from error
+                content_type = (
+                    error.headers.get_content_type()
+                    if error.headers is not None
+                    else "application/json"
+                )
+                return Response(
+                    content=error.read(),
+                    media_type=content_type,
+                    status_code=error.code,
+                )
+            except Exception as error:
+                raise HTTPException(
+                    status_code=502, detail=f"Node unreachable: {error}"
+                ) from error
         import aiohttp as _aiohttp
         try:
             async with _aiohttp.ClientSession() as session:
@@ -7651,11 +8024,35 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         api_port = getattr(node, "api_port", 0)
         if not api_port:
             raise HTTPException(status_code=404, detail="Node has no API port")
-        snapshot_url = _registered_node_api_url(node, "/display/snapshot")
+        snapshot_path = "/display/snapshot"
         if console not in (None, ""):
             from urllib.parse import quote
 
-            snapshot_url += "?console=" + quote(str(console), safe="")
+            snapshot_path += "?console=" + quote(str(console), safe="")
+        core_gateway_request = getattr(state, "core_node_gateway_request", None)
+        if core_gateway_request is not None:
+            import urllib.error
+
+            try:
+                data = await core_gateway_request(
+                    node.id,
+                    "GET",
+                    snapshot_path,
+                    path_prefix="/display/snapshot",
+                    purpose="stream-snapshot",
+                    timeout=10.0,
+                )
+                return Response(content=data, media_type="image/jpeg")
+            except urllib.error.HTTPError as error:
+                if error.code in (401, 403):
+                    raise HTTPException(
+                        status_code=502, detail=_node_auth_error(error.code)
+                    ) from error
+            except Exception:
+                pass
+            raise HTTPException(status_code=503, detail="Snapshot unavailable")
+
+        snapshot_url = _registered_node_api_url(node, snapshot_path)
         import aiohttp as _aiohttp
         try:
             async with _aiohttp.ClientSession() as session:
@@ -8774,6 +9171,35 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         import httpx
 
         host, port = endpoint
+        core_request = getattr(state, "core_node_http", None)
+        if core_request is not None:
+            if node is None:
+                raise HTTPException(status_code=404, detail="Node not found")
+            try:
+                response = await core_request(
+                    node.id,
+                    method,
+                    "/codec",
+                    headers=(
+                        {"Content-Type": "application/json"}
+                        if method == "POST"
+                        else None
+                    ),
+                    body=json.dumps(body or {}).encode() if method == "POST" else None,
+                    timeout=5.0,
+                )
+            except Exception as error:
+                raise HTTPException(
+                    status_code=502, detail=f"Node unreachable: {error}"
+                ) from error
+            try:
+                content = json.loads(response.content)
+            except (ValueError, UnicodeDecodeError):
+                content = {
+                    "detail": response.text or f"Node returned HTTP {response.status_code}"
+                }
+            return JSONResponse(status_code=response.status_code, content=content)
+
         url = _node_api_url(host, port, "/codec")
         headers = _node_headers(node)
         try:
@@ -10281,17 +10707,45 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         node = state.nodes.get(node_id)
         if not node:
             raise HTTPException(status_code=404, detail="Node not found")
-        # Try snapshot endpoint on the node
-        import httpx
-        snapshot_url = _registered_node_api_url(node, "/display/snapshot")
-        try:
-            async with httpx.AsyncClient(timeout=5.0) as client:
-                resp = await client.get(snapshot_url, headers=_node_headers(node))
-                if resp.status_code == 200:
-                    return Response(content=resp.content, media_type="image/jpeg",
-                                    headers={"Content-Disposition": f"inline; filename=\"{node_id}.jpg\""})
-        except Exception:
-            pass
+        core_gateway_request = getattr(state, "core_node_gateway_request", None)
+        if core_gateway_request is not None:
+            import urllib.error
+
+            try:
+                data = await core_gateway_request(
+                    node.id,
+                    "GET",
+                    "/display/snapshot",
+                    path_prefix="/display/snapshot",
+                    purpose="remote-screenshot",
+                    timeout=5.0,
+                )
+                return Response(
+                    content=data,
+                    media_type="image/jpeg",
+                    headers={"Content-Disposition": f'inline; filename="{node_id}.jpg"'},
+                )
+            except urllib.error.HTTPError as error:
+                if error.code in (401, 403):
+                    raise HTTPException(
+                        status_code=502, detail=_node_auth_error(error.code)
+                    ) from error
+            except Exception:
+                pass
+        # Direct node HTTP is only for the whole-product Python rollback. A
+        # failed core gateway request must never fall through to Python's
+        # mirrored node token path.
+        if core_gateway_request is None:
+            import httpx
+            snapshot_url = _registered_node_api_url(node, "/display/snapshot")
+            try:
+                async with httpx.AsyncClient(timeout=5.0) as client:
+                    resp = await client.get(snapshot_url, headers=_node_headers(node))
+                    if resp.status_code == 200:
+                        return Response(content=resp.content, media_type="image/jpeg",
+                                        headers={"Content-Disposition": f"inline; filename=\"{node_id}.jpg\""})
+            except Exception:
+                pass
         # Fall back to one MJPEG frame via the capture pipeline
         if streams:
             frame = await streams.get_snapshot(node_id)
@@ -10672,11 +11126,25 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
 
     def _clipboard_sync_node(request: Request, node_id: str) -> Any:
         node = state.nodes.get(node_id)
-        expected = str(getattr(node, "api_token", "") or "").strip() if node else ""
-        authorization = request.headers.get("authorization", "")
-        supplied = authorization[7:].strip() if authorization.startswith("Bearer ") else ""
-        if not expected or not supplied or not secrets.compare_digest(expected, supplied):
-            raise HTTPException(401, "Valid node bearer token required")
+        if getattr(state, "core_node_http", None) is not None:
+            # The Rust edge already authenticated node credentials for this
+            # route. Trust its per-request principal instead of reading the
+            # Python token mirror or asking the compatibility shim to mint a
+            # second bearer token.
+            try:
+                principal_id = _node_bearer_identity(request)
+            except Exception:
+                principal_id = ""
+            if principal_id != node_id:
+                raise HTTPException(401, "Valid node bearer token required")
+        else:
+            # Direct-Python whole-product rollback still authenticates against
+            # its local token store.
+            expected = str(getattr(node, "api_token", "") or "").strip() if node else ""
+            authorization = request.headers.get("authorization", "")
+            supplied = authorization[7:].strip() if authorization.startswith("Bearer ") else ""
+            if not expected or not supplied or not secrets.compare_digest(expected, supplied):
+                raise HTTPException(401, "Valid node bearer token required")
         if not getattr(node, "owner_id", ""):
             raise HTTPException(403, "Clipboard sync requires an explicitly owned node")
         return node
@@ -16497,7 +16965,12 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         from .hardware_parity_api import (
             build_hardware_parity_router as _build_hardware_parity_router,
         )
-    app.include_router(_build_hardware_parity_router())
+    def _authorize_parity_node(request: Request, node_id: str) -> None:
+        # In capability mode the core gateway carries controller authority,
+        # so first apply the same per-node use check as node session routes.
+        _session_node(request, node_id, SCOPE_WRITE)
+
+    app.include_router(_build_hardware_parity_router(state, _authorize_parity_node))
 
     # Unified Trigger -> Condition -> Action Fabric (/api/v1/trigger-fabric/*)
     try:

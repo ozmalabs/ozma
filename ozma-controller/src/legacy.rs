@@ -76,14 +76,16 @@ pub fn core_subscriptions() -> Vec<&'static str> {
 
 /// The core contract methods the legacy launcher calls (the registry
 /// client of main.py's `AppState` and `ScenarioManager`, C6's shim).
-pub const LEGACY_CORE_METHODS: [&str; 10] = [
+pub const LEGACY_CORE_METHODS: [&str; 12] = [
     "focus.activate",
     "focus.active",
     "focus.set_scenario",
     "legacy.audit.append",
-    "legacy.nodes.snapshot",
     "mdns.browse",
+    "nodes.credential.open",
+    "nodes.credential.revoke",
     "nodes.get",
+    "nodes.http",
     "nodes.list",
     "nodes.remove",
     "nodes.upsert",
@@ -99,6 +101,8 @@ pub fn manifest(artifact_sha256: &str) -> Value {
     json!({
         "id": LEGACY_ID,
         "version": env!("CARGO_PKG_VERSION"),
+        // ABI 1.2 adds request-bound node edge forwarding for the controller's
+        // long-lived serial/video/display streams.
         "contract": {"major": 1, "minor": 2},
         "implementation": "python-process",
         "origin": {"kind": "in-tree"},
@@ -107,7 +111,7 @@ pub fn manifest(artifact_sha256: &str) -> Value {
         "worker_group": LEGACY_ID,
         "provides": [],
         "requires": [{
-            "contract": crate::core_service::CORE_CONTRACT, "major": 1, "min_minor": 0,
+            "contract": crate::core_service::CORE_CONTRACT, "major": 1, "min_minor": 6,
             "methods": LEGACY_CORE_METHODS
         }],
         "routes": routes(),
@@ -145,6 +149,42 @@ pub fn routes() -> Vec<Value> {
             r
         })
         .collect();
+    for (id, path, keep) in [
+        (
+            "legacy.node-stream.serial",
+            "/api/v1/nodes/{node_id}/serial/stream",
+            vec!["content-type", "cache-control"],
+        ),
+        (
+            "legacy.node-stream.video",
+            "/api/v1/nodes/{node_id}/video",
+            vec![
+                "content-type",
+                "cache-control",
+                "x-ozma-codec",
+                "x-ozma-fps",
+                "x-ozma-quality",
+            ],
+        ),
+        (
+            "legacy.node-stream.display-mjpeg",
+            "/api/v1/nodes/{node_id}/display/mjpeg",
+            vec!["content-type"],
+        ),
+    ] {
+        // The catch-all legacy routes still serve Python's rollback mode. These
+        // more specific capability routes attach the edge-forward policy while
+        // preserving the same authenticated read scope.
+        routes.push(json!({
+            "id": id,
+            "path": path,
+            "methods": ["GET"],
+            "scope": "read",
+            "kind": "http",
+            "timeout_ms": ROUTE_TIMEOUT_MS,
+            "forward": {"errors": "relay", "headers": {"keep": keep}}
+        }));
+    }
     for (id, path) in [
         ("legacy.control.capability", crate::selection::CONTROL_PATH),
         ("legacy.control.core", crate::core_service::BRIDGE_PATH),
@@ -262,7 +302,7 @@ mod tests {
         assert_eq!(owner(Method::Get, "/api/v1/status").as_deref(), Some("legacy:legacy.read"));
         assert_eq!(owner(Method::Get, "/api/v1/events").as_deref(), Some("legacy:legacy.read"));
         assert_eq!(owner(Method::Post, "/api/v1/scenarios/s/activate").as_deref(), Some("legacy:legacy.write"));
-        assert_eq!(owner(Method::Get, "/api/v1/nodes/n1/serial/stream").as_deref(), Some("legacy:legacy.read"));
+        assert_eq!(owner(Method::Get, "/api/v1/nodes/n1/serial/stream").as_deref(), Some("legacy:legacy.node-stream.serial"));
         // A method the core route does not list stays legacy's.
         assert_eq!(owner(Method::Delete, "/api/v1/nodes/n1").as_deref(), Some("legacy:legacy.write"));
         assert_eq!(owner(Method::Get, WS_TUNNEL_PATH).as_deref(), Some("legacy:legacy.ws"));
@@ -291,6 +331,23 @@ mod tests {
         let doc = document(&launcher_digest()).unwrap();
         ozma_capability::set::check_route_policy(&doc.manifest, &route_policy()).unwrap();
         assert!(ozma_capability::set::check_route_policy(&doc.manifest, &RoutePolicy::default()).is_err());
+        assert_eq!(doc.manifest.contract.minor, 2);
+        let requirement = &doc.manifest.requires[0];
+        assert_eq!(requirement.min_minor, 4);
+        assert!(requirement
+            .methods
+            .as_ref()
+            .is_some_and(|methods| methods.iter().any(|m| m == "nodes.http")));
+        let raw = manifest(&launcher_digest());
+        for path in [
+            "/api/v1/nodes/{node_id}/serial/stream",
+            "/api/v1/nodes/{node_id}/video",
+            "/api/v1/nodes/{node_id}/display/mjpeg",
+        ] {
+            assert!(raw["routes"].as_array().unwrap().iter().any(|route| {
+                route["path"] == path && route["forward"]["errors"] == "relay"
+            }), "edge-forward relay policy missing for {path}");
+        }
     }
 
     #[test]

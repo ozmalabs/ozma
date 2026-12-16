@@ -257,6 +257,13 @@ sessions).
 
 C6 (legacy shims):
 
+* C6.1 node HTTP inventory is recorded in
+  `gate/C6.1-NODE-HTTP-INVENTORY.md` on
+  `controller-migration/c6-1-node-gateway`. C7 already removed
+  `legacy.node_tokens.get`; the inventory classifies the remaining Python
+  callers by bounded `nodes.http`, streamed gateway, edge-forward and
+  protocol-specific transport. Migration is still required before G-core.
+
 * `legacy.nodes.snapshot` and `CoreRegistryShim` (main.py's `NodeInfo`
   mirror), `legacy.events.put`, and the new `legacy.audit.append`
   (`CoreAuditShim`).

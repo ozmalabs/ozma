@@ -3,11 +3,10 @@
 Byte copies of `capabilities/core/core.json` (A3/A4 output: core contract
 version, topics, reserved routes, extension points) and
 `capabilities/core/contract.schema.json` (request and response schemas of
-every core operation), taken from
-`/applications/data/projects/ozma/capabilities/core/` (untracked in that
-checkout, branch `main`, at `d6e7d6537`) on 2026-12-15 for C7, at core
-contract minor 5 (GEN-7/GEN-8, ABI 1.4), so the integrated binary and its
-tests are reproducible from this branch.
+every core operation), taken from the C7 integration and extended for C6.1 on
+`controller-migration/c6-1-node-gateway` (base `e0d0c2ff3`) on 2026-12-16,
+at core contract minor 6. `nodeView.registered_host` is the C6.1 additive
+minor-6 field; other schema entries are retained from GEN-7/GEN-8 (ABI 1.4).
 
 * `core.json`: the core serves the node, token and focus routes listed here
   (C2, C3, `src/core_nodes.rs`); every other reserved route still goes to the
@@ -17,13 +16,13 @@ tests are reproducible from this branch.
   arguments are checked against `rpc.<method>.request`, and the C7
   conformance suite checks answers against `rpc.<method>.response`.
 
-Do not edit; regenerate the source with
-`tools/controller_migration/manifest_gen.py` there and copy again.
+The contract schema is embedded by `src/contract.rs`; update its provenance
+hash whenever this integration copy changes.
 
 | File | SHA-256 |
 |---|---|
-| `core.json` | `452a583c1771fb28cd6816b2e81875fdc2a8ebe4ae6926add8cd7e05e9c3d72d` |
-| `contract.schema.json` | `20c5cdf85c701625c46412f2d5d7bade648029f6f159181aaffd2594ba0bf4c2` |
+| `core.json` | `16430ceda82fe1e413b3912143f810ea8603d1453447dcc5e2fe6200760ffe28` |
+| `contract.schema.json` | `38122faad6fda00c19bfe1ae16bf7365e5b87d4a12e4375fc8dadd7c9c98818a` |
 
 Not copied, read in place: `contract.md`
 (`d61b50d0d87ae990a1d8b64881801e44087fe02824f176e06f4b46f8a8a2b50b`) and

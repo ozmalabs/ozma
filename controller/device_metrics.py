@@ -190,6 +190,30 @@ class MetricsCollector:
         """Bearer header for a node poll; never logged."""
         return node_api_headers_for_state(node, self._state)
 
+    async def _node_json(self, node: Any, path: str) -> Any:
+        """Fetch node JSON through the core in capability mode.
+
+        Direct Python mode keeps its original HTTP client for whole-product
+        rollback. The capability runtime exposes ``core_node_http`` instead;
+        no node credential is copied into that request.
+        """
+        core_request = getattr(self._state, "core_node_http", None)
+        if core_request is not None:
+            response = await core_request(node.id, "GET", path, timeout=2.0)
+            if response.status_code < 200 or response.status_code >= 300:
+                raise RuntimeError(f"node returned HTTP {response.status_code}")
+            return json.loads(response.content)
+
+        loop = asyncio.get_running_loop()
+        url = f"http://{node.host}:{node.api_port}{path}"
+
+        def _f():
+            req = urllib.request.Request(url, headers=self._node_headers(node))
+            with urllib.request.urlopen(req, timeout=2) as r:
+                return json.loads(r.read())
+
+        return await loop.run_in_executor(None, _f)
+
     async def start(self) -> None:
         self._task = asyncio.create_task(self._collect_loop(), name="metrics-collector")
         log.info("Metrics collector started")
@@ -342,13 +366,7 @@ class MetricsCollector:
         if not node.api_port:
             return False
         try:
-            loop = asyncio.get_running_loop()
-            url = f"http://{node.host}:{node.api_port}/agent/metrics"
-            def _f():
-                req = urllib.request.Request(url, headers=self._node_headers(node))
-                with urllib.request.urlopen(req, timeout=2) as r:
-                    return json.loads(r.read())
-            data = await loop.run_in_executor(None, _f)
+            data = await self._node_json(node, "/agent/metrics")
             src.update_batch(data)
             # Apply default definitions
             for key in data:
@@ -362,18 +380,12 @@ class MetricsCollector:
     async def _fetch_node_sensors(self, node: Any, src: MetricSource) -> None:
         if not node.api_port:
             return
-        loop = asyncio.get_running_loop()
         for endpoint, mapping in [
             ("/current", {"mA": "usb_current_ma", "mW": "power_mw", "V": "usb_voltage_v"}),
             ("/pd/state", {"negotiated_voltage": "pd_voltage", "negotiated_current": "pd_current"}),
         ]:
             try:
-                url = f"http://{node.host}:{node.api_port}{endpoint}"
-                def _f(u=url):
-                    req = urllib.request.Request(u, headers=self._node_headers(node))
-                    with urllib.request.urlopen(req, timeout=2) as r:
-                        return json.loads(r.read())
-                data = await loop.run_in_executor(None, _f)
+                data = await self._node_json(node, endpoint)
                 for src_key, dst_key in mapping.items():
                     if src_key in data and isinstance(data[src_key], (int, float)):
                         src.update(dst_key, float(data[src_key]))

@@ -31,6 +31,7 @@ def _node(node_id: str, host: str = "10.0.0.1", api_port: int = 7382) -> MagicMo
 def _state(nodes: dict) -> MagicMock:
     s = MagicMock()
     s.nodes = nodes
+    s.core_node_http = None
     return s
 
 
@@ -74,6 +75,37 @@ class TestAgentUrl:
 # ---------------------------------------------------------------------------
 
 class TestProxyHelpers:
+    @pytest.mark.asyncio
+    async def test_proxy_get_uses_core_gateway_in_capability_mode(self, tmp_path):
+        state = _state({"n1": _node("n1")})
+        response = MagicMock(status_code=200, content=b'{"health":"green"}')
+        state.core_node_http = AsyncMock(return_value=response)
+        svc = BackupNudgeService(state=state, tracker=_tracker(tmp_path))
+
+        result = await svc.proxy_get("n1", "/api/v1/backup/status")
+
+        assert result == {"health": "green"}
+        state.core_node_http.assert_awaited_once_with(
+            "n1", "GET", "/api/v1/backup/status", timeout=svc._PROXY_TIMEOUT
+        )
+
+    @pytest.mark.asyncio
+    async def test_proxy_post_uses_core_gateway_without_auth_header(self, tmp_path):
+        state = _state({"n1": _node("n1")})
+        response = MagicMock(status_code=201, content=b'{"job":"queued"}')
+        state.core_node_http = AsyncMock(return_value=response)
+        svc = BackupNudgeService(state=state, tracker=_tracker(tmp_path))
+
+        result = await svc.proxy_post("n1", "/api/v1/backup/run", {"target": "daily"})
+
+        assert result == {"job": "queued"}
+        args = state.core_node_http.await_args.args
+        kwargs = state.core_node_http.await_args.kwargs
+        assert args == ("n1", "POST", "/api/v1/backup/run")
+        assert kwargs["headers"] == {"Content-Type": "application/json"}
+        assert json.loads(kwargs["body"]) == {"target": "daily"}
+        assert "Authorization" not in kwargs["headers"]
+
     @pytest.mark.asyncio
     async def test_proxy_get_success(self, tmp_path):
         state = _state({"n1": _node("n1")})

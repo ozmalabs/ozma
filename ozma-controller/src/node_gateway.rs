@@ -3,8 +3,9 @@
 //! and `.revoke`, the node gateway and the edge forward.
 //!
 //! Node tokens never leave the core. Every node request is built from the
-//! node's registered host and its declared port (`api` or, minor 4,
-//! `stream`), and the core adds the node's current bearer token (or the
+//! node's registered host and a named port (`api`, minor 4 `stream`, or the
+//! fixed `agent` service on the API port / soft-node fallback 7390), and the
+//! core adds the node's current bearer token (or the
 //! controller-wide node token) itself, so a rotated token
 //! (`node.token_changed`) needs nothing from the callers.
 //!
@@ -54,7 +55,7 @@ use ozma_capability::{Fault, FaultError};
 use ozma_controller_core::nodes::node_api::node_api_url;
 use ozma_controller_core::nodes::{NodeInfo, NodeRegistry};
 use serde_json::{json, Map, Value};
-use tokio::sync::watch;
+use tokio::sync::{mpsc, watch};
 use tracing::{info, warn};
 
 /// The egress profile of `network` leases that reach the gateway.
@@ -273,7 +274,9 @@ impl NodeAccess {
     fn url(node: &NodeInfo, port: &str, path: &str) -> Result<String, FaultError> {
         let p = match port {
             "stream" => node.stream_port,
-            _ => node.api_port,
+            "api" => node.api_port,
+            "agent" => node.api_port.or(Some(7390)),
+            _ => return Err(bad("port must be api, stream, or agent")),
         }
         .filter(|p| *p != 0);
         if p.is_none() {
@@ -506,6 +509,40 @@ impl NodeAccess {
         });
         info!(%addr, profile = GATEWAY_PROFILE, "node gateway listening");
         Ok(addr)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn node(api_port: Option<i64>, stream_port: Option<i64>) -> NodeInfo {
+        serde_json::from_value(json!({
+            "id": "node-1",
+            "host": "192.0.2.10",
+            "port": 7331,
+            "role": "compute",
+            "hw": "soft",
+            "fw_version": "1.0",
+            "proto_version": 1,
+            "api_port": api_port,
+            "stream_port": stream_port
+        })).unwrap()
+    }
+
+    #[test]
+    fn agent_port_uses_declared_api_then_softnode_default() {
+        let declared = node(Some(7381), None);
+        assert_eq!(
+            NodeAccess::url(&declared, "agent", "/ui/hints").unwrap(),
+            "http://192.0.2.10:7381/ui/hints"
+        );
+        let fallback = node(None, None);
+        assert_eq!(
+            NodeAccess::url(&fallback, "agent", "/ui/hints").unwrap(),
+            "http://192.0.2.10:7390/ui/hints"
+        );
+        assert!(NodeAccess::url(&fallback, "arbitrary", "/ui/hints").is_err());
     }
 }
 

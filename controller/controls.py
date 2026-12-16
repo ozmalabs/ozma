@@ -228,6 +228,34 @@ class ControlManager:
         log.info("Control surface registered: %s (%d controls, %d displays)",
                  surface.id, len(surface.controls), len(surface.displays))
 
+    async def _core_node_json(
+        self,
+        node: Any,
+        method: str,
+        path: str,
+        payload: dict[str, Any] | None = None,
+        *,
+        timeout: float = 10.0,
+        response_limit: int = 64 * 1024,
+    ) -> tuple[int, dict[str, Any]] | None:
+        """Use the core gateway in capability mode; None selects rollback HTTP."""
+        core_request = getattr(self._state, "core_node_http", None)
+        if core_request is None:
+            return None
+        body = json.dumps(payload).encode("utf-8") if payload is not None else None
+        headers = {"Content-Type": "application/json"} if body is not None else None
+        response = await core_request(
+            node.id, method, path, headers=headers, body=body, timeout=timeout
+        )
+        raw = response.content
+        if len(raw) > response_limit:
+            return response.status_code, {"_oversized": True}
+        try:
+            decoded = json.loads(raw) if raw else {}
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            decoded = {}
+        return response.status_code, decoded if isinstance(decoded, dict) else {}
+
     async def start(self) -> None:
         for surface in self._surfaces.values():
             await surface.start()
@@ -651,10 +679,19 @@ class ControlManager:
                     decoded = {}
                 return response.code, decoded if isinstance(decoded, dict) else {}
 
+        async def request_node(method: str, url_path: str, payload: dict[str, Any] | None = None):
+            result = await self._core_node_json(
+                node, method, url_path, payload, response_limit=256 * 1024
+            )
+            if result is not None:
+                return result
+            return await asyncio.get_running_loop().run_in_executor(
+                None, request_json, method, url_path, payload
+            )
+
         try:
-            loop = asyncio.get_running_loop()
             if action == "audio.route.toggle_mute":
-                status, current = await loop.run_in_executor(None, request_json, "GET", path)
+                status, current = await request_node("GET", path)
                 document = current.get("document") if isinstance(current, dict) else None
                 routes = document.get("routes") if isinstance(document, dict) else None
                 if current.get("_oversized") is True:
@@ -663,7 +700,7 @@ class ControlManager:
                 if status != 200 or current.get("ok") is not True or len(matches) != 1 or not isinstance(matches[0].get("muted"), bool):
                     return {"ok": False, "status_code": status if 400 <= status <= 599 else 409, "code": str(current.get("code") or "audio-route-stale"), "detail": "saved route is missing, ambiguous, or unreadable"}
                 body = {"muted": not matches[0]["muted"]}
-            status, result = await loop.run_in_executor(None, request_json, "POST", route_path, body)
+            status, result = await request_node("POST", route_path, body)
         except Exception as error:
             log.warning("%s → %s request failed (%s)", action, node.id, type(error).__name__)
             return {"ok": False, "status_code": 502, "code": "audio-route-control-request-failed", "detail": "saved route control request failed"}
@@ -743,7 +780,11 @@ class ControlManager:
 
         try:
             loop = asyncio.get_running_loop()
-            status, result = await loop.run_in_executor(None, request_json)
+            core_result = await self._core_node_json(node, "POST", bus_path, body)
+            if core_result is None:
+                status, result = await loop.run_in_executor(None, request_json)
+            else:
+                status, result = core_result
         except Exception as error:
             log.warning("%s → %s request failed (%s)", action, node.id, type(error).__name__)
             return {"ok": False, "status_code": 502, "code": "audio-mix-bus-control-request-failed", "detail": "mix-bus control request failed"}
@@ -850,10 +891,19 @@ class ControlManager:
                     decoded = {}
                 return response.code, decoded if isinstance(decoded, dict) else {}
 
+        async def request_node(method: str, body: bytes | None = None):
+            request_path = f"{path}?{query}" if method == "GET" else path
+            payload = json.loads(body) if body is not None else None
+            core_result = await self._core_node_json(node, method, request_path, payload)
+            if core_result is not None:
+                return core_result
+            return await asyncio.get_running_loop().run_in_executor(
+                None, request_json, method, body
+            )
+
         try:
-            loop = asyncio.get_running_loop()
             if action.endswith(".toggle_mute"):
-                status, current = await loop.run_in_executor(None, request_json, "GET")
+                status, current = await request_node("GET")
                 if status != 200 or current.get("ok") is not True or not isinstance(current.get("muted"), bool):
                     log.warning("%s → %s mute state unavailable (HTTP %d)", action, node.id, status)
                     return {
@@ -864,12 +914,7 @@ class ControlManager:
                         "detail": str(current.get("error") or f"{action} mute state unavailable for the selected object"),
                     }
                 request_body["muted"] = not current["muted"]
-            status, result = await loop.run_in_executor(
-                None,
-                request_json,
-                "POST",
-                json.dumps(request_body).encode("utf-8"),
-            )
+            status, result = await request_node("POST", json.dumps(request_body).encode("utf-8"))
         except Exception as error:
             log.warning("%s → %s request failed (%s)", action, node.id, type(error).__name__)
             return {"ok": False, "status_code": 502, "code": "audio-control-request-failed", "detail": f"{action} request failed"}
@@ -938,6 +983,25 @@ class ControlManager:
         if not node or not node.api_port:
             log.debug("power.%s: node %r not found or no API port", action, node_name)
             return
+        core_request = getattr(self._state, "core_node_http", None)
+        if core_request is not None:
+            try:
+                response = await core_request(
+                    node.id,
+                    "POST",
+                    f"/power/{action}",
+                    headers={"Content-Type": "application/json"},
+                    body=b"{}",
+                    timeout=10.0,
+                )
+                if 200 <= response.status_code < 300:
+                    log.info("Power %s → %s", action, node.id)
+                else:
+                    log.warning("Power %s → %s failed with HTTP %d", action, node.id, response.status_code)
+            except Exception as e:
+                log.warning("Power %s → %s failed: %s", action, node.id, e)
+            return
+
         url = f"http://{node.host}:{node.api_port}/power/{action}"
         headers = {"Content-Type": "application/json",
                    **node_api_headers_for_state(node, self._state)}
@@ -1000,6 +1064,15 @@ class ControlManager:
                     decoded = {}
                 return response.code, decoded if isinstance(decoded, dict) else {}
 
+        async def request_node(path: str, method: str, body: bytes | None = None):
+            payload = json.loads(body) if body is not None else None
+            core_result = await self._core_node_json(node, method, path, payload)
+            if core_result is not None:
+                return core_result
+            return await asyncio.get_running_loop().run_in_executor(
+                None, request_json, path, method, body
+            )
+
         if session_id.startswith("app:"):
             application_id = session_id[len("app:"):]
             if (
@@ -1010,9 +1083,8 @@ class ControlManager:
                 log.warning("media.%s: app selector has an invalid application_id", action)
                 return {"ok": False, "status_code": 422, "code": "audio-media-selector-invalid", "detail": "media app selector is invalid"}
             try:
-                loop = asyncio.get_running_loop()
-                inventory_status, inventory = await loop.run_in_executor(
-                    None, request_json, "/audio/media/sessions", "GET"
+                inventory_status, inventory = await request_node(
+                    "/audio/media/sessions", "GET"
                 )
             except Exception as error:
                 log.warning(
@@ -1064,10 +1136,7 @@ class ControlManager:
 
         body = json.dumps({"session_id": session_id, "action": action}).encode("utf-8")
         try:
-            loop = asyncio.get_running_loop()
-            status, result = await loop.run_in_executor(
-                None, request_json, "/audio/media/command", "POST", body
-            )
+            status, result = await request_node("/audio/media/command", "POST", body)
         except Exception as error:
             log.warning(
                 "media.%s → %s request failed (%s)", action, node.id, type(error).__name__
@@ -1157,11 +1226,17 @@ class ControlManager:
                     decoded = {}
                 return response.code, decoded if isinstance(decoded, dict) else {}
 
-        try:
-            loop = asyncio.get_running_loop()
-            inventory_status, inventory = await loop.run_in_executor(
-                None, request_json, "/audio/media/sessions", "GET"
+        async def request_node(path: str, method: str, body: bytes | None = None):
+            payload = json.loads(body) if body is not None else None
+            core_result = await self._core_node_json(node, method, path, payload)
+            if core_result is not None:
+                return core_result
+            return await asyncio.get_running_loop().run_in_executor(
+                None, request_json, path, method, body
             )
+
+        try:
+            inventory_status, inventory = await request_node("/audio/media/sessions", "GET")
         except Exception as error:
             log.warning("media.seek → %s session lookup failed (%s)", node.id, type(error).__name__)
             return {"ok": False, "outcome": "lookup_failure", "status_code": 502, "code": "audio-media-session-lookup-failed", "detail": "media session lookup failed"}
@@ -1245,9 +1320,7 @@ class ControlManager:
             "requested_position_ms": requested_position_ms,
         }).encode("utf-8")
         try:
-            status, result = await loop.run_in_executor(
-                None, request_json, "/audio/media/seek", "POST", body
-            )
+            status, result = await request_node("/audio/media/seek", "POST", body)
         except Exception as error:
             log.warning("media.seek → %s request failed (%s)", node.id, type(error).__name__)
             return {"ok": False, "outcome": "lookup_failure", "status_code": 502, "code": "audio-media-seek-request-failed", "detail": "media seek request failed"}

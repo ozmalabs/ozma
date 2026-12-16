@@ -26,7 +26,7 @@ import api as controller_api
 from device_metrics import MetricSource, MetricsCollector
 from scenarios import ScenarioManager
 from state import AppState, NodeInfo
-from stream import StreamManager
+from stream import StreamManager, _RemoteStream
 
 pytestmark = pytest.mark.unit
 
@@ -131,6 +131,7 @@ def _build_app(
     node_token: str = "",
     auth_enabled: bool = False,
     mesh_ca=None,
+    bt=None,
 ):
     state = AppState()
     state.node_api_token = global_token
@@ -146,6 +147,7 @@ def _build_app(
         auth_config=AuthConfig(enabled=auth_enabled),
         node_api_token=global_token,
         mesh_ca=mesh_ca,
+        bt=bt,
     )
     return app, state
 
@@ -1330,6 +1332,130 @@ def test_usb_gadget_status_requires_read_scope(fake_node, tmp_path, monkeypatch)
     assert denied.status_code == 403, denied.text
     assert allowed.status_code == 200, allowed.text
     assert fake_node.requests[-1]["path"] == "/usb"
+
+
+def test_usb_gadget_status_uses_core_gateway_without_forwarding_node_token(
+    fake_node, tmp_path
+):
+    from types import SimpleNamespace
+
+    calls = []
+
+    async def node_http(node_id, method, path, **kwargs):
+        calls.append((node_id, method, path, kwargs))
+        return SimpleNamespace(
+            status_code=200,
+            content=b'{"devices":[],"count":0}',
+        )
+
+    app, state = _build_app(
+        fake_node.server_address[1], tmp_path,
+        global_token=TOKEN, node_token="node-secret",
+    )
+    state.core_node_http = node_http
+
+    response = _client(app).get(f"/api/v1/nodes/{NODE_ID}/usb")
+
+    assert response.status_code == 200
+    assert response.json() == {"devices": [], "count": 0}
+    assert calls == [(NODE_ID, "GET", "/usb", {"timeout": 5.0})]
+    assert "node-secret" not in response.text
+
+
+def test_capability_node_gateway_requires_node_use_permission(
+    fake_node, tmp_path, monkeypatch
+):
+    from types import SimpleNamespace
+
+    calls = []
+
+    async def node_http(node_id, method, path, **kwargs):
+        calls.append((node_id, method, path))
+        return SimpleNamespace(status_code=200, content=b'{"devices":[]}')
+
+    mesh_ca = SimpleNamespace(
+        controller_keypair=SimpleNamespace(public_key=b"test-public-key")
+    )
+    monkeypatch.setattr(
+        controller_api,
+        "verify_jwt",
+        lambda token, _key: (
+            {"sub": "reader", "scopes": ["read"]}
+            if token == "read-token"
+            else None
+        ),
+    )
+    app, state = _build_app(
+        fake_node.server_address[1], tmp_path,
+        global_token=TOKEN,
+        auth_enabled=True,
+        mesh_ca=mesh_ca,
+    )
+    state.nodes[NODE_ID].owner_id = "node-owner"
+    state.core_node_http = node_http
+    client = _client(app)
+    headers = {"Authorization": "Bearer read-token"}
+
+    denied = client.get(f"/api/v1/nodes/{NODE_ID}/usb", headers=headers)
+    assert denied.status_code == 403, denied.text
+    assert denied.json()["detail"] == "Use permission required for this node"
+    assert calls == []
+
+    state.nodes[NODE_ID].share_permissions["reader"] = "use"
+    allowed = client.get(f"/api/v1/nodes/{NODE_ID}/usb", headers=headers)
+    assert allowed.status_code == 200, allowed.text
+    assert calls == [(NODE_ID, "GET", "/usb")]
+
+
+def test_bluetooth_pair_key_push_uses_core_gateway_without_node_token(
+    fake_node, tmp_path
+):
+    from types import SimpleNamespace
+
+    calls = []
+
+    async def node_http(node_id, method, path, **kwargs):
+        calls.append((node_id, method, path, kwargs))
+        return SimpleNamespace(status_code=204, content=b"")
+
+    key = SimpleNamespace(
+        adapter_mac="AA:BB:CC:DD:EE:01",
+        device_mac="AA:BB:CC:DD:EE:02",
+        device_name="headset",
+        info_contents="opaque-pairing-data",
+    )
+    bt = SimpleNamespace(available=True, export_pair_key=lambda _address: key)
+    app, state = _build_app(
+        fake_node.server_address[1], tmp_path,
+        global_token=TOKEN, node_token="node-secret", bt=bt,
+    )
+    state.core_node_http = node_http
+
+    response = _client(app).post(
+        "/api/v1/bluetooth/pair-keys/push-to-node",
+        json={"address": key.device_mac, "node_id": NODE_ID},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"ok": True, "address": key.device_mac, "node_id": NODE_ID}
+    assert calls == [
+        (
+            NODE_ID,
+            "POST",
+            "/bluetooth/pair-keys/import",
+            {
+                "headers": {"Content-Type": "application/json"},
+                "body": (
+                    b'{"adapter_mac": "AA:BB:CC:DD:EE:01", '
+                    b'"device_mac": "AA:BB:CC:DD:EE:02", '
+                    b'"device_name": "headset", '
+                    b'"info_contents": "opaque-pairing-data"}'
+                ),
+                "timeout": 10.0,
+            },
+        )
+    ]
+    assert "node-secret" not in response.text
 
 
 @pytest.mark.parametrize(
@@ -2906,6 +3032,41 @@ def test_rpa_screenshot_still_returns_real_jpeg_bytes(fake_node, tmp_path):
     assert record["headers"]["authorization"] == f"Bearer {TOKEN}"
 
 
+def test_rpa_screenshot_uses_scoped_gateway_and_fixes_success_mime(
+    fake_node, tmp_path
+):
+    calls = []
+
+    async def gateway(node_id, method, path, **kwargs):
+        calls.append((node_id, method, path, kwargs))
+        return JPEG
+
+    app, state = _build_app(
+        fake_node.server_address[1], tmp_path,
+        global_token=TOKEN, node_token="node-secret",
+    )
+    state.core_node_gateway_request = gateway
+
+    response = _client(app).get(f"/api/v1/nodes/{NODE_ID}/rpa/screenshot")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("image/jpeg")
+    assert response.content == JPEG
+    assert calls == [
+        (
+            NODE_ID,
+            "GET",
+            "/api/v1/rpa/screenshot",
+            {
+                "path_prefix": "/api/v1/rpa/screenshot",
+                "purpose": "rpa-screenshot",
+                "timeout": 10.0,
+            },
+        )
+    ]
+    assert fake_node.requests == []
+
+
 def test_display_read_returns_node_outputs_and_uses_the_bearer_token(
     fake_node, tmp_path
 ):
@@ -2983,6 +3144,98 @@ def test_snapshot_proxy_forwards_a_console_query(fake_node, tmp_path):
     record = fake_node.requests[-1]
     assert record["path"] == "/display/snapshot?console=Console_1"
     assert record["headers"]["authorization"] == f"Bearer {TOKEN}"
+
+
+def test_snapshot_proxy_uses_scoped_gateway_without_forwarding_node_token(
+    fake_node, tmp_path
+):
+    calls = []
+
+    async def gateway(node_id, method, path, **kwargs):
+        calls.append((node_id, method, path, kwargs))
+        return JPEG
+
+    app, state = _build_app(
+        fake_node.server_address[1], tmp_path,
+        global_token=TOKEN, node_token="node-secret",
+    )
+    state.core_node_gateway_request = gateway
+
+    response = _client(app).get(
+        f"/api/v1/streams/{NODE_ID}/snapshot", params={"console": "Console_1"}
+    )
+
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "image/jpeg"
+    assert response.content == JPEG
+    assert calls == [
+        (
+            NODE_ID,
+            "GET",
+            "/display/snapshot?console=Console_1",
+            {
+                "path_prefix": "/display/snapshot",
+                "purpose": "stream-snapshot",
+                "timeout": 10.0,
+            },
+        )
+    ]
+    assert fake_node.requests == []
+
+
+def test_remote_screenshot_uses_scoped_gateway_without_node_token(
+    fake_node, tmp_path
+):
+    calls = []
+
+    async def gateway(node_id, method, path, **kwargs):
+        calls.append((node_id, method, path, kwargs))
+        return JPEG
+
+    app, state = _build_app(
+        fake_node.server_address[1], tmp_path,
+        global_token=TOKEN, node_token="node-secret",
+    )
+    state.core_node_gateway_request = gateway
+
+    response = _client(app).get(f"/api/v1/remote/{NODE_ID}/screenshot")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "image/jpeg"
+    assert response.headers["content-disposition"] == f'inline; filename="{NODE_ID}.jpg"'
+    assert response.content == JPEG
+    assert calls == [
+        (
+            NODE_ID,
+            "GET",
+            "/display/snapshot",
+            {
+                "path_prefix": "/display/snapshot",
+                "purpose": "remote-screenshot",
+                "timeout": 5.0,
+            },
+        )
+    ]
+    assert fake_node.requests == []
+
+
+def test_remote_screenshot_gateway_failure_does_not_fall_back_to_node_token(
+    fake_node, tmp_path
+):
+    async def gateway(*_args, **_kwargs):
+        raise RuntimeError("core gateway unavailable")
+
+    app, state = _build_app(
+        fake_node.server_address[1], tmp_path,
+        global_token=TOKEN, node_token="node-secret",
+    )
+    state.core_node_gateway_request = gateway
+
+    response = _client(app).get(f"/api/v1/remote/{NODE_ID}/screenshot")
+
+    assert response.status_code == 503
+    assert fake_node.requests == []
+    assert "node-secret" not in response.text
 
 
 def test_display_info_proxy_forwards_a_console_query(fake_node, tmp_path):
@@ -3353,6 +3606,46 @@ def test_webrtc_raw_proxy_passes_node_401_through(fake_node, tmp_path):
     assert TOKEN not in response.text
 
 
+def test_webrtc_signaling_uses_scoped_gateway_without_node_token(
+    fake_node, tmp_path
+):
+    calls = []
+
+    async def gateway(node_id, method, path, **kwargs):
+        calls.append((node_id, method, path, kwargs))
+        return b'{"type":"answer","sdp":"v=0"}'
+
+    app, state = _build_app(
+        fake_node.server_address[1], tmp_path,
+        global_token=TOKEN, node_token="node-secret",
+    )
+    state.core_node_gateway_request = gateway
+
+    response = _client(app).post(
+        f"/api/v1/streams/{NODE_ID}/webrtc?console=Console_2",
+        json={"type": "offer", "sdp": "v=0"},
+    )
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("application/json")
+    assert response.json() == {"type": "answer", "sdp": "v=0"}
+    assert calls == [
+        (
+            NODE_ID,
+            "POST",
+            "/webrtc/offer?console=Console_2",
+            {
+                "path_prefix": "/webrtc/offer",
+                "purpose": "webrtc-signaling",
+                "timeout": 10.0,
+                "body": b'{"type": "offer", "sdp": "v=0"}',
+                "headers": {"Content-Type": "application/json"},
+            },
+        )
+    ]
+    assert fake_node.requests == []
+
+
 def test_codec_proxy_passes_node_401_through(fake_node, tmp_path):
     fake_node.responder = lambda method, record: (
         401,
@@ -3366,6 +3659,44 @@ def test_codec_proxy_passes_node_401_through(fake_node, tmp_path):
     assert response.status_code == 401
     assert response.json() == {"ok": False, "error": "unauthorized"}
     assert TOKEN not in response.text
+
+
+def test_remote_stream_codec_query_uses_core_gateway(fake_node, tmp_path):
+    from types import SimpleNamespace
+
+    calls = []
+
+    async def node_http(node_id, method, path, **kwargs):
+        calls.append((node_id, method, path, kwargs))
+        return SimpleNamespace(
+            status_code=200,
+            content=b'{"codec":"h264","available":[]}',
+            text='{"codec":"h264","available":[]}',
+        )
+
+    state = AppState()
+    node = _node(fake_node.server_address[1], api_token="node-secret")
+    state.nodes[NODE_ID] = node
+    streams = StreamManager(state)
+    streams._captures[NODE_ID] = _RemoteStream(
+        NODE_ID, f"http://127.0.0.1:{fake_node.server_address[1]}/stream.m3u8"
+    )
+    state.core_node_http = node_http
+    app = build_app(
+        state,
+        ScenarioManager(tmp_path / "scenarios.json", state),
+        streams=streams,
+        node_api_token=TOKEN,
+    )
+
+    response = _client(app).get(f"/api/v1/streams/{NODE_ID}/codec")
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {"codec": "h264", "available": []}
+    assert calls == [
+        (NODE_ID, "GET", "/codec", {"headers": None, "body": None, "timeout": 5.0})
+    ]
+    assert fake_node.requests == []
 
 
 @pytest.mark.parametrize(
@@ -3738,6 +4069,43 @@ def test_json_input_proxy_maps_node_401_to_clear_error(fake_node, tmp_path):
     assert TOKEN not in response.text
 
 
+def test_json_input_proxy_uses_core_gateway_without_forwarding_node_token(
+    fake_node, tmp_path
+):
+    from types import SimpleNamespace
+
+    calls = []
+
+    async def node_http(node_id, method, path, **kwargs):
+        calls.append((node_id, method, path, kwargs))
+        return SimpleNamespace(status_code=200, content=b'{"ok":true}')
+
+    app, state = _build_app(
+        fake_node.server_address[1], tmp_path, global_token=TOKEN, node_token="node-secret"
+    )
+    state.core_node_http = node_http
+
+    response = _client(app).post(
+        f"/api/v1/nodes/{NODE_ID}/proxy/input/key", json={"key": "a"}
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"ok": True}
+    assert calls == [
+        (
+            NODE_ID,
+            "POST",
+            "/input/key",
+            {
+                "headers": {"Content-Type": "application/json"},
+                "body": b'{"key": "a"}',
+                "timeout": 5.0,
+            },
+        )
+    ]
+    assert "node-secret" not in response.text
+
+
 def test_remote_clipboard_write_requires_write_scope(fake_node, tmp_path, monkeypatch):
     from types import SimpleNamespace
 
@@ -3902,6 +4270,112 @@ async def test_metrics_poller_omits_header_without_token(fake_node):
 
     assert await collector._fetch_agent(node, source) is True
     assert "authorization" not in fake_node.requests[-1]["headers"]
+
+
+async def test_metrics_poller_uses_core_node_gateway_in_capability_mode():
+    state = AppState()
+    calls = []
+
+    class Response:
+        status_code = 200
+        content = b'{"cpu_temp": 42.5}'
+
+    async def node_http(node_id, method, path, **kwargs):
+        calls.append((node_id, method, path, kwargs))
+        return Response()
+
+    state.core_node_http = node_http
+    node = _node(_unused_port())
+    collector = MetricsCollector(state)
+    source = MetricSource(id=NODE_ID, name="fake")
+
+    assert await collector._fetch_agent(node, source) is True
+    assert calls == [(NODE_ID, "GET", "/agent/metrics", {"timeout": 2.0})]
+    assert source.metrics["cpu_temp"] == 42.5
+
+
+def test_node_api_proxy_uses_core_gateway_without_forwarding_token(fake_node, tmp_path):
+    app, state = _build_app(
+        fake_node.server_address[1], tmp_path, global_token=TOKEN, node_token=TOKEN
+    )
+    calls = []
+
+    async def node_http(node_id, method, path, **kwargs):
+        calls.append((node_id, method, path, kwargs))
+        return type("Response", (), {
+            "status_code": 200,
+            "content": b'{"power":"on"}',
+            "text": '{"power":"on"}',
+        })()
+
+    state.core_node_http = node_http
+    response = _client(app).get(f"/api/v1/nodes/{NODE_ID}/power/state")
+
+    assert response.status_code == 200
+    assert response.json() == {"power": "on"}
+    assert calls == [(NODE_ID, "GET", "/power/state", {
+        "headers": None, "body": None, "timeout": 5.0,
+    })]
+
+
+def test_audio_api_proxy_uses_core_gateway(fake_node, tmp_path):
+    app, state = _build_app(
+        fake_node.server_address[1], tmp_path, global_token=TOKEN, node_token=TOKEN
+    )
+    calls = []
+
+    async def node_http(node_id, method, path, **kwargs):
+        calls.append((node_id, method, path, kwargs))
+        return type("Response", (), {
+            "status_code": 200,
+            "content": b'{"nodes":{},"links":[]}',
+            "text": '{"nodes":{},"links":[]}',
+        })()
+
+    state.core_node_http = node_http
+    response = _client(app).get(f"/api/v1/audio/nodes?node_id={NODE_ID}")
+
+    assert response.status_code == 200
+    assert response.json() == {"nodes": {}, "links": []}
+    assert calls == [(NODE_ID, "GET", "/audio/nodes", {
+        "port": "api",
+        "headers": {"Content-Type": "application/json"},
+        "body": None,
+        "timeout": 30.0,
+    })]
+
+
+def test_large_audio_artwork_proxy_uses_scoped_gateway(fake_node, tmp_path):
+    app, state = _build_app(
+        fake_node.server_address[1], tmp_path, global_token=TOKEN, node_token=TOKEN
+    )
+    calls = []
+
+    async def gateway_request(node_id, method, path, **kwargs):
+        calls.append((node_id, method, path, kwargs))
+        return b'{"ok":true}'
+
+    state.core_node_gateway_request = gateway_request
+
+    async def node_http(*_args, **_kwargs):
+        pytest.fail("large artwork must use the scoped gateway")
+
+    state.core_node_http = node_http
+    artwork = "x" * (40 * 1024)
+    response = _client(app).post(
+        "/api/v1/audio/media/artwork",
+        json={"node_id": NODE_ID, "artwork": artwork},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"ok": True}
+    assert len(calls) == 1
+    node_id, method, path, kwargs = calls[0]
+    assert (node_id, method, path) == (NODE_ID, "POST", "/audio/media/artwork")
+    assert kwargs["path_prefix"] == "/audio/media/artwork"
+    assert kwargs["purpose"] == "audio-proxy"
+    assert kwargs["headers"] == {"Content-Type": "application/json"}
+    assert json.loads(kwargs["body"]) == {"artwork": artwork}
 
 
 def test_config_reads_node_api_token_from_env(monkeypatch):
@@ -4803,6 +5277,77 @@ def test_serial_stream_proxy_forwards_sse_and_token(fake_node, tmp_path):
     assert record["path"] == "/serial/stream?since=0&idle_ms=150"
     assert record["headers"]["authorization"] == f"Bearer {TOKEN}"
     assert TOKEN not in response.text
+
+
+@pytest.mark.parametrize(
+    "route,node_path,path_prefix,purpose",
+    [
+        (
+            "serial/stream?since=0&idle_ms=150",
+            "/serial/stream?since=0&idle_ms=150",
+            "/serial/stream",
+            "serial-stream",
+        ),
+        ("video?codec=mjpeg", "/video?codec=mjpeg", "/video", "node-video"),
+        (
+            "display/mjpeg?quality=70",
+            "/display/mjpeg?quality=70",
+            "/display/mjpeg",
+            "display-mjpeg",
+        ),
+    ],
+)
+def test_node_streams_use_request_bound_core_edge_forward(
+    tmp_path, monkeypatch, route, node_path, path_prefix, purpose
+):
+    import sys
+    from types import ModuleType, SimpleNamespace
+
+    calls = []
+    exchange = SimpleNamespace(request_id="request-123")
+
+    async def open_handle(contract, major, method, args, *, timeout_ms):
+        calls.append((contract, major, method, args, timeout_ms))
+        return {"handle": "scoped-handle"}
+
+    exchange.call = open_handle
+    capability = ModuleType("ozma_capability")
+    asgi = ModuleType("ozma_capability.asgi")
+    asgi.capability_context = lambda _request: exchange
+    capability.asgi = asgi
+    monkeypatch.setitem(sys.modules, "ozma_capability", capability)
+    monkeypatch.setitem(sys.modules, "ozma_capability.asgi", asgi)
+
+    app, state = _build_app(43123, tmp_path, global_token=TOKEN)
+    state.core_node_http = object()
+
+    @app.middleware("http")
+    async def add_core_context(request, call_next):
+        request.scope.setdefault("extensions", {})["ozma.capability"] = exchange
+        return await call_next(request)
+
+    response = _client(app).get(f"/api/v1/nodes/{NODE_ID}/{route}")
+
+    assert response.status_code == 200
+    assert response.headers["ozma-node-forward"] == "scoped-handle"
+    assert response.headers["ozma-node-path"] == node_path
+    assert calls == [
+        (
+            "org.ozma.controller.core",
+            1,
+            "nodes.credential.open",
+            {
+                "node_id": NODE_ID,
+                "methods": ["GET"],
+                "path_prefix": path_prefix,
+                "ttl_ms": 300_000,
+                "max_uses": 1,
+                "for_request": "request-123",
+                "purpose": purpose,
+            },
+            5_000,
+        )
+    ]
 
 
 def test_node_video_stream_forwards_query_auth_and_closes_upstream(

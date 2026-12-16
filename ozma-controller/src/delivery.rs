@@ -268,13 +268,11 @@ pub fn plan(manifest: &Manifest, settings: &CapabilitySettings, storage: &BTreeM
                     .unwrap_or_default();
                 // Without a profile in policy: every destination, as the
                 // legacy controller (no egress policy) does.
-                // The core node gateway (C7) is the core's own loopback
-                // listener, whatever the deployment's policy names.
-                let gateway = (profile == crate::node_gateway::GATEWAY_PROFILE)
-                    .then(crate::node_gateway::gateway_addr)
-                    .flatten()
-                    .map(|a| vec![format!("{}/32:{}", a.ip(), a.port())]);
-                let allow = gateway.or_else(|| settings.egress.get(&profile).cloned()).unwrap_or_else(|| vec!["0.0.0.0/0:*".into(), "::/0:*".into()]);
+                let allow = settings
+                    .egress
+                    .get(&profile)
+                    .cloned()
+                    .unwrap_or_else(|| vec!["0.0.0.0/0:*".into(), "::/0:*".into()]);
                 (
                     ResourceKey::new(r.kind, format!("{}/{}", manifest.id, r.id)),
                     LeaseValue::Egress(EgressGrant { profile, allow }),

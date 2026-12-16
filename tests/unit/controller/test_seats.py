@@ -17,7 +17,13 @@ from pathlib import Path
 import pytest
 
 import seats
-from seats import group_seats, normalize_node_id, parse_seat_id, seat_identity
+from seats import (
+    fetch_node_seat_report as real_fetch_node_seat_report,
+    group_seats,
+    normalize_node_id,
+    parse_seat_id,
+    seat_identity,
+)
 from state import AppState, NodeInfo
 
 pytestmark = pytest.mark.unit
@@ -268,6 +274,32 @@ def _state_with(*nodes: NodeInfo) -> AppState:
 
 
 class TestSeatsAPI:
+    def test_seats_api_uses_core_gateway_without_node_token(self, tmp_path, monkeypatch):
+        from types import SimpleNamespace
+
+        monkeypatch.setattr(seats, "fetch_node_seat_report", real_fetch_node_seat_report)
+        calls = []
+
+        async def node_http(node_id, method, path, **kwargs):
+            calls.append((node_id, method, path, kwargs))
+            return SimpleNamespace(
+                status_code=200,
+                content=b'{"configured":true,"seat_id":"host-a-seat-2"}',
+                text='{"configured":true,"seat_id":"host-a-seat-2"}',
+            )
+
+        node = _node("host-a-seat-2", api_port=7382, api_token="must-not-forward")
+        state = _state_with(node)
+        state.core_node_http = node_http
+
+        payload = _client(state, tmp_path).get("/api/v1/seats").json()
+
+        assert calls == [
+            ("host-a-seat-2", "GET", "/api/v1/seats", {"timeout": 1.5})
+        ]
+        assert payload["seat_count"] == 1
+        assert payload["groups"][0]["seats"][0]["seat_id"] == "host-a-seat-2"
+
     def test_seats_api_shape_and_grouping(self, tmp_path):
         state = _state_with(
             _node(
