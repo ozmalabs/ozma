@@ -9,7 +9,7 @@ import urllib.error
 from urllib.parse import urlsplit
 from typing import Any
 
-from fastapi import APIRouter, Body, HTTPException
+from fastapi import APIRouter, Body, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from ambilight import (
@@ -181,11 +181,11 @@ class _SignalRgbGraphImportRequest(BaseModel):
     api_token: str | None = None
 
 
-def build_hardware_parity_router(state: Any = None) -> APIRouter:
+def build_hardware_parity_router(state: Any = None, authorize_node: Any = None) -> APIRouter:
     """Build `/api/v1/hardware-parity/*` router."""
     router = APIRouter(prefix="/api/v1/hardware-parity", tags=["hardware-parity"])
 
-    def node_client(node_url: str, api_token: str | None = None):
+    def node_client(node_url: str, api_token: str | None = None, request: Request | None = None):
         if getattr(state, "core_node_http", None) is None:
             return NodeParityClient(node_url, api_token=api_token)
         try:
@@ -218,6 +218,10 @@ def build_hardware_parity_router(state: Any = None) -> APIRouter:
             raise HTTPException(404, "node_url does not match a registered node")
         if len(matches) != 1:
             raise HTTPException(409, "node_url matches multiple registered nodes")
+        if authorize_node is not None:
+            if request is None:
+                raise HTTPException(500, "Request context is unavailable")
+            authorize_node(request, matches[0])
         # api_token remains accepted for rollback clients, but never enters
         # the capability process's request headers or gateway arguments.
         return _CoreNodeParityClient(state, matches[0])
@@ -299,44 +303,44 @@ def build_hardware_parity_router(state: Any = None) -> APIRouter:
             raise HTTPException(status_code=422, detail=str(err)) from err
 
     @router.post("/node/storage/analyze")
-    async def api_node_storage_analyze(payload: _NodeStorageAnalyzeRequest = Body(...)) -> dict[str, Any]:
-        client = node_client(payload.node_url, payload.api_token)
+    async def api_node_storage_analyze(request: Request, payload: _NodeStorageAnalyzeRequest = Body(...)) -> dict[str, Any]:
+        client = node_client(payload.node_url, payload.api_token, request)
         return await client.analyze_storage(
             payload.root_path, visualization=payload.visualization
         )
 
     @router.post("/node/triggers/dispatch")
-    async def api_node_trigger_dispatch(payload: _NodeTriggerDispatchRequest = Body(...)) -> dict[str, Any]:
-        client = node_client(payload.node_url, payload.api_token)
+    async def api_node_trigger_dispatch(request: Request, payload: _NodeTriggerDispatchRequest = Body(...)) -> dict[str, Any]:
+        client = node_client(payload.node_url, payload.api_token, request)
         return await client.dispatch_trigger(payload.event)
 
     @router.post("/node/rgb/graph/drivers")
-    async def api_node_rgb_drivers(payload: _NodeRgbGraphTarget = Body(...)) -> dict[str, Any]:
-        client = node_client(payload.node_url, payload.api_token)
+    async def api_node_rgb_drivers(request: Request, payload: _NodeRgbGraphTarget = Body(...)) -> dict[str, Any]:
+        client = node_client(payload.node_url, payload.api_token, request)
         return await client.rgb_graph_drivers()
 
     @router.post("/node/rgb/graph/layout/get")
-    async def api_node_rgb_layout_get(payload: _NodeRgbGraphTarget = Body(...)) -> dict[str, Any]:
-        client = node_client(payload.node_url, payload.api_token)
+    async def api_node_rgb_layout_get(request: Request, payload: _NodeRgbGraphTarget = Body(...)) -> dict[str, Any]:
+        client = node_client(payload.node_url, payload.api_token, request)
         return await client.rgb_graph_layout()
 
     @router.post("/node/rgb/graph/layout")
-    async def api_node_rgb_layout_set(payload: _NodeRgbGraphPayloadRequest = Body(...)) -> dict[str, Any]:
-        client = node_client(payload.node_url, payload.api_token)
+    async def api_node_rgb_layout_set(request: Request, payload: _NodeRgbGraphPayloadRequest = Body(...)) -> dict[str, Any]:
+        client = node_client(payload.node_url, payload.api_token, request)
         return await client.rgb_graph_set_layout(payload.payload)
 
     @router.post("/node/rgb/graph/effect")
-    async def api_node_rgb_effect_set(payload: _NodeRgbGraphPayloadRequest = Body(...)) -> dict[str, Any]:
-        client = node_client(payload.node_url, payload.api_token)
+    async def api_node_rgb_effect_set(request: Request, payload: _NodeRgbGraphPayloadRequest = Body(...)) -> dict[str, Any]:
+        client = node_client(payload.node_url, payload.api_token, request)
         return await client.rgb_graph_set_effect(payload.payload)
 
     @router.post("/node/rgb/graph/frame")
-    async def api_node_rgb_frame(payload: _NodeRgbGraphTarget = Body(...)) -> dict[str, Any]:
-        client = node_client(payload.node_url, payload.api_token)
+    async def api_node_rgb_frame(request: Request, payload: _NodeRgbGraphTarget = Body(...)) -> dict[str, Any]:
+        client = node_client(payload.node_url, payload.api_token, request)
         return await client.rgb_graph_frame()
 
     @router.post("/node/rgb/graph/import")
-    async def api_node_rgb_import(payload: _SignalRgbGraphImportRequest = Body(...)) -> dict[str, Any]:
+    async def api_node_rgb_import(request: Request, payload: _SignalRgbGraphImportRequest = Body(...)) -> dict[str, Any]:
         imported = import_source(
             payload.name,
             payload.content.encode("utf-8"),
@@ -346,7 +350,7 @@ def build_hardware_parity_router(state: Any = None) -> APIRouter:
         rgb_graph = ext.get("rgb_graph", {})
         applied: dict[str, Any] = {}
         if payload.node_url:
-            client = node_client(payload.node_url, payload.api_token)
+            client = node_client(payload.node_url, payload.api_token, request)
             if "layout" in rgb_graph:
                 applied["layout"] = await client.rgb_graph_set_layout(rgb_graph["layout"])
             if "effect" in rgb_graph:

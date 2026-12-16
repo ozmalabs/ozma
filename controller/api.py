@@ -16948,7 +16948,12 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         from .hardware_parity_api import (
             build_hardware_parity_router as _build_hardware_parity_router,
         )
-    app.include_router(_build_hardware_parity_router(state))
+    def _authorize_parity_node(request: Request, node_id: str) -> None:
+        # In capability mode the core gateway carries controller authority,
+        # so first apply the same per-node use check as node session routes.
+        _session_node(request, node_id, SCOPE_WRITE)
+
+    app.include_router(_build_hardware_parity_router(state, _authorize_parity_node))
 
     # Unified Trigger -> Condition -> Action Fabric (/api/v1/trigger-fabric/*)
     try:
