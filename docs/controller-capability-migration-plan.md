@@ -671,6 +671,16 @@ Default paths per tier:
   Commit `de84d3b67` applies the per-node authorization check to capability
   hardware-parity gateway calls. `python3 -m py_compile` for the changed API
   modules and `git diff --check` pass; no C6 tests or full gate were run.
+  Follow-up review found the same authority-boundary issue on path-addressed
+  node proxy routes: route-level read/write scopes alone could expose the
+  gateway's broader node authority. Capability-mode `_require_scope` now
+  applies the existing node `use` grant to every request with a `node_id` path
+  parameter before its handler can call the gateway; body-addressed
+  hardware-parity targets use their explicit authorization callback. The
+  guard is inactive in direct-Python rollback. Commit `23ff84f7b` records the
+  shared guard, and `python3 -m py_compile` plus `git diff --check` pass.
+  C6 authorization and rollback tests remain necessary before this behavior
+  can count as gate evidence.
   The C6.1 branch now includes the B1.2 ABI 1.4 host series (`ce83eaa8f`…
   `0361e2029`) and request-bound serial/video/MJPEG edge forwarding
   (`771ca387e`). The capability host vectors, B5 suites, revision 4–7 tests,
