@@ -114,12 +114,90 @@ def _upsert(node, **changes):
     core_call('nodes.upsert', {'node': fields, 'source': source})
 
 
+def _core_token(node, state=None):
+    token = str(getattr(node, 'api_token', '') or '')
+    if not token:
+        # TestClient tests set main.py's rollback fallback before adding their
+        # hand-built node. Represent that fixture in the core's per-node token
+        # store so the test still exercises Rust token injection.
+        state = state or getattr(_launcher().REGISTRY_SHIM, 'app_state', None)
+        token = str(
+            getattr(state, '_c6_global_token', None)
+            or getattr(state, 'node_api_token', '')
+            or ''
+        )
+    return token
+
+
 def _install_adapter():
     L = _launcher()
     shim = L.REGISTRY_SHIM
     import state
+    import node_tokens
     if getattr(shim, '_c6_adapter_installed', False):
         return
+
+    _TOKEN_ORIGINALS[:] = [
+        (node_tokens.NodeTokenStore, name, getattr(node_tokens.NodeTokenStore, name))
+        for name in ('set', 'clear', 'forget')
+    ] + [
+        (state.AppState, name, getattr(state.AppState, name))
+        for name in ('set_node_token', 'clear_node_token', 'forget_node_token')
+    ]
+
+    def refuse_token_write(*args, **kwargs):
+        raise _launcher().CoreOwnedStateError(
+            'core-owned state: node tokens are written through the core routes'
+        )
+
+    for method in ('set', 'clear', 'forget'):
+        setattr(node_tokens.NodeTokenStore, method, refuse_token_write)
+    for method in ('set_node_token', 'clear_node_token', 'forget_node_token'):
+        setattr(state.AppState, method, refuse_token_write)
+
+    # FastAPI's synchronous TestClient creates a distinct event loop for each
+    # test. The capability session belongs to the legacy worker loop, so core
+    # HTTP helpers used by a request must bridge back to that owner loop.
+    original_call = shim.call
+    original_fresh = shim.fresh
+    original_node_http = shim.node_http
+    original_gateway_request = shim.node_gateway_request
+
+    async def bridge_to_worker_loop(callable_, *args, **kwargs):
+        loop = sys.modules['c6_app'].LOOP
+        future = asyncio.run_coroutine_threadsafe(callable_(*args, **kwargs), loop)
+        return await asyncio.wrap_future(future)
+
+    async def call_on_worker_loop(*args, **kwargs):
+        worker_loop = sys.modules['c6_app'].LOOP
+        try:
+            current_loop = asyncio.get_running_loop()
+        except RuntimeError:
+            current_loop = None
+        if current_loop is worker_loop:
+            return await original_call(*args, **kwargs)
+        return await bridge_to_worker_loop(original_call, *args, **kwargs)
+
+    async def fresh_on_worker_loop(*args, **kwargs):
+        worker_loop = sys.modules['c6_app'].LOOP
+        try:
+            current_loop = asyncio.get_running_loop()
+        except RuntimeError:
+            current_loop = None
+        if current_loop is worker_loop:
+            return await original_fresh(*args, **kwargs)
+        return await bridge_to_worker_loop(original_fresh, *args, **kwargs)
+
+    async def node_http_on_worker_loop(*args, **kwargs):
+        return await bridge_to_worker_loop(original_node_http, *args, **kwargs)
+
+    async def gateway_request_on_worker_loop(*args, **kwargs):
+        return await bridge_to_worker_loop(original_gateway_request, *args, **kwargs)
+
+    shim.call = call_on_worker_loop
+    shim.fresh = fresh_on_worker_loop
+    shim.node_http = node_http_on_worker_loop
+    shim.node_gateway_request = gateway_request_on_worker_loop
     class MirrorNodes(dict):
         def __init__(self, *args, **kwargs):
             super().__init__()
@@ -131,7 +209,7 @@ def _install_adapter():
             super().__setitem__(key, node)
             if not self.mirroring:
                 _upsert(node)
-                token = str(getattr(node, 'api_token', '') or '')
+                token = _core_token(node, self.owner)
                 if token:
                     _token(node.id, token)
                 _fresh()
@@ -166,18 +244,31 @@ def _install_adapter():
             self.pop(key)
 
     original_init = state.AppState.__init__
+    original_state_setattr = state.AppState.__setattr__
     original_apply = shim._apply
     original_setattr = state.NodeInfo.__setattr__
     _ORIGINALS[:] = [
         (state.AppState, '__init__', original_init),
+        (state.AppState, '__setattr__', original_state_setattr),
         (state.NodeInfo, '__setattr__', original_setattr),
         (shim, '_apply', original_apply),
+        (shim, 'call', original_call),
+        (shim, 'fresh', original_fresh),
+        (shim, 'node_http', original_node_http),
+        (shim, 'node_gateway_request', original_gateway_request),
     ]
 
     def app_state_init(self, *args, **kwargs):
         original_init(self, *args, **kwargs)
-        self.nodes = MirrorNodes(self.nodes)
+        nodes = MirrorNodes(self.nodes)
+        nodes.owner = self
+        self.nodes = nodes
         shim.app_state = self
+
+    def app_state_setattr(self, name, value):
+        if name == 'node_api_token' and not getattr(shim, '_c6_mirroring', False):
+            original_state_setattr(self, '_c6_global_token', value)
+        original_state_setattr(self, name, value)
 
     def apply(snap):
         nodes = getattr(shim.app_state, 'nodes', None)
@@ -218,12 +309,20 @@ def _install_adapter():
             shim._c6_mirroring = False
 
     state.AppState.__init__ = app_state_init
+    state.AppState.__setattr__ = app_state_setattr
     state.NodeInfo.__setattr__ = setattr_
     shim._apply = apply_with_guard
     shim._c6_adapter_installed = True
 
 
 _ORIGINALS = []
+_TOKEN_ORIGINALS = []
+
+
+def _restore_token_mutators():
+    for cls, name, original in _TOKEN_ORIGINALS:
+        setattr(cls, name, original)
+    _TOKEN_ORIGINALS.clear()
 
 
 def _remove_adapter():
@@ -237,6 +336,8 @@ def pytest_sessionstart(session):
     # The C6 owner tests check main.py's writes are refused: no adapter there.
     if not any('test_c6_owner' in str(a) for a in session.config.args):
         _install_adapter()
+    else:
+        _restore_token_mutators()
 
 
 def pytest_sessionfinish(session, exitstatus):
