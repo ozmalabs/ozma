@@ -6,7 +6,7 @@ OzmaOS, the intended design is to submit workloads to `ozmad` (node O1).
 A candidate transport-backed O1 `WorkloadBackend` now exists, but it is not
 integrated with `Supervisor` and the joined O1 lifecycle run is not complete.
 The desired/observed trait mirrors `ozmad::workload::WorkloadBackend`.
-`Supervisor` is generic over `SupervisorBackend`, which extends that trait
+`Supervisor` is generic over `ProcessSupervisorBackend`, which extends that trait
 with adoption, fencing, termination, and reporting operations. The native
 implementation remains the conventional-host adapter. The O1 candidate and
 its test evidence do not establish joined O1/P2 coverage.
@@ -74,9 +74,33 @@ and deliver its own.
 This is a backend candidate only. Production still needs a durable trusted
 `O1ControlGrantSource`, production O1 listener/owner-loop composition, actual
 same-owner restart adoption and controller state mapping. The current
-`SupervisorBackend` also includes PID, signal and termination methods that are
-specific to `NativeProcessBackend`, so the candidate cannot yet be passed to
-`Supervisor`. No joined P2 acceptance is claimed.
+`ProcessSupervisorBackend` is deliberately limited to process ownership,
+including PID, signal, reaping and process-group operations. It is used by the
+conventional-host `Supervisor`; `OzmadWorkloadBackend` does not implement it.
+
+The source review found additional joined-run blockers in both trees:
+
+* B1 `Supervisor::spawn_new` admits a generation through the controller
+  `Host`, obtains its local `LaunchSecret`, starts the backend, then waits for
+  that same `Host` to observe hello/register/health/serve. Ozmad must mint and
+  deliver its own launch handle; `prepare_launch` discards the controller
+  secret. There is no authenticated connection that joins Ozmad readiness to
+  the B1 host readiness ticket.
+* The O1 wire payload selects only a dispatch. That is intentional, but the
+  controller has no durable per-workload dispatch-binding store or supervisor
+  state transfer yet. The candidate's bindings and applied revisions are
+  memory-only, and its credential source is an interface with no production
+  issuer implementation.
+* OzmaOS has transport and authorizer traits, but production `main` does not
+  install the O1 listener/owner queue. Its new trusted authorizer yields
+  `AuthorizedCapabilityControl`; the development lifecycle handler consumes
+  `AuthorizedCapabilityLifecycle`. No production resolver joins those
+  contexts, the receipt journal and workload effects. The OS controller-grant
+  verifier/issuer is also absent.
+
+These gaps prevent a joined P2 lifecycle run. The local O1 fixture tests verify
+wire encoding and exact retry behavior only; they do not verify the OzmaOS
+owner loop, worker readiness bridge, restart adoption, or cleanup end to end.
 
 ## Behaviour
 

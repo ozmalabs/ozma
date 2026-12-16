@@ -511,6 +511,11 @@ impl<C: O1ControlGrantSource> WorkloadBackend for OzmadWorkloadBackend<C> {
         self.binding(id)?;
         Ok(())
     }
+
+    fn cancel_launch(&mut self, id: &WorkloadId) -> Result<(), WorkloadError> {
+        self.binding(id)?;
+        Ok(())
+    }
 }
 
 fn unsupported_capabilities() -> BackendCapabilities {

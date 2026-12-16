@@ -185,7 +185,7 @@ enum Control {
 }
 
 /// Lifecycle operations the supervisor needs beyond desired/observed state.
-pub trait SupervisorBackend: WorkloadBackend + Send + 'static {
+pub trait ProcessSupervisorBackend: WorkloadBackend + Send + 'static {
     fn generation_high_water(&self) -> u64;
     fn report(&self) -> CapabilityReport;
     fn stop_timeouts(&self) -> (Duration, Duration);
@@ -209,7 +209,7 @@ struct Instance {
     task: tokio::task::JoinHandle<()>,
 }
 
-struct Inner<B: SupervisorBackend> {
+struct Inner<B: ProcessSupervisorBackend> {
     host: Host,
     backend: Arc<Mutex<B>>,
     config: SupervisorConfig,
@@ -221,7 +221,7 @@ struct Inner<B: SupervisorBackend> {
 
 /// The process manager for one controller. Cheap to clone.
 #[derive(Clone)]
-pub struct Supervisor<B: SupervisorBackend = NativeProcessBackend> {
+pub struct Supervisor<B: ProcessSupervisorBackend = NativeProcessBackend> {
     inner: Arc<Inner<B>>,
 }
 
@@ -229,7 +229,7 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|p| p.into_inner())
 }
 
-async fn with_backend<B: SupervisorBackend, T, F>(backend: &Arc<Mutex<B>>, f: F) -> Result<T, SupervisorError>
+async fn with_backend<B: ProcessSupervisorBackend, T, F>(backend: &Arc<Mutex<B>>, f: F) -> Result<T, SupervisorError>
 where
     F: FnOnce(&mut B) -> Result<T, WorkloadError> + Send + 'static,
     T: Send + 'static,
@@ -241,7 +241,7 @@ where
         .map_err(SupervisorError::from)
 }
 
-impl<B: SupervisorBackend> Supervisor<B> {
+impl<B: ProcessSupervisorBackend> Supervisor<B> {
     /// Take ownership of a backend (whose state dir is locked) for `host`.
     /// Later generations are numbered above anything the journal recorded.
     pub fn new(host: Host, backend: B, config: SupervisorConfig) -> Self {
@@ -423,7 +423,7 @@ enum Outcome {
     Detached,
 }
 
-struct Run<B: SupervisorBackend> {
+struct Run<B: ProcessSupervisorBackend> {
     inner: Arc<Inner<B>>,
     capability: String,
     digest: String,
@@ -433,7 +433,7 @@ struct Run<B: SupervisorBackend> {
     control: mpsc::Receiver<Control>,
 }
 
-impl<B: SupervisorBackend> Run<B> {
+impl<B: ProcessSupervisorBackend> Run<B> {
     fn event(&self, e: SupervisorEvent) {
         info!(capability = %self.capability, event = ?e, "supervisor");
         let mut h = lock(&self.history);
@@ -680,8 +680,14 @@ impl<B: SupervisorBackend> Run<B> {
         let id2 = id.clone();
         let spawned = self
             .backend(move |b| {
-                b.prepare_launch(&id2, secret)?;
-                b.apply(&desired)?;
+                if let Err(error) = b.prepare_launch(&id2, secret) {
+                    let _ = b.cancel_launch(&id2);
+                    return Err(error);
+                }
+                if let Err(error) = b.apply(&desired) {
+                    let _ = b.cancel_launch(&id2);
+                    return Err(error);
+                }
                 Ok(b.pid(&id2))
             })
             .await;
@@ -919,7 +925,7 @@ impl<B: SupervisorBackend> Run<B> {
     }
 }
 
-impl SupervisorBackend for NativeProcessBackend {
+impl ProcessSupervisorBackend for NativeProcessBackend {
     fn generation_high_water(&self) -> u64 { NativeProcessBackend::generation_high_water(self) }
     fn report(&self) -> CapabilityReport { NativeProcessBackend::report(self) }
     fn stop_timeouts(&self) -> (Duration, Duration) { (self.config().stop_grace, self.config().kill_wait) }
@@ -959,9 +965,12 @@ mod tests {
         fn prepare_launch(&mut self, id: &WorkloadId, secret: LaunchSecret) -> Result<(), WorkloadError> {
             self.native.prepare_launch(id, secret)
         }
+        fn cancel_launch(&mut self, id: &WorkloadId) -> Result<(), WorkloadError> {
+            self.native.cancel_launch(id)
+        }
     }
 
-    impl SupervisorBackend for RecordingBackend {
+    impl ProcessSupervisorBackend for RecordingBackend {
         fn generation_high_water(&self) -> u64 { self.native.generation_high_water() }
         fn report(&self) -> CapabilityReport { self.native.report() }
         fn stop_timeouts(&self) -> (Duration, Duration) { (self.native.config().stop_grace, self.native.config().kill_wait) }

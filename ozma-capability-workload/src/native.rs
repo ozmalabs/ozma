@@ -508,6 +508,11 @@ impl WorkloadBackend for NativeProcessBackend {
         self.secrets.insert(id.clone(), secret);
         Ok(())
     }
+
+    fn cancel_launch(&mut self, id: &WorkloadId) -> Result<(), WorkloadError> {
+        self.secrets.remove(id);
+        Ok(())
+    }
 }
 
 // ---------------------------------------------------------------------------

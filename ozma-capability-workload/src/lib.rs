@@ -45,7 +45,7 @@ pub use ozmad::{
 pub use report::{CapabilityReport, EnforcementMode, EvidenceLevel};
 pub use spec::{LaunchRegistry, LaunchSpec, Limits, WorkerUser};
 pub use supervisor::{
-    InstanceState, InstanceStatus, RestartPolicy, Supervisor, SupervisorBackend, SupervisorConfig, SupervisorError,
+    InstanceState, InstanceStatus, RestartPolicy, Supervisor, ProcessSupervisorBackend, SupervisorConfig, SupervisorError,
     SupervisorEvent,
 };
 
