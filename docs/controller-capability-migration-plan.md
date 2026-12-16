@@ -658,6 +658,11 @@ Default paths per tier:
   `cargo check -p ozma-controller` passes at core minor 6 after removing a
   stale dispatcher flag; Python syntax and contract JSON parsing pass. The
   C6 test and rollback gates remain unrun.
+  Follow-up C6.1 commits: `5c05c89a0` (registered host contract and snapshot
+  removal), `a83c1f591`/`5bdc57ab3` (remove capability fallback-token sources),
+  `c788f0404` (HLS gateway), `8a3911933`/`b19e73464` (registered-node
+  hardware-parity gateway and ambiguity rejection), `fb5e5b0ee` (static caller
+  audit), and `791d28e2e` (warning-free Rust check).
   The C6.1 branch now includes the B1.2 ABI 1.4 host series (`ce83eaa8f`…
   `0361e2029`) and request-bound serial/video/MJPEG edge forwarding
   (`771ca387e`). The capability host vectors, B5 suites, revision 4–7 tests,
