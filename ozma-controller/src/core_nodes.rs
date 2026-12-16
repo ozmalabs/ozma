@@ -91,7 +91,7 @@ impl CoreEventSink for HostSink {
 }
 
 /// C4's node-token sealer as the registry's [`TokenSeal`].
-struct KeystoreSeal(NodeTokenSealer);
+pub(crate) struct KeystoreSeal(pub(crate) NodeTokenSealer);
 
 impl TokenSeal for KeystoreSeal {
     fn seal(&self, node_id: &str, token: &str) -> std::io::Result<(String, String)> {

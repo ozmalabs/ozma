@@ -312,6 +312,54 @@ core's browse. Environment: `OZMA_CORE_MDNS_INTERFACES`, `OZMA_CORE_MDNS_IPV6`,
 `OZMA_CORE_MDNS_ADDRESS`, `OZMA_API_PUBLIC_ORIGIN`, `OZMA_NODE_PORT`,
 `OZMA_MDNS_REQUERY_INTERVAL` (see `src/core_mdns.rs`). Gate:
 `gate/run_c8_gate.sh`, results in `gate/C8-RESULTS.md`.
+## State import and export (C5)
+
+`src/state_migration/` copies the Python controller's core-owned state into
+the core's own directory and back, for the G-core cutover and its rollback:
+
+```bash
+# Python controller and core stopped. Backup, validate, build, swap.
+ozma-controller state import --from /opt/ozma/controller --state /var/lib/ozma/controller-core \
+    [--node-token-store FILE] [--mesh-ca-dir DIR] [--force]
+# A controller directory main.py loads unchanged.
+ozma-controller state export --state /var/lib/ozma/controller-core --to /tmp/rollback
+```
+
+* **Layout.** `<state>/core` (0700, files 0600) is laid out as a
+  controller directory: `users.json`, `mesh_registry.json`, `key_data/`,
+  `state/controller-{master,jwt}.key` byte for byte; `nodes.json` (the
+  registry, tokens sealed) from `node_tokens.json` and `nodes_meta.json`;
+  `state/mesh-ca-x509/` from the legacy `mesh_ca/` through C4.1's import;
+  `settings.json`; `import.json` (source and state digests). The master key
+  comes from the same place the core reads it (`state/controller-master.key`
+  or `OZMA_CONTROLLER_MASTER_KEY_FILE`/`_KEY_PASSPHRASE_FILE`).
+* **Import.** Every file is read once and validated in memory first:
+  unknown fields, entries the Python loaders would skip, inconsistent
+  stores, a corrupt key file, an interrupted re-wrap or rotation are errors
+  that name the file and field (never a value) and write nothing. Then a
+  backup of those bytes (`<state>/backups/import-<ts>/`), a staged state
+  opened with the core's own stores and compared with the source, and one
+  `rename` (`RENAME_EXCHANGE` with `--force`; the replaced state moves to
+  the backup). A kill leaves the old or the new state; the next run moves
+  a leftover staging directory into `backups/`. Re-importing the same source
+  into an unchanged state does nothing; any other non-empty state needs
+  `--force`. The JSON report has counts only.
+* **Export.** `users.json`, the key files and `key_data/` byte for byte,
+  `node_tokens.json` and `nodes_meta.json` as `NodeTokenStore` and
+  `AppState` write them, `mesh_ca/` through C4.1's export, and
+  `ozma-core-export.json` with what Python does not keep (node records,
+  focus, settings; Python ignores it). Importing an export restores the
+  core state.
+* **Not imported** (owned elsewhere, left in place): `scenarios.json`
+  (automation), `mesh_network.json` (mesh-connect), `idp_config.json`
+  (identity-services; the settings read-through still reads it in place),
+  `audit_logs/`. Sessions, resource owners and extension registrations are
+  not persisted state.
+* The running binary still reads users and keys from `--controller-dir`;
+  G-core points it at `<state>/core` (see `gate/C5-RESULTS.md`).
+
+`tests/c5_state.rs` and `gate/c5/run_gate.sh` (Python writers and loaders,
+every C0 scenario's state) are the gate; results in `gate/C5-RESULTS.md`.
 
 ## Listeners main.py opens that the core does not proxy
 

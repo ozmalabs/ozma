@@ -27,7 +27,9 @@
 //!   discovery); [`delivery`]: lease plans and their delivery;
 //!   [`cors`]: CORS at the edge; [`auth`]: B6's legacy JWT shim (config
 //!   parsing only since INT-1); [`core_service`]: the core's `settings.get`
-//!   in front of the core services.
+//!   in front of the core services;
+//! * [`state_migration`]: `ozma-controller state import|export` (C5), the
+//!   Python controller's core state into `<state>/core` and back.
 
 pub mod auth;
 pub mod browser_session;
@@ -49,6 +51,7 @@ pub mod legacy;
 pub mod node_gateway;
 pub mod selection;
 pub mod server;
+pub mod state_migration;
 
 pub use config::Config;
 pub use server::{start, Controller, ReloadHandle};
