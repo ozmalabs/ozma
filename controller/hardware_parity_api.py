@@ -208,25 +208,24 @@ def build_hardware_parity_router(state: Any = None) -> APIRouter:
             raise HTTPException(
                 400, "node_url must be a plain registered HTTP origin"
             ) from error
-        node_id = next(
-            (
-                node.id
-                for node in getattr(state, "nodes", {}).values()
-                if getattr(node, "api_port", None) == port
-                and _safe_node_host(getattr(node, "host", "")) == normalized
-            ),
-            None,
-        )
-        if node_id is None:
+        matches = [
+            node.id
+            for node in getattr(state, "nodes", {}).values()
+            if getattr(node, "api_port", None) == port
+            and _safe_node_host(getattr(node, "host", "")) == normalized
+        ]
+        if not matches:
             raise HTTPException(404, "node_url does not match a registered node")
+        if len(matches) != 1:
+            raise HTTPException(409, "node_url matches multiple registered nodes")
         # api_token remains accepted for rollback clients, but never enters
         # the capability process's request headers or gateway arguments.
-        return _CoreNodeParityClient(state, node_id)
+        return _CoreNodeParityClient(state, matches[0])
 
     def _safe_node_host(host: str) -> str:
         try:
             return _normalized_host(host)
-        except ValueError:
+        except (TypeError, ValueError):
             return ""
 
     @router.post("/ahk/import")
