@@ -698,6 +698,47 @@ Default paths per tier:
   route credential path. The `CoreIdentityShim` script passes, core-auth
   integration passes, and 54 targeted Python rollback/component-credential
   tests pass.
+
+  **Resume checkpoint (2026-12-16): C6.1 is still open.** The C6 gate harness
+  is committed on `controller-migration/c6-1-node-gateway` as `16a74b031`
+  (`test(controller): restore C6 ownership gate`). It keeps the Rust core as
+  the state owner, runs the Python suite in the legacy capability, refuses
+  Python writes to core-owned token files, and compares the core run with the
+  saved base results. A first full run exposed that synchronous Python
+  `TestClient` calls execute on a different asyncio loop from the legacy
+  capability session. The test adapter now bridges core calls and refreshes
+  onto the session loop; focused proxy and mesh-CA gate runs pass.
+
+  The last completed full gate run was
+  `/tmp/ozma-c61-c6-gate-recheck2/report.md`: 520 pass, 8 refused, 46 replaced,
+  and 11 unclassified failures. Most remaining failures exercise in-process
+  Python mocks for streaming paths now returned as Rust edge-forward markers;
+  one RPA screenshot failure was a real `Content-Type` header compatibility
+  bug and has a local fix awaiting a full rerun. The subsequent run at
+  `/tmp/ozma-c61-c6-gate-authoritative` was stopped at the user's request to
+  pause, after `test_state`, `test_node_token_store`, and
+  `test_node_api_token_direct`; it has no final report and is not a gate
+  result. Cached base XML is at `/tmp/ozma-c61-c6-gate-full/base`.
+
+  At pause, uncommitted C6.1 work in `/applications/data/projects/ozma-wt/ozma-c61`
+  includes the test-loop bridge and core-token fixture adapter in
+  `ozma-controller/gate/c6/c6_plugin.py`, updated expected-replacement entries
+  in `ozma-controller/gate/c6/c6-expected.json`, and API changes in
+  `controller/api.py` for registered node URL validation and RPA screenshot
+  error headers. Temporary diagnostic prints were removed. Review this diff
+  before resuming the final gate. The latest additions after `recheck2`
+  (RPA header fix and final replacement entries) have not been verified by a
+  complete run.
+
+  Resume by inspecting the C6.1 worktree diff, running
+  `ozma-controller/gate/c6/run_c6_gate.sh` with the recorded environment and
+  base XML directory, then reviewing each remaining failure against C7
+  conformance and the Python rollback path. Update
+  `ozma-controller/gate/C6.1-NODE-HTTP-INVENTORY.md` and this plan with the
+  authoritative result. Keep C6.1 open until the full C6 gate and rollback
+  requirements pass. The main checkout is dirty with unrelated work; continue
+  in the C6.1 worktree.
+
 - C8 core mDNS gate **passed** on `controller-migration/c8-core-mdns`
   (`1cb2b0852` records the result; implementation `b8885e87a`). Private
   loopback multicast verified one signed core announcement, node feed,
