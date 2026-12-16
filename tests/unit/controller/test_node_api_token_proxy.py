@@ -1362,6 +1362,51 @@ def test_usb_gadget_status_uses_core_gateway_without_forwarding_node_token(
     assert "node-secret" not in response.text
 
 
+def test_capability_node_gateway_requires_node_use_permission(
+    fake_node, tmp_path, monkeypatch
+):
+    from types import SimpleNamespace
+
+    calls = []
+
+    async def node_http(node_id, method, path, **kwargs):
+        calls.append((node_id, method, path))
+        return SimpleNamespace(status_code=200, content=b'{"devices":[]}')
+
+    mesh_ca = SimpleNamespace(
+        controller_keypair=SimpleNamespace(public_key=b"test-public-key")
+    )
+    monkeypatch.setattr(
+        controller_api,
+        "verify_jwt",
+        lambda token, _key: (
+            {"sub": "reader", "scopes": ["read"]}
+            if token == "read-token"
+            else None
+        ),
+    )
+    app, state = _build_app(
+        fake_node.server_address[1], tmp_path,
+        global_token=TOKEN,
+        auth_enabled=True,
+        mesh_ca=mesh_ca,
+    )
+    state.nodes[NODE_ID].owner_id = "node-owner"
+    state.core_node_http = node_http
+    client = _client(app)
+    headers = {"Authorization": "Bearer read-token"}
+
+    denied = client.get(f"/api/v1/nodes/{NODE_ID}/usb", headers=headers)
+    assert denied.status_code == 403, denied.text
+    assert denied.json()["detail"] == "Use permission required for this node"
+    assert calls == []
+
+    state.nodes[NODE_ID].share_permissions["reader"] = "use"
+    allowed = client.get(f"/api/v1/nodes/{NODE_ID}/usb", headers=headers)
+    assert allowed.status_code == 200, allowed.text
+    assert calls == [(NODE_ID, "GET", "/usb")]
+
+
 def test_bluetooth_pair_key_push_uses_core_gateway_without_node_token(
     fake_node, tmp_path
 ):
