@@ -38,7 +38,7 @@ pub use native::{NativeConfig, NativeProcessBackend};
 pub use report::{CapabilityReport, EnforcementMode, EvidenceLevel};
 pub use spec::{LaunchRegistry, LaunchSpec, Limits, WorkerUser};
 pub use supervisor::{
-    InstanceState, InstanceStatus, RestartPolicy, Supervisor, SupervisorConfig, SupervisorError,
+    InstanceState, InstanceStatus, RestartPolicy, Supervisor, SupervisorBackend, SupervisorConfig, SupervisorError,
     SupervisorEvent,
 };
 

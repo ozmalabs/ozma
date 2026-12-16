@@ -184,6 +184,24 @@ enum Control {
     Stop(oneshot::Sender<Result<(), SupervisorError>>),
 }
 
+/// Lifecycle operations the supervisor needs beyond desired/observed state.
+pub trait SupervisorBackend: WorkloadBackend + Send + 'static {
+    fn generation_high_water(&self) -> u64;
+    fn report(&self) -> CapabilityReport;
+    fn stop_timeouts(&self) -> (Duration, Duration);
+    fn claim(&mut self, capability: &str) -> Result<Claim, WorkloadError>;
+    fn pid(&self, id: &WorkloadId) -> Option<u32>;
+    fn prune(&mut self, capability: &str, keep_generation: u64);
+    fn rotate_logs(&self, capability: &str);
+    fn refresh(&mut self, id: &WorkloadId) -> Result<Exit, WorkloadError>;
+    fn begin_stop(&mut self, id: &WorkloadId, requested: bool) -> Result<(), WorkloadError>;
+    fn signal(&mut self, id: &WorkloadId, signal: i32) -> Result<Exit, WorkloadError>;
+    fn give_up(&mut self, id: &WorkloadId, reason: &str) -> Result<(), WorkloadError>;
+    fn fence_unclaimed(&mut self, keep: &BTreeSet<String>) -> Result<Vec<WorkloadId>, WorkloadError>;
+    fn views(&self) -> Vec<WorkloadView>;
+    fn spawns(&self, capability: &str) -> u64;
+}
+
 struct Instance {
     status: watch::Receiver<InstanceStatus>,
     history: History,
@@ -191,9 +209,9 @@ struct Instance {
     task: tokio::task::JoinHandle<()>,
 }
 
-struct Inner {
+struct Inner<B: SupervisorBackend> {
     host: Host,
-    backend: Arc<Mutex<NativeProcessBackend>>,
+    backend: Arc<Mutex<B>>,
     config: SupervisorConfig,
     stop_grace: Duration,
     kill_wait: Duration,
@@ -203,17 +221,17 @@ struct Inner {
 
 /// The process manager for one controller. Cheap to clone.
 #[derive(Clone)]
-pub struct Supervisor {
-    inner: Arc<Inner>,
+pub struct Supervisor<B: SupervisorBackend = NativeProcessBackend> {
+    inner: Arc<Inner<B>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|p| p.into_inner())
 }
 
-async fn with_backend<T, F>(backend: &Arc<Mutex<NativeProcessBackend>>, f: F) -> Result<T, SupervisorError>
+async fn with_backend<B: SupervisorBackend, T, F>(backend: &Arc<Mutex<B>>, f: F) -> Result<T, SupervisorError>
 where
-    F: FnOnce(&mut NativeProcessBackend) -> Result<T, WorkloadError> + Send + 'static,
+    F: FnOnce(&mut B) -> Result<T, WorkloadError> + Send + 'static,
     T: Send + 'static,
 {
     let b = backend.clone();
@@ -223,14 +241,13 @@ where
         .map_err(SupervisorError::from)
 }
 
-impl Supervisor {
+impl<B: SupervisorBackend> Supervisor<B> {
     /// Take ownership of a backend (whose state dir is locked) for `host`.
     /// Later generations are numbered above anything the journal recorded.
-    pub fn new(host: Host, backend: NativeProcessBackend, config: SupervisorConfig) -> Self {
+    pub fn new(host: Host, backend: B, config: SupervisorConfig) -> Self {
         host.reserve_generations(backend.generation_high_water());
         let report = backend.report();
-        let stop_grace = backend.config().stop_grace;
-        let kill_wait = backend.config().kill_wait;
+        let (stop_grace, kill_wait) = backend.stop_timeouts();
         Self {
             inner: Arc::new(Inner {
                 host,
@@ -406,8 +423,8 @@ enum Outcome {
     Detached,
 }
 
-struct Run {
-    inner: Arc<Inner>,
+struct Run<B: SupervisorBackend> {
+    inner: Arc<Inner<B>>,
     capability: String,
     digest: String,
     doc: ManifestDocument,
@@ -416,7 +433,7 @@ struct Run {
     control: mpsc::Receiver<Control>,
 }
 
-impl Run {
+impl<B: SupervisorBackend> Run<B> {
     fn event(&self, e: SupervisorEvent) {
         info!(capability = %self.capability, event = ?e, "supervisor");
         let mut h = lock(&self.history);
@@ -432,7 +449,7 @@ impl Run {
 
     async fn backend<T, F>(&self, f: F) -> Result<T, SupervisorError>
     where
-        F: FnOnce(&mut NativeProcessBackend) -> Result<T, WorkloadError> + Send + 'static,
+        F: FnOnce(&mut B) -> Result<T, WorkloadError> + Send + 'static,
         T: Send + 'static,
     {
         with_backend(&self.inner.backend, f).await
@@ -782,40 +799,9 @@ impl Run {
         let capability = self.capability.clone();
         let id = id.clone();
         async move {
-            #[cfg(target_os = "linux")]
-            let mut pidfd = {
-                let id = id.clone();
-                with_backend(&inner.backend, move |b| Ok(b.pidfd(&id)))
-                    .await
-                    .ok()
-                    .flatten()
-                    .and_then(|fd| {
-                        // SAFETY: the AsyncFd takes ownership of the pidfd,
-                        // which stays open until the AsyncFd is dropped.
-                        unsafe { tokio::io::unix::AsyncFd::register_with_interest(fd, tokio::io::Interest::READABLE) }.ok()
-                    })
-            };
             let mut tick = tokio::time::interval(inner.config.poll_interval);
             tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             loop {
-                #[cfg(target_os = "linux")]
-                {
-                    let readable = async {
-                        match pidfd.as_ref() {
-                            Some(f) => f.readable().await.map(|_| ()),
-                            None => std::future::pending().await,
-                        }
-                    };
-                    let woke = tokio::select! {
-                        r = readable => r.is_ok(),
-                        _ = tick.tick() => false,
-                    };
-                    if woke {
-                        // One wake-up is enough; polling covers the rest.
-                        pidfd = None;
-                    }
-                }
-                #[cfg(not(target_os = "linux"))]
                 tick.tick().await;
                 let i = id.clone();
                 let cap = capability.clone();
@@ -931,6 +917,23 @@ impl Run {
         let _ = self.backend(move |b| b.give_up(&i, "worker did not exit after SIGKILL")).await;
         false
     }
+}
+
+impl SupervisorBackend for NativeProcessBackend {
+    fn generation_high_water(&self) -> u64 { NativeProcessBackend::generation_high_water(self) }
+    fn report(&self) -> CapabilityReport { NativeProcessBackend::report(self) }
+    fn stop_timeouts(&self) -> (Duration, Duration) { (self.config().stop_grace, self.config().kill_wait) }
+    fn claim(&mut self, c: &str) -> Result<Claim, WorkloadError> { NativeProcessBackend::claim(self, c) }
+    fn pid(&self, id: &WorkloadId) -> Option<u32> { NativeProcessBackend::pid(self, id) }
+    fn prune(&mut self, c: &str, g: u64) { NativeProcessBackend::prune(self, c, g) }
+    fn rotate_logs(&self, c: &str) { NativeProcessBackend::rotate_logs(self, c) }
+    fn refresh(&mut self, id: &WorkloadId) -> Result<Exit, WorkloadError> { NativeProcessBackend::refresh(self, id) }
+    fn begin_stop(&mut self, id: &WorkloadId, requested: bool) -> Result<(), WorkloadError> { NativeProcessBackend::begin_stop(self, id, requested) }
+    fn signal(&mut self, id: &WorkloadId, s: i32) -> Result<Exit, WorkloadError> { NativeProcessBackend::signal(self, id, s) }
+    fn give_up(&mut self, id: &WorkloadId, reason: &str) -> Result<(), WorkloadError> { NativeProcessBackend::give_up(self, id, reason) }
+    fn fence_unclaimed(&mut self, keep: &BTreeSet<String>) -> Result<Vec<WorkloadId>, WorkloadError> { NativeProcessBackend::fence_unclaimed(self, keep) }
+    fn views(&self) -> Vec<WorkloadView> { NativeProcessBackend::views(self) }
+    fn spawns(&self, c: &str) -> u64 { NativeProcessBackend::spawns(self, c) }
 }
 
 #[cfg(test)]

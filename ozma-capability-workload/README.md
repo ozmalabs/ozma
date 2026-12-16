@@ -4,9 +4,11 @@ Self-supervising workload backend for process capabilities on conventional
 hosts (plan node B4, `docs/controller-capability-migration-plan.md`). Under
 OzmaOS, the intended design is to submit workloads to `ozmad` (node O1).
 That controller adapter and the joined O1 lifecycle run are not implemented.
-The trait's method shape mirrors `ozmad::workload::WorkloadBackend`, but this
-crate's `Supervisor` currently owns `NativeProcessBackend` directly and cannot
-be constructed with an arbitrary `WorkloadBackend`.
+The desired/observed trait mirrors `ozmad::workload::WorkloadBackend`.
+`Supervisor` is generic over `SupervisorBackend`, which extends that trait
+with adoption, fencing, termination, and reporting operations. The native
+implementation remains the conventional-host adapter; this seam does not
+implement the Ozmad adapter or establish O1/P2 coverage.
 
 Status: development. Linux implementation with native-host tests; macOS
 and Windows compile paths report every capability as unsupported and start
@@ -54,7 +56,7 @@ let report = supervisor.report();                           // enforcement, pers
   in between, the child exits without executing.
 * Readiness: the host lifecycle (`hello` with the launch handle, register,
   health, serve), raced against the worker's exit. No sleeps.
-* Supervision: pidfd exit notification (poll fallback) and the host's
+* Supervision: bounded exit polling and the host's
   connection watch. On exit or socket loss the generation is fenced in the
   host first (outstanding requests resolve `uncertain`, routes answer
   `unavailable`), then the process gets SIGTERM, SIGKILL after
