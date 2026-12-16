@@ -1,0 +1,77 @@
+{
+  "about": "C6 gate: tests of main.py code paths that write state the core owns (refused: the launcher's guard refuses the write and the test fails on it), tests of replaced Python stores, and legacy behaviors made unreachable by core validation/security policy (replaced). Patterns are fnmatch over JUnit classname::name. Each other test must pass under the core as in the base run. Tests that build the registry by hand (state.nodes[id] = NodeInfo(...)) run through c6_plugin's seeding adapter, which writes what they built into the core using the corresponding core routes.",
+  "tests": {
+    "tests.unit.controller.test_node_api_token_direct::test_mesh_status_poll_brackets_ipv6_node_authority": {
+      "class": "replaced",
+      "reason": "changes host on the NodeInfo object it built after handing it to AppState; AppState.nodes holds the core's record (the gate puts the hand-built node into the core), so the change never reaches the registry"
+    },
+    "tests.unit.controller.test_node_api_token_proxy::test_node_api_proxy_rejects_invalid_registered_api_port*": {
+      "class": "replaced",
+      "reason": "Rust's node registration contract rejects invalid api_port values, so the malformed registry state this legacy forwarding test constructs cannot exist in the core"
+    },
+    "tests.unit.controller.test_node_api_token_proxy::test_registration_accepts_token_without_serializing_it": {
+      "class": "replaced",
+      "reason": "D2 makes node credentials core-issued; registration-supplied api_token is ignored and cannot override the core's token policy"
+    },
+    "tests.unit.controller.test_node_token_store::test_store_tolerates_malformed_entries": {
+      "class": "replaced",
+      "reason": "reads a token file the test wrote; NodeTokenStore holds the core's tokens and opens no file"
+    },
+    "tests.unit.controller.test_node_token_store::test_registration_token_is_persisted_and_reloaded": {
+      "class": "replaced",
+      "reason": "expects Python to persist a registration token in its own file; the core does (C2)"
+    },
+    "tests.unit.controller.test_node_token_store::test_node_removal_cleanup_is_explicit": {
+      "class": "replaced",
+      "reason": "reads back Python's token file; the core's tokens are sealed in its state"
+    },
+    "tests.unit.controller.test_node_token_store::*": {
+      "class": "refused",
+      "reason": "writes node tokens through NodeTokenStore.set or the AppState token setters, or seeds AppState.nodes; node tokens are the core's (core token routes)"
+    },
+    "tests.unit.controller.test_users.*": {
+      "class": "refused",
+      "reason": "creates, updates or deletes users through UserManager; users are the core's (C1 user routes), UserManager is a read-only view"
+    },
+    "tests.unit.controller.test_idp.*": {
+      "class": "refused",
+      "reason": "the fixtures create users through UserManager (refused, users are the core's)"
+    },
+    "tests.unit.controller.test_auth.TestJWT::test_audience_as_list": {
+      "class": "replaced",
+      "reason": "verifies a JWT main.py signed itself; in the legacy capability auth.verify_jwt accepts only the core's per-request principal marker (the core verifies every token)"
+    },
+    "tests.unit.controller.test_auth.TestJWT::*": {
+      "class": "refused",
+      "reason": "signs JWTs with auth.create_jwt; the core issues every token and main.py holds only the public key"
+    },
+    "tests.unit.controller.test_auth.TestWireGuardBypass::*": {
+      "class": "replaced",
+      "reason": "checks the source-IP WireGuard rule; in the legacy capability is_wireguard_source follows the core's principal (auth_method wireguard), the core applies the rule"
+    },
+    "tests.unit.controller.test_audit_log.TestRestartContinuity::*": {
+      "class": "replaced",
+      "reason": "reads the files AuditLogger wrote; it writes through the core's audit.append (the core's v2 chain, test_c6_owner::test_audit_logger_writes_through_the_core)"
+    },
+    "tests.unit.controller.test_audit_log.TestTamperAndTruncation::*": {
+      "class": "replaced",
+      "reason": "tampers with files AuditLogger wrote; it writes through the core"
+    },
+    "tests.unit.controller.test_audit_log.TestPermissions::*": {
+      "class": "replaced",
+      "reason": "checks the modes and HMAC key handling of AuditLogger's own writer; the core is the writer (C1's audit log, OZMA_AUDIT_HMAC_KEY_FILE)"
+    },
+    "tests.unit.controller.test_audit_log.TestKeyedChain::*": {
+      "class": "replaced",
+      "reason": "checks AuditLogger's own keyed writer; the core writes the keyed chain"
+    },
+    "tests.unit.controller.test_audit_log.TestLegacyFiles::*": {
+      "class": "replaced",
+      "reason": "checks AuditLogger appending to legacy files itself; the core does"
+    },
+    "tests.unit.controller.test_audit_log.TestStateAnchoring::*": {
+      "class": "replaced",
+      "reason": "checks AuditLogger's own head-state sidecar; the core writes it"
+    }
+  }
+}
