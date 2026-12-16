@@ -651,7 +651,10 @@ Default paths per tier:
   accepted caller-supplied node URLs and bearer tokens; capability mode now
   resolves origins to registered nodes and uses one-use exact-path gateway
   handles, while direct Python keeps its existing client. C6.1 remains
-  open for the full authenticated-caller audit and C6 gate.
+  open for the full authenticated-caller audit and C6 gate. The source scan
+  now classifies shared node-header sites as core-adapted or rollback-only,
+  confirms token-management routes are Rust-reserved, and documents the
+  separate clipboard principal path; this does not substitute for the C6 gate.
   The C6.1 branch now includes the B1.2 ABI 1.4 host series (`ce83eaa8f`…
   `0361e2029`) and request-bound serial/video/MJPEG edge forwarding
   (`771ca387e`). The capability host vectors, B5 suites, revision 4–7 tests,
