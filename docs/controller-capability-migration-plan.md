@@ -856,15 +856,16 @@ client header.
 **Session authentication-time lifecycle regression (2026-12-17):** the core
 session-store test creates one session with explicitly supplied evidence, then
 a replacement without it. It asserts exact preservation on the first session
-and no inheritance into the replacement. A follow-up regression verifies local
-password login records no `authenticated_at_ms`, keeping creation time separate.
-Focused tests pass for explicit evidence preservation, evidence-free replacement,
-and local password login. These are store/API-input boundaries, not proof of
-refresh or reauthentication: this candidate has no session refresh or in-place
-authentication-time update operation. The auth-time contract for refresh,
-rotation/replacement with reauthentication, restore and provider-to-edge
-continuity remains unqualified; no time may be synthesized from session
-creation or issuance. The core remains sole authority.
+and no inheritance into the replacement. Successful local password login also
+records the authentication time at password verification and keeps it distinct
+from the session's separate creation field. Focused regressions cover explicit
+evidence preservation, evidence-free replacement, and local password login.
+These are store/API-input boundaries, not proof of refresh or reauthentication:
+this candidate has no session refresh or in-place authentication-time update
+operation. The auth-time contract for refresh, rotation/replacement with
+reauthentication, restore and provider-to-edge continuity remains unqualified;
+no time may be synthesized from session creation or token issuance. The core
+remains sole authority.
 
 **Core-auth integration fixture drift (2026-12-17):** the focused
 `cargo test -p ozma-controller --test core_auth core_authenticates_and_forwards_identity`
