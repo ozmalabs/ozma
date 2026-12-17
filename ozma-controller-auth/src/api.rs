@@ -66,7 +66,15 @@ type Reject = Box<Response>;
 /// `ensure_ascii=False`).
 pub fn py_json(code: StatusCode, body: &J) -> Response {
     let text = pyjson::fastapi(body).unwrap_or_else(|_| "null".into());
-    (code, [(header::CONTENT_TYPE, HeaderValue::from_static("application/json"))], text).into_response()
+    (
+        code,
+        [(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("application/json"),
+        )],
+        text,
+    )
+        .into_response()
 }
 
 /// `{"detail": "<text>"}` (FastAPI `HTTPException`).
@@ -78,22 +86,40 @@ pub fn detail(code: StatusCode, text: &str) -> Response {
 pub fn unauthenticated() -> Response {
     py_json(
         StatusCode::UNAUTHORIZED,
-        &J::obj([("error", J::str("Authentication required")), ("auth_enabled", J::Bool(true))]),
+        &J::obj([
+            ("error", J::str("Authentication required")),
+            ("auth_enabled", J::Bool(true)),
+        ]),
     )
 }
 
 /// A typed FastAPI error: `{"detail": {"code": ..., "message": ...}}`.
 pub fn coded(code: StatusCode, error_code: &str, message: &str) -> Response {
-    py_json(code, &J::obj([("detail", J::obj([("code", J::str(error_code)), ("message", J::str(message))]))]))
+    py_json(
+        code,
+        &J::obj([(
+            "detail",
+            J::obj([("code", J::str(error_code)), ("message", J::str(message))]),
+        )]),
+    )
 }
 
 /// The middleware's 403: `{"detail": {"code": "insufficient_scope", ...}}`.
 pub fn insufficient_scope(required: Scope) -> Response {
-    coded(StatusCode::FORBIDDEN, "insufficient_scope", &format!("Scope '{}' required", required.as_str()))
+    coded(
+        StatusCode::FORBIDDEN,
+        "insufficient_scope",
+        &format!("Scope '{}' required", required.as_str()),
+    )
 }
 
 fn scope_names(scopes: &[Scope]) -> J {
-    J::Arr(crate::scopes::names(scopes).into_iter().map(J::str).collect())
+    J::Arr(
+        crate::scopes::names(scopes)
+            .into_iter()
+            .map(J::str)
+            .collect(),
+    )
 }
 
 fn anonymous_me(auth_enabled: bool) -> J {
@@ -126,8 +152,16 @@ fn store_error(e: StoreError) -> Response {
 
 /// Authenticate and check `required`, as the Python middleware does
 /// before the handler runs.
-fn require(state: &ApiState, headers: &HeaderMap, peer: Option<IpAddr>, required: Scope) -> Result<Identity, Reject> {
-    let id = state.auth.authenticate(headers, peer, None).ok_or_else(|| Box::new(unauthenticated()))?;
+fn require(
+    state: &ApiState,
+    headers: &HeaderMap,
+    peer: Option<IpAddr>,
+    required: Scope,
+) -> Result<Identity, Reject> {
+    let id = state
+        .auth
+        .authenticate(headers, peer, None)
+        .ok_or_else(|| Box::new(unauthenticated()))?;
     if !id.has(required) {
         return Err(Box::new(insufficient_scope(required)));
     }
@@ -162,7 +196,10 @@ pub fn router(state: ApiState) -> Router {
         .route("/api/v1/auth/token", post(create_token))
         .route("/api/v1/users", get(list_users).post(create_user))
         .route("/api/v1/users/me", get(current_user))
-        .route("/api/v1/users/:user_id", get(get_user).put(update_user).delete(delete_user))
+        .route(
+            "/api/v1/users/:user_id",
+            get(get_user).put(update_user).delete(delete_user),
+        )
         .with_state(state)
 }
 
@@ -178,7 +215,8 @@ async fn create_token(State(st): State<ApiState>, body: Bytes) -> Response {
     let expires_in = st.auth.config.jwt_expiry_seconds;
     if !username.is_empty() {
         let users = st.auth.users.clone();
-        let result = tokio::task::spawn_blocking(move || users.authenticate(&username, &password)).await;
+        let result =
+            tokio::task::spawn_blocking(move || users.authenticate(&username, &password)).await;
         let user = match result {
             Ok(Ok(Some(u))) => u,
             Ok(Ok(None)) => return detail(StatusCode::UNAUTHORIZED, "Invalid credentials"),
@@ -198,18 +236,30 @@ async fn create_token(State(st): State<ApiState>, body: Bytes) -> Response {
         );
     }
     let auth = st.auth.clone();
-    let ok = tokio::task::spawn_blocking(move || auth.verify_legacy_password(&password)).await.unwrap_or(false);
+    let ok = tokio::task::spawn_blocking(move || auth.verify_legacy_password(&password))
+        .await
+        .unwrap_or(false);
     if !ok {
         return detail(StatusCode::UNAUTHORIZED, "Invalid password");
     }
-    let token = st.auth.issue(crate::jwt::LEGACY_ADMIN_SUBJECT, &crate::scopes::ALL);
+    let token = st
+        .auth
+        .issue(crate::jwt::LEGACY_ADMIN_SUBJECT, &crate::scopes::ALL);
     py_json(
         StatusCode::OK,
-        &J::obj([("token", J::str(token)), ("expires_in", J::Int(expires_in as i128)), ("scopes", scope_names(&crate::scopes::ALL))]),
+        &J::obj([
+            ("token", J::str(token)),
+            ("expires_in", J::Int(expires_in as i128)),
+            ("scopes", scope_names(&crate::scopes::ALL)),
+        ]),
     )
 }
 
-async fn list_users(State(st): State<ApiState>, headers: HeaderMap, p: Option<Extension<PeerAddr>>) -> Response {
+async fn list_users(
+    State(st): State<ApiState>,
+    headers: HeaderMap,
+    p: Option<Extension<PeerAddr>>,
+) -> Response {
     if let Err(r) = require(&st, &headers, peer(p), Scope::Admin) {
         return *r;
     }
@@ -217,7 +267,11 @@ async fn list_users(State(st): State<ApiState>, headers: HeaderMap, p: Option<Ex
     py_json(StatusCode::OK, &J::obj([("users", J::Arr(users))]))
 }
 
-async fn current_user(State(st): State<ApiState>, headers: HeaderMap, p: Option<Extension<PeerAddr>>) -> Response {
+async fn current_user(
+    State(st): State<ApiState>,
+    headers: HeaderMap,
+    p: Option<Extension<PeerAddr>>,
+) -> Response {
     if !st.auth.enabled() {
         return py_json(StatusCode::OK, &anonymous_me(false));
     }
@@ -230,7 +284,9 @@ async fn current_user(State(st): State<ApiState>, headers: HeaderMap, p: Option<
     }
     match st.auth.users.get(id.user_id()) {
         Some(u) => {
-            let J::Obj(mut m) = u.to_j() else { unreachable!("to_j is an object") };
+            let J::Obj(mut m) = u.to_j() else {
+                unreachable!("to_j is an object")
+            };
             m.push(("auth_enabled".into(), J::Bool(true)));
             py_json(StatusCode::OK, &J::Obj(m))
         }
@@ -238,7 +294,12 @@ async fn current_user(State(st): State<ApiState>, headers: HeaderMap, p: Option<
     }
 }
 
-async fn get_user(State(st): State<ApiState>, Path(user_id): Path<String>, headers: HeaderMap, p: Option<Extension<PeerAddr>>) -> Response {
+async fn get_user(
+    State(st): State<ApiState>,
+    Path(user_id): Path<String>,
+    headers: HeaderMap,
+    p: Option<Extension<PeerAddr>>,
+) -> Response {
     if let Err(r) = require(&st, &headers, peer(p), Scope::Admin) {
         return *r;
     }
@@ -248,7 +309,12 @@ async fn get_user(State(st): State<ApiState>, Path(user_id): Path<String>, heade
     }
 }
 
-async fn create_user(State(st): State<ApiState>, headers: HeaderMap, p: Option<Extension<PeerAddr>>, body: Bytes) -> Response {
+async fn create_user(
+    State(st): State<ApiState>,
+    headers: HeaderMap,
+    p: Option<Extension<PeerAddr>>,
+    body: Bytes,
+) -> Response {
     if let Err(r) = require(&st, &headers, peer(p), Scope::Admin) {
         return *r;
     }
@@ -257,8 +323,14 @@ async fn create_user(State(st): State<ApiState>, headers: HeaderMap, p: Option<E
         Err(r) => return *r,
     };
     let fields = (|| -> Result<_, Reject> {
-        let username = opt_str(&body, "username")?.unwrap_or_default().trim().to_string();
-        let display_name = opt_str(&body, "display_name")?.unwrap_or_else(|| username.clone()).trim().to_string();
+        let username = opt_str(&body, "username")?
+            .unwrap_or_default()
+            .trim()
+            .to_string();
+        let display_name = opt_str(&body, "display_name")?
+            .unwrap_or_else(|| username.clone())
+            .trim()
+            .to_string();
         let password = opt_str(&body, "password")?.unwrap_or_default();
         let email = opt_str(&body, "email")?.unwrap_or_default();
         let role = opt_str(&body, "role")?.unwrap_or_else(|| "member".into());
@@ -275,7 +347,10 @@ async fn create_user(State(st): State<ApiState>, headers: HeaderMap, p: Option<E
         return detail(StatusCode::BAD_REQUEST, "Invalid role");
     }
     let users = st.auth.users.clone();
-    let created = tokio::task::spawn_blocking(move || users.create_user(&username, &display_name, &password, &email, &role)).await;
+    let created = tokio::task::spawn_blocking(move || {
+        users.create_user(&username, &display_name, &password, &email, &role)
+    })
+    .await;
     match created {
         Ok(Ok(user)) => {
             let mut data = serde_json::Map::new();
@@ -332,7 +407,12 @@ async fn update_user(
     }
 }
 
-async fn delete_user(State(st): State<ApiState>, Path(user_id): Path<String>, headers: HeaderMap, p: Option<Extension<PeerAddr>>) -> Response {
+async fn delete_user(
+    State(st): State<ApiState>,
+    Path(user_id): Path<String>,
+    headers: HeaderMap,
+    p: Option<Extension<PeerAddr>>,
+) -> Response {
     if let Err(r) = require(&st, &headers, peer(p), Scope::Admin) {
         return *r;
     }
@@ -366,7 +446,11 @@ struct LoginState {
 
 /// `IdentityProvider._safe_redirect`: relative paths only.
 pub fn safe_redirect(url: &str) -> String {
-    if url.is_empty() || url.starts_with("//") || url.split('/').next().is_some_and(|s| s.contains(':')) || !url.starts_with('/') {
+    if url.is_empty()
+        || url.starts_with("//")
+        || url.split('/').next().is_some_and(|s| s.contains(':'))
+        || !url.starts_with('/')
+    {
         return "/".into();
     }
     url.into()
@@ -390,8 +474,13 @@ fn see_other(location: &str) -> Response {
     r
 }
 
-async fn handle_login(State(st): State<LoginState>, p: Option<Extension<PeerAddr>>, body: Bytes) -> Response {
-    let form: std::collections::HashMap<String, String> = form_urlencoded::parse(&body).into_owned().collect();
+async fn handle_login(
+    State(st): State<LoginState>,
+    p: Option<Extension<PeerAddr>>,
+    body: Bytes,
+) -> Response {
+    let form: std::collections::HashMap<String, String> =
+        form_urlencoded::parse(&body).into_owned().collect();
     let username = form.get("username").cloned().unwrap_or_default();
     let password = form.get("password").cloned().unwrap_or_default();
     let redirect_to = safe_redirect(form.get("redirect_to").map(String::as_str).unwrap_or("/"));
@@ -404,16 +493,23 @@ async fn handle_login(State(st): State<LoginState>, p: Option<Extension<PeerAddr
             .finish();
         return see_other(&format!("/auth/login?{q}"));
     };
-    let ip = peer(p).map(|i| i.to_string()).unwrap_or_else(|| "127.0.0.1".into());
+    let ip = peer(p)
+        .map(|i| i.to_string())
+        .unwrap_or_else(|| "127.0.0.1".into());
     let authenticated_at = crate::jwt::now_secs();
-    let sid = st.api.auth.sessions.create_with(
-        &user.id,
-        &ip,
-        "password",
-        None,
-        Some((authenticated_at * 1000.0) as u64),
-        authenticated_at,
-    ).0;
+    let sid = st
+        .api
+        .auth
+        .sessions
+        .create_with(
+            &user.id,
+            &ip,
+            "password",
+            None,
+            Some((authenticated_at * 1000.0) as u64),
+            authenticated_at,
+        )
+        .0;
     let mut r = see_other(&redirect_to);
     let mut cookie = format!(
         "{}={sid}; HttpOnly; Max-Age={}; Path=/; SameSite=lax",
@@ -443,10 +539,18 @@ async fn handle_logout(State(st): State<LoginState>, headers: HeaderMap) -> Resp
 
 async fn userinfo(State(st): State<LoginState>, headers: HeaderMap) -> Response {
     let Some(sid) = st.api.auth.session_id(&headers) else {
-        return (StatusCode::UNAUTHORIZED, Json(json!({"error": "unauthenticated"}))).into_response();
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({"error": "unauthenticated"})),
+        )
+            .into_response();
     };
     let Some(uid) = st.api.auth.sessions.validate(sid) else {
-        return (StatusCode::UNAUTHORIZED, Json(json!({"error": "unauthenticated"}))).into_response();
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({"error": "unauthenticated"})),
+        )
+            .into_response();
     };
     match st.api.auth.users.get(&uid) {
         Some(u) => Json(json!({"sub": u.id, "preferred_username": u.username, "name": u.display_name, "email": u.email}))
@@ -467,9 +571,16 @@ mod tests {
 
     fn app(enabled: bool) -> (tempfile::TempDir, ApiState, Router) {
         let (dir, auth) = crate::authn::tests::test_auth(enabled);
-        let state = ApiState { auth, events: Arc::new(NoEvents) };
-        let router = router(state.clone())
-            .merge(local_login_router(state.clone(), LocalLogin { secure_cookie: false }));
+        let state = ApiState {
+            auth,
+            events: Arc::new(NoEvents),
+        };
+        let router = router(state.clone()).merge(local_login_router(
+            state.clone(),
+            LocalLogin {
+                secure_cookie: false,
+            },
+        ));
         (dir, state, router)
     }
 
@@ -495,103 +606,288 @@ mod tests {
         }
         let request = request
             .header("content-type", "application/json")
-            .body(body.map(|value| Body::from(value.to_string())).unwrap_or_else(Body::empty))
+            .body(
+                body.map(|value| Body::from(value.to_string()))
+                    .unwrap_or_else(Body::empty),
+            )
             .unwrap();
         let response = router.clone().oneshot(request).await.unwrap();
         let status = response.status();
-        let bytes = axum::body::to_bytes(response.into_body(), 1 << 20).await.unwrap();
-        (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+        let bytes = axum::body::to_bytes(response.into_body(), 1 << 20)
+            .await
+            .unwrap();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
     }
 
     #[tokio::test]
     async fn user_lifecycle_routes_publish_contract_events() {
         let (_dir, auth) = crate::authn::tests::test_auth(true);
         let events = Arc::new(RecordingEvents::default());
-        let state = ApiState { auth, events: events.clone() };
+        let state = ApiState {
+            auth,
+            events: events.clone(),
+        };
         let router = router(state.clone());
-        let admin = state.auth.issue("admin", crate::scopes::Role::Owner.scopes());
-        let (status, user) = call(&router, "POST", "/api/v1/users", Some(&admin), Some(json!({"username": "event-user", "password": "pw"}))).await;
+        let admin = state
+            .auth
+            .issue("admin", crate::scopes::Role::Owner.scopes());
+        let (status, user) = call(
+            &router,
+            "POST",
+            "/api/v1/users",
+            Some(&admin),
+            Some(json!({"username": "event-user", "password": "pw"})),
+        )
+        .await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(events.0.lock().unwrap()[0].0, TOPIC_USER_CREATED);
         let user_id = user["id"].as_str().unwrap().to_owned();
-        let (status, _) = call(&router, "DELETE", &format!("/api/v1/users/{user_id}"), Some(&admin), None).await;
+        let (status, _) = call(
+            &router,
+            "DELETE",
+            &format!("/api/v1/users/{user_id}"),
+            Some(&admin),
+            None,
+        )
+        .await;
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(events.0.lock().unwrap()[1], (TOPIC_USER_DELETED.to_owned(), serde_json::Map::from_iter([("user_id".into(), Value::String(user_id))])));
+        assert_eq!(
+            events.0.lock().unwrap()[1],
+            (
+                TOPIC_USER_DELETED.to_owned(),
+                serde_json::Map::from_iter([("user_id".into(), Value::String(user_id))])
+            )
+        );
     }
 
     #[tokio::test]
     async fn python_body_bytes() {
         let (_dir, state, router) = app(true);
         let raw = |response: Response| async move {
-            String::from_utf8(axum::body::to_bytes(response.into_body(), 1 << 20).await.unwrap().to_vec()).unwrap()
+            String::from_utf8(
+                axum::body::to_bytes(response.into_body(), 1 << 20)
+                    .await
+                    .unwrap()
+                    .to_vec(),
+            )
+            .unwrap()
         };
-        let request = axum::http::Request::builder().uri("/api/v1/users/me").body(Body::empty()).unwrap();
-        assert_eq!(raw(router.clone().oneshot(request).await.unwrap()).await, r#"{"error":"Authentication required","auth_enabled":true}"#);
-        let user = state.auth.users.create_user("zoë", "Zoë", "z-1", "", "guest").unwrap();
+        let request = axum::http::Request::builder()
+            .uri("/api/v1/users/me")
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(
+            raw(router.clone().oneshot(request).await.unwrap()).await,
+            r#"{"error":"Authentication required","auth_enabled":true}"#
+        );
+        let user = state
+            .auth
+            .users
+            .create_user("zoë", "Zoë", "z-1", "", "guest")
+            .unwrap();
         let token = state.auth.issue(&user.id, Role::Guest.scopes());
-        let request = axum::http::Request::builder().uri("/api/v1/users/me").header("authorization", format!("Bearer {token}")).body(Body::empty()).unwrap();
+        let request = axum::http::Request::builder()
+            .uri("/api/v1/users/me")
+            .header("authorization", format!("Bearer {token}"))
+            .body(Body::empty())
+            .unwrap();
         let text = raw(router.clone().oneshot(request).await.unwrap()).await;
         assert!(text.starts_with(&format!(r#"{{"id":"{}","username":"zoë","display_name":"Zoë","email":"","connect_account_id":"","role":"guest","created_at":"#, user.id)), "{text}");
         assert!(text.ends_with(r#","auth_enabled":true}"#), "{text}");
-        let request = axum::http::Request::builder().uri("/api/v1/users").header("authorization", format!("Bearer {token}")).body(Body::empty()).unwrap();
-        assert_eq!(raw(router.oneshot(request).await.unwrap()).await, r#"{"detail":{"code":"insufficient_scope","message":"Scope 'admin' required"}}"#);
+        let request = axum::http::Request::builder()
+            .uri("/api/v1/users")
+            .header("authorization", format!("Bearer {token}"))
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(
+            raw(router.oneshot(request).await.unwrap()).await,
+            r#"{"detail":{"code":"insufficient_scope","message":"Scope 'admin' required"}}"#
+        );
     }
 
     #[tokio::test]
     async fn login_and_user_crud_with_d3_and_d6() {
         let (_dir, _state, router) = app(true);
-        let (status, body) = call(&router, "POST", "/api/v1/auth/token", None, Some(json!({"password": "legacy-pw"}))).await;
+        let (status, body) = call(
+            &router,
+            "POST",
+            "/api/v1/auth/token",
+            None,
+            Some(json!({"password": "legacy-pw"})),
+        )
+        .await;
         assert_eq!(status, StatusCode::OK);
         let admin = body["token"].as_str().unwrap().to_owned();
-        assert_eq!(call(&router, "POST", "/api/v1/auth/token", None, None).await.0, StatusCode::UNPROCESSABLE_ENTITY);
-        let (status, user) = call(&router, "POST", "/api/v1/users", Some(&admin), Some(json!({"username": "milo", "password": "m-1"}))).await;
+        assert_eq!(
+            call(&router, "POST", "/api/v1/auth/token", None, None)
+                .await
+                .0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        let (status, user) = call(
+            &router,
+            "POST",
+            "/api/v1/users",
+            Some(&admin),
+            Some(json!({"username": "milo", "password": "m-1"})),
+        )
+        .await;
         assert_eq!(status, StatusCode::OK);
         let user_id = user["id"].as_str().unwrap().to_owned();
-        let (status, body) = call(&router, "POST", "/api/v1/auth/token", None, Some(json!({"username": "milo", "password": "m-1"}))).await;
-        assert_eq!((status, body["scopes"].clone()), (StatusCode::OK, json!(["read", "write"])));
+        let (status, body) = call(
+            &router,
+            "POST",
+            "/api/v1/auth/token",
+            None,
+            Some(json!({"username": "milo", "password": "m-1"})),
+        )
+        .await;
+        assert_eq!(
+            (status, body["scopes"].clone()),
+            (StatusCode::OK, json!(["read", "write"]))
+        );
         let member = body["token"].as_str().unwrap();
-        let (status, denied) = call(&router, "GET", &format!("/api/v1/users/{user_id}"), Some(member), None).await;
+        let (status, denied) = call(
+            &router,
+            "GET",
+            &format!("/api/v1/users/{user_id}"),
+            Some(member),
+            None,
+        )
+        .await;
         assert_eq!(status, StatusCode::FORBIDDEN);
         assert!(denied.get("username").is_none());
-        let (status, user) = call(&router, "PUT", &format!("/api/v1/users/{user_id}"), Some(member), Some(json!({"display_name": "Milo", "role": "owner"}))).await;
-        assert_eq!((status, user["display_name"].as_str(), user["role"].as_str()), (StatusCode::OK, Some("Milo"), Some("member")));
-        assert_eq!(call(&router, "PUT", "/api/v1/users/another", Some(member), Some(json!({}))).await.0, StatusCode::FORBIDDEN);
+        let (status, user) = call(
+            &router,
+            "PUT",
+            &format!("/api/v1/users/{user_id}"),
+            Some(member),
+            Some(json!({"display_name": "Milo", "role": "owner"})),
+        )
+        .await;
+        assert_eq!(
+            (status, user["display_name"].as_str(), user["role"].as_str()),
+            (StatusCode::OK, Some("Milo"), Some("member"))
+        );
+        assert_eq!(
+            call(
+                &router,
+                "PUT",
+                "/api/v1/users/another",
+                Some(member),
+                Some(json!({}))
+            )
+            .await
+            .0,
+            StatusCode::FORBIDDEN
+        );
     }
 
     #[tokio::test]
     async fn auth_disabled_mode() {
         let (_dir, _state, router) = app(false);
         let (status, me) = call(&router, "GET", "/api/v1/users/me", Some("garbage"), None).await;
-        assert_eq!((status, me["auth_enabled"].as_bool()), (StatusCode::OK, Some(false)));
-        assert_eq!(call(&router, "POST", "/api/v1/users", None, Some(json!({"username": "dora", "password": "d-1"}))).await.0, StatusCode::OK);
-        assert_eq!(call(&router, "POST", "/api/v1/auth/token", None, Some(json!({"username": "dora", "password": "d-1"}))).await.0, StatusCode::OK);
+        assert_eq!(
+            (status, me["auth_enabled"].as_bool()),
+            (StatusCode::OK, Some(false))
+        );
+        assert_eq!(
+            call(
+                &router,
+                "POST",
+                "/api/v1/users",
+                None,
+                Some(json!({"username": "dora", "password": "d-1"}))
+            )
+            .await
+            .0,
+            StatusCode::OK
+        );
+        assert_eq!(
+            call(
+                &router,
+                "POST",
+                "/api/v1/auth/token",
+                None,
+                Some(json!({"username": "dora", "password": "d-1"}))
+            )
+            .await
+            .0,
+            StatusCode::OK
+        );
     }
 
     #[tokio::test]
     async fn local_login_sessions() {
         let (_dir, state, router) = app(true);
-        state.auth.users.create_user("olga", "Olga", "o-1", "o@example.org", "owner").unwrap();
-        let request = |body: &str| axum::http::Request::builder()
-            .method("POST")
-            .uri("/auth/login")
-            .header("content-type", "application/x-www-form-urlencoded")
-            .body(Body::from(body.to_owned()))
+        state
+            .auth
+            .users
+            .create_user("olga", "Olga", "o-1", "o@example.org", "owner")
             .unwrap();
-        let response = router.clone().oneshot(request("username=olga&password=bad&redirect_to=%2Fui")).await.unwrap();
+        let request = |body: &str| {
+            axum::http::Request::builder()
+                .method("POST")
+                .uri("/auth/login")
+                .header("content-type", "application/x-www-form-urlencoded")
+                .body(Body::from(body.to_owned()))
+                .unwrap()
+        };
+        let response = router
+            .clone()
+            .oneshot(request("username=olga&password=bad&redirect_to=%2Fui"))
+            .await
+            .unwrap();
         assert_eq!(response.status(), StatusCode::SEE_OTHER);
-        let response = router.clone().oneshot(request("username=olga&password=o-1&redirect_to=https%3A%2F%2Fevil")).await.unwrap();
+        assert_eq!(
+            state.auth.sessions.active_count(),
+            0,
+            "failed password verification creates no session or authentication-time evidence"
+        );
+        let response = router
+            .clone()
+            .oneshot(request(
+                "username=olga&password=o-1&redirect_to=https%3A%2F%2Fevil",
+            ))
+            .await
+            .unwrap();
         assert_eq!(response.headers()["location"], "/");
-        let cookie = response.headers()["set-cookie"].to_str().unwrap().split(';').next().unwrap().to_owned();
+        let cookie = response.headers()["set-cookie"]
+            .to_str()
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap()
+            .to_owned();
         let sid = cookie.split_once('=').unwrap().1;
         let session = state.auth.sessions.get(sid).unwrap();
         assert_eq!(session.auth_method, "password");
-        let authenticated_at_ms = session.authenticated_at_ms.expect("successful password verification establishes authentication time");
+        let authenticated_at_ms = session
+            .authenticated_at_ms
+            .expect("successful password verification establishes authentication time");
         let session_created_at_ms = (session.created_at * 1000.0) as u64;
         assert!(authenticated_at_ms.abs_diff(session_created_at_ms) <= 1);
-        let userinfo = axum::http::Request::builder().uri("/auth/userinfo").header("cookie", &cookie).body(Body::empty()).unwrap();
-        assert_eq!(router.clone().oneshot(userinfo).await.unwrap().status(), StatusCode::OK);
-        let api = axum::http::Request::builder().uri("/api/v1/users").header("cookie", &cookie).body(Body::empty()).unwrap();
-        assert_eq!(router.clone().oneshot(api).await.unwrap().status(), StatusCode::UNAUTHORIZED);
+        let userinfo = axum::http::Request::builder()
+            .uri("/auth/userinfo")
+            .header("cookie", &cookie)
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(
+            router.clone().oneshot(userinfo).await.unwrap().status(),
+            StatusCode::OK
+        );
+        let api = axum::http::Request::builder()
+            .uri("/api/v1/users")
+            .header("cookie", &cookie)
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(
+            router.clone().oneshot(api).await.unwrap().status(),
+            StatusCode::UNAUTHORIZED
+        );
         assert_eq!(safe_redirect("//evil"), "/");
         assert_eq!(safe_redirect("/ui?x=1"), "/ui?x=1");
     }
