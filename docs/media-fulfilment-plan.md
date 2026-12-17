@@ -923,8 +923,9 @@ after a valid owner receipt. This file is a readiness input, not evidence of a
 Rust run. I5 remains open until an I2 Rust resolver candidate and media-owned
 trace run against it provide independently reviewable evidence. The executable
 model additionally requires receipt witnesses for the exact current owner,
-encoder and destination generations; old receipts cannot confirm state even
-when they assert the newly selected destination.
+encoder and destination generations, checks the exact queued delta payload, and
+consumes each accepted delta once; old, forged, or replayed receipts cannot
+confirm state even when they assert the newly selected destination.
 
 **Controller/K-media handoff:** Current read-only worktree evidence remains
 B1.1 `b3a568390` and B1.2 `a37db92d3`; B1.2 reports ABI 1.4. The Kiro-owned
@@ -937,7 +938,10 @@ fixture files and provenance; record complete `gpu_order` exports in the
 library edge and remove `video-streams` only after B5 exact-edge validation;
 run canonical and `/emby` invalid-ticket/valid-header and ticket-only denial
 vectors against a compatible Rust host/worker; then request independent review
-and signoff. Formal B1 handoff, G-core, R-media implementation/parity, shadow
+and signoff. In this media worktree, `tools/controller_migration/manifest_gen.py`
+and `capability_map.py` are absent, so the attempted current-tree diagnostics
+cannot execute here; do not substitute the other worktree's stale report for a
+fresh result. Formal B1 handoff, G-core, R-media implementation/parity, shadow
 reads, single-Python-owner rollback, and cutover remain distinct gates.
 
 **M0 capture limitation:** `python3 docs/media-migration/m0/capture.py --check`
@@ -947,6 +951,19 @@ The existing source/copy assertions in the prior ledger do not replace a
 successful current-tree replay. Restore the required ownership-map input in
 this worktree or rerun after the controller migration docs snapshot arrives;
 no file was copied from another worktree.
+
+**Jellyfin delta-page validation correction (2026-12-17):** Tightened
+`JellyfinCatalogAdapter._sync` to reject JSON booleans for `TotalRecordCount`;
+Python treats `bool` as an integer subclass, but the provider contract requires a
+nonnegative item count. This prevents `true` from opening a scan with an implied
+count of one and `false` from being accepted as a zero-item page. Added both
+boolean vectors and asserted that a malformed response marks the existing
+snapshot unknown/unavailable without deleting its rows. Focused
+`tests/unit/controller/test_jellyfin_catalog.py`: 39 passed in 0.71 seconds.
+No live provider was contacted. Later combined focused verification of I5,
+HLS encoder behavior, and Jellyfin catalog sync passes 53 tests in 5.50 seconds
+on the final edited tree; the readiness-vector JSON parses successfully. This
+includes exact-delta/one-shot owner receipt checks.
 
 **Current executable-slice regression (2026-12-17):** The focused I5 trace plus
 HLS encoder tests pass: 14 passed in 4.90 seconds on the final implementation. The current Python
@@ -963,9 +980,9 @@ qualification. `capture.py --check` also cannot replay here because
 
 **Attempt 7 sanitized evidence check (2026-12-17):** Read only the protected
 attempt-7 report and log; did not contact, stop, restart, or duplicate the
-observer. At the latest read, 251 complete observations were recorded through
-`2026-12-17T00:47:22.029135Z`; sync was complete at revision 103 with zero
-fresh items, maximum poll gap 60.596 seconds, no failure, and no completed
-full scan after the baseline. `finished_at` remains null. `passed` is false; its scheduled full scan and
-24-hour endpoint (`2026-12-17T14:10:57.734195Z` and
+observer. The latest read contained 254 complete observations through
+`2026-12-17T00:50:22.696713Z`; sync was complete at revision 103 with zero
+fresh items, maximum poll gap 60.596 seconds, no failure, and no completed full
+scan after the baseline. `finished_at` remains null. `passed` is false; its
+scheduled full scan and 24-hour endpoint (`2026-12-17T14:10:57.734195Z` and
 `2026-12-17T20:35:25.557628Z`) were still pending. This is not a pass.
