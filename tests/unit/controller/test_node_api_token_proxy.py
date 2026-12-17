@@ -4885,6 +4885,8 @@ def test_capability_stream_discovery_omits_unproxyable_node_urls(
     state.core_node_http = node_http
     if gateway_attached:
         state.core_node_gateway_request = gateway_request
+    else:
+        state.core_node_gateway_request = None
     client = _client(app)
 
     listing = client.get("/api/v1/streams")

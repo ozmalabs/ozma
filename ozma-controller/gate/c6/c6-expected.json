@@ -10,7 +10,7 @@
     },
     "tests.unit.controller.test_node_api_token_proxy::test_registration_accepts_token_without_serializing_it": {
       "class": "replaced",
-      "reason": "D2 makes node credentials core-issued; registration-supplied api_token is ignored and cannot override the core's token policy"
+      "reason": "the legacy rollback test expects a registration-supplied bearer token to be retained; capability mode treats node credentials as core-issued and ignores this input"
     },
     "tests.unit.controller.test_node_token_store::test_store_tolerates_malformed_entries": {
       "class": "replaced",
@@ -119,6 +119,102 @@
     "tests.unit.controller.test_node_api_token_proxy::test_webrtc_raw_proxy_passes_node_401_through": {
       "class": "replaced",
       "reason": "Rust intentionally maps node 401/403 responses to 502 so node authentication failures are never relayed to the caller"
+    },
+    "tests.unit.controller.test_node_api_token_proxy::test_direct_python_audio_node_selection_keeps_rollback_scope_policy": {
+      "class": "replaced",
+      "reason": "asserts the direct-Python rollback's node-share policy while running under the core-owned registry and capability authorization adapter; the base run proves rollback behavior"
+    },
+    "tests.unit.controller.test_node_api_token_proxy::test_direct_python_stream_discovery_retains_advertised_node_url": {
+      "class": "replaced",
+      "reason": "expects the direct-Python rollback to advertise an authenticated node origin; capability mode must expose only a controller-relative scoped HLS route"
+    },
+    "tests.unit.controller.test_node_api_token_proxy::test_node_api_proxy_rejects_invalid_registered_authority*": {
+      "class": "replaced",
+      "reason": "injects malformed Python-only registry metadata; core node admission validates authorities before the node is available to the gateway"
+    },
+    "tests.unit.controller.test_node_api_token_proxy::test_node_api_proxy_rejects_invalid_registered_api_port*": {
+      "class": "replaced",
+      "reason": "injects malformed Python-only registry metadata; the core registration contract rejects invalid API ports before gateway use"
+    },
+    "tests.unit.controller.test_node_api_token_proxy::test_capability_stream_discovery_omits_unproxyable_node_urls*": {
+      "class": "replaced",
+      "reason": "manually mutates only the Python mirror after core registration, so it cannot simulate unproxyable core metadata; the actual core node-view proxy is exercised by the C7 contract tests"
+    },
+    "tests.unit.controller.test_node_api_token_proxy::test_hls_proxy_uses_registered_host_and_node_authorization": {
+      "class": "replaced",
+      "reason": "mocks Python aiohttp while capability HLS requests use the Rust node gateway and edge"
+    },
+    "tests.unit.controller.test_node_api_token_proxy::test_capability_hls_proxy_requires_node_use_before_gateway*": {
+      "class": "replaced",
+      "reason": "injects a Python fake gateway callback, but the C6 launcher correctly replaces it with the core-owned gateway; node-use enforcement requires the Rust core's owner/share authorization tests"
+    },
+    "tests.unit.controller.test_node_api_token_proxy::test_node_api_proxy_uses_core_gateway_without_forwarding_token*": {
+      "class": "replaced",
+      "reason": "injects a Python fake node adapter, but capability mode replaces it with the core gateway; the Python TestClient cannot substitute the Rust gateway result"
+    },
+    "tests.unit.controller.test_node_api_token_proxy::test_remote_stream_codec_query_uses_core_gateway": {
+      "class": "replaced",
+      "reason": "injects a Python fake node adapter, but capability mode uses the core node gateway; this in-process TestClient cannot consume the capability-owned result"
+    },
+    "tests.unit.controller.test_node_api_token_proxy::test_serial_stream_proxy_forwards_sse_and_token": {
+      "class": "replaced",
+      "reason": "asserts Python HTTP-client behavior for an SSE stream owned and forwarded by the Rust edge in capability mode"
+    },
+    "tests.unit.controller.test_node_api_token_proxy::test_node_video_stream_forwards_query_auth_and_closes_upstream": {
+      "class": "replaced",
+      "reason": "asserts Python HTTP-client behavior for a stream owned and forwarded by the Rust edge in capability mode"
+    },
+    "tests.unit.controller.test_node_api_token_proxy::test_node_video_stream_preserves_typed_error": {
+      "class": "replaced",
+      "reason": "asserts a Python mock-client streaming error path; capability streaming errors are produced by the Rust edge-forward path"
+    },
+    "tests.unit.controller.test_node_api_token_proxy::test_node_video_stream_closes_upstream_when_consumer_cancels": {
+      "class": "replaced",
+      "reason": "tests Python client cancellation while capability streaming is owned and closed by the Rust edge-forward path"
+    },
+    "tests.unit.controller.test_node_api_token_proxy::test_node_display_mjpeg_forwards_query_auth_and_streams": {
+      "class": "replaced",
+      "reason": "asserts Python HTTP-client streaming behavior; capability MJPEG bytes are forwarded by the Rust edge"
+    },
+    "tests.unit.controller.test_node_api_token_proxy::test_node_video_stream_requires_read_scope": {
+      "class": "replaced",
+      "reason": "the Python TestClient cannot consume the Rust edge-forward marker returned after capability authorization; edge and route authorization require Rust integration coverage"
+    },
+    "tests.unit.controller.test_node_api_token_proxy::test_registration_accepts_token_without_serializing_it": {
+      "class": "replaced",
+      "reason": "the Python rollback test expects a registration-supplied bearer token to be retained; capability mode treats node credentials as core-issued and ignores this input"
+    },
+    "tests.unit.controller.test_node_api_token_proxy::test_node_api_proxy_brackets_registered_ipv6_authority": {
+      "class": "replaced",
+      "reason": "the test mutates a Python-only node authority and patches urllib; capability node HTTP goes through the Rust gateway"
+    },
+    "tests.unit.controller.test_node_api_token_proxy::test_node_api_proxy_rejects_invalid_registered_authority*": {
+      "class": "replaced",
+      "reason": "injects malformed Python-only registry metadata; core node admission validates authorities before gateway use"
+    },
+    "tests.unit.controller.test_node_api_token_proxy::test_node_video_stream_forwards_query_auth_and_closes_upstream": {
+      "class": "replaced",
+      "reason": "asserts Python direct-HTTP streaming behavior; capability node streams are owned and forwarded by the Rust edge"
+    },
+    "tests.unit.controller.test_node_api_token_proxy::test_node_video_stream_preserves_typed_error": {
+      "class": "replaced",
+      "reason": "asserts Python mock-client streaming error behavior; capability stream errors are produced by the Rust edge-forward path"
+    },
+    "tests.unit.controller.test_node_api_token_proxy::test_node_video_stream_closes_upstream_when_consumer_cancels": {
+      "class": "replaced",
+      "reason": "tests Python client cancellation while capability streaming is owned and closed by the Rust edge-forward path"
+    },
+    "tests.unit.controller.test_node_api_token_proxy::test_node_video_stream_requires_read_scope": {
+      "class": "replaced",
+      "reason": "Python TestClient cannot consume the Rust edge-forward marker after capability authorization; authorization requires Rust integration coverage"
+    },
+    "tests.unit.controller.test_node_api_token_proxy::test_node_display_mjpeg_forwards_query_auth_and_streams": {
+      "class": "replaced",
+      "reason": "asserts Python direct-HTTP streaming behavior; capability MJPEG streams are owned and forwarded by the Rust edge"
+    },
+    "tests.unit.controller.test_node_api_token_proxy::test_serial_stream_proxy_forwards_sse_and_token": {
+      "class": "replaced",
+      "reason": "asserts Python direct-HTTP SSE behavior; capability serial streams are owned and forwarded by the Rust edge"
     }
   },
   "about": "C6 gate: tests of main.py code paths that write state the core owns (refused: the launcher's guard refuses the write and the test fails on it), tests of replaced Python stores, and legacy behaviors made unreachable by core validation/security policy (replaced). Patterns are fnmatch over JUnit classname::name. Each other test must pass under the core as in the base run. Tests that build the registry by hand (state.nodes[id] = NodeInfo(...)) run through c6_plugin's seeding adapter, which writes what they built into the core using the corresponding core routes."
