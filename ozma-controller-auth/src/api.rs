@@ -496,6 +496,24 @@ mod tests {
         );
 
         let user_id = user["id"].as_str().unwrap().to_owned();
+        let session_id = st.auth.sessions.create(&user_id, "127.0.0.1");
+        let other = st.auth.users.create_user("other-user", "Other", "pw", "", "member").unwrap();
+        let member = st.auth.issue(&other.id, crate::scopes::Role::Member.scopes());
+        let (status, _) = call(
+            &r,
+            "DELETE",
+            &format!("/api/v1/users/{user_id}"),
+            Some(&member),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert!(st.auth.users.get(&user_id).is_some(), "denied deletion keeps the user");
+        assert_eq!(st.auth.sessions.validate(&session_id).as_deref(), Some(user_id.as_str()), "denied deletion keeps the user's session");
+        assert_eq!(events.0.lock().unwrap().as_slice(), &[(
+            TOPIC_USER_CREATED.into(), serde_json::Map::from_iter([("user".into(), user.clone())]),
+        )], "denied deletion publishes no lifecycle event");
+
         let (status, result) = call(
             &r,
             "DELETE",
