@@ -91,6 +91,16 @@
         {"op": "receipt", "delta": 1, "owner": ["replacement-owner", 1], "encoder": ["encoder-A", 1], "destination": ["sink-A", 1], "expected": {"refused": "stale_or_unbound_owner_receipt", "confirmed": "playing", "effects": 0}},
         {"op": "receipt", "delta": 1, "owner": ["owner-A", 1], "encoder": ["encoder-A", 1], "destination": ["sink-B", 2], "expected": {"refused": "stale_or_unbound_owner_receipt", "confirmed": "playing", "effects": 0}}
       ]
+    },
+    {
+      "id": "encoder-loss-without-fallback-refuses-control",
+      "initial": {"owner": ["owner-A", 1], "encoder": ["nvenc-0", 1], "destination": ["sink-A", 1], "confirmed": "playing", "effects": 0},
+      "steps": [
+        {"op": "enqueue", "operation": "transcode", "value": "1080p", "expected": {"accepted": [1], "effects": 0}},
+        {"op": "remove_encoder", "expected": {"cancelled": [1], "encoder": null, "owner": ["owner-A", 1], "confirmed": "playing", "effects": 0}},
+        {"op": "receipt", "delta": 1, "owner": ["owner-A", 1], "encoder": ["nvenc-0", 1], "destination": ["sink-A", 1], "expected": {"refused": "stale_or_unbound_owner_receipt", "confirmed": "playing", "effects": 0}},
+        {"op": "enqueue", "operation": "transcode", "value": "1080p", "expected": {"refused": "encoder_unavailable", "effects": 0}}
+      ]
     }
   ],
   "rust_acceptance": [

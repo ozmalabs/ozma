@@ -38,16 +38,26 @@ def test_i5_readiness_vector_matches_python_reference(case):
             result = trace.withdraw_feedback()
         elif op == "receipt":
             delta = deltas[step["delta"]]
-            owner_id, owner_generation = step.get(
-                "owner", [trace.state.owner.identity, trace.state.owner.generation],
-            )
-            encoder_id, encoder_generation = step.get(
-                "encoder", [trace.state.encoder.identity, trace.state.encoder.generation],
-            )
-            destination_id, destination_generation = step.get(
-                "destination", [trace.state.destination.identity,
-                               trace.state.destination.generation],
-            )
+            owner = step.get("owner")
+            if owner is None:
+                owner = [trace.state.owner.identity, trace.state.owner.generation]
+            encoder = step.get("encoder")
+            if encoder is None:
+                bound_encoder = trace.state.encoder
+                encoder = (
+                    [bound_encoder.identity, bound_encoder.generation]
+                    if bound_encoder is not None
+                    else [delta.encoder_id, delta.encoder_generation]
+                )
+            destination = step.get("destination")
+            if destination is None:
+                destination = [
+                    trace.state.destination.identity,
+                    trace.state.destination.generation,
+                ]
+            owner_id, owner_generation = owner
+            encoder_id, encoder_generation = encoder
+            destination_id, destination_generation = destination
             result = trace.owner_receipt(
                 delta, owner_id=owner_id, owner_generation=owner_generation,
                 encoder_id=encoder_id, encoder_generation=encoder_generation,
@@ -70,7 +80,11 @@ def test_i5_readiness_vector_matches_python_reference(case):
         if "owner" in expected:
             assert [trace.state.owner.identity, trace.state.owner.generation] == expected["owner"]
         if "encoder" in expected:
-            assert [trace.state.encoder.identity, trace.state.encoder.generation] == expected["encoder"]
+            if expected["encoder"] is None:
+                assert trace.state.encoder is None
+            else:
+                assert [trace.state.encoder.identity,
+                        trace.state.encoder.generation] == expected["encoder"]
         if "destination" in expected:
             assert [trace.state.destination.identity,
                     trace.state.destination.generation] == expected["destination"]
