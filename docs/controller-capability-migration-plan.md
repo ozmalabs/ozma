@@ -871,6 +871,25 @@ unqualified; a real reauthentication entry point and lifecycle-level tests are
 required before claiming it. This does not change the core as sole authority or
 permit synthesizing evidence.
 
+**Core auth-time provenance correction (2026-12-17):** local password login now
+leaves `authenticated_at_ms` absent; its session creation timestamp is not
+substituted for authenticated-at evidence. Added focused regressions for local
+password login and session replacement without evidence. Verification after the
+last source edit passed `cargo test -p ozma-controller-auth api::tests::local_login_sessions`,
+`local_password_session_does_not_synthesize_authentication_time`,
+`replacement_session_does_not_inherit_authentication_time`,
+`authentication_time_is_preserved_only_when_explicitly_supplied`,
+`sessions_create_enforces_contract_and_single_authority`,
+`cargo test -p ozma-controller --lib browser_session::tests` (3), and
+`cargo test -p ozma-capability --test host_r5 abi_1_4_edge_features` (1).
+`cargo test -p ozma-controller --test core_auth core_authenticates_and_forwards_identity`
+was also attempted but failed at its existing assertion that the JWT key is
+under `core/state/`; that integration fixture is stale relative to this
+candidate and is not evidence for this change. The separate identity-services
+OIDC HTTP suite remains blocked at manifest admission because that port bundles
+an older capability ABI rejecting the manifest's `credential` route property.
+No end-to-end OIDC edge propagation or G-core cutover is claimed.
+
 **OIDC provider `max_age` regression (2026-12-17):** the Rust identity-services `Provider::authorize` test now checks the policy boundary directly: a missing time and a future time both produce `login_required`; a fresh supplied value creates a one-use authorization code carrying that exact value. `CARGO_BUILD_JOBS=1 cargo test --lib oidc::tests::max_age_requires_fresh_forwarded_authentication_time` and `cargo test --lib federation::tests::claims` both passed on `controller-migration/r-identity-services`. The integrated test binaries cannot currently be used for a process/edge regression: the port’s bundled `ozma-capability` is pre-A4.8 and rejects the port manifest's `credential` route field at test harness admission. This is provider-policy evidence only; no claim of core-edge-to-identity-services integration, end-to-end OIDC callback continuity, or production lifecycle provenance. Requalification requires syncing the port with a compatible current ABI/core candidate and proving verified provider `auth_time` through federation callback, `sessions.create`, the ABI 1.5 edge context and OIDC authorization; refresh, reauthentication, rotation and restoration semantics remain open.
 
 The implementation omits OIDC `auth_time` when verified evidence is absent
