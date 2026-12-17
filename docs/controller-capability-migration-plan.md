@@ -1,8 +1,12 @@
 # Controller migration: Rust core with separate capabilities
 
-Status: proposal. Nothing here is implemented. The Python controller in
-`controller/` remains the production controller until the gates in the work DAG
-below pass.
+Status: migration in progress. The Python controller in `controller/` remains
+the production controller until the cutover gates in the work DAG below pass.
+The integrated Rust core and capability host have passed their recorded
+implementation gates. C6.1's caller audit, full C6 ownership suite, gateway,
+revocation, and isolated whole-product rollback gates passed on 2026-12-17
+(see the recorded report and inventory below). G-core remains open: legacy event/audit/state consumers, core-owned auth/key lifecycle, contract and capability cutovers, and the synthetic differential lifecycle replay are not complete. The legacy queue still feeds `/api/v1/events`, notifications and control surfaces; only node/focus/user core events have moved to direct GraphQL dispatch. Their marked legacy queue copies preserve WebSocket, notifications and control consumers without duplicating GraphQL delivery; unmarked Python rollback events still route through the legacy pump. UI-1/2/3 are a parallel, not core-blocking, first-class target track
+defined below.
 
 ## Goal
 
@@ -438,7 +442,7 @@ B2 and B1 run in parallel. B4 and B5 run in parallel after B1.
 | Node | Work | Depends on | Gate |
 |---|---|---|---|
 | C0 | Python baseline for the G-core replay: scripted register, heartbeat, focus, token rotation, login and scopes, restart, removal and status scenarios over the `controller_compat.rs` wire, recorded with normalised state. The harness targets either the in-process Python app or a base URL. | A3, K-core | Scenarios replay byte-identically; every core node, token, focus, auth and status route exercised or listed. **Passed**: 16 scenarios, 26 reserved core routes covered on every method, deterministic across hash seeds, HTTP mode verified. The controller tree keeps changing under live media work (inventory `5b504329…` → `7fdaec83…`); the baselines still match (0 differ), so provenance is re-recorded only when a `--check` shows no behaviour difference. |
-| C1 | Auth, users, scopes, permissions, audit log in the core; scope enforcement from manifest route tables; fixes D3, D6, D11; `--core-auth` edge flag replaces `legacy_passthrough`. | B3 | Scope tests from `phase4-controller-surfaces.md` pass against the core. **Passed** (`ozma-controller-auth`, 9 commits to `6cb6099f5`): C0 09/10/14 through the edge with only D3/D6 fixes and the documented WebSocket 401 differing; JWTs, passwords and audit chains verify both ways (56 checks); audit float-formatting bug fixed. `--core-auth` stays experimental. Open: four routes still need forwarded credentials (mesh-CA enrollment, share verification, node-component pull/status, app-host publication); audit appends and `api_origin` not wired. |
+| C1 | Auth, users, scopes, permissions, audit log in the core; scope enforcement from manifest route tables; fixes D3, D6, D11; `--core-auth` edge flag replaces `legacy_passthrough`. | B3 | Scope tests from `phase4-controller-surfaces.md` pass against the core. **Passed** (`ozma-controller-auth`, 9 commits to `6cb6099f5`): C0 09/10/14 through the edge with only D3/D6 fixes and the documented WebSocket 401 differing; JWTs, passwords and audit chains verify both ways (56 checks); audit float-formatting bug fixed. `--core-auth` stays experimental. Open: four routes still need forwarded credentials (mesh-CA enrollment, share verification, node-component pull/status, app-host publication) and C1 audit appends are not yet integrated into legacy consumers. `controller.info` exposes the validated `OZMA_API_PUBLIC_ORIGIN`, and C8 uses C1's shared parser for mDNS discovery; these origin paths are implemented, not open C1 work.
 | C2 | Node registry, registration, heartbeat, node tokens and names, with D1, D2, D4, D7–D10 fixed. Developed against C0 in its own worktree in parallel with B3; integrated after B3. | B1, C0 (B3 for integration) | `ozma-node` `controller_compat` tests pass unchanged against the core. **Passed** (`d4c24af61`, `819ac0125`, `bb133ca3d`): 40 tests; C0 replay gate PASS, every difference a D-fix with a checked expectation. Rollout impact of D2: with auth on, a node started with `--api-token` needs an operator `PUT /nodes/{id}/token` or N1. |
 | FIX-IOT | Legacy security fix (user-approved): `controller/iot_network.py` no longer writes `flush ruleset` (replaces only `inet ozma_iot` atomically), VLAN provisioning uses argv with no shell, interface/VLAN/IP/MAC/phone IP validated, device names can't inject nft statements, OpenWrt ruleset shell-quoted; invalid input → HTTP 400. | user decision | **Done** on branch `fix/iot-network-nft-shell` (`528101e47`): 64 IoT tests pass (12 new); ruleset applied twice in a network namespace keeps an unrelated table; cherry-picks cleanly onto `release/1.1`; merges cleanly with the main checkout's uncommitted `api.py`. Not pushed or applied. |
 | FIX-NETWORK | Legacy security fixes for network-services S1–S31 (except S6 host-wide forwarding, S29 unreachable MikroTik, S30 bounded only), on `fix/legacy-network-security` (based on FIX-IOT, merged with FIX-STORAGE afterwards). | FIX-IOT, user confirmation | Regression test per defect; controller network tests pass; cherry-picks onto `release/1.1`. |
@@ -454,13 +458,13 @@ B2 and B1 run in parallel. B4 and B5 run in parallel after B1.
 | C4 | Key store and key-at-rest as scoped secret handles; JWT, controller identity, mesh CA and audit HMAC keys behind it; JWT rotation with overlapping kids and revocation; re-wrap command; node-token seal API for C2. | C1 | No capability API returns raw key material. **Passed** (`ozma-controller-keystore`, `29dd2d7c6`…`54fe58d72`): Python key stores, identity/mesh CA envelopes and JWT keys load unchanged both ways (51–52 checks); handles scoped by capability, generation, operations, TTL; no capability API returns key bytes; JWT rotation and revocation; re-wrap survives a kill at each of 10 steps. Found: C1's gate fails against the current Python SDK (`c2371da`, ABI 1.1) because of SDK drift, to fix in INT-1. Open: `secrets.close` to propose; camera segment sealing needs a streamed path; key-management routes not ported. |
 | INT-1 | Integrate the core: one controller branch with B6 (generic selection, leases), C1 (auth), C2+C3+N3 (node registry and focus, `ozma-controller-core` wired into the edge), C4 (key store) and B5 host fixes. The legacy capability stops serving core routes. Fix C1's legacy launcher for the ABI 1.1+ Python SDK, and represent auth-disabled and WireGuard callers as user principals with `auth_method` instead of `service`. Wire C2 node tokens through C4's sealed store. | B6, B1.1, C1, C3, C4 | B3, P1, B6 and C1 gates plus the C0 replay all pass on the integrated binary. **Passed** (`edc0dcdb7`…`7744c12b1`; `ozma-controller/gate/INT1-RESULTS.md`): one binary with core auth by default, the core registry, focus and key store authoritative, main.py's registry a core client. C0 replay 01–16 judged and passing; B3, P1, B6, C1, C4 and registration gates pass; workspace tests 4958 passed, 1 pre-existing flaky failure. Core `/api/v1/nodes` p99 0.69 ms through the edge vs 1.70 ms direct; legacy routes +3–5 ms p99; focus switch over HTTP p99 0.57–0.63 ms. |
 | INT-2 | Merge C7 and B1.2; wire the edge-forward `NodeForwarder` over `nodes.credential.open` handles; fault-code passthrough; `capability.state_changed`; B2.8 interop. | C7, B1.2 | Every INT-1/C7/B1.2 gate passes on the merged branch. **Passed** (8 commits, `6b3eb7c89`…`d3b17888e` on `controller-migration/int-2`; `ozma-controller/gate/INT2-RESULTS.md`): one hook (B1.2's `NodeForwarder`, implemented by core `NodeAccess`, handle-scoped by capability, generation, request, method, path prefix and uses; node 401/403 → 502 `node_credential_rejected`); B5 11/11 on the live set and against the real core (165 calls); vectors r4–r7; r6 (pinned 1.3) and new r7 Python interop; B3, C0, B6, P1, C1, C4 gates pass. Core originates no fault codes (K-core.5–7) but passes them through. Flakes: keystore `ttl_close_and_limits` under load; two C1 background runs died silently (passed alone). |
-| C7 | Implement every core contract operation the 25 manifests require (settings, secrets via C4, identity, resources ownership, extensions, audit append, controller.info, nodes.credential.* and the node gateway, sessions, users, capability registry, status sections) in the integrated core, replacing B6's transitional bridges to main.py's registry. | INT-1, C4 | Each operation passes contract vectors; every manifest's `requires` is served by the core; B5's suite runs against the real core instead of stubs for core methods. **Passed** (7 commits, `4c5bbfb5b`…`27b2024c5`; `ozma-controller/gate/C7-RESULTS.md`): 36 required methods served; conformance suite with 26 stubs (156 schema-valid answers, 48 denials, 32 fault cases); B5 11/11 against the real core on the A4.4 snapshot; every INT-1 gate passes. Partial: `sessions.get` (no transport sessions yet), `status.section`/`session.node_trust`/`sharing.peers`/`edge.host_route` registered but consumers still in main.py (C6), fault codes and 1.2+ fields wait for B1.2, `capability.state_changed` not published. New shim `legacy.audit.append` for C6. C5 must also carry settings, ownership and extension state. Manifest findings for GEN-9: `plugins` lacks a `setting`/secret lease; `input` lacks a secret lease. Port mocks still use pre-C4-WIRE-NAMES names (automation, observability, mesh-connect) and other differences listed in C7-RESULTS. |
-| C8 | Core mDNS: one 5353 socket per host, cache engine, node feed into the registry with registration-source and stale eviction, controller announcement signed with the controller identity, `mdns.browse` and `mdns.service_changed` for capabilities. Moved from R-discovery's `mdns` module. | INT-1, C4, R-discovery.impl | Live interop with Python zeroconf; legacy mDNS stopped when the core's runs. |
+| C7 | Implement every core contract operation the 25 manifests require (settings, secrets via C4, identity, resources ownership, extensions, audit append, controller.info, nodes.credential.* and the node gateway, sessions, users, capability registry, status sections) in the integrated core, replacing B6's transitional bridges to main.py's registry. | INT-1, C4 | Each operation passes contract vectors; every manifest's `requires` is served by the core; B5's suite runs against the real core instead of stubs for core methods. **Passed** (7 commits, `4c5bbfb5b`…`27b2024c5`; `ozma-controller/gate/C7-RESULTS.md`): 36 required methods served; conformance suite with 26 stubs (156 schema-valid answers, 48 denials, 32 fault cases); B5 11/11 against the real core on the A4.4 snapshot; every INT-1 gate passes. Partial: `sessions.get` (no transport sessions yet), `session.node_trust`/`sharing.peers`/`edge.host_route` registered but consumers still in main.py (C6). `status.section` is composed by the core `/api/v1/status` response (C7); remaining verification is against the production route and expected capability set. Fault-code/1.2+ support is in B1.2. `capability.state_changed` is published and consumed by the integrated legacy launcher (INT-2); node, focus and user lifecycle events dispatch directly to GraphQL while legacy queue consumers remain. Other Python event consumers are not thereby migrated. New shim `legacy.audit.append` for C6. C5 must also carry settings, ownership and extension state. Manifest findings for GEN-9: `plugins` lacks a `setting`/secret lease; `input` lacks a secret lease. Port mocks still use pre-C4-WIRE-NAMES names (automation, observability, mesh-connect) and other differences listed in C7-RESULTS. |
+| C8 | Core mDNS: one 5353 socket per host, cache engine, node feed into the registry with registration-source and stale eviction, controller announcement signed with the controller identity, `mdns.browse` and `mdns.service_changed` for capabilities. Moved from R-discovery's `mdns` module. | INT-1, C4, R-discovery.impl | **Passed** (2026-12-15; HTTPS-origin extension rerun 2026-12-17; `ozma-controller/gate/C8-RESULTS.md`): isolated-network live interop against the same Python-zeroconf fake node and peer; core and legacy runs registered the node and peer, advertised exactly one controller responder, and used the same controller identity. Core signature verified; the core announced `https://controller.example:8443`, and `/api/v1/peers/discover` resolved the peer's `https://peer.example:8443` `api_origin` to `base_url`. Legacy peers without that TXT field retain the HTTP fallback; malformed HTTPS origins are rejected. Loopback multicast only; physical interfaces and VLAN traversal remain unverified. |
 | C4.1 | Core X.509 mesh CA in the key store: `identity.public_keys` purpose `mesh-ca-x509`; `identity.sign` domains `mesh-x509-tbs-v1` (core checks the TBS policy: end-entity under this CA, CA:false, ≤366 days) and `mesh-revocation-feed-v1`; `identity.rotate_mesh_ca` with overlap; import of legacy `OZMA_MESH_CA_DIR`; optional `secrets.mac` for TURN. API shape proposed and mocked by R-mesh-connect. | C4, R-mesh-connect.impl | R-mesh-connect's PKI tests pass against the real key store; Python-issued leaves and feeds still verify. **Passed** (`6c51c8335`…`dcda0fe24`): mesh-connect's PKI tests against the real store; Rust leaves for Python's CSRs are byte-identical to Python's TBS; feeds equal Python's except signature bytes; crash tests at every rotation and rewrap step; `secrets.mac` reproduces TURN vectors. Integration: enable `KeyStoreOptions::mesh_ca_x509` in INT-1, and Python's issuer must stop rotating after import. Field-name mismatch with the core contract (`resource`/`envelope_b64` vs `lease`/`sealed`) to reconcile in C7/GEN-6. |
 | C4.2 | Streamed `secrets.seal`/`secrets.unseal` for large payloads (camera segments, CAM-SEGMENT-SEAL), byte-compatible with the existing single-shot envelope, or an in-process cipher object for in-process capabilities. | C4, INT-1 | A 200 KiB Python v2 segment round-trips through the streamed path; key never leaves the store. **Passed** (`bd41f1e82`…`1648da226` on `controller-migration/c4-2-streamed-seal`; `ozma-controller/gate/C42-RESULTS.md`): streamed forms of `secrets.seal`/`unseal` (one AEAD message computed incrementally, ciphertext-only 0600 spool, tag checked before any plaintext is released), byte-identical to single-shot and to Python v2 segments (200 KiB, 3 MiB); tamper/truncate/reorder release 0 bytes; 128 MiB at +3 MiB RSS; limits 1 GiB and 8 concurrent. Proposed contract delta C42-STREAMED-SEAL (core minor 6, additive). Also fixed a client race in `ozma-capability` affecting every streamed core call (`27a959f5f`). Cameras cut: switch `CoreFootageCipher` to `call_stream`, `min_minor: 6`. |
 | C5 | State import (`users.json`, `nodes_meta.json`, token store, key store, and since C7 the settings store, resource ownership and extension registrations) with backup and reverse export. | C1, C2, C4, INT-2 | Round trip import → export → import is lossless on fixtures. **Passed** (`c4ed822c2`, `599633ba2`, `728fabae8` on `controller-migration/c5-state-import`; `ozma-controller/gate/C5-RESULTS.md`): `ozma-controller state import|export`; validate-all-then-write, timestamped backup, staged build checked with the core's own stores, single-rename swap, crash-safe at every step; 18/18 fixtures round-trip (Python files byte-identical; Python loaders accept the export); 22 bad inputs fail closed. Core-only state (node records, focus, capability settings) rides in `ozma-core-export.json`. Owners and extension registrations start empty per generation; legacy env/config settings stay read-through. Rollback caveats: D3 (Python ignores the JWT deny-list, so revoked tokens work again under Python), D4 (core-only node data lost under Python until re-import). G-core switch: point the server's users/keys at `<state>/core` once C6 stops main.py writing them; stop both controllers before import. |
-| C6 | Legacy shims: `AppState`, `node_auth`, `auth` in the legacy capability become core RPC clients. | C1, C2, C3, C4, B5 | Legacy controller suite passes with Rust as the only state owner. |
-| G-core | Core state cutover. | C0, C5, C6, B4 | Replay of a synthetic session lifecycle (register, heartbeat, focus switch, token rotation, restart) matches between Python-only and Rust core plus legacy, per the project plan's D4/P3/R3 method in `rust-reconciliation-plan.md`. |
+| C6 | Legacy shims: `AppState`, `node_auth`, `auth` in the legacy capability become core RPC clients. | C1, C2, C3, C4, B5 | Legacy controller suite passes with Rust as the only state owner. C6.1 node gateway and Python rollback sub-gates pass; C6 as a whole remains incomplete until the other shims and consumers migrate. |
+| G-core | Core state cutover. | C0, C5, C6, B4 | Replay of a synthetic session lifecycle (register, heartbeat, focus switch, token rotation, restart) matches between Python-only and Rust core plus legacy, per the project plan's D4/P3/R3 method in `rust-reconciliation-plan.md`. Not passed: C5 import/export and an isolated authenticated lifecycle are verified, but production state cutover is not; remaining C6 shims and contract cutovers remain open. C6.1's node gateway and rollback gate passed 2026-12-17. The current INT-2 C0 replay passes but is not the lifecycle cutover gate. |
 
 C1, C2 and C4 run in parallel after B3.
 
@@ -621,11 +625,13 @@ Default paths per tier:
   tests/unit/controller/test_node_api_token_proxy.py` pass (Rust test plus
   464 Python tests),
   covering core gateway use and direct Python rollback behavior.
-  The caller inventory and remaining streaming/edge-forward work are in
-  `ozma-controller/gate/C6.1-NODE-HTTP-INVENTORY.md`. C6.1 remains open until
-  all authenticated direct-node callers move off the capability path, token
-  mirrors and the transitional node snapshot are removed, and the full C6 gate
-  passes before G-core. Clipboard sync, TURN credentials and mesh revocation
+  The caller inventory and C6.1 completion evidence are in
+  `ozma-controller/gate/C6.1-NODE-HTTP-INVENTORY.md`. The authenticated
+  direct-node caller audit, token-mirror and transitional snapshot removal,
+  full C6 ownership gate, active-transfer revocation test, and isolated
+  whole-product Python rollback passed. C6.1 is complete; remaining C6 shims,
+  consumers, auth/identity migration, and the G-core lifecycle gate remain
+  open. Clipboard sync, TURN credentials and mesh revocation
   now use the node principal forwarded by C1 in capability mode; direct-Python
   rollback retains its local token check. Serial SSE, video and display MJPEG
   now return request-bound `nodes.credential.open` handles for the Rust edge to
@@ -655,15 +661,118 @@ Default paths per tier:
   permission. Capability gateway calls now apply the node-session `use`
   policy (owned nodes require node `use`; contexts without a user identity
   require controller `admin`) before dispatch. The direct-Python rollback
-  client path is unchanged. C6.1 remains
-  open for the full authenticated-caller audit and C6 gate. The source scan
-  now classifies shared node-header sites as core-adapted or rollback-only,
-  confirms token-management routes are Rust-reserved, and documents the
-  separate clipboard principal path; this does not substitute for the C6 gate.
-  `cargo check -p ozma-controller` passes at core minor 6 after removing a
-  stale dispatcher flag; Python syntax and contract JSON parsing pass. The
-  At that point the C6 test and rollback gates remained unrun.
-  Follow-up C6.1 commits: `5c05c89a0` (registered host contract and snapshot
+
+**C1/C8 API-origin follow-up (2026-12-17):** `ozma-controller/src/core_mdns.rs` delegates HTTPS-origin validation to `ozma-controller-auth::origin::parse_https_origin`, removing the duplicate parser and preserving Python `urllib.parse` behavior for empty `?`/`#` delimiters. `ControllerCore::build` now exposes validated `OZMA_API_PUBLIC_ORIGIN` from `controller.info.public_origin`, falling back to the existing `OZMA_PUBLIC_ORIGIN`/OIDC issuer only when no API origin is configured; malformed configured origins fail startup rather than being silently advertised. Targeted checks recorded below. Python peer discovery consumes advertised `api_origin`; C1 audit appends and four credential-forward routes remain open. The UI-1/2/3 parallel lane remains as recorded below and does not block C6.1/G-core.
+Python peer discovery now consumes the advertised HTTPS `api_origin`, rejects malformed values and retains `http://host:port` only for peers without that TXT property. C1 origin parity: `cargo test -p ozma-controller-auth origin` (3 passed); the C1 compatibility harness compared Python and Rust over 18 inputs. Python/C8: `PYTHONPATH=controller python3 -m pytest -q tests/unit/controller/test_discovery_fields.py` (24 passed); isolated C8 rerun `/tmp/ozma-c8-origin-final/` passed core and legacy modes with zero failures, same controller identity, verified core signature and both advertised origins. C1 audit appends, four credential-forward routes and remaining C6/G-core gates remain open; this does not close C1 or G-core. The API-origin path is implemented, not an open cutover.
+
+**C6.1 integrated ownership gate (2026-12-17):** the full C6 gate was rerun
+against the integrated worktree using matching cached base XML. The report at
+`/applications/data/projects/ozma-c6-full-final-20261217/report.md` records
+496 passed, 37 expected core-owned-state refusals, 67 replaced cases, zero
+pre-existing outcomes and zero failures (`GATE PASS`); all five C6 owner tests
+passed. Focused verification on this worktree also passed after the gate:
+`cargo test -p ozma-controller --test c7_conformance` (1 test) and
+`pytest -q tests/unit/controller/test_core_node_http.py
+tests/unit/controller/test_node_api_token_direct.py
+tests/unit/controller/test_node_api_token_proxy.py` (489 passed, one
+Starlette/httpx deprecation warning). The C6.1 node-gateway and recorded
+rollback sub-gates are complete. The direct-token module's raw capability-mode
+pytest process exits 1 because three Python helper/header assertions inspect
+behavior intentionally replaced by the core; the scoped rerun reports 27 pass,
+3 replaced and zero unclassified failures, and the full C6 gate remains PASS.
+The module exit is therefore not itself a C6 gate failure; do not reclassify
+those cases as identity/auth regressions. The integrated C0 replay and
+candidate-only C2/C3 checks also pass; the independent 500-switch HTTP
+measurement recorded activation p99 0.639 ms and zero stale status reads.
+These are gate evidence, not G-core completion. G-core remains open for other
+C6 state/event/audit shims, remaining auth/key ownership, contract cutovers and
+the synthetic
+differential lifecycle replay.
+
+**GE12 auth recipient-target refresh (2026-12-17):** the integrated
+`ozma-controller/tests/core_auth.rs` real-edge test contrasts member self-update
+with the same principal targeting the admin user: the member request is 403,
+and a subsequent admin read confirms the recipient's `Admin` display name is
+unchanged; the permitted self-target then succeeds. It also contrasts a
+wrong principal on the read-scoped pairing route (403) with the same principal
+on a route it may call (200), and verifies a JWT supplied to public health is
+stripped before the worker. Targeted run: `cargo test -p ozma-controller
+--test core_auth -- --nocapture` passed (1 end-to-end test). Recipient-side
+state confirms no target mutation for that wrong-target request; no separate
+audit/event/notification or external receiver was observed, so absence of such
+effects beyond the exercised request path remains unknown. Reverse this
+assessment if a supported member policy permits editing another user's
+profile, or a receiver trace shows denied requests mutate or notify another
+recipient. The same integrated edge test now contrasts a user JWT with the
+capability's dedicated mesh-enrollment credential: the user JWT is forwarded
+but rejected by the recipient with 401 before its enrollment counter changes;
+the dedicated bearer is accepted and increments the receiver-side counter
+exactly once. The test therefore observes both target outcome and effect for
+this fixture, without implying live mesh-CA behavior or production enrollment
+parity. Reverse this result if the user principal causes an enrollment side
+effect or if the dedicated credential fails to reach the handler unchanged.
+The X.509 mesh CA is a concrete unresolved key-owner
+cut: Python `MeshCaIssuer` still mutates the legacy PEM pair while Rust
+mesh-connect's rotate/overlap handlers mutate the C4.1 key store. Although the
+standalone Rust capability and core keystore implement these operations, the
+integrated controller catalog currently offers only `grid` and `discovery`,
+so there is no safe route cut in this integration yet. Integrate/select
+mesh-connect or provide a core-backed adapter, migrate all CA consumers and
+routes to the core owner, and preserve rollback through the key store's legacy
+export before marking this C6/G-core blocker complete.
+
+**Mesh-connect ABI 1.1 checkpoint (2026-12-17):** the isolated candidate now
+marks the node-only TURN-credential and mesh-revocation routes with
+`principals: ["node"]`. The host returns 401 for user/admin principals before
+capability dispatch and admits node principals. Captured denied fixtures have
+no declared events or receiver effects; the host/fixture tests also assert no
+Connect/peer calls, WireGuard commands, or state changes. Same-route valid-node
+fixtures demonstrate credential/revocation delivery, while the ABI 1.0
+handler-generated error body changed to the generic edge `unauthenticated`
+401. `cargo test --offline --manifest-path ozma-mesh-connect/Cargo.toml` passed
+53 tests across eight suites. This closes the earlier ABI 1.0 fixture mismatch
+for these routes only. It does not integrate or cut over mesh-connect: the
+candidate is still outside the product Cargo workspace and catalog, ABI 1.2
+client certificates/route credentials/streaming are not yet supported by this
+manifest/host path, and CA key migration, settings/state import, and consumer
+cutover remain open. Do not infer production receiver effects from isolated
+fixtures; see the C6 GE12 comparison in `controller-migration/c6-1-node-gateway`
+for the target/principal contrast and reversal criteria.
+The product capability host boundary is covered independently by
+`cargo test --offline -p ozma-capability --test host_r5` (6 passed), including
+ABI 1.1 route-principal cases: the host refuses a user before dispatch on a
+node-only route, admits a node exactly once there, and applies the default-user
+principal rule on another route. This validates generic host enforcement, not
+mesh-connect admission in the integrated catalog;
+the isolated mesh-connect crate is still outside product feature-graph,
+catalog and runtime qualification.
+
+**C1 GE12 recipient-target check (2026-12-17):** the Rust user CRUD integration
+trace contrasts two principals against the same target: the admin reads the
+created user's record (200), while a separate read/write member principal is
+refused by the admin-scope gate (403, `insufficient_scope`) and receives no
+user fields. This is a read endpoint; no receiver-side effect applies, so this
+is authorization/response evidence only, not a write-effect claim. The
+reversal criterion is a non-admin receiving 200 or target-user fields. Verified
+by `cargo test --offline -p ozma-controller-auth
+login_and_user_crud_with_d3_and_d6` (1 passed). This strengthens C1 route
+principal evidence; it does not close the C1 append audit, credential-forward
+routes, C6, or G-core.
+  client path is unchanged. C6.1
+  is complete. An earlier C6.1-only run reported 532 pass, 8 refusals and 59
+  replacements; it is superseded by the final integrated C6 ownership gate
+  below (496 passed, 37 expected refusals, 67 replaced, zero failures).
+  Active-transfer revocation passed. An isolated whole-product
+  Python rollback in a private network namespace also passed `/health`,
+  registration/list token secrecy, registered bearer use on the node proxy,
+  and mode-0600 token-store persistence. These results close C6.1 only, not
+  G-core. The source scan now classifies shared node-header sites as
+  core-adapted or rollback-only,
+   confirms token-management routes are Rust-reserved and documents the
+   separate clipboard principal path. `cargo check -p ozma-controller` passes
+   at core minor 6 after removing a stale dispatcher flag; Python syntax and
+   contract JSON parsing pass. The final integrated C6 result is recorded
+   above. Follow-up C6.1 commits: `5c05c89a0` (registered host contract and snapshot
   removal), `a83c1f591`/`5bdc57ab3` (remove capability fallback-token sources),
   `c788f0404` (HLS gateway), `8a3911933`/`b19e73464` (registered-node
   hardware-parity gateway and ambiguity rejection), `fb5e5b0ee` (static caller
@@ -699,7 +808,7 @@ Default paths per tier:
   integration passes, and 54 targeted Python rollback/component-credential
   tests pass.
 
-  **Resume checkpoint (2026-12-16): C6.1 is still open.** The C6 gate harness
+  **Historical resume checkpoint (2026-12-16; superseded 2026-12-17):** C6.1
   is committed on `controller-migration/c6-1-node-gateway` as `16a74b031`
   (`test(controller): restore C6 ownership gate`). It keeps the Rust core as
   the state owner, runs the Python suite in the legacy capability, refuses
@@ -722,8 +831,11 @@ Default paths per tier:
 
   At pause, uncommitted C6.1 work in `/applications/data/projects/ozma-wt/ozma-c61`
   includes the test-loop bridge and core-token fixture adapter in
-  `ozma-controller/gate/c6/c6_plugin.py`, updated expected-replacement entries
-  in `ozma-controller/gate/c6/c6-expected.json`, and API changes in
+  `ozma-controller/gate/c6/c6_plugin.py`, corrected C6 expected-difference
+  entries and endpoint-specific codec response fixture
+  in `ozma-controller/gate/c6/c6-expected.json`, the AppState gateway adapter
+  coverage in `ozma-controller/gate/c6/c6_plugin.py` and
+  `test_c6_owner.py`, and API changes in
   `controller/api.py` for registered node URL validation and RPA screenshot
   error headers. Temporary diagnostic prints were removed. Review this diff
   before resuming the final gate. The latest additions after `recheck2`
@@ -735,8 +847,9 @@ Default paths per tier:
   base XML directory, then reviewing each remaining failure against C7
   conformance and the Python rollback path. Update
   `ozma-controller/gate/C6.1-NODE-HTTP-INVENTORY.md` and this plan with the
-  authoritative result. Keep C6.1 open until the full C6 gate and rollback
-  requirements pass. The main checkout is dirty with unrelated work; continue
+  authoritative result. The full integrated C6 gate and the recorded rollback
+  requirements now pass; see the 2026-12-17 result above. The main checkout is
+  dirty with unrelated work; continue
   in the C6.1 worktree.
 
 - C8 core mDNS gate **passed** on `controller-migration/c8-core-mdns`
