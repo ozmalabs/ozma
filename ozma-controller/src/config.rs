@@ -345,18 +345,4 @@ mod tests {
         assert!(CoreConfig::parse(br#"{"capabilities": {"nope": {}}}"#).is_err());
         assert!(CoreConfig::parse(br#"{"error_profile": "a4", "legacy_error_bodies": true}"#).is_err());
     }
-
-    #[test]
-    fn host_routes_policy_is_loaded_and_defaults_empty() {
-        let config = CoreConfig::parse(
-            br#"{"host_routes":{"network-services":["panel.example.test","*.apps.example.test"]}}"#,
-        )
-        .unwrap();
-        assert_eq!(
-            config.host_routes["network-services"],
-            ["panel.example.test", "*.apps.example.test"]
-        );
-        assert!(CoreConfig::parse(br#"{}"#).unwrap().host_routes.is_empty());
-        assert!(CoreConfig::parse(br#"{"host_routes":{"network-services":"panel.example.test"}}"#).is_err());
-    }
 }

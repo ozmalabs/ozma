@@ -999,10 +999,6 @@ async fn c7_core_contract_conformance() {
     let api = ozma_controller_auth::api::router(ozma_controller_auth::api::ApiState {
         auth: w.setup.auth.clone(),
         events: Arc::new(ozma_controller::core_auth::HostEvents(w.host.clone())),
-        ice_servers: Vec::new(),
-        supervisor_status_url: String::new(),
-        supervisor_status_token: String::new(),
-        audit_dir: std::path::PathBuf::new(),
     });
     let admin = w.setup.auth.issue(
         &w.user_id,
