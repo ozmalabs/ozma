@@ -709,7 +709,8 @@ but rejected by the recipient with 401 before its enrollment counter changes;
 the dedicated bearer is accepted and increments the receiver-side counter
 exactly once. The test therefore observes both target outcome and effect for
 this fixture, without implying live mesh-CA behavior or production enrollment
-parity. Reverse this result if the user principal causes an enrollment side
+parity. Verified after the fixture and assertion edits with
+`cd /applications/data/projects/ozma-wt/ozma-core-integration && cargo test -p ozma-controller --test core_auth -- --nocapture` (1 end-to-end test passed), plus `git diff --check` on both test files and this ledger. Reverse this result if the user principal causes an enrollment side
 effect or if the dedicated credential fails to reach the handler unchanged.
 The X.509 mesh CA is a concrete unresolved key-owner
 cut: Python `MeshCaIssuer` still mutates the legacy PEM pair while Rust
