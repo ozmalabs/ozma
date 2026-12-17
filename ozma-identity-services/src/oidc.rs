@@ -429,6 +429,52 @@ mod tests {
     }
 
     #[test]
+    fn max_age_requires_fresh_forwarded_authentication_time() {
+        let provider = Provider::default();
+        let config = cfg();
+        let challenge = pkce_s256(&"v".repeat(43));
+        let request = [
+            ("response_type", "code"),
+            ("client_id", "pub"),
+            ("redirect_uri", "https://rp.test/cb"),
+            ("scope", "openid"),
+            ("state", "st"),
+            ("code_challenge", challenge.as_str()),
+            ("code_challenge_method", "S256"),
+            ("max_age", "60"),
+        ];
+        let session = |auth_time| {
+            Some((
+                UserRef {
+                    mesh: "local".into(),
+                    id: "u1".into(),
+                },
+                auth_time,
+            ))
+        };
+
+        assert!(
+            matches!(provider.authorize(&config, &p(&request), "/", session(None)), Authorize::Redirect(url) if url.contains("error=login_required"))
+        );
+        assert!(
+            matches!(provider.authorize(&config, &p(&request), "/", session(Some(f64::MAX))), Authorize::Redirect(url) if url.contains("error=login_required"))
+        );
+
+        let auth_time = now().floor() - 10.0;
+        let Authorize::Redirect(url) =
+            provider.authorize(&config, &p(&request), "/", session(Some(auth_time)))
+        else {
+            panic!("fresh provider/core authentication time should authorize max_age")
+        };
+        let params = pyhttp::Query::parse(url.split_once('?').unwrap().1);
+        let code = params.get("code").unwrap();
+        let Code::Live(grant) = crate::lock(&provider.codes).get(code).unwrap().clone() else {
+            panic!("authorization must create a one-use code")
+        };
+        assert_eq!(grant.auth_time, Some(auth_time));
+    }
+
+    #[test]
     fn authorize_validation() {
         let pr = Provider::default();
         let c = cfg();
