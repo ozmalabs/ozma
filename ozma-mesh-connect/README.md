@@ -27,18 +27,15 @@ fixture advertises ABI 1.1 to exercise that supported path. The full standalone
 suite passes (53 tests across eight suites); this is not product-catalog or
 cutover evidence.
 
-Its own
-`serde_json` enables `preserve_order` and `arbitrary_precision`; the product
-workspace enables those features plus `float_roundtrip` globally. Moving the
-crate into the root workspace therefore changes dependency feature unification
-for every member and cannot be justified as a path-dependency-only edit. The
-current copy also has an unresolved ABI 1.0 node-principal mismatch: the
-process edge rejects the node-only TURN route before the capability sees it,
-and the focused full crate suite reports 11 corresponding fixture auth
-mismatches. Resolve route-principal compatibility against the shared contract
-and host policy, then run the crate tests under the product feature graph before
-catalog or runtime integration. No core catalog or product Cargo workspace
-membership was changed.
+The isolated suite now verifies the ABI 1.1 route-principal contract: user
+principals are rejected at the host edge before capability dispatch, node
+principals are admitted, and denied requests cause no recorded effects. This
+resolves the earlier ABI 1.0 fixture mismatch, but does not qualify product
+integration. Still open: run under the product feature graph, select and wire
+the capability in the integrated catalog/runtime, migrate CA consumers and
+settings/state, and exercise its ABI 1.2 routes after the host supports client
+certificates, route credentials and streaming. Keep this crate isolated until
+those checks pass; no core catalog or product workspace membership changed.
 
 ## What it does
 
