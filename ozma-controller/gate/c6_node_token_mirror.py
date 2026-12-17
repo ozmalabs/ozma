@@ -253,8 +253,11 @@ def main() -> None:
         assert lock_path.read_bytes() == lock_before
         updated = json.loads(before)
         updated["users"][0]["display_name"] = "Updated by core"
+        updated["users"][0]["password_hash"] = "core-updated-hash"
         user_path.write_text(json.dumps(updated))
-        assert mirror.get_user(core_user.id).display_name == "Updated by core"
+        refreshed = mirror.get_user(core_user.id)
+        assert refreshed.display_name == "Updated by core"
+        assert refreshed.password_hash == ""
     os.environ.pop("OZMA_CORE_USERS_FILE", None)
 
     print("PASS: node token isolation, core lifecycle forwarding, and read-only user ownership")
