@@ -12,10 +12,10 @@ path = "src/bin/ozma-keystore.rs"
 [dependencies]
 ozma-capability = { path = "../ozma-capability" }
 ozma-crypto = { path = "../ozma-crypto" }
-# Candidate SDK crate (sdk-a5 at 92d81b1), as in ozma-capability: crypto
+# Candidate SDK crate, as in ozma-capability: crypto
 # policy, registry and providers for the new formats (sealed data, scoped
 # signing domains, subkey derivation).
-ozma-crypto-suite = { path = "../../sdk-a5/rust/crates/ozma-crypto-suite" }
+ozma-crypto-suite = { path = "../vendor/ozma-sdk-candidate/rust/crates/ozma-crypto-suite" }
 
 aes-gcm = "0.10"
 argon2 = { version = "0.5", default-features = false, features = ["alloc"] }

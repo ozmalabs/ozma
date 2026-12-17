@@ -1,0 +1,29 @@
+{
+  "schema": "org.ozma.crypto-policy/1",
+  "policy_id": "ozma-sdk-default",
+  "revision": 1,
+  "description": "SDK default: post-quantum and hybrid preferred, Ed25519 accepted until the registry deprecates it, classical-only key exchange refused.",
+  "allowed": [
+    "ml-dsa-65",
+    "ml-dsa-65+ed25519",
+    "ml-dsa-87",
+    "ed25519",
+    "x25519+ml-kem-768",
+    "ml-kem-1024",
+    "ml-kem-768",
+    "xchacha20-poly1305",
+    "aes-256-gcm",
+    "chacha20-poly1305",
+    "sha-256",
+    "sha-384",
+    "sha-512",
+    "blake3",
+    "hkdf-sha256",
+    "hkdf-sha384",
+    "hmac-sha256",
+    "argon2id"
+  ],
+  "rule": {
+    "kind": "any"
+  }
+}

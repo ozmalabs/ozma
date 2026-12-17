@@ -1,4 +1,5 @@
 [workspace]
+exclude = ["vendor/ozma-sdk-candidate/rust"]
 resolver = "2"
 members = [
     "ozma-node",

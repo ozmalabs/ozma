@@ -6,14 +6,10 @@ description = "Controller capability contract (org.ozma.controller-capability/1,
 license = "AGPL-3.0-only"
 
 [dependencies]
-# Candidate SDK crates from the `controller-migration/a5-shared-crates` branch
-# (sdk-a5 at 92d81b1). Development path dependencies only: they stay candidates
-# until the SDK provenance review and two-consumer validation pass, after which
-# these become versioned dependencies on a reviewed SDK release. The paths are
-# relative to the B1 worktree layout (`ozma-wt/ozma-b1` next to `ozma-wt/sdk-a5`).
-ozma-broker-contracts = { path = "../../sdk-a5/rust/crates/ozma-broker-contracts" }
-ozma-peer-credentials = { path = "../../sdk-a5/rust/crates/ozma-peer-credentials" }
-ozma-crypto-suite = { path = "../../sdk-a5/rust/crates/ozma-crypto-suite" }
+# See vendor/ozma-sdk-candidate/README.md. No sibling worktree required.
+ozma-broker-contracts = { path = "../vendor/ozma-sdk-candidate/rust/crates/ozma-broker-contracts" }
+ozma-peer-credentials = { path = "../vendor/ozma-sdk-candidate/rust/crates/ozma-peer-credentials" }
+ozma-crypto-suite = { path = "../vendor/ozma-sdk-candidate/rust/crates/ozma-crypto-suite" }
 
 async-trait = { workspace = true }
 axum = { workspace = true, features = ["ws"] }

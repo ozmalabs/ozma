@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: MIT
+[package]
+name = "ozma-peer-credentials"
+description = "Kernel-derived peer credentials for Ozma Unix broker sockets"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+libc.workspace = true
+ozma-broker-contracts.workspace = true

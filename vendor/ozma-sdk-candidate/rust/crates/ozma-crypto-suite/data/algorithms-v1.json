@@ -1,0 +1,579 @@
+{
+  "schema": "org.ozma.crypto-suite/1",
+  "revision": 1,
+  "description": "Ozma algorithm registry and signing-domain table. Spec: prose/core/crypto-suite.md.",
+  "algorithms": [
+    {
+      "id": "ed25519",
+      "code": 1,
+      "purpose": "signature",
+      "class": "classical",
+      "status": "allowed",
+      "sizes": {
+        "public_key": 32,
+        "signature": 64,
+        "seed": 32
+      },
+      "encoding": "PureEd25519. Public key is the 32-byte RFC 8032 encoding; the seed is the 32-byte RFC 8032 secret key.",
+      "references": [
+        "RFC 8032"
+      ],
+      "transitions": [
+        {
+          "status": "deprecated",
+          "from": 1893456000
+        },
+        {
+          "status": "forbidden",
+          "from": 2082758400
+        }
+      ],
+      "notes": "Quantum-vulnerable. NIST IR 8547 (initial public draft, Tables 2 and 4) disallows it after 2035; the 2030 deprecation is an Ozma choice that makes continued use an explicit, bounded legacy opt-in."
+    },
+    {
+      "id": "ml-dsa-65",
+      "code": 2,
+      "purpose": "signature",
+      "class": "post-quantum",
+      "status": "recommended",
+      "sizes": {
+        "public_key": 1952,
+        "signature": 3309,
+        "seed": 32
+      },
+      "encoding": "ML-DSA-65, pure mode with an empty context string. The seed is the 32-byte FIPS 204 KeyGen seed xi.",
+      "references": [
+        "FIPS 204"
+      ],
+      "aliases": [
+        "ml-dsa-65-v1"
+      ],
+      "notes": "Existing Ozma and Ozmad envelopes spell this ID ml-dsa-65-v1 and keep doing so."
+    },
+    {
+      "id": "ml-dsa-44",
+      "code": 3,
+      "purpose": "signature",
+      "class": "post-quantum",
+      "status": "allowed",
+      "sizes": {
+        "public_key": 1312,
+        "signature": 2420,
+        "seed": 32
+      },
+      "encoding": "ML-DSA-44, pure mode with an empty context string. The seed is the 32-byte FIPS 204 KeyGen seed xi.",
+      "references": [
+        "FIPS 204"
+      ]
+    },
+    {
+      "id": "ml-dsa-87",
+      "code": 4,
+      "purpose": "signature",
+      "class": "post-quantum",
+      "status": "recommended",
+      "sizes": {
+        "public_key": 2592,
+        "signature": 4627,
+        "seed": 32
+      },
+      "encoding": "ML-DSA-87, pure mode with an empty context string. The seed is the 32-byte FIPS 204 KeyGen seed xi.",
+      "references": [
+        "FIPS 204"
+      ]
+    },
+    {
+      "id": "ecdsa-p256-sha256",
+      "code": 5,
+      "purpose": "signature",
+      "class": "classical",
+      "status": "allowed",
+      "sizes": {
+        "public_key": 65,
+        "signature": 64,
+        "seed": 32
+      },
+      "encoding": "ECDSA over P-256 with SHA-256. Public key is the 65-byte uncompressed SEC 1 point; signature is r || s, 32 bytes each, big-endian (not DER). The seed is the 32-byte private scalar.",
+      "references": [
+        "FIPS 186-5",
+        "SEC 1 v2",
+        "RFC 6979"
+      ],
+      "transitions": [
+        {
+          "status": "deprecated",
+          "from": 1893456000
+        },
+        {
+          "status": "forbidden",
+          "from": 2082758400
+        }
+      ],
+      "notes": "Quantum-vulnerable. NIST IR 8547 (initial public draft, Tables 2 and 4) disallows it after 2035; the 2030 deprecation is an Ozma choice that makes continued use an explicit, bounded legacy opt-in. X.509 and DER-encoded ECDSA (mesh PKI, WebTransport) are outside this ID."
+    },
+    {
+      "id": "slh-dsa-sha2-128s",
+      "code": 6,
+      "purpose": "signature",
+      "class": "post-quantum",
+      "status": "allowed",
+      "sizes": {
+        "public_key": 32,
+        "signature": 7856,
+        "seed": 48
+      },
+      "encoding": "SLH-DSA-SHA2-128s, pure mode with an empty context string. The seed is SK.seed || SK.prf || PK.seed (16 bytes each).",
+      "references": [
+        "FIPS 205"
+      ]
+    },
+    {
+      "id": "ml-dsa-65+ed25519",
+      "code": 7,
+      "purpose": "signature",
+      "class": "hybrid",
+      "status": "recommended",
+      "sizes": {
+        "public_key": 1984,
+        "signature": 3373,
+        "seed": 64
+      },
+      "encoding": "Ozma composite v1. Public key, signature and seed are the component values concatenated in ID order (ML-DSA-65 then Ed25519). Each component signs the composite message: 'ozma-composite-signature-v1' || 0x00 || u32be(len(id)) || id || message. Both components must verify.",
+      "references": [
+        "FIPS 204",
+        "RFC 8032"
+      ],
+      "components": [
+        "ml-dsa-65",
+        "ed25519"
+      ],
+      "construction": "ozma-composite-v1",
+      "notes": "Not the IETF LAMPS composite encoding (draft-ietf-lamps-pq-composite-sigs), which uses an ML-DSA context string that current providers do not expose."
+    },
+    {
+      "id": "x25519",
+      "code": 256,
+      "purpose": "kem",
+      "class": "classical",
+      "status": "allowed",
+      "sizes": {
+        "encapsulation_key": 32,
+        "decapsulation_key": 32,
+        "ciphertext": 32,
+        "shared_secret": 32
+      },
+      "encoding": "X25519 used as a KEM: the ciphertext is an ephemeral public key and the shared secret is the raw X25519 output. An all-zero output is rejected. The raw output is not uniformly random; derive keys with a KDF over a transcript that includes both public keys.",
+      "references": [
+        "RFC 7748"
+      ],
+      "transitions": [
+        {
+          "status": "deprecated",
+          "from": 1893456000
+        },
+        {
+          "status": "forbidden",
+          "from": 2082758400
+        }
+      ],
+      "notes": "Quantum-vulnerable. NIST IR 8547 (initial public draft, Tables 2 and 4) disallows it after 2035; the 2030 deprecation is an Ozma choice that makes continued use an explicit, bounded legacy opt-in."
+    },
+    {
+      "id": "ml-kem-768",
+      "code": 257,
+      "purpose": "kem",
+      "class": "post-quantum",
+      "status": "recommended",
+      "sizes": {
+        "encapsulation_key": 1184,
+        "decapsulation_key": 2400,
+        "ciphertext": 1088,
+        "shared_secret": 32,
+        "seed": 64
+      },
+      "encoding": "ML-KEM-768. The decapsulation key is the FIPS 203 encoded dk; the optional seed is d || z.",
+      "references": [
+        "FIPS 203"
+      ]
+    },
+    {
+      "id": "ml-kem-1024",
+      "code": 258,
+      "purpose": "kem",
+      "class": "post-quantum",
+      "status": "recommended",
+      "sizes": {
+        "encapsulation_key": 1568,
+        "decapsulation_key": 3168,
+        "ciphertext": 1568,
+        "shared_secret": 32,
+        "seed": 64
+      },
+      "encoding": "ML-KEM-1024. The decapsulation key is the FIPS 203 encoded dk; the optional seed is d || z.",
+      "references": [
+        "FIPS 203"
+      ]
+    },
+    {
+      "id": "x25519+ml-kem-768",
+      "code": 259,
+      "purpose": "kem",
+      "class": "hybrid",
+      "status": "recommended",
+      "sizes": {
+        "encapsulation_key": 1216,
+        "decapsulation_key": 2464,
+        "ciphertext": 1120,
+        "shared_secret": 32,
+        "seed": 32
+      },
+      "encoding": "X-Wing. Encapsulation key pk_M || pk_X, ciphertext ct_M || ct_X, shared secret SHA3-256(ss_M || ss_X || ct_X || pk_X || 5c2e2f2f5e5c). The decapsulation key is the expanded form dk_M (FIPS 203) || sk_X || pk_X; the optional 32-byte seed is the X-Wing seed.",
+      "references": [
+        "draft-connolly-cfrg-xwing-kem-11",
+        "FIPS 203",
+        "RFC 7748"
+      ],
+      "components": [
+        "ml-kem-768",
+        "x25519"
+      ],
+      "construction": "x-wing",
+      "notes": "Components are listed in encoding order. TLS uses the separately negotiated X25519MLKEM768 group, which is not this ID."
+    },
+    {
+      "id": "xchacha20-poly1305",
+      "code": 512,
+      "purpose": "aead",
+      "class": "symmetric",
+      "status": "recommended",
+      "sizes": {
+        "key": 32,
+        "nonce": 24,
+        "tag": 16
+      },
+      "encoding": "XChaCha20-Poly1305. Output is ciphertext || tag.",
+      "references": [
+        "draft-irtf-cfrg-xchacha-03",
+        "RFC 8439"
+      ]
+    },
+    {
+      "id": "chacha20-poly1305",
+      "code": 513,
+      "purpose": "aead",
+      "class": "symmetric",
+      "status": "allowed",
+      "sizes": {
+        "key": 32,
+        "nonce": 12,
+        "tag": 16
+      },
+      "encoding": "ChaCha20-Poly1305. Output is ciphertext || tag. The 96-bit nonce must not repeat under a key; use counters, not random nonces, for long-lived keys.",
+      "references": [
+        "RFC 8439"
+      ]
+    },
+    {
+      "id": "aes-256-gcm",
+      "code": 514,
+      "purpose": "aead",
+      "class": "symmetric",
+      "status": "recommended",
+      "sizes": {
+        "key": 32,
+        "nonce": 12,
+        "tag": 16
+      },
+      "encoding": "AES-256-GCM with a 96-bit nonce and 128-bit tag. Output is ciphertext || tag.",
+      "references": [
+        "NIST SP 800-38D"
+      ]
+    },
+    {
+      "id": "sha-256",
+      "code": 768,
+      "purpose": "hash",
+      "class": "symmetric",
+      "status": "recommended",
+      "sizes": {
+        "output": 32
+      },
+      "encoding": "SHA-256.",
+      "references": [
+        "FIPS 180-4"
+      ]
+    },
+    {
+      "id": "sha-384",
+      "code": 769,
+      "purpose": "hash",
+      "class": "symmetric",
+      "status": "recommended",
+      "sizes": {
+        "output": 48
+      },
+      "encoding": "SHA-384.",
+      "references": [
+        "FIPS 180-4"
+      ]
+    },
+    {
+      "id": "sha-512",
+      "code": 770,
+      "purpose": "hash",
+      "class": "symmetric",
+      "status": "recommended",
+      "sizes": {
+        "output": 64
+      },
+      "encoding": "SHA-512.",
+      "references": [
+        "FIPS 180-4"
+      ]
+    },
+    {
+      "id": "blake3",
+      "code": 771,
+      "purpose": "hash",
+      "class": "symmetric",
+      "status": "allowed",
+      "sizes": {
+        "output": 32
+      },
+      "encoding": "BLAKE3 hash mode, 32-byte output.",
+      "references": [
+        "BLAKE3 specification (2020-01-09)"
+      ],
+      "notes": "Not a NIST-approved hash. Used for content identifiers."
+    },
+    {
+      "id": "hkdf-sha256",
+      "code": 1024,
+      "purpose": "kdf",
+      "class": "symmetric",
+      "status": "recommended",
+      "sizes": {
+        "output_max": 8160,
+        "prk": 32
+      },
+      "encoding": "HKDF extract-then-expand with HMAC-SHA-256. An empty salt means HashLen zero bytes.",
+      "references": [
+        "RFC 5869"
+      ]
+    },
+    {
+      "id": "hkdf-sha384",
+      "code": 1025,
+      "purpose": "kdf",
+      "class": "symmetric",
+      "status": "recommended",
+      "sizes": {
+        "output_max": 12240,
+        "prk": 48
+      },
+      "encoding": "HKDF extract-then-expand with HMAC-SHA-384. An empty salt means HashLen zero bytes.",
+      "references": [
+        "RFC 5869"
+      ]
+    },
+    {
+      "id": "hmac-sha256",
+      "code": 1280,
+      "purpose": "mac",
+      "class": "symmetric",
+      "status": "recommended",
+      "sizes": {
+        "tag": 32,
+        "key_min": 32
+      },
+      "encoding": "HMAC-SHA-256 with an untruncated 32-byte tag. Tags are compared in constant time.",
+      "references": [
+        "RFC 2104",
+        "RFC 4231"
+      ],
+      "notes": "key_min is an Ozma policy for new keys; RFC 4231 test keys are shorter."
+    },
+    {
+      "id": "argon2id",
+      "code": 1536,
+      "purpose": "password-hash",
+      "class": "symmetric",
+      "status": "recommended",
+      "sizes": {
+        "output": 32,
+        "salt_min": 16
+      },
+      "encoding": "Argon2id v19 in a PHC string that carries its own salt and parameters.",
+      "references": [
+        "RFC 9106"
+      ],
+      "notes": "Registered so policies can name it. This SDK has no implementation; providers report it unavailable."
+    }
+  ],
+  "signing_domains": [
+    {
+      "id": "component-distribution",
+      "owner": "ozma",
+      "description": "Component release records and catalog pages; one publisher authority for both.",
+      "formats": [
+        {
+          "version": 2,
+          "framing": "suite-byte-v2",
+          "domains": [
+            "ozma-component-release-v2",
+            "ozma-component-catalog-v2"
+          ]
+        },
+        {
+          "version": 1,
+          "framing": "legacy-concat-v1",
+          "domains": [
+            "ozma-component-release-v1\u0000",
+            "ozma-component-catalog-v1\u0000"
+          ],
+          "algorithms": [
+            "ed25519"
+          ],
+          "legacy": true
+        }
+      ]
+    },
+    {
+      "id": "device-update-contract",
+      "owner": "ozma",
+      "description": "Device update contracts.",
+      "formats": [
+        {
+          "version": 2,
+          "framing": "suite-byte-v2",
+          "domains": [
+            "ozma-device-update-v2"
+          ]
+        },
+        {
+          "version": 1,
+          "framing": "legacy-concat-v1",
+          "domains": [
+            "ozma-device-update-v1\u0000"
+          ],
+          "algorithms": [
+            "ed25519"
+          ],
+          "legacy": true
+        }
+      ]
+    },
+    {
+      "id": "portable-app-publisher",
+      "owner": "ozmaos",
+      "description": "Portable-app manifest publisher signatures.",
+      "formats": [
+        {
+          "version": 3,
+          "framing": "ozmaos-profile",
+          "domains": [
+            "OZMAOS-PORTABLE-APP-MANIFEST\u0000v3\u0000"
+          ],
+          "profile": "portable-app-manifest-v3",
+          "algorithms": [
+            "ml-dsa-65"
+          ]
+        },
+        {
+          "version": 2,
+          "framing": "ozmaos-profile",
+          "domains": [
+            "ozma-portable-app-manifest-v2\u0000"
+          ],
+          "algorithms": [
+            "ed25519"
+          ],
+          "legacy": true
+        },
+        {
+          "version": 1,
+          "framing": "ozmaos-profile",
+          "domains": [
+            "ozma-portable-app-manifest-v1\u0000"
+          ],
+          "algorithms": [
+            "ed25519"
+          ],
+          "legacy": true
+        }
+      ]
+    },
+    {
+      "id": "core-generation",
+      "owner": "ozmaos",
+      "description": "Core generation descriptors (boot and update artifacts).",
+      "formats": [
+        {
+          "version": 2,
+          "framing": "ozmaos-profile",
+          "domains": [
+            "OZMAOS-CORE-GENERATION\u0000v2\u0000"
+          ],
+          "profile": "core-generation-v2",
+          "algorithms": [
+            "ml-dsa-65"
+          ]
+        },
+        {
+          "version": 1,
+          "framing": "ozmaos-profile",
+          "domains": [
+            "OZMAOS-CORE-GENERATION\u0000v1\u0000"
+          ],
+          "algorithms": [
+            "ed25519"
+          ],
+          "legacy": true
+        }
+      ]
+    },
+    {
+      "id": "trial-outcome",
+      "owner": "ozmaos",
+      "description": "Update trial health outcomes.",
+      "formats": [
+        {
+          "version": 2,
+          "framing": "ozmaos-profile",
+          "domains": [
+            "OZMAOS-TRIAL-OUTCOME\u0000v2\u0000"
+          ],
+          "profile": "core-trial-outcome-v2",
+          "algorithms": [
+            "ml-dsa-65"
+          ]
+        },
+        {
+          "version": 1,
+          "framing": "ozmaos-profile",
+          "domains": [
+            "OZMAOS-TRIAL-OUTCOME\u0000v1\u0000"
+          ],
+          "algorithms": [
+            "ed25519"
+          ],
+          "legacy": true
+        }
+      ]
+    },
+    {
+      "id": "controller-capability",
+      "owner": "ozma",
+      "description": "Controller capability manifests (org.ozma.controller-capability/1).",
+      "formats": [
+        {
+          "version": 1,
+          "framing": "algorithm-id-v1",
+          "domains": [
+            "ozma-controller-capability-v1"
+          ]
+        }
+      ]
+    }
+  ]
+}

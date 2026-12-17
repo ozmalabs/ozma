@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: MIT
+[workspace]
+resolver = "2"
+members = [
+    "crates/ozma-broker-contracts",
+    "crates/ozma-peer-credentials",
+    "crates/ozma-component-signing",
+    "crates/ozma-crypto-suite",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+# `slice::as_chunks` in ozma-component-signing needs Rust 1.88.
+rust-version = "1.88"
+license = "MIT"
+repository = "https://github.com/ozmalabs/ozma-sdk"
+
+# Version floors match the source crates' lock files (ozmaos 8fbc3f4,
+# ozma d6e7d65) so consumers resolve to the same releases they use today.
+[workspace.dependencies]
+ozma-broker-contracts = { path = "crates/ozma-broker-contracts", version = "0.1.0" }
+ozma-crypto-suite = { path = "crates/ozma-crypto-suite", version = "0.1.0", default-features = false }
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.149"
+libc = "0.2.191"
+thiserror = "1.0.69"
+semver = { version = "1.0.28", features = ["serde"] }
+sha2 = "0.10.9"
+ed25519-dalek = { version = "2.1.1", default-features = false, features = ["alloc", "zeroize"] }
+aws-lc-rs = { version = "1.19", default-features = false, features = ["aws-lc-sys"] }

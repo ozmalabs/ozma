@@ -1,0 +1,34 @@
+# Notices
+
+## Ozma interface contracts (MIT)
+
+The files under `spec/` were authored by Ozma Labs and moved from the AGPL-3.0
+runtime repository [`ozmalabs/ozma`](https://github.com/ozmalabs/ozma) at commit
+`a1291ff8f` (2026-12-02). As the copyright holder, Ozma Labs relicensed them
+under MIT for this repository:
+
+- `spec/proto/ozma/v1/*.proto` and `spec/proto/README.md`
+- `spec/schemas/device/*.json`, `spec/schemas/display/*.json`
+- `spec/prose/device-ir-*.md`, `spec/prose/display-platform*`,
+  `spec/prose/display-*.md`, `spec/prose/remote-*.md`,
+  `spec/prose/apps-architecture.md`
+
+`spec/prose/protocol/*.md` came from the retired `ozmalabs/protocol` submodule
+(also Ozma Labs authored) and is relicensed under MIT on the same basis.
+
+The Rust crates under `rust/crates/` were authored by Ozma Labs and moved from
+the AGPL-3.0 repositories below. As the copyright holder, Ozma Labs relicensed
+them under MIT for this repository:
+
+- `ozma-broker-contracts` and `ozma-peer-credentials` from `ozmaos`
+  (`contracts/broker`, `platform/unix-peer-credentials`) at commit `8fbc3f4d8`.
+- `ozma-component-signing` from `ozmalabs/ozma` (`ozma-component/src`) at
+  commit `d6e7d6537`.
+
+The reference core, profile prose, authoring schema, and synthetic conformance
+fixtures added in `v0.1.0-dev.10` are original MIT material. The profile prose
+summarizes reviewed Ozma routing and IR decisions; no runtime implementation,
+vendor catalog, or third-party standard text is included.
+
+No third-party source has been imported yet. Vendored schemas, generators or
+specifications will be listed here with their upstream licence.
