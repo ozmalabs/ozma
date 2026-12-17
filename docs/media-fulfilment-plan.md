@@ -1057,8 +1057,9 @@ the full-scan watermark is still the pre-run baseline. The scheduled full scan
 and 24-hour endpoint remain unproven; observer left untouched.
 
 **Attempt 7 latest sanitized observation (2026-12-17):** Read only the protected
-report, still mode 0600. It now contains 285 observations; the latest completed
-sync is revision 103 with zero fresh items, and the full-scan watermark remains
+report, still mode 0600. It now contains 291 observations through
+`2026-12-17T01:27:31.002790Z`; the latest completed sync is revision 103 with
+zero fresh items, and the full-scan watermark remains
 `2026-12-16T14:10:57.734195Z`. `finished_at` is null, `passed` is false, and no
 failure is recorded. The scheduled full scan (`2026-12-17T14:10:57.734195Z`) and
 24-hour observation endpoint (`2026-12-17T20:35:25.557628Z`) are still future
