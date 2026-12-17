@@ -53,6 +53,19 @@
       ]
     },
     {
+      "id": "combined-encoder-destination-feedback-loss",
+      "initial": {"owner": ["owner-A", 1], "encoder": ["nvenc-0", 1], "destination": ["sink-A", 1], "feedback": true, "confirmed": "playing", "effects": 0},
+      "steps": [
+        {"op": "enqueue", "operation": "transcode", "value": "1080p", "expected": {"accepted": [1], "effects": 0}},
+        {"op": "remove_encoder", "fallback": "software-encoder", "expected": {"cancelled": [1], "encoder": ["software-encoder", 2], "owner": ["owner-A", 1], "confirmed": "playing", "effects": 0}},
+        {"op": "enqueue", "operation": "route_audio", "value": "sink-A", "expected": {"accepted": [2], "effects": 0}},
+        {"op": "change_destination", "destination": "sink-B", "expected": {"cancelled": [2], "destination": ["sink-B", 2], "owner": ["owner-A", 1], "effects": 0}},
+        {"op": "enqueue", "operation": "pause", "value": true, "expected": {"accepted": [3], "effects": 0}},
+        {"op": "withdraw_feedback", "expected": {"cancelled": [3], "pending": [], "confirmed": "playing", "effects": 0}},
+        {"op": "enqueue", "operation": "seek", "value": 30000, "expected": {"refused": "required_owner_feedback_unavailable", "effects": 0}}
+      ]
+    },
+    {
       "id": "foreign-owner-cannot-confirm",
       "initial": {"owner": ["owner-A", 1], "encoder": ["encoder-A", 1], "destination": ["sink-A", 1], "confirmed": "playing", "effects": 0},
       "steps": [
