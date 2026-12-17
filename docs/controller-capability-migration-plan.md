@@ -901,6 +901,34 @@ KeyStore remain active consumers behind C6 shims, and registry/ZK files plus the
 default master remain at legacy paths. Those wrapped-key stores need coordinated
 migration; C6 and G-core remain open.
 
+**C6 suite diagnosis (2026-12-18):** local isolated gate run from the
+`auth-time-context` candidate using its release edge and the C6 launcher from
+that worktree. The base runs passed: state 11, token store 14, direct node API
+25, node proxy 436, auth 20, users 19, IdP 13, audit 34, MeshCA 22. The C6
+judge returned **GATE FAIL** (495 pass, 37 refused, 59 replaced, 8 failures;
+0 pre-existing). Failures are limited to: stream discovery still advertising
+a proxy for an unproxyable core-owned stream record; a direct-Python audio
+rollback assertion under core mode; direct-Python stream-URL rollback
+assertions (two); `_proxy_node_raw` assumes `HTTPError.headers` implements
+`get_content_type`, but the core gateway supplies `CIMultiDictProxy`; and four
+invalid registered-authority cases whose node metadata is supplied only to the
+Python fixture rather than the core registry. These are unclassified by the
+current C6 expectation matrix; do not treat the gate as passing or alter
+expectations without proving each behavior against the core contract.
+
+The specifically requested `test_node_api_token_direct.py` rerun completed:
+base 25 passed; raw core pytest exited 1 with 22 passes and 3 failures. The
+three failures inspect Python token fallback/header state or mutate a local
+`NodeInfo` after C6 has made the core registry authoritative. The focused C6
+judge classified those three as `replaced` and reported 27 pass, 3 replaced,
+0 failures; this explains the raw exit 1 but does not waive the full gate's
+separate eight failures. The full isolated run and artifacts are under
+`/tmp/ozma-c6-full-resume.Gzqvfz`. The `_proxy_node_raw` compatibility fix now
+reads `Content-Type` via the mapping API used by both urllib and aiohttp; its
+targeted C6 regression still needs a post-edit rerun. No other production fix
+was made. C6.1 and G-core remain blocked pending resolution and classification
+of all eight findings, full legacy rollback and integrated gateway verification.
+
 **Core auth-time provenance correction (2026-12-17):** successful local password
 login now records `authenticated_at_ms` explicitly at the password-verification
 boundary. The lower-level session-store convenience API continues to omit the
