@@ -892,9 +892,12 @@ wins; the source is retained for rollback. The legacy worker receives
 `OZMA_CORE_USERS_FILE`, so Connect sync, IdP and SSH-bastion readers use the same
 file instead of a stale copy. The core-auth fixture verifies the worker's active
 JWT path and that the worker uses the core users path; the HTTP test verifies the
-admin user was created in core state and no legacy users file was recreated.
-This covers the shared file and worker readers only; Python API routes and other
-user-store mutations have not been fully delegated to core RPCs. C6 and G-core
+admin record was imported byte-for-byte into core state and the legacy source
+remained unchanged for rollback. The integration now seeds an existing admin record, verifies byte-identical
+first-start import and legacy-source retention, and checks that the worker reads
+the core path. This covers the shared file and worker readers only; Python API
+routes and other user-store mutations have not been fully delegated to core RPCs.
+C6 and G-core
 remain open. The default master, registry and ZK stores remain at their existing
 paths; moving master alone would strand registry/ZK envelopes, so those key files
 need coordinated migration.
