@@ -179,9 +179,13 @@ async fn core_authenticates_and_forwards_identity() {
     assert_eq!((s, b["detail"]["code"].as_str()), (401, Some("mesh_node_token_required")));
     assert_eq!(send(c.get(format!("{base}/echo")).bearer_auth("node-tok-1")).await.0, 401);
 
-    // A capability-verified credential is carried to the handler.
-    let (s, b) = send(c.post(format!("{base}/api/v1/mesh/ca/enroll")).bearer_auth("one-time-enroll")).await;
-    assert_eq!((s, b["authorization"].clone(), b["principal"].clone()), (200, json!(["Bearer one-time-enroll"]), Value::Null));
+    // A capability credential is checked by its recipient, not accepted as a
+    // user identity. A user JWT reaches this handler but has no enrollment
+    // effect; the dedicated one-time token succeeds exactly once.
+    let (s, denied) = send(c.post(format!("{base}/api/v1/mesh/ca/enroll")).bearer_auth(&admin)).await;
+    assert_eq!((s, denied["detail"].as_str()), (401, Some("Invalid enrollment credential")));
+    let (s, accepted) = send(c.post(format!("{base}/api/v1/mesh/ca/enroll")).bearer_auth("one-time-enroll")).await;
+    assert_eq!((s, accepted["authorization"].clone(), accepted["principal"].clone(), accepted["enrollments"].as_u64()), (200, json!(["Bearer one-time-enroll"]), Value::Null, Some(1)));
 
     // EDGE-WS-AUTH: ?token= checked at the upgrade and removed.
     let url = format!("ws://{}/api/v1/events", controller.local_addr);

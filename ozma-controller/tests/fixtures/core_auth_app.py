@@ -34,9 +34,19 @@ async def turn(request: Request):
     return seen(request)
 
 
+_enrollments = 0
+
 @app.post('/api/v1/mesh/ca/enroll')
 async def enroll(request: Request):
-    return seen(request)
+    global _enrollments
+    observation = seen(request)
+    if observation['authorization'] != ['Bearer one-time-enroll']:
+        from fastapi.responses import JSONResponse
+        return JSONResponse({'detail': 'Invalid enrollment credential'}, status_code=401)
+    _enrollments += 1
+    observation['enrollments'] = _enrollments
+    return observation
+
 
 
 @app.get('/api/v1/pairing')
