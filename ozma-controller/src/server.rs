@@ -291,11 +291,12 @@ pub async fn start(config: Config) -> anyhow::Result<Controller> {
         host: host_cell.clone(),
         state_dir: &layout.state,
         controller_dir: &controller_dir,
+        core_state_dir: &layout.state.join("core"),
         plan_settings,
         plan_leases,
         nodes: node_access.clone(),
         api_port: Some(config.listen.port()),
-        host_routes: BTreeMap::new(),
+        host_routes: core_config.host_routes.clone(),
     })
     .context("core services")?;
     let extensions = core_service.extensions.clone();
@@ -489,6 +490,34 @@ fn spawn_core_upkeep(core: Arc<crate::core_service::ControllerCore>, registry: A
 
 /// legacy event bus carried before ([`Descriptor::legacy_events`]) to the
 /// legacy controller's `state.events`, so its event WebSocket keeps them.
+fn legacy_event(kind: &str, data: &serde_json::Map<String, serde_json::Value>) -> serde_json::Map<String, serde_json::Value> {
+    let mut event = data.clone();
+    // `type` selects the legacy consumer and must come from the topic mapping,
+    // not capability-controlled event data.
+    event.insert("type".into(), serde_json::json!(kind));
+    event
+}
+
+#[cfg(test)]
+mod bus_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn mapped_legacy_event_type_cannot_be_overridden_by_payload() {
+        let data = serde_json::from_value(json!({
+            "type": "attacker.selected.consumer",
+            "node_id": "node-7",
+            "status": "online"
+        }))
+        .unwrap();
+        let event = legacy_event("device_discovered", &data);
+        assert_eq!(event["type"], "device_discovered");
+        assert_eq!(event["node_id"], "node-7");
+        assert_eq!(event["status"], "online");
+    }
+}
+
 fn spawn_bus_watch(host: &Host, d: &'static Descriptor, core: Arc<crate::core_service::ControllerCore>) {
     let mut events = host.subscribe_local(
         ozma_capability::manifest::TopicRef {
@@ -501,9 +530,7 @@ fn spawn_bus_watch(host: &Host, d: &'static Descriptor, core: Arc<crate::core_se
         while let Some(e) = events.recv().await {
             info!(target: "ozma_controller::audit", capability = d.id, topic = %e.topic, major = e.major, "{} core-bus event", d.id);
             if let Some((_, kind)) = d.legacy_events.iter().find(|(t, _)| *t == e.topic) {
-                let mut event = serde_json::Map::new();
-                event.insert("type".into(), serde_json::json!(kind));
-                event.extend(e.data.clone());
+                let event = legacy_event(kind, &e.data);
                 if let Err(err) = core.bridge("legacy.events.put", serde_json::json!({"event": event}), d.id).await {
                     warn!(topic = %e.topic, %err, "forwarding to the legacy event bus failed");
                 }
