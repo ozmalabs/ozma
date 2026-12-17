@@ -689,6 +689,19 @@ C6 state/event/audit shims, remaining auth/key ownership, contract cutovers and
 the synthetic
 differential lifecycle replay.
 
+**INT-2 edge-forward handle deadline regression (2026-12-17):** the current
+integrated candidate's `NodeAccess::fetch` now bounds the HTTP fetch by the
+handle's remaining lifetime instead of extending it to a minimum timeout. The
+`int2_edge_forward` real-edge test gives the stalled-node request a one-second
+handle, verifies the node received the request, and asserts the edge returns
+502 within a three-second outer deadline. `CARGO_BUILD_JOBS=1 cargo test -p
+ ozma-controller --test int2_edge_forward edge_forward_reaches_the_node_and_never_relays_401 -- --nocapture`
+passed (1 test). The same integration test exercises streaming, node-auth
+rejection, typed 404 mapping, out-of-prefix refusal, optional browser session,
+and capability lifecycle events. This is a focused fake-node loopback test;
+it does not qualify G-core, live nodes, revocation races after headers, or
+whole-product rollback. The Python controller remains production.
+
 **GE12 auth recipient-target refresh (2026-12-17):** the integrated
 `ozma-controller/tests/core_auth.rs` real-edge test contrasts member self-update
 with the same principal targeting the admin user: the member request is 403,
