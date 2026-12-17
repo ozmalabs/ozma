@@ -1,13 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! One arm per manifest route (`api.py` IdP and Vaultwarden handlers), plus
-//! the proposed `auth.authorize.public` (`GET /auth/authorize`, README
-//! IDS-AUTHORIZE), which the shipped manifest does not route.
+//! One arm per identity-services route retained after core-owned login,
+//! logout and JWKS routes were removed.
 //!
-//! The edge (A4.4) authenticates `browser_session` routes
-//! (`auth.userinfo.read`, `auth.logout.read`) by the `ozma_session` cookie
-//! through `idp.validate_session` and forwards the user principal with
-//! `session` (the cookie value) and `auth_method: browser_session`; the
-//! cookie itself never arrives. Legacy read the cookie in the handler.
+//! The edge authenticates optional browser sessions on OIDC routes from the
+//! core-owned session store; identity-services never reads the cookie.
 
 use bytes::Bytes;
 use ozma_capability::context::{AuthMethod, HttpContext};
@@ -17,7 +13,7 @@ use serde_json::{json, Map, Value};
 
 use crate::config::IdpConfig;
 use crate::cookies;
-use crate::core::{self, AuthFail, UserRef};
+use crate::core::{self, UserRef};
 use crate::federation::Callback;
 use crate::form::Form;
 use crate::oidc::{self, Authorize};
@@ -26,7 +22,7 @@ use crate::page;
 use crate::pydantic;
 use crate::pyhttp;
 use crate::request::Req;
-use crate::util::{now, B64};
+use crate::util::B64;
 use crate::IdentityServices;
 
 /// Route IDs.
@@ -35,14 +31,10 @@ pub const VAULT_BACKUP_PATHS: &str = "vault.backup-paths.read";
 pub const VAULT_OIDC: &str = "vault.oidc.admin";
 pub const VAULT_STATUS: &str = "vault.status.read";
 pub const CALLBACK: &str = "auth.callback.provider.public";
-pub const JWKS: &str = "auth.jwks.public";
 pub const LOGIN: &str = "auth.login.public";
 pub const SOCIAL: &str = "auth.login.provider.public";
-pub const LOGOUT: &str = "auth.logout.read";
 pub const TOKEN: &str = "auth.token.public";
-pub const USERINFO: &str = "auth.userinfo.read";
-/// Proposed (not in the contract): `GET /auth/authorize`, `auth: none` with
-/// an optional browser session (README, needs from the edge).
+pub const USERINFO: &str = "auth.userinfo.public";
 pub const AUTHORIZE: &str = "auth.authorize.public";
 
 /// The largest form body read (login, token).
@@ -56,6 +48,7 @@ pub struct Who {
     pub principal: Option<String>,
     pub session: Option<String>,
     pub auth_method: Option<AuthMethod>,
+    pub authenticated_at_ms: Option<u64>,
 }
 
 impl Who {
@@ -64,6 +57,7 @@ impl Who {
             principal: c.principal.as_ref().map(|p| p.id.as_wire().to_string()),
             session: c.session.as_ref().map(|s| s.as_wire().to_string()),
             auth_method: c.auth_method,
+            authenticated_at_ms: None,
         }
     }
 
@@ -113,15 +107,14 @@ fn login_page(cfg: &IdpConfig, error: &str, redirect_to: &str) -> Out {
     html(200, page::login_page(error, redirect_to, &providers))
 }
 
-/// The client address for the session record (`request.client.host`).
-fn client_ip(req: &Req) -> String {
-    req.header("x-forwarded-for").and_then(|v| v.split(',').next()).map(|s| s.trim().to_string()).unwrap_or_default()
-}
-
-/// A new session for `user` and the 303 that sets its cookie.
-fn sign_in(svc: &IdentityServices, cfg: &IdpConfig, user: &UserRef, ip: &str, redirect_to: &str) -> Out {
-    let sid = svc.shared.sessions.create(&user.id, ip, cfg.session_ttl_seconds as f64);
-    redirect(303, redirect_to, &[cookies::session_cookie(&sid, cfg.session_ttl_seconds, cfg.secure_cookie())])
+/// A new core-owned session for `user` and the 303 that sets its cookie.
+async fn sign_in(core: &CoreClient, cfg: &IdpConfig, user: &UserRef, auth_method: &str, authenticated_at_ms: Option<u64>, redirect_to: &str) -> Out {
+    let expires_ms = u64::try_from(cfg.session_ttl_seconds).ok().and_then(|seconds| seconds.checked_mul(1000));
+    let (sid, max_age) = match core::create_session(core, &user.id, auth_method, authenticated_at_ms, expires_ms).await {
+        Ok(session) => session,
+        Err(e) => return core_unavailable(&e),
+    };
+    redirect(303, redirect_to, &[cookies::session_cookie(&sid, max_age.min(i64::MAX as u64) as i64, cfg.secure_cookie())])
 }
 
 /// `{sub, preferred_username, name, email}` from a `userView`
@@ -163,39 +156,11 @@ pub async fn dispatch(svc: &IdentityServices, core: &CoreClient, mut req: Req, w
             let base = cfg.public_origin.clone().unwrap_or_else(|| format!("http://{}", req.header("host").unwrap_or("localhost")));
             Out::model(oidc::minimal_discovery(&base))
         }
-        (JWKS, "GET") => {
-            if !cfg.enabled {
-                return not_enabled();
-            }
-            match core::public_keys(core).await {
-                Ok(keys) => Out::model(json!({"keys": crate::jose::jwks(&core::jwt_keys(&keys, now()))})),
-                Err(e) => core_unavailable(&e),
-            }
-        }
         (LOGIN, "GET") => {
             if !cfg.enabled {
                 return not_enabled();
             }
             login_page(&cfg, req.query.get("error").unwrap_or(""), req.query.get("redirect_to").unwrap_or("/"))
-        }
-        (LOGIN, "POST") => {
-            if !cfg.enabled {
-                return not_enabled();
-            }
-            let body = match req.read_bounded(FORM_LIMIT, "Request body too large", None).await {
-                Ok(b) => b,
-                Err(o) => return o,
-            };
-            let form = Form::parse(req.header("content-type"), &body);
-            let username = form.get("username").unwrap_or("").to_string();
-            let password = zeroize::Zeroizing::new(form.get("password").unwrap_or("").to_string());
-            let redirect_to = page::safe_redirect(form.get("redirect_to").unwrap_or("/"));
-            match core::authenticate(core, &username, &password).await {
-                Ok(user) if user.mesh == svc.shared.config.mesh => sign_in(svc, &cfg, &user, &client_ip(&req), &redirect_to),
-                Ok(_) | Err(AuthFail::Denied) => login_page(&cfg, "Invalid username or password", &redirect_to),
-                Err(AuthFail::Throttled) => login_page(&cfg, "Too many sign-in attempts. Try again later.", &redirect_to),
-                Err(AuthFail::Core(e)) => core_unavailable(&e),
-            }
         }
         (SOCIAL, "GET") => {
             if !cfg.enabled {
@@ -212,17 +177,10 @@ pub async fn dispatch(svc: &IdentityServices, core: &CoreClient, mut req: Req, w
             let provider = req.segment(2);
             match svc.shared.federation.callback(&cfg, core, &svc.shared.config.mesh, &provider, &req.query).await {
                 Callback::Page { error, redirect_to } => login_page(&cfg, &error, &redirect_to),
-                Callback::SignIn { user, redirect_to } => sign_in(svc, &cfg, &user, &client_ip(&req), &redirect_to),
+                Callback::SignIn { user, redirect_to, authenticated_at_ms } => {
+                    sign_in(core, &cfg, &user, &format!("federated:{provider}"), authenticated_at_ms, &redirect_to).await
+                },
             }
-        }
-        (LOGOUT, "POST") => {
-            if !cfg.enabled {
-                return not_enabled();
-            }
-            if let Some(sid) = who.browser_session() {
-                svc.shared.sessions.revoke(sid);
-            }
-            redirect(303, "/auth/login", &[cookies::deletion_cookie(now(), cfg.secure_cookie())])
         }
         (TOKEN, "POST") => {
             if !cfg.enabled {
@@ -247,7 +205,7 @@ pub async fn dispatch(svc: &IdentityServices, core: &CoreClient, mut req: Req, w
             if !cfg.enabled {
                 return not_enabled();
             }
-            if let Some(id) = &who.principal {
+            if let Some(id) = who.principal.as_ref().filter(|_| who.browser_session().is_some()) {
                 let user = UserRef { mesh: svc.shared.config.mesh.clone(), id: id.clone() };
                 return match core::user_get(core, &user).await {
                     Ok(Some(view)) => Out::Json { status: 200, value: userinfo_claims(&view, id), unencodable: false },
@@ -277,10 +235,9 @@ pub async fn dispatch(svc: &IdentityServices, core: &CoreClient, mut req: Req, w
             if !cfg.enabled {
                 return not_enabled();
             }
-            let session = who.browser_session().and_then(|sid| {
-                let user = svc.shared.sessions.validate(sid)?;
-                // The edge context provides no verified authentication time.
-                Some((UserRef { mesh: svc.shared.config.mesh.clone(), id: user }, None))
+            let session = who.browser_session().and_then(|_| {
+                let id = who.principal.as_ref()?;
+                Some((UserRef { mesh: svc.shared.config.mesh.clone(), id: id.clone() }, who.authenticated_at_ms.map(|ms| ms as f64 / 1000.0)))
             });
             let target = if req.raw_query.is_empty() { "/auth/authorize".to_string() } else { format!("/auth/authorize?{}", req.raw_query) };
             match svc.shared.oidc.authorize(&cfg, &req.query.0, &target, session) {

@@ -13,19 +13,21 @@ use support::*;
 fn manifest_deltas_are_the_documented_ones() {
     let c = fixture("contract-manifest.json")["manifest"].clone();
     let m = read_json("manifest.json")["manifest"].clone();
-    for k in ["id", "contract", "provides", "routes", "events", "resources", "dispatch", "origin"] {
+    for k in ["id", "provides", "events", "resources", "dispatch", "origin"] {
         assert_eq!(m[k], c[k], "{k}");
     }
     assert_eq!(m["implementation"], "rust-process");
+    assert_eq!(m["contract"], json!({"major": 1, "minor": 4}));
+    assert_eq!(m["requires"][0]["min_minor"], 5);
+    let routes = m["routes"].as_array().unwrap();
+    assert_eq!(routes.len(), 10, "core owns browser logout, password login, and JWKS");
+    assert!(!routes.iter().any(|r| r["id"] == "auth.logout.read" || r["id"] == "auth.jwks.public"));
+    assert!(routes.iter().any(|r| r["id"] == "auth.authorize.public" && r["browser_session"] == "optional"));
+    assert!(routes.iter().any(|r| r["id"] == "auth.userinfo.public" && r["browser_session"] == "optional" && r["credential"]["kind"] == "oidc_access_token"));
     assert_eq!(m["entrypoint"], "ozma-identity-services-capability");
     assert!(m.get("worker_group").is_none(), "worker_group is python-process only");
-    let want: Vec<&str> = c["requires"][0]["methods"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
     let got: Vec<&str> = m["requires"][0]["methods"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
-    let extra: Vec<&str> = got.iter().copied().filter(|x| !want.contains(x)).collect();
-    assert!(want.iter().all(|x| got.contains(x)));
-    assert_eq!(extra, ["identity.sign", "secrets.close", "secrets.seal", "secrets.unseal"]);
-    assert_eq!(m["requires"][0]["min_minor"], c["requires"][0]["min_minor"]);
-    assert_eq!(c["routes"].as_array().unwrap().len(), 11);
+    assert_eq!(got, ["sessions.create", "identity.public_keys", "identity.sign", "secrets.close", "secrets.open", "secrets.seal", "secrets.unseal", "settings.get", "users.get"]);
 }
 
 fn required(schema: &Value, def: &str) -> Vec<String> {

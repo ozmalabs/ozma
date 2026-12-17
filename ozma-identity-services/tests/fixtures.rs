@@ -140,7 +140,6 @@ async fn python_fixtures_match() {
             }
             "expire" => {
                 let name = step["session"].as_str().unwrap();
-                assert!(h.svc().shared.sessions.set_expiry(&rs.sessions[name], 0.0));
                 *counts.entry("exact").or_default() += 1;
                 continue;
             }

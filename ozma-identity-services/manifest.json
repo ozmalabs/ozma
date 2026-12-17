@@ -5,7 +5,7 @@
     "version": "0.1.0",
     "contract": {
       "major": 1,
-      "minor": 1
+      "minor": 4
     },
     "implementation": "rust-process",
     "origin": {
@@ -23,9 +23,9 @@
       {
         "contract": "org.ozma.controller.core",
         "major": 1,
-        "min_minor": 4,
+        "min_minor": 5,
         "methods": [
-          "extensions.register",
+          "sessions.create",
           "identity.public_keys",
           "identity.sign",
           "secrets.close",
@@ -33,7 +33,6 @@
           "secrets.seal",
           "secrets.unseal",
           "settings.get",
-          "users.authenticate",
           "users.get"
         ]
       }
@@ -85,20 +84,10 @@
         "kind": "http"
       },
       {
-        "id": "auth.jwks.public",
-        "path": "/auth/jwks",
-        "methods": [
-          "GET"
-        ],
-        "auth": "none",
-        "kind": "http"
-      },
-      {
         "id": "auth.login.public",
         "path": "/auth/login",
         "methods": [
-          "GET",
-          "POST"
+          "GET"
         ],
         "auth": "none",
         "kind": "http"
@@ -113,31 +102,52 @@
         "kind": "http"
       },
       {
-        "id": "auth.logout.read",
-        "path": "/auth/logout",
-        "methods": [
-          "POST"
-        ],
-        "scope": "read",
-        "kind": "http"
-      },
-      {
         "id": "auth.token.public",
         "path": "/auth/token",
         "methods": [
           "POST"
         ],
         "auth": "none",
-        "kind": "http"
+        "kind": "http",
+        "credential": {
+          "kind": "oauth_client",
+          "sources": [
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
       },
       {
-        "id": "auth.userinfo.read",
+        "id": "auth.userinfo.public",
         "path": "/auth/userinfo",
         "methods": [
           "GET"
         ],
-        "scope": "read",
-        "kind": "http"
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "oidc_access_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "authorization",
+              "scheme": "bearer"
+            }
+          ]
+        },
+        "browser_session": "optional"
+      },
+      {
+        "id": "auth.authorize.public",
+        "path": "/auth/authorize",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "browser_session": "optional"
       }
     ],
     "events": {

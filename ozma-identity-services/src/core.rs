@@ -117,6 +117,24 @@ pub async fn user_get(core: &CoreClient, user: &UserRef) -> Result<Option<Value>
     }
 }
 
+/// `sessions.create` for an authenticated federated user. Authentication
+/// time is passed only when verified by the provider's signed ID token.
+pub async fn create_session(core: &CoreClient, user_id: &str, auth_method: &str, authenticated_at_ms: Option<u64>, expires_ms: Option<u64>) -> Result<(String, u64), FaultError> {
+    let mut args = serde_json::Map::new();
+    args.insert("user_id".into(), json!(user_id));
+    args.insert("auth_method".into(), json!(auth_method));
+    if let Some(time) = authenticated_at_ms {
+        args.insert("authenticated_at_ms".into(), json!(time));
+    }
+    if let Some(expires) = expires_ms {
+        args.insert("expires_ms".into(), json!(expires));
+    }
+    let result = call(core, "sessions.create", Value::Object(args)).await?;
+    let id = result.get("session_id").and_then(Value::as_str).filter(|id| !id.is_empty()).ok_or_else(|| missing("session_id"))?;
+    let max_age = result.get("max_age_seconds").and_then(Value::as_u64).filter(|age| *age > 0).ok_or_else(|| missing("max_age_seconds"))?;
+    Ok((id.to_owned(), max_age))
+}
+
 /// `identity.public_keys`.
 pub async fn public_keys(core: &CoreClient) -> Result<Vec<Value>, FaultError> {
     let v = call(core, "identity.public_keys", json!({})).await?;

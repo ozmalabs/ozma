@@ -36,7 +36,7 @@ use ozma_identity_services::cookies::SetCookie;
 use ozma_identity_services::util::{b64url, unhex, B64};
 use ozma_identity_services::vault::RecordingRuntime;
 use ozma_identity_services::{Config, IdentityServices};
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 
 pub const CAP: &str = "identity-services";
 pub const CONTRACT: &str = "org.ozma.controller.identity-services";
@@ -110,6 +110,7 @@ pub struct CoreState {
     /// Leases the serving manifest declares (secret kind).
     pub leases: Vec<String>,
     pub failures: HashMap<String, usize>,
+    pub sessions: HashMap<String, String>,
     pub throttle_after: usize,
 }
 
@@ -158,6 +159,7 @@ impl MockCore {
                 sign_down: false,
                 leases: vec!["vault-admin-token".into(), "vault-oidc-client-secret".into()],
                 failures: HashMap::new(),
+                sessions: HashMap::new(),
                 throttle_after: 10,
             })),
         }
@@ -270,6 +272,21 @@ impl CoreService for MockCore {
                         Err(FaultError::new(Fault::Denied, "invalid credentials"))
                     }
                 }
+            }
+            "sessions.create" => {
+                if caller != "identity-services" {
+                    return Err(FaultError::new(Fault::Denied, "allow-list"));
+                }
+                let user_id = s("user_id");
+                let mut st = self.state.lock().unwrap();
+                if !st.users.iter().any(|u| u.id == user_id) {
+                    return Err(FaultError::new(Fault::NotFound, "no such user"));
+                }
+                let mut bytes = [0u8; 32];
+                getrandom::getrandom(&mut bytes).unwrap();
+                let sid = crate::support::b64url(&bytes);
+                st.sessions.insert(sid.clone(), user_id);
+                Ok(json!({"session_id": sid, "max_age_seconds": 3600, "expires_at_ms": 1_700_000_000_000_u64}))
             }
             "users.get" => {
                 let r = args.get("user").ok_or_else(|| bad("user"))?;
@@ -586,9 +603,8 @@ impl Capability for Probe {
 }
 
 impl Probe {
-    pub async fn validate(&self, session_id: &str) -> Result<Value, FaultError> {
-        let core = self.core.lock().unwrap().clone().unwrap();
-        core.call(CONTRACT, 1, "idp.validate_session", json!({"session_id": session_id})).await
+    pub async fn validate(&self, _session_id: &str) -> Result<Value, FaultError> {
+        Err(FaultError::new(Fault::Unsupported, "sessions are validated by the core edge"))
     }
 }
 
@@ -763,16 +779,10 @@ impl Harness {
         &self.probes[id]
     }
 
-    /// `idp.validate_session` as the core's extension point calls it.
+    /// The mock edge checks browser sessions from the mock core's session table.
     pub async fn validate(&self, session_id: &str) -> Value {
-        match &self.svc {
-            Some(s) => {
-                let mut a = Map::new();
-                a.insert("session_id".into(), json!(session_id));
-                s.core_callback("idp.validate_session", a).unwrap_or_else(|_| json!({"valid": false, "user_id": null}))
-            }
-            None => self.probe("network-services").validate(session_id).await.unwrap_or_else(|_| json!({"valid": false, "user_id": null})),
-        }
+        let user_id = self.core.state.lock().unwrap().sessions.get(session_id).cloned();
+        json!({"valid": user_id.is_some(), "user_id": user_id})
     }
 
     /// The edge's browser-session step (EDGE-BROWSER-SESSION): the
@@ -910,7 +920,7 @@ impl Harness {
 
 /// A browser-session caller for direct dispatch.
 pub fn who_session(user_id: &str, sid: &str) -> ozma_identity_services::handlers::Who {
-    ozma_identity_services::handlers::Who { principal: Some(user_id.into()), session: Some(sid.into()), auth_method: Some(AuthMethod::BrowserSession) }
+    ozma_identity_services::handlers::Who { principal: Some(user_id.into()), session: Some(sid.into()), auth_method: Some(AuthMethod::BrowserSession), authenticated_at_ms: None }
 }
 
 pub async fn settle() {

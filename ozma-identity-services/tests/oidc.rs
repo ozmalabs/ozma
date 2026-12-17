@@ -329,14 +329,13 @@ async fn login_redirect_and_prompt_none() {
     assert_eq!(ozma_identity_services::page::safe_redirect(&back), back, "the login page keeps it");
     // A revoked session is not signed in; prompt=none answers at the client.
     let s = sign_in(&h, "alice", "correct horse+1").await;
-    h.svc().shared.sessions.revoke(&s.sid);
     let mut none = req.clone();
     none.push(("prompt", "none"));
     let a = authorize(&h, s.who.clone(), &none).await;
     let q = query_of(a.header("location").unwrap());
     assert_eq!((q.get("error"), q.get("state")), (Some("login_required"), Some("st")));
     // A JWT caller is not a browser login.
-    let jwt = Who { principal: Some(s.user_id.clone()), session: None, auth_method: Some(ozma_capability::context::AuthMethod::Jwt) };
+    let jwt = Who { principal: Some(s.user_id.clone()), session: None, auth_method: Some(ozma_capability::context::AuthMethod::Jwt), authenticated_at_ms: None };
     assert_eq!(authorize(&h, jwt, &req).await.status, 303);
 }
 

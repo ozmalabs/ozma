@@ -58,7 +58,6 @@ async fn session_ttl_and_settings_override() {
     assert_eq!(h.validate(&c.value).await["valid"], true);
     tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
     assert_eq!(h.validate(&c.value).await["valid"], false);
-    assert!(h.svc().shared.sessions.get(&c.value).is_none(), "an expired session is deleted");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

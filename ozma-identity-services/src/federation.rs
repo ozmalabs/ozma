@@ -64,7 +64,7 @@ pub enum Callback {
     /// The login page with an error.
     Page { error: String, redirect_to: String },
     /// Sign the user in and go to `redirect_to`.
-    SignIn { user: UserRef, redirect_to: String },
+    SignIn { user: UserRef, redirect_to: String, authenticated_at_ms: Option<u64> },
 }
 
 fn prune(states: &mut HashMap<String, StateData>, t: f64) {
@@ -146,7 +146,7 @@ impl Federation {
         let Some(link) = linked else { return unlinked() };
         let user = UserRef { mesh: mesh.into(), id: link.user_id.clone() };
         match core::user_get(core, &user).await {
-            Ok(Some(_)) => Callback::SignIn { user, redirect_to },
+            Ok(Some(_)) => Callback::SignIn { user, redirect_to, authenticated_at_ms: identity.authenticated_at_ms },
             Ok(None) => unlinked(),
             Err(_) => page(format!("{title} login failed")),
         }
@@ -158,6 +158,9 @@ impl Federation {
 pub struct ExternalIdentity {
     pub subject: String,
     pub verified_email: Option<String>,
+    /// Provider-asserted end-user authentication time, after ID-token
+    /// signature and claim validation; absent for OAuth-only providers.
+    pub authenticated_at_ms: Option<u64>,
 }
 
 async fn client_secret(core: &CoreClient, p: &SocialProvider) -> Result<zeroize::Zeroizing<String>, String> {
@@ -213,7 +216,7 @@ async fn exchange(core: &CoreClient, cfg: &IdpConfig, p: &SocialProvider, code: 
             Some(Value::String(s)) if !s.is_empty() => s.clone(),
             _ => return Err("user endpoint without id".into()),
         };
-        return Ok(ExternalIdentity { subject, verified_email: None });
+        return Ok(ExternalIdentity { subject, verified_email: None, authenticated_at_ms: None });
     }
     let raw = tok.get("id_token").and_then(Value::as_str).ok_or("no id_token")?;
     let jws = Jws::parse(raw).ok_or("malformed id_token")?;
@@ -247,7 +250,17 @@ pub fn verify_claims(c: &serde_json::Map<String, Value>, p: &SocialProvider, non
     let subject = c.get("sub").and_then(Value::as_str).filter(|s| !s.is_empty()).ok_or("no sub")?.to_string();
     let verified = matches!(c.get("email_verified"), Some(Value::Bool(true))) || c.get("email_verified").and_then(Value::as_str) == Some("true");
     let verified_email = c.get("email").and_then(Value::as_str).filter(|_| verified).map(str::to_string);
-    Ok(ExternalIdentity { subject, verified_email })
+    let authenticated_at_ms = match c.get("auth_time") {
+        None => None,
+        Some(value) => {
+            let seconds = value.as_f64().filter(|seconds| seconds.is_finite() && *seconds >= 0.0).ok_or("invalid auth_time")?;
+            if seconds > t + CLOCK_SKEW || seconds * 1000.0 > u64::MAX as f64 {
+                return Err("auth_time in the future or out of range".into());
+            }
+            Some((seconds * 1000.0).floor() as u64)
+        }
+    };
+    Ok(ExternalIdentity { subject, verified_email, authenticated_at_ms })
 }
 
 #[cfg(test)]
@@ -264,7 +277,7 @@ mod tests {
         let p = google();
         let c = |v: Value| v.as_object().unwrap().clone();
         let good = json!({"iss": "https://accounts.google.com", "aud": "cid", "exp": 200.0, "iat": 100, "nonce": "n", "sub": "s", "email": "a@x", "email_verified": true});
-        assert_eq!(verify_claims(&c(good.clone()), &p, Some("n"), 150.0).unwrap(), ExternalIdentity { subject: "s".into(), verified_email: Some("a@x".into()) });
+        assert_eq!(verify_claims(&c(good.clone()), &p, Some("n"), 150.0).unwrap(), ExternalIdentity { subject: "s".into(), verified_email: Some("a@x".into()), authenticated_at_ms: None });
         for (k, v) in [("iss", json!("https://evil")), ("aud", json!("other")), ("exp", json!(10)), ("iat", json!(1000)), ("nonce", json!("m")), ("sub", json!(""))] {
             let mut b = good.clone();
             b[k] = v;
@@ -273,6 +286,13 @@ mod tests {
         let mut unverified = good.clone();
         unverified["email_verified"] = json!(false);
         assert_eq!(verify_claims(&c(unverified), &p, Some("n"), 150.0).unwrap().verified_email, None);
+        let mut authenticated = good.clone();
+        authenticated["auth_time"] = json!(123);
+        assert_eq!(verify_claims(&c(authenticated.clone()), &p, Some("n"), 150.0).unwrap().authenticated_at_ms, Some(123_000));
+        authenticated["auth_time"] = json!(211);
+        assert!(verify_claims(&c(authenticated.clone()), &p, Some("n"), 150.0).is_err(), "future auth_time is refused");
+        authenticated["auth_time"] = json!("123");
+        assert!(verify_claims(&c(authenticated), &p, Some("n"), 150.0).is_err(), "string auth_time is refused");
         let mut nononce = good;
         nononce.as_object_mut().unwrap().remove("nonce");
         assert!(verify_claims(&c(nononce), &p, Some("n"), 150.0).is_err(), "a missing nonce is a mismatch");

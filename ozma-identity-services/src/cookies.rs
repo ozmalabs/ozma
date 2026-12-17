@@ -18,7 +18,7 @@
 //! the README). Over plain http only an A4.5 edge forwards the login cookie
 //! (`set_cookie_insecure`) and the deletion.
 
-use crate::sessions::SESSION_COOKIE;
+const SESSION_COOKIE: &str = "ozma_session";
 
 /// The login cookie.
 pub fn session_cookie(session_id: &str, max_age: i64, secure: bool) -> String {

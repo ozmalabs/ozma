@@ -44,8 +44,6 @@ pub mod pyextra;
 pub mod pyhttp;
 pub mod pyjson;
 pub mod request;
-pub mod rpc;
-pub mod sessions;
 pub mod util;
 pub mod vault;
 
@@ -56,8 +54,6 @@ pub use crate::core::CONTRACT;
 /// Settings keys under the `identity-services` setting lease.
 pub const SETTING_IDP: &str = "identity-services.idp";
 pub const SETTING_VAULT: &str = "identity-services.vaultwarden";
-/// The extension point this capability contributes to.
-pub const BROWSER_SESSION_POINT: &str = "auth.browser_session";
 /// The legacy IdP configuration file in the `idp-config` storage lease.
 pub const IDP_CONFIG_FILE: &str = "idp_config.json";
 
@@ -104,7 +100,6 @@ pub struct Shared {
     pub config: Config,
     core: Mutex<Option<CoreClient>>,
     idp: Mutex<config::IdpConfig>,
-    pub sessions: sessions::SessionStore,
     pub federation: federation::Federation,
     pub oidc: oidc::Provider,
     pub vault: Arc<vault::VaultManager>,
@@ -129,7 +124,6 @@ impl IdentityServices {
             shared: Arc::new(Shared {
                 core: Mutex::new(None),
                 idp: Mutex::new(config::IdpConfig::default()),
-                sessions: sessions::SessionStore::default(),
                 federation: federation::Federation::default(),
                 oidc: oidc::Provider::default(),
                 vault,
@@ -166,8 +160,7 @@ impl IdentityServices {
         }
     }
 
-    /// Serve: read the configuration, register `idp.validate_session` at
-    /// `auth.browser_session`, start Vaultwarden.
+    /// Serve configuration and start Vaultwarden.
     async fn serve(&self, core: &CoreClient) -> Result<(), HandlerError> {
         *lock(&self.shared.core) = Some(core.clone());
         let setting = core::setting(core, SETTING_IDP).await.map_err(HandlerError::from)?;
@@ -179,9 +172,6 @@ impl IdentityServices {
         let vcfg = config::VaultConfig::from_setting(core::setting(core, SETTING_VAULT).await.map_err(HandlerError::from)?.as_ref());
         self.shared.vault.set_config(vcfg);
         self.shared.vault.load_persisted();
-        if let Err(e) = core::register_extension(core, BROWSER_SESSION_POINT, rpc::VALIDATE_SESSION).await {
-            tracing::warn!("extensions.register {BROWSER_SESSION_POINT}: {}", ozma_capability::fault::fault_name(e.fault));
-        }
         let vault = self.shared.vault.clone();
         if self.shared.config.background {
             let c = core.clone();
@@ -201,13 +191,6 @@ impl IdentityServices {
         for t in lock(&self.shared.tasks).drain(..) {
             t.abort();
         }
-    }
-
-    /// The core's extension call (`auth.browser_session` ->
-    /// `idp.validate_session`) for a core that runs in process; over IPC
-    /// the core sends `rpc` with caller `core`.
-    pub fn core_callback(&self, method: &str, args: serde_json::Map<String, Value>) -> Result<Value, HandlerError> {
-        rpc::call(self, "core", method, &args)
     }
 
     /// Dispatch a request with an explicit caller (tests, and the proposed
@@ -238,6 +221,7 @@ impl Capability for IdentityServices {
         if request.contract != CONTRACT {
             return Err(HandlerError::fault(Fault::Unsupported, "unknown contract"));
         }
-        rpc::dispatch(self, &cx, request).await
+        let _ = (cx, request);
+        Err(HandlerError::fault(Fault::Unsupported, "identity-services provides no RPC methods"))
     }
 }

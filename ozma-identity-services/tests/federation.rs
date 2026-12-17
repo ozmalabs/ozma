@@ -182,9 +182,14 @@ async fn oidc_provider_subject_link_eddsa() {
     let q = f.start("google").await;
     assert_eq!(q.get("code_challenge_method"), Some("S256"));
     let nonce = q.get("nonce").unwrap().to_string();
-    f.set_claims(claims(&f.idp.origin(), "ext-sub-1", &nonce));
+    let authenticated_at = (now() - 120.0).floor() as u64;
+    let mut provider_claims = claims(&f.idp.origin(), "ext-sub-1", &nonce);
+    provider_claims["auth_time"] = json!(authenticated_at);
+    f.set_claims(provider_claims);
     let a = f.callback("google", &format!("code=good-code&state={}", q.get("state").unwrap())).await;
     assert_eq!(signed_in_as(&f, &a).await, f.h.core.user("alice").id);
+    let create = f.h.core.calls("sessions.create").pop().unwrap();
+    assert_eq!(create["authenticated_at_ms"], json!(authenticated_at * 1000));
     let got = f.idp.take();
     let tok = got.iter().find(|r| r.target == "/token").unwrap();
     assert_eq!(tok.content_type.as_deref(), Some("application/x-www-form-urlencoded"));
@@ -205,6 +210,8 @@ async fn verified_email_link_es256() {
     f.set_claims(c.clone());
     let a = f.callback("google", &format!("code=good-code&state={}", q.get("state").unwrap())).await;
     assert_eq!(signed_in_as(&f, &a).await, f.h.core.user("gus").id);
+    let create = f.h.core.calls("sessions.create").pop().unwrap();
+    assert!(create.get("authenticated_at_ms").is_none(), "no provider auth_time means no session auth-time evidence");
     // Unverified e-mail: no link.
     let q = f.start("google").await;
     c["nonce"] = json!(q.get("nonce").unwrap());
