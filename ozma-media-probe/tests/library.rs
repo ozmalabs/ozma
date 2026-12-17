@@ -31,11 +31,14 @@ fn ffmpeg_revision_is_stable_and_build_bound() {
 fn public_gpu_order_helpers_select_pci_order_for_nvenc() {
     assert!(uses_nvenc(Some("h264_nvenc")));
     assert!(!uses_nvenc(Some("libx264")));
-    assert!(ffmpeg_command_uses_nvenc(&[
+    let command = [
         "ffmpeg".to_owned(),
         "-codec:v".to_owned(),
         "hevc_nvenc".to_owned(),
-    ]));
+    ];
+    assert!(ffmpeg_command_uses_nvenc(&command));
+    assert!(needs_pci_order(None, Some(&command)));
+    assert!(!needs_pci_order(Some("libx264"), None));
 
     let environment = nvenc_child_environment(Some("h264_nvenc"), None, None).unwrap();
     assert_eq!(

@@ -12,10 +12,11 @@ use std::ffi::{OsStr, OsString};
 const ENCODER_OPTIONS: [&str; 3] = ["-c:v", "-codec:v", "-vcodec"];
 
 /// Return whether an FFmpeg video encoder name selects NVIDIA NVENC.
+///
+/// FFmpeg encoder names are ASCII identifiers, so this ASCII case-insensitive
+/// suffix check matches Python's `str.casefold().endswith("_nvenc")` for the
+/// names accepted by the controller.
 pub fn uses_nvenc(encoder: Option<&str>) -> bool {
-    // This deliberately uses an ASCII case-insensitive suffix check. FFmpeg's
-    // encoder names are ASCII; this matches Python's casefold().endswith()
-    // behavior for the `_nvenc` suffix without allocating a folded string.
     encoder.is_some_and(|name| {
         name.get(name.len().saturating_sub("_nvenc".len())..)
             .is_some_and(|suffix| suffix.eq_ignore_ascii_case("_nvenc"))
@@ -35,12 +36,11 @@ pub fn ffmpeg_command_uses_nvenc<S: AsRef<OsStr>>(command: &[S]) -> bool {
     })
 }
 
-/// Return whether launch settings require PCI bus ordering for CUDA devices.
+/// Return whether the selected encoder or FFmpeg argv needs PCI device order.
 ///
-/// This predicate is environment-independent and does not read or copy the
-/// process environment. Callers can use it to decide whether to add
-/// `CUDA_DEVICE_ORDER=PCI_BUS_ID` to a child process environment they already
-/// construct.
+/// This predicate does not inspect or copy the process environment. It lets a
+/// process runner decide whether to set `CUDA_DEVICE_ORDER=PCI_BUS_ID` while
+/// constructing its own child environment.
 pub fn needs_pci_order(encoder: Option<&str>, command: Option<&[String]>) -> bool {
     uses_nvenc(encoder) || command.is_some_and(ffmpeg_command_uses_nvenc)
 }
@@ -96,13 +96,16 @@ mod tests {
     }
 
     #[test]
-    fn pci_order_predicate_is_environment_independent() {
+    fn pci_order_predicate_does_not_require_an_environment_map() {
+        let nvenc_command = vec!["-c:v".to_owned(), "hevc_nvenc".to_owned()];
+        let cpu_command = vec!["-c:v".to_owned(), "libx264".to_owned()];
+
+        assert!(needs_pci_order(Some("h264_nvenc"), None));
         assert!(needs_pci_order(Some("hevc_nvenc"), None));
-        assert!(needs_pci_order(
-            None,
-            Some(&["-c:v".into(), "av1_nvenc".into()])
-        ));
+        assert!(needs_pci_order(None, Some(&["-c:v".into(), "av1_nvenc".into()])));
+        assert!(needs_pci_order(None, Some(&nvenc_command)));
         assert!(!needs_pci_order(Some("libx264"), None));
+        assert!(!needs_pci_order(None, Some(&cpu_command)));
         assert!(!needs_pci_order(None, None));
     }
 
