@@ -1,0 +1,1856 @@
+{
+ "source": {
+  "controller_inventory_sha256": "df0b107838e501567b5bdab307ac2f2fd442326f818f44235b53234f3ccba618",
+  "app": "controller/api.py build_app(AppState, ScenarioManager, auth_config=AuthConfig(enabled=True), user_manager=UserManager, idp=IdentityProvider(IdPConfig(issuer, Google, GitHub, session_ttl 3600), UserManager, jwt_keypair), vaultwarden=VaultwardenManager, jwt_keypair)",
+  "manifest_routes": 11,
+  "issuers": {
+   "http": "http://ctrl.example.test",
+   "https": "https://ctrl.example.test"
+  },
+  "social_providers": [
+   {
+    "type": "google",
+    "client_id": "google-client",
+    "client_secret": "google-secret"
+   },
+   {
+    "type": "github",
+    "client_id": "github-client",
+    "client_secret": "github-secret"
+   }
+  ],
+  "session_ttl_seconds": 3600
+ },
+ "users": [
+  {
+   "id": "74664d93-7d14-49f5-bedf-7a3859597f77",
+   "username": "alice",
+   "display_name": "Alice Example",
+   "password": "correct horse+1",
+   "email": "alice@example.test",
+   "role": "owner"
+  },
+  {
+   "id": "d2a5b572-62c0-400b-a476-9bf8f6591c5b",
+   "username": "bob",
+   "display_name": "Bob",
+   "password": "bob-pw",
+   "email": "",
+   "role": "member"
+  },
+  {
+   "id": "03243766-5abb-49d0-a6d1-15cb4c1db1e4",
+   "username": "gus",
+   "display_name": "Gus Guest",
+   "password": "gus-pw",
+   "email": "gus@example.test",
+   "role": "guest"
+  }
+ ],
+ "principals": {
+  "read": {
+   "subject": "fixture-read",
+   "scopes": [
+    "read"
+   ]
+  },
+  "write": {
+   "subject": "fixture-write",
+   "scopes": [
+    "read",
+    "write"
+   ]
+  },
+  "admin": {
+   "subject": "fixture-admin",
+   "scopes": [
+    "admin"
+   ]
+  },
+  "alice": {
+   "subject": "74664d93-7d14-49f5-bedf-7a3859597f77",
+   "scopes": [
+    "read",
+    "write",
+    "admin"
+   ]
+  }
+ },
+ "vault": {
+  "health_port": 45181,
+  "docker": [
+   [
+    "docker",
+    "info"
+   ],
+   [
+    "docker",
+    "inspect",
+    "--format",
+    "{{.State.Running}}|{{.Id}}",
+    "ozma-vaultwarden"
+   ],
+   [
+    "docker",
+    "rm",
+    "-f",
+    "ozma-vaultwarden"
+   ],
+   [
+    "docker",
+    "run",
+    "-d",
+    "--name",
+    "ozma-vaultwarden",
+    "--restart",
+    "unless-stopped",
+    "-v",
+    "/tmp/ozma-identity-services-fixtures-r9_w94c8/http/vw-data:/data",
+    "-p",
+    "127.0.0.1:45181:45181",
+    "-e",
+    "ROCKET_PORT=45181",
+    "-e",
+    "ADMIN_TOKEN=h_j2SMBqkbqDYC6VySB3nSuaga2pOTjwHpRNwjHEqqg",
+    "-e",
+    "WEBSOCKET_ENABLED=true",
+    "-e",
+    "SIGNUPS_ALLOWED=false",
+    "-e",
+    "ORG_CREATION_USERS=",
+    "vaultwarden/server:latest"
+   ]
+  ],
+  "admin_token": "h_j2SMBqkbqDYC6VySB3nSuaga2pOTjwHpRNwjHEqqg",
+  "data_dir": "/tmp/ozma-identity-services-fixtures-r9_w94c8/http/vw-data",
+  "controller_dir": "/tmp/ozma-identity-services-fixtures-r9_w94c8/http",
+  "health_hits": [
+   "/alive"
+  ]
+ },
+ "steps": [
+  {
+   "kind": "http",
+   "id": "off-discovery-read",
+   "scenario": "off",
+   "family": "discovery",
+   "method": "GET",
+   "path": "/.well-known/openid-configuration",
+   "query": null,
+   "body": null,
+   "content_type": null,
+   "principal": "read",
+   "cookie": null,
+   "save_cookie": null,
+   "bind_state": null,
+   "query_template": null,
+   "response": {
+    "status": 200,
+    "content_type": "application/json",
+    "body": "{\"issuer\":\"http://testserver\",\"authorization_endpoint\":\"http://testserver/auth/login\",\"token_endpoint\":\"http://testserver/api/v1/auth/token\",\"jwks_uri\":\"http://testserver/auth/jwks\",\"response_types_supported\":[\"code\"],\"subject_types_supported\":[\"public\"],\"id_token_signing_alg_values_supported\":[\"EdDSA\"]}"
+   }
+  },
+  {
+   "kind": "http",
+   "id": "off-discovery-anon",
+   "scenario": "off",
+   "family": "discovery",
+   "method": "GET",
+   "path": "/.well-known/openid-configuration",
+   "query": null,
+   "body": null,
+   "content_type": null,
+   "principal": null,
+   "cookie": null,
+   "save_cookie": null,
+   "bind_state": null,
+   "query_template": null,
+   "response": {
+    "status": 200,
+    "content_type": "application/json",
+    "body": "{\"issuer\":\"http://testserver\",\"authorization_endpoint\":\"http://testserver/auth/login\",\"token_endpoint\":\"http://testserver/api/v1/auth/token\",\"jwks_uri\":\"http://testserver/auth/jwks\",\"response_types_supported\":[\"code\"],\"subject_types_supported\":[\"public\"],\"id_token_signing_alg_values_supported\":[\"EdDSA\"]}"
+   }
+  },
+  {
+   "kind": "http",
+   "id": "off-jwks",
+   "scenario": "off",
+   "family": "off",
+   "method": "GET",
+   "path": "/auth/jwks",
+   "query": null,
+   "body": null,
+   "content_type": null,
+   "principal": null,
+   "cookie": null,
+   "save_cookie": null,
+   "bind_state": null,
+   "query_template": null,
+   "response": {
+    "status": 404,
+    "content_type": "application/json",
+    "body": "{\"detail\":\"IdP not enabled\"}"
+   }
+  },
+  {
+   "kind": "http",
+   "id": "off-login-page",
+   "scenario": "off",
+   "family": "off",
+   "method": "GET",
+   "path": "/auth/login",
+   "query": null,
+   "body": null,
+   "content_type": null,
+   "principal": null,
+   "cookie": null,
+   "save_cookie": null,
+   "bind_state": null,
+   "query_template": null,
+   "response": {
+    "status": 404,
+    "content_type": "application/json",
+    "body": "{\"detail\":\"IdP not enabled\"}"
+   }
+  },
+  {
+   "kind": "http",
+   "id": "off-login-post",
+   "scenario": "off",
+   "family": "off",
+   "method": "POST",
+   "path": "/auth/login",
+   "query": null,
+   "body": "username=alice&password=correct+horse%2B1&redirect_to=%2Fhome",
+   "content_type": "application/x-www-form-urlencoded",
+   "principal": null,
+   "cookie": null,
+   "save_cookie": null,
+   "bind_state": null,
+   "query_template": null,
+   "response": {
+    "status": 404,
+    "content_type": "application/json",
+    "body": "{\"detail\":\"IdP not enabled\"}"
+   }
+  },
+  {
+   "kind": "http",
+   "id": "off-social",
+   "scenario": "off",
+   "family": "off",
+   "method": "GET",
+   "path": "/auth/login/google",
+   "query": null,
+   "body": null,
+   "content_type": null,
+   "principal": null,
+   "cookie": null,
+   "save_cookie": null,
+   "bind_state": null,
+   "query_template": null,
+   "response": {
+    "status": 404,
+    "content_type": "application/json",
+    "body": "{\"detail\":\"IdP not enabled\"}"
+   }
+  },
+  {
+   "kind": "http",
+   "id": "off-callback",
+   "scenario": "off",
+   "family": "off",
+   "method": "GET",
+   "path": "/auth/callback/google",
+   "query": "code=x&state=y",
+   "body": null,
+   "content_type": null,
+   "principal": null,
+   "cookie": null,
+   "save_cookie": null,
+   "bind_state": null,
+   "query_template": "code=x&state=y",
+   "response": {
+    "status": 404,
+    "content_type": "application/json",
+    "body": "{\"detail\":\"IdP not enabled\"}"
+   }
+  },
+  {
+   "kind": "http",
+   "id": "off-token",
+   "scenario": "off",
+   "family": "off",
+   "method": "POST",
+   "path": "/auth/token",
+   "query": null,
+   "body": "grant_type=authorization_code",
+   "content_type": "application/x-www-form-urlencoded",
+   "principal": null,
+   "cookie": null,
+   "save_cookie": null,
+   "bind_state": null,
+   "query_template": null,
+   "response": {
+    "status": 404,
+    "content_type": "application/json",
+    "body": "{\"detail\":\"IdP not enabled\"}"
+   }
+  },
+  {
+   "kind": "http",
+   "id": "off-userinfo-jwt",
+   "scenario": "off",
+   "family": "off",
+   "method": "GET",
+   "path": "/auth/userinfo",
+   "query": null,
+   "body": null,
+   "content_type": null,
+   "principal": "alice",
+   "cookie": null,
+   "save_cookie": null,
+   "bind_state": null,
+   "query_template": null,
+   "response": {
+    "status": 404,
+    "content_type": "application/json",
+    "body": "{\"detail\":\"IdP not enabled\"}"
+   }
+  },
+  {
+   "kind": "http",
+   "id": "off-logout-jwt",
+   "scenario": "off",
+   "family": "off",
+   "method": "POST",
+   "path": "/auth/logout",
+   "query": null,
+   "body": null,
+   "content_type": null,
+   "principal": "alice",
+   "cookie": null,
+   "save_cookie": null,
+   "bind_state": null,
+   "query_template": null,
+   "response": {
+    "status": 404,
+    "content_type": "application/json",
+    "body": "{\"detail\":\"IdP not enabled\"}"
+   }
+  },
+  {
+   "kind": "http",
+   "id": "off-vault-status",
+   "scenario": "off",
+   "family": "vault",
+   "method": "GET",
+   "path": "/api/v1/vault/status",
+   "query": null,
+   "body": null,
+   "content_type": null,
+   "principal": "read",
+   "cookie": null,
+   "save_cookie": null,
+   "bind_state": null,
+   "query_template": null,
+   "response": {
+    "status": 200,
+    "content_type": "application/json",
+    "body": "{\"running\":false,\"container_id\":\"\",\"port\":0,\"version\":\"\",\"admin_panel_url\":\"\",\"vault_url\":\"\",\"oidc_enabled\":false,\"last_healthy\":0.0,\"error\":\"\",\"status\":\"stopped\"}"
+   }
+  },
+  {
+   "kind": "http",
+   "id": "off-vault-backup-paths",
+   "scenario": "off",
+   "family": "vault",
+   "method": "GET",
+   "path": "/api/v1/vault/backup-paths",
+   "query": null,
+   "body": null,
+   "content_type": null,
+   "principal": "read",
+   "cookie": null,
+   "save_cookie": null,
+   "bind_state": null,
+   "query_template": null,
+   "response": {
+    "status": 200,
+    "content_type": "application/json",
+    "body": "{\"paths\":[\"/tmp/ozma-identity-services-fixtures-r9_w94c8/off/vw-data/db.sqlite3\",\"/tmp/ozma-identity-services-fixtures-r9_w94c8/off/vw-data/db.sqlite3-wal\",\"/tmp/ozma-identity-services-fixtures-r9_w94c8/off/vw-data/db.sqlite3-shm\",\"/tmp/ozma-identity-services-fixtures-r9_w94c8/off/vw-data/attachments\",\"/tmp/ozma-identity-services-fixtures-r9_w94c8/off/vw-data/sends\",\"/tmp/ozma-identity-services-fixtures-r9_w94c8/off/vw-data/rsa_key.pem\",\"/tmp/ozma-identity-services-fixtures-r9_w94c8/off/vw-data/rsa_key.pub.pem\"]}"
+   }
+  },
+  {
+   "kind": "http",
+   "id": "discovery",
+   "scenario": "http",
+   "family": "discovery",
+   "method": "GET",
+   "path": "/.well-known/openid-configuration",
+   "query": null,
+   "body": null,
+   "content_type": null,
+   "principal": null,
+   "cookie": null,
+   "save_cookie": null,
+   "bind_state": null,
+   "query_template": null,
+   "response": {
+    "status": 200,
+    "content_type": "application/json",
+    "body": "{\"issuer\":\"http://ctrl.example.test\",\"authorization_endpoint\":\"http://ctrl.example.test/auth/authorize\",\"token_endpoint\":\"http://ctrl.example.test/auth/token\",\"userinfo_endpoint\":\"http://ctrl.example.test/auth/userinfo\",\"jwks_uri\":\"http://ctrl.example.test/auth/jwks\",\"response_types_supported\":[\"code\"],\"subject_types_supported\":[\"public\"],\"id_token_signing_alg_values_supported\":[\"EdDSA\"],\"scopes_supported\":[\"openid\",\"profile\",\"email\"],\"grant_types_supported\":[\"authorization_code\"]}"
+   }
+  },
+  {
+   "kind": "http",
+   "id": "jwks",
+   "scenario": "http",
+   "family": "jwks",
+   "method": "GET",
+   "path": "/auth/jwks",
+   "query": null,
+   "body": null,
+   "content_type": null,
+   "principal": null,
+   "cookie": null,
+   "save_cookie": null,
+   "bind_state": null,
+   "query_template": null,
+   "response": {
+    "status": 200,
+    "content_type": "application/json",
+    "body": "{\"keys\":[{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"use\":\"sig\",\"kid\":\"92c00d1e69622250\",\"x\":\"HpG-MCCpussDtJph81FL6sFTOa1J87g3-uV8m6y5hJs\"}]}"
+   }
+  },
+  {
+   "kind": "http",
+   "id": "login-page",
+   "scenario": "http",
+   "family": "login-page",
+   "method": "GET",
+   "path": "/auth/login",
+   "query": null,
+   "body": null,
+   "content_type": null,
+   "principal": null,
+   "cookie": null,
+   "save_cookie": null,
+   "bind_state": null,
+   "query_template": null,
+   "response": {
+    "status": 200,
+    "content_type": "text/html; charset=utf-8",
+    "body": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"UTF-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n<title>Ozma — Sign In</title>\n<style>\n*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }\nbody {\n    background: #050505;\n    color: #f0fdf6;\n    font-family: 'Inter', system-ui, sans-serif;\n    display: flex; align-items: center; justify-content: center;\n    min-height: 100vh;\n}\n.card {\n    background: rgba(20,20,20,0.92);\n    border: 1px solid rgba(74,224,164,0.11);\n    border-radius: 20px;\n    padding: 40px;\n    width: 380px;\n    max-width: 90vw;\n}\n.logo {\n    font-size: 20px; font-weight: 800; letter-spacing: -0.03em;\n    margin-bottom: 32px; text-align: center;\n}\n.logo span { color: #4ae0a4; }\nh2 { font-size: 16px; font-weight: 600; margin-bottom: 20px; text-align: center; }\n.error { color: #f26464; font-size: 13px; margin-bottom: 16px; text-align: center; }\nform { display: flex; flex-direction: column; gap: 12px; }\ninput {\n    padding: 12px 16px; border-radius: 10px;\n    border: 1px solid rgba(74,224,164,0.2);\n    background: rgba(255,255,255,0.05);\n    color: #f0fdf6; font-size: 14px; font-family: inherit;\n    outline: none;\n}\ninput:focus { border-color: #4ae0a4; box-shadow: 0 0 0 3px rgba(74,224,164,0.1); }\nbutton {\n    padding: 12px; border-radius: 10px; border: none;\n    background: #4ae0a4; color: #050505;\n    font-size: 14px; font-weight: 700; font-family: inherit;\n    cursor: pointer;\n}\nbutton:hover { background: #6ef5bc; }\n.divider {\n    display: flex; align-items: center; gap: 12px;\n    margin: 20px 0; color: rgba(255,255,255,0.3); font-size: 12px;\n}\n.divider::before, .divider::after {\n    content: \"\"; flex: 1; border-top: 1px solid rgba(255,255,255,0.1);\n}\n.social-btn {\n    display: block; padding: 10px; border-radius: 10px;\n    border: 1px solid rgba(255,255,255,0.1);\n    color: #f0fdf6; font-size: 13px; font-weight: 600;\n    text-decoration: none; text-align: center;\n    margin-bottom: 8px;\n}\n.social-btn:hover { border-color: rgba(74,224,164,0.3); background: rgba(255,255,255,0.03); }\n</style>\n</head>\n<body>\n<div class=\"card\">\n    <div class=\"logo\">ozma<span>labs</span></div>\n    <h2>Sign in to your controller</h2>\n    \n    <form method=\"POST\" action=\"/auth/login\">\n        <input type=\"hidden\" name=\"redirect_to\" value=\"/\">\n        <input type=\"text\" name=\"username\" placeholder=\"Username\" required autocomplete=\"username\">\n        <input type=\"password\" name=\"password\" placeholder=\"Password\" required autocomplete=\"current-password\">\n        <button type=\"submit\">Sign in</button>\n    </form>\n    <div class=\"divider\">or</div><a href=\"/auth/login/google?redirect_to=/\" class=\"social-btn social-google\">Sign in with Google</a>\n<a href=\"/auth/login/github?redirect_to=/\" class=\"social-btn social-github\">Sign in with Github</a>\n\n</div>\n</body>\n</html>"
+   }
+  },
+  {
+   "kind": "http",
+   "id": "login-page-error",
+   "scenario": "http",
+   "family": "login-page",
+   "method": "GET",
+   "path": "/auth/login",
+   "query": "error=Bad+%3Cb%3Ename%3C%2Fb%3E+%27x%27+%22y%22",
+   "body": null,
+   "content_type": null,
+   "principal": null,
+   "cookie": null,
+   "save_cookie": null,
+   "bind_state": null,
+   "query_template": "error=Bad+%3Cb%3Ename%3C%2Fb%3E+%27x%27+%22y%22",
+   "response": {
+    "status": 200,
+    "content_type": "text/html; charset=utf-8",
+    "body": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"UTF-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n<title>Ozma — Sign In</title>\n<style>\n*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }\nbody {\n    background: #050505;\n    color: #f0fdf6;\n    font-family: 'Inter', system-ui, sans-serif;\n    display: flex; align-items: center; justify-content: center;\n    min-height: 100vh;\n}\n.card {\n    background: rgba(20,20,20,0.92);\n    border: 1px solid rgba(74,224,164,0.11);\n    border-radius: 20px;\n    padding: 40px;\n    width: 380px;\n    max-width: 90vw;\n}\n.logo {\n    font-size: 20px; font-weight: 800; letter-spacing: -0.03em;\n    margin-bottom: 32px; text-align: center;\n}\n.logo span { color: #4ae0a4; }\nh2 { font-size: 16px; font-weight: 600; margin-bottom: 20px; text-align: center; }\n.error { color: #f26464; font-size: 13px; margin-bottom: 16px; text-align: center; }\nform { display: flex; flex-direction: column; gap: 12px; }\ninput {\n    padding: 12px 16px; border-radius: 10px;\n    border: 1px solid rgba(74,224,164,0.2);\n    background: rgba(255,255,255,0.05);\n    color: #f0fdf6; font-size: 14px; font-family: inherit;\n    outline: none;\n}\ninput:focus { border-color: #4ae0a4; box-shadow: 0 0 0 3px rgba(74,224,164,0.1); }\nbutton {\n    padding: 12px; border-radius: 10px; border: none;\n    background: #4ae0a4; color: #050505;\n    font-size: 14px; font-weight: 700; font-family: inherit;\n    cursor: pointer;\n}\nbutton:hover { background: #6ef5bc; }\n.divider {\n    display: flex; align-items: center; gap: 12px;\n    margin: 20px 0; color: rgba(255,255,255,0.3); font-size: 12px;\n}\n.divider::before, .divider::after {\n    content: \"\"; flex: 1; border-top: 1px solid rgba(255,255,255,0.1);\n}\n.social-btn {\n    display: block; padding: 10px; border-radius: 10px;\n    border: 1px solid rgba(255,255,255,0.1);\n    color: #f0fdf6; font-size: 13px; font-weight: 600;\n    text-decoration: none; text-align: center;\n    margin-bottom: 8px;\n}\n.social-btn:hover { border-color: rgba(74,224,164,0.3); background: rgba(255,255,255,0.03); }\n</style>\n</head>\n<body>\n<div class=\"card\">\n    <div class=\"logo\">ozma<span>labs</span></div>\n    <h2>Sign in to your controller</h2>\n    <div class=\"error\">Bad &lt;b&gt;name&lt;/b&gt; &#x27;x&#x27; &quot;y&quot;</div>\n    <form method=\"POST\" action=\"/auth/login\">\n        <input type=\"hidden\" name=\"redirect_to\" value=\"/\">\n        <input type=\"text\" name=\"username\" placeholder=\"Username\" required autocomplete=\"username\">\n        <input type=\"password\" name=\"password\" placeholder=\"Password\" required autocomplete=\"current-password\">\n        <button type=\"submit\">Sign in</button>\n    </form>\n    <div class=\"divider\">or</div><a href=\"/auth/login/google?redirect_to=/\" class=\"social-btn social-google\">Sign in with Google</a>\n<a href=\"/auth/login/github?redirect_to=/\" class=\"social-btn social-github\">Sign in with Github</a>\n\n</div>\n</body>\n</html>"
+   }
+  },
+  {
+   "kind": "http",
+   "id": "login-page-redirect-0",
+   "scenario": "http",
+   "family": "login-page",
+   "method": "GET",
+   "path": "/auth/login",
+   "query": "redirect_to=%2Fdashboard%3Fx%3D1%26y%3D%222%22",
+   "body": null,
+   "content_type": null,
+   "principal": null,
+   "cookie": null,
+   "save_cookie": null,
+   "bind_state": null,
+   "query_template": "redirect_to=%2Fdashboard%3Fx%3D1%26y%3D%222%22",
+   "response": {
+    "status": 200,
+    "content_type": "text/html; charset=utf-8",
+    "body": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"UTF-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n<title>Ozma — Sign In</title>\n<style>\n*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }\nbody {\n    background: #050505;\n    color: #f0fdf6;\n    font-family: 'Inter', system-ui, sans-serif;\n    display: flex; align-items: center; justify-content: center;\n    min-height: 100vh;\n}\n.card {\n    background: rgba(20,20,20,0.92);\n    border: 1px solid rgba(74,224,164,0.11);\n    border-radius: 20px;\n    padding: 40px;\n    width: 380px;\n    max-width: 90vw;\n}\n.logo {\n    font-size: 20px; font-weight: 800; letter-spacing: -0.03em;\n    margin-bottom: 32px; text-align: center;\n}\n.logo span { color: #4ae0a4; }\nh2 { font-size: 16px; font-weight: 600; margin-bottom: 20px; text-align: center; }\n.error { color: #f26464; font-size: 13px; margin-bottom: 16px; text-align: center; }\nform { display: flex; flex-direction: column; gap: 12px; }\ninput {\n    padding: 12px 16px; border-radius: 10px;\n    border: 1px solid rgba(74,224,164,0.2);\n    background: rgba(255,255,255,0.05);\n    color: #f0fdf6; font-size: 14px; font-family: inherit;\n    outline: none;\n}\ninput:focus { border-color: #4ae0a4; box-shadow: 0 0 0 3px rgba(74,224,164,0.1); }\nbutton {\n    padding: 12px; border-radius: 10px; border: none;\n    background: #4ae0a4; color: #050505;\n    font-size: 14px; font-weight: 700; font-family: inherit;\n    cursor: pointer;\n}\nbutton:hover { background: #6ef5bc; }\n.divider {\n    display: flex; align-items: center; gap: 12px;\n    margin: 20px 0; color: rgba(255,255,255,0.3); font-size: 12px;\n}\n.divider::before, .divider::after {\n    content: \"\"; flex: 1; border-top: 1px solid rgba(255,255,255,0.1);\n}\n.social-btn {\n    display: block; padding: 10px; border-radius: 10px;\n    border: 1px solid rgba(255,255,255,0.1);\n    color: #f0fdf6; font-size: 13px; font-weight: 600;\n    text-decoration: none; text-align: center;\n    margin-bottom: 8px;\n}\n.social-btn:hover { border-color: rgba(74,224,164,0.3); background: rgba(255,255,255,0.03); }\n</style>\n</head>\n<body>\n<div class=\"card\">\n    <div class=\"logo\">ozma<span>labs</span></div>\n    <h2>Sign in to your controller</h2>\n    \n    <form method=\"POST\" action=\"/auth/login\">\n        <input type=\"hidden\" name=\"redirect_to\" value=\"/dashboard?x=1&amp;y=&quot;2&quot;\">\n        <input type=\"text\" name=\"username\" placeholder=\"Username\" required autocomplete=\"username\">\n        <input type=\"password\" name=\"password\" placeholder=\"Password\" required autocomplete=\"current-password\">\n        <button type=\"submit\">Sign in</button>\n    </form>\n    <div class=\"divider\">or</div><a href=\"/auth/login/google?redirect_to=/dashboard?x=1&amp;y=&quot;2&quot;\" class=\"social-btn social-google\">Sign in with Google</a>\n<a href=\"/auth/login/github?redirect_to=/dashboard?x=1&amp;y=&quot;2&quot;\" class=\"social-btn social-github\">Sign in with Github</a>\n\n</div>\n</body>\n</html>"
+   }
+  },
+  {
+   "kind": "http",
+   "id": "login-page-redirect-1",
+   "scenario": "http",
+   "family": "login-page",
+   "method": "GET",
+   "path": "/auth/login",
+   "query": "redirect_to=%2F%2Fevil.example%2Fx",
+   "body": null,
+   "content_type": null,
+   "principal": null,
+   "cookie": null,
+   "save_cookie": null,
+   "bind_state": null,
+   "query_template": "redirect_to=%2F%2Fevil.example%2Fx",
+   "response": {
+    "status": 200,
+    "content_type": "text/html; charset=utf-8",
+    "body": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"UTF-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n<title>Ozma — Sign In</title>\n<style>\n*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }\nbody {\n    background: #050505;\n    color: #f0fdf6;\n    font-family: 'Inter', system-ui, sans-serif;\n    display: flex; align-items: center; justify-content: center;\n    min-height: 100vh;\n}\n.card {\n    background: rgba(20,20,20,0.92);\n    border: 1px solid rgba(74,224,164,0.11);\n    border-radius: 20px;\n    padding: 40px;\n    width: 380px;\n    max-width: 90vw;\n}\n.logo {\n    font-size: 20px; font-weight: 800; letter-spacing: -0.03em;\n    margin-bottom: 32px; text-align: center;\n}\n.logo span { color: #4ae0a4; }\nh2 { font-size: 16px; font-weight: 600; margin-bottom: 20px; text-align: center; }\n.error { color: #f26464; font-size: 13px; margin-bottom: 16px; text-align: center; }\nform { display: flex; flex-direction: column; gap: 12px; }\ninput {\n    padding: 12px 16px; border-radius: 10px;\n    border: 1px solid rgba(74,224,164,0.2);\n    background: rgba(255,255,255,0.05);\n    color: #f0fdf6; font-size: 14px; font-family: inherit;\n    outline: none;\n}\ninput:focus { border-color: #4ae0a4; box-shadow: 0 0 0 3px rgba(74,224,164,0.1); }\nbutton {\n    padding: 12px; border-radius: 10px; border: none;\n    background: #4ae0a4; color: #050505;\n    font-size: 14px; font-weight: 700; font-family: inherit;\n    cursor: pointer;\n}\nbutton:hover { background: #6ef5bc; }\n.divider {\n    display: flex; align-items: center; gap: 12px;\n    margin: 20px 0; color: rgba(255,255,255,0.3); font-size: 12px;\n}\n.divider::before, .divider::after {\n    content: \"\"; flex: 1; border-top: 1px solid rgba(255,255,255,0.1);\n}\n.social-btn {\n    display: block; padding: 10px; border-radius: 10px;\n    border: 1px solid rgba(255,255,255,0.1);\n    color: #f0fdf6; font-size: 13px; font-weight: 600;\n    text-decoration: none; text-align: center;\n    margin-bottom: 8px;\n}\n.social-btn:hover { border-color: rgba(74,224,164,0.3); background: rgba(255,255,255,0.03); }\n</style>\n</head>\n<body>\n<div class=\"card\">\n    <div class=\"logo\">ozma<span>labs</span></div>\n    <h2>Sign in to your controller</h2>\n    \n    <form method=\"POST\" action=\"/auth/login\">\n        <input type=\"hidden\" name=\"redirect_to\" value=\"/\">\n        <input type=\"text\" name=\"username\" placeholder=\"Username\" required autocomplete=\"username\">\n        <input type=\"password\" name=\"password\" placeholder=\"Password\" required autocomplete=\"current-password\">\n        <button type=\"submit\">Sign in</button>\n    </form>\n    <div class=\"divider\">or</div><a href=\"/auth/login/google?redirect_to=/\" class=\"social-btn social-google\">Sign in with Google</a>\n<a href=\"/auth/login/github?redirect_to=/\" class=\"social-btn social-github\">Sign in with Github</a>\n\n</div>\n</body>\n</html>"
+   }
+  },
+  {
+   "kind": "http",
+   "id": "login-page-redirect-2",
+   "scenario": "http",
+   "family": "login-page",
+   "method": "GET",
+   "path": "/auth/login",
+   "query": "redirect_to=https%3A%2F%2Fevil.example%2F",
+   "body": null,
+   "content_type": null,
+   "principal": null,
+   "cookie": null,
+   "save_cookie": null,
+   "bind_state": null,
+   "query_template": "redirect_to=https%3A%2F%2Fevil.example%2F",
+   "response": {
+    "status": 200,
+    "content_type": "text/html; charset=utf-8",
+    "body": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"UTF-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n<title>Ozma — Sign In</title>\n<style>\n*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }\nbody {\n    background: #050505;\n    color: #f0fdf6;\n    font-family: 'Inter', system-ui, sans-serif;\n    display: flex; align-items: center; justify-content: center;\n    min-height: 100vh;\n}\n.card {\n    background: rgba(20,20,20,0.92);\n    border: 1px solid rgba(74,224,164,0.11);\n    border-radius: 20px;\n    padding: 40px;\n    width: 380px;\n    max-width: 90vw;\n}\n.logo {\n    font-size: 20px; font-weight: 800; letter-spacing: -0.03em;\n    margin-bottom: 32px; text-align: center;\n}\n.logo span { color: #4ae0a4; }\nh2 { font-size: 16px; font-weight: 600; margin-bottom: 20px; text-align: center; }\n.error { color: #f26464; font-size: 13px; margin-bottom: 16px; text-align: center; }\nform { display: flex; flex-direction: column; gap: 12px; }\ninput {\n    padding: 12px 16px; border-radius: 10px;\n    border: 1px solid rgba(74,224,164,0.2);\n    background: rgba(255,255,255,0.05);\n    color: #f0fdf6; font-size: 14px; font-family: inherit;\n    outline: none;\n}\ninput:focus { border-color: #4ae0a4; box-shadow: 0 0 0 3px rgba(74,224,164,0.1); }\nbutton {\n    padding: 12px; border-radius: 10px; border: none;\n    background: #4ae0a4; color: #050505;\n    font-size: 14px; font-weight: 700; font-family: inherit;\n    cursor: pointer;\n}\nbutton:hover { background: #6ef5bc; }\n.divider {\n    display: flex; align-items: center; gap: 12px;\n    margin: 20px 0; color: rgba(255,255,255,0.3); font-size: 12px;\n}\n.divider::before, .divider::after {\n    content: \"\"; flex: 1; border-top: 1px solid rgba(255,255,255,0.1);\n}\n.social-btn {\n    display: block; padding: 10px; border-radius: 10px;\n    border: 1px solid rgba(255,255,255,0.1);\n    color: #f0fdf6; font-size: 13px; font-weight: 600;\n    text-decoration: none; text-align: center;\n    margin-bottom: 8px;\n}\n.social-btn:hover { border-color: rgba(74,224,164,0.3); background: rgba(255,255,255,0.03); }\n</style>\n</head>\n<body>\n<div class=\"card\">\n    <div class=\"logo\">ozma<span>labs</span></div>\n    <h2>Sign in to your controller</h2>\n    \n    <form method=\"POST\" action=\"/auth/login\">\n        <input type=\"hidden\" name=\"redirect_to\" value=\"/\">\n        <input type=\"text\" name=\"username\" placeholder=\"Username\" required autocomplete=\"username\">\n        <input type=\"password\" name=\"password\" placeholder=\"Password\" required autocomplete=\"current-password\">\n        <button type=\"submit\">Sign in</button>\n    </form>\n    <div class=\"divider\">or</div><a href=\"/auth/login/google?redirect_to=/\" class=\"social-btn social-google\">Sign in with Google</a>\n<a href=\"/auth/login/github?redirect_to=/\" class=\"social-btn social-github\">Sign in with Github</a>\n\n</div>\n</body>\n</html>"
+   }
+  },
+  {
+   "kind": "http",
+   "id": "login-page-redirect-3",
+   "scenario": "http",
+   "family": "login-page",
+   "method": "GET",
+   "path": "/auth/login",
+   "query": "redirect_to=javascript%3Aalert%281%29",
+   "body": null,
+   "content_type": null,
+   "principal": null,
+   "cookie": null,
+   "save_cookie": null,
+   "bind_state": null,
+   "query_template": "redirect_to=javascript%3Aalert%281%29",
+   "response": {
+    "status": 200,
+    "content_type": "text/html; charset=utf-8",
+    "body": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"UTF-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n<title>Ozma — Sign In</title>\n<style>\n*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }\nbody {\n    background: #050505;\n    color: #f0fdf6;\n    font-family: 'Inter', system-ui, sans-serif;\n    display: flex; align-items: center; justify-content: center;\n    min-height: 100vh;\n}\n.card {\n    background: rgba(20,20,20,0.92);\n    border: 1px solid rgba(74,224,164,0.11);\n    border-radius: 20px;\n    padding: 40px;\n    width: 380px;\n    max-width: 90vw;\n}\n.logo {\n    font-size: 20px; font-weight: 800; letter-spacing: -0.03em;\n    margin-bottom: 32px; text-align: center;\n}\n.logo span { color: #4ae0a4; }\nh2 { font-size: 16px; font-weight: 600; margin-bottom: 20px; text-align: center; }\n.error { color: #f26464; font-size: 13px; margin-bottom: 16px; text-align: center; }\nform { display: flex; flex-direction: column; gap: 12px; }\ninput {\n    padding: 12px 16px; border-radius: 10px;\n    border: 1px solid rgba(74,224,164,0.2);\n    background: rgba(255,255,255,0.05);\n    color: #f0fdf6; font-size: 14px; font-family: inherit;\n    outline: none;\n}\ninput:focus { border-color: #4ae0a4; box-shadow: 0 0 0 3px rgba(74,224,164,0.1); }\nbutton {\n    padding: 12px; border-radius: 10px; border: none;\n    background: #4ae0a4; color: #050505;\n    font-size: 14px; font-weight: 700; font-family: inherit;\n    cursor: pointer;\n}\nbutton:hover { background: #6ef5bc; }\n.divider {\n    display: flex; align-items: center; gap: 12px;\n    margin: 20px 0; color: rgba(255,255,255,0.3); font-size: 12px;\n}\n.divider::before, .divider::after {\n    content: \"\"; flex: 1; border-top: 1px solid rgba(255,255,255,0.1);\n}\n.social-btn {\n    display: block; padding: 10px; border-radius: 10px;\n    border: 1px solid rgba(255,255,255,0.1);\n    color: #f0fdf6; font-size: 13px; font-weight: 600;\n    text-decoration: none; text-align: center;\n    margin-bottom: 8px;\n}\n.social-btn:hover { border-color: rgba(74,224,164,0.3); background: rgba(255,255,255,0.03); }\n</style>\n</head>\n<body>\n<div class=\"card\">\n    <div class=\"logo\">ozma<span>labs</span></div>\n    <h2>Sign in to your controller</h2>\n    \n    <form method=\"POST\" action=\"/auth/login\">\n        <input type=\"hidden\" name=\"redirect_to\" value=\"/\">\n        <input type=\"text\" name=\"username\" placeholder=\"Username\" required autocomplete=\"username\">\n        <input type=\"password\" name=\"password\" placeholder=\"Password\" required autocomplete=\"current-password\">\n        <button type=\"submit\">Sign in</button>\n    </form>\n    <div class=\"divider\">or</div><a href=\"/auth/login/google?redirect_to=/\" class=\"social-btn social-google\">Sign in with Google</a>\n<a href=\"/auth/login/github?redirect_to=/\" class=\"social-btn social-github\">Sign in with Github</a>\n\n</div>\n</body>\n</html>"
+   }
+  },
+  {
+   "kind": "http",
+   "id": "login-page-redirect-4",
+   "scenario": "http",
+   "family": "login-page",
+   "method": "GET",
+   "path": "/auth/login",
+   "query": "redirect_to=dashboard",
+   "body": null,
+   "content_type": null,
+   "principal": null,
+   "cookie": null,
+   "save_cookie": null,
+   "bind_state": null,
+   "query_template": "redirect_to=dashboard",
+   "response": {
+    "status": 200,
+    "content_type": "text/html; charset=utf-8",
+    "body": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"UTF-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n<title>Ozma — Sign In</title>\n<style>\n*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }\nbody {\n    background: #050505;\n    color: #f0fdf6;\n    font-family: 'Inter', system-ui, sans-serif;\n    display: flex; align-items: center; justify-content: center;\n    min-height: 100vh;\n}\n.card {\n    background: rgba(20,20,20,0.92);\n    border: 1px solid rgba(74,224,164,0.11);\n    border-radius: 20px;\n    padding: 40px;\n    width: 380px;\n    max-width: 90vw;\n}\n.logo {\n    font-size: 20px; font-weight: 800; letter-spacing: -0.03em;\n    margin-bottom: 32px; text-align: center;\n}\n.logo span { color: #4ae0a4; }\nh2 { font-size: 16px; font-weight: 600; margin-bottom: 20px; text-align: center; }\n.error { color: #f26464; font-size: 13px; margin-bottom: 16px; text-align: center; }\nform { display: flex; flex-direction: column; gap: 12px; }\ninput {\n    padding: 12px 16px; border-radius: 10px;\n    border: 1px solid rgba(74,224,164,0.2);\n    background: rgba(255,255,255,0.05);\n    color: #f0fdf6; font-size: 14px; font-family: inherit;\n    outline: none;\n}\ninput:focus { border-color: #4ae0a4; box-shadow: 0 0 0 3px rgba(74,224,164,0.1); }\nbutton {\n    padding: 12px; border-radius: 10px; border: none;\n    background: #4ae0a4; color: #050505;\n    font-size: 14px; font-weight: 700; font-family: inherit;\n    cursor: pointer;\n}\nbutton:hover { background: #6ef5bc; }\n.divider {\n    display: flex; align-items: center; gap: 12px;\n    margin: 20px 0; color: rgba(255,255,255,0.3); font-size: 12px;\n}\n.divider::before, .divider::after {\n    content: \"\"; flex: 1; border-top: 1px solid rgba(255,255,255,0.1);\n}\n.social-btn {\n    display: block; padding: 10px; border-radius: 10px;\n    border: 1px solid rgba(255,255,255,0.1);\n    color: #f0fdf6; font-size: 13px; font-weight: 600;\n    text-decoration: none; text-align: center;\n    margin-bottom: 8px;\n}\n.social-btn:hover { border-color: rgba(74,224,164,0.3); background: rgba(255,255,255,0.03); }\n</style>\n</head>\n<body>\n<div class=\"card\">\n    <div class=\"logo\">ozma<span>labs</span></div>\n    <h2>Sign in to your controller</h2>\n    \n    <form method=\"POST\" action=\"/auth/login\">\n        <input type=\"hidden\" name=\"redirect_to\" value=\"/\">\n        <input type=\"text\" name=\"username\" placeholder=\"Username\" required autocomplete=\"username\">\n        <input type=\"password\" name=\"password\" placeholder=\"Password\" required autocomplete=\"current-password\">\n        <button type=\"submit\">Sign in</button>\n    </form>\n    <div class=\"divider\">or</div><a href=\"/auth/login/google?redirect_to=/\" class=\"social-btn social-google\">Sign in with Google</a>\n<a href=\"/auth/login/github?redirect_to=/\" class=\"social-btn social-github\">Sign in with Github</a>\n\n</div>\n</body>\n</html>"
+   }
+  },
+  {
+   "kind": "http",
+   "id": "login-page-redirect-5",
+   "scenario": "http",
+   "family": "login-page",
+   "method": "GET",
+   "path": "/auth/login",
+   "query": "redirect_to=%2Fa%3Ab",
+   "body": null,
+   "content_type": null,
+   "principal": null,
+   "cookie": null,
+   "save_cookie": null,
+   "bind_state": null,
+   "query_template": "redirect_to=%2Fa%3Ab",
+   "response": {
+    "status": 200,
+    "content_type": "text/html; charset=utf-8",
+    "body": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"UTF-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n<title>Ozma — Sign In</title>\n<style>\n*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }\nbody {\n    background: #050505;\n    color: #f0fdf6;\n    font-family: 'Inter', system-ui, sans-serif;\n    display: flex; align-items: center; justify-content: center;\n    min-height: 100vh;\n}\n.card {\n    background: rgba(20,20,20,0.92);\n    border: 1px solid rgba(74,224,164,0.11);\n    border-radius: 20px;\n    padding: 40px;\n    width: 380px;\n    max-width: 90vw;\n}\n.logo {\n    font-size: 20px; font-weight: 800; letter-spacing: -0.03em;\n    margin-bottom: 32px; text-align: center;\n}\n.logo span { color: #4ae0a4; }\nh2 { font-size: 16px; font-weight: 600; margin-bottom: 20px; text-align: center; }\n.error { color: #f26464; font-size: 13px; margin-bottom: 16px; text-align: center; }\nform { display: flex; flex-direction: column; gap: 12px; }\ninput {\n    padding: 12px 16px; border-radius: 10px;\n    border: 1px solid rgba(74,224,164,0.2);\n    background: rgba(255,255,255,0.05);\n    color: #f0fdf6; font-size: 14px; font-family: inherit;\n    outline: none;\n}\ninput:focus { border-color: #4ae0a4; box-shadow: 0 0 0 3px rgba(74,224,164,0.1); }\nbutton {\n    padding: 12px; border-radius: 10px; border: none;\n    background: #4ae0a4; color: #050505;\n    font-size: 14px; font-weight: 700; font-family: inherit;\n    cursor: pointer;\n}\nbutton:hover { background: #6ef5bc; }\n.divider {\n    display: flex; align-items: center; gap: 12px;\n    margin: 20px 0; color: rgba(255,255,255,0.3); font-size: 12px;\n}\n.divider::before, .divider::after {\n    content: \"\"; flex: 1; border-top: 1px solid rgba(255,255,255,0.1);\n}\n.social-btn {\n    display: block; padding: 10px; border-radius: 10px;\n    border: 1px solid rgba(255,255,255,0.1);\n    color: #f0fdf6; font-size: 13px; font-weight: 600;\n    text-decoration: none; text-align: center;\n    margin-bottom: 8px;\n}\n.social-btn:hover { border-color: rgba(74,224,164,0.3); background: rgba(255,255,255,0.03); }\n</style>\n</head>\n<body>\n<div class=\"card\">\n    <div class=\"logo\">ozma<span>labs</span></div>\n    <h2>Sign in to your controller</h2>\n    \n    <form method=\"POST\" action=\"/auth/login\">\n        <input type=\"hidden\" name=\"redirect_to\" value=\"/a:b\">\n        <input type=\"text\" name=\"username\" placeholder=\"Username\" required autocomplete=\"username\">\n        <input type=\"password\" name=\"password\" placeholder=\"Password\" required autocomplete=\"current-password\">\n        <button type=\"submit\">Sign in</button>\n    </form>\n    <div class=\"divider\">or</div><a href=\"/auth/login/google?redirect_to=/a:b\" class=\"social-btn social-google\">Sign in with Google</a>\n<a href=\"/auth/login/github?redirect_to=/a:b\" class=\"social-btn social-github\">Sign in with Github</a>\n\n</div>\n</body>\n</html>"
+   }
+  },
+  {
+   "kind": "http",
+   "id": "login-page-redirect-6",
+   "scenario": "http",
+   "family": "login-page",
+   "method": "GET",
+   "path": "/auth/login",
+   "query": "redirect_to=",
+   "body": null,
+   "content_type": null,
+   "principal": null,
+   "cookie": null,
+   "save_cookie": null,
+   "bind_state": null,
+   "query_template": "redirect_to=",
+   "response": {
+    "status": 200,
+    "content_type": "text/html; charset=utf-8",
+    "body": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"UTF-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n<title>Ozma — Sign In</title>\n<style>\n*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }\nbody {\n    background: #050505;\n    color: #f0fdf6;\n    font-family: 'Inter', system-ui, sans-serif;\n    display: flex; align-items: center; justify-content: center;\n    min-height: 100vh;\n}\n.card {\n    background: rgba(20,20,20,0.92);\n    border: 1px solid rgba(74,224,164,0.11);\n    border-radius: 20px;\n    padding: 40px;\n    width: 380px;\n    max-width: 90vw;\n}\n.logo {\n    font-size: 20px; font-weight: 800; letter-spacing: -0.03em;\n    margin-bottom: 32px; text-align: center;\n}\n.logo span { color: #4ae0a4; }\nh2 { font-size: 16px; font-weight: 600; margin-bottom: 20px; text-align: center; }\n.error { color: #f26464; font-size: 13px; margin-bottom: 16px; text-align: center; }\nform { display: flex; flex-direction: column; gap: 12px; }\ninput {\n    padding: 12px 16px; border-radius: 10px;\n    border: 1px solid rgba(74,224,164,0.2);\n    background: rgba(255,255,255,0.05);\n    color: #f0fdf6; font-size: 14px; font-family: inherit;\n    outline: none;\n}\ninput:focus { border-color: #4ae0a4; box-shadow: 0 0 0 3px rgba(74,224,164,0.1); }\nbutton {\n    padding: 12px; border-radius: 10px; border: none;\n    background: #4ae0a4; color: #050505;\n    font-size: 14px; font-weight: 700; font-family: inherit;\n    cursor: pointer;\n}\nbutton:hover { background: #6ef5bc; }\n.divider {\n    display: flex; align-items: center; gap: 12px;\n    margin: 20px 0; color: rgba(255,255,255,0.3); font-size: 12px;\n}\n.divider::before, .divider::after {\n    content: \"\"; flex: 1; border-top: 1px solid rgba(255,255,255,0.1);\n}\n.social-btn {\n    display: block; padding: 10px; border-radius: 10px;\n    border: 1px solid rgba(255,255,255,0.1);\n    color: #f0fdf6; font-size: 13px; font-weight: 600;\n    text-decoration: none; text-align: center;\n    margin-bottom: 8px;\n}\n.social-btn:hover { border-color: rgba(74,224,164,0.3); background: rgba(255,255,255,0.03); }\n</style>\n</head>\n<body>\n<div class=\"card\">\n    <div class=\"logo\">ozma<span>labs</span></div>\n    <h2>Sign in to your controller</h2>\n    \n    <form method=\"POST\" action=\"/auth/login\">\n        <input type=\"hidden\" name=\"redirect_to\" value=\"/\">\n        <input type=\"text\" name=\"username\" placeholder=\"Username\" required autocomplete=\"username\">\n        <input type=\"password\" name=\"password\" placeholder=\"Password\" required autocomplete=\"current-password\">\n        <button type=\"submit\">Sign in</button>\n    </form>\n    <div class=\"divider\">or</div><a href=\"/auth/login/google?redirect_to=/\" class=\"social-btn social-google\">Sign in with Google</a>\n<a href=\"/auth/login/github?redirect_to=/\" class=\"social-btn social-github\">Sign in with Github</a>\n\n</div>\n</body>\n</html>"
+   }
+  },
+  {
+   "kind": "http",
+   "id": "login-page-redirect-7",
+   "scenario": "http",
+   "family": "login-page",
+   "method": "GET",
+   "path": "/auth/login",
+   "query": "redirect_to=%2Fcaf%C3%A9+%3Cx%3E",
+   "body": null,
+   "content_type": null,
+   "principal": null,
+   "cookie": null,
+   "save_cookie": null,
+   "bind_state": null,
+   "query_template": "redirect_to=%2Fcaf%C3%A9+%3Cx%3E",
+   "response": {
+    "status": 200,
+    "content_type": "text/html; charset=utf-8",
+    "body": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"UTF-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n<title>Ozma — Sign In</title>\n<style>\n*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }\nbody {\n    background: #050505;\n    color: #f0fdf6;\n    font-family: 'Inter', system-ui, sans-serif;\n    display: flex; align-items: center; justify-content: center;\n    min-height: 100vh;\n}\n.card {\n    background: rgba(20,20,20,0.92);\n    border: 1px solid rgba(74,224,164,0.11);\n    border-radius: 20px;\n    padding: 40px;\n    width: 380px;\n    max-width: 90vw;\n}\n.logo {\n    font-size: 20px; font-weight: 800; letter-spacing: -0.03em;\n    margin-bottom: 32px; text-align: center;\n}\n.logo span { color: #4ae0a4; }\nh2 { font-size: 16px; font-weight: 600; margin-bottom: 20px; text-align: center; }\n.error { color: #f26464; font-size: 13px; margin-bottom: 16px; text-align: center; }\nform { display: flex; flex-direction: column; gap: 12px; }\ninput {\n    padding: 12px 16px; border-radius: 10px;\n    border: 1px solid rgba(74,224,164,0.2);\n    background: rgba(255,255,255,0.05);\n    color: #f0fdf6; font-size: 14px; font-family: inherit;\n    outline: none;\n}\ninput:focus { border-color: #4ae0a4; box-shadow: 0 0 0 3px rgba(74,224,164,0.1); }\nbutton {\n    padding: 12px; border-radius: 10px; border: none;\n    background: #4ae0a4; color: #050505;\n    font-size: 14px; font-weight: 700; font-family: inherit;\n    cursor: pointer;\n}\nbutton:hover { background: #6ef5bc; }\n.divider {\n    display: flex; align-items: center; gap: 12px;\n    margin: 20px 0; color: rgba(255,255,255,0.3); font-size: 12px;\n}\n.divider::before, .divider::after {\n    content: \"\"; flex: 1; border-top: 1px solid rgba(255,255,255,0.1);\n}\n.social-btn {\n    display: block; padding: 10px; border-radius: 10px;\n    border: 1px solid rgba(255,255,255,0.1);\n    color: #f0fdf6; font-size: 13px; font-weight: 600;\n    text-decoration: none; text-align: center;\n    margin-bottom: 8px;\n}\n.social-btn:hover { border-color: rgba(74,224,164,0.3); background: rgba(255,255,255,0.03); }\n</style>\n</head>\n<body>\n<div class=\"card\">\n    <div class=\"logo\">ozma<span>labs</span></div>\n    <h2>Sign in to your controller</h2>\n    \n    <form method=\"POST\" action=\"/auth/login\">\n        <input type=\"hidden\" name=\"redirect_to\" value=\"/café &lt;x&gt;\">\n        <input type=\"text\" name=\"username\" placeholder=\"Username\" required autocomplete=\"username\">\n        <input type=\"password\" name=\"password\" placeholder=\"Password\" required autocomplete=\"current-password\">\n        <button type=\"submit\">Sign in</button>\n    </form>\n    <div class=\"divider\">or</div><a href=\"/auth/login/google?redirect_to=/café &lt;x&gt;\" class=\"social-btn social-google\">Sign in with Google</a>\n<a href=\"/auth/login/github?redirect_to=/café &lt;x&gt;\" class=\"social-btn social-github\">Sign in with Github</a>\n\n</div>\n</body>\n</html>"
+   }
+  },
+  {
+   "kind": "http",
+   "id": "login-wrong-password",
+   "scenario": "http",
+   "family": "login",
+   "method": "POST",
+   "path": "/auth/login",
+   "query": null,
+   "body": "username=alice&password=nope&redirect_to=%2Fx",
+   "content_type": "application/x-www-form-urlencoded",
+   "principal": null,
+   "cookie": null,
+   "save_cookie": null,
+   "bind_state": null,
+   "query_template": null,
+   "response": {
+    "status": 200,
+    "content_type": "text/html; charset=utf-8",
+    "body": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"UTF-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n<title>Ozma — Sign In</title>\n<style>\n*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }\nbody {\n    background: #050505;\n    color: #f0fdf6;\n    font-family: 'Inter', system-ui, sans-serif;\n    display: flex; align-items: center; justify-content: center;\n    min-height: 100vh;\n}\n.card {\n    background: rgba(20,20,20,0.92);\n    border: 1px solid rgba(74,224,164,0.11);\n    border-radius: 20px;\n    padding: 40px;\n    width: 380px;\n    max-width: 90vw;\n}\n.logo {\n    font-size: 20px; font-weight: 800; letter-spacing: -0.03em;\n    margin-bottom: 32px; text-align: center;\n}\n.logo span { color: #4ae0a4; }\nh2 { font-size: 16px; font-weight: 600; margin-bottom: 20px; text-align: center; }\n.error { color: #f26464; font-size: 13px; margin-bottom: 16px; text-align: center; }\nform { display: flex; flex-direction: column; gap: 12px; }\ninput {\n    padding: 12px 16px; border-radius: 10px;\n    border: 1px solid rgba(74,224,164,0.2);\n    background: rgba(255,255,255,0.05);\n    color: #f0fdf6; font-size: 14px; font-family: inherit;\n    outline: none;\n}\ninput:focus { border-color: #4ae0a4; box-shadow: 0 0 0 3px rgba(74,224,164,0.1); }\nbutton {\n    padding: 12px; border-radius: 10px; border: none;\n    background: #4ae0a4; color: #050505;\n    font-size: 14px; font-weight: 700; font-family: inherit;\n    cursor: pointer;\n}\nbutton:hover { background: #6ef5bc; }\n.divider {\n    display: flex; align-items: center; gap: 12px;\n    margin: 20px 0; color: rgba(255,255,255,0.3); font-size: 12px;\n}\n.divider::before, .divider::after {\n    content: \"\"; flex: 1; border-top: 1px solid rgba(255,255,255,0.1);\n}\n.social-btn {\n    display: block; padding: 10px; border-radius: 10px;\n    border: 1px solid rgba(255,255,255,0.1);\n    color: #f0fdf6; font-size: 13px; font-weight: 600;\n    text-decoration: none; text-align: center;\n    margin-bottom: 8px;\n}\n.social-btn:hover { border-color: rgba(74,224,164,0.3); background: rgba(255,255,255,0.03); }\n</style>\n</head>\n<body>\n<div class=\"card\">\n    <div class=\"logo\">ozma<span>labs</span></div>\n    <h2>Sign in to your controller</h2>\n    <div class=\"error\">Invalid username or password</div>\n    <form method=\"POST\" action=\"/auth/login\">\n        <input type=\"hidden\" name=\"redirect_to\" value=\"/x\">\n        <input type=\"text\" name=\"username\" placeholder=\"Username\" required autocomplete=\"username\">\n        <input type=\"password\" name=\"password\" placeholder=\"Password\" required autocomplete=\"current-password\">\n        <button type=\"submit\">Sign in</button>\n    </form>\n    <div class=\"divider\">or</div><a href=\"/auth/login/google?redirect_to=/x\" class=\"social-btn social-google\">Sign in with Google</a>\n<a href=\"/auth/login/github?redirect_to=/x\" class=\"social-btn social-github\">Sign in with Github</a>\n\n</div>\n</body>\n</html>"
+   }
+  },
+  {
+   "kind": "http",
+   "id": "login-unknown-user",
+   "scenario": "http",
+   "family": "login",
+   "method": "POST",
+   "path": "/auth/login",
+   "query": null,
+   "body": "username=mallory&password=x",
+   "content_type": "application/x-www-form-urlencoded",
+   "principal": null,
+   "cookie": null,
+   "save_cookie": null,
+   "bind_state": null,
+   "query_template": null,
+   "response": {
+    "status": 200,
+    "content_type": "text/html; charset=utf-8",
+    "body": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"UTF-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n<title>Ozma — Sign In</title>\n<style>\n*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }\nbody {\n    background: #050505;\n    color: #f0fdf6;\n    font-family: 'Inter', system-ui, sans-serif;\n    display: flex; align-items: center; justify-content: center;\n    min-height: 100vh;\n}\n.card {\n    background: rgba(20,20,20,0.92);\n    border: 1px solid rgba(74,224,164,0.11);\n    border-radius: 20px;\n    padding: 40px;\n    width: 380px;\n    max-width: 90vw;\n}\n.logo {\n    font-size: 20px; font-weight: 800; letter-spacing: -0.03em;\n    margin-bottom: 32px; text-align: center;\n}\n.logo span { color: #4ae0a4; }\nh2 { font-size: 16px; font-weight: 600; margin-bottom: 20px; text-align: center; }\n.error { color: #f26464; font-size: 13px; margin-bottom: 16px; text-align: center; }\nform { display: flex; flex-direction: column; gap: 12px; }\ninput {\n    padding: 12px 16px; border-radius: 10px;\n    border: 1px solid rgba(74,224,164,0.2);\n    background: rgba(255,255,255,0.05);\n    color: #f0fdf6; font-size: 14px; font-family: inherit;\n    outline: none;\n}\ninput:focus { border-color: #4ae0a4; box-shadow: 0 0 0 3px rgba(74,224,164,0.1); }\nbutton {\n    padding: 12px; border-radius: 10px; border: none;\n    background: #4ae0a4; color: #050505;\n    font-size: 14px; font-weight: 700; font-family: inherit;\n    cursor: pointer;\n}\nbutton:hover { background: #6ef5bc; }\n.divider {\n    display: flex; align-items: center; gap: 12px;\n    margin: 20px 0; color: rgba(255,255,255,0.3); font-size: 12px;\n}\n.divider::before, .divider::after {\n    content: \"\"; flex: 1; border-top: 1px solid rgba(255,255,255,0.1);\n}\n.social-btn {\n    display: block; padding: 10px; border-radius: 10px;\n    border: 1px solid rgba(255,255,255,0.1);\n    color: #f0fdf6; font-size: 13px; font-weight: 600;\n    text-decoration: none; text-align: center;\n    margin-bottom: 8px;\n}\n.social-btn:hover { border-color: rgba(74,224,164,0.3); background: rgba(255,255,255,0.03); }\n</style>\n</head>\n<body>\n<div class=\"card\">\n    <div class=\"logo\">ozma<span>labs</span></div>\n    <h2>Sign in to your controller</h2>\n    <div class=\"error\">Invalid username or password</div>\n    <form method=\"POST\" action=\"/auth/login\">\n        <input type=\"hidden\" name=\"redirect_to\" value=\"/\">\n        <input type=\"text\" name=\"username\" placeholder=\"Username\" required autocomplete=\"username\">\n        <input type=\"password\" name=\"password\" placeholder=\"Password\" required autocomplete=\"current-password\">\n        <button type=\"submit\">Sign in</button>\n    </form>\n    <div class=\"divider\">or</div><a href=\"/auth/login/google?redirect_to=/\" class=\"social-btn social-google\">Sign in with Google</a>\n<a href=\"/auth/login/github?redirect_to=/\" class=\"social-btn social-github\">Sign in with Github</a>\n\n</div>\n</body>\n</html>"
+   }
+  },
+  {
+   "kind": "http",
+   "id": "login-empty-form",
+   "scenario": "http",
+   "family": "login",
+   "method": "POST",
+   "path": "/auth/login",
+   "query": null,
+   "body": "",
+   "content_type": "application/x-www-form-urlencoded",
+   "principal": null,
+   "cookie": null,
+   "save_cookie": null,
+   "bind_state": null,
+   "query_template": null,
+   "response": {
+    "status": 200,
+    "content_type": "text/html; charset=utf-8",
+    "body": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"UTF-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n<title>Ozma — Sign In</title>\n<style>\n*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }\nbody {\n    background: #050505;\n    color: #f0fdf6;\n    font-family: 'Inter', system-ui, sans-serif;\n    display: flex; align-items: center; justify-content: center;\n    min-height: 100vh;\n}\n.card {\n    background: rgba(20,20,20,0.92);\n    border: 1px solid rgba(74,224,164,0.11);\n    border-radius: 20px;\n    padding: 40px;\n    width: 380px;\n    max-width: 90vw;\n}\n.logo {\n    font-size: 20px; font-weight: 800; letter-spacing: -0.03em;\n    margin-bottom: 32px; text-align: center;\n}\n.logo span { color: #4ae0a4; }\nh2 { font-size: 16px; font-weight: 600; margin-bottom: 20px; text-align: center; }\n.error { color: #f26464; font-size: 13px; margin-bottom: 16px; text-align: center; }\nform { display: flex; flex-direction: column; gap: 12px; }\ninput {\n    padding: 12px 16px; border-radius: 10px;\n    border: 1px solid rgba(74,224,164,0.2);\n    background: rgba(255,255,255,0.05);\n    color: #f0fdf6; font-size: 14px; font-family: inherit;\n    outline: none;\n}\ninput:focus { border-color: #4ae0a4; box-shadow: 0 0 0 3px rgba(74,224,164,0.1); }\nbutton {\n    padding: 12px; border-radius: 10px; border: none;\n    background: #4ae0a4; color: #050505;\n    font-size: 14px; font-weight: 700; font-family: inherit;\n    cursor: pointer;\n}\nbutton:hover { background: #6ef5bc; }\n.divider {\n    display: flex; align-items: center; gap: 12px;\n    margin: 20px 0; color: rgba(255,255,255,0.3); font-size: 12px;\n}\n.divider::before, .divider::after {\n    content: \"\"; flex: 1; border-top: 1px solid rgba(255,255,255,0.1);\n}\n.social-btn {\n    display: block; padding: 10px; border-radius: 10px;\n    border: 1px solid rgba(255,255,255,0.1);\n    color: #f0fdf6; font-size: 13px; font-weight: 600;\n    text-decoration: none; text-align: center;\n    margin-bottom: 8px;\n}\n.social-btn:hover { border-color: rgba(74,224,164,0.3); background: rgba(255,255,255,0.03); }\n</style>\n</head>\n<body>\n<div class=\"card\">\n    <div class=\"logo\">ozma<span>labs</span></div>\n    <h2>Sign in to your controller</h2>\n    <div class=\"error\">Invalid username or password</div>\n    <form method=\"POST\" action=\"/auth/login\">\n        <input type=\"hidden\" name=\"redirect_to\" value=\"/\">\n        <input type=\"text\" name=\"username\" placeholder=\"Username\" required autocomplete=\"username\">\n        <input type=\"password\" name=\"password\" placeholder=\"Password\" required autocomplete=\"current-password\">\n        <button type=\"submit\">Sign in</button>\n    </form>\n    <div class=\"divider\">or</div><a href=\"/auth/login/google?redirect_to=/\" class=\"social-btn social-google\">Sign in with Google</a>\n<a href=\"/auth/login/github?redirect_to=/\" class=\"social-btn social-github\">Sign in with Github</a>\n\n</div>\n</body>\n</html>"
+   }
+  },
+  {
+   "kind": "http",
+   "id": "login-json-body",
+   "scenario": "http",
+   "family": "login",
+   "method": "POST",
+   "path": "/auth/login",
+   "query": null,
+   "body": "{\"username\": \"alice\", \"password\": \"correct horse+1\"}",
+   "content_type": "application/json",
+   "principal": null,
+   "cookie": null,
+   "save_cookie": null,
+   "bind_state": null,
+   "query_template": null,
+   "response": {
+    "status": 200,
+    "content_type": "text/html; charset=utf-8",
+    "body": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"UTF-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n<title>Ozma — Sign In</title>\n<style>\n*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }\nbody {\n    background: #050505;\n    color: #f0fdf6;\n    font-family: 'Inter', system-ui, sans-serif;\n    display: flex; align-items: center; justify-content: center;\n    min-height: 100vh;\n}\n.card {\n    background: rgba(20,20,20,0.92);\n    border: 1px solid rgba(74,224,164,0.11);\n    border-radius: 20px;\n    padding: 40px;\n    width: 380px;\n    max-width: 90vw;\n}\n.logo {\n    font-size: 20px; font-weight: 800; letter-spacing: -0.03em;\n    margin-bottom: 32px; text-align: center;\n}\n.logo span { color: #4ae0a4; }\nh2 { font-size: 16px; font-weight: 600; margin-bottom: 20px; text-align: center; }\n.error { color: #f26464; font-size: 13px; margin-bottom: 16px; text-align: center; }\nform { display: flex; flex-direction: column; gap: 12px; }\ninput {\n    padding: 12px 16px; border-radius: 10px;\n    border: 1px solid rgba(74,224,164,0.2);\n    background: rgba(255,255,255,0.05);\n    color: #f0fdf6; font-size: 14px; font-family: inherit;\n    outline: none;\n}\ninput:focus { border-color: #4ae0a4; box-shadow: 0 0 0 3px rgba(74,224,164,0.1); }\nbutton {\n    padding: 12px; border-radius: 10px; border: none;\n    background: #4ae0a4; color: #050505;\n    font-size: 14px; font-weight: 700; font-family: inherit;\n    cursor: pointer;\n}\nbutton:hover { background: #6ef5bc; }\n.divider {\n    display: flex; align-items: center; gap: 12px;\n    margin: 20px 0; color: rgba(255,255,255,0.3); font-size: 12px;\n}\n.divider::before, .divider::after {\n    content: \"\"; flex: 1; border-top: 1px solid rgba(255,255,255,0.1);\n}\n.social-btn {\n    display: block; padding: 10px; border-radius: 10px;\n    border: 1px solid rgba(255,255,255,0.1);\n    color: #f0fdf6; font-size: 13px; font-weight: 600;\n    text-decoration: none; text-align: center;\n    margin-bottom: 8px;\n}\n.social-btn:hover { border-color: rgba(74,224,164,0.3); background: rgba(255,255,255,0.03); }\n</style>\n</head>\n<body>\n<div class=\"card\">\n    <div class=\"logo\">ozma<span>labs</span></div>\n    <h2>Sign in to your controller</h2>\n    <div class=\"error\">Invalid username or password</div>\n    <form method=\"POST\" action=\"/auth/login\">\n        <input type=\"hidden\" name=\"redirect_to\" value=\"/\">\n        <input type=\"text\" name=\"username\" placeholder=\"Username\" required autocomplete=\"username\">\n        <input type=\"password\" name=\"password\" placeholder=\"Password\" required autocomplete=\"current-password\">\n        <button type=\"submit\">Sign in</button>\n    </form>\n    <div class=\"divider\">or</div><a href=\"/auth/login/google?redirect_to=/\" class=\"social-btn social-google\">Sign in with Google</a>\n<a href=\"/auth/login/github?redirect_to=/\" class=\"social-btn social-github\">Sign in with Github</a>\n\n</div>\n</body>\n</html>"
+   }
+  },
+  {
+   "kind": "http",
+   "id": "login-plus-unencoded",
+   "scenario": "http",
+   "family": "login",
+   "method": "POST",
+   "path": "/auth/login",
+   "query": null,
+   "body": "username=alice&password=correct+horse+1",
+   "content_type": "application/x-www-form-urlencoded",
+   "principal": null,
+   "cookie": null,
+   "save_cookie": null,
+   "bind_state": null,
+   "query_template": null,
+   "response": {
+    "status": 200,
+    "content_type": "text/html; charset=utf-8",
+    "body": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"UTF-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n<title>Ozma — Sign In</title>\n<style>\n*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }\nbody {\n    background: #050505;\n    color: #f0fdf6;\n    font-family: 'Inter', system-ui, sans-serif;\n    display: flex; align-items: center; justify-content: center;\n    min-height: 100vh;\n}\n.card {\n    background: rgba(20,20,20,0.92);\n    border: 1px solid rgba(74,224,164,0.11);\n    border-radius: 20px;\n    padding: 40px;\n    width: 380px;\n    max-width: 90vw;\n}\n.logo {\n    font-size: 20px; font-weight: 800; letter-spacing: -0.03em;\n    margin-bottom: 32px; text-align: center;\n}\n.logo span { color: #4ae0a4; }\nh2 { font-size: 16px; font-weight: 600; margin-bottom: 20px; text-align: center; }\n.error { color: #f26464; font-size: 13px; margin-bottom: 16px; text-align: center; }\nform { display: flex; flex-direction: column; gap: 12px; }\ninput {\n    padding: 12px 16px; border-radius: 10px;\n    border: 1px solid rgba(74,224,164,0.2);\n    background: rgba(255,255,255,0.05);\n    color: #f0fdf6; font-size: 14px; font-family: inherit;\n    outline: none;\n}\ninput:focus { border-color: #4ae0a4; box-shadow: 0 0 0 3px rgba(74,224,164,0.1); }\nbutton {\n    padding: 12px; border-radius: 10px; border: none;\n    background: #4ae0a4; color: #050505;\n    font-size: 14px; font-weight: 700; font-family: inherit;\n    cursor: pointer;\n}\nbutton:hover { background: #6ef5bc; }\n.divider {\n    display: flex; align-items: center; gap: 12px;\n    margin: 20px 0; color: rgba(255,255,255,0.3); font-size: 12px;\n}\n.divider::before, .divider::after {\n    content: \"\"; flex: 1; border-top: 1px solid rgba(255,255,255,0.1);\n}\n.social-btn {\n    display: block; padding: 10px; border-radius: 10px;\n    border: 1px solid rgba(255,255,255,0.1);\n    color: #f0fdf6; font-size: 13px; font-weight: 600;\n    text-decoration: none; text-align: center;\n    margin-bottom: 8px;\n}\n.social-btn:hover { border-color: rgba(74,224,164,0.3); background: rgba(255,255,255,0.03); }\n</style>\n</head>\n<body>\n<div class=\"card\">\n    <div class=\"logo\">ozma<span>labs</span></div>\n    <h2>Sign in to your controller</h2>\n    <div class=\"error\">Invalid username or password</div>\n    <form method=\"POST\" action=\"/auth/login\">\n        <input type=\"hidden\" name=\"redirect_to\" value=\"/\">\n        <input type=\"text\" name=\"username\" placeholder=\"Username\" required autocomplete=\"username\">\n        <input type=\"password\" name=\"password\" placeholder=\"Password\" required autocomplete=\"current-password\">\n        <button type=\"submit\">Sign in</button>\n    </form>\n    <div class=\"divider\">or</div><a href=\"/auth/login/google?redirect_to=/\" class=\"social-btn social-google\">Sign in with Google</a>\n<a href=\"/auth/login/github?redirect_to=/\" class=\"social-btn social-github\">Sign in with Github</a>\n\n</div>\n</body>\n</html>"
+   }
+  },
+  {
+   "kind": "http",
+   "id": "login-semicolon",
+   "scenario": "http",
+   "family": "login",
+   "method": "POST",
+   "path": "/auth/login",
+   "query": null,
+   "body": "username=bob;password=bob-pw",
+   "content_type": "application/x-www-form-urlencoded",
+   "principal": null,
+   "cookie": null,
+   "save_cookie": null,
+   "bind_state": null,
+   "query_template": null,
+   "response": {
+    "status": 303,
+    "content_type": null,
+    "location": "/",
+    "set_cookie": [
+     "ozma_session=0ol__h7m4JGuUEn7eswzJyrFF1dI2tY_pemEaEMdW4o; HttpOnly; Max-Age=3600; Path=/; SameSite=lax"
+    ],
+    "body": ""
+   }
+  },
+  {
+   "kind": "http",
+   "id": "login-alice",
+   "scenario": "http",
+   "family": "login",
+   "method": "POST",
+   "path": "/auth/login",
+   "query": null,
+   "body": "username=alice&password=correct+horse%2B1&redirect_to=%2Fhome",
+   "content_type": "application/x-www-form-urlencoded",
+   "principal": null,
+   "cookie": null,
+   "save_cookie": "alice",
+   "bind_state": null,
+   "query_template": null,
+   "response": {
+    "status": 303,
+    "content_type": null,
+    "location": "/home",
+    "set_cookie": [
+     "ozma_session=nrDX_is3-t25aSFVnEU6Hsq7JGcvBRcvWADBiii6GX8; HttpOnly; Max-Age=3600; Path=/; SameSite=lax"
+    ],
+    "body": ""
+   }
+  },
+  {
+   "kind": "http",
+   "id": "login-alice-evil-redirect",
+   "scenario": "http",
+   "family": "login",
+   "method": "POST",
+   "path": "/auth/login",
+   "query": null,
+   "body": "username=alice&password=correct+horse%2B1&redirect_to=%2F%2Fevil.example",
+   "content_type": "application/x-www-form-urlencoded",
+   "principal": null,
+   "cookie": null,
+   "save_cookie": "alice2",
+   "bind_state": null,
+   "query_template": null,
+   "response": {
+    "status": 303,
+    "content_type": null,
+    "location": "/",
+    "set_cookie": [
+     "ozma_session=ARrds1R3GJJuNAt9VTzZNbKLZcW7TDuNfL5N6WGnuK0; HttpOnly; Max-Age=3600; Path=/; SameSite=lax"
+    ],
+    "body": ""
+   }
+  },
+  {
+   "kind": "http",
+   "id": "login-bob",
+   "scenario": "http",
+   "family": "login",
+   "method": "POST",
+   "path": "/auth/login",
+   "query": null,
+   "body": "username=bob&password=bob-pw",
+   "content_type": "application/x-www-form-urlencoded",
+   "principal": null,
+   "cookie": null,
+   "save_cookie": "bob",
+   "bind_state": null,
+   "query_template": null,
+   "response": {
+    "status": 303,
+    "content_type": null,
+    "location": "/",
+    "set_cookie": [
+     "ozma_session=QLdZkPLul97MyKtgHfvwe_zP8rkmxyj51xIigLb2wv4; HttpOnly; Max-Age=3600; Path=/; SameSite=lax"
+    ],
+    "body": ""
+   }
+  },
+  {
+   "kind": "http",
+   "id": "login-multipart",
+   "scenario": "http",
+   "family": "login",
+   "method": "POST",
+   "path": "/auth/login",
+   "query": null,
+   "body": "--fixtureBoundary7MA4YWxk\r\nContent-Disposition: form-data; name=\"username\"\r\n\r\ngus\r\n--fixtureBoundary7MA4YWxk\r\nContent-Disposition: form-data; name=\"password\"\r\n\r\ngus-pw\r\n--fixtureBoundary7MA4YWxk\r\nContent-Disposition: form-data; name=\"redirect_to\"\r\n\r\n/g\r\n--fixtureBoundary7MA4YWxk--\r\n",
+   "content_type": "multipart/form-data; boundary=fixtureBoundary7MA4YWxk",
+   "principal": null,
+   "cookie": null,
+   "save_cookie": "gus",
+   "bind_state": null,
+   "query_template": null,
+   "response": {
+    "status": 303,
+    "content_type": null,
+    "location": "/g",
+    "set_cookie": [
+     "ozma_session=HTIFR-JAWzu4AtZubDmBBplYPnLRIfXH4qDk5o9a9wI; HttpOnly; Max-Age=3600; Path=/; SameSite=lax"
+    ],
+    "body": ""
+   }
+  },
+  {
+   "kind": "http",
+   "id": "login-duplicate-fields",
+   "scenario": "http",
+   "family": "login",
+   "method": "POST",
+   "path": "/auth/login",
+   "query": null,
+   "body": "username=nobody&username=bob&password=bob-pw&redirect_to=/1&redirect_to=/2",
+   "content_type": "application/x-www-form-urlencoded",
+   "principal": null,
+   "cookie": null,
+   "save_cookie": "bob2",
+   "bind_state": null,
+   "query_template": null,
+   "response": {
+    "status": 303,
+    "content_type": null,
+    "location": "/2",
+    "set_cookie": [
+     "ozma_session=NKfvB7AlTKbQ-5SnU2naFrG_rIMNdxtLBOx4DIX9LH8; HttpOnly; Max-Age=3600; Path=/; SameSite=lax"
+    ],
+    "body": ""
+   }
+  },
+  {
+   "kind": "http",
+   "id": "userinfo-alice",
+   "scenario": "http",
+   "family": "userinfo",
+   "method": "GET",
+   "path": "/auth/userinfo",
+   "query": null,
+   "body": null,
+   "content_type": null,
+   "principal": null,
+   "cookie": "alice",
+   "save_cookie": null,
+   "bind_state": null,
+   "query_template": null,
+   "response": {
+    "status": 200,
+    "content_type": "application/json",
+    "body": "{\"sub\":\"74664d93-7d14-49f5-bedf-7a3859597f77\",\"preferred_username\":\"alice\",\"name\":\"Alice Example\",\"email\":\"alice@example.test\"}"
+   }
+  },
+  {
+   "kind": "http",
+   "id": "userinfo-bob",
+   "scenario": "http",
+   "family": "userinfo",
+   "method": "GET",
+   "path": "/auth/userinfo",
+   "query": null,
+   "body": null,
+   "content_type": null,
+   "principal": null,
+   "cookie": "bob",
+   "save_cookie": null,
+   "bind_state": null,
+   "query_template": null,
+   "response": {
+    "status": 200,
+    "content_type": "application/json",
+    "body": "{\"sub\":\"d2a5b572-62c0-400b-a476-9bf8f6591c5b\",\"preferred_username\":\"bob\",\"name\":\"Bob\",\"email\":\"\"}"
+   }
+  },
+  {
+   "kind": "http",
+   "id": "userinfo-gus",
+   "scenario": "http",
+   "family": "userinfo",
+   "method": "GET",
+   "path": "/auth/userinfo",
+   "query": null,
+   "body": null,
+   "content_type": null,
+   "principal": null,
+   "cookie": "gus",
+   "save_cookie": null,
+   "bind_state": null,
+   "query_template": null,
+   "response": {
+    "status": 200,
+    "content_type": "application/json",
+    "body": "{\"sub\":\"03243766-5abb-49d0-a6d1-15cb4c1db1e4\",\"preferred_username\":\"gus\",\"name\":\"Gus Guest\",\"email\":\"gus@example.test\"}"
+   }
+  },
+  {
+   "kind": "http",
+   "id": "userinfo-bogus-cookie",
+   "scenario": "http",
+   "family": "userinfo",
+   "method": "GET",
+   "path": "/auth/userinfo",
+   "query": null,
+   "body": null,
+   "content_type": null,
+   "principal": null,
+   "cookie": "bogus",
+   "save_cookie": null,
+   "bind_state": null,
+   "query_template": null,
+   "response": {
+    "status": 401,
+    "content_type": "application/json",
+    "body": "{\"error\":\"unauthenticated\"}"
+   }
+  },
+  {
+   "kind": "http",
+   "id": "userinfo-none",
+   "scenario": "http",
+   "family": "userinfo",
+   "method": "GET",
+   "path": "/auth/userinfo",
+   "query": null,
+   "body": null,
+   "content_type": null,
+   "principal": null,
+   "cookie": null,
+   "save_cookie": null,
+   "bind_state": null,
+   "query_template": null,
+   "response": {
+    "status": 401,
+    "content_type": "application/json",
+    "body": "{\"error\":\"unauthenticated\"}"
+   }
+  },
+  {
+   "kind": "http",
+   "id": "userinfo-jwt",
+   "scenario": "http",
+   "family": "userinfo",
+   "method": "GET",
+   "path": "/auth/userinfo",
+   "query": null,
+   "body": null,
+   "content_type": null,
+   "principal": "alice",
+   "cookie": null,
+   "save_cookie": null,
+   "bind_state": null,
+   "query_template": null,
+   "response": {
+    "status": 401,
+    "content_type": "application/json",
+    "body": "{\"error\":\"unauthenticated\"}"
+   }
+  },
+  {
+   "kind": "http",
+   "id": "token",
+   "scenario": "http",
+   "family": "token",
+   "method": "POST",
+   "path": "/auth/token",
+   "query": null,
+   "body": "grant_type=authorization_code&code=x",
+   "content_type": "application/x-www-form-urlencoded",
+   "principal": null,
+   "cookie": null,
+   "save_cookie": null,
+   "bind_state": null,
+   "query_template": null,
+   "response": {
+    "status": 501,
+    "content_type": "application/json",
+    "body": "{\"error\":\"not_implemented\",\"description\":\"Authorization code flow not yet implemented\"}"
+   }
+  },
+  {
+   "kind": "http",
+   "id": "token-empty",
+   "scenario": "http",
+   "family": "token",
+   "method": "POST",
+   "path": "/auth/token",
+   "query": null,
+   "body": null,
+   "content_type": null,
+   "principal": null,
+   "cookie": null,
+   "save_cookie": null,
+   "bind_state": null,
+   "query_template": null,
+   "response": {
+    "status": 501,
+    "content_type": "application/json",
+    "body": "{\"error\":\"not_implemented\",\"description\":\"Authorization code flow not yet implemented\"}"
+   }
+  },
+  {
+   "kind": "http",
+   "id": "social-google",
+   "scenario": "http",
+   "family": "social",
+   "method": "GET",
+   "path": "/auth/login/google",
+   "query": "redirect_to=/after",
+   "body": null,
+   "content_type": null,
+   "principal": null,
+   "cookie": null,
+   "save_cookie": null,
+   "bind_state": "g1",
+   "query_template": "redirect_to=/after",
+   "response": {
+    "status": 307,
+    "content_type": null,
+    "location": "https://accounts.google.com/o/oauth2/v2/auth?client_id=google-client&redirect_uri=http%3A%2F%2Fctrl.example.test%2Fauth%2Fcallback%2Fgoogle&response_type=code&state=4g_mS5Xw-I_2M5Z5EFtld5bpVbuD-7u5UOoFftokBG0&scope=openid+email+profile",
+    "body": ""
+   }
+  },
+  {
+   "kind": "http",
+   "id": "social-google-2",
+   "scenario": "http",
+   "family": "social",
+   "method": "GET",
+   "path": "/auth/login/google",
+   "query": "redirect_to=//evil.example",
+   "body": null,
+   "content_type": null,
+   "principal": null,
+   "cookie": null,
+   "save_cookie": null,
+   "bind_state": "g2",
+   "query_template": "redirect_to=//evil.example",
+   "response": {
+    "status": 307,
+    "content_type": null,
+    "location": "https://accounts.google.com/o/oauth2/v2/auth?client_id=google-client&redirect_uri=http%3A%2F%2Fctrl.example.test%2Fauth%2Fcallback%2Fgoogle&response_type=code&state=m8s5UMTlHg43JkQwZXdEbg4T6WHWacUzF7lKB0WHfL8&scope=openid+email+profile",
+    "body": ""
+   }
+  },
+  {
+   "kind": "http",
+   "id": "social-github",
+   "scenario": "http",
+   "family": "social",
+   "method": "GET",
+   "path": "/auth/login/github",
+   "query": null,
+   "body": null,
+   "content_type": null,
+   "principal": null,
+   "cookie": null,
+   "save_cookie": null,
+   "bind_state": "h1",
+   "query_template": null,
+   "response": {
+    "status": 307,
+    "content_type": null,
+    "location": "https://github.com/login/oauth/authorize?client_id=github-client&redirect_uri=http%3A%2F%2Fctrl.example.test%2Fauth%2Fcallback%2Fgithub&response_type=code&state=hFIhtDe6-U7tXVVlE-vMoFw_RgvPCfoV-mA6FHmWl98&scope=openid+email+profile",
+    "body": ""
+   }
+  },
+  {
+   "kind": "http",
+   "id": "social-unknown",
+   "scenario": "http",
+   "family": "social",
+   "method": "GET",
+   "path": "/auth/login/twitter",
+   "query": null,
+   "body": null,
+   "content_type": null,
+   "principal": null,
+   "cookie": null,
+   "save_cookie": null,
+   "bind_state": null,
+   "query_template": null,
+   "response": {
+    "status": 307,
+    "content_type": null,
+    "location": "/auth/login?error=unknown_provider",
+    "body": ""
+   }
+  },
+  {
+   "kind": "http",
+   "id": "callback-google",
+   "scenario": "http",
+   "family": "social",
+   "method": "GET",
+   "path": "/auth/callback/google",
+   "query": "code=abc&state=4g_mS5Xw-I_2M5Z5EFtld5bpVbuD-7u5UOoFftokBG0",
+   "body": null,
+   "content_type": null,
+   "principal": null,
+   "cookie": null,
+   "save_cookie": null,
+   "bind_state": null,
+   "query_template": "code=abc&state={g1}",
+   "response": {
+    "status": 200,
+    "content_type": "text/html; charset=utf-8",
+    "body": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"UTF-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n<title>Ozma — Sign In</title>\n<style>\n*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }\nbody {\n    background: #050505;\n    color: #f0fdf6;\n    font-family: 'Inter', system-ui, sans-serif;\n    display: flex; align-items: center; justify-content: center;\n    min-height: 100vh;\n}\n.card {\n    background: rgba(20,20,20,0.92);\n    border: 1px solid rgba(74,224,164,0.11);\n    border-radius: 20px;\n    padding: 40px;\n    width: 380px;\n    max-width: 90vw;\n}\n.logo {\n    font-size: 20px; font-weight: 800; letter-spacing: -0.03em;\n    margin-bottom: 32px; text-align: center;\n}\n.logo span { color: #4ae0a4; }\nh2 { font-size: 16px; font-weight: 600; margin-bottom: 20px; text-align: center; }\n.error { color: #f26464; font-size: 13px; margin-bottom: 16px; text-align: center; }\nform { display: flex; flex-direction: column; gap: 12px; }\ninput {\n    padding: 12px 16px; border-radius: 10px;\n    border: 1px solid rgba(74,224,164,0.2);\n    background: rgba(255,255,255,0.05);\n    color: #f0fdf6; font-size: 14px; font-family: inherit;\n    outline: none;\n}\ninput:focus { border-color: #4ae0a4; box-shadow: 0 0 0 3px rgba(74,224,164,0.1); }\nbutton {\n    padding: 12px; border-radius: 10px; border: none;\n    background: #4ae0a4; color: #050505;\n    font-size: 14px; font-weight: 700; font-family: inherit;\n    cursor: pointer;\n}\nbutton:hover { background: #6ef5bc; }\n.divider {\n    display: flex; align-items: center; gap: 12px;\n    margin: 20px 0; color: rgba(255,255,255,0.3); font-size: 12px;\n}\n.divider::before, .divider::after {\n    content: \"\"; flex: 1; border-top: 1px solid rgba(255,255,255,0.1);\n}\n.social-btn {\n    display: block; padding: 10px; border-radius: 10px;\n    border: 1px solid rgba(255,255,255,0.1);\n    color: #f0fdf6; font-size: 13px; font-weight: 600;\n    text-decoration: none; text-align: center;\n    margin-bottom: 8px;\n}\n.social-btn:hover { border-color: rgba(74,224,164,0.3); background: rgba(255,255,255,0.03); }\n</style>\n</head>\n<body>\n<div class=\"card\">\n    <div class=\"logo\">ozma<span>labs</span></div>\n    <h2>Sign in to your controller</h2>\n    <div class=\"error\">Google login not yet fully implemented</div>\n    <form method=\"POST\" action=\"/auth/login\">\n        <input type=\"hidden\" name=\"redirect_to\" value=\"/after\">\n        <input type=\"text\" name=\"username\" placeholder=\"Username\" required autocomplete=\"username\">\n        <input type=\"password\" name=\"password\" placeholder=\"Password\" required autocomplete=\"current-password\">\n        <button type=\"submit\">Sign in</button>\n    </form>\n    <div class=\"divider\">or</div><a href=\"/auth/login/google?redirect_to=/after\" class=\"social-btn social-google\">Sign in with Google</a>\n<a href=\"/auth/login/github?redirect_to=/after\" class=\"social-btn social-github\">Sign in with Github</a>\n\n</div>\n</body>\n</html>"
+   }
+  },
+  {
+   "kind": "http",
+   "id": "callback-google-replay",
+   "scenario": "http",
+   "family": "social",
+   "method": "GET",
+   "path": "/auth/callback/google",
+   "query": "code=abc&state=4g_mS5Xw-I_2M5Z5EFtld5bpVbuD-7u5UOoFftokBG0",
+   "body": null,
+   "content_type": null,
+   "principal": null,
+   "cookie": null,
+   "save_cookie": null,
+   "bind_state": null,
+   "query_template": "code=abc&state={g1}",
+   "response": {
+    "status": 200,
+    "content_type": "text/html; charset=utf-8",
+    "body": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"UTF-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n<title>Ozma — Sign In</title>\n<style>\n*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }\nbody {\n    background: #050505;\n    color: #f0fdf6;\n    font-family: 'Inter', system-ui, sans-serif;\n    display: flex; align-items: center; justify-content: center;\n    min-height: 100vh;\n}\n.card {\n    background: rgba(20,20,20,0.92);\n    border: 1px solid rgba(74,224,164,0.11);\n    border-radius: 20px;\n    padding: 40px;\n    width: 380px;\n    max-width: 90vw;\n}\n.logo {\n    font-size: 20px; font-weight: 800; letter-spacing: -0.03em;\n    margin-bottom: 32px; text-align: center;\n}\n.logo span { color: #4ae0a4; }\nh2 { font-size: 16px; font-weight: 600; margin-bottom: 20px; text-align: center; }\n.error { color: #f26464; font-size: 13px; margin-bottom: 16px; text-align: center; }\nform { display: flex; flex-direction: column; gap: 12px; }\ninput {\n    padding: 12px 16px; border-radius: 10px;\n    border: 1px solid rgba(74,224,164,0.2);\n    background: rgba(255,255,255,0.05);\n    color: #f0fdf6; font-size: 14px; font-family: inherit;\n    outline: none;\n}\ninput:focus { border-color: #4ae0a4; box-shadow: 0 0 0 3px rgba(74,224,164,0.1); }\nbutton {\n    padding: 12px; border-radius: 10px; border: none;\n    background: #4ae0a4; color: #050505;\n    font-size: 14px; font-weight: 700; font-family: inherit;\n    cursor: pointer;\n}\nbutton:hover { background: #6ef5bc; }\n.divider {\n    display: flex; align-items: center; gap: 12px;\n    margin: 20px 0; color: rgba(255,255,255,0.3); font-size: 12px;\n}\n.divider::before, .divider::after {\n    content: \"\"; flex: 1; border-top: 1px solid rgba(255,255,255,0.1);\n}\n.social-btn {\n    display: block; padding: 10px; border-radius: 10px;\n    border: 1px solid rgba(255,255,255,0.1);\n    color: #f0fdf6; font-size: 13px; font-weight: 600;\n    text-decoration: none; text-align: center;\n    margin-bottom: 8px;\n}\n.social-btn:hover { border-color: rgba(74,224,164,0.3); background: rgba(255,255,255,0.03); }\n</style>\n</head>\n<body>\n<div class=\"card\">\n    <div class=\"logo\">ozma<span>labs</span></div>\n    <h2>Sign in to your controller</h2>\n    <div class=\"error\">Invalid OAuth state</div>\n    <form method=\"POST\" action=\"/auth/login\">\n        <input type=\"hidden\" name=\"redirect_to\" value=\"/\">\n        <input type=\"text\" name=\"username\" placeholder=\"Username\" required autocomplete=\"username\">\n        <input type=\"password\" name=\"password\" placeholder=\"Password\" required autocomplete=\"current-password\">\n        <button type=\"submit\">Sign in</button>\n    </form>\n    <div class=\"divider\">or</div><a href=\"/auth/login/google?redirect_to=/\" class=\"social-btn social-google\">Sign in with Google</a>\n<a href=\"/auth/login/github?redirect_to=/\" class=\"social-btn social-github\">Sign in with Github</a>\n\n</div>\n</body>\n</html>"
+   }
+  },
+  {
+   "kind": "http",
+   "id": "callback-wrong-provider",
+   "scenario": "http",
+   "family": "social",
+   "method": "GET",
+   "path": "/auth/callback/github",
+   "query": "code=abc&state=m8s5UMTlHg43JkQwZXdEbg4T6WHWacUzF7lKB0WHfL8",
+   "body": null,
+   "content_type": null,
+   "principal": null,
+   "cookie": null,
+   "save_cookie": null,
+   "bind_state": null,
+   "query_template": "code=abc&state={g2}",
+   "response": {
+    "status": 200,
+    "content_type": "text/html; charset=utf-8",
+    "body": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"UTF-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n<title>Ozma — Sign In</title>\n<style>\n*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }\nbody {\n    background: #050505;\n    color: #f0fdf6;\n    font-family: 'Inter', system-ui, sans-serif;\n    display: flex; align-items: center; justify-content: center;\n    min-height: 100vh;\n}\n.card {\n    background: rgba(20,20,20,0.92);\n    border: 1px solid rgba(74,224,164,0.11);\n    border-radius: 20px;\n    padding: 40px;\n    width: 380px;\n    max-width: 90vw;\n}\n.logo {\n    font-size: 20px; font-weight: 800; letter-spacing: -0.03em;\n    margin-bottom: 32px; text-align: center;\n}\n.logo span { color: #4ae0a4; }\nh2 { font-size: 16px; font-weight: 600; margin-bottom: 20px; text-align: center; }\n.error { color: #f26464; font-size: 13px; margin-bottom: 16px; text-align: center; }\nform { display: flex; flex-direction: column; gap: 12px; }\ninput {\n    padding: 12px 16px; border-radius: 10px;\n    border: 1px solid rgba(74,224,164,0.2);\n    background: rgba(255,255,255,0.05);\n    color: #f0fdf6; font-size: 14px; font-family: inherit;\n    outline: none;\n}\ninput:focus { border-color: #4ae0a4; box-shadow: 0 0 0 3px rgba(74,224,164,0.1); }\nbutton {\n    padding: 12px; border-radius: 10px; border: none;\n    background: #4ae0a4; color: #050505;\n    font-size: 14px; font-weight: 700; font-family: inherit;\n    cursor: pointer;\n}\nbutton:hover { background: #6ef5bc; }\n.divider {\n    display: flex; align-items: center; gap: 12px;\n    margin: 20px 0; color: rgba(255,255,255,0.3); font-size: 12px;\n}\n.divider::before, .divider::after {\n    content: \"\"; flex: 1; border-top: 1px solid rgba(255,255,255,0.1);\n}\n.social-btn {\n    display: block; padding: 10px; border-radius: 10px;\n    border: 1px solid rgba(255,255,255,0.1);\n    color: #f0fdf6; font-size: 13px; font-weight: 600;\n    text-decoration: none; text-align: center;\n    margin-bottom: 8px;\n}\n.social-btn:hover { border-color: rgba(74,224,164,0.3); background: rgba(255,255,255,0.03); }\n</style>\n</head>\n<body>\n<div class=\"card\">\n    <div class=\"logo\">ozma<span>labs</span></div>\n    <h2>Sign in to your controller</h2>\n    <div class=\"error\">Invalid OAuth state</div>\n    <form method=\"POST\" action=\"/auth/login\">\n        <input type=\"hidden\" name=\"redirect_to\" value=\"/\">\n        <input type=\"text\" name=\"username\" placeholder=\"Username\" required autocomplete=\"username\">\n        <input type=\"password\" name=\"password\" placeholder=\"Password\" required autocomplete=\"current-password\">\n        <button type=\"submit\">Sign in</button>\n    </form>\n    <div class=\"divider\">or</div><a href=\"/auth/login/google?redirect_to=/\" class=\"social-btn social-google\">Sign in with Google</a>\n<a href=\"/auth/login/github?redirect_to=/\" class=\"social-btn social-github\">Sign in with Github</a>\n\n</div>\n</body>\n</html>"
+   }
+  },
+  {
+   "kind": "http",
+   "id": "callback-after-wrong-provider",
+   "scenario": "http",
+   "family": "social",
+   "method": "GET",
+   "path": "/auth/callback/google",
+   "query": "code=abc&state=m8s5UMTlHg43JkQwZXdEbg4T6WHWacUzF7lKB0WHfL8",
+   "body": null,
+   "content_type": null,
+   "principal": null,
+   "cookie": null,
+   "save_cookie": null,
+   "bind_state": null,
+   "query_template": "code=abc&state={g2}",
+   "response": {
+    "status": 200,
+    "content_type": "text/html; charset=utf-8",
+    "body": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"UTF-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n<title>Ozma — Sign In</title>\n<style>\n*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }\nbody {\n    background: #050505;\n    color: #f0fdf6;\n    font-family: 'Inter', system-ui, sans-serif;\n    display: flex; align-items: center; justify-content: center;\n    min-height: 100vh;\n}\n.card {\n    background: rgba(20,20,20,0.92);\n    border: 1px solid rgba(74,224,164,0.11);\n    border-radius: 20px;\n    padding: 40px;\n    width: 380px;\n    max-width: 90vw;\n}\n.logo {\n    font-size: 20px; font-weight: 800; letter-spacing: -0.03em;\n    margin-bottom: 32px; text-align: center;\n}\n.logo span { color: #4ae0a4; }\nh2 { font-size: 16px; font-weight: 600; margin-bottom: 20px; text-align: center; }\n.error { color: #f26464; font-size: 13px; margin-bottom: 16px; text-align: center; }\nform { display: flex; flex-direction: column; gap: 12px; }\ninput {\n    padding: 12px 16px; border-radius: 10px;\n    border: 1px solid rgba(74,224,164,0.2);\n    background: rgba(255,255,255,0.05);\n    color: #f0fdf6; font-size: 14px; font-family: inherit;\n    outline: none;\n}\ninput:focus { border-color: #4ae0a4; box-shadow: 0 0 0 3px rgba(74,224,164,0.1); }\nbutton {\n    padding: 12px; border-radius: 10px; border: none;\n    background: #4ae0a4; color: #050505;\n    font-size: 14px; font-weight: 700; font-family: inherit;\n    cursor: pointer;\n}\nbutton:hover { background: #6ef5bc; }\n.divider {\n    display: flex; align-items: center; gap: 12px;\n    margin: 20px 0; color: rgba(255,255,255,0.3); font-size: 12px;\n}\n.divider::before, .divider::after {\n    content: \"\"; flex: 1; border-top: 1px solid rgba(255,255,255,0.1);\n}\n.social-btn {\n    display: block; padding: 10px; border-radius: 10px;\n    border: 1px solid rgba(255,255,255,0.1);\n    color: #f0fdf6; font-size: 13px; font-weight: 600;\n    text-decoration: none; text-align: center;\n    margin-bottom: 8px;\n}\n.social-btn:hover { border-color: rgba(74,224,164,0.3); background: rgba(255,255,255,0.03); }\n</style>\n</head>\n<body>\n<div class=\"card\">\n    <div class=\"logo\">ozma<span>labs</span></div>\n    <h2>Sign in to your controller</h2>\n    <div class=\"error\">Invalid OAuth state</div>\n    <form method=\"POST\" action=\"/auth/login\">\n        <input type=\"hidden\" name=\"redirect_to\" value=\"/\">\n        <input type=\"text\" name=\"username\" placeholder=\"Username\" required autocomplete=\"username\">\n        <input type=\"password\" name=\"password\" placeholder=\"Password\" required autocomplete=\"current-password\">\n        <button type=\"submit\">Sign in</button>\n    </form>\n    <div class=\"divider\">or</div><a href=\"/auth/login/google?redirect_to=/\" class=\"social-btn social-google\">Sign in with Google</a>\n<a href=\"/auth/login/github?redirect_to=/\" class=\"social-btn social-github\">Sign in with Github</a>\n\n</div>\n</body>\n</html>"
+   }
+  },
+  {
+   "kind": "http",
+   "id": "callback-no-params",
+   "scenario": "http",
+   "family": "social",
+   "method": "GET",
+   "path": "/auth/callback/github",
+   "query": null,
+   "body": null,
+   "content_type": null,
+   "principal": null,
+   "cookie": null,
+   "save_cookie": null,
+   "bind_state": null,
+   "query_template": null,
+   "response": {
+    "status": 200,
+    "content_type": "text/html; charset=utf-8",
+    "body": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"UTF-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n<title>Ozma — Sign In</title>\n<style>\n*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }\nbody {\n    background: #050505;\n    color: #f0fdf6;\n    font-family: 'Inter', system-ui, sans-serif;\n    display: flex; align-items: center; justify-content: center;\n    min-height: 100vh;\n}\n.card {\n    background: rgba(20,20,20,0.92);\n    border: 1px solid rgba(74,224,164,0.11);\n    border-radius: 20px;\n    padding: 40px;\n    width: 380px;\n    max-width: 90vw;\n}\n.logo {\n    font-size: 20px; font-weight: 800; letter-spacing: -0.03em;\n    margin-bottom: 32px; text-align: center;\n}\n.logo span { color: #4ae0a4; }\nh2 { font-size: 16px; font-weight: 600; margin-bottom: 20px; text-align: center; }\n.error { color: #f26464; font-size: 13px; margin-bottom: 16px; text-align: center; }\nform { display: flex; flex-direction: column; gap: 12px; }\ninput {\n    padding: 12px 16px; border-radius: 10px;\n    border: 1px solid rgba(74,224,164,0.2);\n    background: rgba(255,255,255,0.05);\n    color: #f0fdf6; font-size: 14px; font-family: inherit;\n    outline: none;\n}\ninput:focus { border-color: #4ae0a4; box-shadow: 0 0 0 3px rgba(74,224,164,0.1); }\nbutton {\n    padding: 12px; border-radius: 10px; border: none;\n    background: #4ae0a4; color: #050505;\n    font-size: 14px; font-weight: 700; font-family: inherit;\n    cursor: pointer;\n}\nbutton:hover { background: #6ef5bc; }\n.divider {\n    display: flex; align-items: center; gap: 12px;\n    margin: 20px 0; color: rgba(255,255,255,0.3); font-size: 12px;\n}\n.divider::before, .divider::after {\n    content: \"\"; flex: 1; border-top: 1px solid rgba(255,255,255,0.1);\n}\n.social-btn {\n    display: block; padding: 10px; border-radius: 10px;\n    border: 1px solid rgba(255,255,255,0.1);\n    color: #f0fdf6; font-size: 13px; font-weight: 600;\n    text-decoration: none; text-align: center;\n    margin-bottom: 8px;\n}\n.social-btn:hover { border-color: rgba(74,224,164,0.3); background: rgba(255,255,255,0.03); }\n</style>\n</head>\n<body>\n<div class=\"card\">\n    <div class=\"logo\">ozma<span>labs</span></div>\n    <h2>Sign in to your controller</h2>\n    <div class=\"error\">Invalid OAuth state</div>\n    <form method=\"POST\" action=\"/auth/login\">\n        <input type=\"hidden\" name=\"redirect_to\" value=\"/\">\n        <input type=\"text\" name=\"username\" placeholder=\"Username\" required autocomplete=\"username\">\n        <input type=\"password\" name=\"password\" placeholder=\"Password\" required autocomplete=\"current-password\">\n        <button type=\"submit\">Sign in</button>\n    </form>\n    <div class=\"divider\">or</div><a href=\"/auth/login/google?redirect_to=/\" class=\"social-btn social-google\">Sign in with Google</a>\n<a href=\"/auth/login/github?redirect_to=/\" class=\"social-btn social-github\">Sign in with Github</a>\n\n</div>\n</body>\n</html>"
+   }
+  },
+  {
+   "kind": "http",
+   "id": "callback-github",
+   "scenario": "http",
+   "family": "social",
+   "method": "GET",
+   "path": "/auth/callback/github",
+   "query": "state=hFIhtDe6-U7tXVVlE-vMoFw_RgvPCfoV-mA6FHmWl98&error=access_denied",
+   "body": null,
+   "content_type": null,
+   "principal": null,
+   "cookie": null,
+   "save_cookie": null,
+   "bind_state": null,
+   "query_template": "state={h1}&error=access_denied",
+   "response": {
+    "status": 200,
+    "content_type": "text/html; charset=utf-8",
+    "body": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"UTF-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n<title>Ozma — Sign In</title>\n<style>\n*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }\nbody {\n    background: #050505;\n    color: #f0fdf6;\n    font-family: 'Inter', system-ui, sans-serif;\n    display: flex; align-items: center; justify-content: center;\n    min-height: 100vh;\n}\n.card {\n    background: rgba(20,20,20,0.92);\n    border: 1px solid rgba(74,224,164,0.11);\n    border-radius: 20px;\n    padding: 40px;\n    width: 380px;\n    max-width: 90vw;\n}\n.logo {\n    font-size: 20px; font-weight: 800; letter-spacing: -0.03em;\n    margin-bottom: 32px; text-align: center;\n}\n.logo span { color: #4ae0a4; }\nh2 { font-size: 16px; font-weight: 600; margin-bottom: 20px; text-align: center; }\n.error { color: #f26464; font-size: 13px; margin-bottom: 16px; text-align: center; }\nform { display: flex; flex-direction: column; gap: 12px; }\ninput {\n    padding: 12px 16px; border-radius: 10px;\n    border: 1px solid rgba(74,224,164,0.2);\n    background: rgba(255,255,255,0.05);\n    color: #f0fdf6; font-size: 14px; font-family: inherit;\n    outline: none;\n}\ninput:focus { border-color: #4ae0a4; box-shadow: 0 0 0 3px rgba(74,224,164,0.1); }\nbutton {\n    padding: 12px; border-radius: 10px; border: none;\n    background: #4ae0a4; color: #050505;\n    font-size: 14px; font-weight: 700; font-family: inherit;\n    cursor: pointer;\n}\nbutton:hover { background: #6ef5bc; }\n.divider {\n    display: flex; align-items: center; gap: 12px;\n    margin: 20px 0; color: rgba(255,255,255,0.3); font-size: 12px;\n}\n.divider::before, .divider::after {\n    content: \"\"; flex: 1; border-top: 1px solid rgba(255,255,255,0.1);\n}\n.social-btn {\n    display: block; padding: 10px; border-radius: 10px;\n    border: 1px solid rgba(255,255,255,0.1);\n    color: #f0fdf6; font-size: 13px; font-weight: 600;\n    text-decoration: none; text-align: center;\n    margin-bottom: 8px;\n}\n.social-btn:hover { border-color: rgba(74,224,164,0.3); background: rgba(255,255,255,0.03); }\n</style>\n</head>\n<body>\n<div class=\"card\">\n    <div class=\"logo\">ozma<span>labs</span></div>\n    <h2>Sign in to your controller</h2>\n    <div class=\"error\">Github login not yet fully implemented</div>\n    <form method=\"POST\" action=\"/auth/login\">\n        <input type=\"hidden\" name=\"redirect_to\" value=\"/\">\n        <input type=\"text\" name=\"username\" placeholder=\"Username\" required autocomplete=\"username\">\n        <input type=\"password\" name=\"password\" placeholder=\"Password\" required autocomplete=\"current-password\">\n        <button type=\"submit\">Sign in</button>\n    </form>\n    <div class=\"divider\">or</div><a href=\"/auth/login/google?redirect_to=/\" class=\"social-btn social-google\">Sign in with Google</a>\n<a href=\"/auth/login/github?redirect_to=/\" class=\"social-btn social-github\">Sign in with Github</a>\n\n</div>\n</body>\n</html>"
+   }
+  },
+  {
+   "kind": "rpc",
+   "id": "rpc-validate-bob",
+   "scenario": "http",
+   "family": "rpc",
+   "method": "idp.validate_session",
+   "session": "bob",
+   "result": {
+    "valid": true,
+    "user_id": "d2a5b572-62c0-400b-a476-9bf8f6591c5b"
+   }
+  },
+  {
+   "kind": "rpc",
+   "id": "rpc-validate-alice",
+   "scenario": "http",
+   "family": "rpc",
+   "method": "idp.validate_session",
+   "session": "alice",
+   "result": {
+    "valid": true,
+    "user_id": "74664d93-7d14-49f5-bedf-7a3859597f77"
+   }
+  },
+  {
+   "kind": "rpc",
+   "id": "rpc-validate-unknown",
+   "scenario": "http",
+   "family": "rpc",
+   "method": "idp.validate_session",
+   "session": "bogus",
+   "result": {
+    "valid": false,
+    "user_id": null
+   }
+  },
+  {
+   "kind": "http",
+   "id": "logout-alice",
+   "scenario": "http",
+   "family": "logout",
+   "method": "POST",
+   "path": "/auth/logout",
+   "query": null,
+   "body": null,
+   "content_type": null,
+   "principal": null,
+   "cookie": "alice",
+   "save_cookie": null,
+   "bind_state": null,
+   "query_template": null,
+   "response": {
+    "status": 303,
+    "content_type": null,
+    "location": "/auth/login",
+    "set_cookie": [
+     "ozma_session=\"\"; expires=Tue, 15 Dec 2026 05:58:48 GMT; Max-Age=0; Path=/; SameSite=lax"
+    ],
+    "body": ""
+   }
+  },
+  {
+   "kind": "http",
+   "id": "userinfo-after-logout",
+   "scenario": "http",
+   "family": "logout",
+   "method": "GET",
+   "path": "/auth/userinfo",
+   "query": null,
+   "body": null,
+   "content_type": null,
+   "principal": null,
+   "cookie": "alice",
+   "save_cookie": null,
+   "bind_state": null,
+   "query_template": null,
+   "response": {
+    "status": 401,
+    "content_type": "application/json",
+    "body": "{\"error\":\"unauthenticated\"}"
+   }
+  },
+  {
+   "kind": "rpc",
+   "id": "rpc-validate-alice-revoked",
+   "scenario": "http",
+   "family": "rpc",
+   "method": "idp.validate_session",
+   "session": "alice",
+   "result": {
+    "valid": false,
+    "user_id": null
+   }
+  },
+  {
+   "kind": "http",
+   "id": "logout-jwt",
+   "scenario": "http",
+   "family": "logout",
+   "method": "POST",
+   "path": "/auth/logout",
+   "query": null,
+   "body": null,
+   "content_type": null,
+   "principal": "alice",
+   "cookie": null,
+   "save_cookie": null,
+   "bind_state": null,
+   "query_template": null,
+   "response": {
+    "status": 303,
+    "content_type": null,
+    "location": "/auth/login",
+    "set_cookie": [
+     "ozma_session=\"\"; expires=Tue, 15 Dec 2026 05:58:48 GMT; Max-Age=0; Path=/; SameSite=lax"
+    ],
+    "body": ""
+   }
+  },
+  {
+   "kind": "http",
+   "id": "logout-anonymous",
+   "scenario": "http",
+   "family": "logout",
+   "method": "POST",
+   "path": "/auth/logout",
+   "query": null,
+   "body": null,
+   "content_type": null,
+   "principal": null,
+   "cookie": null,
+   "save_cookie": null,
+   "bind_state": null,
+   "query_template": null,
+   "response": {
+    "status": 303,
+    "content_type": null,
+    "location": "/auth/login",
+    "set_cookie": [
+     "ozma_session=\"\"; expires=Tue, 15 Dec 2026 05:58:48 GMT; Max-Age=0; Path=/; SameSite=lax"
+    ],
+    "body": ""
+   }
+  },
+  {
+   "kind": "rpc",
+   "id": "rpc-validate-alice2",
+   "scenario": "http",
+   "family": "rpc",
+   "method": "idp.validate_session",
+   "session": "alice2",
+   "result": {
+    "valid": true,
+    "user_id": "74664d93-7d14-49f5-bedf-7a3859597f77"
+   }
+  },
+  {
+   "kind": "expire",
+   "id": "expire-bob",
+   "scenario": "http",
+   "family": "rpc",
+   "session": "bob"
+  },
+  {
+   "kind": "rpc",
+   "id": "rpc-validate-bob-expired",
+   "scenario": "http",
+   "family": "rpc",
+   "method": "idp.validate_session",
+   "session": "bob",
+   "result": {
+    "valid": false,
+    "user_id": null
+   }
+  },
+  {
+   "kind": "http",
+   "id": "userinfo-bob-expired",
+   "scenario": "http",
+   "family": "userinfo",
+   "method": "GET",
+   "path": "/auth/userinfo",
+   "query": null,
+   "body": null,
+   "content_type": null,
+   "principal": null,
+   "cookie": "bob",
+   "save_cookie": null,
+   "bind_state": null,
+   "query_template": null,
+   "response": {
+    "status": 401,
+    "content_type": "application/json",
+    "body": "{\"error\":\"unauthenticated\"}"
+   }
+  },
+  {
+   "kind": "http",
+   "id": "vault-status",
+   "scenario": "http",
+   "family": "vault",
+   "method": "GET",
+   "path": "/api/v1/vault/status",
+   "query": null,
+   "body": null,
+   "content_type": null,
+   "principal": "read",
+   "cookie": null,
+   "save_cookie": null,
+   "bind_state": null,
+   "query_template": null,
+   "response": {
+    "status": 200,
+    "content_type": "application/json",
+    "body": "{\"running\":true,\"container_id\":\"c0ffee0000000000000000000000000000000000000000000000000000000000\",\"port\":45181,\"version\":\"\",\"admin_panel_url\":\"http://localhost:45181/admin\",\"vault_url\":\"http://localhost:45181\",\"oidc_enabled\":false,\"last_healthy\":1022993.742459786,\"error\":\"\",\"status\":\"running\"}"
+   }
+  },
+  {
+   "kind": "http",
+   "id": "vault-backup-paths",
+   "scenario": "http",
+   "family": "vault",
+   "method": "GET",
+   "path": "/api/v1/vault/backup-paths",
+   "query": null,
+   "body": null,
+   "content_type": null,
+   "principal": "read",
+   "cookie": null,
+   "save_cookie": null,
+   "bind_state": null,
+   "query_template": null,
+   "response": {
+    "status": 200,
+    "content_type": "application/json",
+    "body": "{\"paths\":[\"/tmp/ozma-identity-services-fixtures-r9_w94c8/http/vw-data/db.sqlite3\",\"/tmp/ozma-identity-services-fixtures-r9_w94c8/http/vw-data/db.sqlite3-wal\",\"/tmp/ozma-identity-services-fixtures-r9_w94c8/http/vw-data/db.sqlite3-shm\",\"/tmp/ozma-identity-services-fixtures-r9_w94c8/http/vw-data/attachments\",\"/tmp/ozma-identity-services-fixtures-r9_w94c8/http/vw-data/sends\",\"/tmp/ozma-identity-services-fixtures-r9_w94c8/http/vw-data/rsa_key.pem\",\"/tmp/ozma-identity-services-fixtures-r9_w94c8/http/vw-data/rsa_key.pub.pem\"]}"
+   }
+  },
+  {
+   "kind": "http",
+   "id": "vault-oidc",
+   "scenario": "http",
+   "family": "vault",
+   "method": "POST",
+   "path": "/api/v1/vault/oidc",
+   "query": null,
+   "body": "{\"client_id\": \"vault\", \"client_secret\": \"s3cret\", \"issuer_url\": \"http://ctrl.example.test/auth\"}",
+   "content_type": "application/json",
+   "principal": "admin",
+   "cookie": null,
+   "save_cookie": null,
+   "bind_state": null,
+   "query_template": null,
+   "response": {
+    "status": 200,
+    "content_type": "application/json",
+    "body": "{\"ok\":true,\"message\":\"OIDC config updated; restart container to apply\"}"
+   }
+  },
+  {
+   "kind": "http",
+   "id": "vault-status-after-oidc",
+   "scenario": "http",
+   "family": "vault",
+   "method": "GET",
+   "path": "/api/v1/vault/status",
+   "query": null,
+   "body": null,
+   "content_type": null,
+   "principal": "read",
+   "cookie": null,
+   "save_cookie": null,
+   "bind_state": null,
+   "query_template": null,
+   "response": {
+    "status": 200,
+    "content_type": "application/json",
+    "body": "{\"running\":true,\"container_id\":\"c0ffee0000000000000000000000000000000000000000000000000000000000\",\"port\":45181,\"version\":\"\",\"admin_panel_url\":\"http://localhost:45181/admin\",\"vault_url\":\"http://localhost:45181\",\"oidc_enabled\":true,\"last_healthy\":1022993.742459786,\"error\":\"\",\"status\":\"running\"}"
+   }
+  },
+  {
+   "kind": "http",
+   "id": "vault-oidc-missing",
+   "scenario": "http",
+   "family": "vault",
+   "method": "POST",
+   "path": "/api/v1/vault/oidc",
+   "query": null,
+   "body": "{\"client_id\": \"vault\"}",
+   "content_type": "application/json",
+   "principal": "admin",
+   "cookie": null,
+   "save_cookie": null,
+   "bind_state": null,
+   "query_template": null,
+   "response": {
+    "status": 422,
+    "content_type": "application/json",
+    "body": "{\"detail\":[{\"type\":\"missing\",\"loc\":[\"body\",\"client_secret\"],\"msg\":\"Field required\",\"input\":{\"client_id\":\"vault\"}},{\"type\":\"missing\",\"loc\":[\"body\",\"issuer_url\"],\"msg\":\"Field required\",\"input\":{\"client_id\":\"vault\"}}]}"
+   }
+  },
+  {
+   "kind": "http",
+   "id": "vault-oidc-types",
+   "scenario": "http",
+   "family": "vault",
+   "method": "POST",
+   "path": "/api/v1/vault/oidc",
+   "query": null,
+   "body": "{\"client_id\": 1, \"client_secret\": null, \"issuer_url\": [\"x\"], \"extra\": true}",
+   "content_type": "application/json",
+   "principal": "admin",
+   "cookie": null,
+   "save_cookie": null,
+   "bind_state": null,
+   "query_template": null,
+   "response": {
+    "status": 422,
+    "content_type": "application/json",
+    "body": "{\"detail\":[{\"type\":\"string_type\",\"loc\":[\"body\",\"client_id\"],\"msg\":\"Input should be a valid string\",\"input\":1},{\"type\":\"string_type\",\"loc\":[\"body\",\"client_secret\"],\"msg\":\"Input should be a valid string\",\"input\":null},{\"type\":\"string_type\",\"loc\":[\"body\",\"issuer_url\"],\"msg\":\"Input should be a valid string\",\"input\":[\"x\"]}]}"
+   }
+  },
+  {
+   "kind": "http",
+   "id": "vault-oidc-bad-json",
+   "scenario": "http",
+   "family": "vault",
+   "method": "POST",
+   "path": "/api/v1/vault/oidc",
+   "query": null,
+   "body": "{bad",
+   "content_type": "application/json",
+   "principal": "admin",
+   "cookie": null,
+   "save_cookie": null,
+   "bind_state": null,
+   "query_template": null,
+   "response": {
+    "status": 422,
+    "content_type": "application/json",
+    "body": "{\"detail\":[{\"type\":\"json_invalid\",\"loc\":[\"body\",1],\"msg\":\"JSON decode error\",\"input\":{},\"ctx\":{\"error\":\"Expecting property name enclosed in double quotes\"}}]}"
+   }
+  },
+  {
+   "kind": "http",
+   "id": "vault-oidc-no-body",
+   "scenario": "http",
+   "family": "vault",
+   "method": "POST",
+   "path": "/api/v1/vault/oidc",
+   "query": null,
+   "body": null,
+   "content_type": null,
+   "principal": "admin",
+   "cookie": null,
+   "save_cookie": null,
+   "bind_state": null,
+   "query_template": null,
+   "response": {
+    "status": 422,
+    "content_type": "application/json",
+    "body": "{\"detail\":[{\"type\":\"missing\",\"loc\":[\"body\"],\"msg\":\"Field required\",\"input\":null}]}"
+   }
+  },
+  {
+   "kind": "http",
+   "id": "vault-oidc-list",
+   "scenario": "http",
+   "family": "vault",
+   "method": "POST",
+   "path": "/api/v1/vault/oidc",
+   "query": null,
+   "body": "[1]",
+   "content_type": "application/json",
+   "principal": "admin",
+   "cookie": null,
+   "save_cookie": null,
+   "bind_state": null,
+   "query_template": null,
+   "response": {
+    "status": 422,
+    "content_type": "application/json",
+    "body": "{\"detail\":[{\"type\":\"model_attributes_type\",\"loc\":[\"body\"],\"msg\":\"Input should be a valid dictionary or object to extract fields from\",\"input\":[1]}]}"
+   }
+  },
+  {
+   "kind": "http",
+   "id": "denied-vault-status-anon",
+   "scenario": "http",
+   "family": "denied",
+   "method": "GET",
+   "path": "/api/v1/vault/status",
+   "query": null,
+   "body": null,
+   "content_type": null,
+   "principal": null,
+   "cookie": null,
+   "save_cookie": null,
+   "bind_state": null,
+   "query_template": null,
+   "response": {
+    "status": 401,
+    "content_type": "application/json",
+    "body": "{\"error\":\"Authentication required\",\"auth_enabled\":true}"
+   }
+  },
+  {
+   "kind": "http",
+   "id": "denied-vault-paths-anon",
+   "scenario": "http",
+   "family": "denied",
+   "method": "GET",
+   "path": "/api/v1/vault/backup-paths",
+   "query": null,
+   "body": null,
+   "content_type": null,
+   "principal": null,
+   "cookie": null,
+   "save_cookie": null,
+   "bind_state": null,
+   "query_template": null,
+   "response": {
+    "status": 401,
+    "content_type": "application/json",
+    "body": "{\"error\":\"Authentication required\",\"auth_enabled\":true}"
+   }
+  },
+  {
+   "kind": "http",
+   "id": "denied-vault-oidc-anon",
+   "scenario": "http",
+   "family": "denied",
+   "method": "POST",
+   "path": "/api/v1/vault/oidc",
+   "query": null,
+   "body": "{}",
+   "content_type": "application/json",
+   "principal": null,
+   "cookie": null,
+   "save_cookie": null,
+   "bind_state": null,
+   "query_template": null,
+   "response": {
+    "status": 401,
+    "content_type": "application/json",
+    "body": "{\"error\":\"Authentication required\",\"auth_enabled\":true}"
+   }
+  },
+  {
+   "kind": "http",
+   "id": "denied-vault-oidc-read",
+   "scenario": "http",
+   "family": "denied",
+   "method": "POST",
+   "path": "/api/v1/vault/oidc",
+   "query": null,
+   "body": "{\"client_id\": \"a\", \"client_secret\": \"b\", \"issuer_url\": \"c\"}",
+   "content_type": "application/json",
+   "principal": "read",
+   "cookie": null,
+   "save_cookie": null,
+   "bind_state": null,
+   "query_template": null,
+   "response": {
+    "status": 403,
+    "content_type": "application/json",
+    "body": "{\"detail\":{\"code\":\"insufficient_scope\",\"message\":\"Scope 'write' required\"}}"
+   }
+  },
+  {
+   "kind": "http",
+   "id": "denied-vault-oidc-write",
+   "scenario": "http",
+   "family": "denied",
+   "method": "POST",
+   "path": "/api/v1/vault/oidc",
+   "query": null,
+   "body": "{\"client_id\": \"a\", \"client_secret\": \"b\", \"issuer_url\": \"c\"}",
+   "content_type": "application/json",
+   "principal": "write",
+   "cookie": null,
+   "save_cookie": null,
+   "bind_state": null,
+   "query_template": null,
+   "response": {
+    "status": 403,
+    "content_type": "application/json",
+    "body": "{\"detail\":\"Scope 'admin' required\"}"
+   }
+  },
+  {
+   "kind": "http",
+   "id": "https-discovery",
+   "scenario": "https",
+   "family": "discovery",
+   "method": "GET",
+   "path": "/.well-known/openid-configuration",
+   "query": null,
+   "body": null,
+   "content_type": null,
+   "principal": null,
+   "cookie": null,
+   "save_cookie": null,
+   "bind_state": null,
+   "query_template": null,
+   "response": {
+    "status": 200,
+    "content_type": "application/json",
+    "body": "{\"issuer\":\"https://ctrl.example.test\",\"authorization_endpoint\":\"https://ctrl.example.test/auth/authorize\",\"token_endpoint\":\"https://ctrl.example.test/auth/token\",\"userinfo_endpoint\":\"https://ctrl.example.test/auth/userinfo\",\"jwks_uri\":\"https://ctrl.example.test/auth/jwks\",\"response_types_supported\":[\"code\"],\"subject_types_supported\":[\"public\"],\"id_token_signing_alg_values_supported\":[\"EdDSA\"],\"scopes_supported\":[\"openid\",\"profile\",\"email\"],\"grant_types_supported\":[\"authorization_code\"]}"
+   }
+  },
+  {
+   "kind": "http",
+   "id": "https-login-alice",
+   "scenario": "https",
+   "family": "login",
+   "method": "POST",
+   "path": "/auth/login",
+   "query": null,
+   "body": "username=alice&password=correct+horse%2B1&redirect_to=%2Fhome",
+   "content_type": "application/x-www-form-urlencoded",
+   "principal": null,
+   "cookie": null,
+   "save_cookie": "h_alice",
+   "bind_state": null,
+   "query_template": null,
+   "response": {
+    "status": 303,
+    "content_type": null,
+    "location": "/home",
+    "set_cookie": [
+     "ozma_session=s3imUqfR0YBM3j6QhpSq65jR1vaYDBPT6zFHoiKjwR8; HttpOnly; Max-Age=3600; Path=/; SameSite=lax; Secure"
+    ],
+    "body": ""
+   }
+  },
+  {
+   "kind": "http",
+   "id": "https-userinfo",
+   "scenario": "https",
+   "family": "userinfo",
+   "method": "GET",
+   "path": "/auth/userinfo",
+   "query": null,
+   "body": null,
+   "content_type": null,
+   "principal": null,
+   "cookie": "h_alice",
+   "save_cookie": null,
+   "bind_state": null,
+   "query_template": null,
+   "response": {
+    "status": 200,
+    "content_type": "application/json",
+    "body": "{\"sub\":\"74664d93-7d14-49f5-bedf-7a3859597f77\",\"preferred_username\":\"alice\",\"name\":\"Alice Example\",\"email\":\"alice@example.test\"}"
+   }
+  },
+  {
+   "kind": "http",
+   "id": "https-logout",
+   "scenario": "https",
+   "family": "logout",
+   "method": "POST",
+   "path": "/auth/logout",
+   "query": null,
+   "body": null,
+   "content_type": null,
+   "principal": null,
+   "cookie": "h_alice",
+   "save_cookie": null,
+   "bind_state": null,
+   "query_template": null,
+   "response": {
+    "status": 303,
+    "content_type": null,
+    "location": "/auth/login",
+    "set_cookie": [
+     "ozma_session=\"\"; expires=Tue, 15 Dec 2026 05:58:48 GMT; Max-Age=0; Path=/; SameSite=lax"
+    ],
+    "body": ""
+   }
+  }
+ ]
+}

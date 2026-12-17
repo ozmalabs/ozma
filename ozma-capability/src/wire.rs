@@ -1404,6 +1404,42 @@ pub fn abi14_features(request: &Request) -> Vec<&'static str> {
         _ => Vec::new(),
     }
 }
+#[cfg(test)]
+mod authenticated_at_abi_tests {
+    use super::*;
+
+    fn request(authenticated_at_ms: Option<u64>) -> Request {
+        Request::Http(HttpPayload {
+            route: "auth.userinfo.public".into(),
+            method: crate::manifest::Method::Get,
+            path: "/auth/userinfo".into(),
+            query: None,
+            headers: Vec::new(),
+            body_b64: None,
+            streamed: None,
+            timeout_ms: 1_000,
+            context: HttpContext {
+                principal: Some(crate::context::Principal {
+                    kind: crate::context::PrincipalKind::User,
+                    id: crate::context::PrincipalId::new("alice").unwrap(),
+                }),
+                scopes: Some(vec![crate::scopes::Scope::Read]),
+                session: Some(crate::context::SessionId::new("s1").unwrap()),
+                auth_method: Some(crate::context::AuthMethod::BrowserSession),
+                authenticated_at_ms,
+                ..HttpContext::default()
+            },
+        })
+    }
+
+    #[test]
+    fn authenticated_at_requires_abi_1_5() {
+        let with_time = request(Some(1_700_000_000_123));
+        assert_eq!(check_abi(&with_time, 4).unwrap_err().fault, Fault::InvalidRequest);
+        assert!(check_abi(&with_time, 5).is_ok());
+        assert!(check_abi(&request(None), 4).is_ok());
+    }
+}
 
 /// `content-length` against the body of a forwarded request or an `http`
 /// result (revision 4, item 4; applies on 1.0 connections too):

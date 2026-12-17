@@ -53,7 +53,7 @@ pub struct CapabilityRuntime {
     receipts: Arc<Mutex<Receipts>>,
     ids: Arc<IdGen>,
     /// The highest contract minor this runtime offers in `hello` (1: ABI
-    /// 1.1, revision 4). Never below the manifest's minor.
+    /// 1.1, revision 8). Never below the manifest's minor.
     offer_minor: AtomicU32,
     /// Leases granted in the last `register` (ABI 1.1).
     leases: Mutex<Vec<crate::wire::LeaseGrant>>,
@@ -65,7 +65,7 @@ pub struct CapabilityRuntime {
 const CLOSED_AT_MINOR: &str = "connection closed after refusing minor ";
 
 /// The contract minor the Rust capability end implements.
-pub const CLIENT_MINOR: u32 = 4;
+pub const CLIENT_MINOR: u32 = 5;
 
 impl CapabilityRuntime {
     pub fn new(manifest: Arc<Manifest>, capability: Arc<dyn Capability>) -> Arc<Self> {
