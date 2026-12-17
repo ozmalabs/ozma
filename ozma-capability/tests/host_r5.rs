@@ -370,6 +370,23 @@ async fn abi_1_4_edge_features() {
             .unwrap();
     assert!(context.clone().for_minor(4).authenticated_at_ms.is_none());
     assert_eq!(context.authenticated_at_ms, Some(1_700_000_000_123));
+    let request = ozma_capability::wire::Request::Http(ozma_capability::wire::HttpPayload {
+        route: "authorize".into(),
+        method: Method::Get,
+        path: "/api/v1/probe/authorize".into(),
+        query: None,
+        headers: Vec::new(),
+        body_b64: None,
+        streamed: None,
+        timeout_ms: 1000,
+        context,
+    });
+    assert_eq!(
+        ozma_capability::wire::check_abi(&request, 4).unwrap_err().fault,
+        Fault::InvalidRequest,
+        "a 1.4 connection cannot receive the 1.5 session field"
+    );
+    ozma_capability::wire::check_abi(&request, 5).unwrap();
 
     // Client-supplied timestamps never override session-store evidence.
     let v = json_of(
