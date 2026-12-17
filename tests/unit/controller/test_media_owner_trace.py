@@ -61,6 +61,10 @@ def test_i5_readiness_vector_matches_python_reference(case):
         assert result.accepted == tuple(expected.get("accepted", ()))
         assert result.cancelled == tuple(expected.get("cancelled", ()))
         assert result.refused == expected.get("refused")
+        if op == "receipt":
+            assert result.confirmed == ("refused" not in expected)
+            if result.confirmed:
+                assert result.owner_receipt == owner_id
         if "confirmed" in expected:
             assert trace.state.confirmed_state == expected["confirmed"]
         if "owner" in expected:
