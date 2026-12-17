@@ -405,7 +405,15 @@ async fn handle_login(State(st): State<LoginState>, p: Option<Extension<PeerAddr
         return see_other(&format!("/auth/login?{q}"));
     };
     let ip = peer(p).map(|i| i.to_string()).unwrap_or_else(|| "127.0.0.1".into());
-    let sid = st.api.auth.sessions.create(&user.id, &ip);
+    let authenticated_at = crate::jwt::now_secs();
+    let sid = st.api.auth.sessions.create_with(
+        &user.id,
+        &ip,
+        "password",
+        None,
+        Some((authenticated_at * 1000.0) as u64),
+        authenticated_at,
+    ).0;
     let mut r = see_other(&redirect_to);
     let mut cookie = format!(
         "{}={sid}; HttpOnly; Max-Age={}; Path=/; SameSite=lax",
@@ -577,7 +585,9 @@ mod tests {
         let sid = cookie.split_once('=').unwrap().1;
         let session = state.auth.sessions.get(sid).unwrap();
         assert_eq!(session.auth_method, "password");
-        assert!(session.authenticated_at_ms.is_some(), "successful password verification establishes authentication time");
+        let authenticated_at_ms = session.authenticated_at_ms.expect("successful password verification establishes authentication time");
+        let session_created_at_ms = (session.created_at * 1000.0) as u64;
+        assert!(authenticated_at_ms.abs_diff(session_created_at_ms) <= 1);
         let userinfo = axum::http::Request::builder().uri("/auth/userinfo").header("cookie", &cookie).body(Body::empty()).unwrap();
         assert_eq!(router.clone().oneshot(userinfo).await.unwrap().status(), StatusCode::OK);
         let api = axum::http::Request::builder().uri("/api/v1/users").header("cookie", &cookie).body(Body::empty()).unwrap();

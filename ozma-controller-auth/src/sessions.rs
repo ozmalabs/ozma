@@ -50,10 +50,10 @@ impl SessionStore {
         self.ttl_seconds as u64
     }
 
-    /// `create_session` after successful local password authentication.
+    /// `create_session`.
     pub fn create(&self, user_id: &str, ip: &str) -> String {
-        let authenticated_at = crate::jwt::now_secs();
-        self.create_with(user_id, ip, "password", None, Some((authenticated_at * 1000.0) as u64), authenticated_at).0
+        let now = crate::jwt::now_secs();
+        self.create_with(user_id, ip, "password", None, None, now).0
     }
 
     pub fn create_at(&self, user_id: &str, ip: &str, now: f64) -> String {
@@ -194,14 +194,14 @@ mod tests {
     }
 
     #[test]
-    fn local_password_session_records_authentication_time_at_login() {
+    fn local_password_session_does_not_synthesize_authentication_time() {
         let store = SessionStore::new(3600);
         let id = store.create("u1", "127.0.0.1");
 
         let session = store.get(&id).unwrap();
         assert_eq!(session.auth_method, "password");
-        assert!(session.created_at > 0.0);
-        assert!(session.authenticated_at_ms.is_some());
+        assert_eq!(session.authenticated_at_ms, None);
+        assert!(session.created_at > 0.0, "session creation remains separate metadata");
     }
 
     #[test]
