@@ -800,7 +800,12 @@ supports `authorization_code`; no refresh-token grant or reauthentication
 session-update path is present in this candidate. Core sessions are in-memory;
 no restored-session authentication evidence is available. Thus there is no
 provenance continuity across password login, reauthentication, refresh,
-session rotation, restore and federation. Session creation timestamps cannot
+session rotation, restore and federation. In the core auth-time candidate,
+`CoreSessions::lookup` now has a focused regression proving verified
+`authenticated_at_ms` is forwarded unchanged and does not become the session's
+later creation time; the browser-session library tests pass (3). This verifies
+field pass-through only, not end-to-end OIDC freshness or the missing lifecycle
+provenance cases. Session creation timestamps cannot
 fill any of those gaps. No authentication-time value may be
 synthesized from session creation, `iat`, token issuance, current time or a
 client header.
