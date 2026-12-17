@@ -154,6 +154,11 @@ pub struct HttpContext {
     /// when present, never beside a principal.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auth_failed: Option<bool>,
+    /// ABI 1.5, supplied only from core-owned session metadata. Unix
+    /// milliseconds of verified end-user authentication; never synthesized
+    /// from session creation or token issuance.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub authenticated_at_ms: Option<u64>,
 }
 
 /// `context.credential` (ABI 1.2): `{kind, in, name, value}`. The value is
@@ -232,6 +237,7 @@ impl HttpContext {
         self.principal.is_some() == self.scopes.is_some()
             && (self.session.is_none() || self.principal.is_some())
             && (self.auth_method.is_none() || self.principal.is_some())
+            && (self.authenticated_at_ms.is_none_or(|_| self.auth_method == Some(AuthMethod::BrowserSession) && self.session.is_some()))
             && self.client_cert.as_ref().is_none_or(ClientCert::well_formed)
             && self.credential.as_ref().is_none_or(Credential::well_formed)
             && self.auth_failed.is_none_or(|f| {
@@ -241,7 +247,7 @@ impl HttpContext {
 
     /// The same context without the fields of a newer minor: the ABI 1.1
     /// fields on a 1.0 connection, `credential` below 1.2, `auth_failed`
-    /// below 1.4.
+    /// below 1.4, `authenticated_at_ms` below 1.5.
     pub fn for_minor(mut self, minor: u32) -> Self {
         if minor < 1 {
             self.auth_method = None;
@@ -252,6 +258,9 @@ impl HttpContext {
         }
         if minor < 4 {
             self.auth_failed = None;
+        }
+        if minor < 5 {
+            self.authenticated_at_ms = None;
         }
         self
     }

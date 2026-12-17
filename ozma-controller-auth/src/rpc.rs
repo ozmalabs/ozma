@@ -100,7 +100,7 @@ impl AuthCoreService {
         if !SESSION_CREATORS.contains(&call.caller.capability.as_str()) {
             return Err(FaultError::new(Fault::Denied, "sessions.create is limited by local policy"));
         }
-        Self::only(&call.args, &["user_id", "auth_method", "expires_ms"])?;
+        Self::only(&call.args, &["user_id", "auth_method", "expires_ms", "authenticated_at_ms"])?;
         let user_id = Self::str_arg(&call.args, "user_id", 256)?;
         if user_id.is_empty() {
             return Err(FaultError::new(Fault::InvalidRequest, "user_id must not be empty"));
@@ -119,8 +119,24 @@ impl AuthCoreService {
         if self.auth.users.get(user_id).is_none() {
             return Err(FaultError::new(Fault::NotFound, "no such user"));
         }
+        if let Some(value) = call.args.get("authenticated_at_ms") {
+            if value.as_u64().is_none() {
+                return Err(FaultError::new(Fault::InvalidRequest, "authenticated_at_ms must be a non-negative integer"));
+            }
+        }
         let now = crate::jwt::now_secs();
-        let (id, expires_at) = self.auth.sessions.create_with(user_id, "", method, ttl, now);
+        let authenticated_at_ms = match call.args.get("authenticated_at_ms") {
+            None => None,
+            Some(v) => {
+                let ms = v.as_u64().ok_or_else(|| FaultError::new(Fault::InvalidRequest, "authenticated_at_ms must be a non-negative integer"))?;
+                let at = ms as f64 / 1000.0;
+                if at > now + 60.0 {
+                    return Err(FaultError::new(Fault::InvalidRequest, "authenticated_at_ms is in the future"));
+                }
+                Some(ms)
+            }
+        };
+        let (id, expires_at) = self.auth.sessions.create_with(user_id, "", method, ttl, authenticated_at_ms, now);
         tracing::info!(target: "ozma_controller::audit", capability = %call.caller.capability, user_id, auth_method = method, "browser session created");
         let max_age = ((expires_at - now).floor() as u64).max(1);
         Ok(json!({"session_id": id, "expires_at_ms": (expires_at * 1000.0) as u64, "max_age_seconds": max_age}))
@@ -247,6 +263,24 @@ mod tests {
             .unwrap();
         assert_eq!(auth.sessions.validate(created["session_id"].as_str().unwrap()), Some(user.id.clone()));
         assert!(created["max_age_seconds"].as_u64().is_some_and(|age| age <= 60));
+        let created_session = auth.sessions.get(created["session_id"].as_str().unwrap()).unwrap();
+        assert_eq!(created_session.authenticated_at_ms, None, "no provider evidence stays absent");
+
+        let authenticated = svc.call(call("identity-services", "sessions.create", json!({
+            "user_id": user.id,
+            "auth_method": "federated:google",
+            "authenticated_at_ms": 1_700_000_000_123_u64
+        }))).await.unwrap();
+        assert_eq!(auth.sessions.get(authenticated["session_id"].as_str().unwrap()).unwrap().authenticated_at_ms, Some(1_700_000_000_123));
+
+        for bad in [json!(-1), json!("1700000000000"), json!(u64::MAX)] {
+            let error = svc.call(call("identity-services", "sessions.create", json!({
+                "user_id": user.id,
+                "auth_method": "federated:google",
+                "authenticated_at_ms": bad
+            }))).await.unwrap_err();
+            assert_eq!(error.fault, Fault::InvalidRequest);
+        }
 
         let too_long_method = format!("{}:{}", "a".repeat(32), "b".repeat(65));
         for method in ["Federated:google", "federated:Google", "federated:", "federated:google:extra", too_long_method.as_str()] {

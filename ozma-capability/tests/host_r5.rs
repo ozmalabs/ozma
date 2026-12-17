@@ -205,7 +205,7 @@ struct Sessions;
 
 impl SessionStore for Sessions {
     fn lookup(&self, v: &str) -> Option<SessionRecord> {
-        (v == "c-alice").then(|| SessionRecord { user: "alice".into(), scopes: vec![Scope::Read], session: "sess-a1".into() })
+        (v == "c-alice").then(|| SessionRecord { user: "alice".into(), scopes: vec![Scope::Read], session: "sess-a1".into(), authenticated_at_ms: Some(1_700_000_000_123) })
     }
 }
 
@@ -248,40 +248,51 @@ async fn bytes_of(body: ReplyBody) -> Vec<u8> {
 #[tokio::test]
 async fn abi_1_4_edge_features() {
     init_tracing();
-    let mut c = config(4);
+    let mut c = config(5);
     c.session_store = Some(Arc::new(Sessions));
     c.node_forwarder = Some(Arc::new(Node));
-    let host = host(c);
-    let t = host.admit(&signed(probe_manifest(4))).unwrap();
-    host.attach_in_process(&t, Arc::new(Probe));
-    host.activate(&t).await.unwrap();
-    assert_eq!(host.negotiated_minor("probe", t.generation), Some(4));
+    let new_host = host(c);
+    let t = new_host.admit(&signed(probe_manifest(5))).unwrap();
+    new_host.attach_in_process(&t, Arc::new(Probe));
+    new_host.activate(&t).await.unwrap();
+    assert_eq!(new_host.negotiated_minor("probe", t.generation), Some(5));
 
     // Credential route: the token arrives only as context.credential.
-    let v = json_of(host.http(call(Method::Post, "/api/v1/probe/enroll", &[("Authorization", "Bearer otp-1"), ("accept", "*/*")], None)).await).await;
+    let v = json_of(new_host.http(call(Method::Post, "/api/v1/probe/enroll", &[("Authorization", "Bearer otp-1"), ("accept", "*/*")], None)).await).await;
     assert_eq!(v["context"]["credential"], json!({"kind": "mesh_enrollment", "in": "header", "name": "authorization", "value": "otp-1"}));
     assert!(!v["headers"].to_string().contains("otp-1"), "{v}");
-    let v = json_of(host.http(call(Method::Post, "/api/v1/probe/enroll", &[("authorization", "Basic x")], None)).await).await;
+    let v = json_of(new_host.http(call(Method::Post, "/api/v1/probe/enroll", &[("authorization", "Basic x")], None)).await).await;
     assert!(v["context"].get("credential").is_none(), "{v}");
 
     // A coded fault reaches the edge with its code.
-    match host.http(call(Method::Get, "/api/v1/probe/conflict", &[], user())).await {
+    match new_host.http(call(Method::Get, "/api/v1/probe/conflict", &[], user())).await {
         HttpOutcome::Coded(Fault::Conflict, code) => assert_eq!(code, "scenario_node_offline"),
         other => panic!("{other:?}"),
     }
 
     // The optional browser session.
-    let v = json_of(host.http(call(Method::Get, "/api/v1/probe/authorize", &[("cookie", "ozma_session=c-alice")], None)).await).await;
-    assert_eq!(v["context"], json!({"principal": {"kind": "user", "id": "alice"}, "scopes": ["read"], "session": "sess-a1", "auth_method": "browser_session"}));
+    let v = json_of(new_host.http(call(Method::Get, "/api/v1/probe/authorize", &[("cookie", "ozma_session=c-alice")], None)).await).await;
+    assert_eq!(v["context"], json!({"principal": {"kind": "user", "id": "alice"}, "scopes": ["read"], "session": "sess-a1", "auth_method": "browser_session", "authenticated_at_ms": 1_700_000_000_123_u64}));
+    let context = serde_json::from_value::<ozma_capability::context::HttpContext>(v["context"].clone()).unwrap();
+    assert!(context.clone().for_minor(4).authenticated_at_ms.is_none());
+    assert_eq!(context.authenticated_at_ms, Some(1_700_000_000_123));
+    let mut old_core = config(4);
+    old_core.session_store = Some(Arc::new(Sessions));
+    let old_host = host(old_core);
+    let old_ticket = old_host.admit(&signed(probe_manifest(4))).unwrap();
+    old_host.attach_in_process_at(&old_ticket, Arc::new(Probe), 4);
+    old_host.activate(&old_ticket).await.unwrap();
+    let old_response = json_of(old_host.http(call(Method::Get, "/api/v1/probe/authorize", &[("cookie", "ozma_session=c-alice")], None)).await).await;
+    assert!(old_response["context"].get("authenticated_at_ms").is_none());
     assert!(!v["headers"].to_string().contains("ozma_session"));
-    let v = json_of(host.http(call(Method::Get, "/api/v1/probe/authorize", &[("cookie", "ozma_session=gone")], None)).await).await;
+    let v = json_of(new_host.http(call(Method::Get, "/api/v1/probe/authorize", &[("cookie", "ozma_session=gone")], None)).await).await;
     assert_eq!(v["context"], json!({"auth_failed": true}));
-    let v = json_of(host.http(call(Method::Get, "/api/v1/probe/authorize", &[], None)).await).await;
+    let v = json_of(new_host.http(call(Method::Get, "/api/v1/probe/authorize", &[], None)).await).await;
     assert_eq!(v["context"], json!({}));
 
     // Edge forward: a typed 409 passes with the node's bytes and the kept
     // and added headers; the node's set-cookie never does.
-    match host.http(call(Method::Get, "/api/v1/probe/node", &[], user())).await {
+    match new_host.http(call(Method::Get, "/api/v1/probe/node", &[], user())).await {
         HttpOutcome::Response { status, headers, body } => {
             assert_eq!(status, 409);
             assert_eq!(headers, vec![("content-type".to_string(), "application/json".to_string()), ("cache-control".into(), "no-store".into())]);
@@ -291,11 +302,11 @@ async fn abi_1_4_edge_features() {
     }
 
     // HEAD on a route that lists it: no body, the GET length kept.
-    let get = match host.http(call(Method::Get, "/api/v1/probe/info", &[], user())).await {
+    let get = match new_host.http(call(Method::Get, "/api/v1/probe/info", &[], user())).await {
         HttpOutcome::Response { body, .. } => bytes_of(body).await.len(),
         other => panic!("{other:?}"),
     };
-    match host.http(call(Method::Head, "/api/v1/probe/info", &[], user())).await {
+    match new_host.http(call(Method::Head, "/api/v1/probe/info", &[], user())).await {
         HttpOutcome::Response { status: 200, headers, body } => {
             assert!(headers.contains(&("content-length".to_string(), get.to_string())), "{headers:?}");
             assert!(bytes_of(body).await.is_empty());

@@ -553,6 +553,9 @@ pub fn check_context(route: &Route, context: &HttpContext, scopes: ScopeRule) ->
         ));
     }
     let cert_missing = route.client_cert == Some(ClientCertMode::Required) && context.client_cert.is_none();
+    if context.authenticated_at_ms.is_some() && !route.optional_session() {
+        return Err(FaultError::new(Fault::InvalidRequest, "authenticated_at_ms is only valid on an optional browser-session route"));
+    }
     if let Some(got) = &context.credential {
         let Some(declared) = &route.credential else {
             return Err(FaultError::new(Fault::InvalidRequest, format!("route {} takes no credential", route.id)));

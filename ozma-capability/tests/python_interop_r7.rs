@@ -90,8 +90,8 @@ struct Sessions;
 impl SessionStore for Sessions {
     fn lookup(&self, v: &str) -> Option<SessionRecord> {
         match v {
-            "c-alice-7f2e" => Some(SessionRecord { user: "alice".into(), scopes: vec![Scope::Read], session: reference(v) }),
-            "c-bob-noscope" => Some(SessionRecord { user: "bob".into(), scopes: vec![], session: reference(v) }),
+            "c-alice-7f2e" => Some(SessionRecord { user: "alice".into(), scopes: vec![Scope::Read], session: reference(v), authenticated_at_ms: None }),
+            "c-bob-noscope" => Some(SessionRecord { user: "bob".into(), scopes: vec![], session: reference(v), authenticated_at_ms: None }),
             _ => None,
         }
     }

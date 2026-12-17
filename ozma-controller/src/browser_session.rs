@@ -25,12 +25,13 @@ pub struct CoreSessions(pub CoreAuth);
 
 impl SessionStore for CoreSessions {
     fn lookup(&self, cookie_value: &str) -> Option<SessionRecord> {
-        let user_id = self.0.sessions.validate(cookie_value)?;
-        let user = self.0.users.get(&user_id)?;
+        let session = self.0.sessions.get(cookie_value)?;
+        let user = self.0.users.get(&session.user_id)?;
         Some(SessionRecord {
             user: user.id.clone(),
             scopes: user.role().scopes().to_vec(),
             session: session_reference(cookie_value),
+            authenticated_at_ms: session.authenticated_at_ms,
         })
     }
 }
@@ -40,6 +41,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn core_session_authentication_time_is_optional_and_not_creation_time() {
+        let (_dir, auth) = ozma_controller_auth::authn::tests::test_auth(true);
+        let user = auth.users.create_user("auth-time", "Auth Time", "pw", "", "member").unwrap();
+        let cookie = auth.sessions.create_at(&user.id, "", 1_700_000_000.0);
+        let record = CoreSessions(auth).lookup(&cookie).unwrap();
+        assert_eq!(record.authenticated_at_ms, None);
+    }
+
     fn the_reference_hides_the_cookie() {
         let r = session_reference("secret-cookie-value");
         assert!(r.starts_with("sess-") && r.len() == 5 + 32);

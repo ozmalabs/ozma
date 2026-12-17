@@ -147,6 +147,8 @@ pub struct SessionRecord {
     pub scopes: Vec<Scope>,
     /// The core's reference to the session.
     pub session: String,
+    /// Verified end-user authentication time, not session creation time.
+    pub authenticated_at_ms: Option<u64>,
 }
 
 /// The core's browser-session store, as the edge consults it. The cookie
@@ -171,6 +173,7 @@ pub fn edge_optional_session(route: &Route, headers: &[(String, String)], store:
     let values = cookie_values(headers, SESSION_COOKIE);
     let Some(first) = values.first() else { return context };
     let record = if values.iter().all(|v| v == first) { store.lookup(first) } else { None };
+    let authenticated_at_ms = record.as_ref().and_then(|r| r.authenticated_at_ms);
     let valid = record.filter(|r| !r.scopes.is_empty()).and_then(|r| {
         Some((PrincipalId::new(r.user)?, SessionId::new(r.session)?, r.scopes))
     });
@@ -180,6 +183,7 @@ pub fn edge_optional_session(route: &Route, headers: &[(String, String)], store:
             context.scopes = Some(scopes);
             context.session = Some(session);
             context.auth_method = Some(AuthMethod::BrowserSession);
+            context.authenticated_at_ms = authenticated_at_ms;
         }
         None => context.auth_failed = Some(true),
     }

@@ -4412,6 +4412,11 @@
           "pattern": "^[a-z][a-z0-9_-]{0,31}(:[a-z0-9][a-z0-9_.-]{0,63})?$",
           "description": "How the user signed in, for example `federated:google`. Recorded only; requests authenticated by the session still carry `auth_method: browser_session`."
         },
+        "authenticated_at_ms": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Optional authoritative end-user authentication time in Unix milliseconds. Never session creation time or token issuance time."
+        },
         "expires_ms": {
           "type": "integer",
           "minimum": 1000,

@@ -3,7 +3,7 @@
   "a3_inventory_sha256": "f1c5021806f7c2fcc98ee5a10deddd07df59c7c36042c3ae66db1ac95d483b07",
   "contract": {
     "major": 1,
-    "minor": 4
+    "minor": 5
   },
   "contracts": [
     {

@@ -27,6 +27,9 @@ pub struct Session {
     /// How the user signed in (`password` for the core's own login, the
     /// caller's value for `sessions.create`).
     pub auth_method: String,
+    /// End-user authentication time, distinct from session creation. None
+    /// when the upstream identity did not provide verified evidence.
+    pub authenticated_at_ms: Option<u64>,
 }
 
 #[derive(Debug)]
@@ -49,17 +52,18 @@ impl SessionStore {
 
     /// `create_session`.
     pub fn create(&self, user_id: &str, ip: &str) -> String {
-        self.create_at(user_id, ip, crate::jwt::now_secs())
+        let now = crate::jwt::now_secs();
+        self.create_with(user_id, ip, "password", None, Some((now * 1000.0) as u64), now).0
     }
 
     pub fn create_at(&self, user_id: &str, ip: &str, now: f64) -> String {
-        self.create_with(user_id, ip, "password", None, now).0
+        self.create_with(user_id, ip, "password", None, None, now).0
     }
 
     /// A session with its `auth_method` and an optional shorter lifetime
     /// (`sessions.create`); the store's caps apply. Returns the ID and the
     /// expiry (seconds).
-    pub fn create_with(&self, user_id: &str, ip: &str, auth_method: &str, ttl_seconds: Option<f64>, now: f64) -> (String, f64) {
+    pub fn create_with(&self, user_id: &str, ip: &str, auth_method: &str, ttl_seconds: Option<f64>, authenticated_at_ms: Option<u64>, now: f64) -> (String, f64) {
         let ttl = ttl_seconds.map_or(self.ttl_seconds, |t| t.min(self.ttl_seconds));
         let mut s = self.sessions.lock().unwrap();
         s.retain(|_, v| v.expires_at >= now);
@@ -93,6 +97,7 @@ impl SessionStore {
                 expires_at: now + ttl,
                 ip_address: ip.into(),
                 auth_method: auth_method.into(),
+                authenticated_at_ms,
             },
         );
         (id, now + ttl)
@@ -101,6 +106,20 @@ impl SessionStore {
     /// `validate_session`: the user ID, or `None` (an expired session is dropped).
     pub fn validate(&self, id: &str) -> Option<String> {
         self.validate_at(id, crate::jwt::now_secs())
+    }
+
+    /// Return a live session record without exposing or deriving metadata.
+    pub fn get(&self, id: &str) -> Option<Session> {
+        let now = crate::jwt::now_secs();
+        let mut s = self.sessions.lock().unwrap();
+        match s.get(id) {
+            Some(v) if now <= v.expires_at => Some(v.clone()),
+            Some(_) => {
+                s.remove(id);
+                None
+            }
+            None => None,
+        }
     }
 
     pub fn validate_at(&self, id: &str, now: f64) -> Option<String> {

@@ -51,7 +51,7 @@ fn sessions(w: &Value) -> Sessions {
             .iter()
             .map(|(k, v)| {
                 let scopes: Vec<Scope> = serde_json::from_value(v["scopes"].clone()).unwrap();
-                (k.clone(), SessionRecord { user: v["user"].as_str().unwrap().into(), scopes, session: v["session"].as_str().unwrap().into() })
+                (k.clone(), SessionRecord { user: v["user"].as_str().unwrap().into(), scopes, session: v["session"].as_str().unwrap().into(), authenticated_at_ms: None })
             })
             .collect(),
     )
