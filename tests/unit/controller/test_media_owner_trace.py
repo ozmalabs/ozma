@@ -98,4 +98,13 @@ def test_only_current_full_binding_owner_receipt_confirms_state():
     assert confirmed.confirmed
     assert confirmed.owner_receipt == "owner-1"
     assert trace.state.confirmed_state == "paused"
+    assert trace.state.confirmed_encoder.identity == "encoder-1"
+    assert trace.state.confirmed_destination.identity == "sink-1"
+    assert trace.state.effect_count == 1
+    assert trace.owner_receipt(
+        delta, owner_id="owner-1", owner_generation=1,
+        encoder_id="encoder-1", encoder_generation=1,
+        destination_id="sink-1", destination_generation=1,
+        confirmed_state="paused",
+    ).refused == "stale_or_unbound_owner_receipt"
     assert trace.state.effect_count == 1

@@ -144,9 +144,9 @@ class MediaOwnerTrace:
         confirmed_state: Literal["playing", "paused", "stopped"],
     ) -> Transition:
         state = self.state
-        matches = any(item.delta_id == delta.delta_id for item in state.pending)
+        queued_delta = next((item for item in state.pending if item.delta_id == delta.delta_id), None)
         binding_matches = (
-            matches
+            queued_delta == delta
             and state.encoder is not None
             and (delta.owner_id, delta.owner_generation) == (state.owner.identity, state.owner.generation)
             and (delta.encoder_id, delta.encoder_generation) == (
