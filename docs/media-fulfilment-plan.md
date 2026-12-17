@@ -1058,7 +1058,7 @@ no fixture was regenerated. In the read-only `ozma-artifacts` worktree, the K-me
 manifest report still exits with `libraries['ozma-media-probe']:
 routing.probe.probe_av1_rfc6381_codec is not a top-level definition`; its
 `SIGNOFF.md` remains unchecked at A4.7 / ABI 1.4. The current attempt-7 report is
-mode 0600 with 295 observations through `2026-12-17T01:31:31.910012Z`; latest
+mode 0600 with 306 observations through `2026-12-17T01:42:34.430203Z`; latest
 sync revision 103 has zero fresh items, but the full-scan watermark is still the
 pre-run baseline, `finished_at` is null, `passed` is false, and no failure is
 recorded. The observer process remains active and untouched. These gates remain
