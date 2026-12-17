@@ -1144,6 +1144,13 @@ failure or finish time and `passed=false`; the full-scan watermark remains
 `2026-12-17T14:10:57.734195Z`, and the minimum observation endpoint is
 `2026-12-18T02:50:39.233449Z`. Report read only; observer left untouched.
 
+**Current media/Jellyfin regression recheck (2026-12-17):** The broad current
+selection reports 381 passed and one failed in 60.53 seconds. The lone failure
+is the inherited `test_shared_library_fixture_drives_verified_cache_capacity_grant_and_eviction`,
+which expects the absent `sdk/conformance/golden/shared-media-library.json`;
+no fixture was copied or synthesized. Rerunning with only that case deselected
+passes 381 tests in 64.99 seconds. No provider or receiver was contacted.
+
 **Superseded attempt-7 observer snapshot (2026-12-17):** Earlier read-only
 snapshots recorded the observer as active, but its current protected report now
 records `TimeoutExpired`, `passed=false`, and a finish time (see the attempt-7
