@@ -1002,20 +1002,16 @@ OIDC HTTP suite remains blocked at manifest admission because that port bundles
 an older capability ABI rejecting the manifest's `credential` route property.
 No end-to-end OIDC edge propagation or G-core cutover is claimed.
 
+**ABI 1.5 edge and provider-source checkpoints (2026-12-18):** the core descriptor offers ABI 1.5 while retaining per-connection negotiation for ABI 1.4 and older workers. The `int2_edge_forward` integration covers core-session propagation, forged-header resistance and omission without evidence. Separately, the Rust identity-services port verifies signed provider OIDC claims, converts `auth_time` seconds to milliseconds and includes the optional value in `sessions.create`; its provider/federation tests pass. That port is not integrated with this core candidate, so complete provider-to-edge propagation and reauthentication versus refresh/rotation remain unqualified. No timestamp is synthesized; no cutover is claimed.
+
+
+
 **OIDC provider `max_age` regression (2026-12-17):** the Rust identity-services `Provider::authorize` test now checks the policy boundary directly: a missing time and a future time both produce `login_required`; a fresh supplied value creates a one-use authorization code carrying that exact value. `CARGO_BUILD_JOBS=1 cargo test --lib oidc::tests::max_age_requires_fresh_forwarded_authentication_time` and `cargo test --lib federation::tests::claims` both passed on `controller-migration/r-identity-services`. The integrated test binaries cannot currently be used for a process/edge regression: the port’s bundled `ozma-capability` is pre-A4.8 and rejects the port manifest's `credential` route field at test harness admission. This is provider-policy evidence only; no claim of core-edge-to-identity-services integration, end-to-end OIDC callback continuity, or production lifecycle provenance. Requalification requires syncing the port with a compatible current ABI/core candidate and proving verified provider `auth_time` through federation callback, `sessions.create`, the ABI 1.5 edge context and OIDC authorization; refresh, reauthentication, rotation and restoration semantics remain open.
 
 The implementation omits OIDC `auth_time` when verified evidence is absent
 and refuses `max_age` with `login_required`. Do not enable `prompt=login` until
 reauthentication can update the authoritative evidence without a redirect loop.
-Before any timestamp is propagated, add a versioned optional
-browser-session context field (no extra RPC) sourced from the core's
-per-session authoritative authentication time. Existing ABI minors must remain
-unchanged; older ABI payloads omit the field. Only provider-authenticated or
-core-recorded reauthentication time may populate it. If evidence is unavailable,
-omit it and fail closed where required. Qualification must cover old ABI,
-seconds conversion, spoofed client headers, missing evidence, and reauth versus
-refresh/session rotation. This gate is local-only and does not authorize
-cutover, release, publish, merge, tags or pin changes.
+The versioned optional browser-session context field (no extra RPC) is implemented on ABI 1.5 and sourced from the core's per-session authentication-time evidence. Older ABI payloads omit the field. The separate Rust identity-services candidate now converts signed provider OIDC `auth_time` seconds to milliseconds and supplies it to `sessions.create`; it is not yet integrated with this core candidate, and provider-source continuity through the integrated edge remains unqualified. The local checks cover ABI 1.4 compatibility, conversion, spoofed client headers, missing evidence, and a replacement session without inherited time. Reauthentication versus refresh/rotation and the full federation-to-edge lifecycle still require qualification. This gate is local-only and does not authorize cutover, release, publish, merge, tags or pin changes.
 
 **C1 GE12 recipient-target check (2026-12-17):** the Rust user CRUD integration
 trace contrasts two principals against the same target: the admin reads the
@@ -1299,3 +1295,5 @@ Decided:
 - **D4** Licences are not a constraint; both repos have one owner.
 
 No decisions are open.
+
+**Auth-time session owner qualification (2026-12-18):** the core rejects `sessions.create` from a non-allow-listed capability before creating a session; the regression checks both `denied` and unchanged active-session count. The focused core-edge integration confirms session evidence is forwarded unchanged, forged headers do not override it, and evidence-free/replacement sessions omit it. ABI 1.4 host projection compatibility also passes. Commands: `CARGO_BUILD_JOBS=1 cargo test -p ozma-controller --test int2_edge_forward`; `CARGO_BUILD_JOBS=1 cargo test -p ozma-controller-auth sessions_create_enforces_contract_and_single_authority`; `CARGO_BUILD_JOBS=1 cargo test -p ozma-capability --test host_r5 abi_1_4_edge_features` (all pass). The separate identity-services candidate has provider conversion and federated-session argument tests, but its bundled capability host is ABI 1.1 and the Rust port is not integrated with this core candidate; no end-to-end federation-to-edge or reauthentication/refresh/rotation qualification is claimed. Local work only; no cutover, publish, merge, tags or pin changes.
