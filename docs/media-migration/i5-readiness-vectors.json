@@ -131,6 +131,8 @@
       "initial": {"owner": ["owner-A", 1], "encoder": ["encoder-A", 1], "destination": ["sink-A", 1], "confirmed": "playing", "effects": 0},
       "steps": [
         {"op": "enqueue", "operation": "pause", "value": true, "expected": {"accepted": [1], "effects": 0}},
+        {"op": "receipt", "delta": 1, "owner": ["owner-A", 1], "confirmed_state": false, "expected": {"refused": "invalid_owner_receipt_state", "confirmed": "playing", "playing": true, "pending": [1], "effects": 0}},
+        {"op": "receipt", "delta": 1, "owner": ["owner-A", 1], "confirmed_state": "buffering", "expected": {"refused": "invalid_owner_receipt_state", "confirmed": "playing", "playing": true, "pending": [1], "effects": 0}},
         {"op": "receipt", "delta": 1, "owner": ["owner-A", 1], "expected": {"confirmed": "paused", "playing": false, "effects": 1}},
         {"op": "receipt", "delta": 1, "owner": ["owner-A", 1], "expected": {"refused": "stale_or_unbound_owner_receipt", "confirmed": "paused", "playing": false, "effects": 1}}
       ]
@@ -154,7 +156,7 @@
   "rust_acceptance": [
     "Reject JSON booleans for pagination totals in Jellyfin catalog, collections, placement lookup, and migration file inventory; preserve unknown state on malformed snapshots.",
     "Keep playback effect owner distinct from output destination identity.",
-    "Match owner, encoder and destination identity plus positive integer (not boolean) generation before accepting a delta, feedback binding or receipt; require the receipt to name the exact queued delta, and consume it once.",
+    "Match owner, encoder and destination identity plus positive integer (not boolean) generation before accepting a delta, feedback binding or receipt; require a supported confirmed state, require the receipt to name the exact queued delta, and consume it once.",
     "Invalidate and cancel all affected queued deltas on owner replacement, encoder removal, destination change or feedback withdrawal; confirmed playback becomes unknown on binding replacement, while feedback-only withdrawal preserves the last confirmed state.",
     "A fallback encoder is a new generation and never proves playback state; owner replacement invalidates confirmation until the replacement owner provides a current receipt.",
     "Without current owner, encoder, and destination feedback binding, refuse controls; after any binding transition, require rebinding with the exact current positive-integer generations before accepting commands.",

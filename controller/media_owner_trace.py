@@ -194,6 +194,10 @@ class MediaOwnerTrace:
         confirmed_state: Literal["playing", "paused", "stopped"],
     ) -> Transition:
         state = self.state
+        if not isinstance(confirmed_state, str) or confirmed_state not in {
+            "playing", "paused", "stopped",
+        }:
+            return Transition(refused="invalid_owner_receipt_state")
         generations = (owner_generation, encoder_generation, destination_generation)
         if any(not isinstance(value, int) or isinstance(value, bool) or value <= 0
                for value in generations):
