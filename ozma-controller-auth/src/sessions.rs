@@ -183,6 +183,23 @@ mod tests {
     }
 
     #[test]
+    fn authentication_time_is_preserved_only_when_explicitly_supplied() {
+        let store = SessionStore::new(3600);
+        let now = crate::jwt::now_secs();
+        let evidence_ms = ((now - 100.0) * 1000.0) as u64;
+        let fresh_evidence_ms = (now * 1000.0) as u64;
+        let first = store.create_with("u1", "", "federated:google", None, Some(evidence_ms), now - 100.0).0;
+        let replacement_without_evidence = store.create_with("u1", "", "federated:google", None, None, now).0;
+        let replacement_after_reauthentication = store
+            .create_with("u1", "", "federated:google", None, Some(fresh_evidence_ms), now)
+            .0;
+
+        assert_eq!(store.get(&first).unwrap().authenticated_at_ms, Some(evidence_ms));
+        assert_eq!(store.get(&replacement_without_evidence).unwrap().authenticated_at_ms, None);
+        assert_eq!(store.get(&replacement_after_reauthentication).unwrap().authenticated_at_ms, Some(fresh_evidence_ms));
+    }
+
+    #[test]
     fn cookies() {
         assert_eq!(cookie_value("a=1; ozma_session=abc; b=2", SESSION_COOKIE), Some("abc"));
         assert_eq!(cookie_value("ozma_sessionx=1", SESSION_COOKIE), None);
