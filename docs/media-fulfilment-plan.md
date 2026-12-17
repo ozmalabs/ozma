@@ -1219,10 +1219,20 @@ gates.
 **I5 stale owner-receipt vectors and M0 replay (2026-12-17):** Added readiness
 vectors now also encode removed-encoder and combined wrong-owner/destination
 receipts as explicit Rust parity cases; the Python reducer tests show these
-receipts cannot confirm state or cause effects. The focused owner-trace suites
-pass 7 tests. The authoritative source
+receipts cannot confirm state or cause effects. A pytest parameterized runner
+now executes every declared I5 readiness vector against the Python reducer; all
+9 corpus cases pass within the 16-test owner-trace suites. The authoritative source
 checkout's read-only `docs/media-migration/m0/capture.py --check` reports `M0
 fixtures up to date`; its benign unavailable-mnemonic/Jellyfin-search notices do
 not affect the deterministic result. K-media still fails read-only manifest
 generation on stale `routing.probe.probe_av1_rfc6381_codec` metadata; attempt 8
 remains mode 0600, `passed=false`, with full-scan and 24-hour conditions pending.
+
+**Attempt 8 protected status refresh (2026-12-17):** Read-only inspection of the
+mode-0600 report found 39 observations through `2026-12-17T03:28:48.369813Z`;
+the latest sync is complete at revision 103 with zero fresh items. No failure or
+finish time is recorded and `passed=false`. The full-scan watermark remains
+`2026-12-16T14:10:57.734195Z`; the minimum observation endpoint is
+`2026-12-18T02:50:39.233449Z`. The observer was not interacted with. The K-media
+generator remains blocked on stale `routing.probe.probe_av1_rfc6381_codec`
+metadata in the artifact checkout.
