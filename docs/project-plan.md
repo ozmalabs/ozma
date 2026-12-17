@@ -293,6 +293,24 @@ implementation choices remain with the runtime.
 
 ## Execution and review
 
+### 18 December coordination priorities
+
+* Controller: finish verified authentication-time propagation. Reproduce the
+  `credential` schema mismatch with exact SDK and host revisions; retest the
+  federation callback, old ABI omission, spoofing and reauthentication. Keep
+  cutover blocked until the affected path passes without weakening validation.
+* Media: retain the fresh isolated A3 `31f7d07bf34d` baseline. Triage the 12
+  K-media findings by owner, evidence and next check. Verify any fixes against
+  a consistent snapshot. ABI 1.2 output cannot qualify ABI 1.6/A4.9 or stand
+  in for independent signoff. Keep the observer separate from migration work.
+* Coordination: prioritize a real eligible Ozagia task and the B2 journal to
+  B3 host-lease handoff. OzmaOS owns renewal, fencing and reclamation; the SDK
+  owns portable contract fixtures. Keep live dispatch gated.
+* Operations: preserve Jellyfin attempt 8 until the final report is assessed
+  (minimum window ends 13:50:39 AEDT on 18 December). Check full scan, gaps,
+  failures and final verdict. Defer disruptive maintenance until then and
+  separate operator approval. Keep the CUDA build paused pending headroom.
+
 Apply Graphic Equalisation to each acceptance claim. In the existing work
 record, identify who needs what consequence, by when, and where it can be
 observed. Reuse evidence that answers that question. For a proposed change,
