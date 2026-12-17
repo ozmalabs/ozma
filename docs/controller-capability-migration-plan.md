@@ -901,6 +901,22 @@ KeyStore remain active consumers behind C6 shims, and registry/ZK files plus the
 default master remain at legacy paths. Those wrapped-key stores need coordinated
 migration; C6 and G-core remain open.
 
+**C6 core-worker fixture correction (2026-12-18):** C6's test adapter overwrites
+`AppState.core_node_http` and `core_node_gateway_request` with the real launcher
+callbacks. Tests that inject Python fake callbacks or patch Python HTTP clients
+therefore cannot assert those callback results in the worker; their untouched
+base-mode runs remain the rollback proof, and only the core-boundary cases they
+do not model belong in the Rust gateway test suites. Corrected the C6 expectation
+matrix for these named fixtures and the direct-Python-only assertions, rather
+than weakening production adapter behavior. The stream discovery test now also
+clears the launcher-installed gateway explicitly when it needs to exercise the
+no-gateway state. The full gate rerun uses the previously captured base JUnit
+results and reruns every core test with current worktree sources; result pending
+at this checkpoint. A filtered core-mode C6 run passed (22 pass, 11 replaced,
+0 failures); its base side passed 28 focused cases. C6.1/G-core remain blocked
+until the complete gate passes and the separate rollback and integrated gateway
+acceptance checks are satisfied.
+
 **C6 suite diagnosis (2026-12-18):** local isolated gate run from the
 `auth-time-context` candidate using its release edge and the C6 launcher from
 that worktree. The base runs passed: state 11, token store 14, direct node API
