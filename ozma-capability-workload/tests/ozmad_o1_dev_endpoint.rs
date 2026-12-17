@@ -43,8 +43,10 @@ impl Drop for Endpoint {
     }
 }
 
-fn start_endpoint(binary: PathBuf, socket: PathBuf, state_dir: PathBuf) -> Endpoint {
+fn start_endpoint(binary: PathBuf, socket: PathBuf, state_dir: PathBuf, mode: &str) -> Endpoint {
     let mut child = Command::new(binary)
+        .arg("--mode")
+        .arg(mode)
         .arg("--socket")
         .arg(&socket)
         .arg("--state-dir")
@@ -124,10 +126,13 @@ fn actual_o1_client_replays_committed_prepare_after_backend_reopen() {
     let endpoint_state = dir.path().join("endpoint-state");
     fs::create_dir(&endpoint_state).unwrap();
     fs::set_permissions(&endpoint_state, fs::Permissions::from_mode(0o700)).unwrap();
+    let mode = std::env::var("OZMA_O1_DEV_MODE").unwrap_or_else(|_| "logical".into());
+    assert!(matches!(mode.as_str(), "logical" | "native"));
     let _endpoint = start_endpoint(
         PathBuf::from(binary),
         socket.clone(),
         endpoint_state.clone(),
+        &mode,
     );
 
     let binding = binding();
@@ -234,7 +239,12 @@ fn actual_o1_client_replays_committed_prepare_after_backend_reopen() {
         .unwrap();
     }
     eprintln!("O1 endpoint audit: {audit}");
-    assert_eq!(audit["mode"], "qemu-smoke-synthetic-owner");
+    let expected_mode = match mode.as_str() {
+        "logical" => "qemu-smoke-synthetic-owner",
+        "native" => "qemu-smoke-native-worker-host-uncontained",
+        _ => unreachable!("mode was validated above"),
+    };
+    assert_eq!(audit["mode"], expected_mode);
     assert_eq!(audit["receipt_executed"], 9);
     assert_eq!(audit["receipt_replayed"], 1);
     assert_eq!(audit["dropped_prepare_replies"], 1);
@@ -242,9 +252,20 @@ fn actual_o1_client_replays_committed_prepare_after_backend_reopen() {
     assert_eq!(audit["live_owner_count"], 0);
     assert_eq!(audit["fence_effects"], 1);
     assert_eq!(audit["launch_deliveries"], 1);
-    assert!(audit["limitations"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|entry| entry == "same-owner endpoint restart adoption is unsupported"));
+    if mode == "native" {
+        assert_eq!(audit["worker_ready"], true);
+        assert!(audit["worker_pid"].as_u64().is_some_and(|pid| pid > 0));
+    }
+    let restart_limitation = match mode.as_str() {
+        "logical" => "same-owner endpoint restart adoption is unsupported",
+        "native" => "same-owner process restart adoption remains fail-closed",
+        _ => unreachable!("mode was validated above"),
+    };
+    assert!(
+        audit["limitations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| entry == restart_limitation)
+    );
 }
