@@ -74,9 +74,15 @@ class ProviderCapability:
         if not self.operation.strip() or not self.profile.strip():
             raise ValueError("Capability operation and profile are required.")
         for value in (self.poll_interval_seconds, self.typical_latency_ms):
-            if value is not None and (
+            if value is None:
+                continue
+            try:
+                finite = math.isfinite(value)
+            except (OverflowError, TypeError, ValueError):
+                finite = False
+            if (
                 isinstance(value, bool) or not isinstance(value, Real)
-                or not math.isfinite(value) or value < 0
+                or not finite or value < 0
             ):
                 raise ValueError("Capability timing values must be finite non-negative numbers.")
         if self.requests_per_minute is not None and (

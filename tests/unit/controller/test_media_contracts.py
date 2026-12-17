@@ -59,6 +59,7 @@ def test_polling_capability_requires_interval_and_only_polling_uses_interval():
         ("poll_interval_seconds", True),
         ("poll_interval_seconds", float("nan")),
         ("poll_interval_seconds", float("inf")),
+        ("poll_interval_seconds", 10**400),
         ("typical_latency_ms", float("-inf")),
         ("requests_per_minute", True),
         ("requests_per_minute", 1.5),
