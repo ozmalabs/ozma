@@ -689,6 +689,31 @@ C6 state/event/audit shims, remaining auth/key ownership, contract cutovers and
 the synthetic
 differential lifecycle replay.
 
+**INT-2 removal of unreachable audit bridge (2026-12-17):** the current
+integrated candidate no longer exposes the transitional
+`legacy.audit.append` RPC or patches `audit_log.AuditLogger`. Source inspection
+found no production `AuditLogger` construction/import in `controller/main.py` or
+consumers, and `main.py` passes `audit=None` to the SSH bastion. Removed the
+launcher shim, its reconnect kick, the RPC dispatch/allowlist, and the stale
+README reference; the Rust core's `audit.append` remains the sole audit writer.
+This is not an audit consumer migration: audit producers and verification
+handlers that remain live in Python are not proven ported, and no claim is made
+about parity for those unused logger callsites. The only transitional method
+left by this change is `legacy.nodes.snapshot`. Verified after the final edit with `CARGO_BUILD_JOBS=1 cargo test -p
+ ozma-controller retired_audit_bridge_is_not_admitted_to_the_legacy_manifest`
+(1 passed), `cargo test -p ozma-controller-auth audit::tests` (6 passed),
+`/usr/bin/python3 -m py_compile
+ ozma-controller/legacy/ozma_legacy_capability.py`, and `git diff --check`.
+The controller crate has no `core_service::tests` unit tests; dispatcher coverage
+is provided by the manifest admission test and the focused INT-2 integration
+suite, not by a nonexistent core-service test module.
+The launcher SHA is derived from the edited embedded source, and the legacy
+manifest-admission test confirms the removed method is absent from both its
+requirements and transitional/core operation tables. These checks do not
+exercise end-to-end audit producers or prove unused Python producer parity. G-core remains blocked by live Python event producers and
+consumers, identity/key/state ownership and capability cutovers, plus the
+synthetic differential lifecycle replay. No production cutover is implied.
+
 **INT-2 edge-forward handle deadline regression (2026-12-17):** the current
 integrated candidate's `NodeAccess::fetch` now bounds the HTTP fetch by the
 handle's remaining lifetime instead of extending it to a minimum timeout. The
