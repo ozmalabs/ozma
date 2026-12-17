@@ -90,14 +90,15 @@ With `oidc_clients` configured:
   to `/auth/login?redirect_to=<this request>`, or `login_required` with
   `prompt=none`; only a `browser_session` caller is signed in (a JWT caller
   is not a browser login).
+* OIDC `auth_time` is emitted only when the core supplies verified end-user authentication time. The browser-session context currently carries no such evidence, so it is omitted. Session creation time is not a substitute. `max_age` fails closed with `login_required` when evidence is absent; `prompt=login` starts the login flow. A versioned optional browser-session context field is required before this capability can make freshness claims.
 * `POST /auth/token`: `authorization_code` only; `client_secret_post`, or
   `client_secret_basic` when the header reaches the capability, or `none`
   for public clients; codes are single use (a replay is `invalid_grant` and
   revokes the access token the code produced), bound to client and
   `redirect_uri`, live 60 s; the PKCE verifier must match the challenge, and
   a verifier without a challenge is refused; `Cache-Control: no-store`.
-  The ID token has `iss`, `sub`, `aud` = client, `iat`, `exp`, `auth_time`,
-  `nonce` and the profile claims of the granted scopes, and **no `scopes`
+  The ID token has `iss`, `sub`, `aud` = client, `iat`, `exp`, optional
+  verified `auth_time`, `nonce` and the profile claims of the granted scopes, and **no `scopes`
   claim**, so `auth.verify_jwt` and the core's verifier refuse it as an API
   credential. The access token is opaque, in memory, and good only for
   `/auth/userinfo`.

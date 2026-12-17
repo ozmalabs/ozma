@@ -279,8 +279,10 @@ pub async fn dispatch(svc: &IdentityServices, core: &CoreClient, mut req: Req, w
             }
             let session = who.browser_session().and_then(|sid| {
                 let user = svc.shared.sessions.validate(sid)?;
-                let created = svc.shared.sessions.get(sid).map(|s| s.created_at).unwrap_or_else(now);
-                Some((UserRef { mesh: svc.shared.config.mesh.clone(), id: user }, created))
+                // Session creation time is not proof of the user's last
+                // authentication time (for example, federation may refresh
+                // or rotate a session after provider authentication).
+                Some((UserRef { mesh: svc.shared.config.mesh.clone(), id: user }, None))
             });
             let target = if req.raw_query.is_empty() { "/auth/authorize".to_string() } else { format!("/auth/authorize?{}", req.raw_query) };
             match svc.shared.oidc.authorize(&cfg, &req.query.0, &target, session) {

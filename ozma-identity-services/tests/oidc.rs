@@ -128,16 +128,30 @@ async fn code_flow_with_pkce_nonce_and_state() {
     assert_eq!(c["email"], "alice@example.test");
     assert!(c["exp"].as_i64().unwrap() - c["iat"].as_i64().unwrap() <= 300);
     assert!(!c.contains_key("scopes"), "an ID token is never a controller API credential");
-    let sess = h.svc().shared.sessions.get(&s.sid).unwrap();
-    assert_eq!(c["auth_time"].as_i64().unwrap(), sess.created_at.floor() as i64);
+    assert!(!c.contains_key("auth_time"), "session creation time is not authenticated-at evidence");
     // The core's own verifier refuses it as an API credential.
     assert!(support::c1_jwt::verify(body["id_token"].as_str().unwrap(), &h.core.jwt_public(), now()).is_none());
+    // With a browser-session principal forwarded by the edge, the capability
+    // resolves the profile through core `users.get`. Session validation itself
+    // belongs to the edge and is covered by the edge's session-store tests.
+    let browser = h.direct(
+        USERINFO,
+        Method::Get,
+        "/auth/userinfo",
+        "",
+        vec![],
+        None,
+        who_session(&s.user_id, &s.sid),
+    ).await;
+    assert_eq!(browser.status, 200, "{}", browser.text());
+    assert_eq!(browser.json(), json!({"sub": s.user_id, "preferred_username": "alice", "name": "Alice Example", "email": "alice@example.test"}));
+    assert_eq!(h.core.calls("users.get").last().unwrap()["user"], json!({"mesh": MESH, "id": s.user_id}));
     // The access token reads userinfo (when the header reaches the capability).
     let at = body["access_token"].as_str().unwrap();
     let u = h.direct(USERINFO, Method::Get, "/auth/userinfo", "", vec![("authorization".into(), format!("Bearer {at}"))], None, Who::default()).await;
     assert_eq!(u.status, 200);
     assert_eq!(u.json(), json!({"sub": s.user_id, "preferred_username": "alice", "name": "Alice Example", "email": "alice@example.test"}));
-    // Through the edge it is not a controller credential: 401 before the capability.
+    // Without either credential the edge refuses the request.
     let e = h.get("/auth/userinfo", "", None, None).await;
     assert_eq!(e.status, 401);
     // The core signed through the proposed domain, with a handle it closed.
