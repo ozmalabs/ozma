@@ -877,22 +877,13 @@ remains authoritative, and the Python worker receives the same active JWT path.
 Focused unit cases cover first copy, repeat-start precedence, file modes, unsafe
 sources and explicit overrides. The core-auth HTTP integration asserts stable
 key identity and bytes plus the worker's path while retaining auth/identity
-forwarding checks. The default master key subsequently moved with the JWT state (see the bounded
-master-key relocation below); explicit master/passphrase sources remain at
-their configured paths. Mesh registry, ZK key-data, users and mesh-CA directories
-remain unmigrated; neither change completes C4 ownership or production cutover.
+forwarding checks. The default master key remains at its existing path. The registry and ZK
+key-data stores are still opened at their legacy locations by core and Python
+consumers; moving only the master would strand their encrypted envelopes.
+Registry, ZK key-data and mesh-CA state must migrate as a coordinated group
+before changing the default master-key path. This JWT-key move does not complete
+C4 ownership or production cutover.
 
-**Default controller master-key relocation (2026-12-18):** the default
-`controller-master.key` now copies into `<state>/core/state` alongside the JWT
-signing state. Core copies take precedence on repeat starts; the legacy file is
-left intact for rollback. Explicit `OZMA_CONTROLLER_MASTER_KEY_FILE` and
-`OZMA_CONTROLLER_KEY_PASSPHRASE_FILE` remain authoritative and are not
-relocated. The Python worker and Rust key store use the same active master-key
-source, so existing encrypted JWT envelopes remain readable. The core-auth HTTP
-integration asserts core/legacy master bytes and the worker's configured path;
-focused tests cover first copy, repeat-start precedence and explicit-source
-preservation. This relocates only the default master file; registry and ZK
-consumers remain shared at legacy paths, so C4 and G-core remain open.
 
 **Core auth-time provenance correction (2026-12-17):** successful local password
 login now records `authenticated_at_ms` explicitly at the password-verification
