@@ -1041,6 +1041,14 @@ copy or synthesize the SDK fixture; rerun the excluded assertion once the
 authoritative fixture is available. This is offline Python reference evidence,
 not provider-backed playback qualification.
 
+**Broad offline media-reference regression (2026-12-17):** The focused selection
+of all `test_media_*.py`, `test_jellyfin_*.py`, and discovery-field unit tests,
+excluding only the separately documented test that requires the absent
+`shared-media-library.json` SDK fixture, passes 312 tests in 45.96 seconds.
+This covers offline Python media, Jellyfin, and discovery reference behavior; it
+does not establish Rust parity, live-provider qualification, or deployment
+readiness.
+
 **Contract and API governance regression recheck (2026-12-17):** A focused
 selection of media contracts/index, Jellyfin auth/compatibility, API origin and
 governance suites reports 99 passed and 1 failed in 29.45 seconds. The failure
