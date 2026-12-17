@@ -24,8 +24,11 @@ credential and mesh revocation routes. The edge rejects a user principal before
 capability dispatch; node requests reach the handlers. ABI 1.2 route credentials
 and client certificates remain unavailable in this manifest. The isolated host
 fixture advertises ABI 1.1 to exercise that supported path. The full standalone
-suite passes (53 tests across eight suites); this is not product-catalog or
-cutover evidence.
+suite passes (53 tests across eight suites). The integrated `ozma-capability`
+host regression also passes: a user is refused before capability dispatch and
+a node request dispatches exactly once (`cargo test --offline -p
+ ozma-capability --test host_r5`, 6 tests). This verifies host enforcement,
+not product-catalog or cutover behavior.
 
 The isolated suite now verifies the ABI 1.1 route-principal contract: user
 principals are rejected at the host edge before capability dispatch, node

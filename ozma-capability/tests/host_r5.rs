@@ -88,7 +88,10 @@ fn user() -> Option<Authenticated> {
 
 fn node() -> Option<Authenticated> {
     Some(Authenticated {
-        principal: Principal { kind: PrincipalKind::Node, id: PrincipalId::new("node-1").unwrap() },
+        principal: Principal {
+            kind: PrincipalKind::Node,
+            id: PrincipalId::new("node-1").unwrap(),
+        },
         scopes: vec![Scope::Read],
         session: None,
         auth_method: None,
@@ -124,7 +127,11 @@ async fn abi_1_2_node_only_route_rejects_user_before_dispatch() {
         host.http(call(Method::Get, "/api/v1/probe/node-only", &[], node())).await,
         HttpOutcome::Response { status: 200, .. }
     ));
-    assert_eq!(calls.load(Ordering::SeqCst), 1, "node request did not dispatch exactly once");
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        1,
+        "node request did not dispatch exactly once"
+    );
 }
 
 /// Echoes contexts and headers; `conflict` answers a coded fault; `node`
