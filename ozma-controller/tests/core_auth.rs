@@ -96,11 +96,15 @@ async fn core_authenticates_and_forwards_identity() {
     let base = format!("http://{}", controller.local_addr);
     let c = reqwest::Client::new();
 
-    // The core currently opens the legacy key directly; this is not yet C4
-    // key-file migration. Check the active path and signing identity.
-    let core_keys = KeyStore::open(KeyPaths::for_controller(ctl.path()), KeyStoreOptions::default()).unwrap();
+    // Default JWT signing state moves into private core state; identity and
+    // legacy source bytes remain stable for rollback.
+    let mut core_key_paths = KeyPaths::for_controller(&state.path().join("core"));
+    core_key_paths.master_key_file = Some(ctl.path().join("state/controller-master.key"));
+    let core_keys = KeyStore::open(core_key_paths.clone(), KeyStoreOptions::default()).unwrap();
     assert_eq!(core_keys.jwt().current_kid(), legacy_jwt_kid);
+    assert_eq!(std::fs::read(&core_key_paths.jwt_key).unwrap(), legacy_jwt_bytes);
     assert_eq!(std::fs::read(ctl.path().join("state/controller-jwt.key")).unwrap(), legacy_jwt_bytes);
+    assert!(controller.worker_log.exists());
     let users_path = ctl.path().join("users.json");
     let users: Value = serde_json::from_slice(&std::fs::read(&users_path).unwrap()).unwrap();
     assert_eq!(users["users"][0]["username"], "admin");
@@ -126,6 +130,7 @@ async fn core_authenticates_and_forwards_identity() {
     assert!(auth_seen.starts_with("Bearer ") && !auth_seen.contains(&admin), "JWT never reaches the capability");
     assert_eq!(b["cookie"], Value::Null);
     assert_eq!(b["carriers"], json!([]));
+    assert_eq!(b["jwt_key_file"], core_key_paths.jwt_key.to_string_lossy().as_ref(), "legacy worker shares core JWT verification key");
     // Public route: no principal; the edge strips the supplied credential.
     let (s, b) = send(c.get(format!("{base}/health")).bearer_auth(&admin)).await;
     assert_eq!((s, &b["principal"], &b["authorization"]), (200, &Value::Null, &json!([])));

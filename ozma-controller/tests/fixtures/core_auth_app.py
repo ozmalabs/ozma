@@ -14,6 +14,7 @@ def seen(request):
         'authorization': request.headers.getlist('authorization'),
         'cookie': request.headers.get('cookie'),
         'carriers': [n for n in request.headers.keys() if n.startswith('x-ozma-legacy-')],
+        'jwt_key_file': __import__('os').environ.get('OZMA_JWT_KEY_FILE'),
         'principal': ctx.principal,
         'scopes': list(ctx.scopes),
     }

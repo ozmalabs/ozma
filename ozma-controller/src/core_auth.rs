@@ -9,12 +9,13 @@
 //!   once when neither is set, as main.py does);
 //! * `<controller>/users.json` (with main.py's first-run migration of the
 //!   admin password to an `admin` owner user);
-//! * the key store (C4, `ozma-controller-keystore`): the JWT key
-//!   `<controller>/state/controller-jwt.key` or `OZMA_JWT_KEY_FILE`, wrapped
-//!   under the master key (`OZMA_CONTROLLER_MASTER_KEY_FILE`,
+//! * the key store (C4, `ozma-controller-keystore`): the default JWT signing
+//!   key, rotation ring and revocation list are copied to `<state>/core/state`
+//!   on first start; an explicit `OZMA_JWT_KEY_FILE` remains authoritative.
+//!   The key still uses the existing master-key path (`OZMA_CONTROLLER_MASTER_KEY_FILE`,
 //!   `OZMA_CONTROLLER_KEY_PASSPHRASE_FILE` or
-//!   `<controller>/state/controller-master.key`), so tokens the Python
-//!   controller issued stay valid, with its rotation ring and deny-list;
+//!   `<controller>/state/controller-master.key`), so existing token verification
+//!   survives. Mesh registry and ZK-store files remain on their legacy paths;
 //!   the controller identity and mesh CA keys from `mesh_registry.json`;
 //! * WireGuard bypass `10.200.0.0/16` plus the mesh ULA `/48` from
 //!   `<controller>/mesh_network.json`;
@@ -27,10 +28,12 @@
 //! `OZMA_MESH_CA_ENABLED` / `OZMA_MESH_CA_DIR` configure it.
 //!
 //! It runs before the legacy worker starts, and passes the legacy password
-//! hash to the worker as `OZMA_AUTH_PASSWORD_HASH`, so main.py neither
-//! generates a second password nor migrates users the core already did.
+//! hash and active JWT key path to the worker, so authentication uses the same
+//! signing identity. The user database remains shared at its legacy path.
 
-use std::path::Path;
+use std::io::Write;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
 use anyhow::Context;
@@ -81,6 +84,70 @@ pub struct SetupPaths<'a> {
     pub host: Arc<OnceLock<Host>>,
 }
 
+/// Copy one existing legacy key-store file to its core-owned location. Existing
+/// core files win; source files are retained for rollback. Never follow links
+/// or copy key material whose mode exposes it to group or other users.
+fn copy_private_if_absent(source: &Path, target: &Path) -> anyhow::Result<()> {
+    match std::fs::symlink_metadata(target) {
+        Ok(meta) if meta.is_file() && !meta.file_type().is_symlink() => return Ok(()),
+        Ok(_) => anyhow::bail!("{} is not a regular core key file", target.display()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e).with_context(|| format!("stat {}", target.display())),
+    }
+    let mut input = match std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC).open(source) {
+        Ok(file) => file,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e).with_context(|| format!("open {}", source.display())),
+    };
+    let meta = input.metadata().with_context(|| format!("stat {}", source.display()))?;
+    if !meta.is_file() {
+        anyhow::bail!("{} is not a regular key file", source.display());
+    }
+    if meta.permissions().mode() & 0o077 != 0 {
+        anyhow::bail!("{} has group or other permissions; refusing to copy key material", source.display());
+    }
+    let mut bytes = Vec::new();
+    std::io::Read::read_to_end(&mut input, &mut bytes).with_context(|| format!("read {}", source.display()))?;
+    let mut output = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+        .open(target)
+        .with_context(|| format!("create core key file {}", target.display()))?;
+    output.write_all(&bytes)?;
+    output.sync_all()?;
+    Ok(())
+}
+
+fn configured_jwt_path(state_dir: &Path, controller_dir: &Path, explicit_path: Option<&std::ffi::OsStr>) -> anyhow::Result<PathBuf> {
+    let source_paths = KeyPaths::from_env(controller_dir);
+    let explicit = explicit_path.and_then(|v| v.to_str()).map(str::trim).filter(|v| !v.is_empty());
+    let path = if let Some(explicit) = explicit {
+        PathBuf::from(explicit)
+    } else {
+        core_jwt_path(state_dir, &source_paths.jwt_key)?
+    };
+    Ok(path)
+}
+
+/// The shared JWT signing state is the bounded C4 migration slice. When the
+/// operator has not selected an explicit JWT path, copy the legacy key, ring,
+/// and deny-list into core state; keep master, mesh registry, and ZK-store paths
+/// unchanged until their Python readers can be migrated together.
+fn core_jwt_path(state_dir: &Path, source_jwt: &Path) -> anyhow::Result<PathBuf> {
+    crate::devkey::ensure_private_dir(state_dir)?;
+    let target_dir = std::fs::canonicalize(state_dir)?.join("core/state");
+    crate::devkey::ensure_private_dir(&target_dir)?;
+    let target = target_dir.join(ozma_controller_keystore::at_rest::JWT_KEY_FILENAME);
+    for suffix in ["", ".ring.json", ".revoked.json"] {
+        let source = if suffix.is_empty() { source_jwt.to_path_buf() } else { ozma_controller_keystore::fsio::sibling(source_jwt, suffix) };
+        let dest = if suffix.is_empty() { target.clone() } else { ozma_controller_keystore::fsio::sibling(&target, suffix) };
+        copy_private_if_absent(&source, &dest)?;
+    }
+    Ok(target)
+}
+
 /// Build the auth state for the Python controller in `controller_dir`.
 pub fn setup(p: SetupPaths<'_>) -> anyhow::Result<Setup> {
     let controller_dir = p.controller_dir;
@@ -119,8 +186,21 @@ pub fn setup(p: SetupPaths<'_>) -> anyhow::Result<Setup> {
         info!("migrated admin password to user account");
     }
 
-    let paths = KeyPaths::from_env(controller_dir);
-    let jwt_path = paths.jwt_key.clone();
+    let source_paths = KeyPaths::from_env(controller_dir);
+    let explicit_jwt_path = std::env::var_os(ozma_controller_keystore::at_rest::ENV_JWT_KEY_FILE);
+    let jwt_path = configured_jwt_path(p.state_dir, controller_dir, explicit_jwt_path.as_deref())?;
+    let mut paths = KeyPaths::for_controller(controller_dir);
+    paths.jwt_key = jwt_path.clone();
+    paths.master_key_file = source_paths.master_key_file.clone();
+    paths.passphrase_file = source_paths.passphrase_file.clone();
+    worker_env.push(("OZMA_JWT_KEY_FILE".into(), jwt_path.to_string_lossy().into_owned()));
+    if let Some(path) = &paths.master_key_file {
+        worker_env.push(("OZMA_CONTROLLER_MASTER_KEY_FILE".into(), path.to_string_lossy().into_owned()));
+    } else if let Some(path) = &paths.passphrase_file {
+        worker_env.push(("OZMA_CONTROLLER_KEY_PASSPHRASE_FILE".into(), path.to_string_lossy().into_owned()));
+    } else {
+        worker_env.push(("OZMA_CONTROLLER_MASTER_KEY_FILE".into(), paths.default_master_path().to_string_lossy().into_owned()));
+    }
     let keys = Arc::new(
         KeyStore::open(
             paths,
@@ -207,6 +287,70 @@ pub fn setup(p: SetupPaths<'_>) -> anyhow::Result<Setup> {
         nodes,
         oidc_issuer,
     })
+}
+
+#[cfg(test)]
+mod core_jwt_migration_tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn copies_jwt_ring_and_revocations_once_into_core_state() {
+        let temp = tempfile::tempdir().unwrap();
+        let source_dir = temp.path().join("controller/state");
+        let state_dir = temp.path().join("runtime");
+        std::fs::create_dir_all(&source_dir).unwrap();
+        let source = source_dir.join("controller-jwt.key");
+        std::fs::write(&source, b"jwt").unwrap();
+        std::fs::write(format!("{}.ring.json", source.display()), b"ring").unwrap();
+        std::fs::write(format!("{}.revoked.json", source.display()), b"revoked").unwrap();
+        for path in [&source, &PathBuf::from(format!("{}.ring.json", source.display())), &PathBuf::from(format!("{}.revoked.json", source.display()))] {
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        }
+
+        let target = core_jwt_path(&state_dir, &source).unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), b"jwt");
+        assert_eq!(std::fs::read(ozma_controller_keystore::fsio::sibling(&target, ".ring.json")).unwrap(), b"ring");
+        assert_eq!(std::fs::read(ozma_controller_keystore::fsio::sibling(&target, ".revoked.json")).unwrap(), b"revoked");
+        assert_eq!(std::fs::metadata(&target).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(std::fs::read(&source).unwrap(), b"jwt", "legacy key remains for rollback");
+
+        let target_ring = ozma_controller_keystore::fsio::sibling(&target, ".ring.json");
+        std::fs::write(&target_ring, b"core ring").unwrap();
+        std::fs::write(&target, b"core key").unwrap();
+        std::fs::write(&source, b"rotated legacy key").unwrap();
+        std::fs::write(ozma_controller_keystore::fsio::sibling(&source, ".ring.json"), b"rotated legacy ring").unwrap();
+        assert_eq!(core_jwt_path(&state_dir, &source).unwrap(), target);
+        assert_eq!(std::fs::read(&target).unwrap(), b"core key", "core state takes precedence");
+        assert_eq!(std::fs::read(&target_ring).unwrap(), b"core ring", "core ring takes precedence");
+        assert_eq!(std::fs::read(&source).unwrap(), b"rotated legacy key");
+    }
+
+    #[test]
+    fn explicit_jwt_override_is_not_relocated() {
+        let temp = tempfile::tempdir().unwrap();
+        let override_path = temp.path().join("operator/jwt.key");
+        std::fs::create_dir_all(override_path.parent().unwrap()).unwrap();
+        std::fs::write(&override_path, b"operator key").unwrap();
+        std::fs::set_permissions(&override_path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        let result = configured_jwt_path(&temp.path().join("state"), temp.path(), Some(override_path.as_os_str())).unwrap();
+        assert_eq!(result, override_path);
+        assert!(!temp.path().join("state/core/state/controller-jwt.key").exists());
+    }
+
+    #[test]
+    fn refuses_insecure_or_symlinked_jwt_sources() {
+        let temp = tempfile::tempdir().unwrap();
+        let source = temp.path().join("jwt.key");
+        std::fs::write(&source, b"secret").unwrap();
+        std::fs::set_permissions(&source, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(core_jwt_path(&temp.path().join("insecure"), &source).is_err());
+        std::fs::set_permissions(&source, std::fs::Permissions::from_mode(0o600)).unwrap();
+
+        let link = temp.path().join("linked.key");
+        std::os::unix::fs::symlink(&source, &link).unwrap();
+        assert!(core_jwt_path(&temp.path().join("symlink"), &link).is_err());
+    }
 }
 
 /// Mesh ID of this controller's qualified references (A4-QREF is pending;

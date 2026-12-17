@@ -192,8 +192,10 @@ social login sets session cookies).
 `ozma-controller-auth` does the work; `src/core_auth.rs` builds its state
 from the configuration main.py reads (`OZMA_AUTH`,
 `OZMA_AUTH_PASSWORD[_HASH]`, `<controller>/users.json`,
-`<controller>/state/controller-jwt.key` under the master key (through the
-C4 key store, which also serves `secrets.*` and `identity.*`),
+the default JWT signing key/ring/revocation list copied into
+`<state>/core/state` on first start (explicit `OZMA_JWT_KEY_FILE` remains
+operator-controlled; the master key remains at its configured legacy path),
+through the C4 key store which also serves `secrets.*` and `identity.*`,
 `mesh_network.json`, the core's node registry for node tokens (below),
 `OZMA_NODE_API_TOKEN`, `OZMA_IDP` with `idp_config.json`) before the worker
 starts, and gives the worker `OZMA_AUTH_PASSWORD_HASH`, so both agree on

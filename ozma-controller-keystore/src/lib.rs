@@ -2,8 +2,9 @@
 //! Controller core key store, plan node C4
 //! (`docs/controller-capability-migration-plan.md`, Lane C).
 //!
-//! One owner for every controller key, compatible with the Python
-//! controller's files so an existing controller's keys load unchanged:
+//! One Rust owner for controller key operations, compatible with Python key
+//! formats so an existing controller's keys load unchanged. During migration,
+//! individual file paths may remain shared until their consumers have moved:
 //!
 //! * [`at_rest`]: `key_at_rest.py` master keys (generated
 //!   `state/controller-master.key`, operator key file, passphrase file) and
