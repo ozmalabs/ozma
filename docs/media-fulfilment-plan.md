@@ -1052,9 +1052,19 @@ intent model/runtime assets verified. The generated bundle was used only for the
 test and removed with temporary dependencies afterward; no build outputs are
 retained. The Vite build emitted its existing >500 kB chunk-size advisory.
 
-**Current gate recheck (2026-12-17):** Re-running M0 `capture.py --check` is
-blocked because this worker snapshot lacks `docs/controller-migration/ownership-map.json`;
-no fixture was regenerated. In the read-only `ozma-artifacts` worktree, the K-media
+**Playback dimension vectors and final behavior rerun (2026-12-17):** After
+relocating the four invalid-dimension parameter cases beside the existing
+`PlaybackInfo` tests, `tests/unit/controller/test_jellyfin_catalog.py` passes 45
+tests in 2.11 seconds. The final combined catalog, I5 owner-trace and HLS suite
+passes 60 tests in 9.57 seconds, and the readiness JSON parses successfully.
+
+**Current gate recheck (2026-12-17):** M0 `capture.py --check` in this worker
+snapshot is blocked because `docs/controller-migration/ownership-map.json` is
+missing; no fixture was regenerated here. Running the authoritative source
+checkout with `PYTHONDONTWRITEBYTECODE=1 TMPDIR=/applications/data/projects/ozma
+python3 docs/media-migration/m0/capture.py --check` exits 0 with `M0 fixtures up
+to date`. The replay prints three expected Jellyfin search failures while
+exercising negative cases. In the read-only `ozma-artifacts` worktree, the K-media
 manifest report still exits with `libraries['ozma-media-probe']:
 routing.probe.probe_av1_rfc6381_codec is not a top-level definition`; its
 `SIGNOFF.md` remains unchecked at A4.7 / ABI 1.4. The current attempt-7 report is
