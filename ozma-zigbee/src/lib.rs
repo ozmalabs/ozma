@@ -33,9 +33,16 @@ pub mod zha {
 
     /// Stream a ZHA export into an IR. The explicit cap avoids unbounded reads
     /// when the source is a remote/provider-controlled stream.
-    pub fn capture<R: Read>(reader: R, version: impl Into<String>, max_bytes: usize) -> Result<ZigbeeIr, ZhaError> {
+    pub fn capture<R: Read>(
+        reader: R,
+        version: impl Into<String>,
+        max_bytes: usize,
+    ) -> Result<ZigbeeIr, ZhaError> {
         let mut bytes = Vec::new();
-        reader.take(max_bytes.saturating_add(1) as u64).read_to_end(&mut bytes).map_err(ZhaError::Io)?;
+        reader
+            .take(max_bytes.saturating_add(1) as u64)
+            .read_to_end(&mut bytes)
+            .map_err(ZhaError::Io)?;
         if bytes.len() > max_bytes {
             return Err(ZhaError::TooLarge { max_bytes });
         }
@@ -45,8 +52,10 @@ pub mod zha {
     /// Reproduce a captured ZHA export from IR alone. This is an exact JSON
     /// value round trip, not a claim of importing it into a live HA instance.
     pub fn export_json(ir: &ZigbeeIr, target: &ProviderProfile) -> Result<Vec<u8>, ZhaError> {
-        ir.ensure_same_provider(target).map_err(ZhaError::Validation)?;
-        ir.ensure_complete_for_migration().map_err(ZhaError::Validation)?;
+        ir.ensure_same_provider(target)
+            .map_err(ZhaError::Validation)?;
+        ir.ensure_complete_for_migration()
+            .map_err(ZhaError::Validation)?;
         serde_json::to_vec(&ir.native_state).map_err(ZhaError::Json)
     }
 }
@@ -77,7 +86,10 @@ pub mod native {
     }
 
     /// Recover the opaque snapshot only for the same native dialect/version.
-    pub fn restore_snapshot(ir: &ZigbeeIr, target: &ProviderProfile) -> Result<Value, ValidationError> {
+    pub fn restore_snapshot(
+        ir: &ZigbeeIr,
+        target: &ProviderProfile,
+    ) -> Result<Value, ValidationError> {
         ir.ensure_same_provider(target)?;
         ir.ensure_complete_for_migration()?;
         if target.id != PROVIDER_ID || target.dialect != DIALECT {
@@ -180,11 +192,19 @@ pub mod network_state {
                 return Err(StateError::InvalidChannel(self.channel));
             }
             let mut key_ids = std::collections::BTreeSet::new();
-            if self.device_link_keys.iter().any(|entry| !key_ids.insert(entry.ieee_address)) {
+            if self
+                .device_link_keys
+                .iter()
+                .any(|entry| !key_ids.insert(entry.ieee_address))
+            {
                 return Err(StateError::DuplicateDeviceKey);
             }
             let mut child_ids = std::collections::BTreeSet::new();
-            if self.children.iter().any(|entry| !child_ids.insert(entry.ieee_address)) {
+            if self
+                .children
+                .iter()
+                .any(|entry| !child_ids.insert(entry.ieee_address))
+            {
                 return Err(StateError::DuplicateChild);
             }
             Ok(())
@@ -300,7 +320,11 @@ impl ZigbeeIr {
 
     pub fn ensure_complete_for_migration(&self) -> Result<(), ValidationError> {
         self.validate()?;
-        if self.security.as_ref().is_some_and(|security| security.redacted) {
+        if self
+            .security
+            .as_ref()
+            .is_some_and(|security| security.redacted)
+        {
             return Err(ValidationError::RedactedState);
         }
         Ok(())
@@ -322,13 +346,19 @@ pub struct CompatibilityReport {
 
 impl CompatibilityReport {
     pub fn is_clean(&self) -> bool {
-        self.unsupported.is_empty() && !self.requires_rejoin && self.destructive_operations.is_empty()
+        self.unsupported.is_empty()
+            && !self.requires_rejoin
+            && self.destructive_operations.is_empty()
     }
 
     /// A dry-run gate. Applying any transfer with known unsupported facts or
     /// required destructive steps needs a separate, explicit policy decision.
     pub fn ensure_applicable(&self) -> Result<(), ApplyGateError> {
-        if self.is_clean() { Ok(()) } else { Err(ApplyGateError::ReviewRequired) }
+        if self.is_clean() {
+            Ok(())
+        } else {
+            Err(ApplyGateError::ReviewRequired)
+        }
     }
 }
 
@@ -365,10 +395,13 @@ mod tests {
 
     #[test]
     fn serialized_ir_round_trip_preserves_opaque_provider_state() {
-        let mut ir = ZigbeeIr::new(profile(), json!({
-            "unknown_extension": {"bytes": [0, 1, 255]},
-            "network": {"opaque": true}
-        }));
+        let mut ir = ZigbeeIr::new(
+            profile(),
+            json!({
+                "unknown_extension": {"bytes": [0, 1, 255]},
+                "network": {"opaque": true}
+            }),
+        );
         ir.normalized = Some(json!({"device_count": 0}));
         let encoded = serde_json::to_vec(&ir).unwrap();
         let restored: ZigbeeIr = serde_json::from_slice(&encoded).unwrap();
@@ -379,37 +412,68 @@ mod tests {
     #[test]
     fn different_provider_requires_explicit_translation() {
         let ir = ZigbeeIr::new(profile(), json!({}));
-        let target = ProviderProfile { id: "ziggurat".into(), ..profile() };
-        assert_eq!(ir.ensure_same_provider(&target), Err(ValidationError::ProviderMismatch));
+        let target = ProviderProfile {
+            id: "ziggurat".into(),
+            ..profile()
+        };
+        assert_eq!(
+            ir.ensure_same_provider(&target),
+            Err(ValidationError::ProviderMismatch)
+        );
     }
 
     #[test]
     fn zha_capture_export_preserves_native_json_and_rejects_other_provider() {
-        let source = br#"{"version":1,"network_info":{"channel":15},"future_extension":{"x":[1,2]}}"#;
+        let source =
+            br#"{"version":1,"network_info":{"channel":15},"future_extension":{"x":[1,2]}}"#;
         let mut ir = zha::capture_json(source, "zigpy-test").unwrap();
-        ir.security = Some(SecurityDeclaration { contains_secrets: true, redacted: false, protection: Some("caller-encrypted".into()) });
+        ir.security = Some(SecurityDeclaration {
+            contains_secrets: true,
+            redacted: false,
+            protection: Some("caller-encrypted".into()),
+        });
         let target = ir.provider.clone();
-        let exported: Value = serde_json::from_slice(&zha::export_json(&ir, &target).unwrap()).unwrap();
+        let exported: Value =
+            serde_json::from_slice(&zha::export_json(&ir, &target).unwrap()).unwrap();
         assert_eq!(exported, serde_json::from_slice::<Value>(source).unwrap());
-        let other = ProviderProfile { id: "ozma-ziggurat".into(), ..target };
-        assert!(matches!(zha::export_json(&ir, &other), Err(ZhaError::Validation(ValidationError::ProviderMismatch))));
+        let other = ProviderProfile {
+            id: "ozma-ziggurat".into(),
+            ..target
+        };
+        assert!(matches!(
+            zha::export_json(&ir, &other),
+            Err(ZhaError::Validation(ValidationError::ProviderMismatch))
+        ));
     }
 
     #[test]
     fn redacted_ir_is_valid_for_inspection_but_rejected_for_export() {
         let mut ir = zha::capture_json(br#"{"network":{}}"#, "test").unwrap();
-        ir.security = Some(SecurityDeclaration { contains_secrets: true, redacted: true, protection: None });
+        ir.security = Some(SecurityDeclaration {
+            contains_secrets: true,
+            redacted: true,
+            protection: None,
+        });
         assert!(ir.validate().is_ok());
-        assert!(matches!(zha::export_json(&ir, &ir.provider), Err(ZhaError::Validation(ValidationError::RedactedState))));
+        assert!(matches!(
+            zha::export_json(&ir, &ir.provider),
+            Err(ZhaError::Validation(ValidationError::RedactedState))
+        ));
         let native = native::capture_snapshot(serde_json::json!({"network":{}}), "r1");
         let mut redacted = native;
         redacted.security = ir.security;
-        assert_eq!(native::restore_snapshot(&redacted, &native::profile("r1")), Err(ValidationError::RedactedState));
+        assert_eq!(
+            native::restore_snapshot(&redacted, &native::profile("r1")),
+            Err(ValidationError::RedactedState)
+        );
     }
 
     #[test]
     fn zha_capture_enforces_input_limit() {
-        assert!(matches!(zha::capture(&b"{}"[..], "v", 1), Err(ZhaError::TooLarge { max_bytes: 1 })));
+        assert!(matches!(
+            zha::capture(&b"{}"[..], "v", 1),
+            Err(ZhaError::TooLarge { max_bytes: 1 })
+        ));
     }
 
     #[test]
@@ -418,8 +482,14 @@ mod tests {
         let ir = native::capture_snapshot(snapshot.clone(), "backend-revision-1");
         let encoded = serde_json::to_vec(&ir).unwrap();
         let decoded: ZigbeeIr = serde_json::from_slice(&encoded).unwrap();
-        assert_eq!(native::restore_snapshot(&decoded, &native::profile("backend-revision-1")).unwrap(), snapshot);
-        assert_eq!(native::restore_snapshot(&decoded, &native::profile("backend-revision-2")), Err(ValidationError::ProviderMismatch));
+        assert_eq!(
+            native::restore_snapshot(&decoded, &native::profile("backend-revision-1")).unwrap(),
+            snapshot
+        );
+        assert_eq!(
+            native::restore_snapshot(&decoded, &native::profile("backend-revision-2")),
+            Err(ValidationError::ProviderMismatch)
+        );
     }
 
     #[test]
@@ -434,14 +504,26 @@ mod tests {
     fn compatibility_report_blocks_unreviewed_loss_and_rejoin() {
         let report = CompatibilityReport {
             source: profile(),
-            target: ProviderProfile { id: "ozma-native-zigbee".into(), dialect: "ziggurat-state".into(), version: "r1".into() },
+            target: ProviderProfile {
+                id: "ozma-native-zigbee".into(),
+                dialect: "ziggurat-state".into(),
+                version: "r1".into(),
+            },
             transferable: vec!["network.identity".into()],
             unsupported: vec!["vendor.quirk_state".into()],
             requires_rejoin: true,
             destructive_operations: vec!["replace_coordinator_state".into()],
         };
-        assert_eq!(report.ensure_applicable(), Err(ApplyGateError::ReviewRequired));
-        let clean = CompatibilityReport { unsupported: vec![], requires_rejoin: false, destructive_operations: vec![], ..report };
+        assert_eq!(
+            report.ensure_applicable(),
+            Err(ApplyGateError::ReviewRequired)
+        );
+        let clean = CompatibilityReport {
+            unsupported: vec![],
+            requires_rejoin: false,
+            destructive_operations: vec![],
+            ..report
+        };
         assert!(clean.ensure_applicable().is_ok());
     }
 
@@ -449,13 +531,30 @@ mod tests {
     fn durable_network_state_round_trips_and_redacts_keys_in_debug() {
         use network_state::*;
         let state = NetworkState {
-            format: NetworkState::FORMAT.into(), channel: 15, update_id: 2,
-            pan_id: 0x1234, extended_pan_id: [1; 8], network_address: 0,
-            ieee_address: [2; 8], network_key: SecretKey([0xAA; 16]),
-            network_key_sequence: 1, network_frame_counter: 42, aps_frame_counter: 9,
+            format: NetworkState::FORMAT.into(),
+            channel: 15,
+            update_id: 2,
+            pan_id: 0x1234,
+            extended_pan_id: [1; 8],
+            network_address: 0,
+            ieee_address: [2; 8],
+            network_key: SecretKey([0xAA; 16]),
+            network_key_sequence: 1,
+            network_frame_counter: 42,
+            aps_frame_counter: 9,
             trust_center_link_key: SecretKey([0xBB; 16]),
-            device_link_keys: vec![DeviceLinkKey { ieee_address: [3; 8], key: SecretKey([0xCC; 16]), rx_frame_counter: 7 }],
-            children: vec![Child { ieee_address: [4; 8], network_address: 5, end_device: true, receiver_on_when_idle: false, timeout_seconds: Some(300) }],
+            device_link_keys: vec![DeviceLinkKey {
+                ieee_address: [3; 8],
+                key: SecretKey([0xCC; 16]),
+                rx_frame_counter: 7,
+            }],
+            children: vec![Child {
+                ieee_address: [4; 8],
+                network_address: 5,
+                end_device: true,
+                receiver_on_when_idle: false,
+                timeout_seconds: Some(300),
+            }],
         };
         state.validate().unwrap();
         let bytes = serde_json::to_vec(&state).unwrap();

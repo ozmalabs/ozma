@@ -72,6 +72,13 @@ not qualify restart or restore behavior.
 The runtime also includes a compatibility-report/dry-run gate that blocks
 apply when unsupported state, rejoin, or destructive steps are reported. No
 provider translator currently produces such reports from real source data.
+An initial WebSocket protocol client is now implemented in `ozma-zigbee` and
+pins its header/framing contract to Ziggurat commit
+`b846c8e7092d3a545561f5bf79f7d50784f28cda` (Apache-2.0 upstream). It supports
+bounded binary frame exchange and COBS framing helpers; it is not yet a full
+client: it now retains asynchronous event/notification frames while awaiting
+matching responses and decodes response status. It does not provision/persist a
+network and has not been tested against a live Ziggurat server or radio.
 
 Tracking the implementation of [`node-hermes-parity.md`](node-hermes-parity.md)
 and the Rust reconciliation in

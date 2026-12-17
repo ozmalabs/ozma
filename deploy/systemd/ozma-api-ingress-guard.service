@@ -1,0 +1,15 @@
+[Unit]
+Description=Restrict the Ozma controller HTTP API to loopback and the trusted reverse proxy
+After=network-pre.target
+Before=docker.service podman-restart.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/ozma-api-ingress.env
+ExecStartPre=-/usr/local/libexec/ozma-api-ingress-guard remove
+ExecStart=/usr/local/libexec/ozma-api-ingress-guard apply
+ExecStop=/usr/local/libexec/ozma-api-ingress-guard remove
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

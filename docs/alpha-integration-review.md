@@ -90,28 +90,37 @@ offers and receiver measurements using a fixed asset. Join them only for
 catalog playback. Start with delegated Jellyfin delivery and verify time to
 first frame, audio drift, seek, resume and cleanup before native transcoding.
 
-1. Fix [FFmpeg discovery](../controller/routing/ffmpeg_provider.py) before
-   relying on filter inventory. Cover two- and three-position capability
-   columns, headers, malformed lines, empty output and unavailable binaries.
-   Keep captured listings for repeatability plus one real build per supported
-   family. Distinguish unreadable inventory from known absence. Validate
-   selected transformations with a short sample on the actual receiver.
-2. [Jellyfin](../controller/jellyfin_catalog.py) bounds pages but collects
-   the whole scan. [MediaIndex](../controller/media_index.py) computes missing
-   IDs from the supplied batch. Keep the current complete-batch invariant
-   until staged scans exist. Introduce a provider/principal scan generation,
-   write each page idempotently, verify expected count and unique IDs, then
-   atomically publish and mark missing items stale. Abandoned scans must
-   preserve the last complete view. Handle access revocation independently.
-3. Search currently uses a leading-wildcard LIKE and materializes all matches.
-   Add bounded keyset pages ordered by case-insensitive title, provider and
-   item ID. Bind cursors to scope, filters and snapshot. Benchmark indexed
-   prefix and optional substring search against current matching semantics.
-   Test duplicates, escaped wildcards, Unicode, revocation and stale cursors.
-4. Measure 1k, 10k and 100k synthetic records with foreground searches during
-   sync. Track peak memory, query p95, rows read, transaction duration and
-   restart cost. Compare page sizes and cap work per request. Do not lift
-   deployed catalog limits merely to run a benchmark.
+1. FFmpeg discovery compatibility is implemented in
+   [ffmpeg_provider.py](../controller/routing/ffmpeg_provider.py). Captured
+   listings cover two- through seven-position codec flags, two/three-position
+   filter flags, headers, malformed and empty output, and an installed build.
+   Inventory remains discovery evidence, not proof that every listed filter
+   works. Before broadening support, capture a real build for each supported
+   family and validate a selected transform with a short sample on the actual
+   receiver.
+2. Staged provider/principal generations are implemented in
+   [JellyfinCatalogAdapter](../controller/jellyfin_catalog.py) and
+   [MediaIndex](../controller/media_index.py). Pages are staged idempotently,
+   expected item counts are checked, and publication atomically switches the
+   complete view and marks missing items stale. Abandoned generations preserve
+   the last complete view. Revocation updates sync status without erasing the
+   prior snapshot. The optional controller poller verifies `/Users/Me` against
+   the configured Jellyfin viewer; named-user API search is now wired to the
+   configured principal scope. Live provider sync and deployed
+   `MinDateLastSaved` overlap/outage behavior still need qualification.
+3. Signed keyset pages are implemented with casefolded title ordering and
+   cursors bound to principal scope, filters and snapshot revision. Prefix
+   search uses the title range index and is the only mode exposed by the
+   authenticated catalog API. Internal substring search still uses a leading
+   wildcard and scans the scoped catalog, so API substring mode stays disabled
+   until database work is bounded. Fixtures cover duplicates, escaped
+   wildcards, Unicode, scope/filter binding and stale cursors.
+4. The repeatable benchmark covers 1k, 10k and 100k synthetic records, with
+   foreground searches during staged sync, query p95, estimated rows visited,
+   stage/publish duration, peak RSS, page-size comparisons and process-restart
+   recovery. Local synthetic results do not establish production targets.
+   Set and verify page size, maximum query latency, full-scan cadence and
+   catalog limits against deployed sizes before lifting operational bounds.
 
 ## D2, I1 and M2. Expand one verified provider at a time
 
