@@ -885,6 +885,20 @@ before changing the default master-key path. This JWT-key move does not complete
 C4 ownership or production cutover.
 
 
+**Core-owned users store (2026-12-18):** the Rust core now imports the legacy
+`<controller>/users.json` to `<state>/core/users.json` once, then uses that
+path for auth, user routes and first-run admin migration. Existing core state
+wins; the source is retained for rollback. The legacy worker receives
+`OZMA_CORE_USERS_FILE`, so Connect sync, IdP and SSH-bastion readers use the same
+file instead of a stale copy. The core-auth fixture verifies the worker's active
+JWT path and that the worker uses the core users path; the HTTP test verifies the
+admin user was created in core state and no legacy users file was recreated.
+This covers the shared file and worker readers only; Python API routes and other
+user-store mutations have not been fully delegated to core RPCs. C6 and G-core
+remain open. The default master, registry and ZK stores remain at their existing
+paths; moving master alone would strand registry/ZK envelopes, so those key files
+need coordinated migration.
+
 **Core auth-time provenance correction (2026-12-17):** successful local password
 login now records `authenticated_at_ms` explicitly at the password-verification
 boundary. The lower-level session-store convenience API continues to omit the
