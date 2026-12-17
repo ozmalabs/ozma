@@ -1174,11 +1174,11 @@ external provider identifiers only when key and value are non-empty, unpadded
 strings; malformed numeric, boolean, collection, mapping, whitespace-only and
 padded identity fields are excluded from normalized identity while raw
 projected metadata remains available for audit. Ten malformed/mixed-shape
-cases pass. The post-edit catalog, media-index, identity, migration, placement,
-and delivery group passes 201 tests in 20.26 seconds when the authoritative
-cache-capable shared fixture is linked read-only into the expected path. The
-separate HLS, optimization, worker, router API/plugin, and router reference
-group passes 90 tests in 18.79 seconds. No provider was contacted.
+cases pass. Catalog, media-index, identity and metadata tests pass 107 cases.
+The post-commit full media/Jellyfin/voice selection, with the authoritative
+cache-capable shared fixture linked read-only into the expected path, passes
+392 tests in 59.36 seconds. The symlink and temporary directories were removed
+by the cleanup trap. No provider was contacted.
 
 **Attempt 8 read-only observer refresh (2026-12-17 03:11 UTC):** The protected
 mode-0600 report contains 22 observations. Latest sync completed at
