@@ -958,11 +958,14 @@ three failures inspect Python token fallback/header state or mutate a local
 judge classified those three as `replaced` and reported 27 pass, 3 replaced,
 0 failures; this explains the raw exit 1 but does not waive the full gate's
 separate eight failures. The full isolated run and artifacts are under
-`/tmp/ozma-c6-full-resume.Gzqvfz`. The `_proxy_node_raw` compatibility fix now
-reads `Content-Type` via the mapping API used by both urllib and aiohttp; its
-targeted C6 regression still needs a post-edit rerun. No other production fix
-was made. C6.1 and G-core remain blocked pending resolution and classification
-of all eight findings, full legacy rollback and integrated gateway verification.
+`/tmp/ozma-c6-full-resume.Gzqvfz`. The `_proxy_node_raw` compatibility fix reads
+`Content-Type` via the mapping API used by both urllib and aiohttp; its focused
+typed-screenshot regression passed in the direct Python suite, but the updated
+C6 core-worker rerun still needs to finish to prove it. The gate's two
+core-mode Python adapter fixtures and stream metadata fixture were corrected or
+classified according to behavior, while the base rollback suite remains
+separate. C6.1 and G-core remain blocked pending a clean re-run and integrated
+gateway/rollback verification.
 
 **Core auth-time provenance correction (2026-12-17):** successful local password
 login now records `authenticated_at_ms` explicitly at the password-verification
