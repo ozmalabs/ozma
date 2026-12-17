@@ -925,6 +925,19 @@ of a production authorization defect. The corrected expected-matrix rerun is
 still required. C6.1/G-core remain blocked pending corrected C6 plus separate
 rollback and integrated gateway acceptance checks.
 
+**C6 GE12 comparison (2026-12-18):** In the audio node-selection fixture, the
+request principal is `reader`, while the selected target is `fake-token-node`;
+the registered node owner is `other-user`. Before a `use` share, the route
+returns 403 and the injected test callback is untouched. After granting
+`reader` the `use` permission, the route returns 200. In the C6 worker, that
+injected callback is replaced by the core-owned client, so the test does not
+observe the receiver effect; classify that effect as **unknown**, not as proof
+of node-side execution. The base suite proves only the Python rollback callback.
+Reverse this assessment with a Rust-edge integration trace showing the same
+wrong-principal request has no receiver effect and the explicitly shared
+principal/target produces the expected node request. No authority or grant was
+widened to make the fixture pass.
+
 **C6 gate result correction (2026-12-18):** the complete C6 rerun initially
 reported two apparent failures because the expected matrix used literal pytest
 parameter IDs containing `[` and `]`, which the judge evaluates as fnmatch
