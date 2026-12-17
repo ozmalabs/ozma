@@ -523,6 +523,8 @@ mod tests {
         )
         .await;
         assert_eq!((status, result), (StatusCode::OK, json!({"ok":true})));
+        assert!(st.auth.users.get(&user_id).is_none(), "successful deletion removes the user");
+        assert!(st.auth.sessions.validate(&session_id).is_none(), "successful deletion revokes the user's active session");
         assert_eq!(
             events.0.lock().unwrap().as_slice(),
             &[
