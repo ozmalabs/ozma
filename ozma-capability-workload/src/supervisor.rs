@@ -190,6 +190,7 @@ pub trait ProcessSupervisorBackend: WorkloadBackend + Send + 'static {
     fn report(&self) -> CapabilityReport;
     fn stop_timeouts(&self) -> (Duration, Duration);
     fn claim(&mut self, capability: &str) -> Result<Claim, WorkloadError>;
+    fn mark_registered(&mut self, id: &WorkloadId) -> Result<(), WorkloadError>;
     fn pid(&self, id: &WorkloadId) -> Option<u32>;
     fn prune(&mut self, capability: &str, keep_generation: u64);
     fn rotate_logs(&self, capability: &str);
@@ -939,6 +940,9 @@ impl ProcessSupervisorBackend for NativeProcessBackend {
     fn report(&self) -> CapabilityReport { NativeProcessBackend::report(self) }
     fn stop_timeouts(&self) -> (Duration, Duration) { (self.config().stop_grace, self.config().kill_wait) }
     fn claim(&mut self, c: &str) -> Result<Claim, WorkloadError> { NativeProcessBackend::claim(self, c) }
+    fn mark_registered(&mut self, id: &WorkloadId) -> Result<(), WorkloadError> {
+        NativeProcessBackend::mark_registered(self, id)
+    }
     fn pid(&self, id: &WorkloadId) -> Option<u32> { NativeProcessBackend::pid(self, id) }
     fn prune(&mut self, c: &str, g: u64) { NativeProcessBackend::prune(self, c, g) }
     fn rotate_logs(&self, c: &str) { NativeProcessBackend::rotate_logs(self, c) }
@@ -984,6 +988,9 @@ mod tests {
         fn report(&self) -> CapabilityReport { self.native.report() }
         fn stop_timeouts(&self) -> (Duration, Duration) { (self.native.config().stop_grace, self.native.config().kill_wait) }
         fn claim(&mut self, capability: &str) -> Result<Claim, WorkloadError> { self.native.claim(capability) }
+        fn mark_registered(&mut self, id: &WorkloadId) -> Result<(), WorkloadError> {
+            self.native.mark_registered(id)
+        }
         fn pid(&self, id: &WorkloadId) -> Option<u32> { self.native.pid(id) }
         fn prune(&mut self, capability: &str, generation: u64) { self.native.prune(capability, generation) }
         fn rotate_logs(&self, capability: &str) { self.native.rotate_logs(capability) }
