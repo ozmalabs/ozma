@@ -25,8 +25,9 @@ capability dispatch; node requests reach the handlers. ABI 1.2 route credentials
 and client certificates remain unavailable in this manifest. The isolated host
 fixture advertises ABI 1.1 to exercise that supported path. The full standalone
 suite passes (53 tests across eight suites). The integrated `ozma-capability`
-host regression also passes: a user is refused before capability dispatch and
-a node request dispatches exactly once (`cargo test --offline -p
+host regression also passes: under ABI 1.1, a user is refused before capability
+dispatch on a node-only route, a node request dispatches exactly once, and the
+default-user route admits a user but refuses a node (`cargo test --offline -p
  ozma-capability --test host_r5`, 6 tests). This verifies host enforcement,
 not product-catalog or cutover behavior.
 

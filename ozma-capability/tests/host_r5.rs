@@ -109,10 +109,20 @@ impl Capability for DispatchCounter {
 }
 
 #[tokio::test]
-async fn abi_1_2_node_only_route_rejects_user_before_dispatch() {
+async fn abi_1_1_route_principals_are_enforced_before_dispatch() {
     init_tracing();
-    let host = host(config(2));
-    let ticket = host.admit(&signed(probe_manifest(2))).unwrap();
+    let mut host_config = HostConfig::new(core_at(1));
+    host_config.route_policy = RoutePolicy::default();
+    let host = host(host_config);
+    let mut manifest = minimal("probe");
+    manifest["contract"] = json!({"major": 1, "minor": 1});
+    manifest["routes"] = json!([
+        {"id": "node-only", "path": "/api/v1/probe/node-only", "methods": ["GET"],
+         "scope": "read", "kind": "http", "principals": ["node"]},
+        {"id": "user-default", "path": "/api/v1/probe/user-default", "methods": ["GET"],
+         "scope": "read", "kind": "http"}
+    ]);
+    let ticket = host.admit(&signed(manifest)).unwrap();
     let calls = Arc::new(AtomicUsize::new(0));
     host.attach_in_process(&ticket, Arc::new(DispatchCounter(calls.clone())));
     host.activate(&ticket).await.unwrap();
@@ -127,11 +137,19 @@ async fn abi_1_2_node_only_route_rejects_user_before_dispatch() {
         host.http(call(Method::Get, "/api/v1/probe/node-only", &[], node())).await,
         HttpOutcome::Response { status: 200, .. }
     ));
-    assert_eq!(
-        calls.load(Ordering::SeqCst),
-        1,
-        "node request did not dispatch exactly once"
-    );
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+    assert!(matches!(
+        host.http(call(Method::Get, "/api/v1/probe/user-default", &[], node())).await,
+        HttpOutcome::Unauthenticated
+    ));
+    assert_eq!(calls.load(Ordering::SeqCst), 1, "node principal reached default-user route");
+
+    assert!(matches!(
+        host.http(call(Method::Get, "/api/v1/probe/user-default", &[], user())).await,
+        HttpOutcome::Response { status: 200, .. }
+    ));
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
 }
 
 /// Echoes contexts and headers; `conflict` answers a coded fault; `node`
