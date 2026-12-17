@@ -774,6 +774,16 @@ integration checks, not the broader migration: this is configuration plumbing
 only, it does not implement Host hand-off or close C6/G-core. The auth crate's
 own lib-test still has stale `api.rs` errors.
 
+**Auth crate test-scope repair (2026-12-17):** removed test functions in
+`ozma-controller-auth/src/api.rs` that exercise endpoints and API state now
+owned by the integrated `ozma-controller` crate. Kept and ran the auth crate's
+current user CRUD/auth-disabled/login session coverage; its lib-test now passes
+(41 tests). The source repair is checkpointed locally on
+`controller-migration/auth-time-context` at `0b315a7181e1a28392e904077bba97993ba0b406`.
+This removes an obsolete test-target compilation blocker only;
+does not add migration gate coverage or close C6/G-core. The moved route
+behavior remains covered by integrated controller tests, not this auth crate.
+
 **OIDC authenticated-at provenance gate (2026-12-17):** the browser-session
 context in capability ABI 1.4 forwards principal, scopes, session ID and
 `auth_method=browser_session`; it has no authenticated-at field. The core's
