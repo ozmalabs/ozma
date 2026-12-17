@@ -63,6 +63,7 @@
     }
   ],
   "rust_acceptance": [
+    "Reject JSON booleans for pagination totals in Jellyfin catalog, collections, placement lookup, and migration file inventory; preserve unknown state on malformed snapshots.",
     "Keep playback effect owner distinct from output destination identity.",
     "Match owner, encoder and destination identity plus generation before accepting a delta or receipt; require the receipt to name the exact queued delta, and consume it once.",
     "Invalidate and cancel all affected queued deltas on encoder removal, destination change or feedback withdrawal.",
