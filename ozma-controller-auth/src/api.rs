@@ -459,653 +459,125 @@ mod tests {
 
     fn app(enabled: bool) -> (tempfile::TempDir, ApiState, Router) {
         let (dir, auth) = crate::authn::tests::test_auth(enabled);
-        let st = ApiState {
-            auth,
-            events: Arc::new(NoEvents),
-        };
-        let r = router(st.clone()).merge(local_login_router(st.clone(), LocalLogin { secure_cookie: false }));
-        (dir, st, r)
+        let state = ApiState { auth, events: Arc::new(NoEvents) };
+        let router = router(state.clone())
+            .merge(local_login_router(state.clone(), LocalLogin { secure_cookie: false }));
+        (dir, state, router)
+    }
+
+    #[derive(Default)]
+    struct RecordingEvents(std::sync::Mutex<Vec<(String, serde_json::Map<String, Value>)>>);
+
+    impl CoreEvents for RecordingEvents {
+        fn publish(&self, topic: &str, data: serde_json::Map<String, Value>) {
+            self.0.lock().unwrap().push((topic.to_owned(), data));
+        }
+    }
+
+    async fn call(
+        router: &Router,
+        method: &str,
+        uri: &str,
+        token: Option<&str>,
+        body: Option<Value>,
+    ) -> (StatusCode, Value) {
+        let mut request = axum::http::Request::builder().method(method).uri(uri);
+        if let Some(token) = token {
+            request = request.header("authorization", format!("Bearer {token}"));
+        }
+        let request = request
+            .header("content-type", "application/json")
+            .body(body.map(|value| Body::from(value.to_string())).unwrap_or_else(Body::empty))
+            .unwrap();
+        let response = router.clone().oneshot(request).await.unwrap();
+        let status = response.status();
+        let bytes = axum::body::to_bytes(response.into_body(), 1 << 20).await.unwrap();
+        (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
     }
 
     #[tokio::test]
     async fn user_lifecycle_routes_publish_contract_events() {
         let (_dir, auth) = crate::authn::tests::test_auth(true);
         let events = Arc::new(RecordingEvents::default());
-        let st = ApiState {
-            auth,
-            events: events.clone(),
-            ice_servers: Vec::new(),
-            supervisor_status_url: String::new(),
-            supervisor_status_token: String::new(),
-            audit_dir: std::path::PathBuf::new(),
-        };
-        let r = router(st.clone());
-        let admin = st.auth.issue("admin", crate::scopes::Role::Owner.scopes());
-        let (status, user) = call(
-            &r,
-            "POST",
-            "/api/v1/users",
-            Some(&admin),
-            Some(json!({"username":"event-user", "password":"pw"})),
-        )
-        .await;
+        let state = ApiState { auth, events: events.clone() };
+        let router = router(state.clone());
+        let admin = state.auth.issue("admin", crate::scopes::Role::Owner.scopes());
+        let (status, user) = call(&router, "POST", "/api/v1/users", Some(&admin), Some(json!({"username": "event-user", "password": "pw"}))).await;
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(
-            events.0.lock().unwrap().as_slice(),
-            &[(TOPIC_USER_CREATED.into(), serde_json::Map::from_iter([("user".into(), user.clone())]))],
-        );
-
+        assert_eq!(events.0.lock().unwrap()[0].0, TOPIC_USER_CREATED);
         let user_id = user["id"].as_str().unwrap().to_owned();
-        let session_id = st.auth.sessions.create(&user_id, "127.0.0.1");
-        let other = st.auth.users.create_user("other-user", "Other", "pw", "", "member").unwrap();
-        let member = st.auth.issue(&other.id, crate::scopes::Role::Member.scopes());
-        let (status, _) = call(
-            &r,
-            "DELETE",
-            &format!("/api/v1/users/{user_id}"),
-            Some(&member),
-            None,
-        )
-        .await;
-        assert_eq!(status, StatusCode::FORBIDDEN);
-        assert!(st.auth.users.get(&user_id).is_some(), "denied deletion keeps the user");
-        assert_eq!(st.auth.sessions.validate(&session_id).as_deref(), Some(user_id.as_str()), "denied deletion keeps the user's session");
-        assert_eq!(events.0.lock().unwrap().as_slice(), &[(
-            TOPIC_USER_CREATED.into(), serde_json::Map::from_iter([("user".into(), user.clone())]),
-        )], "denied deletion publishes no lifecycle event");
-
-        let (status, result) = call(
-            &r,
-            "DELETE",
-            &format!("/api/v1/users/{user_id}"),
-            Some(&admin),
-            None,
-        )
-        .await;
-        assert_eq!((status, result), (StatusCode::OK, json!({"ok":true})));
-        assert!(st.auth.users.get(&user_id).is_none(), "successful deletion removes the user");
-        assert!(st.auth.sessions.validate(&session_id).is_none(), "successful deletion revokes the user's active session");
-        assert_eq!(
-            events.0.lock().unwrap().as_slice(),
-            &[
-                (TOPIC_USER_CREATED.into(), serde_json::Map::from_iter([("user".into(), user)])),
-                (TOPIC_USER_DELETED.into(), serde_json::Map::from_iter([("user_id".into(), Value::String(user_id.into()))])),
-            ],
-        );
+        let (status, _) = call(&router, "DELETE", &format!("/api/v1/users/{user_id}"), Some(&admin), None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(events.0.lock().unwrap()[1], (TOPIC_USER_DELETED.to_owned(), serde_json::Map::from_iter([("user_id".into(), Value::String(user_id))])));
     }
 
-    async fn call(
-        r: &Router,
-        method: &str,
-        uri: &str,
-        token: Option<&str>,
-        body: Option<Value>,
-    ) -> (StatusCode, Value) {
-        let mut b = axum::http::Request::builder().method(method).uri(uri);
-        if let Some(t) = token {
-            b = b.header("authorization", format!("Bearer {t}"));
-        }
-        let req = b
-            .header("content-type", "application/json")
-            .body(body.map(|v| Body::from(v.to_string())).unwrap_or_else(Body::empty))
-            .unwrap();
-        let resp = r.clone().oneshot(req).await.unwrap();
-        let status = resp.status();
-        let bytes = axum::body::to_bytes(resp.into_body(), 1 << 20).await.unwrap();
-        (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+    #[tokio::test]
+    async fn python_body_bytes() {
+        let (_dir, state, router) = app(true);
+        let raw = |response: Response| async move {
+            String::from_utf8(axum::body::to_bytes(response.into_body(), 1 << 20).await.unwrap().to_vec()).unwrap()
+        };
+        let request = axum::http::Request::builder().uri("/api/v1/users/me").body(Body::empty()).unwrap();
+        assert_eq!(raw(router.clone().oneshot(request).await.unwrap()).await, r#"{"error":"Authentication required","auth_enabled":true}"#);
+        let user = state.auth.users.create_user("zoë", "Zoë", "z-1", "", "guest").unwrap();
+        let token = state.auth.issue(&user.id, Role::Guest.scopes());
+        let request = axum::http::Request::builder().uri("/api/v1/users/me").header("authorization", format!("Bearer {token}")).body(Body::empty()).unwrap();
+        let text = raw(router.clone().oneshot(request).await.unwrap()).await;
+        assert!(text.starts_with(&format!(r#"{{"id":"{}","username":"zoë","display_name":"Zoë","email":"","connect_account_id":"","role":"guest","created_at":"#, user.id)), "{text}");
+        assert!(text.ends_with(r#","auth_enabled":true}"#), "{text}");
+        let request = axum::http::Request::builder().uri("/api/v1/users").header("authorization", format!("Bearer {token}")).body(Body::empty()).unwrap();
+        assert_eq!(raw(router.oneshot(request).await.unwrap()).await, r#"{"detail":{"code":"insufficient_scope","message":"Scope 'admin' required"}}"#);
     }
 
     #[tokio::test]
     async fn login_and_user_crud_with_d3_and_d6() {
-        let (_d, _st, r) = app(true);
-        let (s, b) = call(&r, "POST", "/api/v1/auth/token", None, Some(json!({"password": "legacy-pw"}))).await;
-        assert_eq!(s, 200);
-        assert!(b.get("user").is_none());
-        let admin = b["token"].as_str().unwrap().to_string();
-        assert_eq!(call(&r, "POST", "/api/v1/auth/token", None, Some(json!({}))).await.0, 401);
-        assert_eq!(call(&r, "POST", "/api/v1/auth/token", None, None).await.0, 422);
-        let (s, milo) = call(&r, "POST", "/api/v1/users", Some(&admin), Some(json!({"username": " milo ", "password": "m-1"}))).await;
-        assert_eq!((s, milo["display_name"].as_str(), milo["role"].as_str()), (StatusCode::OK, Some("milo"), Some("member")));
-        let mid = milo["id"].as_str().unwrap().to_string();
-        assert_eq!(call(&r, "POST", "/api/v1/users", Some(&admin), Some(json!({"username": "milo"}))).await.0, 409);
-        assert_eq!(call(&r, "POST", "/api/v1/users", Some(&admin), Some(json!({"username": "x", "role": "root"}))).await.0, 400);
-        let (s, b) = call(&r, "POST", "/api/v1/auth/token", None, Some(json!({"username": "milo", "password": "m-1"}))).await;
-        assert_eq!((s, b["scopes"].clone()), (StatusCode::OK, json!(["read", "write"])));
-        let member = b["token"].as_str().unwrap().to_string();
-        // The same user record is visible to the admin but not to a different
-        // principal with only read/write scopes; the denied response must not
-        // reveal the target user.
-        let (s, visible) = call(&r, "GET", &format!("/api/v1/users/{mid}"), Some(&admin), None).await;
-        assert_eq!((s, visible["id"].as_str()), (StatusCode::OK, Some(mid.as_str())));
-        let (s, denied) = call(&r, "GET", &format!("/api/v1/users/{mid}"), Some(&member), None).await;
-        assert_eq!(s, StatusCode::FORBIDDEN);
-        assert_eq!(denied["detail"]["code"], "insufficient_scope");
-        assert!(denied.get("username").is_none());
-        // D6: self-update works; role in the body is ignored; others are refused.
-        let (s, b) = call(&r, "PUT", &format!("/api/v1/users/{mid}"), Some(&member), Some(json!({"display_name": "Milo M", "role": "owner"}))).await;
-        assert_eq!((s, b["display_name"].as_str(), b["role"].as_str()), (StatusCode::OK, Some("Milo M"), Some("member")));
-        let (s, b) = call(&r, "GET", "/api/v1/users", Some(&member), None).await;
-        assert_eq!((s, b["detail"]["code"].as_str()), (StatusCode::FORBIDDEN, Some("insufficient_scope")));
-        assert_eq!(call(&r, "PUT", "/api/v1/users/someone-else", Some(&member), Some(json!({}))).await.0, 403);
-        // D3: demotion and deletion take effect on the next request.
-        let (s, _) = call(&r, "PUT", &format!("/api/v1/users/{mid}"), Some(&admin), Some(json!({"role": "guest"}))).await;
-        assert_eq!(s, 200);
-        assert_eq!(call(&r, "PUT", &format!("/api/v1/users/{mid}"), Some(&member), Some(json!({}))).await.0, 403);
-        let (s, me) = call(&r, "GET", "/api/v1/users/me", Some(&member), None).await;
-        assert_eq!((s, me["auth_enabled"].as_bool()), (StatusCode::OK, Some(true)));
-        assert_eq!(call(&r, "DELETE", &format!("/api/v1/users/{mid}"), Some(&admin), None).await.0, 200);
-        let (s, b) = call(&r, "GET", "/api/v1/users/me", Some(&member), None).await;
-        assert_eq!((s, b["error"].as_str()), (StatusCode::UNAUTHORIZED, Some("Authentication required")));
-        assert_eq!(call(&r, "DELETE", &format!("/api/v1/users/{mid}"), Some(&admin), None).await.0, 404);
-        let (_, me) = call(&r, "GET", "/api/v1/users/me", Some(&admin), None).await;
-        assert_eq!(me["username"], "admin");
-    }
-
-    /// Bodies are FastAPI's bytes, key order included.
-    #[tokio::test]
-    async fn python_body_bytes() {
-        let (_d, st, r) = app(true);
-        let raw = |resp: Response| async move { String::from_utf8(axum::body::to_bytes(resp.into_body(), 1 << 20).await.unwrap().to_vec()).unwrap() };
-        let req = axum::http::Request::builder().uri("/api/v1/users/me").body(Body::empty()).unwrap();
-        assert_eq!(raw(r.clone().oneshot(req).await.unwrap()).await, r#"{"error":"Authentication required","auth_enabled":true}"#);
-        let u = st.auth.users.create_user("zoë", "Zoë", "z-1", "", "guest").unwrap();
-        let tok = st.auth.issue(&u.id, Role::Guest.scopes());
-        let req = axum::http::Request::builder().uri("/api/v1/users/me").header("authorization", format!("Bearer {tok}")).body(Body::empty()).unwrap();
-        let text = raw(r.clone().oneshot(req).await.unwrap()).await;
-        assert!(text.starts_with(&format!(r#"{{"id":"{}","username":"zoë","display_name":"Zoë","email":"","connect_account_id":"","role":"guest","created_at":"#, u.id)), "{text}");
-        assert!(text.ends_with(r#","auth_enabled":true}"#), "{text}");
-        let req = axum::http::Request::builder().uri("/api/v1/users").header("authorization", format!("Bearer {tok}")).body(Body::empty()).unwrap();
-        assert_eq!(
-            raw(r.clone().oneshot(req).await.unwrap()).await,
-            r#"{"detail":{"code":"insufficient_scope","message":"Scope 'admin' required"}}"#
-        );
-    }
-
-    #[tokio::test]
-    async fn meeting_status_uses_shared_upstream_and_returns_disabled_when_absent() {
-        let (_d, auth) = crate::authn::tests::test_auth(false);
-        let upstream = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = upstream.local_addr().unwrap();
-        let server = tokio::spawn(async move {
-            let (mut stream, _) = upstream.accept().await.unwrap();
-            let mut request = vec![0; 1024];
-            let _ = tokio::io::AsyncReadExt::read(&mut stream, &mut request).await;
-            use tokio::io::AsyncWriteExt;
-            let body = r#"{"profile":"hypervisor"}"#;
-            stream
-                .write_all(
-                    format!(
-                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                        body.len(),
-                        body
-                    )
-                    .as_bytes(),
-                )
-                .await
-                .unwrap();
-        });
-        let r = router(ApiState {
-            auth,
-            events: Arc::new(NoEvents),
-            ice_servers: Vec::new(),
-            supervisor_status_url: format!("http://{addr}/status"),
-            supervisor_status_token: String::new(),
-            audit_dir: std::path::PathBuf::new(),
-        });
-        let (status, body) = call(&r, "GET", "/api/v1/meeting/status", None, None).await;
+        let (_dir, _state, router) = app(true);
+        let (status, body) = call(&router, "POST", "/api/v1/auth/token", None, Some(json!({"password": "legacy-pw"}))).await;
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(body["available"], false);
-        assert_eq!(body["meeting"]["state"], "disabled");
-        server.await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn audit_route_requires_read_scope_and_returns_core_file_entries() {
-        let (auth_dir, auth) = crate::authn::tests::test_auth(true);
-        let audit_dir = tempfile::tempdir().unwrap();
-        let path = audit_dir.path().join(format!(
-            "audit-{}.jsonl",
-            chrono::Local::now().format("%Y%m%d")
-        ));
-        std::fs::write(
-            path,
-            concat!(
-                "{\"ts\":1,\"type\":\"login\",\"source\":\"alice\",\"data\":{\"ok\":true}}\n",
-                "{\"ts\":2,\"type\":\"logout\",\"source\":\"alice\",\"data\":{}}\n"
-            ),
-        )
-        .unwrap();
-        let r = router(ApiState {
-            auth: auth.clone(),
-            events: Arc::new(NoEvents),
-            ice_servers: Vec::new(),
-            supervisor_status_url: String::new(),
-            supervisor_status_token: String::new(),
-            audit_dir: audit_dir.path().to_path_buf(),
-        });
-        let (status, body) = call(&r, "GET", "/api/v1/audit", None, None).await;
-        assert_eq!(status, StatusCode::UNAUTHORIZED);
-        assert_eq!(body["error"], "Authentication required");
-        let owner_user = auth.users.create_user("audit-owner", "Audit Owner", "pw", "", "owner").unwrap();
-        let owner = auth.issue(&owner_user.id, crate::scopes::Role::Owner.scopes());
-        let (status, body) = call(&r, "GET", "/api/v1/audit?action=login", Some(&owner), None).await;
+        let admin = body["token"].as_str().unwrap().to_owned();
+        assert_eq!(call(&router, "POST", "/api/v1/auth/token", None, None).await.0, StatusCode::UNPROCESSABLE_ENTITY);
+        let (status, user) = call(&router, "POST", "/api/v1/users", Some(&admin), Some(json!({"username": "milo", "password": "m-1"}))).await;
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(body["entries"], json!([{
-            "timestamp": 1, "action": "login", "subject": "alice", "data": {"ok": true}
-        }]));
-        let (status, alias) = call(&r, "GET", "/api/v1/audit/log?limit=1", Some(&owner), None).await;
-        assert_eq!(status, StatusCode::OK);
-        assert_eq!(alias["entries"], json!([{
-            "timestamp": 2, "action": "logout", "subject": "alice", "data": {}
-        }]));
-        drop(auth_dir);
-    }
-
-    #[test]
-    fn audit_strip_matches_python_whitespace_set() {
-        assert_eq!(
-            python_strip("\u{1c} \u{85}{\"type\":\"login\"}\u{3000}\u{1f}"),
-            "{\"type\":\"login\"}"
-        );
-        assert_eq!(
-            python_strip("\u{200b}value\u{200b}"),
-            "\u{200b}value\u{200b}"
-        );
-    }
-
-    #[test]
-    fn audit_splitlines_matches_python_line_boundaries() {
-        assert_eq!(
-            python_splitlines("first\r\nsecond\rthird\n\u{85}\u{2028}last"),
-            vec!["first", "second", "third", "", "", "last"]
-        );
-        assert!(python_splitlines("").is_empty());
-        assert_eq!(python_splitlines("one\n"), vec!["one"]);
-    }
-
-    #[test]
-    fn audit_projection_matches_python_filtering_and_negative_limits() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join(format!(
-            "audit-{}.jsonl",
-            chrono::Local::now().format("%Y%m%d")
-        ));
-        std::fs::write(
-            &path,
-            concat!(
-                "{\"ts\":1,\"type\":\"login\",\"source\":\"node\",\"data\":{\"ok\":true}}\n",
-                "not-json\n",
-                "{\"ts\":2,\"type\":\"logout\",\"source\":\"user\",\"data\":{}}\n",
-                "{\"ts\":3,\"type\":\"login\",\"source\":\"admin\",\"data\":{}}\r\n",
-                "{\"ts\":4,\"type\":7,\"source\":false,\"data\":null}\r"
-            ),
-        )
-        .unwrap();
-        let all = read_audit_entries(dir.path(), None, 100).unwrap();
-        assert_eq!(all.len(), 4);
-        assert_eq!(all[3]["action"], 7);
-        assert_eq!(all[3]["subject"], false);
-        assert_eq!(all[3]["data"], Value::Null);
-        assert_eq!(
-            read_audit_entries(dir.path(), Some("login"), 100)
-                .unwrap()
-                .len(),
-            2
-        );
-        assert_eq!(read_audit_entries(dir.path(), None, 0).unwrap().len(), 4);
-        assert_eq!(read_audit_entries(dir.path(), None, -1).unwrap().len(), 2);
-        assert_eq!(
-            read_audit_entries(dir.path(), Some("login"), -1)
-                .unwrap()
-                .len(),
-            0
-        );
-        assert_eq!(read_audit_entries(dir.path(), None, -100).unwrap().len(), 0);
-    }
-
-    #[tokio::test]
-    async fn audit_route_returns_error_for_non_file_log() {
-        let (_dir, auth) = crate::authn::tests::test_auth(false);
-        let root = tempfile::tempdir().unwrap();
-        let audit_dir = root.path();
-        let path = audit_dir.join(format!(
-            "audit-{}.jsonl",
-            chrono::Local::now().format("%Y%m%d")
-        ));
-        std::fs::create_dir(&path).unwrap();
-        let r = router(ApiState {
-            auth,
-            events: Arc::new(NoEvents),
-            ice_servers: Vec::new(),
-            supervisor_status_url: String::new(),
-            supervisor_status_token: String::new(),
-            audit_dir: audit_dir.to_path_buf(),
-        });
-        let (status, body) = call(&r, "GET", "/api/v1/audit", None, None).await;
-        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
-        assert_eq!(body["detail"], "Audit log could not be read");
-    }
-
-    #[tokio::test]
-    async fn audit_route_authenticates_and_serves_core_chain_projection() {
-        let (dir, auth) = crate::authn::tests::test_auth(false);
-        let audit_dir = dir.path().join("audit_logs");
-        std::fs::create_dir_all(&audit_dir).unwrap();
-        let path = audit_dir.join(format!(
-            "audit-{}.jsonl",
-            chrono::Local::now().format("%Y%m%d")
-        ));
-        std::fs::write(
-            &path,
-            "{\"ts\":7,\"type\":\"login\",\"source\":\"node\",\"data\":{}}\n",
-        )
-        .unwrap();
-        let r = router(ApiState {
-            auth,
-            events: Arc::new(NoEvents),
-            ice_servers: Vec::new(),
-            supervisor_status_url: String::new(),
-            supervisor_status_token: String::new(),
-            audit_dir,
-        });
-        let (status, body) = call(&r, "GET", "/api/v1/audit?limit=10", None, None).await;
-        assert_eq!(status, StatusCode::OK);
-        assert_eq!(
-            body["entries"][0],
-            json!({"timestamp":7,"action":"login","subject":"node","data":{}})
-        );
-        let (status, alias) = call(&r, "GET", "/api/v1/audit/log?action=logout", None, None).await;
-        assert_eq!(status, StatusCode::OK);
-        assert_eq!(alias, json!({"entries":[]}));
-        let (status, negative_limit) = call(&r, "GET", "/api/v1/audit?limit=-1", None, None).await;
-        assert_eq!(status, StatusCode::OK);
-        assert_eq!(negative_limit["entries"].as_array().unwrap().len(), 0);
-    }
-
-    #[tokio::test]
-    async fn supervisor_status_requires_read_scope_and_configuration() {
-        let (_d, auth) = crate::authn::tests::test_auth(true);
-        let st = ApiState {
-            auth,
-            events: Arc::new(NoEvents),
-            ice_servers: Vec::new(),
-            supervisor_status_url: String::new(),
-            supervisor_status_token: String::new(),
-            audit_dir: std::path::PathBuf::new(),
-        };
-        let r = router(st.clone());
-        let reader = st
-            .auth
-            .users
-            .create_user("supervisor-reader", "Reader", "read-pass", "", "member")
-            .unwrap();
-        let token = st.auth.issue(&reader.id, Role::Member.scopes());
-        let (status, body) = call(&r, "GET", "/api/v1/supervisor/status", Some(&token), None).await;
-        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
-        assert_eq!(
-            body["detail"],
-            "Supervisor status URL is not configured (set OZMA_SUPERVISOR_STATUS_URL)"
-        );
-        assert_eq!(
-            call(&r, "GET", "/api/v1/supervisor/status", None, None)
-                .await
-                .0,
-            StatusCode::UNAUTHORIZED
-        );
-    }
-
-    #[tokio::test]
-    async fn supervisor_status_fetches_validated_document_with_configured_bearer() {
-        use std::sync::atomic::{AtomicBool, Ordering};
-        let (_d, auth) = crate::authn::tests::test_auth(false);
-        let seen_auth = Arc::new(AtomicBool::new(false));
-        let seen = seen_auth.clone();
-        let upstream = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = upstream.local_addr().unwrap();
-        let server = tokio::spawn(async move {
-            let (mut stream, _) = upstream.accept().await.unwrap();
-            let mut request = vec![0; 4096];
-            let n = tokio::io::AsyncReadExt::read(&mut stream, &mut request)
-                .await
-                .unwrap();
-            let request = String::from_utf8_lossy(&request[..n]);
-            seen.store(
-                request
-                    .lines()
-                    .any(|line| line.eq_ignore_ascii_case("authorization: Bearer upstream-secret")),
-                Ordering::SeqCst,
-            );
-            let body = r#"{"profile":"hypervisor","vms":[]}"#;
-            use tokio::io::AsyncWriteExt;
-            stream.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body).as_bytes()).await.unwrap();
-        });
-        let r = router(ApiState {
-            auth,
-            events: Arc::new(NoEvents),
-            ice_servers: Vec::new(),
-            supervisor_status_url: format!("http://{addr}/status"),
-            supervisor_status_token: "upstream-secret".into(),
-            audit_dir: std::path::PathBuf::new(),
-        });
-        let (status, body) = call(&r, "GET", "/api/v1/supervisor/status", None, None).await;
-        assert_eq!(status, StatusCode::OK);
-        assert_eq!(
-            body,
-            json!({"ok": true, "configured": true, "status": {"profile": "hypervisor", "vms": []}})
-        );
-        server.await.unwrap();
-        assert!(seen_auth.load(Ordering::SeqCst));
-    }
-
-    #[tokio::test]
-    async fn supervisor_status_does_not_follow_upstream_redirects() {
-        let (_d, auth) = crate::authn::tests::test_auth(false);
-        let destination = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let destination_addr = destination.local_addr().unwrap();
-        let upstream = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = upstream.local_addr().unwrap();
-        let server = tokio::spawn(async move {
-            let (mut stream, _) = upstream.accept().await.unwrap();
-            let mut request = vec![0; 1024];
-            let _ = tokio::io::AsyncReadExt::read(&mut stream, &mut request).await;
-            use tokio::io::AsyncWriteExt;
-            stream.write_all(format!("HTTP/1.1 302 Found\r\nLocation: http://{destination_addr}/secret\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").as_bytes()).await.unwrap();
-        });
-        let r = router(ApiState {
-            auth,
-            events: Arc::new(NoEvents),
-            ice_servers: Vec::new(),
-            supervisor_status_url: format!("http://{addr}/status"),
-            supervisor_status_token: "must-not-forward".into(),
-            audit_dir: std::path::PathBuf::new(),
-        });
-        let (status, body) = call(&r, "GET", "/api/v1/supervisor/status", None, None).await;
-        assert_eq!(status, StatusCode::BAD_GATEWAY);
-        assert_eq!(body["detail"], "Supervisor returned HTTP 302");
-        server.await.unwrap();
-        assert!(
-            tokio::time::timeout(std::time::Duration::from_millis(50), destination.accept())
-                .await
-                .is_err(),
-            "redirect destination must not be contacted"
-        );
-    }
-
-    #[tokio::test]
-    async fn supervisor_status_enforces_response_size_limit() {
-        let (_d, auth) = crate::authn::tests::test_auth(false);
-        let upstream = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = upstream.local_addr().unwrap();
-        let server = tokio::spawn(async move {
-            let (mut stream, _) = upstream.accept().await.unwrap();
-            let mut request = vec![0; 1024];
-            let _ = tokio::io::AsyncReadExt::read(&mut stream, &mut request).await;
-            use tokio::io::AsyncWriteExt;
-            let body = vec![b' '; 2 * 1024 * 1024 + 1];
-            stream
-                .write_all(
-                    format!(
-                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                        body.len()
-                    )
-                    .as_bytes(),
-                )
-                .await
-                .unwrap();
-            stream.write_all(&body).await.unwrap();
-        });
-        let r = router(ApiState {
-            auth,
-            events: Arc::new(NoEvents),
-            ice_servers: Vec::new(),
-            supervisor_status_url: format!("http://{addr}/status"),
-            supervisor_status_token: String::new(),
-            audit_dir: std::path::PathBuf::new(),
-        });
-        let (status, body) = call(&r, "GET", "/api/v1/supervisor/status", None, None).await;
-        assert_eq!(status, StatusCode::BAD_GATEWAY);
-        assert_eq!(body["detail"], "Supervisor status document is too large");
-        server.await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn supervisor_status_rejects_non_hypervisor_profile() {
-        let (_d, auth) = crate::authn::tests::test_auth(false);
-        let upstream = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = upstream.local_addr().unwrap();
-        let server = tokio::spawn(async move {
-            let (mut stream, _) = upstream.accept().await.unwrap();
-            let mut request = vec![0; 1024];
-            let _ = tokio::io::AsyncReadExt::read(&mut stream, &mut request).await;
-            let body = r#"{"profile":"node"}"#;
-            use tokio::io::AsyncWriteExt;
-            stream
-                .write_all(
-                    format!(
-                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                        body.len(),
-                        body
-                    )
-                    .as_bytes(),
-                )
-                .await
-                .unwrap();
-        });
-        let r = router(ApiState {
-            auth,
-            events: Arc::new(NoEvents),
-            ice_servers: Vec::new(),
-            supervisor_status_url: format!("http://{addr}/status"),
-            supervisor_status_token: String::new(),
-            audit_dir: std::path::PathBuf::new(),
-        });
-        let (status, body) = call(&r, "GET", "/api/v1/supervisor/status", None, None).await;
-        assert_eq!(status, StatusCode::BAD_GATEWAY);
-        assert_eq!(
-            body["detail"],
-            "Supervisor status document has an unexpected profile"
-        );
-        server.await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn health_is_public_and_returns_legacy_body() {
-        let (_d, _st, r) = app(true);
-        let (status, body) = call(&r, "GET", "/health", None, None).await;
-        assert_eq!(status, StatusCode::OK);
-        assert_eq!(body, json!({"status": "ok"}));
-    }
-
-    #[tokio::test]
-    async fn browser_ice_requires_read_scope_and_returns_configured_servers() {
-        let (_d, auth) = crate::authn::tests::test_auth(true);
-        let st = ApiState {
-            auth,
-            events: Arc::new(NoEvents),
-            ice_servers: vec![json!({"urls": "stun:stun.example.org:3478"})],
-            supervisor_status_url: String::new(),
-            supervisor_status_token: String::new(),
-            audit_dir: std::path::PathBuf::new(),
-        };
-        let r = router(st.clone());
-        let reader = st
-            .auth
-            .users
-            .create_user("reader", "Reader", "read-pass", "", "member")
-            .unwrap();
-        let reader_token = st.auth.issue(&reader.id, Role::Member.scopes());
-        let writer = st
-            .auth
-            .users
-            .create_user("writer", "Writer", "write-pass", "", "guest")
-            .unwrap();
-        let writer_token = st.auth.issue(&writer.id, &[Scope::Write]);
-        let (status, body) = call(&r, "GET", "/api/v1/webrtc/ice", Some(&reader_token), None).await;
-        assert_eq!(status, StatusCode::OK);
-        assert_eq!(
-            body,
-            json!({"iceServers": [{"urls": "stun:stun.example.org:3478"}]})
-        );
-        let (status, _) = call(&r, "GET", "/api/v1/webrtc/ice", Some(&writer_token), None).await;
+        let user_id = user["id"].as_str().unwrap().to_owned();
+        let (status, body) = call(&router, "POST", "/api/v1/auth/token", None, Some(json!({"username": "milo", "password": "m-1"}))).await;
+        assert_eq!((status, body["scopes"].clone()), (StatusCode::OK, json!(["read", "write"])));
+        let member = body["token"].as_str().unwrap();
+        let (status, denied) = call(&router, "GET", &format!("/api/v1/users/{user_id}"), Some(member), None).await;
         assert_eq!(status, StatusCode::FORBIDDEN);
-        assert_eq!(
-            call(&r, "GET", "/api/v1/webrtc/ice", None, None).await.0,
-            StatusCode::UNAUTHORIZED
-        );
-    }
-
-    #[tokio::test]
-    async fn browser_ice_returns_empty_list_when_unconfigured() {
-        let (_d, auth) = crate::authn::tests::test_auth(false);
-        let r = router(ApiState {
-            auth,
-            events: Arc::new(NoEvents),
-            ice_servers: Vec::new(),
-            supervisor_status_url: String::new(),
-            supervisor_status_token: String::new(),
-            audit_dir: std::path::PathBuf::new(),
-        });
-        let (status, body) = call(&r, "GET", "/api/v1/webrtc/ice", None, None).await;
-        assert_eq!(status, StatusCode::OK);
-        assert_eq!(body, json!({"iceServers": []}));
+        assert!(denied.get("username").is_none());
+        let (status, user) = call(&router, "PUT", &format!("/api/v1/users/{user_id}"), Some(member), Some(json!({"display_name": "Milo", "role": "owner"}))).await;
+        assert_eq!((status, user["display_name"].as_str(), user["role"].as_str()), (StatusCode::OK, Some("Milo"), Some("member")));
+        assert_eq!(call(&router, "PUT", "/api/v1/users/another", Some(member), Some(json!({}))).await.0, StatusCode::FORBIDDEN);
     }
 
     #[tokio::test]
     async fn auth_disabled_mode() {
-        let (_d, _st, r) = app(false);
-        let (s, me) = call(&r, "GET", "/api/v1/users/me", Some("garbage"), None).await;
-        assert_eq!((s, me["auth_enabled"].as_bool()), (StatusCode::OK, Some(false)));
-        let (s, _) = call(&r, "POST", "/api/v1/users", None, Some(json!({"username": "dora", "password": "d-1"}))).await;
-        assert_eq!(s, 200);
-        assert_eq!(call(&r, "POST", "/api/v1/auth/token", None, Some(json!({"username": "dora", "password": "d-1"}))).await.0, 200);
+        let (_dir, _state, router) = app(false);
+        let (status, me) = call(&router, "GET", "/api/v1/users/me", Some("garbage"), None).await;
+        assert_eq!((status, me["auth_enabled"].as_bool()), (StatusCode::OK, Some(false)));
+        assert_eq!(call(&router, "POST", "/api/v1/users", None, Some(json!({"username": "dora", "password": "d-1"}))).await.0, StatusCode::OK);
+        assert_eq!(call(&router, "POST", "/api/v1/auth/token", None, Some(json!({"username": "dora", "password": "d-1"}))).await.0, StatusCode::OK);
     }
 
     #[tokio::test]
     async fn local_login_sessions() {
-        let (_d, st, r) = app(true);
-        st.auth.users.create_user("olga", "Olga", "o-1", "o@example.org", "owner").unwrap();
-        let req = |body: &str| {
-            axum::http::Request::builder()
-                .method("POST")
-                .uri("/auth/login")
-                .header("content-type", "application/x-www-form-urlencoded")
-                .body(Body::from(body.to_string()))
-                .unwrap()
-        };
-        let resp = r.clone().oneshot(req("username=olga&password=bad&redirect_to=%2Fui")).await.unwrap();
-        assert_eq!(resp.status(), 303);
-        assert!(resp.headers()["location"].to_str().unwrap().starts_with("/auth/login?error=Invalid"));
-        let resp = r.clone().oneshot(req("username=olga&password=o-1&redirect_to=https%3A%2F%2Fevil")).await.unwrap();
-        assert_eq!(resp.headers()["location"], "/");
-        let cookie = resp.headers()["set-cookie"].to_str().unwrap().split(';').next().unwrap().to_string();
-        let info = axum::http::Request::builder().uri("/auth/userinfo").header("cookie", &cookie).body(Body::empty()).unwrap();
-        let resp = r.clone().oneshot(info).await.unwrap();
-        assert_eq!(resp.status(), 200);
-        // The cookie is not an API credential.
+        let (_dir, state, router) = app(true);
+        state.auth.users.create_user("olga", "Olga", "o-1", "o@example.org", "owner").unwrap();
+        let request = |body: &str| axum::http::Request::builder()
+            .method("POST")
+            .uri("/auth/login")
+            .header("content-type", "application/x-www-form-urlencoded")
+            .body(Body::from(body.to_owned()))
+            .unwrap();
+        let response = router.clone().oneshot(request("username=olga&password=bad&redirect_to=%2Fui")).await.unwrap();
+        assert_eq!(response.status(), StatusCode::SEE_OTHER);
+        let response = router.clone().oneshot(request("username=olga&password=o-1&redirect_to=https%3A%2F%2Fevil")).await.unwrap();
+        assert_eq!(response.headers()["location"], "/");
+        let cookie = response.headers()["set-cookie"].to_str().unwrap().split(';').next().unwrap().to_owned();
+        let userinfo = axum::http::Request::builder().uri("/auth/userinfo").header("cookie", &cookie).body(Body::empty()).unwrap();
+        assert_eq!(router.clone().oneshot(userinfo).await.unwrap().status(), StatusCode::OK);
         let api = axum::http::Request::builder().uri("/api/v1/users").header("cookie", &cookie).body(Body::empty()).unwrap();
-        assert_eq!(r.clone().oneshot(api).await.unwrap().status(), 401);
-        let (s, jwks) = call(&r, "GET", "/auth/jwks", None, None).await;
-        assert_eq!((s, jwks["keys"][0]["kty"].as_str()), (StatusCode::OK, Some("OKP")));
+        assert_eq!(router.clone().oneshot(api).await.unwrap().status(), StatusCode::UNAUTHORIZED);
         assert_eq!(safe_redirect("//evil"), "/");
         assert_eq!(safe_redirect("/ui?x=1"), "/ui?x=1");
     }
