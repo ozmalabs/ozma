@@ -291,7 +291,6 @@ pub async fn start(config: Config) -> anyhow::Result<Controller> {
         host: host_cell.clone(),
         state_dir: &layout.state,
         controller_dir: &controller_dir,
-        core_state_dir: &layout.state.join("core"),
         plan_settings,
         plan_leases,
         nodes: node_access.clone(),

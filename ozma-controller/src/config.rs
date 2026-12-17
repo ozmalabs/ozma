@@ -150,6 +150,9 @@ struct CoreConfigFile {
     legacy_error_bodies: Option<bool>,
     #[serde(default)]
     cors: Option<CorsPolicy>,
+    /// Deployment allow-list for capability-owned Host routes.
+    #[serde(default)]
+    host_routes: BTreeMap<String, Vec<String>>,
 }
 
 /// P1's `grid` section.
@@ -228,6 +231,8 @@ pub struct CoreConfig {
     pub auth: AuthSettings,
     pub error_profile: ErrorProfile,
     pub cors: CorsPolicy,
+    /// Deployment allow-list for capability-owned Host routes.
+    pub host_routes: BTreeMap<String, Vec<String>>,
 }
 
 impl CoreConfig {
@@ -263,6 +268,7 @@ impl CoreConfig {
             auth: file.auth,
             error_profile,
             cors: file.cors.unwrap_or_default(),
+            host_routes: file.host_routes,
         })
     }
 
@@ -338,5 +344,19 @@ mod tests {
         assert!(CoreConfig::parse(br#"{"capabilities": {"discovery": {"implementation": "rust-process"}}}"#).is_err());
         assert!(CoreConfig::parse(br#"{"capabilities": {"nope": {}}}"#).is_err());
         assert!(CoreConfig::parse(br#"{"error_profile": "a4", "legacy_error_bodies": true}"#).is_err());
+    }
+
+    #[test]
+    fn host_routes_policy_is_loaded_and_defaults_empty() {
+        let config = CoreConfig::parse(
+            br#"{"host_routes":{"network-services":["panel.example.test","*.apps.example.test"]}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            config.host_routes["network-services"],
+            ["panel.example.test", "*.apps.example.test"]
+        );
+        assert!(CoreConfig::parse(br#"{}"#).unwrap().host_routes.is_empty());
+        assert!(CoreConfig::parse(br#"{"host_routes":{"network-services":"panel.example.test"}}"#).is_err());
     }
 }
