@@ -622,6 +622,455 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn meeting_status_uses_shared_upstream_and_returns_disabled_when_absent() {
+        let (_d, auth) = crate::authn::tests::test_auth(false);
+        let upstream = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = upstream.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = upstream.accept().await.unwrap();
+            let mut request = vec![0; 1024];
+            let _ = tokio::io::AsyncReadExt::read(&mut stream, &mut request).await;
+            use tokio::io::AsyncWriteExt;
+            let body = r#"{"profile":"hypervisor"}"#;
+            stream
+                .write_all(
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    )
+                    .as_bytes(),
+                )
+                .await
+                .unwrap();
+        });
+        let r = router(ApiState {
+            auth,
+            events: Arc::new(NoEvents),
+            ice_servers: Vec::new(),
+            supervisor_status_url: format!("http://{addr}/status"),
+            supervisor_status_token: String::new(),
+            audit_dir: std::path::PathBuf::new(),
+        });
+        let (status, body) = call(&r, "GET", "/api/v1/meeting/status", None, None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["available"], false);
+        assert_eq!(body["meeting"]["state"], "disabled");
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn audit_route_requires_read_scope_and_returns_core_file_entries() {
+        let (auth_dir, auth) = crate::authn::tests::test_auth(true);
+        let audit_dir = tempfile::tempdir().unwrap();
+        let path = audit_dir.path().join(format!(
+            "audit-{}.jsonl",
+            chrono::Local::now().format("%Y%m%d")
+        ));
+        std::fs::write(
+            path,
+            concat!(
+                "{\"ts\":1,\"type\":\"login\",\"source\":\"alice\",\"data\":{\"ok\":true}}\n",
+                "{\"ts\":2,\"type\":\"logout\",\"source\":\"alice\",\"data\":{}}\n"
+            ),
+        )
+        .unwrap();
+        let r = router(ApiState {
+            auth: auth.clone(),
+            events: Arc::new(NoEvents),
+            ice_servers: Vec::new(),
+            supervisor_status_url: String::new(),
+            supervisor_status_token: String::new(),
+            audit_dir: audit_dir.path().to_path_buf(),
+        });
+        let (status, body) = call(&r, "GET", "/api/v1/audit", None, None).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        assert_eq!(body["error"], "Authentication required");
+        let owner_user = auth.users.create_user("audit-owner", "Audit Owner", "pw", "", "owner").unwrap();
+        let owner = auth.issue(&owner_user.id, crate::scopes::Role::Owner.scopes());
+        let (status, body) = call(&r, "GET", "/api/v1/audit?action=login", Some(&owner), None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["entries"], json!([{
+            "timestamp": 1, "action": "login", "subject": "alice", "data": {"ok": true}
+        }]));
+        let (status, alias) = call(&r, "GET", "/api/v1/audit/log?limit=1", Some(&owner), None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(alias["entries"], json!([{
+            "timestamp": 2, "action": "logout", "subject": "alice", "data": {}
+        }]));
+        drop(auth_dir);
+    }
+
+    #[test]
+    fn audit_strip_matches_python_whitespace_set() {
+        assert_eq!(
+            python_strip("\u{1c} \u{85}{\"type\":\"login\"}\u{3000}\u{1f}"),
+            "{\"type\":\"login\"}"
+        );
+        assert_eq!(
+            python_strip("\u{200b}value\u{200b}"),
+            "\u{200b}value\u{200b}"
+        );
+    }
+
+    #[test]
+    fn audit_splitlines_matches_python_line_boundaries() {
+        assert_eq!(
+            python_splitlines("first\r\nsecond\rthird\n\u{85}\u{2028}last"),
+            vec!["first", "second", "third", "", "", "last"]
+        );
+        assert!(python_splitlines("").is_empty());
+        assert_eq!(python_splitlines("one\n"), vec!["one"]);
+    }
+
+    #[test]
+    fn audit_projection_matches_python_filtering_and_negative_limits() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(format!(
+            "audit-{}.jsonl",
+            chrono::Local::now().format("%Y%m%d")
+        ));
+        std::fs::write(
+            &path,
+            concat!(
+                "{\"ts\":1,\"type\":\"login\",\"source\":\"node\",\"data\":{\"ok\":true}}\n",
+                "not-json\n",
+                "{\"ts\":2,\"type\":\"logout\",\"source\":\"user\",\"data\":{}}\n",
+                "{\"ts\":3,\"type\":\"login\",\"source\":\"admin\",\"data\":{}}\r\n",
+                "{\"ts\":4,\"type\":7,\"source\":false,\"data\":null}\r"
+            ),
+        )
+        .unwrap();
+        let all = read_audit_entries(dir.path(), None, 100).unwrap();
+        assert_eq!(all.len(), 4);
+        assert_eq!(all[3]["action"], 7);
+        assert_eq!(all[3]["subject"], false);
+        assert_eq!(all[3]["data"], Value::Null);
+        assert_eq!(
+            read_audit_entries(dir.path(), Some("login"), 100)
+                .unwrap()
+                .len(),
+            2
+        );
+        assert_eq!(read_audit_entries(dir.path(), None, 0).unwrap().len(), 4);
+        assert_eq!(read_audit_entries(dir.path(), None, -1).unwrap().len(), 2);
+        assert_eq!(
+            read_audit_entries(dir.path(), Some("login"), -1)
+                .unwrap()
+                .len(),
+            0
+        );
+        assert_eq!(read_audit_entries(dir.path(), None, -100).unwrap().len(), 0);
+    }
+
+    #[tokio::test]
+    async fn audit_route_returns_error_for_non_file_log() {
+        let (_dir, auth) = crate::authn::tests::test_auth(false);
+        let root = tempfile::tempdir().unwrap();
+        let audit_dir = root.path();
+        let path = audit_dir.join(format!(
+            "audit-{}.jsonl",
+            chrono::Local::now().format("%Y%m%d")
+        ));
+        std::fs::create_dir(&path).unwrap();
+        let r = router(ApiState {
+            auth,
+            events: Arc::new(NoEvents),
+            ice_servers: Vec::new(),
+            supervisor_status_url: String::new(),
+            supervisor_status_token: String::new(),
+            audit_dir: audit_dir.to_path_buf(),
+        });
+        let (status, body) = call(&r, "GET", "/api/v1/audit", None, None).await;
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(body["detail"], "Audit log could not be read");
+    }
+
+    #[tokio::test]
+    async fn audit_route_authenticates_and_serves_core_chain_projection() {
+        let (dir, auth) = crate::authn::tests::test_auth(false);
+        let audit_dir = dir.path().join("audit_logs");
+        std::fs::create_dir_all(&audit_dir).unwrap();
+        let path = audit_dir.join(format!(
+            "audit-{}.jsonl",
+            chrono::Local::now().format("%Y%m%d")
+        ));
+        std::fs::write(
+            &path,
+            "{\"ts\":7,\"type\":\"login\",\"source\":\"node\",\"data\":{}}\n",
+        )
+        .unwrap();
+        let r = router(ApiState {
+            auth,
+            events: Arc::new(NoEvents),
+            ice_servers: Vec::new(),
+            supervisor_status_url: String::new(),
+            supervisor_status_token: String::new(),
+            audit_dir,
+        });
+        let (status, body) = call(&r, "GET", "/api/v1/audit?limit=10", None, None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            body["entries"][0],
+            json!({"timestamp":7,"action":"login","subject":"node","data":{}})
+        );
+        let (status, alias) = call(&r, "GET", "/api/v1/audit/log?action=logout", None, None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(alias, json!({"entries":[]}));
+        let (status, negative_limit) = call(&r, "GET", "/api/v1/audit?limit=-1", None, None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(negative_limit["entries"].as_array().unwrap().len(), 0);
+    }
+
+    #[tokio::test]
+    async fn supervisor_status_requires_read_scope_and_configuration() {
+        let (_d, auth) = crate::authn::tests::test_auth(true);
+        let st = ApiState {
+            auth,
+            events: Arc::new(NoEvents),
+            ice_servers: Vec::new(),
+            supervisor_status_url: String::new(),
+            supervisor_status_token: String::new(),
+            audit_dir: std::path::PathBuf::new(),
+        };
+        let r = router(st.clone());
+        let reader = st
+            .auth
+            .users
+            .create_user("supervisor-reader", "Reader", "read-pass", "", "member")
+            .unwrap();
+        let token = st.auth.issue(&reader.id, Role::Member.scopes());
+        let (status, body) = call(&r, "GET", "/api/v1/supervisor/status", Some(&token), None).await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(
+            body["detail"],
+            "Supervisor status URL is not configured (set OZMA_SUPERVISOR_STATUS_URL)"
+        );
+        assert_eq!(
+            call(&r, "GET", "/api/v1/supervisor/status", None, None)
+                .await
+                .0,
+            StatusCode::UNAUTHORIZED
+        );
+    }
+
+    #[tokio::test]
+    async fn supervisor_status_fetches_validated_document_with_configured_bearer() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let (_d, auth) = crate::authn::tests::test_auth(false);
+        let seen_auth = Arc::new(AtomicBool::new(false));
+        let seen = seen_auth.clone();
+        let upstream = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = upstream.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = upstream.accept().await.unwrap();
+            let mut request = vec![0; 4096];
+            let n = tokio::io::AsyncReadExt::read(&mut stream, &mut request)
+                .await
+                .unwrap();
+            let request = String::from_utf8_lossy(&request[..n]);
+            seen.store(
+                request
+                    .lines()
+                    .any(|line| line.eq_ignore_ascii_case("authorization: Bearer upstream-secret")),
+                Ordering::SeqCst,
+            );
+            let body = r#"{"profile":"hypervisor","vms":[]}"#;
+            use tokio::io::AsyncWriteExt;
+            stream.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body).as_bytes()).await.unwrap();
+        });
+        let r = router(ApiState {
+            auth,
+            events: Arc::new(NoEvents),
+            ice_servers: Vec::new(),
+            supervisor_status_url: format!("http://{addr}/status"),
+            supervisor_status_token: "upstream-secret".into(),
+            audit_dir: std::path::PathBuf::new(),
+        });
+        let (status, body) = call(&r, "GET", "/api/v1/supervisor/status", None, None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            body,
+            json!({"ok": true, "configured": true, "status": {"profile": "hypervisor", "vms": []}})
+        );
+        server.await.unwrap();
+        assert!(seen_auth.load(Ordering::SeqCst));
+    }
+
+    #[tokio::test]
+    async fn supervisor_status_does_not_follow_upstream_redirects() {
+        let (_d, auth) = crate::authn::tests::test_auth(false);
+        let destination = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let destination_addr = destination.local_addr().unwrap();
+        let upstream = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = upstream.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = upstream.accept().await.unwrap();
+            let mut request = vec![0; 1024];
+            let _ = tokio::io::AsyncReadExt::read(&mut stream, &mut request).await;
+            use tokio::io::AsyncWriteExt;
+            stream.write_all(format!("HTTP/1.1 302 Found\r\nLocation: http://{destination_addr}/secret\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").as_bytes()).await.unwrap();
+        });
+        let r = router(ApiState {
+            auth,
+            events: Arc::new(NoEvents),
+            ice_servers: Vec::new(),
+            supervisor_status_url: format!("http://{addr}/status"),
+            supervisor_status_token: "must-not-forward".into(),
+            audit_dir: std::path::PathBuf::new(),
+        });
+        let (status, body) = call(&r, "GET", "/api/v1/supervisor/status", None, None).await;
+        assert_eq!(status, StatusCode::BAD_GATEWAY);
+        assert_eq!(body["detail"], "Supervisor returned HTTP 302");
+        server.await.unwrap();
+        assert!(
+            tokio::time::timeout(std::time::Duration::from_millis(50), destination.accept())
+                .await
+                .is_err(),
+            "redirect destination must not be contacted"
+        );
+    }
+
+    #[tokio::test]
+    async fn supervisor_status_enforces_response_size_limit() {
+        let (_d, auth) = crate::authn::tests::test_auth(false);
+        let upstream = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = upstream.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = upstream.accept().await.unwrap();
+            let mut request = vec![0; 1024];
+            let _ = tokio::io::AsyncReadExt::read(&mut stream, &mut request).await;
+            use tokio::io::AsyncWriteExt;
+            let body = vec![b' '; 2 * 1024 * 1024 + 1];
+            stream
+                .write_all(
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    )
+                    .as_bytes(),
+                )
+                .await
+                .unwrap();
+            stream.write_all(&body).await.unwrap();
+        });
+        let r = router(ApiState {
+            auth,
+            events: Arc::new(NoEvents),
+            ice_servers: Vec::new(),
+            supervisor_status_url: format!("http://{addr}/status"),
+            supervisor_status_token: String::new(),
+            audit_dir: std::path::PathBuf::new(),
+        });
+        let (status, body) = call(&r, "GET", "/api/v1/supervisor/status", None, None).await;
+        assert_eq!(status, StatusCode::BAD_GATEWAY);
+        assert_eq!(body["detail"], "Supervisor status document is too large");
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn supervisor_status_rejects_non_hypervisor_profile() {
+        let (_d, auth) = crate::authn::tests::test_auth(false);
+        let upstream = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = upstream.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = upstream.accept().await.unwrap();
+            let mut request = vec![0; 1024];
+            let _ = tokio::io::AsyncReadExt::read(&mut stream, &mut request).await;
+            let body = r#"{"profile":"node"}"#;
+            use tokio::io::AsyncWriteExt;
+            stream
+                .write_all(
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    )
+                    .as_bytes(),
+                )
+                .await
+                .unwrap();
+        });
+        let r = router(ApiState {
+            auth,
+            events: Arc::new(NoEvents),
+            ice_servers: Vec::new(),
+            supervisor_status_url: format!("http://{addr}/status"),
+            supervisor_status_token: String::new(),
+            audit_dir: std::path::PathBuf::new(),
+        });
+        let (status, body) = call(&r, "GET", "/api/v1/supervisor/status", None, None).await;
+        assert_eq!(status, StatusCode::BAD_GATEWAY);
+        assert_eq!(
+            body["detail"],
+            "Supervisor status document has an unexpected profile"
+        );
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn health_is_public_and_returns_legacy_body() {
+        let (_d, _st, r) = app(true);
+        let (status, body) = call(&r, "GET", "/health", None, None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body, json!({"status": "ok"}));
+    }
+
+    #[tokio::test]
+    async fn browser_ice_requires_read_scope_and_returns_configured_servers() {
+        let (_d, auth) = crate::authn::tests::test_auth(true);
+        let st = ApiState {
+            auth,
+            events: Arc::new(NoEvents),
+            ice_servers: vec![json!({"urls": "stun:stun.example.org:3478"})],
+            supervisor_status_url: String::new(),
+            supervisor_status_token: String::new(),
+            audit_dir: std::path::PathBuf::new(),
+        };
+        let r = router(st.clone());
+        let reader = st
+            .auth
+            .users
+            .create_user("reader", "Reader", "read-pass", "", "member")
+            .unwrap();
+        let reader_token = st.auth.issue(&reader.id, Role::Member.scopes());
+        let writer = st
+            .auth
+            .users
+            .create_user("writer", "Writer", "write-pass", "", "guest")
+            .unwrap();
+        let writer_token = st.auth.issue(&writer.id, &[Scope::Write]);
+        let (status, body) = call(&r, "GET", "/api/v1/webrtc/ice", Some(&reader_token), None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            body,
+            json!({"iceServers": [{"urls": "stun:stun.example.org:3478"}]})
+        );
+        let (status, _) = call(&r, "GET", "/api/v1/webrtc/ice", Some(&writer_token), None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(
+            call(&r, "GET", "/api/v1/webrtc/ice", None, None).await.0,
+            StatusCode::UNAUTHORIZED
+        );
+    }
+
+    #[tokio::test]
+    async fn browser_ice_returns_empty_list_when_unconfigured() {
+        let (_d, auth) = crate::authn::tests::test_auth(false);
+        let r = router(ApiState {
+            auth,
+            events: Arc::new(NoEvents),
+            ice_servers: Vec::new(),
+            supervisor_status_url: String::new(),
+            supervisor_status_token: String::new(),
+            audit_dir: std::path::PathBuf::new(),
+        });
+        let (status, body) = call(&r, "GET", "/api/v1/webrtc/ice", None, None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body, json!({"iceServers": []}));
+    }
+
+    #[tokio::test]
     async fn auth_disabled_mode() {
         let (_d, _st, r) = app(false);
         let (s, me) = call(&r, "GET", "/api/v1/users/me", Some("garbage"), None).await;
