@@ -37,6 +37,34 @@ pub const AUTHENTICATE_CALLERS: [&str; 2] = ["remote-access", "media"];
 pub const SESSION_CREATORS: [&str; 1] = ["identity-services"];
 pub const MAX_FAILURES_PER_MINUTE: usize = 10;
 
+fn valid_auth_method(method: &str) -> bool {
+    let mut parts = method.split(':');
+    let base = parts.next().unwrap_or_default();
+    if base.is_empty()
+        || base.len() > 32
+        || !base.as_bytes()[0].is_ascii_lowercase()
+        || !base
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
+    {
+        return false;
+    }
+    match parts.next() {
+        None => true,
+        Some(provider) => {
+            !provider.is_empty()
+                && provider.len() <= 64
+                && provider.as_bytes()[0].is_ascii_alphanumeric()
+                && provider.bytes().all(|b| {
+                    b.is_ascii_lowercase()
+                        || b.is_ascii_digit()
+                        || matches!(b, b'_' | b'-' | b'.')
+                })
+                && parts.next().is_none()
+        }
+    }
+}
+
 /// The auth methods of the core contract.
 pub struct AuthCoreService {
     auth: CoreAuth,
@@ -74,7 +102,13 @@ impl AuthCoreService {
         }
         Self::only(&call.args, &["user_id", "auth_method", "expires_ms"])?;
         let user_id = Self::str_arg(&call.args, "user_id", 256)?;
+        if user_id.is_empty() {
+            return Err(FaultError::new(Fault::InvalidRequest, "user_id must not be empty"));
+        }
         let method = Self::str_arg(&call.args, "auth_method", 96)?;
+        if !valid_auth_method(method) {
+            return Err(FaultError::new(Fault::InvalidRequest, "auth_method does not match the core contract"));
+        }
         if method == "password" || method.starts_with("password:") {
             return Err(FaultError::new(Fault::Denied, "auth_method password is recorded only by the core's own login"));
         }
@@ -195,6 +229,51 @@ mod tests {
             delegated: None,
             timeout_ms: 30_000,
         }
+    }
+
+    #[tokio::test]
+    async fn sessions_create_enforces_contract_and_single_authority() {
+        let (_dir, auth) = crate::authn::tests::test_auth(true);
+        let user = auth.users.create_user("federated-user", "Federated User", "pw", "", "member").unwrap();
+        let svc = AuthCoreService::new(auth.clone(), "mesh-a");
+        let created = svc
+            .call(call("identity-services", "sessions.create", json!({
+                "user_id": user.id,
+                "auth_method": "federated:google",
+                "expires_ms": 60_000
+            })))
+            .await
+            .unwrap();
+        assert_eq!(auth.sessions.validate(created["session_id"].as_str().unwrap()), Some(user.id.clone()));
+        assert!(created["max_age_seconds"].as_u64().is_some_and(|age| age <= 60));
+
+        for method in ["Federated:google", "federated:Google", "federated:", "federated:google:extra"] {
+            let error = svc
+                .call(call("identity-services", "sessions.create", json!({
+                    "user_id": user.id,
+                    "auth_method": method
+                })))
+                .await
+                .unwrap_err();
+            assert_eq!(error.fault, Fault::InvalidRequest, "{method}");
+        }
+        let error = svc
+            .call(call("identity-services", "sessions.create", json!({
+                "user_id": "",
+                "auth_method": "federated:google"
+            })))
+            .await
+            .unwrap_err();
+        assert_eq!(error.fault, Fault::InvalidRequest);
+        let error = svc
+            .call(call("identity-services", "sessions.create", json!({
+                "user_id": user.id,
+                "auth_method": "password"
+            })))
+            .await
+            .unwrap_err();
+        assert_eq!(error.fault, Fault::Denied, "password authentication remains core-owned");
+        assert_eq!(auth.sessions.validate(created["session_id"].as_str().unwrap()), Some(user.id));
     }
 
     #[tokio::test]
