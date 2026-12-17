@@ -140,8 +140,11 @@ class JellyfinCatalogAdapter:
         raw_provider_ids = item.get("ProviderIds") or {}
         if not isinstance(raw_provider_ids, dict):
             raise JellyfinCatalogError("Jellyfin provider IDs are malformed.")
-        provider_ids = {str(key): str(value) for key, value in raw_provider_ids.items()
-                        if isinstance(key, str) and value is not None}
+        provider_ids = {
+            key: value for key, value in raw_provider_ids.items()
+            if isinstance(key, str) and key.strip()
+            and isinstance(value, str) and value.strip()
+        }
         raw = {
             key: item[key] for key in (
                 "Id", "Type", "Name", "ProductionYear", "ProviderIds", "UserData",
