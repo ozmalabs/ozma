@@ -254,10 +254,11 @@ pub fn verify_claims(c: &serde_json::Map<String, Value>, p: &SocialProvider, non
         None => None,
         Some(value) => {
             let seconds = value.as_f64().filter(|seconds| seconds.is_finite() && *seconds >= 0.0).ok_or("invalid auth_time")?;
-            if seconds > t + CLOCK_SKEW || seconds * 1000.0 > u64::MAX as f64 {
+            let milliseconds = seconds * 1000.0;
+            if seconds > t + CLOCK_SKEW || !milliseconds.is_finite() || milliseconds >= u64::MAX as f64 {
                 return Err("auth_time in the future or out of range".into());
             }
-            Some((seconds * 1000.0).floor() as u64)
+            Some(milliseconds.floor() as u64)
         }
     };
     Ok(ExternalIdentity { subject, verified_email, authenticated_at_ms })
@@ -295,6 +296,8 @@ mod tests {
         assert!(verify_claims(&c(authenticated.clone()), &p, Some("n"), 150.0).is_err(), "negative auth_time is refused");
         authenticated["auth_time"] = json!(1.0e20);
         assert!(verify_claims(&c(authenticated.clone()), &p, Some("n"), 150.0).is_err(), "out-of-range auth_time is refused");
+        authenticated["auth_time"] = json!(u64::MAX as f64 / 1000.0);
+        assert!(verify_claims(&c(authenticated.clone()), &p, Some("n"), 150.0).is_err(), "rounded u64 boundary is refused before saturating conversion");
         authenticated["auth_time"] = json!(211);
         assert!(verify_claims(&c(authenticated.clone()), &p, Some("n"), 150.0).is_err(), "future auth_time is refused");
         authenticated["auth_time"] = json!("123");
