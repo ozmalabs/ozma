@@ -1160,6 +1160,14 @@ catalog, media-index and identity suites pass 103 tests. After this fix, the
 complete media/Jellyfin/voice selection, including the authoritative shared
 library fixture, passes 388 tests in 59.05 seconds. No provider was contacted.
 
+**Attempt 8 read-only observer refresh (2026-12-17 03:11 UTC):** The protected
+mode-0600 report contains 22 observations. Latest sync completed at
+`2026-12-17T03:11:35.420718Z`, revision 103, with zero fresh items. There is no
+failure or finish time and `passed=false`; the last full-scan watermark remains
+`2026-12-16T14:10:57.734195Z`, next full scan is due
+`2026-12-17T14:10:57.734195Z`, and the minimum observation endpoint is
+`2026-12-18T02:50:39.233449Z`. Report read only; observer untouched.
+
 **Superseded attempt-7 observer snapshot (2026-12-17):** Earlier read-only
 snapshots recorded the observer as active, but its current protected report now
 records `TimeoutExpired`, `passed=false`, and a finish time (see the attempt-7
