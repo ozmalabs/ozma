@@ -90,6 +90,11 @@ async fn core_authenticates_and_forwards_identity() {
     let legacy_jwt_kid = legacy_keys.jwt().current_kid();
     drop(legacy_keys);
     let legacy_jwt_bytes = std::fs::read(ctl.path().join("state/controller-jwt.key")).unwrap();
+    let legacy_users_path = ctl.path().join("users.json");
+    let legacy_users = ozma_controller_auth::users::UserStore::open(&legacy_users_path);
+    legacy_users.create_user("admin", "Admin", "core-auth-test-pw", "", "owner").unwrap();
+    drop(legacy_users);
+    let legacy_users_bytes = std::fs::read(&legacy_users_path).unwrap();
     let token_store = r#"{"nodes": {"n1": {"token": "node-tok-1"}}}"#;
     std::fs::write(ctl.path().join("node_tokens.json"), token_store).unwrap();
     let Some(controller) = start(state.path(), ctl.path()).await else { return };
@@ -107,10 +112,12 @@ async fn core_authenticates_and_forwards_identity() {
     assert_eq!(std::fs::read(ctl.path().join("state/controller-jwt.key")).unwrap(), legacy_jwt_bytes);
     assert!(controller.worker_log.exists());
     let users_path = state.path().join("core/users.json");
-    let users: Value = serde_json::from_slice(&std::fs::read(&users_path).unwrap()).unwrap();
+    let users_bytes = std::fs::read(&users_path).unwrap();
+    assert_eq!(users_bytes, legacy_users_bytes, "existing user records import byte-for-byte");
+    let users: Value = serde_json::from_slice(&users_bytes).unwrap();
     assert_eq!(users["users"][0]["username"], "admin");
+    assert_eq!(std::fs::read(&legacy_users_path).unwrap(), legacy_users_bytes, "legacy users remain intact for rollback");
     assert_eq!(std::fs::metadata(users_path).unwrap().permissions().mode() & 0o777, 0o600);
-    assert!(!ctl.path().join("users.json").exists(), "legacy user file is not recreated");
 
     // Core routes.
     let (s, b) = send(c.post(format!("{base}/api/v1/auth/token")).json(&json!({"password": "core-auth-test-pw"}))).await;
