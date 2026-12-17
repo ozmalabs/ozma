@@ -205,6 +205,21 @@ def main() -> None:
     assert queued_user.core_graphql_dispatched is True
     assert app_state.events.empty()
 
+    delivered.clear()
+    async def check_deleted_user_event():
+        await core_identity.on_user_event(SimpleNamespace(
+            topic="org.ozma.controller.core.user.deleted",
+            data={"user_id": "user-1"},
+        ))
+
+    asyncio.run(check_deleted_user_event())
+    expected_deleted_user = {"type": "user.deleted", "user_id": "user-1"}
+    assert delivered == [expected_deleted_user]
+    queued_deleted_user = app_state.events.get_nowait()
+    assert queued_deleted_user == expected_deleted_user
+    assert queued_deleted_user.core_graphql_dispatched is True
+    assert app_state.events.empty()
+
     # The legacy UserManager is a read-only view of the core-owned user file.
     from users import UserManager, Zone
     with tempfile.TemporaryDirectory(prefix="c6-core-users-") as directory:
