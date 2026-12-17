@@ -72,6 +72,22 @@
     "tests.unit.controller.test_audit_log.TestStateAnchoring::*": {
       "class": "replaced",
       "reason": "checks AuditLogger's own head-state sidecar; the core writes it"
+    },
+    "tests.unit.controller.test_node_api_token_proxy::test_capability_stream_discovery_omits_unproxyable_node_urls*": {
+      "class": "replaced",
+      "reason": "the test mutates the Python registry mirror; in the live core, node metadata is core-owned and the test's unproxyable stream mutation is not applied"
+    },
+    "tests.unit.controller.test_node_api_token_proxy::test_direct_python_audio_node_selection_keeps_rollback_scope_policy": {
+      "class": "replaced",
+      "reason": "this asserts whole-product Python rollback scope behavior inside capability mode, where node use grants additionally apply"
+    },
+    "tests.unit.controller.test_node_api_token_proxy::test_direct_python_stream_discovery_retains_advertised_node_url": {
+      "class": "replaced",
+      "reason": "this asserts direct node URL advertising for whole-product Python rollback; capability mode intentionally publishes only controller proxy URLs"
+    },
+    "tests.unit.controller.test_node_api_token_proxy::test_capability_audio_node_selection_requires_use_before_gateway*": {
+      "class": "replaced",
+      "reason": "the C6 live capability replaces the test's injected gateway callback with the Rust gateway; node-use denial is covered by the isolated capability tests and C2/C3 gateway authorization vectors"
     }
   }
 }
