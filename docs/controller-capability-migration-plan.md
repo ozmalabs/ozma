@@ -813,6 +813,8 @@ fill any of those gaps. No authentication-time value may be
 synthesized from session creation, `iat`, token issuance, current time or a
 client header.
 
+**Auth-time edge boundary regression (2026-12-17):** the ABI 1.5 optional browser-session edge test now supplies a client `authenticated_at_ms` header alongside both a session with verified evidence and one without. The forwarded timestamp remains the core session record's exact value in the first case; the second retains the valid user principal but omits the timestamp. Neither client value is trusted or used to synthesize evidence. Verified after the final test edit with `CARGO_BUILD_JOBS=1 cargo test -p ozma-capability --test host_r5 abi_1_4_edge_features` (1 passed), `CARGO_BUILD_JOBS=1 cargo test -p ozma-controller-auth sessions_create_enforces_contract_and_single_authority` (1 passed), `rustfmt --edition 2021 --check --config skip_children=true ozma-capability/tests/host_r5.rs`, and `git diff --check`. This exercises the local host's HTTP-header-to-context boundary and RPC evidence storage separately; it is not end-to-end OIDC `auth_time` provenance or coverage of login, refresh, reauthentication, rotation, restore or federated lifecycle continuity.
+
 The implementation omits OIDC `auth_time` when verified evidence is absent
 and refuses `max_age` with `login_required`. Do not enable `prompt=login` until
 reauthentication can update the authoritative evidence without a redirect loop.
