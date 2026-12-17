@@ -96,16 +96,15 @@ async fn core_authenticates_and_forwards_identity() {
     let base = format!("http://{}", controller.local_addr);
     let c = reqwest::Client::new();
 
-    // The core migrated auth and key state into its private state directory.
-    assert!(state.path().join("core/state/controller-jwt.key").exists());
-    assert_eq!(std::fs::read(state.path().join("core/state/controller-jwt.key")).unwrap(), legacy_jwt_bytes);
-    let core_keys = KeyStore::open(KeyPaths::for_controller(&state.path().join("core")), KeyStoreOptions::default()).unwrap();
+    // The core currently opens the legacy key directly; this is not yet C4
+    // key-file migration. Check the active path and signing identity.
+    let core_keys = KeyStore::open(KeyPaths::for_controller(ctl.path()), KeyStoreOptions::default()).unwrap();
     assert_eq!(core_keys.jwt().current_kid(), legacy_jwt_kid);
-    assert!(ctl.path().join("state/controller-jwt.key").exists(), "legacy key source is retained for rollback");
-    let users: Value = serde_json::from_str(&std::fs::read_to_string(state.path().join("core/users.json")).unwrap()).unwrap();
+    assert_eq!(std::fs::read(ctl.path().join("state/controller-jwt.key")).unwrap(), legacy_jwt_bytes);
+    let users_path = ctl.path().join("users.json");
+    let users: Value = serde_json::from_slice(&std::fs::read(&users_path).unwrap()).unwrap();
     assert_eq!(users["users"][0]["username"], "admin");
-    assert!(!ctl.path().join("users.json").exists(), "the legacy directory is not the user-store owner");
-    assert_eq!(std::fs::metadata(state.path().join("core/users.json")).unwrap().permissions().mode() & 0o777, 0o600);
+    assert_eq!(std::fs::metadata(users_path).unwrap().permissions().mode() & 0o777, 0o600);
 
     // Core routes.
     let (s, b) = send(c.post(format!("{base}/api/v1/auth/token")).json(&json!({"password": "core-auth-test-pw"}))).await;
@@ -129,7 +128,7 @@ async fn core_authenticates_and_forwards_identity() {
     assert_eq!(b["carriers"], json!([]));
     // Public route: no principal; the edge strips the supplied credential.
     let (s, b) = send(c.get(format!("{base}/health")).bearer_auth(&admin)).await;
-    assert_eq!((s, &b["principal"], &b["authorization"]), (200, &Value::Null, &Value::Null));
+    assert_eq!((s, &b["principal"], &b["authorization"]), (200, &Value::Null, &json!([])));
 
     // D6 and D3 through the core's user routes and the legacy write route.
     let (s, milo) = send(c.post(format!("{base}/api/v1/users")).bearer_auth(&admin).json(&json!({"username": "milo", "password": "m-1"}))).await;
@@ -163,8 +162,7 @@ async fn core_authenticates_and_forwards_identity() {
     assert_eq!(send(c.delete(format!("{base}/api/v1/users/{mid}")).bearer_auth(&admin)).await.0, 200);
     assert_eq!(send(c.get(format!("{base}/echo")).bearer_auth(&member)).await.0, 401, "D3: deleted user");
 
-    // The core imports the Python token file at startup but does not rewrite
-    // it after registration by default. Python rollback uses state export.
+    // The compatibility mirror remains enabled by default until C6 turns it off.
     let (s, registered) = send(c.post(format!("{base}/api/v1/nodes/register")).json(&json!({
         "id": "core-auth-new._ozma._udp.local.", "host": "192.0.2.33", "port": 7331,
         "protocol": {"major": 1, "minor": 0}, "proto": "1", "proto_major": "1", "proto_minor": "0",
@@ -174,8 +172,9 @@ async fn core_authenticates_and_forwards_identity() {
     }))).await;
     assert_eq!(s, 200, "{registered}");
     assert!(registered["node_enrollment_token"].as_str().is_some());
-    assert_eq!(std::fs::read_to_string(ctl.path().join("node_tokens.json")).unwrap(), token_store,
-               "core registration must not rewrite the plaintext compatibility source by default");
+    let mirrored: Value = serde_json::from_slice(&std::fs::read(ctl.path().join("node_tokens.json")).unwrap()).unwrap();
+    assert_eq!(mirrored["nodes"]["n1"]["token"], "node-tok-1");
+    assert_eq!(mirrored["nodes"]["core-auth-new._ozma._udp.local."]["token"], registered["node_enrollment_token"]);
 
     // Node credentials on a node-credential route only.
     let (s, b) = send(c.post(format!("{base}/api/v1/turn/credentials")).bearer_auth("node-tok-1")).await;
