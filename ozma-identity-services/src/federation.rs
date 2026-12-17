@@ -289,6 +289,12 @@ mod tests {
         let mut authenticated = good.clone();
         authenticated["auth_time"] = json!(123);
         assert_eq!(verify_claims(&c(authenticated.clone()), &p, Some("n"), 150.0).unwrap().authenticated_at_ms, Some(123_000));
+        authenticated["auth_time"] = json!(123.4567);
+        assert_eq!(verify_claims(&c(authenticated.clone()), &p, Some("n"), 150.0).unwrap().authenticated_at_ms, Some(123_456));
+        authenticated["auth_time"] = json!(-0.001);
+        assert!(verify_claims(&c(authenticated.clone()), &p, Some("n"), 150.0).is_err(), "negative auth_time is refused");
+        authenticated["auth_time"] = json!(1.0e20);
+        assert!(verify_claims(&c(authenticated.clone()), &p, Some("n"), 150.0).is_err(), "out-of-range auth_time is refused");
         authenticated["auth_time"] = json!(211);
         assert!(verify_claims(&c(authenticated.clone()), &p, Some("n"), 150.0).is_err(), "future auth_time is refused");
         authenticated["auth_time"] = json!("123");
