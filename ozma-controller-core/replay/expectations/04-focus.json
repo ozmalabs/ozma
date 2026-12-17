@@ -1,0 +1,63 @@
+{
+  "scenario": "04-focus",
+  "steps": [
+    {
+      "step": 4,
+      "fix": "C3-parity",
+      "kinds": [],
+      "baseline": "node.switched.",
+      "candidate": "focus.changed (renamed topic); evidence that the core focus route serves it.",
+      "expect": [
+        [
+          [
+            "response",
+            "body",
+            "active_node_id"
+          ],
+          "hw-1._ozma._udp.local."
+        ]
+      ],
+      "events_include": [
+        "org.ozma.controller.core.focus.changed"
+      ]
+    },
+    {
+      "step": 7,
+      "fix": "C3-parity",
+      "kinds": [],
+      "baseline": "404 for an unknown node, no event.",
+      "candidate": "Same: focus.activate not_found changes nothing.",
+      "expect": [
+        [
+          [
+            "response",
+            "status"
+          ],
+          404
+        ],
+        [
+          [
+            "response",
+            "body",
+            "detail"
+          ],
+          "Node not found"
+        ]
+      ],
+      "events_exclude": [
+        "org.ozma.controller.core.focus.changed"
+      ]
+    },
+    {
+      "step": 9,
+      "fix": "C3-parity",
+      "kinds": [],
+      "baseline": "Re-activating the active node publishes node.switched again.",
+      "candidate": "Same with focus.changed.",
+      "events_include": [
+        "org.ozma.controller.core.focus.changed"
+      ]
+    }
+  ],
+  "$comment": "No differences from the baseline. Parity checks on the core focus route (fix \"C3-parity\" marks checks, not D-fixes)."
+}

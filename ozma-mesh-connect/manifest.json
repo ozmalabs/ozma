@@ -1,0 +1,646 @@
+{
+  "schema": "org.ozma.controller-capability/1",
+  "manifest": {
+    "id": "mesh-connect",
+    "version": "0.1.0",
+    "contract": {
+      "major": 1,
+      "minor": 1
+    },
+    "implementation": "rust-process",
+    "origin": {
+      "kind": "in-tree"
+    },
+    "entrypoint": "ozma-mesh-connect-capability",
+    "provides": [
+      {
+        "contract": "org.ozma.controller.mesh-connect",
+        "major": 1,
+        "minor": 0
+      }
+    ],
+    "requires": [
+      {
+        "contract": "org.ozma.controller.core",
+        "major": 1,
+        "min_minor": 2,
+        "methods": [
+          "extensions.register",
+          "identity.public_keys",
+          "identity.rotate_mesh_ca",
+          "identity.set_mesh_ca_overlap",
+          "identity.sign",
+          "nodes.get",
+          "nodes.http",
+          "nodes.list",
+          "secrets.open",
+          "secrets.seal",
+          "secrets.unseal",
+          "settings.get"
+        ]
+      }
+    ],
+    "routes": [
+      {
+        "id": "connect.activate.write",
+        "path": "/api/v1/connect/activate",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "connect.billing.checkout.write",
+        "path": "/api/v1/connect/billing/checkout",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "connect.billing.portal.write",
+        "path": "/api/v1/connect/billing/portal",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "connect.billing.status.read",
+        "path": "/api/v1/connect/billing/status",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "connect.check.feature_name.read",
+        "path": "/api/v1/connect/check/{feature_name}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "connect.login.write",
+        "path": "/api/v1/connect/login",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "connect.logout.write",
+        "path": "/api/v1/connect/logout",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "connect.status.public",
+        "path": "/api/v1/connect/status",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http"
+      },
+      {
+        "id": "connect.webhooks.read",
+        "path": "/api/v1/connect/webhooks",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "connect.webhooks.test.write",
+        "path": "/api/v1/connect/webhooks/test",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "keys.backup.admin",
+        "path": "/api/v1/keys/backup",
+        "methods": [
+          "POST"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "keys.restore.admin",
+        "path": "/api/v1/keys/restore",
+        "methods": [
+          "POST"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "mesh.ca.public",
+        "path": "/api/v1/mesh/ca",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http"
+      },
+      {
+        "id": "mesh.ca.enroll.public",
+        "path": "/api/v1/mesh/ca/enroll",
+        "methods": [
+          "POST"
+        ],
+        "auth": "none",
+        "kind": "http"
+      },
+      {
+        "id": "mesh.ca.enrollment-token.admin",
+        "path": "/api/v1/mesh/ca/enrollment-token",
+        "methods": [
+          "POST"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "mesh.ca.overlap.admin",
+        "path": "/api/v1/mesh/ca/overlap",
+        "methods": [
+          "POST"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "mesh.ca.revocations.read",
+        "path": "/api/v1/mesh/ca/revocations",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http",
+        "principals": [
+          "node"
+        ]
+      },
+      {
+        "id": "mesh.ca.revoke.admin",
+        "path": "/api/v1/mesh/ca/revoke",
+        "methods": [
+          "POST"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "mesh.ca.rotate.admin",
+        "path": "/api/v1/mesh/ca/rotate",
+        "methods": [
+          "POST"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "mesh.ca.unrevoke.admin",
+        "path": "/api/v1/mesh/ca/unrevoke",
+        "methods": [
+          "POST"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "mobile.devices.read",
+        "path": "/api/v1/mobile/devices",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "mobile.devices.device_id.read",
+        "path": "/api/v1/mobile/devices/{device_id}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "mobile.devices.device_id.write",
+        "path": "/api/v1/mobile/devices/{device_id}",
+        "methods": [
+          "DELETE"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "mobile.enroll.public",
+        "path": "/api/v1/mobile/enroll",
+        "methods": [
+          "POST"
+        ],
+        "auth": "none",
+        "kind": "http"
+      },
+      {
+        "id": "mobile.enrollment-tokens.write",
+        "path": "/api/v1/mobile/enrollment-tokens",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "mobile.renew.public",
+        "path": "/api/v1/mobile/renew",
+        "methods": [
+          "POST"
+        ],
+        "auth": "none",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.onboard.write",
+        "path": "/api/v1/nodes/onboard",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.register-phone.write",
+        "path": "/api/v1/nodes/register-phone",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "nodes.node_id.phone-status.read",
+        "path": "/api/v1/nodes/{node_id}/phone-status",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "peers.admin",
+        "path": "/api/v1/peers",
+        "methods": [
+          "POST"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "peers.read",
+        "path": "/api/v1/peers",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "peers.controller_id.admin",
+        "path": "/api/v1/peers/{controller_id}",
+        "methods": [
+          "DELETE"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "push.register.write",
+        "path": "/api/v1/push/register",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "push.registrations.read",
+        "path": "/api/v1/push/registrations",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "push.test.write",
+        "path": "/api/v1/push/test",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "push.unregister.write",
+        "path": "/api/v1/push/unregister",
+        "methods": [
+          "DELETE"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "security.approve.write",
+        "path": "/api/v1/security/approve",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "security.pending.read",
+        "path": "/api/v1/security/pending",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "security.revoke.write",
+        "path": "/api/v1/security/revoke",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "security.status.read",
+        "path": "/api/v1/security/status",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "subdomain.claim.write",
+        "path": "/api/v1/subdomain/claim",
+        "methods": [
+          "POST",
+          "DELETE"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "subdomain.external.write",
+        "path": "/api/v1/subdomain/external",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "tunnels.read",
+        "path": "/api/v1/tunnels",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "tunnels.write",
+        "path": "/api/v1/tunnels",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "tunnels.tunnel_id.read",
+        "path": "/api/v1/tunnels/{tunnel_id}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "tunnels.tunnel_id.write",
+        "path": "/api/v1/tunnels/{tunnel_id}",
+        "methods": [
+          "DELETE"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "turn.credentials.read",
+        "path": "/api/v1/turn/credentials",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http",
+        "principals": [
+          "node"
+        ]
+      },
+      {
+        "id": "wg.info.public",
+        "path": "/api/v1/wg/info",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http"
+      },
+      {
+        "id": "wg.peer.admin",
+        "path": "/api/v1/wg/peer",
+        "methods": [
+          "POST"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "wg.peer.controller_id.admin",
+        "path": "/api/v1/wg/peer/{controller_id}",
+        "methods": [
+          "DELETE"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "wg.peer.controller_id.initiate.admin",
+        "path": "/api/v1/wg/peer/{controller_id}/initiate",
+        "methods": [
+          "POST"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "wg.status.read",
+        "path": "/api/v1/wg/status",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      }
+    ],
+    "events": {
+      "publish": [
+        {
+          "topic": "org.ozma.controller.mesh-connect.peer.linked",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.mesh-connect.peer.unlinked",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.mesh-connect.tunnel.created",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.mesh-connect.tunnel.destroyed",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.mesh-connect.wg.peered",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.mesh-connect.wg.unpeered",
+          "major": 1
+        }
+      ],
+      "subscribe": [
+        {
+          "topic": "org.ozma.controller.discovery.peer.discovered",
+          "major": 1
+        },
+        {
+          "topic": "org.ozma.controller.discovery.peer.online",
+          "major": 1
+        }
+      ]
+    },
+    "resources": [
+      {
+        "id": "state",
+        "kind": "storage",
+        "name": "mesh-connect/state",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "settings",
+        "kind": "setting",
+        "name": "mesh-connect",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "connect-token",
+        "kind": "secret",
+        "name": "mesh-connect/connect-token",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "wg-keys",
+        "kind": "secret",
+        "name": "mesh-connect/wg-keys",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "turn-secret",
+        "kind": "secret",
+        "name": "mesh-connect/turn-hmac",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "mobile-ca",
+        "kind": "secret",
+        "name": "mesh-connect/mobile-ca",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "wg-port",
+        "kind": "port",
+        "name": "udp:51820",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "wg-interface",
+        "kind": "device",
+        "name": "net:wireguard controller interface (CAP_NET_ADMIN)",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "connect-api",
+        "kind": "network",
+        "name": "Ozma Connect API",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "protocol": "https",
+          "host": "connect.ozma.dev",
+          "port": 443
+        }
+      },
+      {
+        "id": "peer-controllers",
+        "kind": "network",
+        "name": "peer controllers (WireGuard info exchange, peering)",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "mesh-peer-controllers"
+        }
+      }
+    ],
+    "dispatch": {
+      "template": {
+        "id": "controller.mesh-connect",
+        "revision": "1"
+      },
+      "instance_key": "singleton"
+    }
+  }
+}

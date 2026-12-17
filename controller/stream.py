@@ -18,6 +18,7 @@ Codec switching:
 
 import asyncio
 import io
+import json
 import logging
 import time
 from dataclasses import dataclass, field
@@ -428,6 +429,17 @@ class StreamManager:
         if entry is None:
             return None
         if isinstance(entry, _RemoteStream):
+            if getattr(self._state, "core_node_http", None) is not None:
+                # Never advertise a direct authenticated node URL to clients
+                # in capability mode. Only the fixed manifest route can be
+                # served through the core-scoped HLS proxy on the API port.
+                node = self._state.nodes.get(node_id)
+                if (node is None or node.stream_path != "/stream/stream.m3u8"
+                        or not node.api_port or node.api_port != node.stream_port
+                        or getattr(self._state, "core_node_gateway_request", None) is None):
+                    return None
+                from urllib.parse import quote
+                return f"/api/v1/streams/{quote(node_id, safe='')}/hls/stream.m3u8"
             return entry.remote_url
         return f"/{entry.stream_path}"
 
@@ -467,12 +479,12 @@ class StreamManager:
     def list_streams(self) -> list[dict]:
         out = []
         for entry in self._captures.values():
-            if isinstance(entry, _RemoteStream):
-                out.append({"node_id": entry.node_id, "url": entry.remote_url,
-                             "active": entry.active, "type": "hls-remote"})
-            else:
-                out.append({"node_id": entry.node_id, "url": f"/{entry.stream_path}",
-                             "active": entry.active, "type": "mjpeg"})
+            url = self.stream_url(entry.node_id)
+            if url is None:
+                continue
+            out.append({"node_id": entry.node_id, "url": url,
+                        "active": entry.active,
+                        "type": "hls-remote" if isinstance(entry, _RemoteStream) else "mjpeg"})
         return out
 
     def vnc_dimensions(self, node_id: str) -> tuple[int, int] | None:
@@ -557,11 +569,21 @@ class StreamManager:
         # Soft node with D-Bus display — pull MJPEG from soft node API
         api_port = node.api_port or 0
         if api_port and node.hw == "soft":
+            core_node_http = getattr(self._state, "core_node_http", None)
+            core_node_gateway_request = getattr(
+                self._state, "core_node_gateway_request", None
+            )
             cap = _SoftNodeStream(
                 node.id,
                 node.host,
                 api_port,
-                token=node_api_token(node, state_node_api_token(self._state)),
+                token=(
+                    ""
+                    if core_node_http is not None or core_node_gateway_request is not None
+                    else node_api_token(node, state_node_api_token(self._state))
+                ),
+                core_node_http=core_node_http,
+                core_node_gateway_request=core_node_gateway_request,
             )
             self._captures[node.id] = cap
             cap.start()
@@ -615,6 +637,23 @@ class StreamManager:
             return True
         elif isinstance(entry, _SoftNodeStream):
             # Forward to soft node API
+            if entry._core_node_http is not None or entry._core_node_gateway_request is not None:
+                if entry._core_node_http is None:
+                    return False
+                try:
+                    response = await entry._core_node_http(
+                        node_id,
+                        "POST",
+                        "/codec",
+                        headers={"Content-Type": "application/json"},
+                        body=json.dumps(config.to_dict()).encode(),
+                        timeout=5.0,
+                    )
+                    return 200 <= response.status_code < 300
+                except Exception as error:
+                    log.warning("Could not forward codec switch to soft node %s: %s", node_id, error)
+                    return False
+
             import httpx
             url = f"http://{entry._host}:{entry._api_port}/codec"
             try:
@@ -736,11 +775,14 @@ class _SoftNodeStream:
     """
 
     def __init__(self, node_id: str, host: str, api_port: int,
-                 token: str = "") -> None:
+                 token: str = "", *, core_node_http: Any = None,
+                 core_node_gateway_request: Any = None) -> None:
         self.node_id = node_id
         self._host = host
         self._api_port = api_port
         self._token = str(token or "").strip()
+        self._core_node_http = core_node_http
+        self._core_node_gateway_request = core_node_gateway_request
         self.active = False
         self._latest_jpeg: bytes | None = None
         self._task: asyncio.Task | None = None
@@ -766,6 +808,30 @@ class _SoftNodeStream:
 
     async def _pull_loop(self) -> None:
         """Pull JPEG frames from the soft node's snapshot endpoint."""
+        if self._core_node_http is not None or self._core_node_gateway_request is not None:
+            while self.active:
+                if self._core_node_gateway_request is not None:
+                    try:
+                        self._latest_jpeg = await self._core_node_gateway_request(
+                            self.node_id,
+                            "GET",
+                            "/display/snapshot",
+                            path_prefix="/display/snapshot",
+                            purpose="soft-node-stream",
+                            timeout=3.0,
+                        )
+                        try:
+                            from PIL import Image
+                            img = Image.open(io.BytesIO(self._latest_jpeg))
+                            self._vnc_w = img.width
+                            self._vnc_h = img.height
+                        except Exception:
+                            pass
+                    except Exception:
+                        pass
+                await asyncio.sleep(1.0 / 15)
+            return
+
         import aiohttp
         url = f"http://{self._host}:{self._api_port}/display/snapshot"
         while self.active:
@@ -799,6 +865,23 @@ class _SoftNodeStream:
 
     async def send_pointer(self, x: int, y: int, buttons: int) -> None:
         """Forward mouse to soft node D-Bus display."""
+        if self._core_node_http is not None or self._core_node_gateway_request is not None:
+            if self._core_node_http is None:
+                return
+            action = "click" if buttons else "move"
+            try:
+                await self._core_node_http(
+                    self.node_id,
+                    "POST",
+                    "/input/mouse",
+                    headers={"Content-Type": "application/json"},
+                    body=json.dumps({"x": x, "y": y, "button": 0, "action": action}).encode(),
+                    timeout=1.0,
+                )
+            except Exception:
+                pass
+            return
+
         import aiohttp
         action = "click" if buttons else "move"
         try:
@@ -838,6 +921,22 @@ class _SoftNodeStream:
         if not keycode and len(key) == 1:
             keycode = CHAR_EVDEV.get(key.lower())
         if not keycode:
+            return
+
+        if self._core_node_http is not None or self._core_node_gateway_request is not None:
+            if self._core_node_http is None:
+                return
+            try:
+                await self._core_node_http(
+                    self.node_id,
+                    "POST",
+                    "/input/key",
+                    headers={"Content-Type": "application/json"},
+                    body=json.dumps({"keycode": keycode, "down": down}).encode(),
+                    timeout=1.0,
+                )
+            except Exception:
+                pass
             return
 
         import aiohttp

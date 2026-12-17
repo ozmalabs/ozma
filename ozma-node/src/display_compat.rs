@@ -215,13 +215,13 @@ impl SnapshotError {
                     },
                     error.message.clone(),
                 )
-                .with_details(error.details.clone())
+                .with_details((*error.details).clone())
                 .with_remediation(remediation)
                 .retryable()
             }
             Self::Capture { source_id, error } => {
                 let mut api = error.to_api_error();
-                api.details = serde_json::Value::String(source_id.clone());
+                api.details = Box::new(serde_json::Value::String(source_id.clone()));
                 if api.remediation.is_none() {
                     api.remediation = Some(
                         "The capture backend is present but produced no frame. Check the QMP/VNC/\

@@ -1,0 +1,12 @@
+{
+  "$comment": "INT-1 replay: differences only the integrated binary produces (C2/C3 expectations cover the node scenarios as the test server served them, C1's file covers 09/10/14 through core auth). Same format as ozma-controller-auth/gate/expected-differences.json. `unsupported_extra`: candidate-only steps whose internal op has no equivalent on the integrated binary.",
+  "differences": [],
+  "unsupported_extra": [
+    {
+      "scenario": "c3-01-focus-routing",
+      "step": 27,
+      "op": "focus_latency",
+      "why": "The integrated binary has no operator interface for FocusOwner::latency() (the test server's loopback internal endpoint has no counterpart here). The input route itself is checked (input_route from the core's RouteLog audit lines, steps 3-26 pass); switch latency was measured by C3/C3.1 on the crate, and the HTTP switch latency through the integrated binary is in INT1-RESULTS.md."
+    }
+  ]
+}

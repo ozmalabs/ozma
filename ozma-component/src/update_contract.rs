@@ -307,10 +307,23 @@ impl SignedUpdate {
 }
 
 fn canonical<T: Serialize>(value: &T) -> Vec<u8> {
-    // Convert through Value so struct fields and nested maps use the same
-    // lexicographically ordered object representation across serializers.
-    serde_json::to_vec(&serde_json::to_value(value).expect("typed update payload serializes"))
-        .expect("JSON value serializes")
+    // Convert through Value and sort object keys so struct fields and nested
+    // maps use the same lexicographically ordered representation. The sort is
+    // explicit because serde_json `preserve_order` keeps insertion order.
+    let mut value = serde_json::to_value(value).expect("typed update payload serializes");
+    sort_keys(&mut value);
+    serde_json::to_vec(&value).expect("JSON value serializes")
+}
+
+fn sort_keys(value: &mut serde_json::Value) {
+    match value {
+        serde_json::Value::Object(map) => {
+            map.sort_keys();
+            map.values_mut().for_each(sort_keys);
+        }
+        serde_json::Value::Array(items) => items.iter_mut().for_each(sort_keys),
+        _ => {}
+    }
 }
 
 fn map_trust_error(error: TrustLookupError) -> UpdateError {

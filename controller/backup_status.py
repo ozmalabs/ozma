@@ -386,6 +386,17 @@ class BackupNudgeService:
         url = self._agent_url(node_id, path)
         if not url:
             return None
+        core_request = getattr(self._state, "core_node_http", None)
+        if core_request is not None:
+            try:
+                response = await core_request(node_id, "GET", path, timeout=self._PROXY_TIMEOUT)
+                if response.status_code == 200:
+                    return json.loads(response.content)
+                log.debug("agent proxy GET %s → %d", path, response.status_code)
+                return None
+            except Exception as exc:
+                log.debug("proxy_get %s: %s", path, exc)
+                return None
         if aiohttp is None:
             return None
         try:
@@ -411,6 +422,24 @@ class BackupNudgeService:
         url = self._agent_url(node_id, path)
         if not url:
             return None
+        core_request = getattr(self._state, "core_node_http", None)
+        if core_request is not None:
+            try:
+                response = await core_request(
+                    node_id,
+                    "POST",
+                    path,
+                    headers={"Content-Type": "application/json"},
+                    body=json.dumps(body, separators=(",", ":")).encode("utf-8"),
+                    timeout=self._PROXY_TIMEOUT,
+                )
+                if response.status_code in (200, 201, 202):
+                    return json.loads(response.content)
+                log.debug("agent proxy POST %s → %d", path, response.status_code)
+                return None
+            except Exception as exc:
+                log.debug("proxy_post %s: %s", path, exc)
+                return None
         if aiohttp is None:
             return None
         try:

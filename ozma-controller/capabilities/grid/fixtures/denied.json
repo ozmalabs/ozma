@@ -1,0 +1,392 @@
+{
+  "schema": "ozma.controller-migration.denied-fixtures/1",
+  "capability": "grid",
+  "source": {
+    "capture": "capabilities/grid/fixtures/capture.py",
+    "app": "controller/api.py build_app(AppState, ScenarioManager, auth_config=AuthConfig(enabled=True, wireguard_bypass_subnets=[]), jwt_keypair=<per-run>, grid=GridService(name='Fixture Grid', port=7381, data_dir=<tmp>))",
+    "a3_inventory_sha256": "5b504329d0912e4873310925a8513af1de88dab55656b89b7a00d068fad3839e",
+    "principals": {
+      "read": [
+        "read"
+      ],
+      "write": [
+        "read",
+        "write"
+      ],
+      "admin": [
+        "admin"
+      ]
+    },
+    "volatile": "JSON pointers whose value is time.monotonic(); recorded as 0, compare type only"
+  },
+  "precondition": "run after every step of http.json",
+  "note": "legacy_response is the Python controller (auth middleware, insufficient_scope). edge_expected is the A4 core edge: fault mapped once to HTTP, body {\"detail\": fault}. P1 decides whether the edge keeps the legacy body for compatibility.",
+  "cases": [
+    {
+      "id": "denied-grid.claims.mark_id.write-delete",
+      "route": "grid.claims.mark_id.write",
+      "principal": "read",
+      "request": {
+        "method": "DELETE",
+        "path": "/api/v1/grid/claims/mark-1"
+      },
+      "legacy_response": {
+        "status": 403,
+        "json": {
+          "detail": {
+            "code": "insufficient_scope",
+            "message": "Scope 'write' required"
+          }
+        }
+      },
+      "edge_expected": {
+        "fault": "denied",
+        "status": 403,
+        "json": {
+          "detail": "denied"
+        }
+      },
+      "effect": "none"
+    },
+    {
+      "id": "denied-grid.desks.desk_id.write-delete",
+      "route": "grid.desks.desk_id.write",
+      "principal": "read",
+      "request": {
+        "method": "DELETE",
+        "path": "/api/v1/grid/desks/desk-b"
+      },
+      "legacy_response": {
+        "status": 403,
+        "json": {
+          "detail": {
+            "code": "insufficient_scope",
+            "message": "Scope 'write' required"
+          }
+        }
+      },
+      "edge_expected": {
+        "fault": "denied",
+        "status": 403,
+        "json": {
+          "detail": "denied"
+        }
+      },
+      "effect": "none"
+    },
+    {
+      "id": "denied-grid.feeds.feed_id.write-delete",
+      "route": "grid.feeds.feed_id.write",
+      "principal": "read",
+      "request": {
+        "method": "DELETE",
+        "path": "/api/v1/grid/feeds/desk-a-feed"
+      },
+      "legacy_response": {
+        "status": 403,
+        "json": {
+          "detail": {
+            "code": "insufficient_scope",
+            "message": "Scope 'write' required"
+          }
+        }
+      },
+      "edge_expected": {
+        "fault": "denied",
+        "status": 403,
+        "json": {
+          "detail": "denied"
+        }
+      },
+      "effect": "none"
+    },
+    {
+      "id": "denied-grid.claims.write-post",
+      "route": "grid.claims.write",
+      "principal": "read",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/grid/claims",
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "json": {
+          "desk_id": "desk-b",
+          "mark_id": "mark-9",
+          "id": "desk-z",
+          "host": "192.0.2.99",
+          "feed_id": "feed-z"
+        }
+      },
+      "legacy_response": {
+        "status": 403,
+        "json": {
+          "detail": {
+            "code": "insufficient_scope",
+            "message": "Scope 'write' required"
+          }
+        }
+      },
+      "edge_expected": {
+        "fault": "denied",
+        "status": 403,
+        "json": {
+          "detail": "denied"
+        }
+      },
+      "effect": "none"
+    },
+    {
+      "id": "denied-grid.desks.write-post",
+      "route": "grid.desks.write",
+      "principal": "read",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/grid/desks",
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "json": {
+          "desk_id": "desk-b",
+          "mark_id": "mark-9",
+          "id": "desk-z",
+          "host": "192.0.2.99",
+          "feed_id": "feed-z"
+        }
+      },
+      "legacy_response": {
+        "status": 403,
+        "json": {
+          "detail": {
+            "code": "insufficient_scope",
+            "message": "Scope 'write' required"
+          }
+        }
+      },
+      "edge_expected": {
+        "fault": "denied",
+        "status": 403,
+        "json": {
+          "detail": "denied"
+        }
+      },
+      "effect": "none"
+    },
+    {
+      "id": "denied-grid.feeds.write-post",
+      "route": "grid.feeds.write",
+      "principal": "read",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/grid/feeds",
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "json": {
+          "desk_id": "desk-b",
+          "mark_id": "mark-9",
+          "id": "desk-z",
+          "host": "192.0.2.99",
+          "feed_id": "feed-z"
+        }
+      },
+      "legacy_response": {
+        "status": 403,
+        "json": {
+          "detail": {
+            "code": "insufficient_scope",
+            "message": "Scope 'write' required"
+          }
+        }
+      },
+      "edge_expected": {
+        "fault": "denied",
+        "status": 403,
+        "json": {
+          "detail": "denied"
+        }
+      },
+      "effect": "none"
+    },
+    {
+      "id": "denied-grid.feeds.feed_id.subscribe.write-post",
+      "route": "grid.feeds.feed_id.subscribe.write",
+      "principal": "read",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/grid/feeds/desk-a-feed/subscribe",
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "json": {
+          "desk_id": "desk-b",
+          "mark_id": "mark-9",
+          "id": "desk-z",
+          "host": "192.0.2.99",
+          "feed_id": "feed-z"
+        }
+      },
+      "legacy_response": {
+        "status": 403,
+        "json": {
+          "detail": {
+            "code": "insufficient_scope",
+            "message": "Scope 'write' required"
+          }
+        }
+      },
+      "edge_expected": {
+        "fault": "denied",
+        "status": 403,
+        "json": {
+          "detail": "denied"
+        }
+      },
+      "effect": "none"
+    },
+    {
+      "id": "denied-grid.feeds.feed_id.unsubscribe.write-post",
+      "route": "grid.feeds.feed_id.unsubscribe.write",
+      "principal": "read",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/grid/feeds/desk-a-feed/unsubscribe",
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "json": {
+          "desk_id": "desk-b",
+          "mark_id": "mark-9",
+          "id": "desk-z",
+          "host": "192.0.2.99",
+          "feed_id": "feed-z"
+        }
+      },
+      "legacy_response": {
+        "status": 403,
+        "json": {
+          "detail": {
+            "code": "insufficient_scope",
+            "message": "Scope 'write' required"
+          }
+        }
+      },
+      "edge_expected": {
+        "fault": "denied",
+        "status": 403,
+        "json": {
+          "detail": "denied"
+        }
+      },
+      "effect": "none"
+    },
+    {
+      "id": "denied-grid.desks.desk_id.write-put",
+      "route": "grid.desks.desk_id.write",
+      "principal": "read",
+      "request": {
+        "method": "PUT",
+        "path": "/api/v1/grid/desks/desk-b",
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "json": {
+          "desk_id": "desk-b",
+          "mark_id": "mark-9",
+          "id": "desk-z",
+          "host": "192.0.2.99",
+          "feed_id": "feed-z"
+        }
+      },
+      "legacy_response": {
+        "status": 403,
+        "json": {
+          "detail": {
+            "code": "insufficient_scope",
+            "message": "Scope 'write' required"
+          }
+        }
+      },
+      "edge_expected": {
+        "fault": "denied",
+        "status": 403,
+        "json": {
+          "detail": "denied"
+        }
+      },
+      "effect": "none"
+    },
+    {
+      "id": "unauthenticated-desks-write",
+      "route": "grid.desks.write",
+      "principal": null,
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/grid/desks",
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "json": {
+          "id": "desk-z",
+          "host": "h"
+        }
+      },
+      "legacy_response": {
+        "status": 401,
+        "json": {
+          "error": "Authentication required",
+          "auth_enabled": true
+        }
+      },
+      "edge_expected": {
+        "status": 401,
+        "note": "answered by the edge before dispatch (A4 http)"
+      },
+      "effect": "none"
+    },
+    {
+      "id": "unavailable-state",
+      "route": "grid.state.read",
+      "principal": "read",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/grid/state"
+      },
+      "legacy_response": {
+        "status": 503,
+        "json": {
+          "detail": "Grid service not available"
+        }
+      },
+      "edge_expected": {
+        "fault": "unavailable",
+        "status": 503,
+        "json": {
+          "detail": "unavailable"
+        }
+      },
+      "setup": "grid service not configured (build_app(grid=None)); under the core: capability not registered or not serving"
+    }
+  ]
+}

@@ -29,6 +29,7 @@ import signal
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 import uvicorn
 
@@ -155,6 +156,47 @@ def setup_logging(debug: bool) -> None:
 
 
 log = logging.getLogger("ozma")
+
+
+async def _send_node_session_init(
+    state: AppState, node: Any, init_bytes: bytes, *, timeout: float = 5.0
+) -> bytes:
+    """Send a session-init record through the core when running as a capability.
+
+    Direct Python controller mode keeps the historical node HTTP client for
+    whole-product rollback. In capability mode the core supplies the node
+    credential and the Python worker never reads it.
+    """
+    core_request = getattr(state, "core_node_http", None)
+    if core_request is not None:
+        response = await core_request(
+            node.id,
+            "POST",
+            "/session/init",
+            headers={"Content-Type": "application/octet-stream"},
+            body=init_bytes,
+            timeout=timeout,
+        )
+        if not 200 <= response.status_code < 300:
+            raise RuntimeError(f"node returned HTTP {response.status_code}")
+        return response.content
+
+    import urllib.request
+
+    url = f"http://{node.host}:{node.api_port}/session/init"
+    headers = {
+        "Content-Type": "application/octet-stream",
+        **node_api_headers_for_state(node, state),
+    }
+
+    def _post() -> bytes:
+        req = urllib.request.Request(
+            url, data=init_bytes, headers=headers, method="POST"
+        )
+        with urllib.request.urlopen(req, timeout=timeout) as response:
+            return response.read()
+
+    return await asyncio.get_running_loop().run_in_executor(None, _post)
 
 
 async def run(config: Config) -> None:
@@ -1054,22 +1096,9 @@ async def run(config: Config) -> None:
                         node = state.nodes.get(node_id)
                         if node and node.api_port:
                             try:
-                                import urllib.request
-                                loop = asyncio.get_running_loop()
-                                url = f"http://{node.host}:{node.api_port}/session/init"
-                                headers = {
-                                    "Content-Type": "application/octet-stream",
-                                    **node_api_headers_for_state(node, state),
-                                }
-                                def _post():
-                                    req = urllib.request.Request(
-                                        url, data=init_bytes,
-                                        headers=headers,
-                                        method="POST",
-                                    )
-                                    with urllib.request.urlopen(req, timeout=5) as r:
-                                        return r.read()
-                                accept_bytes = await loop.run_in_executor(None, _post)
+                                accept_bytes = await _send_node_session_init(
+                                    state, node, init_bytes
+                                )
                                 session = sess_mgr.complete_session(node_id, accept_bytes)
                                 if session:
                                     established.add(node_id)

@@ -734,7 +734,7 @@ mod tests {
         assert_eq!(unavailable.code, codes::CAPTURE_UNAVAILABLE);
         assert!(unavailable.retryable);
         assert!(unavailable.remediation.is_some());
-        assert_eq!(unavailable.details, "pipewire.unavailable");
+        assert_eq!(*unavailable.details, "pipewire.unavailable");
     }
 
     #[test]

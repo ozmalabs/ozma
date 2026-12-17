@@ -1,0 +1,17 @@
+{
+  "scenario": "01-register-profiles",
+  "steps": [
+    {
+      "step": 10,
+      "fix": "D7",
+      "kinds": ["status"],
+      "baseline": "500 Internal Server Error: json.loads on a malformed display_outputs string is unguarded.",
+      "candidate": "400 with a typed code; nothing is registered.",
+      "expect": [
+        [["response", "status"], 400],
+        [["response", "body", "detail", "code"], "invalid_display_outputs"]
+      ],
+      "events_exclude": ["org.ozma.controller.core.node.registered"]
+    }
+  ]
+}

@@ -1,0 +1,1792 @@
+{
+ "label": "direct",
+ "implementation": "direct",
+ "steps": [
+  {
+   "id": "ac-list",
+   "key": "p1-direct-3",
+   "request": [
+    "GET",
+    "/api/v1/auto-configure/devices",
+    null,
+    null,
+    {}
+   ],
+   "response": {
+    "status": 200,
+    "headers": {
+     "content-length": [
+      "3143"
+     ],
+     "content-type": [
+      "application/json"
+     ]
+    },
+    "text": "{\"devices\":[{\"ip\":\"192.168.100.21\",\"mac\":\"D4859A000000\",\"hostname\":\"cam-0\",\"vendor\":\"Hikvision\",\"device_type\":\"camera\",\"rtsp_urls\":[\"rtsp://192.168.100.21:554/Streaming/Channels/1\"],\"onvif\":true,\"http_title\":\"IPC\",\"registered\":false,\"registered_node_id\":\"\",\"ignored\":false,\"first_seen\":1765800000.0,\"last_seen\":1765800000.0},{\"ip\":\"192.168.100.22\",\"mac\":\"D4859A000001\",\"hostname\":\"cam-1\",\"vendor\":\"Hikvision\",\"device_type\":\"camera\",\"rtsp_urls\":[\"rtsp://192.168.100.22:554/Streaming/Channels/1\"],\"onvif\":true,\"http_title\":\"IPC\",\"registered\":false,\"registered_node_id\":\"\",\"ignored\":false,\"first_seen\":1765800001.0,\"last_seen\":1765800001.0},{\"ip\":\"192.168.100.31\",\"mac\":\"D4859A000002\",\"hostname\":\"cam-2\",\"vendor\":\"Hikvision\",\"device_type\":\"camera\",\"rtsp_urls\":[\"rtsp://192.168.100.31:554/Streaming/Channels/1\"],\"onvif\":true,\"http_title\":\"IPC\",\"registered\":false,\"registered_node_id\":\"\",\"ignored\":false,\"first_seen\":1765800002.0,\"last_seen\":1765800002.0},{\"ip\":\"192.168.100.32\",\"mac\":\"D4859A000003\",\"hostname\":\"cam-3\",\"vendor\":\"Hikvision\",\"device_type\":\"camera\",\"rtsp_urls\":[\"rtsp://192.168.100.32:554/Streaming/Channels/1\"],\"onvif\":true,\"http_title\":\"IPC\",\"registered\":false,\"registered_node_id\":\"\",\"ignored\":false,\"first_seen\":1765800003.0,\"last_seen\":1765800003.0},{\"ip\":\"192.168.100.33\",\"mac\":\"D4859A000004\",\"hostname\":\"cam-4\",\"vendor\":\"Hikvision\",\"device_type\":\"camera\",\"rtsp_urls\":[\"rtsp://192.168.100.33:554/Streaming/Channels/1\"],\"onvif\":true,\"http_title\":\"IPC\",\"registered\":false,\"registered_node_id\":\"\",\"ignored\":false,\"first_seen\":1765800004.0,\"last_seen\":1765800004.0},{\"ip\":\"192.168.100.34\",\"mac\":\"D4859A000005\",\"hostname\":\"cam-5\",\"vendor\":\"Hikvision\",\"device_type\":\"camera\",\"rtsp_urls\":[\"rtsp://192.168.100.34:554/Streaming/Channels/1\"],\"onvif\":true,\"http_title\":\"IPC\",\"registered\":false,\"registered_node_id\":\"\",\"ignored\":false,\"first_seen\":1765800005.0,\"last_seen\":1765800005.0},{\"ip\":\"192.168.100.35\",\"mac\":\"D4859A000006\",\"hostname\":\"cam-6\",\"vendor\":\"Hikvision\",\"device_type\":\"camera\",\"rtsp_urls\":[\"rtsp://192.168.100.35:554/Streaming/Channels/1\"],\"onvif\":true,\"http_title\":\"IPC\",\"registered\":false,\"registered_node_id\":\"\",\"ignored\":false,\"first_seen\":1765800006.0,\"last_seen\":1765800006.0},{\"ip\":\"192.168.100.36\",\"mac\":\"D4859A000007\",\"hostname\":\"cam-7\",\"vendor\":\"Hikvision\",\"device_type\":\"camera\",\"rtsp_urls\":[\"rtsp://192.168.100.36:554/Streaming/Channels/1\"],\"onvif\":true,\"http_title\":\"IPC\",\"registered\":false,\"registered_node_id\":\"\",\"ignored\":false,\"first_seen\":1765800007.0,\"last_seen\":1765800007.0},{\"ip\":\"192.168.100.37\",\"mac\":\"D4859A000008\",\"hostname\":\"cam-8\",\"vendor\":\"Hikvision\",\"device_type\":\"camera\",\"rtsp_urls\":[\"rtsp://192.168.100.37:554/Streaming/Channels/1\"],\"onvif\":true,\"http_title\":\"IPC\",\"registered\":false,\"registered_node_id\":\"\",\"ignored\":false,\"first_seen\":1765800008.0,\"last_seen\":1765800008.0},{\"ip\":\"192.168.100.38\",\"mac\":\"D4859A000009\",\"hostname\":\"cam-9\",\"vendor\":\"Hikvision\",\"device_type\":\"camera\",\"rtsp_urls\":[\"rtsp://192.168.100.38:554/Streaming/Channels/1\"],\"onvif\":true,\"http_title\":\"IPC\",\"registered\":false,\"registered_node_id\":\"\",\"ignored\":false,\"first_seen\":1765800009.0,\"last_seen\":1765800009.0}]}",
+    "json": {
+     "devices": [
+      {
+       "ip": "192.168.100.21",
+       "mac": "D4859A000000",
+       "hostname": "cam-0",
+       "vendor": "Hikvision",
+       "device_type": "camera",
+       "rtsp_urls": [
+        "rtsp://192.168.100.21:554/Streaming/Channels/1"
+       ],
+       "onvif": true,
+       "http_title": "IPC",
+       "registered": false,
+       "registered_node_id": "",
+       "ignored": false,
+       "first_seen": 1765800000.0,
+       "last_seen": 1765800000.0
+      },
+      {
+       "ip": "192.168.100.22",
+       "mac": "D4859A000001",
+       "hostname": "cam-1",
+       "vendor": "Hikvision",
+       "device_type": "camera",
+       "rtsp_urls": [
+        "rtsp://192.168.100.22:554/Streaming/Channels/1"
+       ],
+       "onvif": true,
+       "http_title": "IPC",
+       "registered": false,
+       "registered_node_id": "",
+       "ignored": false,
+       "first_seen": 1765800001.0,
+       "last_seen": 1765800001.0
+      },
+      {
+       "ip": "192.168.100.31",
+       "mac": "D4859A000002",
+       "hostname": "cam-2",
+       "vendor": "Hikvision",
+       "device_type": "camera",
+       "rtsp_urls": [
+        "rtsp://192.168.100.31:554/Streaming/Channels/1"
+       ],
+       "onvif": true,
+       "http_title": "IPC",
+       "registered": false,
+       "registered_node_id": "",
+       "ignored": false,
+       "first_seen": 1765800002.0,
+       "last_seen": 1765800002.0
+      },
+      {
+       "ip": "192.168.100.32",
+       "mac": "D4859A000003",
+       "hostname": "cam-3",
+       "vendor": "Hikvision",
+       "device_type": "camera",
+       "rtsp_urls": [
+        "rtsp://192.168.100.32:554/Streaming/Channels/1"
+       ],
+       "onvif": true,
+       "http_title": "IPC",
+       "registered": false,
+       "registered_node_id": "",
+       "ignored": false,
+       "first_seen": 1765800003.0,
+       "last_seen": 1765800003.0
+      },
+      {
+       "ip": "192.168.100.33",
+       "mac": "D4859A000004",
+       "hostname": "cam-4",
+       "vendor": "Hikvision",
+       "device_type": "camera",
+       "rtsp_urls": [
+        "rtsp://192.168.100.33:554/Streaming/Channels/1"
+       ],
+       "onvif": true,
+       "http_title": "IPC",
+       "registered": false,
+       "registered_node_id": "",
+       "ignored": false,
+       "first_seen": 1765800004.0,
+       "last_seen": 1765800004.0
+      },
+      {
+       "ip": "192.168.100.34",
+       "mac": "D4859A000005",
+       "hostname": "cam-5",
+       "vendor": "Hikvision",
+       "device_type": "camera",
+       "rtsp_urls": [
+        "rtsp://192.168.100.34:554/Streaming/Channels/1"
+       ],
+       "onvif": true,
+       "http_title": "IPC",
+       "registered": false,
+       "registered_node_id": "",
+       "ignored": false,
+       "first_seen": 1765800005.0,
+       "last_seen": 1765800005.0
+      },
+      {
+       "ip": "192.168.100.35",
+       "mac": "D4859A000006",
+       "hostname": "cam-6",
+       "vendor": "Hikvision",
+       "device_type": "camera",
+       "rtsp_urls": [
+        "rtsp://192.168.100.35:554/Streaming/Channels/1"
+       ],
+       "onvif": true,
+       "http_title": "IPC",
+       "registered": false,
+       "registered_node_id": "",
+       "ignored": false,
+       "first_seen": 1765800006.0,
+       "last_seen": 1765800006.0
+      },
+      {
+       "ip": "192.168.100.36",
+       "mac": "D4859A000007",
+       "hostname": "cam-7",
+       "vendor": "Hikvision",
+       "device_type": "camera",
+       "rtsp_urls": [
+        "rtsp://192.168.100.36:554/Streaming/Channels/1"
+       ],
+       "onvif": true,
+       "http_title": "IPC",
+       "registered": false,
+       "registered_node_id": "",
+       "ignored": false,
+       "first_seen": 1765800007.0,
+       "last_seen": 1765800007.0
+      },
+      {
+       "ip": "192.168.100.37",
+       "mac": "D4859A000008",
+       "hostname": "cam-8",
+       "vendor": "Hikvision",
+       "device_type": "camera",
+       "rtsp_urls": [
+        "rtsp://192.168.100.37:554/Streaming/Channels/1"
+       ],
+       "onvif": true,
+       "http_title": "IPC",
+       "registered": false,
+       "registered_node_id": "",
+       "ignored": false,
+       "first_seen": 1765800008.0,
+       "last_seen": 1765800008.0
+      },
+      {
+       "ip": "192.168.100.38",
+       "mac": "D4859A000009",
+       "hostname": "cam-9",
+       "vendor": "Hikvision",
+       "device_type": "camera",
+       "rtsp_urls": [
+        "rtsp://192.168.100.38:554/Streaming/Channels/1"
+       ],
+       "onvif": true,
+       "http_title": "IPC",
+       "registered": false,
+       "registered_node_id": "",
+       "ignored": false,
+       "first_seen": 1765800009.0,
+       "last_seen": 1765800009.0
+      }
+     ]
+    },
+    "normalized": "{\"devices\": [{\"ip\": \"192.168.100.21\", \"mac\": \"D4859A000000\", \"hostname\": \"cam-0\", \"vendor\": \"Hikvision\", \"device_type\": \"camera\", \"rtsp_urls\": [\"rtsp://192.168.100.21:554/Streaming/Channels/1\"], \"onvif\": true, \"http_title\": \"IPC\", \"registered\": false, \"registered_node_id\": \"\", \"ignored\": false, \"first_seen\": 1765800000.0, \"last_seen\": 1765800000.0}, {\"ip\": \"192.168.100.22\", \"mac\": \"D4859A000001\", \"hostname\": \"cam-1\", \"vendor\": \"Hikvision\", \"device_type\": \"camera\", \"rtsp_urls\": [\"rtsp://192.168.100.22:554/Streaming/Channels/1\"], \"onvif\": true, \"http_title\": \"IPC\", \"registered\": false, \"registered_node_id\": \"\", \"ignored\": false, \"first_seen\": 1765800001.0, \"last_seen\": 1765800001.0}, {\"ip\": \"192.168.100.31\", \"mac\": \"D4859A000002\", \"hostname\": \"cam-2\", \"vendor\": \"Hikvision\", \"device_type\": \"camera\", \"rtsp_urls\": [\"rtsp://192.168.100.31:554/Streaming/Channels/1\"], \"onvif\": true, \"http_title\": \"IPC\", \"registered\": false, \"registered_node_id\": \"\", \"ignored\": false, \"first_seen\": 1765800002.0, \"last_seen\": 1765800002.0}, {\"ip\": \"192.168.100.32\", \"mac\": \"D4859A000003\", \"hostname\": \"cam-3\", \"vendor\": \"Hikvision\", \"device_type\": \"camera\", \"rtsp_urls\": [\"rtsp://192.168.100.32:554/Streaming/Channels/1\"], \"onvif\": true, \"http_title\": \"IPC\", \"registered\": false, \"registered_node_id\": \"\", \"ignored\": false, \"first_seen\": 1765800003.0, \"last_seen\": 1765800003.0}, {\"ip\": \"192.168.100.33\", \"mac\": \"D4859A000004\", \"hostname\": \"cam-4\", \"vendor\": \"Hikvision\", \"device_type\": \"camera\", \"rtsp_urls\": [\"rtsp://192.168.100.33:554/Streaming/Channels/1\"], \"onvif\": true, \"http_title\": \"IPC\", \"registered\": false, \"registered_node_id\": \"\", \"ignored\": false, \"first_seen\": 1765800004.0, \"last_seen\": 1765800004.0}, {\"ip\": \"192.168.100.34\", \"mac\": \"D4859A000005\", \"hostname\": \"cam-5\", \"vendor\": \"Hikvision\", \"device_type\": \"camera\", \"rtsp_urls\": [\"rtsp://192.168.100.34:554/Streaming/Channels/1\"], \"onvif\": true, \"http_title\": \"IPC\", \"registered\": false, \"registered_node_id\": \"\", \"ignored\": false, \"first_seen\": 1765800005.0, \"last_seen\": 1765800005.0}, {\"ip\": \"192.168.100.35\", \"mac\": \"D4859A000006\", \"hostname\": \"cam-6\", \"vendor\": \"Hikvision\", \"device_type\": \"camera\", \"rtsp_urls\": [\"rtsp://192.168.100.35:554/Streaming/Channels/1\"], \"onvif\": true, \"http_title\": \"IPC\", \"registered\": false, \"registered_node_id\": \"\", \"ignored\": false, \"first_seen\": 1765800006.0, \"last_seen\": 1765800006.0}, {\"ip\": \"192.168.100.36\", \"mac\": \"D4859A000007\", \"hostname\": \"cam-7\", \"vendor\": \"Hikvision\", \"device_type\": \"camera\", \"rtsp_urls\": [\"rtsp://192.168.100.36:554/Streaming/Channels/1\"], \"onvif\": true, \"http_title\": \"IPC\", \"registered\": false, \"registered_node_id\": \"\", \"ignored\": false, \"first_seen\": 1765800007.0, \"last_seen\": 1765800007.0}, {\"ip\": \"192.168.100.37\", \"mac\": \"D4859A000008\", \"hostname\": \"cam-8\", \"vendor\": \"Hikvision\", \"device_type\": \"camera\", \"rtsp_urls\": [\"rtsp://192.168.100.37:554/Streaming/Channels/1\"], \"onvif\": true, \"http_title\": \"IPC\", \"registered\": false, \"registered_node_id\": \"\", \"ignored\": false, \"first_seen\": 1765800008.0, \"last_seen\": 1765800008.0}, {\"ip\": \"192.168.100.38\", \"mac\": \"D4859A000009\", \"hostname\": \"cam-9\", \"vendor\": \"Hikvision\", \"device_type\": \"camera\", \"rtsp_urls\": [\"rtsp://192.168.100.38:554/Streaming/Channels/1\"], \"onvif\": true, \"http_title\": \"IPC\", \"registered\": false, \"registered_node_id\": \"\", \"ignored\": false, \"first_seen\": 1765800009.0, \"last_seen\": 1765800009.0}]}"
+   }
+  },
+  {
+   "id": "ac-get",
+   "key": "p1-direct-4",
+   "request": [
+    "GET",
+    "/api/v1/auto-configure/devices/192.168.100.21",
+    null,
+    null,
+    {}
+   ],
+   "response": {
+    "status": 200,
+    "headers": {
+     "content-length": [
+      "312"
+     ],
+     "content-type": [
+      "application/json"
+     ]
+    },
+    "text": "{\"ip\":\"192.168.100.21\",\"mac\":\"D4859A000000\",\"hostname\":\"cam-0\",\"vendor\":\"Hikvision\",\"device_type\":\"camera\",\"rtsp_urls\":[\"rtsp://192.168.100.21:554/Streaming/Channels/1\"],\"onvif\":true,\"http_title\":\"IPC\",\"registered\":false,\"registered_node_id\":\"\",\"ignored\":false,\"first_seen\":1765800000.0,\"last_seen\":1765800000.0}",
+    "json": {
+     "ip": "192.168.100.21",
+     "mac": "D4859A000000",
+     "hostname": "cam-0",
+     "vendor": "Hikvision",
+     "device_type": "camera",
+     "rtsp_urls": [
+      "rtsp://192.168.100.21:554/Streaming/Channels/1"
+     ],
+     "onvif": true,
+     "http_title": "IPC",
+     "registered": false,
+     "registered_node_id": "",
+     "ignored": false,
+     "first_seen": 1765800000.0,
+     "last_seen": 1765800000.0
+    },
+    "normalized": "{\"ip\": \"192.168.100.21\", \"mac\": \"D4859A000000\", \"hostname\": \"cam-0\", \"vendor\": \"Hikvision\", \"device_type\": \"camera\", \"rtsp_urls\": [\"rtsp://192.168.100.21:554/Streaming/Channels/1\"], \"onvif\": true, \"http_title\": \"IPC\", \"registered\": false, \"registered_node_id\": \"\", \"ignored\": false, \"first_seen\": 1765800000.0, \"last_seen\": 1765800000.0}"
+   }
+  },
+  {
+   "id": "ac-get-missing",
+   "key": "p1-direct-5",
+   "request": [
+    "GET",
+    "/api/v1/auto-configure/devices/192.168.100.99",
+    null,
+    null,
+    {}
+   ],
+   "response": {
+    "status": 404,
+    "headers": {
+     "content-length": [
+      "40"
+     ],
+     "content-type": [
+      "application/json"
+     ]
+    },
+    "text": "{\"detail\":\"No device at 192.168.100.99\"}",
+    "json": {
+     "detail": "No device at 192.168.100.99"
+    },
+    "normalized": "{\"detail\": \"No device at 192.168.100.99\"}"
+   }
+  },
+  {
+   "id": "ac-get-encoded",
+   "key": "p1-direct-6",
+   "request": [
+    "GET",
+    "/api/v1/auto-configure/devices/192.168.100.21%20x",
+    null,
+    null,
+    {}
+   ],
+   "response": {
+    "status": 404,
+    "headers": {
+     "content-length": [
+      "42"
+     ],
+     "content-type": [
+      "application/json"
+     ]
+    },
+    "text": "{\"detail\":\"No device at 192.168.100.21 x\"}",
+    "json": {
+     "detail": "No device at 192.168.100.21 x"
+    },
+    "normalized": "{\"detail\": \"No device at 192.168.100.21 x\"}"
+   }
+  },
+  {
+   "id": "ac-ignore",
+   "key": "p1-direct-7",
+   "request": [
+    "POST",
+    "/api/v1/auto-configure/devices/192.168.100.21/ignore",
+    null,
+    null,
+    {}
+   ],
+   "response": {
+    "status": 200,
+    "headers": {
+     "content-length": [
+      "33"
+     ],
+     "content-type": [
+      "application/json"
+     ]
+    },
+    "text": "{\"ok\":true,\"ip\":\"192.168.100.21\"}",
+    "json": {
+     "ok": true,
+     "ip": "192.168.100.21"
+    },
+    "normalized": "{\"ok\": true, \"ip\": \"192.168.100.21\"}"
+   }
+  },
+  {
+   "id": "ac-get-ignored",
+   "key": "p1-direct-8",
+   "request": [
+    "GET",
+    "/api/v1/auto-configure/devices/192.168.100.21",
+    null,
+    null,
+    {}
+   ],
+   "response": {
+    "status": 200,
+    "headers": {
+     "content-length": [
+      "311"
+     ],
+     "content-type": [
+      "application/json"
+     ]
+    },
+    "text": "{\"ip\":\"192.168.100.21\",\"mac\":\"D4859A000000\",\"hostname\":\"cam-0\",\"vendor\":\"Hikvision\",\"device_type\":\"camera\",\"rtsp_urls\":[\"rtsp://192.168.100.21:554/Streaming/Channels/1\"],\"onvif\":true,\"http_title\":\"IPC\",\"registered\":false,\"registered_node_id\":\"\",\"ignored\":true,\"first_seen\":1765800000.0,\"last_seen\":1765800000.0}",
+    "json": {
+     "ip": "192.168.100.21",
+     "mac": "D4859A000000",
+     "hostname": "cam-0",
+     "vendor": "Hikvision",
+     "device_type": "camera",
+     "rtsp_urls": [
+      "rtsp://192.168.100.21:554/Streaming/Channels/1"
+     ],
+     "onvif": true,
+     "http_title": "IPC",
+     "registered": false,
+     "registered_node_id": "",
+     "ignored": true,
+     "first_seen": 1765800000.0,
+     "last_seen": 1765800000.0
+    },
+    "normalized": "{\"ip\": \"192.168.100.21\", \"mac\": \"D4859A000000\", \"hostname\": \"cam-0\", \"vendor\": \"Hikvision\", \"device_type\": \"camera\", \"rtsp_urls\": [\"rtsp://192.168.100.21:554/Streaming/Channels/1\"], \"onvif\": true, \"http_title\": \"IPC\", \"registered\": false, \"registered_node_id\": \"\", \"ignored\": true, \"first_seen\": 1765800000.0, \"last_seen\": 1765800000.0}"
+   }
+  },
+  {
+   "id": "ac-unignore",
+   "key": "p1-direct-9",
+   "request": [
+    "POST",
+    "/api/v1/auto-configure/devices/192.168.100.21/unignore",
+    null,
+    null,
+    {}
+   ],
+   "response": {
+    "status": 200,
+    "headers": {
+     "content-length": [
+      "33"
+     ],
+     "content-type": [
+      "application/json"
+     ]
+    },
+    "text": "{\"ok\":true,\"ip\":\"192.168.100.21\"}",
+    "json": {
+     "ok": true,
+     "ip": "192.168.100.21"
+    },
+    "normalized": "{\"ok\": true, \"ip\": \"192.168.100.21\"}"
+   }
+  },
+  {
+   "id": "ac-ignore-missing",
+   "key": "p1-direct-10",
+   "request": [
+    "POST",
+    "/api/v1/auto-configure/devices/192.168.100.99/ignore",
+    null,
+    null,
+    {}
+   ],
+   "response": {
+    "status": 404,
+    "headers": {
+     "content-length": [
+      "40"
+     ],
+     "content-type": [
+      "application/json"
+     ]
+    },
+    "text": "{\"detail\":\"No device at 192.168.100.99\"}",
+    "json": {
+     "detail": "No device at 192.168.100.99"
+    },
+    "normalized": "{\"detail\": \"No device at 192.168.100.99\"}"
+   }
+  },
+  {
+   "id": "ac-unignore-missing",
+   "key": "p1-direct-11",
+   "request": [
+    "POST",
+    "/api/v1/auto-configure/devices/192.168.100.99/unignore",
+    null,
+    null,
+    {}
+   ],
+   "response": {
+    "status": 404,
+    "headers": {
+     "content-length": [
+      "40"
+     ],
+     "content-type": [
+      "application/json"
+     ]
+    },
+    "text": "{\"detail\":\"No device at 192.168.100.99\"}",
+    "json": {
+     "detail": "No device at 192.168.100.99"
+    },
+    "normalized": "{\"detail\": \"No device at 192.168.100.99\"}"
+   }
+  },
+  {
+   "id": "ac-register-noname",
+   "key": "p1-direct-12",
+   "request": [
+    "POST",
+    "/api/v1/auto-configure/devices/192.168.100.21/register",
+    null,
+    {},
+    {}
+   ],
+   "response": {
+    "status": 400,
+    "headers": {
+     "content-length": [
+      "29"
+     ],
+     "content-type": [
+      "application/json"
+     ]
+    },
+    "text": "{\"detail\":\"name is required\"}",
+    "json": {
+     "detail": "name is required"
+    },
+    "normalized": "{\"detail\": \"name is required\"}"
+   }
+  },
+  {
+   "id": "ac-register-badjson",
+   "key": "p1-direct-13",
+   "request": [
+    "POST",
+    "/api/v1/auto-configure/devices/192.168.100.21/register",
+    null,
+    "nope",
+    {}
+   ],
+   "response": {
+    "status": 500,
+    "headers": {
+     "content-length": [
+      "21"
+     ],
+     "content-type": [
+      "text/plain; charset=utf-8"
+     ]
+    },
+    "text": "Internal Server Error",
+    "normalized": "Internal Server Error"
+   }
+  },
+  {
+   "id": "ac-register",
+   "key": "p1-direct-14",
+   "request": [
+    "POST",
+    "/api/v1/auto-configure/devices/192.168.100.21/register",
+    null,
+    {
+     "name": "b6cam"
+    },
+    {}
+   ],
+   "response": {
+    "status": 200,
+    "headers": {
+     "content-length": [
+      "69"
+     ],
+     "content-type": [
+      "application/json"
+     ]
+    },
+    "text": "{\"ok\":true,\"node_id\":\"b6cam._ozma._udp.local.\",\"ip\":\"192.168.100.21\"}",
+    "json": {
+     "ok": true,
+     "node_id": "b6cam._ozma._udp.local.",
+     "ip": "192.168.100.21"
+    },
+    "normalized": "{\"ok\": true, \"node_id\": \"b6cam._ozma._udp.local.\", \"ip\": \"192.168.100.21\"}"
+   }
+  },
+  {
+   "id": "node-after-register",
+   "key": "p1-direct-15",
+   "request": [
+    "GET",
+    "/api/v1/nodes/b6cam._ozma._udp.local.",
+    null,
+    null,
+    {}
+   ],
+   "response": {
+    "status": 200,
+    "headers": {
+     "content-length": [
+      "434"
+     ],
+     "content-type": [
+      "application/json"
+     ]
+    },
+    "text": "{\"id\":\"b6cam._ozma._udp.local.\",\"host\":\"192.168.100.21\",\"port\":7331,\"role\":\"display\",\"hw\":\"hikvision\",\"fw_version\":\"unknown\",\"proto_version\":1,\"capabilities\":[\"rtsp\",\"onvif\"],\"machine_class\":\"camera\",\"display_outputs\":[],\"last_seen\":1010655.124121746,\"mesh_transports\":[\"wg\"],\"hid_active\":false,\"displays\":[],\"camera_streams\":[{\"name\":\"main\",\"rtsp_inbound\":\"rtsp://192.168.100.21:554/Streaming/Channels/1\",\"hls\":\"\",\"backchannel\":\"\"}]}",
+    "json": {
+     "id": "b6cam._ozma._udp.local.",
+     "host": "192.168.100.21",
+     "port": 7331,
+     "role": "display",
+     "hw": "hikvision",
+     "fw_version": "unknown",
+     "proto_version": 1,
+     "capabilities": [
+      "rtsp",
+      "onvif"
+     ],
+     "machine_class": "camera",
+     "display_outputs": [],
+     "last_seen": 0,
+     "mesh_transports": [
+      "wg"
+     ],
+     "hid_active": false,
+     "displays": [],
+     "camera_streams": [
+      {
+       "name": "main",
+       "rtsp_inbound": "rtsp://192.168.100.21:554/Streaming/Channels/1",
+       "hls": "",
+       "backchannel": ""
+      }
+     ]
+    },
+    "normalized": "{\"id\": \"b6cam._ozma._udp.local.\", \"host\": \"192.168.100.21\", \"port\": 7331, \"role\": \"display\", \"hw\": \"hikvision\", \"fw_version\": \"unknown\", \"proto_version\": 1, \"capabilities\": [\"rtsp\", \"onvif\"], \"machine_class\": \"camera\", \"display_outputs\": [], \"last_seen\": 0, \"mesh_transports\": [\"wg\"], \"hid_active\": false, \"displays\": [], \"camera_streams\": [{\"name\": \"main\", \"rtsp_inbound\": \"rtsp://192.168.100.21:554/Streaming/Channels/1\", \"hls\": \"\", \"backchannel\": \"\"}]}"
+   }
+  },
+  {
+   "id": "ac-get-registered",
+   "key": "p1-direct-16",
+   "request": [
+    "GET",
+    "/api/v1/auto-configure/devices/192.168.100.21",
+    null,
+    null,
+    {}
+   ],
+   "response": {
+    "status": 200,
+    "headers": {
+     "content-length": [
+      "334"
+     ],
+     "content-type": [
+      "application/json"
+     ]
+    },
+    "text": "{\"ip\":\"192.168.100.21\",\"mac\":\"D4859A000000\",\"hostname\":\"cam-0\",\"vendor\":\"Hikvision\",\"device_type\":\"camera\",\"rtsp_urls\":[\"rtsp://192.168.100.21:554/Streaming/Channels/1\"],\"onvif\":true,\"http_title\":\"IPC\",\"registered\":true,\"registered_node_id\":\"b6cam._ozma._udp.local.\",\"ignored\":false,\"first_seen\":1765800000.0,\"last_seen\":1765800000.0}",
+    "json": {
+     "ip": "192.168.100.21",
+     "mac": "D4859A000000",
+     "hostname": "cam-0",
+     "vendor": "Hikvision",
+     "device_type": "camera",
+     "rtsp_urls": [
+      "rtsp://192.168.100.21:554/Streaming/Channels/1"
+     ],
+     "onvif": true,
+     "http_title": "IPC",
+     "registered": true,
+     "registered_node_id": "b6cam._ozma._udp.local.",
+     "ignored": false,
+     "first_seen": 1765800000.0,
+     "last_seen": 1765800000.0
+    },
+    "normalized": "{\"ip\": \"192.168.100.21\", \"mac\": \"D4859A000000\", \"hostname\": \"cam-0\", \"vendor\": \"Hikvision\", \"device_type\": \"camera\", \"rtsp_urls\": [\"rtsp://192.168.100.21:554/Streaming/Channels/1\"], \"onvif\": true, \"http_title\": \"IPC\", \"registered\": true, \"registered_node_id\": \"b6cam._ozma._udp.local.\", \"ignored\": false, \"first_seen\": 1765800000.0, \"last_seen\": 1765800000.0}"
+   }
+  },
+  {
+   "id": "ac-register-missing",
+   "key": "p1-direct-17",
+   "request": [
+    "POST",
+    "/api/v1/auto-configure/devices/192.168.100.99/register",
+    null,
+    {
+     "name": "x"
+    },
+    {}
+   ],
+   "response": {
+    "status": 404,
+    "headers": {
+     "content-length": [
+      "29"
+     ],
+     "content-type": [
+      "application/json"
+     ]
+    },
+    "text": "{\"detail\":\"Device not found\"}",
+    "json": {
+     "detail": "Device not found"
+    },
+    "normalized": "{\"detail\": \"Device not found\"}"
+   }
+  },
+  {
+   "id": "ac-scan",
+   "key": "p1-direct-18",
+   "request": [
+    "POST",
+    "/api/v1/auto-configure/scan",
+    null,
+    null,
+    {}
+   ],
+   "response": {
+    "status": 200,
+    "headers": {
+     "content-length": [
+      "11"
+     ],
+     "content-type": [
+      "application/json"
+     ]
+    },
+    "text": "{\"ok\":true}",
+    "json": {
+     "ok": true
+    },
+    "normalized": "{\"ok\": true}"
+   }
+  },
+  {
+   "id": "ac-list-after",
+   "key": "p1-direct-19",
+   "request": [
+    "GET",
+    "/api/v1/auto-configure/devices",
+    null,
+    null,
+    {}
+   ],
+   "response": {
+    "status": 200,
+    "headers": {
+     "content-length": [
+      "3165"
+     ],
+     "content-type": [
+      "application/json"
+     ]
+    },
+    "text": "{\"devices\":[{\"ip\":\"192.168.100.21\",\"mac\":\"D4859A000000\",\"hostname\":\"cam-0\",\"vendor\":\"Hikvision\",\"device_type\":\"camera\",\"rtsp_urls\":[\"rtsp://192.168.100.21:554/Streaming/Channels/1\"],\"onvif\":true,\"http_title\":\"IPC\",\"registered\":true,\"registered_node_id\":\"b6cam._ozma._udp.local.\",\"ignored\":false,\"first_seen\":1765800000.0,\"last_seen\":1765800000.0},{\"ip\":\"192.168.100.22\",\"mac\":\"D4859A000001\",\"hostname\":\"cam-1\",\"vendor\":\"Hikvision\",\"device_type\":\"camera\",\"rtsp_urls\":[\"rtsp://192.168.100.22:554/Streaming/Channels/1\"],\"onvif\":true,\"http_title\":\"IPC\",\"registered\":false,\"registered_node_id\":\"\",\"ignored\":false,\"first_seen\":1765800001.0,\"last_seen\":1765800001.0},{\"ip\":\"192.168.100.31\",\"mac\":\"D4859A000002\",\"hostname\":\"cam-2\",\"vendor\":\"Hikvision\",\"device_type\":\"camera\",\"rtsp_urls\":[\"rtsp://192.168.100.31:554/Streaming/Channels/1\"],\"onvif\":true,\"http_title\":\"IPC\",\"registered\":false,\"registered_node_id\":\"\",\"ignored\":false,\"first_seen\":1765800002.0,\"last_seen\":1765800002.0},{\"ip\":\"192.168.100.32\",\"mac\":\"D4859A000003\",\"hostname\":\"cam-3\",\"vendor\":\"Hikvision\",\"device_type\":\"camera\",\"rtsp_urls\":[\"rtsp://192.168.100.32:554/Streaming/Channels/1\"],\"onvif\":true,\"http_title\":\"IPC\",\"registered\":false,\"registered_node_id\":\"\",\"ignored\":false,\"first_seen\":1765800003.0,\"last_seen\":1765800003.0},{\"ip\":\"192.168.100.33\",\"mac\":\"D4859A000004\",\"hostname\":\"cam-4\",\"vendor\":\"Hikvision\",\"device_type\":\"camera\",\"rtsp_urls\":[\"rtsp://192.168.100.33:554/Streaming/Channels/1\"],\"onvif\":true,\"http_title\":\"IPC\",\"registered\":false,\"registered_node_id\":\"\",\"ignored\":false,\"first_seen\":1765800004.0,\"last_seen\":1765800004.0},{\"ip\":\"192.168.100.34\",\"mac\":\"D4859A000005\",\"hostname\":\"cam-5\",\"vendor\":\"Hikvision\",\"device_type\":\"camera\",\"rtsp_urls\":[\"rtsp://192.168.100.34:554/Streaming/Channels/1\"],\"onvif\":true,\"http_title\":\"IPC\",\"registered\":false,\"registered_node_id\":\"\",\"ignored\":false,\"first_seen\":1765800005.0,\"last_seen\":1765800005.0},{\"ip\":\"192.168.100.35\",\"mac\":\"D4859A000006\",\"hostname\":\"cam-6\",\"vendor\":\"Hikvision\",\"device_type\":\"camera\",\"rtsp_urls\":[\"rtsp://192.168.100.35:554/Streaming/Channels/1\"],\"onvif\":true,\"http_title\":\"IPC\",\"registered\":false,\"registered_node_id\":\"\",\"ignored\":false,\"first_seen\":1765800006.0,\"last_seen\":1765800006.0},{\"ip\":\"192.168.100.36\",\"mac\":\"D4859A000007\",\"hostname\":\"cam-7\",\"vendor\":\"Hikvision\",\"device_type\":\"camera\",\"rtsp_urls\":[\"rtsp://192.168.100.36:554/Streaming/Channels/1\"],\"onvif\":true,\"http_title\":\"IPC\",\"registered\":false,\"registered_node_id\":\"\",\"ignored\":false,\"first_seen\":1765800007.0,\"last_seen\":1765800007.0},{\"ip\":\"192.168.100.37\",\"mac\":\"D4859A000008\",\"hostname\":\"cam-8\",\"vendor\":\"Hikvision\",\"device_type\":\"camera\",\"rtsp_urls\":[\"rtsp://192.168.100.37:554/Streaming/Channels/1\"],\"onvif\":true,\"http_title\":\"IPC\",\"registered\":false,\"registered_node_id\":\"\",\"ignored\":false,\"first_seen\":1765800008.0,\"last_seen\":1765800008.0},{\"ip\":\"192.168.100.38\",\"mac\":\"D4859A000009\",\"hostname\":\"cam-9\",\"vendor\":\"Hikvision\",\"device_type\":\"camera\",\"rtsp_urls\":[\"rtsp://192.168.100.38:554/Streaming/Channels/1\"],\"onvif\":true,\"http_title\":\"IPC\",\"registered\":false,\"registered_node_id\":\"\",\"ignored\":false,\"first_seen\":1765800009.0,\"last_seen\":1765800009.0}]}",
+    "json": {
+     "devices": [
+      {
+       "ip": "192.168.100.21",
+       "mac": "D4859A000000",
+       "hostname": "cam-0",
+       "vendor": "Hikvision",
+       "device_type": "camera",
+       "rtsp_urls": [
+        "rtsp://192.168.100.21:554/Streaming/Channels/1"
+       ],
+       "onvif": true,
+       "http_title": "IPC",
+       "registered": true,
+       "registered_node_id": "b6cam._ozma._udp.local.",
+       "ignored": false,
+       "first_seen": 1765800000.0,
+       "last_seen": 1765800000.0
+      },
+      {
+       "ip": "192.168.100.22",
+       "mac": "D4859A000001",
+       "hostname": "cam-1",
+       "vendor": "Hikvision",
+       "device_type": "camera",
+       "rtsp_urls": [
+        "rtsp://192.168.100.22:554/Streaming/Channels/1"
+       ],
+       "onvif": true,
+       "http_title": "IPC",
+       "registered": false,
+       "registered_node_id": "",
+       "ignored": false,
+       "first_seen": 1765800001.0,
+       "last_seen": 1765800001.0
+      },
+      {
+       "ip": "192.168.100.31",
+       "mac": "D4859A000002",
+       "hostname": "cam-2",
+       "vendor": "Hikvision",
+       "device_type": "camera",
+       "rtsp_urls": [
+        "rtsp://192.168.100.31:554/Streaming/Channels/1"
+       ],
+       "onvif": true,
+       "http_title": "IPC",
+       "registered": false,
+       "registered_node_id": "",
+       "ignored": false,
+       "first_seen": 1765800002.0,
+       "last_seen": 1765800002.0
+      },
+      {
+       "ip": "192.168.100.32",
+       "mac": "D4859A000003",
+       "hostname": "cam-3",
+       "vendor": "Hikvision",
+       "device_type": "camera",
+       "rtsp_urls": [
+        "rtsp://192.168.100.32:554/Streaming/Channels/1"
+       ],
+       "onvif": true,
+       "http_title": "IPC",
+       "registered": false,
+       "registered_node_id": "",
+       "ignored": false,
+       "first_seen": 1765800003.0,
+       "last_seen": 1765800003.0
+      },
+      {
+       "ip": "192.168.100.33",
+       "mac": "D4859A000004",
+       "hostname": "cam-4",
+       "vendor": "Hikvision",
+       "device_type": "camera",
+       "rtsp_urls": [
+        "rtsp://192.168.100.33:554/Streaming/Channels/1"
+       ],
+       "onvif": true,
+       "http_title": "IPC",
+       "registered": false,
+       "registered_node_id": "",
+       "ignored": false,
+       "first_seen": 1765800004.0,
+       "last_seen": 1765800004.0
+      },
+      {
+       "ip": "192.168.100.34",
+       "mac": "D4859A000005",
+       "hostname": "cam-5",
+       "vendor": "Hikvision",
+       "device_type": "camera",
+       "rtsp_urls": [
+        "rtsp://192.168.100.34:554/Streaming/Channels/1"
+       ],
+       "onvif": true,
+       "http_title": "IPC",
+       "registered": false,
+       "registered_node_id": "",
+       "ignored": false,
+       "first_seen": 1765800005.0,
+       "last_seen": 1765800005.0
+      },
+      {
+       "ip": "192.168.100.35",
+       "mac": "D4859A000006",
+       "hostname": "cam-6",
+       "vendor": "Hikvision",
+       "device_type": "camera",
+       "rtsp_urls": [
+        "rtsp://192.168.100.35:554/Streaming/Channels/1"
+       ],
+       "onvif": true,
+       "http_title": "IPC",
+       "registered": false,
+       "registered_node_id": "",
+       "ignored": false,
+       "first_seen": 1765800006.0,
+       "last_seen": 1765800006.0
+      },
+      {
+       "ip": "192.168.100.36",
+       "mac": "D4859A000007",
+       "hostname": "cam-7",
+       "vendor": "Hikvision",
+       "device_type": "camera",
+       "rtsp_urls": [
+        "rtsp://192.168.100.36:554/Streaming/Channels/1"
+       ],
+       "onvif": true,
+       "http_title": "IPC",
+       "registered": false,
+       "registered_node_id": "",
+       "ignored": false,
+       "first_seen": 1765800007.0,
+       "last_seen": 1765800007.0
+      },
+      {
+       "ip": "192.168.100.37",
+       "mac": "D4859A000008",
+       "hostname": "cam-8",
+       "vendor": "Hikvision",
+       "device_type": "camera",
+       "rtsp_urls": [
+        "rtsp://192.168.100.37:554/Streaming/Channels/1"
+       ],
+       "onvif": true,
+       "http_title": "IPC",
+       "registered": false,
+       "registered_node_id": "",
+       "ignored": false,
+       "first_seen": 1765800008.0,
+       "last_seen": 1765800008.0
+      },
+      {
+       "ip": "192.168.100.38",
+       "mac": "D4859A000009",
+       "hostname": "cam-9",
+       "vendor": "Hikvision",
+       "device_type": "camera",
+       "rtsp_urls": [
+        "rtsp://192.168.100.38:554/Streaming/Channels/1"
+       ],
+       "onvif": true,
+       "http_title": "IPC",
+       "registered": false,
+       "registered_node_id": "",
+       "ignored": false,
+       "first_seen": 1765800009.0,
+       "last_seen": 1765800009.0
+      }
+     ]
+    },
+    "normalized": "{\"devices\": [{\"ip\": \"192.168.100.21\", \"mac\": \"D4859A000000\", \"hostname\": \"cam-0\", \"vendor\": \"Hikvision\", \"device_type\": \"camera\", \"rtsp_urls\": [\"rtsp://192.168.100.21:554/Streaming/Channels/1\"], \"onvif\": true, \"http_title\": \"IPC\", \"registered\": true, \"registered_node_id\": \"b6cam._ozma._udp.local.\", \"ignored\": false, \"first_seen\": 1765800000.0, \"last_seen\": 1765800000.0}, {\"ip\": \"192.168.100.22\", \"mac\": \"D4859A000001\", \"hostname\": \"cam-1\", \"vendor\": \"Hikvision\", \"device_type\": \"camera\", \"rtsp_urls\": [\"rtsp://192.168.100.22:554/Streaming/Channels/1\"], \"onvif\": true, \"http_title\": \"IPC\", \"registered\": false, \"registered_node_id\": \"\", \"ignored\": false, \"first_seen\": 1765800001.0, \"last_seen\": 1765800001.0}, {\"ip\": \"192.168.100.31\", \"mac\": \"D4859A000002\", \"hostname\": \"cam-2\", \"vendor\": \"Hikvision\", \"device_type\": \"camera\", \"rtsp_urls\": [\"rtsp://192.168.100.31:554/Streaming/Channels/1\"], \"onvif\": true, \"http_title\": \"IPC\", \"registered\": false, \"registered_node_id\": \"\", \"ignored\": false, \"first_seen\": 1765800002.0, \"last_seen\": 1765800002.0}, {\"ip\": \"192.168.100.32\", \"mac\": \"D4859A000003\", \"hostname\": \"cam-3\", \"vendor\": \"Hikvision\", \"device_type\": \"camera\", \"rtsp_urls\": [\"rtsp://192.168.100.32:554/Streaming/Channels/1\"], \"onvif\": true, \"http_title\": \"IPC\", \"registered\": false, \"registered_node_id\": \"\", \"ignored\": false, \"first_seen\": 1765800003.0, \"last_seen\": 1765800003.0}, {\"ip\": \"192.168.100.33\", \"mac\": \"D4859A000004\", \"hostname\": \"cam-4\", \"vendor\": \"Hikvision\", \"device_type\": \"camera\", \"rtsp_urls\": [\"rtsp://192.168.100.33:554/Streaming/Channels/1\"], \"onvif\": true, \"http_title\": \"IPC\", \"registered\": false, \"registered_node_id\": \"\", \"ignored\": false, \"first_seen\": 1765800004.0, \"last_seen\": 1765800004.0}, {\"ip\": \"192.168.100.34\", \"mac\": \"D4859A000005\", \"hostname\": \"cam-5\", \"vendor\": \"Hikvision\", \"device_type\": \"camera\", \"rtsp_urls\": [\"rtsp://192.168.100.34:554/Streaming/Channels/1\"], \"onvif\": true, \"http_title\": \"IPC\", \"registered\": false, \"registered_node_id\": \"\", \"ignored\": false, \"first_seen\": 1765800005.0, \"last_seen\": 1765800005.0}, {\"ip\": \"192.168.100.35\", \"mac\": \"D4859A000006\", \"hostname\": \"cam-6\", \"vendor\": \"Hikvision\", \"device_type\": \"camera\", \"rtsp_urls\": [\"rtsp://192.168.100.35:554/Streaming/Channels/1\"], \"onvif\": true, \"http_title\": \"IPC\", \"registered\": false, \"registered_node_id\": \"\", \"ignored\": false, \"first_seen\": 1765800006.0, \"last_seen\": 1765800006.0}, {\"ip\": \"192.168.100.36\", \"mac\": \"D4859A000007\", \"hostname\": \"cam-7\", \"vendor\": \"Hikvision\", \"device_type\": \"camera\", \"rtsp_urls\": [\"rtsp://192.168.100.36:554/Streaming/Channels/1\"], \"onvif\": true, \"http_title\": \"IPC\", \"registered\": false, \"registered_node_id\": \"\", \"ignored\": false, \"first_seen\": 1765800007.0, \"last_seen\": 1765800007.0}, {\"ip\": \"192.168.100.37\", \"mac\": \"D4859A000008\", \"hostname\": \"cam-8\", \"vendor\": \"Hikvision\", \"device_type\": \"camera\", \"rtsp_urls\": [\"rtsp://192.168.100.37:554/Streaming/Channels/1\"], \"onvif\": true, \"http_title\": \"IPC\", \"registered\": false, \"registered_node_id\": \"\", \"ignored\": false, \"first_seen\": 1765800008.0, \"last_seen\": 1765800008.0}, {\"ip\": \"192.168.100.38\", \"mac\": \"D4859A000009\", \"hostname\": \"cam-9\", \"vendor\": \"Hikvision\", \"device_type\": \"camera\", \"rtsp_urls\": [\"rtsp://192.168.100.38:554/Streaming/Channels/1\"], \"onvif\": true, \"http_title\": \"IPC\", \"registered\": false, \"registered_node_id\": \"\", \"ignored\": false, \"first_seen\": 1765800009.0, \"last_seen\": 1765800009.0}]}"
+   }
+  },
+  {
+   "id": "register-hw",
+   "key": "p1-direct-20",
+   "request": [
+    "POST",
+    "/api/v1/nodes/register",
+    null,
+    {
+     "id": "b6-hw._ozma._udp.local.",
+     "host": "192.0.2.50",
+     "port": 7331,
+     "proto": "1",
+     "role": "compute",
+     "hw": "x86_64",
+     "fw": "0.1.0",
+     "cap": "hid",
+     "machine_class": "workstation"
+    },
+    {}
+   ],
+   "response": {
+    "status": 200,
+    "headers": {
+     "content-length": [
+      "465"
+     ],
+     "content-type": [
+      "application/json"
+     ]
+    },
+    "text": "{\"ok\":true,\"node\":{\"id\":\"b6-hw._ozma._udp.local.\",\"host\":\"192.0.2.50\",\"port\":7331,\"role\":\"compute\",\"hw\":\"x86_64\",\"fw_version\":\"0.1.0\",\"proto_version\":1,\"capabilities\":[\"hid\"],\"machine_class\":\"workstation\",\"display_outputs\":[],\"last_seen\":1010655.194450104,\"proto_major\":1,\"proto_minor\":0,\"mesh_transports\":[\"wg\"]},\"node_enrollment_token\":\"dSH2H5SMAiL3MiriY-HAGMmUjbFl_XHa8g6dwusLD10\",\"node_enrollment_token_returned_once\":true,\"node_enrollment_token_required\":true}",
+    "json": {
+     "ok": true,
+     "node": {
+      "id": "b6-hw._ozma._udp.local.",
+      "host": "192.0.2.50",
+      "port": 7331,
+      "role": "compute",
+      "hw": "x86_64",
+      "fw_version": "0.1.0",
+      "proto_version": 1,
+      "capabilities": [
+       "hid"
+      ],
+      "machine_class": "workstation",
+      "display_outputs": [],
+      "last_seen": 0,
+      "proto_major": 1,
+      "proto_minor": 0,
+      "mesh_transports": [
+       "wg"
+      ]
+     },
+     "node_enrollment_token": "<string>",
+     "node_enrollment_token_returned_once": true,
+     "node_enrollment_token_required": true
+    },
+    "normalized": "{\"ok\": true, \"node\": {\"id\": \"b6-hw._ozma._udp.local.\", \"host\": \"192.0.2.50\", \"port\": 7331, \"role\": \"compute\", \"hw\": \"x86_64\", \"fw_version\": \"0.1.0\", \"proto_version\": 1, \"capabilities\": [\"hid\"], \"machine_class\": \"workstation\", \"display_outputs\": [], \"last_seen\": 0, \"proto_major\": 1, \"proto_minor\": 0, \"mesh_transports\": [\"wg\"]}, \"node_enrollment_token\": \"<string>\", \"node_enrollment_token_returned_once\": true, \"node_enrollment_token_required\": true}"
+   }
+  },
+  {
+   "id": "register-sw",
+   "key": "p1-direct-21",
+   "request": [
+    "POST",
+    "/api/v1/nodes/register",
+    null,
+    {
+     "id": "b6-sw._ozma._udp.local.",
+     "host": "192.0.2.50",
+     "port": 7331,
+     "proto": "1",
+     "role": "compute",
+     "hw": "x86_64",
+     "fw": "0.1.0",
+     "cap": "softnode",
+     "machine_class": "workstation"
+    },
+    {}
+   ],
+   "response": {
+    "status": 200,
+    "headers": {
+     "content-length": [
+      "470"
+     ],
+     "content-type": [
+      "application/json"
+     ]
+    },
+    "text": "{\"ok\":true,\"node\":{\"id\":\"b6-sw._ozma._udp.local.\",\"host\":\"192.0.2.50\",\"port\":7331,\"role\":\"compute\",\"hw\":\"x86_64\",\"fw_version\":\"0.1.0\",\"proto_version\":1,\"capabilities\":[\"softnode\"],\"machine_class\":\"workstation\",\"display_outputs\":[],\"last_seen\":1010655.206712096,\"proto_major\":1,\"proto_minor\":0,\"mesh_transports\":[\"wg\"]},\"node_enrollment_token\":\"AASM7wGA9p38eT4GUc6bMY_AIxyD6smQSXhlsm3Pdfo\",\"node_enrollment_token_returned_once\":true,\"node_enrollment_token_required\":true}",
+    "json": {
+     "ok": true,
+     "node": {
+      "id": "b6-sw._ozma._udp.local.",
+      "host": "192.0.2.50",
+      "port": 7331,
+      "role": "compute",
+      "hw": "x86_64",
+      "fw_version": "0.1.0",
+      "proto_version": 1,
+      "capabilities": [
+       "softnode"
+      ],
+      "machine_class": "workstation",
+      "display_outputs": [],
+      "last_seen": 0,
+      "proto_major": 1,
+      "proto_minor": 0,
+      "mesh_transports": [
+       "wg"
+      ]
+     },
+     "node_enrollment_token": "<string>",
+     "node_enrollment_token_returned_once": true,
+     "node_enrollment_token_required": true
+    },
+    "normalized": "{\"ok\": true, \"node\": {\"id\": \"b6-sw._ozma._udp.local.\", \"host\": \"192.0.2.50\", \"port\": 7331, \"role\": \"compute\", \"hw\": \"x86_64\", \"fw_version\": \"0.1.0\", \"proto_version\": 1, \"capabilities\": [\"softnode\"], \"machine_class\": \"workstation\", \"display_outputs\": [], \"last_seen\": 0, \"proto_major\": 1, \"proto_minor\": 0, \"mesh_transports\": [\"wg\"]}, \"node_enrollment_token\": \"<string>\", \"node_enrollment_token_returned_once\": true, \"node_enrollment_token_required\": true}"
+   }
+  },
+  {
+   "id": "reconciled",
+   "key": "p1-direct-28",
+   "request": [
+    "GET",
+    "/api/v1/reconciled_nodes",
+    null,
+    null,
+    {}
+   ],
+   "response": {
+    "status": 200,
+    "headers": {
+     "content-length": [
+      "449"
+     ],
+     "content-type": [
+      "application/json"
+     ]
+    },
+    "text": "{\"nodes\":[{\"id\":\"b6-hw._ozma._udp.local.\",\"hardware_node\":\"b6-hw._ozma._udp.local.\",\"software_node\":\"b6-sw._ozma._udp.local.\",\"reconciled\":true,\"split_network\":false,\"bind_method\":\"ip\",\"capabilities\":{\"hid\":true,\"audio\":false,\"serial\":false,\"power\":false,\"screen_capture\":false,\"clipboard\":false,\"display_info\":false,\"metrics\":false},\"routing\":{\"hid\":\"b6-hw._ozma._udp.local.\",\"stream\":\"b6-sw._ozma._udp.local.\",\"audio\":\"b6-sw._ozma._udp.local.\"}}]}",
+    "json": {
+     "nodes": [
+      {
+       "id": "b6-hw._ozma._udp.local.",
+       "hardware_node": "b6-hw._ozma._udp.local.",
+       "software_node": "b6-sw._ozma._udp.local.",
+       "reconciled": true,
+       "split_network": false,
+       "bind_method": "ip",
+       "capabilities": {
+        "hid": true,
+        "audio": false,
+        "serial": false,
+        "power": false,
+        "screen_capture": false,
+        "clipboard": false,
+        "display_info": false,
+        "metrics": false
+       },
+       "routing": {
+        "hid": "b6-hw._ozma._udp.local.",
+        "stream": "b6-sw._ozma._udp.local.",
+        "audio": "b6-sw._ozma._udp.local."
+       }
+      }
+     ]
+    },
+    "normalized": "{\"nodes\": [{\"id\": \"b6-hw._ozma._udp.local.\", \"hardware_node\": \"b6-hw._ozma._udp.local.\", \"software_node\": \"b6-sw._ozma._udp.local.\", \"reconciled\": true, \"split_network\": false, \"bind_method\": \"ip\", \"capabilities\": {\"hid\": true, \"audio\": false, \"serial\": false, \"power\": false, \"screen_capture\": false, \"clipboard\": false, \"display_info\": false, \"metrics\": false}, \"routing\": {\"hid\": \"b6-hw._ozma._udp.local.\", \"stream\": \"b6-sw._ozma._udp.local.\", \"audio\": \"b6-sw._ozma._udp.local.\"}}]}"
+   }
+  },
+  {
+   "id": "bind-missing",
+   "key": "p1-direct-29",
+   "request": [
+    "POST",
+    "/api/v1/reconciled_nodes/bind",
+    null,
+    {},
+    {}
+   ],
+   "response": {
+    "status": 500,
+    "headers": {
+     "content-length": [
+      "21"
+     ],
+     "content-type": [
+      "text/plain; charset=utf-8"
+     ]
+    },
+    "text": "Internal Server Error",
+    "normalized": "Internal Server Error"
+   }
+  },
+  {
+   "id": "bind",
+   "key": "p1-direct-30",
+   "request": [
+    "POST",
+    "/api/v1/reconciled_nodes/bind",
+    null,
+    {
+     "hardware_node_id": "b6-hw._ozma._udp.local.",
+     "software_node_id": "b6-sw._ozma._udp.local."
+    },
+    {}
+   ],
+   "response": {
+    "status": 200,
+    "headers": {
+     "content-length": [
+      "11"
+     ],
+     "content-type": [
+      "application/json"
+     ]
+    },
+    "text": "{\"ok\":true}",
+    "json": {
+     "ok": true
+    },
+    "normalized": "{\"ok\": true}"
+   }
+  },
+  {
+   "id": "reconciled-after-bind",
+   "key": "p1-direct-31",
+   "request": [
+    "GET",
+    "/api/v1/reconciled_nodes",
+    null,
+    null,
+    {}
+   ],
+   "response": {
+    "status": 200,
+    "headers": {
+     "content-length": [
+      "455"
+     ],
+     "content-type": [
+      "application/json"
+     ]
+    },
+    "text": "{\"nodes\":[{\"id\":\"b6-hw._ozma._udp.local.\",\"hardware_node\":\"b6-hw._ozma._udp.local.\",\"software_node\":\"b6-sw._ozma._udp.local.\",\"reconciled\":true,\"split_network\":false,\"bind_method\":\"explicit\",\"capabilities\":{\"hid\":true,\"audio\":false,\"serial\":false,\"power\":false,\"screen_capture\":false,\"clipboard\":false,\"display_info\":false,\"metrics\":false},\"routing\":{\"hid\":\"b6-hw._ozma._udp.local.\",\"stream\":\"b6-sw._ozma._udp.local.\",\"audio\":\"b6-sw._ozma._udp.local.\"}}]}",
+    "json": {
+     "nodes": [
+      {
+       "id": "b6-hw._ozma._udp.local.",
+       "hardware_node": "b6-hw._ozma._udp.local.",
+       "software_node": "b6-sw._ozma._udp.local.",
+       "reconciled": true,
+       "split_network": false,
+       "bind_method": "explicit",
+       "capabilities": {
+        "hid": true,
+        "audio": false,
+        "serial": false,
+        "power": false,
+        "screen_capture": false,
+        "clipboard": false,
+        "display_info": false,
+        "metrics": false
+       },
+       "routing": {
+        "hid": "b6-hw._ozma._udp.local.",
+        "stream": "b6-sw._ozma._udp.local.",
+        "audio": "b6-sw._ozma._udp.local."
+       }
+      }
+     ]
+    },
+    "normalized": "{\"nodes\": [{\"id\": \"b6-hw._ozma._udp.local.\", \"hardware_node\": \"b6-hw._ozma._udp.local.\", \"software_node\": \"b6-sw._ozma._udp.local.\", \"reconciled\": true, \"split_network\": false, \"bind_method\": \"explicit\", \"capabilities\": {\"hid\": true, \"audio\": false, \"serial\": false, \"power\": false, \"screen_capture\": false, \"clipboard\": false, \"display_info\": false, \"metrics\": false}, \"routing\": {\"hid\": \"b6-hw._ozma._udp.local.\", \"stream\": \"b6-sw._ozma._udp.local.\", \"audio\": \"b6-sw._ozma._udp.local.\"}}]}"
+   }
+  },
+  {
+   "id": "peers-discover",
+   "key": "p1-direct-32",
+   "request": [
+    "GET",
+    "/api/v1/peers/discover",
+    null,
+    null,
+    {}
+   ],
+   "response": {
+    "status": 500,
+    "headers": {
+     "content-length": [
+      "21"
+     ],
+     "content-type": [
+      "text/plain; charset=utf-8"
+     ]
+    },
+    "text": "Internal Server Error",
+    "normalized": "Internal Server Error"
+   }
+  }
+ ],
+ "denied": [
+  {
+   "id": "scan-read-only",
+   "key": "p1-direct-33",
+   "request": [
+    "POST",
+    "/api/v1/auto-configure/scan",
+    null,
+    null,
+    {}
+   ],
+   "response": {
+    "status": 403,
+    "headers": {
+     "content-length": [
+      "75"
+     ],
+     "content-type": [
+      "application/json"
+     ]
+    },
+    "text": "{\"detail\":{\"code\":\"insufficient_scope\",\"message\":\"Scope 'write' required\"}}",
+    "json": {
+     "detail": {
+      "code": "insufficient_scope",
+      "message": "Scope 'write' required"
+     }
+    },
+    "normalized": "{\"detail\": {\"code\": \"insufficient_scope\", \"message\": \"Scope 'write' required\"}}"
+   }
+  },
+  {
+   "id": "bind-read-only",
+   "key": "p1-direct-34",
+   "request": [
+    "POST",
+    "/api/v1/reconciled_nodes/bind",
+    null,
+    {},
+    {}
+   ],
+   "response": {
+    "status": 403,
+    "headers": {
+     "content-length": [
+      "75"
+     ],
+     "content-type": [
+      "application/json"
+     ]
+    },
+    "text": "{\"detail\":{\"code\":\"insufficient_scope\",\"message\":\"Scope 'write' required\"}}",
+    "json": {
+     "detail": {
+      "code": "insufficient_scope",
+      "message": "Scope 'write' required"
+     }
+    },
+    "normalized": "{\"detail\": {\"code\": \"insufficient_scope\", \"message\": \"Scope 'write' required\"}}"
+   }
+  },
+  {
+   "id": "list-unauthenticated",
+   "key": "p1-direct-35",
+   "request": [
+    "GET",
+    "/api/v1/auto-configure/devices",
+    null,
+    null,
+    {}
+   ],
+   "response": {
+    "status": 401,
+    "headers": {
+     "content-length": [
+      "55"
+     ],
+     "content-type": [
+      "application/json"
+     ]
+    },
+    "text": "{\"error\":\"Authentication required\",\"auth_enabled\":true}",
+    "json": {
+     "error": "Authentication required",
+     "auth_enabled": true
+    },
+    "normalized": "{\"error\": \"Authentication required\", \"auth_enabled\": true}"
+   }
+  },
+  {
+   "id": "list-write-only",
+   "key": "p1-direct-36",
+   "request": [
+    "GET",
+    "/api/v1/auto-configure/devices",
+    null,
+    null,
+    {}
+   ],
+   "response": {
+    "status": 403,
+    "headers": {
+     "content-length": [
+      "74"
+     ],
+     "content-type": [
+      "application/json"
+     ]
+    },
+    "text": "{\"detail\":{\"code\":\"insufficient_scope\",\"message\":\"Scope 'read' required\"}}",
+    "json": {
+     "detail": {
+      "code": "insufficient_scope",
+      "message": "Scope 'read' required"
+     }
+    },
+    "normalized": "{\"detail\": {\"code\": \"insufficient_scope\", \"message\": \"Scope 'read' required\"}}"
+   }
+  }
+ ],
+ "probes": [
+  {
+   "id": "head-list",
+   "key": "p1-direct-37",
+   "request": [
+    "HEAD",
+    "/api/v1/auto-configure/devices",
+    null,
+    null,
+    {}
+   ],
+   "response": {
+    "status": 404,
+    "headers": {
+     "content-length": [
+      "22"
+     ],
+     "content-type": [
+      "application/json"
+     ]
+    },
+    "text": "",
+    "normalized": ""
+   }
+  },
+  {
+   "id": "head-get-origin",
+   "key": "p1-direct-38",
+   "request": [
+    "HEAD",
+    "/api/v1/auto-configure/devices/192.168.100.21",
+    null,
+    null,
+    {
+     "origin": "http://example.test"
+    }
+   ],
+   "response": {
+    "status": 404,
+    "headers": {
+     "access-control-allow-origin": [
+      "*"
+     ],
+     "content-length": [
+      "22"
+     ],
+     "content-type": [
+      "application/json"
+     ]
+    },
+    "text": "",
+    "normalized": ""
+   }
+  },
+  {
+   "id": "head-unauthenticated",
+   "key": "p1-direct-39",
+   "request": [
+    "HEAD",
+    "/api/v1/auto-configure/devices",
+    null,
+    null,
+    {}
+   ],
+   "response": {
+    "status": 401,
+    "headers": {
+     "content-length": [
+      "55"
+     ],
+     "content-type": [
+      "application/json"
+     ]
+    },
+    "text": "",
+    "normalized": ""
+   }
+  },
+  {
+   "id": "cors-get",
+   "key": "p1-direct-40",
+   "request": [
+    "GET",
+    "/api/v1/auto-configure/devices",
+    null,
+    null,
+    {
+     "origin": "http://example.test"
+    }
+   ],
+   "response": {
+    "status": 200,
+    "headers": {
+     "access-control-allow-origin": [
+      "*"
+     ],
+     "content-length": [
+      "3165"
+     ],
+     "content-type": [
+      "application/json"
+     ]
+    },
+    "text": "{\"devices\":[{\"ip\":\"192.168.100.21\",\"mac\":\"D4859A000000\",\"hostname\":\"cam-0\",\"vendor\":\"Hikvision\",\"device_type\":\"camera\",\"rtsp_urls\":[\"rtsp://192.168.100.21:554/Streaming/Channels/1\"],\"onvif\":true,\"http_title\":\"IPC\",\"registered\":true,\"registered_node_id\":\"b6cam._ozma._udp.local.\",\"ignored\":false,\"first_seen\":1765800000.0,\"last_seen\":1765800000.0},{\"ip\":\"192.168.100.22\",\"mac\":\"D4859A000001\",\"hostname\":\"cam-1\",\"vendor\":\"Hikvision\",\"device_type\":\"camera\",\"rtsp_urls\":[\"rtsp://192.168.100.22:554/Streaming/Channels/1\"],\"onvif\":true,\"http_title\":\"IPC\",\"registered\":false,\"registered_node_id\":\"\",\"ignored\":false,\"first_seen\":1765800001.0,\"last_seen\":1765800001.0},{\"ip\":\"192.168.100.31\",\"mac\":\"D4859A000002\",\"hostname\":\"cam-2\",\"vendor\":\"Hikvision\",\"device_type\":\"camera\",\"rtsp_urls\":[\"rtsp://192.168.100.31:554/Streaming/Channels/1\"],\"onvif\":true,\"http_title\":\"IPC\",\"registered\":false,\"registered_node_id\":\"\",\"ignored\":false,\"first_seen\":1765800002.0,\"last_seen\":1765800002.0},{\"ip\":\"192.168.100.32\",\"mac\":\"D4859A000003\",\"hostname\":\"cam-3\",\"vendor\":\"Hikvision\",\"device_type\":\"camera\",\"rtsp_urls\":[\"rtsp://192.168.100.32:554/Streaming/Channels/1\"],\"onvif\":true,\"http_title\":\"IPC\",\"registered\":false,\"registered_node_id\":\"\",\"ignored\":false,\"first_seen\":1765800003.0,\"last_seen\":1765800003.0},{\"ip\":\"192.168.100.33\",\"mac\":\"D4859A000004\",\"hostname\":\"cam-4\",\"vendor\":\"Hikvision\",\"device_type\":\"camera\",\"rtsp_urls\":[\"rtsp://192.168.100.33:554/Streaming/Channels/1\"],\"onvif\":true,\"http_title\":\"IPC\",\"registered\":false,\"registered_node_id\":\"\",\"ignored\":false,\"first_seen\":1765800004.0,\"last_seen\":1765800004.0},{\"ip\":\"192.168.100.34\",\"mac\":\"D4859A000005\",\"hostname\":\"cam-5\",\"vendor\":\"Hikvision\",\"device_type\":\"camera\",\"rtsp_urls\":[\"rtsp://192.168.100.34:554/Streaming/Channels/1\"],\"onvif\":true,\"http_title\":\"IPC\",\"registered\":false,\"registered_node_id\":\"\",\"ignored\":false,\"first_seen\":1765800005.0,\"last_seen\":1765800005.0},{\"ip\":\"192.168.100.35\",\"mac\":\"D4859A000006\",\"hostname\":\"cam-6\",\"vendor\":\"Hikvision\",\"device_type\":\"camera\",\"rtsp_urls\":[\"rtsp://192.168.100.35:554/Streaming/Channels/1\"],\"onvif\":true,\"http_title\":\"IPC\",\"registered\":false,\"registered_node_id\":\"\",\"ignored\":false,\"first_seen\":1765800006.0,\"last_seen\":1765800006.0},{\"ip\":\"192.168.100.36\",\"mac\":\"D4859A000007\",\"hostname\":\"cam-7\",\"vendor\":\"Hikvision\",\"device_type\":\"camera\",\"rtsp_urls\":[\"rtsp://192.168.100.36:554/Streaming/Channels/1\"],\"onvif\":true,\"http_title\":\"IPC\",\"registered\":false,\"registered_node_id\":\"\",\"ignored\":false,\"first_seen\":1765800007.0,\"last_seen\":1765800007.0},{\"ip\":\"192.168.100.37\",\"mac\":\"D4859A000008\",\"hostname\":\"cam-8\",\"vendor\":\"Hikvision\",\"device_type\":\"camera\",\"rtsp_urls\":[\"rtsp://192.168.100.37:554/Streaming/Channels/1\"],\"onvif\":true,\"http_title\":\"IPC\",\"registered\":false,\"registered_node_id\":\"\",\"ignored\":false,\"first_seen\":1765800008.0,\"last_seen\":1765800008.0},{\"ip\":\"192.168.100.38\",\"mac\":\"D4859A000009\",\"hostname\":\"cam-9\",\"vendor\":\"Hikvision\",\"device_type\":\"camera\",\"rtsp_urls\":[\"rtsp://192.168.100.38:554/Streaming/Channels/1\"],\"onvif\":true,\"http_title\":\"IPC\",\"registered\":false,\"registered_node_id\":\"\",\"ignored\":false,\"first_seen\":1765800009.0,\"last_seen\":1765800009.0}]}",
+    "json": {
+     "devices": [
+      {
+       "ip": "192.168.100.21",
+       "mac": "D4859A000000",
+       "hostname": "cam-0",
+       "vendor": "Hikvision",
+       "device_type": "camera",
+       "rtsp_urls": [
+        "rtsp://192.168.100.21:554/Streaming/Channels/1"
+       ],
+       "onvif": true,
+       "http_title": "IPC",
+       "registered": true,
+       "registered_node_id": "b6cam._ozma._udp.local.",
+       "ignored": false,
+       "first_seen": 1765800000.0,
+       "last_seen": 1765800000.0
+      },
+      {
+       "ip": "192.168.100.22",
+       "mac": "D4859A000001",
+       "hostname": "cam-1",
+       "vendor": "Hikvision",
+       "device_type": "camera",
+       "rtsp_urls": [
+        "rtsp://192.168.100.22:554/Streaming/Channels/1"
+       ],
+       "onvif": true,
+       "http_title": "IPC",
+       "registered": false,
+       "registered_node_id": "",
+       "ignored": false,
+       "first_seen": 1765800001.0,
+       "last_seen": 1765800001.0
+      },
+      {
+       "ip": "192.168.100.31",
+       "mac": "D4859A000002",
+       "hostname": "cam-2",
+       "vendor": "Hikvision",
+       "device_type": "camera",
+       "rtsp_urls": [
+        "rtsp://192.168.100.31:554/Streaming/Channels/1"
+       ],
+       "onvif": true,
+       "http_title": "IPC",
+       "registered": false,
+       "registered_node_id": "",
+       "ignored": false,
+       "first_seen": 1765800002.0,
+       "last_seen": 1765800002.0
+      },
+      {
+       "ip": "192.168.100.32",
+       "mac": "D4859A000003",
+       "hostname": "cam-3",
+       "vendor": "Hikvision",
+       "device_type": "camera",
+       "rtsp_urls": [
+        "rtsp://192.168.100.32:554/Streaming/Channels/1"
+       ],
+       "onvif": true,
+       "http_title": "IPC",
+       "registered": false,
+       "registered_node_id": "",
+       "ignored": false,
+       "first_seen": 1765800003.0,
+       "last_seen": 1765800003.0
+      },
+      {
+       "ip": "192.168.100.33",
+       "mac": "D4859A000004",
+       "hostname": "cam-4",
+       "vendor": "Hikvision",
+       "device_type": "camera",
+       "rtsp_urls": [
+        "rtsp://192.168.100.33:554/Streaming/Channels/1"
+       ],
+       "onvif": true,
+       "http_title": "IPC",
+       "registered": false,
+       "registered_node_id": "",
+       "ignored": false,
+       "first_seen": 1765800004.0,
+       "last_seen": 1765800004.0
+      },
+      {
+       "ip": "192.168.100.34",
+       "mac": "D4859A000005",
+       "hostname": "cam-5",
+       "vendor": "Hikvision",
+       "device_type": "camera",
+       "rtsp_urls": [
+        "rtsp://192.168.100.34:554/Streaming/Channels/1"
+       ],
+       "onvif": true,
+       "http_title": "IPC",
+       "registered": false,
+       "registered_node_id": "",
+       "ignored": false,
+       "first_seen": 1765800005.0,
+       "last_seen": 1765800005.0
+      },
+      {
+       "ip": "192.168.100.35",
+       "mac": "D4859A000006",
+       "hostname": "cam-6",
+       "vendor": "Hikvision",
+       "device_type": "camera",
+       "rtsp_urls": [
+        "rtsp://192.168.100.35:554/Streaming/Channels/1"
+       ],
+       "onvif": true,
+       "http_title": "IPC",
+       "registered": false,
+       "registered_node_id": "",
+       "ignored": false,
+       "first_seen": 1765800006.0,
+       "last_seen": 1765800006.0
+      },
+      {
+       "ip": "192.168.100.36",
+       "mac": "D4859A000007",
+       "hostname": "cam-7",
+       "vendor": "Hikvision",
+       "device_type": "camera",
+       "rtsp_urls": [
+        "rtsp://192.168.100.36:554/Streaming/Channels/1"
+       ],
+       "onvif": true,
+       "http_title": "IPC",
+       "registered": false,
+       "registered_node_id": "",
+       "ignored": false,
+       "first_seen": 1765800007.0,
+       "last_seen": 1765800007.0
+      },
+      {
+       "ip": "192.168.100.37",
+       "mac": "D4859A000008",
+       "hostname": "cam-8",
+       "vendor": "Hikvision",
+       "device_type": "camera",
+       "rtsp_urls": [
+        "rtsp://192.168.100.37:554/Streaming/Channels/1"
+       ],
+       "onvif": true,
+       "http_title": "IPC",
+       "registered": false,
+       "registered_node_id": "",
+       "ignored": false,
+       "first_seen": 1765800008.0,
+       "last_seen": 1765800008.0
+      },
+      {
+       "ip": "192.168.100.38",
+       "mac": "D4859A000009",
+       "hostname": "cam-9",
+       "vendor": "Hikvision",
+       "device_type": "camera",
+       "rtsp_urls": [
+        "rtsp://192.168.100.38:554/Streaming/Channels/1"
+       ],
+       "onvif": true,
+       "http_title": "IPC",
+       "registered": false,
+       "registered_node_id": "",
+       "ignored": false,
+       "first_seen": 1765800009.0,
+       "last_seen": 1765800009.0
+      }
+     ]
+    },
+    "normalized": "{\"devices\": [{\"ip\": \"192.168.100.21\", \"mac\": \"D4859A000000\", \"hostname\": \"cam-0\", \"vendor\": \"Hikvision\", \"device_type\": \"camera\", \"rtsp_urls\": [\"rtsp://192.168.100.21:554/Streaming/Channels/1\"], \"onvif\": true, \"http_title\": \"IPC\", \"registered\": true, \"registered_node_id\": \"b6cam._ozma._udp.local.\", \"ignored\": false, \"first_seen\": 1765800000.0, \"last_seen\": 1765800000.0}, {\"ip\": \"192.168.100.22\", \"mac\": \"D4859A000001\", \"hostname\": \"cam-1\", \"vendor\": \"Hikvision\", \"device_type\": \"camera\", \"rtsp_urls\": [\"rtsp://192.168.100.22:554/Streaming/Channels/1\"], \"onvif\": true, \"http_title\": \"IPC\", \"registered\": false, \"registered_node_id\": \"\", \"ignored\": false, \"first_seen\": 1765800001.0, \"last_seen\": 1765800001.0}, {\"ip\": \"192.168.100.31\", \"mac\": \"D4859A000002\", \"hostname\": \"cam-2\", \"vendor\": \"Hikvision\", \"device_type\": \"camera\", \"rtsp_urls\": [\"rtsp://192.168.100.31:554/Streaming/Channels/1\"], \"onvif\": true, \"http_title\": \"IPC\", \"registered\": false, \"registered_node_id\": \"\", \"ignored\": false, \"first_seen\": 1765800002.0, \"last_seen\": 1765800002.0}, {\"ip\": \"192.168.100.32\", \"mac\": \"D4859A000003\", \"hostname\": \"cam-3\", \"vendor\": \"Hikvision\", \"device_type\": \"camera\", \"rtsp_urls\": [\"rtsp://192.168.100.32:554/Streaming/Channels/1\"], \"onvif\": true, \"http_title\": \"IPC\", \"registered\": false, \"registered_node_id\": \"\", \"ignored\": false, \"first_seen\": 1765800003.0, \"last_seen\": 1765800003.0}, {\"ip\": \"192.168.100.33\", \"mac\": \"D4859A000004\", \"hostname\": \"cam-4\", \"vendor\": \"Hikvision\", \"device_type\": \"camera\", \"rtsp_urls\": [\"rtsp://192.168.100.33:554/Streaming/Channels/1\"], \"onvif\": true, \"http_title\": \"IPC\", \"registered\": false, \"registered_node_id\": \"\", \"ignored\": false, \"first_seen\": 1765800004.0, \"last_seen\": 1765800004.0}, {\"ip\": \"192.168.100.34\", \"mac\": \"D4859A000005\", \"hostname\": \"cam-5\", \"vendor\": \"Hikvision\", \"device_type\": \"camera\", \"rtsp_urls\": [\"rtsp://192.168.100.34:554/Streaming/Channels/1\"], \"onvif\": true, \"http_title\": \"IPC\", \"registered\": false, \"registered_node_id\": \"\", \"ignored\": false, \"first_seen\": 1765800005.0, \"last_seen\": 1765800005.0}, {\"ip\": \"192.168.100.35\", \"mac\": \"D4859A000006\", \"hostname\": \"cam-6\", \"vendor\": \"Hikvision\", \"device_type\": \"camera\", \"rtsp_urls\": [\"rtsp://192.168.100.35:554/Streaming/Channels/1\"], \"onvif\": true, \"http_title\": \"IPC\", \"registered\": false, \"registered_node_id\": \"\", \"ignored\": false, \"first_seen\": 1765800006.0, \"last_seen\": 1765800006.0}, {\"ip\": \"192.168.100.36\", \"mac\": \"D4859A000007\", \"hostname\": \"cam-7\", \"vendor\": \"Hikvision\", \"device_type\": \"camera\", \"rtsp_urls\": [\"rtsp://192.168.100.36:554/Streaming/Channels/1\"], \"onvif\": true, \"http_title\": \"IPC\", \"registered\": false, \"registered_node_id\": \"\", \"ignored\": false, \"first_seen\": 1765800007.0, \"last_seen\": 1765800007.0}, {\"ip\": \"192.168.100.37\", \"mac\": \"D4859A000008\", \"hostname\": \"cam-8\", \"vendor\": \"Hikvision\", \"device_type\": \"camera\", \"rtsp_urls\": [\"rtsp://192.168.100.37:554/Streaming/Channels/1\"], \"onvif\": true, \"http_title\": \"IPC\", \"registered\": false, \"registered_node_id\": \"\", \"ignored\": false, \"first_seen\": 1765800008.0, \"last_seen\": 1765800008.0}, {\"ip\": \"192.168.100.38\", \"mac\": \"D4859A000009\", \"hostname\": \"cam-9\", \"vendor\": \"Hikvision\", \"device_type\": \"camera\", \"rtsp_urls\": [\"rtsp://192.168.100.38:554/Streaming/Channels/1\"], \"onvif\": true, \"http_title\": \"IPC\", \"registered\": false, \"registered_node_id\": \"\", \"ignored\": false, \"first_seen\": 1765800009.0, \"last_seen\": 1765800009.0}]}"
+   }
+  },
+  {
+   "id": "cors-404",
+   "key": "p1-direct-41",
+   "request": [
+    "GET",
+    "/api/v1/auto-configure/devices/192.168.100.99",
+    null,
+    null,
+    {
+     "origin": "http://example.test"
+    }
+   ],
+   "response": {
+    "status": 404,
+    "headers": {
+     "access-control-allow-origin": [
+      "*"
+     ],
+     "content-length": [
+      "40"
+     ],
+     "content-type": [
+      "application/json"
+     ]
+    },
+    "text": "{\"detail\":\"No device at 192.168.100.99\"}",
+    "json": {
+     "detail": "No device at 192.168.100.99"
+    },
+    "normalized": "{\"detail\": \"No device at 192.168.100.99\"}"
+   }
+  },
+  {
+   "id": "cors-401",
+   "key": "p1-direct-42",
+   "request": [
+    "GET",
+    "/api/v1/auto-configure/devices",
+    null,
+    null,
+    {
+     "origin": "http://example.test"
+    }
+   ],
+   "response": {
+    "status": 401,
+    "headers": {
+     "content-length": [
+      "55"
+     ],
+     "content-type": [
+      "application/json"
+     ]
+    },
+    "text": "{\"error\":\"Authentication required\",\"auth_enabled\":true}",
+    "json": {
+     "error": "Authentication required",
+     "auth_enabled": true
+    },
+    "normalized": "{\"error\": \"Authentication required\", \"auth_enabled\": true}"
+   }
+  },
+  {
+   "id": "cors-500",
+   "key": "p1-direct-43",
+   "request": [
+    "POST",
+    "/api/v1/reconciled_nodes/bind",
+    null,
+    {},
+    {
+     "origin": "http://example.test"
+    }
+   ],
+   "response": {
+    "status": 500,
+    "headers": {
+     "content-length": [
+      "21"
+     ],
+     "content-type": [
+      "text/plain; charset=utf-8"
+     ]
+    },
+    "text": "Internal Server Error",
+    "normalized": "Internal Server Error"
+   }
+  },
+  {
+   "id": "preflight",
+   "key": "p1-direct-44",
+   "request": [
+    "OPTIONS",
+    "/api/v1/auto-configure/scan",
+    null,
+    null,
+    {
+     "origin": "http://example.test",
+     "access-control-request-method": "POST",
+     "access-control-request-headers": "X-A"
+    }
+   ],
+   "response": {
+    "status": 401,
+    "headers": {
+     "content-length": [
+      "55"
+     ],
+     "content-type": [
+      "application/json"
+     ]
+    },
+    "text": "{\"error\":\"Authentication required\",\"auth_enabled\":true}",
+    "json": {
+     "error": "Authentication required",
+     "auth_enabled": true
+    },
+    "normalized": "{\"error\": \"Authentication required\", \"auth_enabled\": true}"
+   }
+  },
+  {
+   "id": "preflight-bad-method",
+   "key": "p1-direct-45",
+   "request": [
+    "OPTIONS",
+    "/api/v1/auto-configure/scan",
+    null,
+    null,
+    {
+     "origin": "http://example.test",
+     "access-control-request-method": "DELETE",
+     "access-control-request-headers": "X-A"
+    }
+   ],
+   "response": {
+    "status": 401,
+    "headers": {
+     "content-length": [
+      "55"
+     ],
+     "content-type": [
+      "application/json"
+     ]
+    },
+    "text": "{\"error\":\"Authentication required\",\"auth_enabled\":true}",
+    "json": {
+     "error": "Authentication required",
+     "auth_enabled": true
+    },
+    "normalized": "{\"error\": \"Authentication required\", \"auth_enabled\": true}"
+   }
+  },
+  {
+   "id": "options-not-preflight",
+   "key": "p1-direct-46",
+   "request": [
+    "OPTIONS",
+    "/api/v1/auto-configure/scan",
+    null,
+    null,
+    {}
+   ],
+   "response": {
+    "status": 405,
+    "headers": {
+     "content-length": [
+      "31"
+     ],
+     "content-type": [
+      "application/json"
+     ]
+    },
+    "text": "{\"detail\":\"Method Not Allowed\"}",
+    "json": {
+     "detail": "Method Not Allowed"
+    },
+    "normalized": "{\"detail\": \"Method Not Allowed\"}"
+   }
+  },
+  {
+   "id": "delete-not-listed",
+   "key": "p1-direct-47",
+   "request": [
+    "DELETE",
+    "/api/v1/peers/discover",
+    null,
+    null,
+    {}
+   ],
+   "response": {
+    "status": 403,
+    "headers": {
+     "content-length": [
+      "75"
+     ],
+     "content-type": [
+      "application/json"
+     ]
+    },
+    "text": "{\"detail\":{\"code\":\"insufficient_scope\",\"message\":\"Scope 'admin' required\"}}",
+    "json": {
+     "detail": {
+      "code": "insufficient_scope",
+      "message": "Scope 'admin' required"
+     }
+    },
+    "normalized": "{\"detail\": {\"code\": \"insufficient_scope\", \"message\": \"Scope 'admin' required\"}}"
+   }
+  }
+ ],
+ "$comment": "Captured by gate/b6_gate.py series from controller/main.py served directly (uvicorn) in the B6 gate sandbox, auth on, auto-configure state from b6_gate.py devices. Volatile values are scrubbed (D2)."
+}

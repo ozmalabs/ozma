@@ -58,6 +58,7 @@ impl SecretServiceConnectSessionStore {
             refresh_token: Some(refresh_token),
             expires_in,
             service_origin: Some(service_origin.to_owned()),
+            authenticated_at_ms: None,
         };
         let bytes = Zeroizing::new(
             serde_json::to_vec(&record).map_err(|_| store_unavailable("encode account session"))?,
@@ -175,6 +176,8 @@ struct SessionRecord {
     access_token: Option<String>,
     refresh_token: Option<String>,
     expires_in: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    authenticated_at_ms: Option<u64>,
     #[serde(default)]
     service_origin: Option<String>,
 }

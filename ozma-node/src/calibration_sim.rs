@@ -38,11 +38,28 @@ pub struct CandidateScore {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "status", rename_all = "snake_case")]
+#[serde(remote = "Self", tag = "status", rename_all = "snake_case")]
 pub enum Discovery {
     Identified { emitter_id: String, confidence: f64 },
     Ambiguous { candidates: Vec<CandidateScore> },
     Unknown,
+}
+
+// Deserialized through `serde_json::Value`: serde buffers internally tagged,
+// untagged and flattened input, and with serde_json `arbitrary_precision`
+// (enabled workspace-wide) buffered floats arrive as maps that no `f32`/`f64`
+// field accepts. `remote = "Self"` keeps the derived code as inherent fns.
+impl<'de> serde::Deserialize<'de> for Discovery {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        Discovery::deserialize(value).map_err(serde::de::Error::custom)
+    }
+}
+
+impl serde::Serialize for Discovery {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        Discovery::serialize(self, serializer)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

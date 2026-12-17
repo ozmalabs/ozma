@@ -1,0 +1,34 @@
+{
+  "scenario": "12-node-removal",
+  "steps": [
+    {
+      "step": 5,
+      "fix": "D9",
+      "kinds": [],
+      "baseline": "Removing the active node clears focus but publishes only node.offline.",
+      "candidate": "node.removed then focus.changed (core-only extra topic, so the harness filters it; checked here).",
+      "expect": [[["response", "was_present"], true]],
+      "events_include": ["org.ozma.controller.core.node.removed", "org.ozma.controller.core.focus.changed"]
+    },
+    {
+      "step": 6,
+      "fix": "D9",
+      "kinds": [],
+      "baseline": "Focus is cleared.",
+      "candidate": "Same.",
+      "expect": [[["response", "body", "active_node_id"], null]]
+    },
+    {
+      "step": 7,
+      "fix": "D8",
+      "kinds": ["status"],
+      "baseline": "404: token routes require a registered node.",
+      "candidate": "The kept token's metadata is served for the absent node.",
+      "expect": [
+        [["response", "status"], 200],
+        [["response", "body", "configured"], true],
+        [["response", "body", "source"], "registration"]
+      ]
+    }
+  ]
+}

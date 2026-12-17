@@ -1,0 +1,43 @@
+[package]
+name = "ozma-capability"
+version = "0.1.0"
+edition = "2021"
+description = "Controller capability contract (org.ozma.controller-capability/1, org.ozma.capability-wire/1): types, host, transports, client and axum edge adapter."
+license = "AGPL-3.0-only"
+
+[dependencies]
+# Candidate SDK crates from the `controller-migration/a5-shared-crates` branch
+# (sdk-a5 at 92d81b1). Development path dependencies only: they stay candidates
+# until the SDK provenance review and two-consumer validation pass, after which
+# these become versioned dependencies on a reviewed SDK release. The paths are
+# relative to the B1 worktree layout (`ozma-wt/ozma-b1` next to `ozma-wt/sdk-a5`).
+ozma-broker-contracts = { path = "../../sdk-a5/rust/crates/ozma-broker-contracts" }
+ozma-peer-credentials = { path = "../../sdk-a5/rust/crates/ozma-peer-credentials" }
+ozma-crypto-suite = { path = "../../sdk-a5/rust/crates/ozma-crypto-suite" }
+
+async-trait = { workspace = true }
+axum = { workspace = true, features = ["ws"] }
+base64 = { workspace = true }
+bytes = { workspace = true }
+futures-util = { workspace = true }
+getrandom = { workspace = true }
+libc = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tower = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+http-body-util = { workspace = true }
+tracing-subscriber = { workspace = true }
+# B5 suites: schema-check the RPC and event payloads the stubs exchange.
+jsonschema = { version = "0.64", default-features = false }
+
+# C7: `ozma-controller/tests/b5_real_core.rs` builds the B5 suites with
+# `cfg(b5_real_core)` (its build script) to run them against the real core.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(b5_real_core)'] }

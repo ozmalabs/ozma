@@ -388,7 +388,12 @@ pub enum ShaderUniformKind {
 }
 
 /// Typed value carried by a [`ShaderUniform`].
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+///
+/// Serialized untagged. Deserialization is written by hand: a derived
+/// untagged enum buffers its input, and with serde_json
+/// `arbitrary_precision` (enabled workspace-wide) buffered floats arrive as
+/// maps and match no variant.
+#[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(untagged)]
 pub enum ShaderUniformValue {
     /// Boolean uniform.
@@ -405,6 +410,41 @@ pub enum ShaderUniformValue {
     Vec4([f64; 4]),
     /// String / color uniform.
     Text(String),
+}
+
+impl<'de> Deserialize<'de> for ShaderUniformValue {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        fn vector<const N: usize>(items: &[Value]) -> Option<[f64; N]> {
+            let mut out = [0.0; N];
+            for (slot, item) in out.iter_mut().zip(items) {
+                *slot = item.as_f64()?;
+            }
+            Some(out)
+        }
+        // Same variant order as the untagged derive: bool, i64, f64,
+        // vec2..vec4, string.
+        let value = Value::deserialize(deserializer)?;
+        let parsed = match &value {
+            Value::Bool(b) => Some(Self::Bool(*b)),
+            Value::Number(n) => n
+                .as_i64()
+                .map(Self::Int)
+                .or_else(|| n.as_f64().map(Self::Float)),
+            Value::Array(items) => match items.len() {
+                2 => vector(items).map(Self::Vec2),
+                3 => vector(items).map(Self::Vec3),
+                4 => vector(items).map(Self::Vec4),
+                _ => None,
+            },
+            Value::String(text) => Some(Self::Text(text.clone())),
+            Value::Null | Value::Object(_) => None,
+        };
+        parsed.ok_or_else(|| {
+            serde::de::Error::custom(
+                "data did not match any variant of untagged enum ShaderUniformValue",
+            )
+        })
+    }
 }
 
 impl ShaderUniformValue {

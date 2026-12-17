@@ -294,6 +294,86 @@ class TestSubscriptionRegistry:
 
 # ── Event Router Tests ────────────────────────────────────────────────────────
 
+class TestGraphQLPumpFanout:
+    async def test_shared_pump_event_fanout_does_not_consume_app_state_queue(self):
+        from controller.gql.subscriptions import (
+            _subscription_registry,
+            route_event,
+        )
+
+        queue = asyncio.Queue()
+        await _subscription_registry.register("pump-fanout", queue, "node")
+        event = {
+            "type": "org.ozma.controller.core.node.registered",
+            "node": {"id": "node-1"},
+        }
+        try:
+            await route_event(event)
+            assert queue.get_nowait() is event
+        finally:
+            await _subscription_registry.unregister("pump-fanout")
+
+    async def test_core_events_bypass_shared_pump_graphql_routing(self):
+        from controller.gql.subscriptions import (
+            CoreDispatchedEvent,
+            CORE_FOCUS_CHANGED,
+            CORE_NODE_REGISTERED,
+            CORE_USER_CREATED,
+            CORE_USER_DELETED,
+            _subscription_registry,
+            is_core_graphql_event,
+            route_core_event,
+        )
+
+        assert is_core_graphql_event(CORE_NODE_REGISTERED)
+        assert is_core_graphql_event(CORE_FOCUS_CHANGED)
+        assert is_core_graphql_event(CORE_USER_CREATED)
+        assert is_core_graphql_event(CORE_USER_DELETED)
+        assert not is_core_graphql_event("org.ozma.controller.core.user.created")
+        assert not is_core_graphql_event("scenario.activated")
+
+        queue = asyncio.Queue()
+        await _subscription_registry.register("direct-core", queue)
+        event = {"type": CORE_FOCUS_CHANGED, "active_node_id": "node-2"}
+        try:
+            await route_core_event(event)
+            assert queue.get_nowait() is event
+
+            user_event = {"type": CORE_USER_CREATED, "user": {"id": "u-1"}}
+            assert await route_core_event(user_event) is True
+            assert queue.get_nowait() is user_event
+            assert is_core_graphql_event(user_event["type"])
+            deleted_user_event = {"type": CORE_USER_DELETED, "user_id": "u-1"}
+            assert await route_core_event(deleted_user_event) is True
+            assert queue.get_nowait() is deleted_user_event
+            assert is_core_graphql_event(deleted_user_event["type"])
+            assert await route_core_event({"type": "unhandled.core.topic"}) is False
+
+            # Only marked core copies are suppressed. Same-shaped events from
+            # the direct-Python rollback must keep their historical GraphQL path.
+            from controller.gql.subscriptions import start_event_router, stop_event_router
+
+            state = MagicMock()
+            state.events = asyncio.Queue()
+            start_event_router(state)
+            core_copy = CoreDispatchedEvent(user_event)
+            await state.events.put(core_copy)
+            await asyncio.sleep(0)
+            await asyncio.sleep(0)
+            assert queue.empty()
+            assert "core_graphql_dispatched" not in core_copy
+            assert core_copy.core_graphql_dispatched is True
+
+            rollback_event = {"type": "user.created", "user": {"id": "py-user"}}
+            await state.events.put(rollback_event)
+            await asyncio.sleep(0)
+            await asyncio.sleep(0)
+            assert queue.get_nowait() is rollback_event
+            stop_event_router()
+        finally:
+            await _subscription_registry.unregister("direct-core")
+
+
 class TestEventRouter:
     async def test_start_and_stop_event_router(self, state):
         from controller.gql.subscriptions import start_event_router, stop_event_router
@@ -447,7 +527,106 @@ class TestNodeStateChanged:
         assert len(results) >= 2
         assert results[-1].id == "new-node"
 
-        stop_event_router()
+    async def test_node_state_subscription_yields_core_node_registration(self, state):
+        """Core registry topics must reach GraphQL node subscribers."""
+        from controller.gql.subscriptions import (
+            CORE_NODE_REGISTERED,
+            Subscription,
+            route_core_event,
+            start_event_router,
+            stop_event_router,
+        )
+
+        state.core_event_dispatch = route_core_event
+        start_event_router(state)
+        subscription = Subscription()
+        info = MagicMock()
+        info.context = {"state": state}
+        stream = subscription.nodeStateChanged(info)
+        next_node = asyncio.create_task(anext(stream))
+        try:
+            await asyncio.sleep(0.01)
+            await state.core_event_dispatch({
+                "type": CORE_NODE_REGISTERED,
+                "new": True,
+                "node": {
+                    "id": "core-node",
+                    "host": "192.0.2.5",
+                    "port": 7331,
+                    "role": "compute",
+                    "hw": "ozma-node",
+                    "fw_version": "1.0",
+                    "proto_version": 1,
+                    "capabilities": [],
+                    "machine_class": "workstation",
+                    "last_seen": 1234567890.0,
+                    "hid_active": True,
+                },
+            })
+
+            node = await asyncio.wait_for(next_node, timeout=0.5)
+            assert node.id == "core-node"
+            assert node.active is True
+        finally:
+            if not next_node.done():
+                next_node.cancel()
+                await asyncio.gather(next_node, return_exceptions=True)
+            await stream.aclose()
+            stop_event_router()
+    async def test_core_focus_change_updates_previous_and_active_nodes(self, state):
+        """Core focus changes publish both affected node states to GraphQL."""
+        from controller.gql.subscriptions import (
+            CORE_FOCUS_CHANGED,
+            Subscription,
+            route_core_event,
+            start_event_router,
+            stop_event_router,
+        )
+        from controller.state import NodeInfo
+
+        state.nodes = {
+            node_id: NodeInfo(
+                id=node_id,
+                host=f"192.0.2.{index}",
+                port=7331,
+                role="compute",
+                hw="ozma-node",
+                fw_version="1.0",
+                proto_version=1,
+                capabilities=[],
+                machine_class="workstation",
+            )
+            for index, node_id in enumerate(("node-a", "node-b"), start=10)
+        }
+        state.active_node_id = "node-b"
+        state.core_event_dispatch = route_core_event
+        start_event_router(state)
+        subscription = Subscription()
+        info = MagicMock()
+        info.context = {"state": state}
+        stream = subscription.nodeStateChanged(info)
+        results = []
+        try:
+            async def receive_focus_updates():
+                await anext(stream)  # initial node-a
+                await anext(stream)  # initial node-b
+                await state.core_event_dispatch({
+                    "type": CORE_FOCUS_CHANGED,
+                    "previous_node_id": "node-a",
+                    "active_node_id": "node-b",
+                    "scenario_id": None,
+                })
+                results.append(await asyncio.wait_for(anext(stream), timeout=0.5))
+                results.append(await asyncio.wait_for(anext(stream), timeout=0.5))
+
+            await receive_focus_updates()
+            assert [(node.id, node.active) for node in results] == [
+                ("node-a", False),
+                ("node-b", True),
+            ]
+        finally:
+            await stream.aclose()
+            stop_event_router()
 
 
 # ── scenarioActivated Subscription Tests ──────────────────────────────────────

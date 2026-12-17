@@ -1,0 +1,25 @@
+{
+  "name": "c3-02-heartbeat-token-auth",
+  "profile": "auth",
+  "description": "N3 candidate-only steps with auth enabled: the heartbeat carries the node bearer; the node's own token is accepted, no bearer is accepted for liveness, a revoked token gets 401 node_token_revoked (with ozma-node-action: drop-token, checked in tests/heartbeat_token.rs since the harness records no response headers), a superseded or another node's token gets 401 node_credential_required, and an unknown node gets 404 whatever the bearer.",
+  "steps": [
+    {"name": "register hardware without api_token", "method": "POST", "path": "/api/v1/nodes/register", "body_ref": "hardware", "body_patch": {"api_token": null}, "capture": {"hw_token": "body.node_enrollment_token"}, "expect": {"status": 200, "body.node_enrollment_token_returned_once": true}},
+    {"name": "register vm without api_token", "method": "POST", "path": "/api/v1/nodes/register", "body_ref": "vm", "body_patch": {"api_token": null}, "capture": {"vm_token": "body.node_enrollment_token"}, "expect": {"status": 200, "body.node_enrollment_token_returned_once": true}},
+    {"name": "admin login", "do": "login", "password": "replay-admin-password-0", "as": "admin_jwt", "expect": {"status": 200}},
+    {"name": "N3: heartbeat with the node's own token", "method": "POST", "path": "/api/v1/nodes/heartbeat", "json": {"node_id": "hw-1._ozma._udp.local."}, "headers": {"Authorization": "Bearer ${hw_token}"}, "expect": {"status": 200, "body.ok": true}},
+    {"name": "N3: heartbeat without a bearer is accepted for liveness", "method": "POST", "path": "/api/v1/nodes/heartbeat", "json": {"node_id": "hw-1._ozma._udp.local."}, "expect": {"status": 200, "body.ok": true}},
+    {"name": "N3: another node's token is compared with this node's token only", "method": "POST", "path": "/api/v1/nodes/heartbeat", "json": {"node_id": "hw-1._ozma._udp.local."}, "headers": {"Authorization": "Bearer ${vm_token}"}, "expect": {"status": 401, "body.detail.code": "node_credential_required"}},
+    {"name": "N3: a garbage token gets the same answer", "method": "POST", "path": "/api/v1/nodes/heartbeat", "json": {"node_id": "hw-1._ozma._udp.local."}, "headers": {"Authorization": "Bearer not-a-node-token"}, "expect": {"status": 401, "body.detail.code": "node_credential_required"}},
+    {"name": "revoke hardware token", "method": "DELETE", "path": "/api/v1/nodes/hw-1._ozma._udp.local./token", "auth": "admin_jwt", "expect": {"status": 200, "body.cleared": true}},
+    {"name": "N3: heartbeat with the revoked token", "method": "POST", "path": "/api/v1/nodes/heartbeat", "json": {"node_id": "hw-1._ozma._udp.local."}, "headers": {"Authorization": "Bearer ${hw_token}"}, "expect": {"status": 401, "body.detail.code": "node_token_revoked"}},
+    {"name": "N3: a revoked node without a bearer keeps its liveness", "method": "POST", "path": "/api/v1/nodes/heartbeat", "json": {"node_id": "hw-1._ozma._udp.local."}, "expect": {"status": 200, "body.ok": true}},
+    {"name": "D1: re-registration after the revoked heartbeat mints nothing", "method": "POST", "path": "/api/v1/nodes/register", "body_ref": "hardware", "body_patch": {"api_token": null}, "expect": {"status": 200, "body.node_enrollment_token": null, "body.node_enrollment_token_required": true}},
+    {"name": "admin rotates the token", "method": "PUT", "path": "/api/v1/nodes/hw-1._ozma._udp.local./token", "auth": "admin_jwt", "json": {}, "capture": {"hw_rotated": "body.token"}, "expect": {"status": 200, "body.revoked": false}},
+    {"name": "N3: the revoked token is still rejected after rotation", "method": "POST", "path": "/api/v1/nodes/heartbeat", "json": {"node_id": "hw-1._ozma._udp.local."}, "headers": {"Authorization": "Bearer ${hw_token}"}, "expect": {"status": 401, "body.detail.code": "node_credential_required"}},
+    {"name": "N3: the rotated token is accepted", "method": "POST", "path": "/api/v1/nodes/heartbeat", "json": {"node_id": "hw-1._ozma._udp.local."}, "headers": {"Authorization": "Bearer ${hw_rotated}"}, "expect": {"status": 200, "body.ok": true}},
+    {"name": "N3: unknown node is 404 with a bearer", "method": "POST", "path": "/api/v1/nodes/heartbeat", "json": {"node_id": "ghost-9._ozma._udp.local."}, "headers": {"Authorization": "Bearer ${vm_token}"}, "expect": {"status": 404, "body.detail": "Node not found"}},
+    {"name": "N3: heartbeat verdicts survive a restart", "do": "restart"},
+    {"name": "N3: the revoked token is rejected after the restart", "method": "POST", "path": "/api/v1/nodes/heartbeat", "json": {"node_id": "hw-1._ozma._udp.local."}, "headers": {"Authorization": "Bearer ${hw_token}"}, "expect": {"status": 401, "body.detail.code": "node_credential_required"}},
+    {"name": "N3: vm's token is still accepted after the restart", "method": "POST", "path": "/api/v1/nodes/heartbeat", "json": {"node_id": "vm-1._ozma._udp.local."}, "headers": {"Authorization": "Bearer ${vm_token}"}, "expect": {"status": 200, "body.ok": true}}
+  ]
+}
