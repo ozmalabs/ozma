@@ -1217,9 +1217,10 @@ it does not change the open Rust host, K-media, or live provider qualification
 gates.
 
 **I5 stale owner-receipt vectors and M0 replay (2026-12-17):** Added readiness
-vectors showing that a receipt from a removed encoder generation, a different
-playback owner, or a different destination cannot confirm state or cause an
-effect. The focused owner-trace suites pass 7 tests. The authoritative source
+vectors now also encode removed-encoder and combined wrong-owner/destination
+receipts as explicit Rust parity cases; the Python reducer tests show these
+receipts cannot confirm state or cause effects. The focused owner-trace suites
+pass 7 tests. The authoritative source
 checkout's read-only `docs/media-migration/m0/capture.py --check` reports `M0
 fixtures up to date`; its benign unavailable-mnemonic/Jellyfin-search notices do
 not affect the deterministic result. K-media still fails read-only manifest
