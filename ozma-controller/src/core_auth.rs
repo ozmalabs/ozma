@@ -193,13 +193,14 @@ pub fn setup(p: SetupPaths<'_>) -> anyhow::Result<Setup> {
     paths.jwt_key = jwt_path.clone();
     paths.master_key_file = source_paths.master_key_file.clone();
     paths.passphrase_file = source_paths.passphrase_file.clone();
+    if paths.master_key_file.is_none() && paths.passphrase_file.is_none() {
+        paths.master_key_file = Some(source_paths.default_master_path());
+    }
     worker_env.push(("OZMA_JWT_KEY_FILE".into(), jwt_path.to_string_lossy().into_owned()));
     if let Some(path) = &paths.master_key_file {
         worker_env.push(("OZMA_CONTROLLER_MASTER_KEY_FILE".into(), path.to_string_lossy().into_owned()));
     } else if let Some(path) = &paths.passphrase_file {
         worker_env.push(("OZMA_CONTROLLER_KEY_PASSPHRASE_FILE".into(), path.to_string_lossy().into_owned()));
-    } else {
-        worker_env.push(("OZMA_CONTROLLER_MASTER_KEY_FILE".into(), paths.default_master_path().to_string_lossy().into_owned()));
     }
     let keys = Arc::new(
         KeyStore::open(
