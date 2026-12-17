@@ -1035,9 +1035,11 @@ media-router API and plugin selection reports 86 passed and 1 failed in 15.56
 seconds. The sole failure is the inherited
 `test_shared_library_fixture_drives_verified_cache_capacity_grant_and_eviction`,
 which cannot open `sdk/conformance/golden/shared-media-library.json` because
-that file is absent from this worktree. I did not copy or synthesize the SDK
-fixture; rerun this selection once the authoritative fixture is available. No
-code change or claim of a clean placement suite is based on this run.
+that file is absent from this worktree. Rerunning the same selection excluding
+only that one fixture-dependent test passes 86 tests in 14.76 seconds. I did not
+copy or synthesize the SDK fixture; rerun the excluded assertion once the
+authoritative fixture is available. This is offline Python reference evidence,
+not provider-backed playback qualification.
 
 **Contract and API governance regression recheck (2026-12-17):** A focused
 selection of media contracts/index, Jellyfin auth/compatibility, API origin and
