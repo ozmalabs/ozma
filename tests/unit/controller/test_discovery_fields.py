@@ -213,6 +213,28 @@ class TestDiscoveryRegistration:
 
         assert state.nodes == {}
 
+    @pytest.mark.parametrize("camera_streams", [
+        "not-json", "{}", "[null]", "[1]", '[{"name": false}]',
+    ])
+    async def test_malformed_camera_stream_txt_is_discarded(self, monkeypatch, camera_streams):
+        node = await _resolve(
+            monkeypatch,
+            "camera-node._ozma._udp.local.",
+            {"proto": "1", "machine_class": "camera", "camera_streams": camera_streams},
+        )
+        assert node.camera_streams == []
+
+    async def test_valid_camera_stream_txt_is_preserved(self, monkeypatch):
+        expected = [{"name": "main", "rtsp_inbound": "rtsp://camera/stream"}]
+        import json
+
+        node = await _resolve(
+            monkeypatch,
+            "camera-node._ozma._udp.local.",
+            {"proto": "1", "machine_class": "camera", "camera_streams": json.dumps(expected)},
+        )
+        assert node.camera_streams == expected
+
     async def test_protocol_pair_is_stored_and_survives_to_dict(self, monkeypatch):
         node = await _resolve(
             monkeypatch,

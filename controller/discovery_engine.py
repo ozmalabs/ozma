@@ -30,6 +30,7 @@ from zeroconf import ServiceBrowser, ServiceStateChange, Zeroconf
 from zeroconf.asyncio import AsyncServiceInfo, AsyncZeroconf
 
 from config import Config
+from discovery import _camera_streams_from_txt
 from state import AppState, NodeInfo
 
 if TYPE_CHECKING:
@@ -431,12 +432,7 @@ class UniversalDiscovery:
         frigate_host = txt.get("frigate_host") or None
         frigate_port_str = txt.get("frigate_port", "")
         frigate_port = int(frigate_port_str) if frigate_port_str.isdigit() else None
-        camera_streams_raw = txt.get("camera_streams", "")
-        try:
-            camera_streams = json.loads(camera_streams_raw) if camera_streams_raw else []
-        except json.JSONDecodeError:
-            log.warning("Node %s has malformed camera_streams TXT record", info.name)
-            camera_streams = []
+        camera_streams = _camera_streams_from_txt(txt.get("camera_streams", ""), info.name)
 
         node = NodeInfo(
             id=info.name,
