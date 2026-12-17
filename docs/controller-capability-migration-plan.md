@@ -766,15 +766,22 @@ federation callback creates a session after the provider return without
 preserving the provider authentication timestamp. The identity capability's
 own session store likewise records creation only, is process-local, and its
 `sign_in` is used by both local password login and federation callback. The
-available `created_at` therefore cannot be treated as authoritative
-end-user authentication time across password login, reauthentication, refresh,
-session rotation, restore and federation. No authentication-time value may be
+federation verifier validates provider token `iat` for issuance-time bounds, but
+does not preserve verified provider `auth_time` into `ExternalIdentity`, the
+callback result, or the newly created session. The OIDC token endpoint only
+supports `authorization_code`; no refresh-token grant or reauthentication
+session-update path is present in this candidate. Core sessions are in-memory;
+no restored-session authentication evidence is available. Thus there is no
+provenance continuity across password login, reauthentication, refresh,
+session rotation, restore and federation. Session creation timestamps cannot
+fill any of those gaps. No authentication-time value may be
 synthesized from session creation, `iat`, token issuance, current time or a
 client header.
 
-The implementation omits OIDC `auth_time` when verified evidence is absent,
-refuses `max_age` with `login_required`, and routes `prompt=login` to the login
-flow. Before any timestamp is propagated, add a versioned optional
+The implementation omits OIDC `auth_time` when verified evidence is absent
+and refuses `max_age` with `login_required`. Do not enable `prompt=login` until
+reauthentication can update the authoritative evidence without a redirect loop.
+Before any timestamp is propagated, add a versioned optional
 browser-session context field (no extra RPC) sourced from the core's
 per-session authoritative authentication time. Existing ABI minors must remain
 unchanged; older ABI payloads omit the field. Only provider-authenticated or
