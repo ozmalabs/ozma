@@ -40,15 +40,55 @@ impl SessionStore for CoreSessions {
 mod tests {
     use super::*;
 
+    fn test_auth() -> (tempfile::TempDir, CoreAuth) {
+        use ozma_controller_auth::authn::{AuthConfig, NodeTokenFile};
+        use ozma_controller_auth::sessions::SessionStore;
+        use ozma_controller_auth::users::UserStore;
+        use ozma_controller_keystore::{revocation::RevocationList, JwtKeyRing, KeyPaths};
+        use std::sync::Arc;
+
+        let dir = tempfile::tempdir().unwrap();
+        let users = Arc::new(UserStore::open(dir.path().join("users.json")));
+        let mut paths = KeyPaths::in_dir(dir.path());
+        paths.jwt_key = dir.path().join("jwt.key");
+        std::fs::write(&paths.jwt_key, [3u8; 32]).unwrap();
+        std::fs::set_permissions(
+            &paths.jwt_key,
+            std::os::unix::fs::PermissionsExt::from_mode(0o600),
+        )
+        .unwrap();
+        let jwt = Arc::new(JwtKeyRing::open(&paths).unwrap());
+        let revocations = Arc::new(RevocationList::open(paths.jwt_revocations()).unwrap());
+        let token_path = dir.path().join("node_tokens.json");
+        std::fs::write(&token_path, r#"{"nodes": {}, "revoked": []}"#).unwrap();
+        let auth = CoreAuth::new(
+            AuthConfig::default(),
+            users,
+            jwt,
+            revocations,
+            Arc::new(SessionStore::new(3600)),
+            Arc::new(NodeTokenFile::new(token_path)),
+        );
+        (dir, auth)
+    }
+
     #[test]
     fn core_session_authentication_time_is_optional_and_not_creation_time() {
-        let (_dir, auth) = ozma_controller_auth::authn::tests::test_auth(true);
+        let (_dir, auth) = test_auth();
         let user = auth.users.create_user("auth-time", "Auth Time", "pw", "", "member").unwrap();
-        let cookie = auth.sessions.create_at(&user.id, "", 1_700_000_000.0);
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs_f64();
+        let cookie = auth
+            .sessions
+            .create_with(&user.id, "", "password", None, None, now)
+            .0;
         let record = CoreSessions(auth).lookup(&cookie).unwrap();
         assert_eq!(record.authenticated_at_ms, None);
     }
 
+    #[test]
     fn the_reference_hides_the_cookie() {
         let r = session_reference("secret-cookie-value");
         assert!(r.starts_with("sess-") && r.len() == 5 + 32);
