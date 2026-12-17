@@ -105,7 +105,7 @@ impl AuthCoreService {
         if user_id.is_empty() {
             return Err(FaultError::new(Fault::InvalidRequest, "user_id must not be empty"));
         }
-        let method = Self::str_arg(&call.args, "auth_method", 96)?;
+        let method = Self::str_arg(&call.args, "auth_method", 97)?;
         if !valid_auth_method(method) {
             return Err(FaultError::new(Fault::InvalidRequest, "auth_method does not match the core contract"));
         }
@@ -236,10 +236,11 @@ mod tests {
         let (_dir, auth) = crate::authn::tests::test_auth(true);
         let user = auth.users.create_user("federated-user", "Federated User", "pw", "", "member").unwrap();
         let svc = AuthCoreService::new(auth.clone(), "mesh-a");
+        let max_method = format!("{}:{}", "a".repeat(32), "b".repeat(64));
         let created = svc
             .call(call("identity-services", "sessions.create", json!({
                 "user_id": user.id,
-                "auth_method": "federated:google",
+                "auth_method": max_method,
                 "expires_ms": 60_000
             })))
             .await
