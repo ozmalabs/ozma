@@ -1236,3 +1236,30 @@ finish time is recorded and `passed=false`. The full-scan watermark remains
 `2026-12-18T02:50:39.233449Z`. The observer was not interacted with. The K-media
 generator remains blocked on stale `routing.probe.probe_av1_rfc6381_codec`
 metadata in the artifact checkout.
+
+**Isolated K-media input candidate (2026-12-17):** Reproduced the stale API
+metadata in `/applications/data/projects/ozma/ozma-artifacts-kmedia-repro`.
+Its `controller/routing/probe.py` omitted `probe_av1_rfc6381_codec`; the current
+media worker source defines it. A candidate input refresh in that isolated
+copy removed the stale-symbol finding. The refreshed source also introduced
+`media_owner_trace`, so the candidate A3 ownership map now lists that module as
+media-owned. Re-running the candidate report exposed a separate genuine shared
+library API omission: `gpu_order` was consumed by `media_hls.py` but absent from
+the declared library API. The candidate declares its four public symbols.
+Candidate artifacts and input patch are under
+`/applications/data/projects/ozma/kmedia-candidate-out/`; summary:
+`README.md`, input patch SHA-256
+`8199dc9097969282d9e706a20dc4e75f13ea92751094d8cebc967a329561a9f7`.
+
+The candidate passes all four A3 generators and deterministic out-of-tree
+manifest generation (`manifest_gen.py --check`, up to date); manifest,
+contract and schema hashes are recorded in its README. Candidate M0 replay
+against the authoritative source migration fixtures reports `M0 fixtures up to
+date`. The isolated report drops the stale probe and GPU API findings; 12
+issues remain, `reviewed=0`, route set equal. The regenerated contract remains
+ABI 1.2 and requires core ABI >=1.4; `SIGNOFF.md` remains byte-identical and
+unchecked at A4.7 / ABI 1.4. This is a tested input candidate only: it does not
+resolve A4.9 / ABI 1.6 ordered credentials, host compatibility, B1 handoff,
+G-core, or media Codex review/sign-off. I5 parity regression is 17 passed.
+No generated artifact or source worktree was changed; candidate work and build
+outputs remain in `/applications/data`.

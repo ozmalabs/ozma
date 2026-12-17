@@ -21,6 +21,33 @@ def test_jellyfin_adapter_paginates_and_commits_a_complete_scoped_snapshot(tmp_p
 
     def reply(request):
         requests.append(request)
+@pytest.mark.parametrize(("width", "height"), [(True, 1080), (1920, False), (0, 1080), (1920, -1)])
+def test_inspect_viewer_playback_sources_rejects_invalid_video_dimensions(width, height):
+    item_id = "0123456789abcdef0123456789abcdef"
+
+    def reply(request):
+        if request.url.path == "/Users/Me":
+            return httpx.Response(200, json={"Id": "jf-user"})
+        if request.url.path == f"/Items/{item_id}":
+            return httpx.Response(200, json={
+                "Id": item_id, "Type": "Movie", "Path": "/library/Arrival.mp4",
+                "ProviderIds": {"Tmdb": "329865"},
+            })
+        assert request.url.path == f"/Items/{item_id}/PlaybackInfo"
+        return httpx.Response(200, json={"MediaSources": [{
+            "Id": "source-1", "Path": "/library/Arrival.mp4",
+            "MediaStreams": [{
+                "Type": "Video", "Codec": "h264", "Width": width, "Height": height,
+            }],
+        }]})
+
+    adapter = JellyfinCatalogAdapter(
+        "http://localhost:8096", "secret", "jf-user", transport=httpx.MockTransport(reply),
+    )
+    result = asyncio.run(adapter.inspect_viewer_playback_sources(item_id))
+    assert result["sources"] == []
+
+
         start = int(request.url.params["StartIndex"])
         assert request.url.params["UserId"] == "jf-user"
         assert request.headers["Authorization"] == 'MediaBrowser Token="secret"'
