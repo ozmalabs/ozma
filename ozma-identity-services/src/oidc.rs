@@ -468,7 +468,7 @@ mod tests {
         let mut stale_time = p(&base);
         stale_time.push(("max_age".into(), "0".into()));
         assert!(matches!(pr.authorize(&c, &stale_time, "/", user()), Authorize::Redirect(r) if r.contains("error=login_required") && r.contains("too+old")));
-        assert!(matches!(pr.authorize(&c, &p(&base), "/", Some((UserRef { mesh: "local".into(), id: "u1".into() }, Some(f64::MAX)))), Authorize::Redirect(r) if r.contains("error=login_required") && r.contains("invalid+or+too+old")));
+        assert!(matches!(pr.authorize(&c, &missing_time, "/", Some((UserRef { mesh: "local".into(), id: "u1".into() }, Some(f64::MAX)))), Authorize::Redirect(r) if r.contains("error=login_required") && r.contains("invalid+or+too+old")));
         assert_eq!(pr.authorize(&c, &p(&base), "/auth/authorize?a=b", None), Authorize::Login("/auth/login?redirect_to=%2Fauth%2Fauthorize%3Fa%3Db".into()));
         let mut none = p(&base);
         none.push(("prompt".into(), "none".into()));
