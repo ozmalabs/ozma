@@ -43,6 +43,7 @@ class MediaOwnerState:
     confirmed_state: str
     confirmed_encoder: Binding
     confirmed_destination: Binding
+    feedback_binding: tuple[Binding, Binding, Binding] | None = None
     pending: tuple[Delta, ...] = ()
     cancelled: tuple[int, ...] = ()
     effect_count: int = 0
@@ -74,15 +75,21 @@ class MediaOwnerTrace:
             feedback_available=True, confirmed_state="playing",
             confirmed_encoder=Binding(encoder_id, 1),
             confirmed_destination=Binding(destination_id, 1),
+            feedback_binding=(
+                Binding(owner_id, 1), Binding(encoder_id, 1), Binding(destination_id, 1),
+            ),
         )
         self._next_delta_id = 1
 
     def enqueue(self, operation: str, value: object) -> tuple[Delta | None, Transition]:
         state = self.state
-        if not state.feedback_available:
-            return None, Transition(refused="required_owner_feedback_unavailable")
         if state.encoder is None:
             return None, Transition(refused="encoder_unavailable")
+        if (
+            not state.feedback_available
+            or state.feedback_binding != (state.owner, state.encoder, state.destination)
+        ):
+            return None, Transition(refused="required_owner_feedback_unavailable")
         delta = Delta(
             self._next_delta_id, state.owner.identity, state.owner.generation,
             state.encoder.identity, state.encoder.generation,
@@ -100,20 +107,36 @@ class MediaOwnerTrace:
         cancelled = tuple(delta.delta_id for delta in state.pending)
         self.state = replace(
             state, owner=state.owner.next(owner_id), feedback_available=False,
-            playing=None, confirmed_state="unknown", pending=(),
+            feedback_binding=None, playing=None, confirmed_state="unknown", pending=(),
             cancelled=(*state.cancelled, *cancelled),
         )
         return Transition(cancelled=cancelled)
 
-    def bind_owner_feedback(self, owner_id: str, owner_generation: int) -> Transition:
+    def bind_owner_feedback(
+        self, *, owner_id: str, owner_generation: int,
+        encoder_id: str, encoder_generation: int,
+        destination_id: str, destination_generation: int,
+    ) -> Transition:
         state = self.state
+        generations = (owner_generation, encoder_generation, destination_generation)
         if (
-            not isinstance(owner_generation, int) or isinstance(owner_generation, bool)
-            or owner_generation <= 0
+            state.encoder is None
+            or state.pending
+            or any(not isinstance(value, int) or isinstance(value, bool) or value <= 0
+                   for value in generations)
             or (owner_id, owner_generation) != (state.owner.identity, state.owner.generation)
+            or (encoder_id, encoder_generation) != (state.encoder.identity, state.encoder.generation)
+            or (destination_id, destination_generation) != (
+                state.destination.identity, state.destination.generation,
+            )
         ):
             return Transition(refused="stale_or_unbound_owner_feedback")
-        self.state = replace(state, feedback_available=True)
+        if state.feedback_available and state.feedback_binding == (
+            state.owner, state.encoder, state.destination,
+        ):
+            return Transition(refused="feedback_binding_already_current")
+        binding = (state.owner, state.encoder, state.destination)
+        self.state = replace(state, feedback_available=True, feedback_binding=binding)
         return Transition(feedback_bound=True)
 
     def remove_encoder(self, *, fallback_id: str | None = None) -> Transition:
@@ -127,7 +150,8 @@ class MediaOwnerTrace:
         )
         encoder = Binding(fallback_id, old.generation + 1) if fallback_id else None
         self.state = replace(
-            state, encoder=encoder, playing=None, confirmed_state="unknown",
+            state, encoder=encoder, feedback_available=False, feedback_binding=None,
+            playing=None, confirmed_state="unknown",
             pending=tuple(delta for delta in state.pending if delta.delta_id not in cancelled),
             cancelled=(*state.cancelled, *cancelled),
         )
@@ -147,6 +171,7 @@ class MediaOwnerTrace:
         )
         self.state = replace(
             state, destination=state.destination.next(destination_id),
+            feedback_available=False, feedback_binding=None,
             playing=None, confirmed_state="unknown",
             pending=tuple(delta for delta in state.pending if delta.delta_id not in cancelled),
             cancelled=(*state.cancelled, *cancelled),
@@ -157,8 +182,7 @@ class MediaOwnerTrace:
         state = self.state
         cancelled = tuple(delta.delta_id for delta in state.pending)
         self.state = replace(
-            state, feedback_available=False, playing=None,
-            confirmed_state="unknown", pending=(),
+            state, feedback_available=False, feedback_binding=None, pending=(),
             cancelled=(*state.cancelled, *cancelled),
         )
         return Transition(cancelled=cancelled)
@@ -177,6 +201,7 @@ class MediaOwnerTrace:
         queued_delta = next((item for item in state.pending if item.delta_id == delta.delta_id), None)
         binding_matches = (
             state.feedback_available
+            and state.feedback_binding == (state.owner, state.encoder, state.destination)
             and queued_delta == delta
             and state.encoder is not None
             and (delta.owner_id, delta.owner_generation) == (state.owner.identity, state.owner.generation)

@@ -33,7 +33,14 @@ def test_i5_readiness_vector_matches_python_reference(case):
         elif op == "replace_owner":
             result = trace.replace_owner(step["owner"])
         elif op == "bind_feedback":
-            result = trace.bind_owner_feedback(*step["owner"])
+            owner = step["owner"]
+            encoder = step["encoder"]
+            destination = step["destination"]
+            result = trace.bind_owner_feedback(
+                owner_id=owner[0], owner_generation=owner[1],
+                encoder_id=encoder[0], encoder_generation=encoder[1],
+                destination_id=destination[0], destination_generation=destination[1],
+            )
         elif op == "remove_encoder":
             result = trace.remove_encoder(fallback_id=step.get("fallback"))
         elif op == "change_destination":
@@ -89,6 +96,11 @@ def test_i5_readiness_vector_matches_python_reference(case):
             assert trace.state.playing is expected["playing"]
         if "feedback_available" in expected:
             assert trace.state.feedback_available is expected["feedback_available"]
+        if "feedback_bound" in expected:
+            assert [
+                [binding.identity, binding.generation]
+                for binding in trace.state.feedback_binding
+            ] == expected["feedback_bound"]
         if "encoder" in expected:
             if expected["encoder"] is None:
                 assert trace.state.encoder is None
@@ -124,7 +136,12 @@ def test_encoder_removal_cancels_delta_and_fallback_needs_bound_owner_receipt():
         confirmed_state="paused",
     ).refused == "stale_or_unbound_owner_receipt"
     assert trace.state.effect_count == 0
-
+    rebound = trace.bind_owner_feedback(
+        owner_id="playback-owner", owner_generation=1,
+        encoder_id="software-encoder", encoder_generation=2,
+        destination_id="sink-a", destination_generation=1,
+    )
+    assert rebound.feedback_bound
     fallback_delta, queued = trace.enqueue("pause", True)
     assert queued.accepted == (2,)
     assert fallback_delta is not None
@@ -177,8 +194,8 @@ def test_feedback_withdrawal_cancels_inflight_deltas_and_refuses_new_controls():
     assert refused is None
     assert refusal.refused == "required_owner_feedback_unavailable"
     assert trace.state.pending == ()
-    assert trace.state.confirmed_state == "unknown"
-    assert trace.state.playing is None
+    assert trace.state.confirmed_state == "playing"
+    assert trace.state.playing is True
     assert trace.state.effect_count == 0
 
 
