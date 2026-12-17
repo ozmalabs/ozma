@@ -42,6 +42,16 @@ class AcquisitionRecord:
                 raise ValueError("Acquisition timestamps must include a timezone.")
         if self.updated_at.astimezone(timezone.utc) < self.created_at.astimezone(timezone.utc):
             raise ValueError("Acquisition update time cannot predate its creation time.")
+        if self.provider_request_id is not None and (
+            not isinstance(self.provider_request_id, str)
+            or not self.provider_request_id.strip()
+            or len(self.provider_request_id) > 128
+        ):
+            raise ValueError("Provider request identity is invalid.")
+        if self.evidence is not None and (
+            not isinstance(self.evidence, str) or len(self.evidence) > 1000
+        ):
+            raise ValueError("Acquisition evidence exceeds the supported size.")
 
     def to_dict(self) -> dict[str, str | None]:
         return {

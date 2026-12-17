@@ -220,6 +220,22 @@ class TestDiscoveryPeerBrowser:
         assert found[0]["base_url"] == "http://10.0.0.5:7380"
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("api_port", ["7380x", " 7380", "٧٣٨٠", "65536"])
+    async def test_resolve_peer_refuses_malformed_advertised_port(self, api_port):
+        svc = _discovery()
+        found: list[dict] = []
+        svc._on_peer_found = AsyncMock(side_effect=lambda info: found.append(info))
+        mock_info = _mock_service_info(
+            name="ctrl-abc._ozma-ctrl._tcp.local.",
+            ip="10.0.0.5",
+            api_port=api_port,
+            ctrl_id="ctrl-abc",
+        )
+        with patch("zeroconf.asyncio.AsyncServiceInfo", return_value=mock_info):
+            await svc._resolve_peer(MagicMock(), "ctrl-abc._ozma-ctrl._tcp.local.")
+        assert found == []
+
+    @pytest.mark.asyncio
     async def test_resolve_peer_uses_advertised_https_origin(self):
         svc = _discovery()
         found: list[dict] = []

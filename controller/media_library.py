@@ -38,21 +38,34 @@ def _probe(path: Path) -> tuple[int, int, str, tuple[str, ...], tuple[str, ...]]
         check=True, capture_output=True, text=True, timeout=30,
     )
     payload = json.loads(result.stdout)
-    streams = payload.get("streams")
-    if not isinstance(streams, list):
-        raise ValueError("ffprobe did not return media streams")
+    streams = payload.get("streams") if isinstance(payload, dict) else None
+    if not isinstance(streams, list) or any(not isinstance(item, dict) for item in streams):
+        raise ValueError("ffprobe did not return valid media streams")
     video = next((item for item in streams if item.get("codec_type") == "video"), None)
     if not isinstance(video, dict):
         raise ValueError("registered media must contain a video stream")
     width, height, codec = video.get("width"), video.get("height"), video.get("codec_name")
-    if not isinstance(width, int) or not isinstance(height, int) or min(width, height) <= 0:
+    if (
+        not isinstance(width, int) or isinstance(width, bool)
+        or not isinstance(height, int) or isinstance(height, bool)
+        or min(width, height) <= 0
+    ):
         raise ValueError("video stream dimensions are unavailable")
     if not isinstance(codec, str) or not codec:
         raise ValueError("video stream codec is unavailable")
-    audio = tuple(str(item["index"]) for item in streams
-                  if item.get("codec_type") == "audio" and isinstance(item.get("index"), int))
-    subtitles = tuple(str(item["index"]) for item in streams
-                      if item.get("codec_type") == "subtitle" and isinstance(item.get("index"), int))
+    stream_indexes = [item.get("index") for item in streams]
+    if (
+        any(not isinstance(index, int) or isinstance(index, bool) or index < 0 for index in stream_indexes)
+        or len(stream_indexes) != len(set(stream_indexes))
+    ):
+        raise ValueError("ffprobe stream indexes are missing, invalid, or duplicated")
+    for item in streams:
+        if item.get("codec_type") in {"audio", "subtitle"} and (
+            not isinstance(item.get("codec_name"), str) or not item["codec_name"]
+        ):
+            raise ValueError("audio or subtitle stream metadata is unavailable")
+    audio = tuple(str(item["index"]) for item in streams if item.get("codec_type") == "audio")
+    subtitles = tuple(str(item["index"]) for item in streams if item.get("codec_type") == "subtitle")
     return width, height, codec.casefold(), audio, subtitles
 
 

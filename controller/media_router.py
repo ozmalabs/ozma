@@ -222,18 +222,48 @@ class MediaRouter:
                     "Kodi returned an invalid playback reply. Check the player before retrying."
                 )
             raise MediaRouterError("Kodi returned an invalid JSON-RPC response")
-        if "error" in data:
-            error = data["error"]
-            if not isinstance(error, dict):
+        if (
+            data.get("jsonrpc") != "2.0"
+            or type(data.get("id")) is not int
+            or data["id"] != payload["id"]
+        ):
+            if method in KODI_EFFECTFUL_METHODS:
                 if method == "Player.Open":
                     raise KodiCommandOutcomeUnknown(
-                        "Kodi returned an invalid playback error response. Check the player before retrying."
+                        "Kodi returned an uncorrelated playback reply. Check the player before retrying."
+                    )
+                raise KodiCommandOutcomeUnknown(
+                    f"Kodi returned an uncorrelated reply after {method}; check the receiver before retrying."
+                )
+            raise MediaRouterError("Kodi returned an uncorrelated JSON-RPC response")
+        has_error = "error" in data
+        if has_error == ("result" in data):
+            if method in KODI_EFFECTFUL_METHODS:
+                if method == "Player.Open":
+                    raise KodiCommandOutcomeUnknown(
+                        "Kodi returned an invalid playback response envelope. Check the player before retrying."
+                    )
+                raise KodiCommandOutcomeUnknown(
+                    f"Kodi returned an invalid response envelope after {method}; check the receiver before retrying."
+                )
+            raise MediaRouterError("Kodi returned an invalid JSON-RPC response envelope")
+        if has_error:
+            error = data["error"]
+            if (
+                not isinstance(error, dict)
+                or type(error.get("code")) is not int
+                or not isinstance(error.get("message"), str)
+            ):
+                if method in KODI_EFFECTFUL_METHODS:
+                    if method == "Player.Open":
+                        raise KodiCommandOutcomeUnknown(
+                            "Kodi returned an invalid playback error response. Check the player before retrying."
+                        )
+                    raise KodiCommandOutcomeUnknown(
+                        f"Kodi returned an invalid error response after {method}; check the receiver before retrying."
                     )
                 raise MediaRouterError("Kodi returned an invalid JSON-RPC error")
-            raise KodiRpcError(
-                str(error.get("message", error)),
-                error.get("code") if type(error.get("code")) is int else None,
-            )
+            raise KodiRpcError(error["message"], error["code"])
         return data.get("result") or {}
 
     async def _ensure_tv_on(self) -> None:

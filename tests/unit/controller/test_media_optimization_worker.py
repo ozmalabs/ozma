@@ -368,6 +368,104 @@ def test_tool_runner_terminates_process_when_heartbeat_observes_cancellation(mon
     with pytest.raises(OptimizationCancelled):
         worker._run(["encode"], heartbeat=lambda: (_ for _ in ()).throw(OptimizationCancelled()))
     assert process.terminated
+def test_ffprobe_rejects_malformed_stream_and_chapter_shapes(monkeypatch, tmp_path):
+    import controller.media_optimization_worker as worker
+
+    monkeypatch.setattr(worker, "_run", lambda *_args, **_kwargs: subprocess.CompletedProcess(
+        ["ffprobe"], 0, stdout=json.dumps({
+            "streams": [{
+                "codec_type": "video", "codec_name": "h264", "width": 1920,
+                "height": 1080, "tags": [], "disposition": "bad",
+            }],
+            "chapters": [], "format": {},
+        }), stderr="",
+    ))
+    with pytest.raises(worker.OptimizationWorkerError, match="probe output.*malformed"):
+        worker._probe("ffprobe", tmp_path / "source.mkv")
+
+    malformed_outputs = (
+        "[]",
+        json.dumps({"streams": ["video"], "chapters": [], "format": {}}),
+        json.dumps({"streams": [{"codec_type": "video"}], "chapters": [], "format": {}}),
+        json.dumps({"streams": [], "chapters": [None], "format": {}}),
+        json.dumps({"streams": [], "chapters": [], "format": []}),
+        json.dumps({"streams": [{"codec_type": "audio", "codec_name": "aac"}], "chapters": [], "format": {}}),
+    )
+    for output in malformed_outputs:
+        monkeypatch.setattr(worker, "_run", lambda *_args, _output=output, **_kwargs: (
+            subprocess.CompletedProcess(["ffprobe"], 0, stdout=_output, stderr="")
+        ))
+        with pytest.raises(worker.OptimizationWorkerError, match="probe output.*malformed"):
+            worker._probe("ffprobe", tmp_path / "source.mkv")
+
+
+
+def test_scratch_estimate_rejects_nonfinite_or_malformed_probe_values():
+    import controller.media_optimization_worker as worker
+
+    base = {
+        "streams": [{
+            "codec_type": "video", "width": 1920, "height": 1080,
+            "avg_frame_rate": "24/1", "duration": "4",
+        }],
+        "format": {"duration": "4"},
+    }
+    assert worker._estimated_scratch_bytes(base) > 0
+    for duration, rate in (("nan", "24/1"), ("inf", "24/1"), ("4", "nan/1"), ("4", "inf/1")):
+        probe = {**base, "format": {"duration": duration}}
+        probe["streams"] = [{**base["streams"][0], "avg_frame_rate": rate}]
+        with pytest.raises(worker.OptimizationWorkerError, match="unknown for scratch-space planning"):
+            worker._estimated_scratch_bytes(probe)
+
+    malformed = {**base, "streams": [{**base["streams"][0], "width": "not-an-integer"}]}
+    with pytest.raises(worker.OptimizationWorkerError, match="unknown for scratch-space planning"):
+        worker._estimated_scratch_bytes(malformed)
+    malformed_bool = {**base, "streams": [{**base["streams"][0], "width": True}]}
+    with pytest.raises(worker.OptimizationWorkerError, match="unknown for scratch-space planning"):
+        worker._estimated_scratch_bytes(malformed_bool)
+    for malformed in (
+        {**base, "streams": []},
+        {**base, "streams": None},
+        {**base, "format": []},
+    ):
+        with pytest.raises(worker.OptimizationWorkerError, match="unknown for scratch-space planning"):
+            worker._estimated_scratch_bytes(malformed)
+
+
+def test_missing_video_probe_fails_job_without_touching_source(tmp_path, monkeypatch):
+    import controller.media_optimization_worker as worker
+
+    job = make_job(tmp_path)
+    (job.destination_root / "work").mkdir()
+    index = make_index(tmp_path / "catalog.sqlite", job)
+    index.create_optimization_job(job)
+    original = job.source_path.read_bytes()
+    executables = []
+    for name in ("ffmpeg", "ffprobe", "vmaf"):
+        path = tmp_path / name
+        path.write_text("#!/bin/sh\\nexit 99\\n")
+        path.chmod(0o700)
+        executables.append(path)
+    model = tmp_path / "model.json"
+    model.write_text("{}")
+    monkeypatch.setattr(worker, "_run", lambda command, **_kwargs: subprocess.CompletedProcess(
+        command, 0, stdout=json.dumps({
+            "streams": [{"codec_type": "audio", "codec_name": "aac"}],
+            "chapters": [], "format": {},
+        }), stderr="",
+    ))
+
+    with pytest.raises(worker.OptimizationWorkerError, match="probe output.*malformed"):
+        run_optimization_job(
+            index, job.job_id, ffmpeg=executables[0], ffprobe=executables[1],
+            vmaf=executables[2], model=model,
+        )
+
+    failed = index.get_optimization_job(job.job_id)
+    assert failed is not None and failed.state == OptimizationJobState.failed
+    assert job.source_path.read_bytes() == original
+    assert index.placement_capacity_usage(job.destination_root)["reserved_bytes"] == job.max_output_bytes
+
 
 
 def test_staging_space_exhaustion_fails_before_encoding_and_keeps_source(tmp_path, monkeypatch):

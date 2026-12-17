@@ -10,6 +10,15 @@ from controller.jellyfin_catalog import JellyfinCatalogAdapter, JellyfinCatalogE
 from controller.media_index import MediaIndex, ProviderMediaItem
 from controller.delivery_offers import OfferEvidenceKind
 
+def _viewer_scoped_sync_reply(handler, *, user_id="jf-user"):
+    def reply(request):
+        if request.url.path == "/Users/Me":
+            return httpx.Response(200, json={"Id": user_id})
+        return handler(request)
+
+    return reply
+
+
 
 def _item(item_id, title, *, modified_at="2026-12-11T00:00:00Z"):
     return {
@@ -64,6 +73,7 @@ def test_catalog_projection_retains_migration_metadata_without_local_paths():
     assert "Path" not in item.raw_reference
     assert "MediaSources" not in item.raw_reference
     assert "ExternalUrls" not in item.raw_reference
+
 
 
 @pytest.mark.parametrize("year", [1799, 3001, True])
@@ -274,6 +284,27 @@ def test_migration_file_inventory_maps_paths_without_returning_them(tmp_path):
     assert str(library_root) not in repr(result)
     assert "Arrival.mkv" not in repr(result)
 
+@pytest.mark.parametrize("total", [True, False])
+def test_migration_file_inventory_rejects_boolean_total_count(tmp_path, total):
+    user_id = "0123456789abcdef0123456789abcdef"
+    root = tmp_path / "library"
+    root.mkdir()
+
+    def reply(request):
+        if request.url.path == "/Users/Me":
+            return httpx.Response(200, json={"Id": user_id})
+        assert request.url.path == "/Items"
+        return httpx.Response(200, json={"Items": [], "TotalRecordCount": total})
+
+    adapter = JellyfinCatalogAdapter(
+        "http://localhost:8096", "secret", user_id,
+        transport=httpx.MockTransport(reply),
+    )
+    with pytest.raises(JellyfinCatalogError, match="migration file count is malformed"):
+        asyncio.run(adapter.inspect_migration_file_inventory({
+            "main": ("/jf/movies", root),
+        }))
+
 
 def test_migration_adoption_candidates_are_internal_and_root_relative(tmp_path):
     user_id = "0123456789abcdef0123456789abcdef"
@@ -463,6 +494,33 @@ def test_placement_readback_checks_identity_rendition_and_viewer_authorized_rang
     assert evidence.source_revision == "placement-revision-1"
     assert evidence.reference == f"jellyfin:{item_id}:source-1"
     assert len(requests) == 4
+
+
+@pytest.mark.parametrize(("width", "height"), [(True, 1080), (1920, False), (0, 1080), (1920, -1)])
+def test_inspect_viewer_playback_sources_rejects_invalid_video_dimensions(width, height):
+    item_id = "0123456789abcdef0123456789abcdef"
+
+    def reply(request):
+        if request.url.path == "/Users/Me":
+            return httpx.Response(200, json={"Id": "jf-user"})
+        if request.url.path == f"/Items/{item_id}":
+            return httpx.Response(200, json={
+                "Id": item_id, "Type": "Movie", "Path": "/library/Arrival.mp4",
+                "ProviderIds": {"Tmdb": "329865"},
+            })
+        assert request.url.path == f"/Items/{item_id}/PlaybackInfo"
+        return httpx.Response(200, json={"MediaSources": [{
+            "Id": "source-1", "Path": "/library/Arrival.mp4",
+            "MediaStreams": [{
+                "Type": "Video", "Codec": "h264", "Width": width, "Height": height,
+            }],
+        }]})
+
+    adapter = JellyfinCatalogAdapter(
+        "http://localhost:8096", "secret", "jf-user", transport=httpx.MockTransport(reply),
+    )
+    result = asyncio.run(adapter.inspect_viewer_playback_sources(item_id))
+    assert result["sources"] == []
 
 
 def test_inspect_viewer_playback_sources_binds_item_and_bounds_stream_metadata():
@@ -728,33 +786,6 @@ def test_jellyfin_adapter_paginates_and_commits_a_complete_scoped_snapshot(tmp_p
 
     def reply(request):
         requests.append(request)
-@pytest.mark.parametrize(("width", "height"), [(True, 1080), (1920, False), (0, 1080), (1920, -1)])
-def test_inspect_viewer_playback_sources_rejects_invalid_video_dimensions(width, height):
-    item_id = "0123456789abcdef0123456789abcdef"
-
-    def reply(request):
-        if request.url.path == "/Users/Me":
-            return httpx.Response(200, json={"Id": "jf-user"})
-        if request.url.path == f"/Items/{item_id}":
-            return httpx.Response(200, json={
-                "Id": item_id, "Type": "Movie", "Path": "/library/Arrival.mp4",
-                "ProviderIds": {"Tmdb": "329865"},
-            })
-        assert request.url.path == f"/Items/{item_id}/PlaybackInfo"
-        return httpx.Response(200, json={"MediaSources": [{
-            "Id": "source-1", "Path": "/library/Arrival.mp4",
-            "MediaStreams": [{
-                "Type": "Video", "Codec": "h264", "Width": width, "Height": height,
-            }],
-        }]})
-
-    adapter = JellyfinCatalogAdapter(
-        "http://localhost:8096", "secret", "jf-user", transport=httpx.MockTransport(reply),
-    )
-    result = asyncio.run(adapter.inspect_viewer_playback_sources(item_id))
-    assert result["sources"] == []
-
-
         start = int(request.url.params["StartIndex"])
         assert request.url.params["UserId"] == "jf-user"
         fields = request.url.params["Fields"].split(",")
@@ -773,7 +804,7 @@ def test_inspect_viewer_playback_sources_rejects_invalid_video_dimensions(width,
 
     adapter = JellyfinCatalogAdapter(
         "http://127.0.0.1:8096", "secret", "jf-user", page_size=1,
-        transport=httpx.MockTransport(reply),
+        transport=httpx.MockTransport(_viewer_scoped_sync_reply(reply)),
     )
     index = MediaIndex(tmp_path / "catalog.sqlite")
     staged_page_sizes = []
@@ -815,7 +846,7 @@ def test_full_sync_batches_response_pages_without_buffering_the_catalog(tmp_path
 
     adapter = JellyfinCatalogAdapter(
         "http://localhost:8096", "secret", "jf-user", page_size=2,
-        staging_batch_size=3, transport=httpx.MockTransport(reply),
+        staging_batch_size=3, transport=httpx.MockTransport(_viewer_scoped_sync_reply(reply)),
     )
     index = MediaIndex(tmp_path / "catalog.sqlite")
     staged_sizes = []
@@ -845,7 +876,7 @@ def test_incremental_sync_uses_overlap_watermark_and_never_stales_absent_items(t
 
     full = JellyfinCatalogAdapter(
         "http://localhost:8096", "secret", "jf-user", page_size=2,
-        transport=httpx.MockTransport(full_reply),
+        transport=httpx.MockTransport(_viewer_scoped_sync_reply(full_reply)),
     )
     asyncio.run(full.sync(index, "principal/alice"))
     initial_cursor = datetime.fromisoformat(
@@ -868,7 +899,7 @@ def test_incremental_sync_uses_overlap_watermark_and_never_stales_absent_items(t
 
     delta = JellyfinCatalogAdapter(
         "http://localhost:8096", "secret", "jf-user", page_size=2,
-        transport=httpx.MockTransport(delta_reply),
+        transport=httpx.MockTransport(_viewer_scoped_sync_reply(delta_reply)),
     )
     result = asyncio.run(delta.sync_incremental(index, "principal/alice"))
 
@@ -921,7 +952,9 @@ def test_incremental_sync_obeys_full_scan_interval_boundary(
     adapter = JellyfinCatalogAdapter(
         "http://localhost:8096", "secret", "jf-user", page_size=1,
         full_scan_interval_seconds=86_400,
-        transport=httpx.MockTransport(full_reply if expected_full_scan else delta_reply),
+        transport=httpx.MockTransport(_viewer_scoped_sync_reply(
+            full_reply if expected_full_scan else delta_reply
+        )),
     )
     result = asyncio.run(adapter.sync_incremental(index, "principal/alice"))
 
@@ -950,7 +983,7 @@ def test_jellyfin_adapter_does_not_reconcile_a_partial_failed_snapshot(tmp_path)
     )], cursor="previous", completed=True, full_scan=True)
     adapter = JellyfinCatalogAdapter(
         "http://localhost:8096", "secret", "jf-user", page_size=1,
-        transport=httpx.MockTransport(reply),
+        transport=httpx.MockTransport(_viewer_scoped_sync_reply(reply)),
     )
     with pytest.raises(JellyfinCatalogError, match="HTTP 503"):
         asyncio.run(adapter.sync(index, "principal/alice"))
@@ -974,7 +1007,7 @@ def test_jellyfin_catalog_rejects_boolean_total_count_and_keeps_old_snapshot_unk
 
     adapter = JellyfinCatalogAdapter(
         "http://localhost:8096", "secret", "jf-user",
-        transport=httpx.MockTransport(malformed_total),
+        transport=httpx.MockTransport(_viewer_scoped_sync_reply(malformed_total)),
     )
     with pytest.raises(JellyfinCatalogError, match="no valid total count"):
         asyncio.run(adapter.sync(index, "principal/alice"))
@@ -983,6 +1016,45 @@ def test_jellyfin_catalog_rejects_boolean_total_count_and_keeps_old_snapshot_unk
     assert len(rows) == 1 and rows[0]["freshness"] == "unknown"
     assert index.sync_state("jellyfin", "principal/alice")["state"] == "unavailable"
 
+
+def test_jellyfin_sync_does_not_read_error_response_body(tmp_path):
+    index = MediaIndex(tmp_path / "catalog.sqlite")
+    index.sync("jellyfin", "principal/alice", [ProviderMediaItem(
+        provider="jellyfin", provider_item_id="existing", principal_scope="principal/alice",
+        title="Existing", media_type="movie", source_revision="r1",
+        raw_reference={"Id": "existing"},
+    )], cursor="previous", completed=True, full_scan=True)
+
+    class RefuseReadBody(httpx.AsyncByteStream):
+        def __init__(self):
+            self.iteration_started = False
+
+        async def __aiter__(self):
+            self.iteration_started = True
+            raise AssertionError("Jellyfin error body must not be consumed")
+            yield b""
+
+        async def aclose(self):
+            pass
+
+    error_body = RefuseReadBody()
+
+    def reply(request):
+        if request.url.path == "/Users/Me":
+            return httpx.Response(200, json={"Id": "jf-user"})
+        return httpx.Response(503, stream=error_body, request=request)
+
+    adapter = JellyfinCatalogAdapter(
+        "http://localhost:8096", "secret", "jf-user",
+        transport=httpx.MockTransport(reply),
+    )
+    with pytest.raises(JellyfinCatalogError, match="HTTP 503"):
+        asyncio.run(adapter.sync(index, "principal/alice"))
+
+    existing = index.search("principal/alice", "Existing")
+    assert len(existing) == 1 and existing[0]["freshness"] == "unknown"
+    assert index.sync_state("jellyfin", "principal/alice")["state"] == "unavailable"
+    assert not error_body.iteration_started
 
 
 def test_jellyfin_adapter_sanitizes_malformed_page_and_preserves_existing_rows(tmp_path):
@@ -1001,7 +1073,7 @@ def test_jellyfin_adapter_sanitizes_malformed_page_and_preserves_existing_rows(t
 
     adapter = JellyfinCatalogAdapter(
         "http://localhost:8096", "secret", "jf-user",
-        transport=httpx.MockTransport(malformed_page),
+        transport=httpx.MockTransport(_viewer_scoped_sync_reply(malformed_page)),
     )
     with pytest.raises(JellyfinCatalogError, match="not valid JSON") as exc_info:
         asyncio.run(adapter.sync(index, "principal/alice"))
@@ -1028,7 +1100,7 @@ def test_jellyfin_adapter_sanitizes_connection_failure_and_preserves_existing_ro
 
     adapter = JellyfinCatalogAdapter(
         "http://localhost:8096", "secret", "jf-user",
-        transport=httpx.MockTransport(connection_failure),
+        transport=httpx.MockTransport(_viewer_scoped_sync_reply(connection_failure)),
     )
     with pytest.raises(JellyfinCatalogError, match="unavailable") as exc_info:
         asyncio.run(adapter.sync(index, "principal/alice"))
@@ -1038,6 +1110,62 @@ def test_jellyfin_adapter_sanitizes_connection_failure_and_preserves_existing_ro
     old_rows = index.search("principal/alice", "Existing")
     assert len(old_rows) == 1 and old_rows[0]["freshness"] == "unknown"
     assert index.sync_state("jellyfin", "principal/alice")["state"] == "unavailable"
+
+def test_jellyfin_full_sync_refuses_a_different_authenticated_viewer(tmp_path):
+    index = MediaIndex(tmp_path / "catalog.sqlite")
+    index.sync("jellyfin", "principal/alice", [ProviderMediaItem(
+        provider="jellyfin", provider_item_id="existing", principal_scope="principal/alice",
+        title="Existing", media_type="movie", source_revision="r1",
+        raw_reference={"Id": "existing"},
+    )], cursor="previous", completed=True, full_scan=True)
+    requests = []
+
+    def wrong_viewer(request):
+        requests.append(request.url.path)
+        if request.url.path == "/Users/Me":
+            return httpx.Response(200, json={"Id": "different-user"})
+        pytest.fail("Catalog items must not be requested for a mismatched viewer")
+
+    adapter = JellyfinCatalogAdapter(
+        "http://localhost:8096", "secret", "jf-user",
+        transport=httpx.MockTransport(wrong_viewer),
+    )
+    with pytest.raises(JellyfinCatalogError, match="not bound to the intended viewer"):
+        asyncio.run(adapter.sync(index, "principal/alice"))
+
+    assert requests == ["/Users/Me"]
+    existing = index.search("principal/alice", "Existing")
+    assert len(existing) == 1 and existing[0]["freshness"] == "unknown"
+    assert index.sync_state("jellyfin", "principal/alice")["state"] == "unavailable"
+
+
+def test_jellyfin_incremental_sync_refuses_a_different_authenticated_viewer(tmp_path):
+    index = MediaIndex(tmp_path / "catalog.sqlite")
+    index.sync("jellyfin", "principal/alice", [ProviderMediaItem(
+        provider="jellyfin", provider_item_id="existing", principal_scope="principal/alice",
+        title="Existing", media_type="movie", source_revision="r1",
+        raw_reference={"Id": "existing"},
+    )], cursor=datetime.now(timezone.utc).isoformat(), completed=True, full_scan=True)
+    requests = []
+
+    def wrong_viewer(request):
+        requests.append(request.url.path)
+        if request.url.path == "/Users/Me":
+            return httpx.Response(200, json={"Id": "different-user"})
+        pytest.fail("Delta items must not be requested for a mismatched viewer")
+
+    adapter = JellyfinCatalogAdapter(
+        "http://localhost:8096", "secret", "jf-user",
+        transport=httpx.MockTransport(wrong_viewer),
+    )
+    with pytest.raises(JellyfinCatalogError, match="not bound to the intended viewer"):
+        asyncio.run(adapter.sync_incremental(index, "principal/alice"))
+
+    assert requests == ["/Users/Me"]
+    existing = index.search("principal/alice", "Existing")
+    assert len(existing) == 1 and existing[0]["freshness"] == "unknown"
+    assert index.sync_state("jellyfin", "principal/alice")["state"] == "unavailable"
+
 
 
 def test_jellyfin_adapter_marks_rejected_credentials_unknown_without_deleting(tmp_path):
@@ -1063,9 +1191,9 @@ def test_incremental_sync_falls_back_to_full_scan_after_an_outage(tmp_path):
     index = MediaIndex(tmp_path / "catalog.sqlite")
     initial = JellyfinCatalogAdapter(
         "http://localhost:8096", "secret", "jf-user",
-        transport=httpx.MockTransport(lambda _: httpx.Response(200, json={
+        transport=httpx.MockTransport(_viewer_scoped_sync_reply(lambda _: httpx.Response(200, json={
             "Items": [_item("jf-1", "Arrival"), _item("jf-2", "Dune")], "TotalRecordCount": 2,
-        })),
+        }))),
     )
     asyncio.run(initial.sync(index, "principal/alice"))
 
@@ -1078,7 +1206,7 @@ def test_incremental_sync_falls_back_to_full_scan_after_an_outage(tmp_path):
 
     failed_delta = JellyfinCatalogAdapter(
         "http://localhost:8096", "secret", "jf-user",
-        transport=httpx.MockTransport(outage),
+        transport=httpx.MockTransport(_viewer_scoped_sync_reply(outage)),
     )
     with pytest.raises(JellyfinCatalogError, match="HTTP 503"):
         asyncio.run(failed_delta.sync_incremental(index, "principal/alice"))
@@ -1098,7 +1226,7 @@ def test_incremental_sync_falls_back_to_full_scan_after_an_outage(tmp_path):
 
     adapter = JellyfinCatalogAdapter(
         "http://localhost:8096", "secret", "jf-user",
-        transport=httpx.MockTransport(recovered),
+        transport=httpx.MockTransport(_viewer_scoped_sync_reply(recovered)),
     )
     result = asyncio.run(adapter.sync_incremental(index, "principal/alice"))
 

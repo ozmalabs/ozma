@@ -364,8 +364,31 @@ def _probe(
     ], heartbeat=heartbeat)
     try:
         payload = json.loads(result.stdout)
-        if not isinstance(payload.get("streams"), list) or not isinstance(payload.get("chapters"), list):
+        streams = payload.get("streams")
+        chapters = payload.get("chapters")
+        if (
+            not isinstance(streams, list)
+            or any(not isinstance(stream, dict) or not isinstance(stream.get("codec_type"), str) for stream in streams)
+            or not any(stream["codec_type"] == "video" for stream in streams)
+            or not isinstance(chapters, list)
+            or any(not isinstance(chapter, dict) for chapter in chapters)
+            or not isinstance(payload.get("format"), dict)
+        ):
             raise ValueError
+        for stream in streams:
+            kind = stream["codec_type"]
+            if kind in {"video", "audio", "subtitle"}:
+                if not isinstance(stream.get("codec_name"), str) or not stream["codec_name"]:
+                    raise ValueError
+                if not isinstance(stream.get("tags", {}), dict):
+                    raise ValueError
+                if not isinstance(stream.get("disposition", {}), dict):
+                    raise ValueError
+            if kind == "video" and (
+                any(not isinstance(stream.get(key), int) or isinstance(stream.get(key), bool)
+                    or stream[key] <= 0 for key in ("width", "height"))
+            ):
+                raise ValueError
         return payload
     except (ValueError, json.JSONDecodeError, AttributeError) as exc:
         raise OptimizationWorkerError("Media probe output is missing or malformed.") from exc
@@ -373,17 +396,32 @@ def _probe(
 
 def _estimated_scratch_bytes(probe: dict[str, object]) -> int:
     """Estimate both uncompressed VMAF inputs from probed duration and frame rate."""
-    video = next(row for row in probe["streams"] if row["codec_type"] == "video")
-    duration = float(probe.get("format", {}).get("duration", video.get("duration", 0)))
-    rate_text = video.get("avg_frame_rate", "0/1")
-    try:
-        rate = float(Fraction(rate_text))
-    except (TypeError, ValueError, ZeroDivisionError):
-        rate = 0
-    width, height = int(video["width"]), int(video["height"])
-    if duration <= 0 or rate <= 0 or width <= 0 or height <= 0:
+    streams = probe.get("streams")
+    if not isinstance(streams, list):
         raise OptimizationWorkerError("Source duration, frame rate, or geometry is unknown for scratch-space planning.")
-    frames = math.ceil(duration * rate)
+    video = next((row for row in streams if isinstance(row, dict) and row.get("codec_type") == "video"), None)
+    format_info = probe.get("format", {})
+    if video is None or not isinstance(format_info, dict):
+        raise OptimizationWorkerError("Source duration, frame rate, or geometry is unknown for scratch-space planning.")
+    try:
+        duration = float(format_info.get("duration", video.get("duration", 0)))
+        rate = float(Fraction(video.get("avg_frame_rate", "0/1")))
+        width, height = video["width"], video["height"]
+        if any(not isinstance(value, int) or isinstance(value, bool) for value in (width, height)):
+            raise ValueError
+    except (KeyError, TypeError, ValueError, ZeroDivisionError, OverflowError) as exc:
+        raise OptimizationWorkerError(
+            "Source duration, frame rate, or geometry is unknown for scratch-space planning."
+        ) from exc
+    if (
+        not math.isfinite(duration) or not math.isfinite(rate)
+        or duration <= 0 or rate <= 0 or width <= 0 or height <= 0
+    ):
+        raise OptimizationWorkerError("Source duration, frame rate, or geometry is unknown for scratch-space planning.")
+    frame_count = duration * rate
+    if not math.isfinite(frame_count):
+        raise OptimizationWorkerError("Source duration, frame rate, or geometry is unknown for scratch-space planning.")
+    frames = math.ceil(frame_count)
     bytes_per_frame = math.ceil(width * height * 3 / 2) + 128
     return frames * bytes_per_frame * 2
 

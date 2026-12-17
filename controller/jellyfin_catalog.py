@@ -202,7 +202,11 @@ class JellyfinCatalogAdapter:
                     if isinstance(stream, dict) and stream.get("Type") == "Video"
                     and isinstance(stream.get("Codec"), str)
                     and isinstance(stream.get("Width"), int)
+                    and not isinstance(stream.get("Width"), bool)
+                    and stream["Width"] > 0
                     and isinstance(stream.get("Height"), int)
+                    and not isinstance(stream.get("Height"), bool)
+                    and stream["Height"] > 0
                 ]
                 if len(videos) != 1:
                     continue
@@ -618,7 +622,11 @@ class JellyfinCatalogAdapter:
                         raise JellyfinCatalogError("Jellyfin migration file page is malformed.")
                     page = document["Items"]
                     reported_total = document.get("TotalRecordCount")
-                    if not isinstance(reported_total, int) or reported_total < 0:
+                    if (
+                        not isinstance(reported_total, int)
+                        or isinstance(reported_total, bool)
+                        or reported_total < 0
+                    ):
                         raise JellyfinCatalogError("Jellyfin migration file count is malformed.")
                     if total is None:
                         total = reported_total
@@ -1218,6 +1226,21 @@ class JellyfinCatalogAdapter:
                 trust_env=False,
                 transport=self.transport,
             ) as client:
+                async with client.stream(
+                    "GET", f"{self.origin}/Users/Me", headers=headers,
+                ) as response:
+                    if response.status_code in {401, 403}:
+                        revoked = True
+                        raise JellyfinCatalogError("Jellyfin catalog credential is rejected.")
+                    if response.status_code >= 400:
+                        raise JellyfinCatalogError(
+                            f"Jellyfin catalog returned HTTP {response.status_code}."
+                        )
+                    viewer = await self._read_bounded_json(response, max_bytes=1024 * 1024)
+                if not isinstance(viewer, dict) or viewer.get("Id") != self.user_id:
+                    raise JellyfinCatalogError(
+                        "Jellyfin credential is not bound to the intended viewer."
+                    )
                 while total is None or start < total:
                     page_params = {**params, "StartIndex": start, "Limit": self.page_size}
                     async with client.stream(
@@ -1227,7 +1250,6 @@ class JellyfinCatalogAdapter:
                             revoked = True
                             raise JellyfinCatalogError("Jellyfin catalog credential is rejected.")
                         if response.status_code >= 400:
-                            await response.aread()
                             raise JellyfinCatalogError(f"Jellyfin catalog returned HTTP {response.status_code}.")
                         body = bytearray()
                         async for chunk in response.aiter_bytes():

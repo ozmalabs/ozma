@@ -28,12 +28,22 @@ def project_media_identity(
     """
     if not provider.strip() or not provider_item_id.strip():
         raise ValueError("Provider identity requires a provider and item ID.")
+    try:
+        provider.encode("utf-8")
+        provider_item_id.encode("utf-8")
+        media_type.encode("utf-8")
+    except UnicodeEncodeError:
+        return None
     kind = media_type.casefold()
     if provider.casefold() == "ozma-local":
         if reviewed_identity is not None:
             namespace = reviewed_identity.get("namespace", "").casefold()
             external_id = reviewed_identity.get("value", "").strip()
             if namespace in _NAMESPACE_PRIORITY.get(kind, ()) and external_id:
+                try:
+                    external_id.encode("utf-8")
+                except UnicodeEncodeError:
+                    return None
                 return {
                     "work_id": f"{kind}:{namespace}:{quote(external_id, safe='')}",
                     "edition_id": f"ozma-local:{quote(provider_item_id, safe='')}",
@@ -49,8 +59,20 @@ def project_media_identity(
             "identity_namespace": "ozma-asset",
             "identity_value": provider_item_id,
         }
-    namespaces = {key.casefold(): value.strip() for key, value in (provider_ids or {}).items()
-                  if isinstance(key, str) and isinstance(value, str) and value.strip()}
+    namespaces: dict[str, str] = {}
+    for key, value in (provider_ids or {}).items():
+        if not isinstance(key, str) or not isinstance(value, str) or not value.strip():
+            continue
+        namespace = key.casefold()
+        external_id = value.strip()
+        try:
+            external_id.encode("utf-8")
+        except UnicodeEncodeError:
+            return None
+        existing = namespaces.get(namespace)
+        if existing is not None and existing != external_id:
+            return None
+        namespaces[namespace] = external_id
     priority = _NAMESPACE_PRIORITY.get(kind)
     if priority is None:
         return None

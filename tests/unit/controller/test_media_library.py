@@ -18,6 +18,47 @@ from controller.scenarios import ScenarioManager
 from controller.state import AppState
 from controller.transport import IdentityKeyPair
 
+def test_local_probe_rejects_malformed_ffprobe_shapes(monkeypatch, tmp_path):
+    from controller import media_library
+
+    monkeypatch.setattr(media_library.shutil, "which", lambda _name: "/usr/bin/ffprobe")
+    valid = {"streams": [{
+        "codec_type": "video", "index": 0, "codec_name": "H264", "width": 1920, "height": 1080,
+    }, {"codec_type": "audio", "codec_name": "aac", "index": 1}]}
+
+    def run_with(payload):
+        monkeypatch.setattr(media_library.subprocess, "run", lambda *_args, **_kwargs: subprocess.CompletedProcess(
+            ["ffprobe"], 0, stdout=json.dumps(payload), stderr="",
+        ))
+
+    run_with(valid)
+    assert media_library._probe(tmp_path / "valid.mkv") == (1920, 1080, "h264", ("1",), ())
+    for payload in (
+        [],
+        {"streams": [None]},
+        {"streams": [{"codec_type": "video", "index": 0, "width": True, "height": 1080, "codec_name": "h264"}]},
+        {"streams": [
+            {"codec_type": "video", "index": 0, "width": 1920, "height": 1080, "codec_name": "h264"},
+            {"codec_type": "audio", "codec_name": "aac", "index": True},
+        ]},
+        {"streams": [
+            {"codec_type": "video", "index": 0, "width": 1920, "height": 1080, "codec_name": "h264"},
+            {"codec_type": "subtitle", "codec_name": "srt", "index": -1},
+        ]},
+        {"streams": [
+            {"codec_type": "video", "index": 0, "width": 1920, "height": 1080, "codec_name": "h264"},
+            {"codec_type": "audio", "codec_name": "aac", "index": 0},
+        ]},
+        {"streams": [
+            {"codec_type": "video", "index": 0, "width": 1920, "height": 1080, "codec_name": "h264"},
+            {"codec_type": "audio", "codec_name": "aac"},
+        ]},
+    ):
+        run_with(payload)
+        with pytest.raises(ValueError, match="ffprobe|dimensions|stream metadata"):
+            media_library._probe(tmp_path / "malformed.mkv")
+
+
 
 def test_local_scan_rolls_back_catalog_and_offers_as_one_publication(tmp_path, monkeypatch):
     ffmpeg = shutil.which("ffmpeg")

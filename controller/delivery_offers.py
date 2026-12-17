@@ -197,6 +197,11 @@ class OfferGrant:
         for timestamp in (self.valid_from, self.valid_until, self.revoked_at):
             if timestamp is not None and (timestamp.tzinfo is None or timestamp.utcoffset() is None):
                 raise ValueError("Grant timestamps must be timezone-aware.")
+        if (
+            self.valid_from is not None and self.valid_until is not None
+            and self.valid_from >= self.valid_until
+        ):
+            raise ValueError("Grant validity window must have a positive duration.")
 
     def allows_playback(self, offer: DeliveryOffer, principal_scope: str, at: datetime) -> bool:
         return (

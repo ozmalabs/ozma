@@ -399,10 +399,11 @@ class DiscoveryService:
             k.decode(): (v.decode() if isinstance(v, bytes) else (v or ""))
             for k, v in (info.properties or {}).items()
         }
-        api_port = int(props.get("api_port", "7380"))
+        raw_api_port = props.get("api_port", "7380")
         ctrl_id = props.get("controller_id", name.split(".")[0])
         try:
-            api_origin = discovered_controller_origin(props, ip, api_port)
+            api_origin = discovered_controller_origin(props, ip, raw_api_port)
+            api_port = int(raw_api_port)
         except ValueError as error:
             log.warning("Ignoring controller %s with invalid API origin: %s", ctrl_id, error)
             return
@@ -446,10 +447,11 @@ class DiscoveryService:
                 k.decode(): v.decode() if isinstance(v, bytes) else (v or "")
                 for k, v in (info.properties or {}).items()
             }
-            api_port = int(props.get("api_port", "7380"))
+            raw_api_port = props.get("api_port", "7380")
             ctrl_id = props.get("controller_id", name.split(".")[0])
             try:
-                api_origin = discovered_controller_origin(props, ip, api_port)
+                api_origin = discovered_controller_origin(props, ip, raw_api_port)
+                api_port = int(raw_api_port)
             except ValueError as error:
                 log.warning("Ignoring controller %s with invalid API origin: %s", ctrl_id, error)
                 return

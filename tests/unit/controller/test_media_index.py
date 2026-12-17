@@ -1607,6 +1607,46 @@ def test_watchlist_is_idempotent_by_work_id_and_scoped(tmp_path):
     assert index.list_watchlist_entries("user:alice")[0]["entry_id"] == other_work["entry_id"]
 
 
+@pytest.mark.parametrize(
+    ("provider_request_id", "evidence"),
+    [
+        (" ", None),
+        ("x" * 129, None),
+        (None, "x" * 1001),
+    ],
+)
+def test_acquisition_record_rejects_invalid_provider_metadata(provider_request_id, evidence):
+    now = datetime.now(timezone.utc)
+    with pytest.raises(ValueError):
+        AcquisitionRecord(
+            acquisition_id="watch:one", idempotency_key="watch:one",
+            principal_scope="user:alice", work_id="movie:tmdb:329865", provider="seerr",
+            state=AcquisitionState.unknown, created_at=now, updated_at=now,
+            provider_request_id=provider_request_id, evidence=evidence,
+        )
+
+
+def test_acquisition_transition_enforces_record_metadata_limits(tmp_path):
+    index = MediaIndex(tmp_path / "media.sqlite")
+    now = datetime.now(timezone.utc)
+    record = AcquisitionRecord(
+        acquisition_id="watch:one", idempotency_key="watch:one",
+        principal_scope="user:alice", work_id="movie:tmdb:329865", provider="seerr",
+        state=AcquisitionState.submitting, created_at=now, updated_at=now,
+    )
+    index.begin_acquisition(record)
+    with pytest.raises(ValueError, match="Provider request identity"):
+        index.transition_acquisition(
+            record.acquisition_id, record.principal_scope, AcquisitionState.accepted,
+            provider_request_id="x" * 129, at=now + timedelta(seconds=1),
+        )
+    with pytest.raises(ValueError, match="evidence exceeds"):
+        index.transition_acquisition(
+            record.acquisition_id, record.principal_scope, AcquisitionState.accepted,
+            evidence="x" * 1001, at=now + timedelta(seconds=1),
+        )
+
+
 def test_acquisition_projection_is_durable_idempotent_and_separate_from_watch_state(tmp_path):
     index = MediaIndex(tmp_path / "media.sqlite")
     now = datetime.now(timezone.utc)
