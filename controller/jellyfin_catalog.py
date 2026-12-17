@@ -1242,7 +1242,11 @@ class JellyfinCatalogAdapter:
                         raise JellyfinCatalogError("Jellyfin catalog page has no item list.")
                     page = document["Items"]
                     reported_total = document.get("TotalRecordCount")
-                    if not isinstance(reported_total, int) or reported_total < 0:
+                    if (
+                        not isinstance(reported_total, int)
+                        or isinstance(reported_total, bool)
+                        or reported_total < 0
+                    ):
                         raise JellyfinCatalogError("Jellyfin catalog page has no valid total count.")
                     if total is None:
                         total = reported_total
@@ -1350,8 +1354,11 @@ class JellyfinCatalogAdapter:
         raw_provider_ids = item.get("ProviderIds") or {}
         if not isinstance(raw_provider_ids, dict):
             raise JellyfinCatalogError("Jellyfin provider IDs are malformed.")
-        provider_ids = {str(key): str(value) for key, value in raw_provider_ids.items()
-                        if isinstance(key, str) and value is not None}
+        provider_ids = {
+            key: value for key, value in raw_provider_ids.items()
+            if isinstance(key, str) and key and key == key.strip()
+            and isinstance(value, str) and value and value == value.strip()
+        }
         raw = {
             key: item[key] for key in (
                 "Id", "Type", "Name", "ProductionYear", *_JELLYFIN_CATALOG_METADATA_FIELDS,

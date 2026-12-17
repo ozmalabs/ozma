@@ -53,6 +53,32 @@ def test_polling_capability_requires_interval_and_only_polling_uses_interval():
             poll_interval_seconds=15, update_mode=UpdateMode.event,
         )
 
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("poll_interval_seconds", True),
+        ("poll_interval_seconds", float("nan")),
+        ("poll_interval_seconds", float("inf")),
+        ("poll_interval_seconds", 10**400),
+        ("typical_latency_ms", float("-inf")),
+        ("requests_per_minute", True),
+        ("requests_per_minute", 1.5),
+    ],
+)
+def test_capability_rejects_nonfinite_or_wrong_type_numeric_evidence(field, value):
+    with pytest.raises(ValueError):
+        ProviderCapability(
+            "observe_session", CapabilityStatus.limited,
+            **{
+                "update_mode": UpdateMode.poll,
+                "poll_interval_seconds": 10,
+                "typical_latency_ms": 15,
+                "requests_per_minute": 30,
+                field: value,
+            },
+        )
+
+
 
 def test_contract_rejects_duplicate_profiles_and_unknown_version():
     capability = ProviderCapability("search", CapabilityStatus.supported)

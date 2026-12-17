@@ -31,6 +31,7 @@ from zeroconf.asyncio import AsyncServiceInfo, AsyncZeroconf
 
 from config import Config
 from api_origin import discovered_controller_origin
+from discovery import _camera_streams_from_txt
 from state import AppState, NodeInfo
 
 if TYPE_CHECKING:
@@ -432,12 +433,7 @@ class UniversalDiscovery:
         frigate_host = txt.get("frigate_host") or None
         frigate_port_str = txt.get("frigate_port", "")
         frigate_port = int(frigate_port_str) if frigate_port_str.isdigit() else None
-        camera_streams_raw = txt.get("camera_streams", "")
-        try:
-            camera_streams = json.loads(camera_streams_raw) if camera_streams_raw else []
-        except json.JSONDecodeError:
-            log.warning("Node %s has malformed camera_streams TXT record", info.name)
-            camera_streams = []
+        camera_streams = _camera_streams_from_txt(txt.get("camera_streams", ""), info.name)
 
         node = NodeInfo(
             id=info.name,
@@ -856,12 +852,13 @@ class UniversalDiscovery:
             k.decode(): (v.decode() if isinstance(v, bytes) else (v or ""))
             for k, v in (info.properties or {}).items()
         }
-        api_port = int(props.get("api_port", "7380"))
         ctrl_id = props.get("controller_id", name.split(".")[0])
         try:
-            api_origin = discovered_controller_origin(props, ip, api_port)
+            raw_api_port = props.get("api_port", "7380")
+            api_origin = discovered_controller_origin(props, ip, raw_api_port)
+            api_port = int(raw_api_port)
         except ValueError as error:
-            log.warning("Ignoring controller %s with invalid API origin: %s", ctrl_id, error)
+            log.warning("Ignoring controller %s with invalid API endpoint: %s", ctrl_id, error)
             return
 
         # Skip self
@@ -903,10 +900,11 @@ class UniversalDiscovery:
                 k.decode(): v.decode() if isinstance(v, bytes) else (v or "")
                 for k, v in (info.properties or {}).items()
             }
-            api_port = int(props.get("api_port", "7380"))
             ctrl_id = props.get("controller_id", name.split(".")[0])
             try:
-                api_origin = discovered_controller_origin(props, ip, api_port)
+                raw_api_port = props.get("api_port", "7380")
+                api_origin = discovered_controller_origin(props, ip, raw_api_port)
+                api_port = int(raw_api_port)
             except ValueError as error:
                 log.warning("Ignoring controller %s with invalid API origin: %s", ctrl_id, error)
                 return

@@ -1,0 +1,169 @@
+{
+  "format": "org.ozma.media-owner-i5-readiness",
+  "version": 1,
+  "status": "reference-only",
+  "implementation": "controller.media_owner_trace.MediaOwnerTrace",
+  "precondition": "Playing/transcoding owner, encoder and audio destination have distinct stable identities and generation 1.",
+  "cases": [
+    {
+      "id": "encoder-loss-cancels-and-does-not-confirm-fallback",
+      "initial": {"owner": ["owner-A", 1], "encoder": ["nvenc-0", 1], "destination": ["sink-A", 1], "confirmed": "playing", "effects": 0},
+      "steps": [
+        {"op": "enqueue", "operation": "pause", "value": true, "expected": {"accepted": [1], "effects": 0}},
+        {"op": "remove_encoder", "fallback": "software-encoder", "expected": {"cancelled": [1], "encoder": ["software-encoder", 2], "owner": ["owner-A", 1], "confirmed": "unknown", "playing": null, "feedback_available": false, "effects": 0}},
+        {"op": "receipt", "delta": 1, "owner": ["owner-A", 1], "expected": {"refused": "stale_or_unbound_owner_receipt", "confirmed": "unknown", "playing": null, "effects": 0}},
+        {"op": "enqueue", "operation": "pause", "value": true, "expected": {"refused": "required_owner_feedback_unavailable", "effects": 0}},
+        {"op": "bind_feedback", "owner": ["owner-A", 1], "encoder": ["software-encoder", 2], "destination": ["sink-A", 1], "expected": {}},
+        {"op": "enqueue", "operation": "pause", "value": true, "expected": {"accepted": [2], "effects": 0}},
+        {"op": "receipt", "delta": 2, "owner": ["owner-A", 1], "expected": {"confirmed": "paused", "effects": 1}}
+      ]
+    },
+    {
+      "id": "destination-change-cancels-old-route",
+      "initial": {"owner": ["owner-A", 1], "encoder": ["encoder-A", 1], "destination": ["sink-A", 1], "confirmed": "playing", "effects": 0},
+      "steps": [
+        {"op": "enqueue", "operation": "route_audio", "value": "sink-A", "expected": {"accepted": [1], "effects": 0}},
+        {"op": "change_destination", "destination": "sink-B", "expected": {"cancelled": [1], "owner": ["owner-A", 1], "destination": ["sink-B", 2], "confirmed": "unknown", "playing": null, "feedback_available": false, "effects": 0}},
+        {"op": "receipt", "delta": 1, "owner": ["owner-A", 1], "destination": ["sink-B", 2], "expected": {"refused": "stale_or_unbound_owner_receipt", "confirmed": "unknown", "playing": null, "effects": 0}},
+        {"op": "receipt", "delta": 1, "owner": ["owner-A", 1], "expected": {"refused": "stale_or_unbound_owner_receipt", "confirmed": "unknown", "playing": null, "effects": 0}},
+        {"op": "bind_feedback", "owner": ["owner-A", 1], "encoder": ["encoder-A", 1], "destination": ["sink-A", 1], "expected": {"refused": "stale_or_unbound_owner_feedback"}},
+        {"op": "bind_feedback", "owner": ["owner-A", 1], "encoder": ["encoder-A", 1], "destination": ["sink-B", true], "expected": {"refused": "stale_or_unbound_owner_feedback"}},
+        {"op": "enqueue", "operation": "route_audio", "value": "sink-B", "expected": {"refused": "required_owner_feedback_unavailable"}},
+        {"op": "bind_feedback", "owner": ["owner-A", 1], "encoder": ["encoder-A", 1], "destination": ["sink-B", 2], "expected": {"feedback_bound": [["owner-A", 1], ["encoder-A", 1], ["sink-B", 2]]}},
+        {"op": "enqueue", "operation": "route_audio", "value": "sink-B", "expected": {"accepted": [2]}}
+      ]
+    },
+    {
+      "id": "feedback-withdrawal-refuses-control",
+      "initial": {"owner": ["owner-A", 1], "encoder": ["encoder-A", 1], "destination": ["sink-A", 1], "feedback": true, "confirmed": "playing", "effects": 0},
+      "steps": [
+        {"op": "enqueue", "operation": "seek", "value": 12000, "expected": {"accepted": [1], "effects": 0}},
+        {"op": "withdraw_feedback", "expected": {"cancelled": [1], "confirmed": "playing", "playing": true, "feedback_available": false, "pending": [], "effects": 0}},
+        {"op": "receipt", "delta": 1, "owner": ["owner-A", 1], "expected": {"refused": "stale_or_unbound_owner_receipt", "confirmed": "playing", "playing": true, "pending": [], "effects": 0}},
+        {"op": "enqueue", "operation": "pause", "value": true, "expected": {"refused": "required_owner_feedback_unavailable", "confirmed": "playing", "playing": true, "effects": 0}},
+        {"op": "bind_feedback", "owner": ["owner-A", 1], "encoder": ["encoder-A", 1], "destination": ["sink-A", 1], "expected": {"feedback_bound": [["owner-A", 1], ["encoder-A", 1], ["sink-A", 1]]}},
+        {"op": "enqueue", "operation": "pause", "value": true, "expected": {"accepted": [2], "effects": 0}},
+        {"op": "receipt", "delta": 2, "owner": ["owner-A", 1], "expected": {"confirmed": "paused", "effects": 1}}
+      ]
+    },
+    {
+      "id": "wrong-encoder-generation-cannot-confirm",
+      "initial": {"owner": ["owner-A", 1], "encoder": ["encoder-A", 1], "destination": ["sink-A", 1], "confirmed": "playing", "effects": 0},
+      "steps": [
+        {"op": "enqueue", "operation": "pause", "value": true, "expected": {"accepted": [1]}},
+        {"op": "remove_encoder", "fallback": "encoder-B", "expected": {"cancelled": [1], "encoder": ["encoder-B", 2], "confirmed": "unknown", "playing": null, "effects": 0}},
+        {"op": "receipt", "delta": 1, "owner": ["owner-A", 1], "encoder": ["encoder-A", 1], "expected": {"refused": "stale_or_unbound_owner_receipt", "confirmed": "unknown", "playing": null, "effects": 0}}
+      ]
+    },
+    {
+      "id": "wrong-destination-generation-cannot-confirm",
+      "initial": {"owner": ["owner-A", 1], "encoder": ["encoder-A", 1], "destination": ["sink-A", 1], "confirmed": "playing", "effects": 0},
+      "steps": [
+        {"op": "enqueue", "operation": "route_audio", "value": "sink-A", "expected": {"accepted": [1]}},
+        {"op": "change_destination", "destination": "sink-B", "expected": {"cancelled": [1], "destination": ["sink-B", 2], "confirmed": "unknown", "playing": null, "feedback_available": false, "effects": 0}},
+        {"op": "receipt", "delta": 1, "owner": ["owner-A", 1], "destination": ["sink-A", 1], "expected": {"refused": "stale_or_unbound_owner_receipt", "confirmed": "unknown", "playing": null, "effects": 0}}
+      ]
+    },
+    {
+      "id": "combined-encoder-destination-feedback-loss",
+      "initial": {"owner": ["owner-A", 1], "encoder": ["nvenc-0", 1], "destination": ["sink-A", 1], "feedback": true, "confirmed": "playing", "effects": 0},
+      "steps": [
+        {"op": "enqueue", "operation": "transcode", "value": "1080p", "expected": {"accepted": [1], "effects": 0}},
+        {"op": "remove_encoder", "fallback": "software-encoder", "expected": {"cancelled": [1], "encoder": ["software-encoder", 2], "owner": ["owner-A", 1], "confirmed": "unknown", "playing": null, "feedback_available": false, "effects": 0}},
+        {"op": "enqueue", "operation": "route_audio", "value": "sink-A", "expected": {"refused": "required_owner_feedback_unavailable"}},
+        {"op": "bind_feedback", "owner": ["owner-A", 1], "encoder": ["software-encoder", 2], "destination": ["sink-A", 1], "expected": {}},
+        {"op": "enqueue", "operation": "route_audio", "value": "sink-A", "expected": {"accepted": [2], "effects": 0}},
+        {"op": "change_destination", "destination": "sink-B", "expected": {"cancelled": [2], "destination": ["sink-B", 2], "owner": ["owner-A", 1], "confirmed": "unknown", "playing": null, "feedback_available": false, "effects": 0}},
+        {"op": "enqueue", "operation": "pause", "value": true, "expected": {"refused": "required_owner_feedback_unavailable"}},
+        {"op": "bind_feedback", "owner": ["owner-A", 1], "encoder": ["software-encoder", 2], "destination": ["sink-B", 2], "expected": {}},
+        {"op": "enqueue", "operation": "pause", "value": true, "expected": {"accepted": [3], "effects": 0}},
+        {"op": "withdraw_feedback", "expected": {"cancelled": [3], "pending": [], "confirmed": "unknown", "playing": null, "effects": 0}},
+        {"op": "enqueue", "operation": "seek", "value": 30000, "expected": {"refused": "required_owner_feedback_unavailable", "effects": 0}}
+      ]
+    },
+    {
+      "id": "foreign-owner-cannot-confirm",
+      "initial": {"owner": ["owner-A", 1], "encoder": ["encoder-A", 1], "destination": ["sink-A", 1], "confirmed": "playing", "effects": 0},
+      "steps": [
+        {"op": "enqueue", "operation": "pause", "value": true, "expected": {"accepted": [1], "effects": 0}},
+        {"op": "receipt", "delta": 1, "owner": ["owner-B", 1], "expected": {"refused": "stale_or_unbound_owner_receipt", "confirmed": "playing", "playing": true, "effects": 0}},
+        {"op": "receipt", "delta": 1, "owner": ["owner-A", 1], "expected": {"confirmed": "paused", "effects": 1}}
+      ]
+    },
+    {
+      "id": "removed-encoder-receipt-cannot-confirm",
+      "initial": {"owner": ["owner-A", 1], "encoder": ["nvenc-0", 1], "destination": ["sink-A", 1], "confirmed": "playing", "effects": 0},
+      "steps": [
+        {"op": "enqueue", "operation": "transcode", "value": "1080p", "expected": {"accepted": [1], "effects": 0}},
+        {"op": "remove_encoder", "fallback": "software-encoder", "expected": {"cancelled": [1], "encoder": ["software-encoder", 2], "owner": ["owner-A", 1], "confirmed": "unknown", "playing": null, "effects": 0}},
+        {"op": "receipt", "delta": 1, "owner": ["owner-A", 1], "encoder": ["nvenc-0", 1], "destination": ["sink-A", 1], "expected": {"refused": "stale_or_unbound_owner_receipt", "confirmed": "unknown", "playing": null, "effects": 0}}
+      ]
+    },
+    {
+      "id": "wrong-owner-and-destination-receipts-cannot-confirm",
+      "initial": {"owner": ["owner-A", 1], "encoder": ["encoder-A", 1], "destination": ["sink-A", 1], "confirmed": "playing", "effects": 0},
+      "steps": [
+        {"op": "enqueue", "operation": "pause", "value": true, "expected": {"accepted": [1], "effects": 0}},
+        {"op": "receipt", "delta": 1, "owner": ["replacement-owner", 1], "encoder": ["encoder-A", 1], "destination": ["sink-A", 1], "expected": {"refused": "stale_or_unbound_owner_receipt", "confirmed": "playing", "effects": 0}},
+        {"op": "receipt", "delta": 1, "owner": ["owner-A", 1], "encoder": ["encoder-A", 1], "destination": ["sink-B", 2], "expected": {"refused": "stale_or_unbound_owner_receipt", "confirmed": "playing", "effects": 0}}
+      ]
+    },
+    {
+      "id": "encoder-loss-without-fallback-refuses-control",
+      "initial": {"owner": ["owner-A", 1], "encoder": ["nvenc-0", 1], "destination": ["sink-A", 1], "confirmed": "playing", "effects": 0},
+      "steps": [
+        {"op": "enqueue", "operation": "transcode", "value": "1080p", "expected": {"accepted": [1], "effects": 0}},
+        {"op": "remove_encoder", "expected": {"cancelled": [1], "encoder": null, "owner": ["owner-A", 1], "confirmed": "unknown", "playing": null, "effects": 0}},
+        {"op": "receipt", "delta": 1, "owner": ["owner-A", 1], "encoder": ["nvenc-0", 1], "destination": ["sink-A", 1], "expected": {"refused": "stale_or_unbound_owner_receipt", "confirmed": "unknown", "playing": null, "effects": 0}},
+        {"op": "enqueue", "operation": "transcode", "value": "1080p", "expected": {"refused": "encoder_unavailable", "confirmed": "unknown", "playing": null, "effects": 0}}
+      ]
+    },
+    {
+      "id": "boolean-binding-generation-is-refused",
+      "initial": {"owner": ["owner-A", 1], "encoder": ["encoder-A", 1], "destination": ["sink-A", 1], "confirmed": "playing", "effects": 0},
+      "steps": [
+        {"op": "enqueue", "operation": "pause", "value": true, "expected": {"accepted": [1]}},
+        {"op": "receipt", "delta": 1, "owner": ["owner-A", true], "expected": {"refused": "stale_or_unbound_owner_receipt", "confirmed": "playing", "playing": true, "effects": 0}},
+        {"op": "receipt", "delta": 1, "owner": ["owner-A", 1], "encoder": ["encoder-A", true], "expected": {"refused": "stale_or_unbound_owner_receipt", "confirmed": "playing", "playing": true, "effects": 0}},
+        {"op": "receipt", "delta": 1, "owner": ["owner-A", 1], "expected": {"confirmed": "paused", "effects": 1}}
+      ]
+    },
+    {
+      "id": "owner-receipt-is-consumed-exactly-once",
+      "initial": {"owner": ["owner-A", 1], "encoder": ["encoder-A", 1], "destination": ["sink-A", 1], "confirmed": "playing", "effects": 0},
+      "steps": [
+        {"op": "enqueue", "operation": "pause", "value": true, "expected": {"accepted": [1], "effects": 0}},
+        {"op": "receipt", "delta": 1, "owner": ["owner-A", 1], "confirmed_state": false, "expected": {"refused": "invalid_owner_receipt_state", "confirmed": "playing", "playing": true, "pending": [1], "effects": 0}},
+        {"op": "receipt", "delta": 1, "owner": ["owner-A", 1], "confirmed_state": "buffering", "expected": {"refused": "invalid_owner_receipt_state", "confirmed": "playing", "playing": true, "pending": [1], "effects": 0}},
+        {"op": "receipt", "delta": 1, "owner": ["owner-A", 1], "expected": {"confirmed": "paused", "playing": false, "effects": 1}},
+        {"op": "receipt", "delta": 1, "owner": ["owner-A", 1], "expected": {"refused": "stale_or_unbound_owner_receipt", "confirmed": "paused", "playing": false, "effects": 1}}
+      ]
+    },
+    {
+      "id": "owner-replacement-cancels-deltas-and-fences-old-receipts",
+      "initial": {"owner": ["owner-A", 1], "encoder": ["encoder-A", 1], "destination": ["sink-A", 1], "confirmed": "playing", "effects": 0},
+      "steps": [
+        {"op": "enqueue", "operation": "pause", "value": true, "expected": {"accepted": [1], "effects": 0}},
+        {"op": "replace_owner", "owner": "owner-B", "expected": {"cancelled": [1], "owner": ["owner-B", 2], "pending": [], "confirmed": "unknown", "playing": null, "effects": 0}},
+        {"op": "receipt", "delta": 1, "owner": ["owner-A", 1], "expected": {"refused": "stale_or_unbound_owner_receipt", "confirmed": "unknown", "playing": null, "effects": 0}},
+        {"op": "enqueue", "operation": "pause", "value": true, "expected": {"refused": "required_owner_feedback_unavailable", "confirmed": "unknown", "playing": null, "effects": 0}},
+        {"op": "bind_feedback", "owner": ["owner-A", 1], "encoder": ["encoder-A", 1], "destination": ["sink-A", 1], "expected": {"refused": "stale_or_unbound_owner_feedback"}},
+        {"op": "bind_feedback", "owner": ["owner-B", 2], "encoder": ["encoder-A", 1], "destination": ["sink-A", 1], "expected": {}},
+        {"op": "bind_feedback", "owner": ["owner-B", 2], "encoder": ["encoder-A", 1], "destination": ["sink-A", 1], "expected": {"refused": "feedback_binding_already_current"}},
+        {"op": "enqueue", "operation": "pause", "value": true, "expected": {"accepted": [2], "effects": 0}},
+        {"op": "receipt", "delta": 2, "owner": ["owner-B", 2], "expected": {"confirmed": "paused", "playing": false, "effects": 1}}
+      ]
+    }
+  ],
+  "rust_acceptance": [
+    "Reject JSON booleans for pagination totals in Jellyfin catalog, collections, placement lookup, and migration file inventory; preserve unknown state on malformed snapshots.",
+    "Keep playback effect owner distinct from output destination identity.",
+    "Match owner, encoder and destination identity plus positive integer (not boolean) generation before accepting a delta, feedback binding or receipt; require a supported confirmed state, require the receipt to name the exact queued delta, and consume it once.",
+    "Invalidate and cancel all affected queued deltas on owner replacement, encoder removal, destination change or feedback withdrawal; confirmed playback becomes unknown on binding replacement, while feedback-only withdrawal preserves the last confirmed state.",
+    "A fallback encoder is a new generation and never proves playback state; owner replacement invalidates confirmation until the replacement owner provides a current receipt.",
+    "Without current owner, encoder, and destination feedback binding, refuse controls; after any binding transition, require rebinding with the exact current positive-integer generations before accepting commands.",
+    "A valid current owner receipt produces exactly one effect and state confirmation.",
+    "Every refused transition leaves the complete owner, encoder, destination, confirmed playback, feedback, pending/cancelled delta, and effect-count state unchanged.",
+    "After feedback withdrawal or destination change, a late receipt for the cancelled delta is refused even if it names the new destination generation; it cannot confirm state or increment effects."
+  ]
+}

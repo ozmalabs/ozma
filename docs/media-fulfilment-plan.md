@@ -13079,3 +13079,991 @@ report/log files (mode 0600). Its first observation is complete at revision
 `2026-12-17T14:10:57.734195Z` and the 24-hour endpoint is
 `2026-12-17T20:35:25.557628Z`. It must complete both gates before passing.
 No Kiro-owned capability, generator, SDK, or host files were modified.
+
+**Media worker handoff and I5 executable reference (2026-12-17):** Before
+editing, recorded the inherited tree at `0bd28a6d4`: 126 tracked paths modified
+and 234 untracked paths. The original `git status --short --branch`, tracked
+diff summary, and HEAD were observed before edits in the session baseline
+capture; the attempt to archive the full patch under `/applications/data` was
+denied by permissions. A compact baseline note is at
+`/tmp/media-fulfilment-baseline-record.txt`. No inherited paths were reset,
+staged, or rewritten.
+
+Added `controller/media_owner_trace.py` and
+`tests/unit/controller/test_media_owner_trace.py` as a bounded Python
+readiness model for I5, not as an I2 resolver, playback adapter, Rust worker,
+or qualification result. Its vectors bind playback owner, encoder and audio
+destination to independent identity/generation witnesses. Encoder removal and
+destination change cancel queued deltas; encoder fallback increments the
+encoder generation but cannot confirm playback state; feedback withdrawal
+cancels queued work and refuses new controls; only a current full-binding
+receipt from the playback owner changes confirmed state and increments effect
+count. Four focused tests pass and assert stale/invalid receipt refusals (the combined I5/HLS selection is 14 tests).
+The JSON vectors at
+[`i5-readiness-vectors.json`](media-migration/i5-readiness-vectors.json) encode
+the same transitions for Rust parity: stale receipt refusal, unchanged owner
+across fallback, zero effects on invalidation/refusal, and exactly one effect
+after a valid owner receipt. This file is a readiness input, not evidence of a
+Rust run. I5 remains open until an I2 Rust resolver candidate and media-owned
+trace run against it provide independently reviewable evidence. The executable
+model additionally requires receipt witnesses for the exact current owner,
+encoder and destination generations, checks the exact queued delta payload, and
+consumes each accepted delta once; old, forged, or replayed receipts cannot
+confirm state even when they assert the newly selected destination.
+
+**Controller/K-media handoff:** Current read-only worktree evidence remains
+B1.1 `b3a568390` and B1.2 `a37db92d3`; B1.2 reports ABI 1.4. The Kiro-owned
+artifact worktree remains `9dba8c6ed`, with `SIGNOFF.md` at A4.7/ABI 1.4 and
+unchecked items. SDK A4.9/ABI 1.6 candidate `1a6d8b17` has Python conformance
+and M0 credential-vector replay recorded above, but no local host/worker
+interop host implements the ordered credentials edge. Handoff to Kiro:
+regenerate A3 and K-media against A4.9 revision 9 / ABI 1.6; copy current M0
+fixture files and provenance; record complete `gpu_order` exports in the
+library edge and remove `video-streams` only after B5 exact-edge validation;
+run canonical and `/emby` invalid-ticket/valid-header and ticket-only denial
+vectors against a compatible Rust host/worker; then request independent review
+and signoff. In this media worktree, `tools/controller_migration/manifest_gen.py`
+and `capability_map.py` are absent, so the attempted current-tree diagnostics
+cannot execute here; do not substitute the other worktree's stale report for a
+fresh result. Formal B1 handoff, G-core, R-media implementation/parity, shadow
+reads, single-Python-owner rollback, and cutover remain distinct gates.
+
+**M0 capture limitation:** `python3 docs/media-migration/m0/capture.py --check`
+was attempted on this snapshot and is blocked before fixture comparison:
+`docs/controller-migration/ownership-map.json` is absent from this worktree.
+The existing source/copy assertions in the prior ledger do not replace a
+successful current-tree replay. Restore the required ownership-map input in
+this worktree or rerun after the controller migration docs snapshot arrives;
+no file was copied from another worktree.
+
+**Jellyfin delta-page validation correction (2026-12-17):** Tightened
+`JellyfinCatalogAdapter._sync` to reject JSON booleans for `TotalRecordCount`;
+Python treats `bool` as an integer subclass, but the provider contract requires a
+nonnegative item count. This prevents `true` from opening a scan with an implied
+count of one and `false` from being accepted as a zero-item page. Added both
+boolean vectors and asserted that a malformed response marks the existing
+snapshot unknown/unavailable without deleting its rows. Focused
+`tests/unit/controller/test_jellyfin_catalog.py`: 39 passed in 0.71 seconds.
+No live provider was contacted. Later combined focused verification of I5,
+HLS encoder behavior, and Jellyfin catalog sync passes 53 tests in 5.50 seconds
+on the final edited tree; the readiness-vector JSON parses successfully. This
+includes exact-delta/one-shot owner receipt checks.
+
+**Current executable-slice regression (2026-12-17):** The focused I5 trace plus
+HLS encoder tests pass: 14 passed in 4.90 seconds on the final implementation. The current Python
+media/Jellyfin/voice reference selection passes 368 tests and has one unrelated
+inherited-fixture failure: `test_shared_library_fixture_drives_verified_cache_capacity_grant_and_eviction`
+expects `sdk/conformance/golden/shared-media-library.json`, absent from this
+snapshot. The same command reports 368 passed, 1 failed in 55.37 seconds; it
+cannot qualify the missing cross-worktree shared-library fixture. No fixture
+was copied. A focused 95-test run for catalog discovery, Jellyfin metadata
+synchronization, media-router API and workflow delivery passes in 24.08 seconds;
+this is deterministic Python reference coverage, not live provider
+qualification. `capture.py --check` also cannot replay here because
+`docs/controller-migration/ownership-map.json` is absent, as recorded above.
+
+**Attempt 7 sanitized evidence check (2026-12-17):** Read only the protected
+attempt-7 report and log; did not contact, stop, restart, or duplicate the
+observer. The latest read contained 254 complete observations through
+`2026-12-17T00:50:22.696713Z`; sync was complete at revision 103 with zero
+fresh items, maximum poll gap 60.596 seconds, no failure, and no completed full
+scan after the baseline. `finished_at` remains null. `passed` is false; its
+scheduled full scan and 24-hour endpoint (`2026-12-17T14:10:57.734195Z` and
+`2026-12-17T20:35:25.557628Z`) were still pending. This is not a pass.
+
+**Migration-inventory count validation regression (2026-12-17):** The
+`inspect_migration_file_inventory` pagination path also used Python's
+`isinstance(value, int)` without excluding booleans, allowing `true`/`false` to
+masquerade as item counts. Added the same strict integer guard used by catalog,
+collection and placement inventory pagination, with `true` and `false` refusal
+vectors. `tests/unit/controller/test_jellyfin_catalog.py`: 41 passed in 0.74
+seconds. The Rust readiness acceptance list now mirrors the count validation guard
+for its planned parity port. Final combined verification of Jellyfin catalog,
+I5 trace and HLS encoder tests passes 55 tests in 5.36 seconds; the JSON vectors
+parse successfully. No live provider was contacted.
+
+**Viewer inventory pagination edge vectors (2026-12-17):** Added focused
+`true`/`false` JSON count refusal tests for Jellyfin collection pagination and
+viewer-visible destination-path lookup, closing the guard's currently untested
+branches without changing inherited implementation. The readiness acceptance
+list already names both surfaces. Combined verification of collection/path count
+vectors, catalog sync, I5 receipt transitions and HLS encoder behavior passes 59
+tests in 5.56 seconds; the JSON readiness vectors parse successfully. No live
+provider was contacted.
+
+**Composed I5 invalidation trace (2026-12-17):** Added a single sequential
+readiness vector and executable test covering queued work invalidated by encoder
+loss with fallback, audio destination change, and feedback withdrawal. The trace
+keeps playback owner identity/generation stable, records three cancelled deltas,
+leaves confirmed playback and effect count unchanged, refuses a later seek, and
+never reuses the stale output destination. Combined verification of both I5
+trace files, catalog sync, inventory count refusals, and HLS encoder behavior
+passes 60 tests in 5.35 seconds; I5 JSON parses successfully. This remains a
+Python reference trace, not I2 Rust resolver or host qualification. No live
+provider was contacted.
+
+**Discovery, catalog, and delivery regression recheck (2026-12-17):** The
+current focused selection of `test_discovery_fields.py`,
+`test_media_catalog_runtime.py`, and `test_media_delivery.py` passes 53 tests in
+12.70 seconds. The discovery-only file passes 15 tests in 0.30 seconds. These
+are offline Python reference checks and do not qualify provider-backed or Rust
+behavior. The focused migration and workflow selection passes 43 tests in 2.25
+seconds; these validate deterministic archive/runtime behavior only and do not
+clear live-provider migration or cutover qualification. The runtime-wiring,
+identity and library selection passes 8 tests in 5.55 seconds. No external
+provider or receiver was contacted.
+
+**Playback placement/optimization regression and fixture dependency (2026-12-17):**
+The focused placement, placement-worker, optimization, optimization-worker,
+media-router API and plugin selection initially reported 86 passed and 1 failed
+in 15.56 seconds. The sole failure is the inherited
+`test_shared_library_fixture_drives_verified_cache_capacity_grant_and_eviction`,
+which cannot open `sdk/conformance/golden/shared-media-library.json` because
+that file is absent from this worktree. Rerunning the same selection excluding
+only that one fixture-dependent test passes 86 tests in 14.76 seconds. I did not
+copy or synthesize the SDK fixture; rerun the excluded assertion once the
+authoritative fixture is available. This is offline Python reference evidence,
+not provider-backed playback qualification.
+
+**Playback source dimension guard and UI bundle regression (2026-12-17):** Hardened
+Jellyfin viewer `PlaybackInfo` source selection to reject boolean and non-positive
+video dimensions instead of accepting JSON booleans as Python integers. Added four
+invalid-dimension vectors. The Jellyfin catalog suite plus the SPA deep-link test
+passes 46 tests in 2.74 seconds after building the expected UI bundle with
+`npm --prefix controller/ui ci --cache /home/matt/.cache/npm-media-fulfilment
+--no-audit --no-fund && npm --prefix controller/ui run build`; the build's pinned
+intent model/runtime assets verified. The generated bundle was used only for the
+test and removed with temporary dependencies afterward; no build outputs are
+retained. The Vite build emitted its existing >500 kB chunk-size advisory.
+
+**Playback dimension vectors and final behavior rerun (2026-12-17):** After
+relocating the four invalid-dimension parameter cases beside the existing
+`PlaybackInfo` tests, `tests/unit/controller/test_jellyfin_catalog.py` passes 45
+tests in 2.11 seconds. The final combined catalog, I5 owner-trace and HLS suite
+passes 60 tests in 9.57 seconds, and the readiness JSON parses successfully.
+
+**Current gate recheck (2026-12-17):** M0 `capture.py --check` in this worker
+snapshot is blocked because `docs/controller-migration/ownership-map.json` is
+missing; no fixture was regenerated here. Running the authoritative source
+checkout with `PYTHONDONTWRITEBYTECODE=1 TMPDIR=/applications/data/projects/ozma
+python3 docs/media-migration/m0/capture.py --check` exits 0 with `M0 fixtures up
+to date`. The replay prints three expected Jellyfin search failures while
+exercising negative cases. In the read-only `ozma-artifacts` worktree, the K-media
+manifest report still exits with `libraries['ozma-media-probe']:
+routing.probe.probe_av1_rfc6381_codec is not a top-level definition`; its
+`SIGNOFF.md` remains unchecked at A4.7 / ABI 1.4. The current attempt-7 report is
+mode 0600 with 306 observations through `2026-12-17T01:42:34.430203Z`; latest
+sync revision 103 has zero fresh items, but the full-scan watermark is still the
+pre-run baseline, `finished_at` is null, `passed` is false, and no failure is
+recorded. The observer process remains active and untouched. These gates remain
+open.
+
+**Broad offline media-reference regression (2026-12-17):** The focused selection
+of all `test_media_*.py`, `test_jellyfin_*.py`, and discovery-field unit tests,
+excluding only the separately documented test that requires the absent
+`shared-media-library.json` SDK fixture, passes 312 tests in 45.96 seconds.
+This covers offline Python media, Jellyfin, and discovery reference behavior; it
+does not establish Rust parity, live-provider qualification, or deployment
+readiness.
+
+**Contract and API governance regression recheck (2026-12-17):** A focused
+selection of media contracts/index, Jellyfin auth/compatibility, API origin and
+governance suites reports 99 passed and 1 failed in 29.45 seconds. The failure
+is inherited `TestRouterScopeGuard.test_ui_deep_link_serves_spa_shell_and_assets_without_api_auth`,
+which expected `/ui/media` to serve the SPA shell but received HTTP 404. No
+changes were made to UI assets or auth policy; treat the governance group as not
+fully green until that pre-existing asset/route mismatch is resolved.
+
+**Attempt 7 read-only refresh (2026-12-17):** The protected report advanced to
+261 observations through `2026-12-17T00:57:24.247416Z`; the latest sync remains
+complete at revision 103 with zero fresh items and a 60.596-second maximum poll
+gap. No failure is recorded, but `finished_at` is null, `passed` is false, and
+the full-scan watermark is still the pre-run baseline. The scheduled full scan
+and 24-hour endpoint remain unproven; observer left untouched.
+
+**Discovery camera TXT validation (2026-12-17):** Both `DiscoveryService` and
+`UniversalDiscovery` share `_camera_streams_from_txt`; malformed JSON,
+non-array JSON, non-object array entries, and non-string values for consumed
+stream fields are discarded as an empty stream list. Valid string-valued stream
+records remain unchanged. Dedicated malformed-TXT vectors exercise both
+registration paths. The focused discovery/peer and camera tests pass 160 tests
+in 0.87 seconds. The combined discovery, camera, I5 owner-trace and HLS group
+passes 175 tests in 5.95 seconds. The readiness JSON parsed and
+`discovery_engine` imported successfully. No network discovery was run.
+
+**Attempt 7 termination and attempt 8 start (2026-12-17):** The protected
+attempt-7 report now records `failure: TimeoutExpired`, `passed: false`, and
+`finished_at: 2026-12-17T02:06:44.394357Z`; its last full-scan watermark is
+still `2026-12-16T14:10:57.734195Z`. The user reports attempt 8 is active. Its
+mode-0600 report currently has three observations; the latest sync completed at
+`2026-12-17T02:52:29.953394Z`, revision 103, with zero fresh items. It has no
+failure or finish time; its full scan is due `2026-12-17T14:10:57.734195Z`, and
+the minimum observation endpoint is `2026-12-18T02:50:39.233449Z`. These are
+read-only report observations; neither observer was contacted, stopped, or
+restarted. Attempt 8 remains unqualified until its own report records all
+acceptance conditions and `passed=true`.
+
+**Discovery input-validation commits (2026-12-17):** Commits
+`1ad9776fb5` and `b1591c6305` on `media/fulfilment-omp` add the shared
+camera-stream TXT validator and explicit malformed-input vectors for both
+`DiscoveryService` and `UniversalDiscovery`. Post-commit offline verification
+passes all 160 focused discovery/peer/camera tests in 0.83 seconds; the broader
+175-test discovery + I5 + HLS group passed before the final parity-test-only
+commit. No network discovery was performed.
+
+**Standalone Rust probe qualification (2026-12-17):** The clean
+`ozma-media-probe` worktree remains at `2be96c6ee0c8`; with build and temp
+artifacts under `/applications/data/projects/ozma`, `cargo test --locked
+--offline` passes 18 tests across three suites (one ignored),
+`cargo clippy --locked --offline --all-targets -- -D warnings` passes, and
+`cargo fmt --all -- --check` passes. The explicitly ignored real 10-bit AV1
+probe also passes 1/1 with local FFmpeg/libaom. This qualifies only the
+isolated crate at that source revision; it does not satisfy K-media, B1,
+G-core, ABI 1.6 host interop, media parity, or cutover.
+
+**Attempt 8 read-only observer refresh (2026-12-17):** Its protected mode-0600
+report contains seven observations; the latest completed at
+`2026-12-17T02:56:31.162841Z`, revision 103, with zero fresh items. It has no
+failure or finish time and `passed=false`; the full-scan watermark remains
+`2026-12-16T14:10:57.734195Z`, next full scan is due
+`2026-12-17T14:10:57.734195Z`, and the minimum observation endpoint is
+`2026-12-18T02:50:39.233449Z`. Report read only; observer left untouched.
+
+**Current L-media-probe and K-media boundary recheck (2026-12-17):** At
+`2be96c6ee0c8`, the standalone probe's full locked offline tests, formatting,
+warning-free Clippy, and ignored real 10-bit AV1/libaom test pass; artifacts
+remain under `/applications/data/projects/ozma`. The artifact checkout remains
+at `9dba8c6edb5f` with only its migration plan modified. Its generated media
+manifest remains contract 1.2 and requires `video-streams`; `SIGNOFF.md` is
+unchecked and still records A4.7 / ABI 1.4. Its read-only manifest generator
+fails on stale `routing.probe.probe_av1_rfc6381_codec` API metadata before the
+previously identified `gpu_order` API omission can be reviewed. B1.2 evidence
+at `ozma-b12/ozma-controller/gate/B12-RESULTS.md` is dated 2026-12-15 and
+supports only ABI 1.4. Do not infer K-media, formal B1 handoff, G-core,
+R-media implementation/parity, or cutover from the isolated Rust pass.
+
+**Current media/Jellyfin regression recheck (2026-12-17):** The broad selection
+initially reported 381 passed and one failed in 60.53 seconds because this
+worktree lacks `sdk/conformance/golden/shared-media-library.json`. The A4.9
+coherence checkout contains a different, cache-less revision, so it cannot
+satisfy the placement test. The authoritative matching cache-capable fixture
+at `/applications/data/projects/ozma/sdk/conformance/golden/shared-media-library.json`
+was linked read-only into the expected path for verification; the targeted cache
+placement case passed, and the full selection later passed all 388 tests in
+59.05 seconds after the provider-ID regression cases were added. The symlink and
+temporary directories were removed by cleanup traps. No fixture was copied and
+no provider or receiver was contacted.
+
+**Jellyfin metadata identity validation (2026-12-17):** `_convert` retains
+external provider identifiers only when key and value are non-empty, unpadded
+strings; malformed numeric, boolean, collection, mapping, whitespace-only and
+padded identity fields are excluded from normalized identity while raw
+projected metadata remains available for audit. Ten malformed/mixed-shape
+cases pass. Catalog, media-index, identity and metadata tests pass 107 cases.
+The post-commit full media/Jellyfin/voice selection, with the authoritative
+cache-capable shared fixture linked read-only into the expected path, passes
+392 tests in 59.36 seconds. The symlink and temporary directories were removed
+by the cleanup trap. No provider was contacted.
+
+**Attempt 8 read-only observer refresh (2026-12-17 03:11 UTC):** The protected
+mode-0600 report contains 22 observations. Latest sync completed at
+`2026-12-17T03:11:35.420718Z`, revision 103, with zero fresh items. There is no
+failure or finish time and `passed=false`; the last full-scan watermark remains
+`2026-12-16T14:10:57.734195Z`, next full scan is due
+`2026-12-17T14:10:57.734195Z`, and the minimum observation endpoint is
+`2026-12-18T02:50:39.233449Z`. Report read only; observer untouched.
+
+**Superseded attempt-7 observer snapshot (2026-12-17):** Earlier read-only
+snapshots recorded the observer as active, but its current protected report now
+records `TimeoutExpired`, `passed=false`, and a finish time (see the attempt-7
+termination entry above). Treat the earlier snapshots below as historical only.
+
+**Host and K-media recheck (2026-12-17):** The available B1.2 results remain
+from 2026-12-15 and describe ABI 1.4 / A4.7, not the ordered-credentials ABI
+1.6 candidate. The read-only artifact worktree's generated media manifest is
+still ABI 1.2, still requires `video-streams`, and its sign-off checklist
+remains unchecked at A4.7 / ABI 1.4. The known `gpu_order` library export gap
+and SDK-to-host interop requirement are unresolved; no B1 handoff, G-core,
+R-media implementation/parity, or cutover gate is inferred from these reports.
+
+**Attempt 7 latest sanitized observation (2026-12-17):** Read only the protected
+report, still mode 0600. It now contains 291 observations through
+`2026-12-17T01:27:31.002790Z`; the latest completed sync is revision 103 with
+zero fresh items, and the full-scan watermark remains
+`2026-12-16T14:10:57.734195Z`. `finished_at` is null, `passed` is false, and no
+failure is recorded. The scheduled full scan (`2026-12-17T14:10:57.734195Z`) and
+24-hour observation endpoint (`2026-12-17T20:35:25.557628Z`) remain pending. The
+report is mode 0600 and the observer remains untouched.
+
+**Independent discovery and router regression (2026-12-17):** The discovery
+peer/field tests and media router API/plugin, runtime wiring, and workflow suites
+pass 92 tests in 14.66 seconds. This is local deterministic regression evidence;
+it does not change the open Rust host, K-media, or live provider qualification
+gates.
+
+**I5 stale owner-receipt vectors and M0 replay (2026-12-17):** Added readiness
+vectors now also encode removed-encoder and combined wrong-owner/destination
+receipts as explicit Rust parity cases; the Python reducer tests show these
+receipts cannot confirm state or cause effects. A pytest parameterized runner
+now executes every declared I5 readiness vector against the Python reducer; all 13 corpus cases pass in the 17-test owner-trace module. Owner, encoder,
+destination and feedback transitions cancel pending deltas and invalidate
+confirmed playback to `unknown`. Owner replacement increments generation and
+withdraws feedback until the current generation is rebound; a stale owner cannot
+rebind it. Receipts require the exact pending delta and current owner/encoder/
+destination identity plus generation, and are consumed once. A valid current
+receipt causes exactly one owner effect. No I2 Rust native/WASM implementation
+or independently captured live media-owner trace is available; these vectors
+are portable parity fixtures only. The authoritative source
+checkout's read-only `docs/media-migration/m0/capture.py --check` reports `M0
+fixtures up to date`; its benign unavailable-mnemonic/Jellyfin-search notices do
+not affect the deterministic result. K-media still fails read-only manifest
+generation on stale `routing.probe.probe_av1_rfc6381_codec` metadata; attempt 8
+remains mode 0600, `passed=false`, with full-scan and 24-hour conditions pending.
+
+**Attempt 8 protected status refresh (2026-12-17):** Read-only inspection of the
+mode-0600 report found 39 observations through `2026-12-17T03:28:48.369813Z`;
+the latest sync is complete at revision 103 with zero fresh items. No failure or
+finish time is recorded and `passed=false`. The full-scan watermark remains
+`2026-12-16T14:10:57.734195Z`; the minimum observation endpoint is
+`2026-12-18T02:50:39.233449Z`. The observer was not interacted with. The K-media
+generator remains blocked on stale `routing.probe.probe_av1_rfc6381_codec`
+metadata in the artifact checkout.
+
+**Isolated K-media input candidate (2026-12-17):** Reproduced the stale API
+metadata in `/applications/data/projects/ozma/ozma-artifacts-kmedia-repro`.
+Its `controller/routing/probe.py` omitted `probe_av1_rfc6381_codec`; the current
+media worker source defines it. A candidate input refresh in that isolated
+copy removed the stale-symbol finding. The refreshed source also introduced
+`media_owner_trace`, so the candidate A3 ownership map now lists that module as
+media-owned. Re-running the candidate report exposed a separate genuine shared
+library API omission: `gpu_order` was consumed by `media_hls.py` but absent from
+the declared library API. The candidate declares its four public symbols.
+Candidate artifacts and input patch are under
+`/applications/data/projects/ozma/kmedia-candidate-out/`; summary:
+`README.md`, input patch SHA-256
+`8199dc9097969282d9e706a20dc4e75f13ea92751094d8cebc967a329561a9f7`.
+
+The candidate passes all four A3 generators and deterministic out-of-tree
+manifest generation (`manifest_gen.py --check`, up to date); manifest,
+contract and schema hashes are recorded in its README. Candidate M0 replay
+against the authoritative source migration fixtures reports `M0 fixtures up to
+date`. The isolated report drops the stale probe and GPU API findings; 12
+issues remain, `reviewed=0`, route set equal. The regenerated contract remains
+ABI 1.2 and requires core ABI >=1.4; `SIGNOFF.md` remains byte-identical and
+unchecked at A4.7 / ABI 1.4. This is a tested input candidate only: it does not
+resolve A4.9 / ABI 1.6 ordered credentials, host compatibility, B1 handoff,
+G-core, or media Codex review/sign-off. I5 parity regression is 17 passed.
+No generated artifact or source worktree was changed; candidate work and build
+outputs remain in `/applications/data`.
+
+**Attempt 8 and R-media gate refresh (2026-12-17):** Read-only inspection of
+the protected attempt-8 report now finds 55 observations. The latest sync
+completed at revision 103 with zero fresh items; `passed=false`, with no failure
+or finish time. The full-scan watermark remains `2026-12-16T14:10:57.734195Z`;
+the scheduled scan and minimum observation endpoint
+`2026-12-18T02:50:39.233449Z` are still pending. The observer was not touched.
+
+R-media remains gated on all of: media Codex disposition of the 12 remaining
+K-media issues and signed regenerated contract; A4.9 / ABI 1.6 generation with
+the canonical and `/emby` ordered-credential M0 vectors; formal B1 handoff and
+Rust host/worker interop against that ABI; G-core; and the Rust media worker's
+implementation, Python parity, shadow-read and single-owner rollback checks.
+The isolated candidate only clears the stale source-symbol and library API
+metadata findings; it does not satisfy any of those gates. Do not start
+`R-media.impl` or `R-media.cut` until their documented prerequisites pass.
+
+**Current handoff blockers and protected attempt-8 refresh (2026-12-17):**
+Read-only inspection of `/home/matt/.config/ozma/media-qualification/evidence/jellyfin-continuous-viewer-sync-2026-12-17/attempt-8.json` found mode `0600`, 137 observations through `2026-12-17T05:07:10.434127Z`, latest sync complete at revision 103 with zero fresh items, and `passed=false` with no failure or finish time. Full-scan watermark remains `2026-12-16T14:10:57.734195Z`; scheduled next full scan is `2026-12-17T14:10:57.734195Z`, and minimum observation endpoint is `2026-12-18T02:50:39.233449Z`. The observer process remains live and was not interacted with.
+
+The read-only host/candidate inventory still identifies B1.2 at `a37db92d3` (ABI 1.4), A4.9 SDK candidate at `1a6d8b1` (ABI 1.6 Python conformance only), K-media artifact worktree at `9dba8c6ed`, and media-probe crate at `2be96c6ee`; no ABI 1.6 Rust host or R-media worker worktree is available. Concrete host-worker handoff: implement ordered `context.credentials` at ABI 1.6, run canonical and `/emby` M0 invalid-ticket/valid-header fallback vectors through Rust host and media worker, and record exact trace, source revisions, and results before formal B1. Media handoff remains candidate-only: review the isolated refreshed-source and `gpu_order` API input patch, refresh A3 and copied M0 provenance in the artifact-owner tree, dispose of the 12 remaining K-media issues, and obtain media Codex review plus signed contract. I5 has 13 Python-executed readiness vectors, including owner/encoder/destination replacement, feedback withdrawal and stale/single-use receipt cases; implement them in the I2 Rust native/WASM verifier and capture an independent media-owner trace before claiming I5 parity. G-core, Rust media implementation/parity, shadow-read and single-owner rollback remain separate gates. Do not start `R-media.impl` or cutover.
+
+**I5 controller/Rust handoff (2026-12-18):** Source fixture:
+`docs/media-migration/i5-readiness-vectors.json` (13 machine-executed cases;
+`rust_acceptance` is normative for the port). Python oracle:
+`controller/media_owner_trace.py`; run
+`python3 -m pytest -q -p no:cacheprovider tests/unit/controller/test_media_owner_trace.py`.
+Implement the same transition contract in the SDK I2 portable resolver/verifier
+and run the exact corpus natively and under WASM: each delta/receipt/feedback
+bind requires matching owner, encoder and destination identity and positive
+integer generation (booleans are invalid); owner replacement increments
+owner-generation and cancels deltas, invalidating state to unknown and requiring
+fresh feedback binding; encoder loss and destination change cancel affected
+deltas, invalidate confirmed playback and require a fresh feedback bind;
+feedback-only withdrawal cancels pending deltas and refuses controls but keeps
+the last confirmed playback state; stale or duplicate binds/receipts are refused;
+one exact receipt for the active binding consumes one pending delta and yields
+exactly one effect.
+Compare full before/after state for every refusal, cancelled and accepted delta
+IDs, binding generations, confirmed state and provenance, feedback availability,
+pending receipt consumption, and effect count, not only return codes. Include a
+late receipt delivered after feedback withdrawal and after destination change,
+including one that carries the new destination identity but names the cancelled
+old delta; both must leave state byte-for-byte unchanged. Report compiler/target,
+corpus digest, expected/actual traces and native/WASM results.
+This handoff does not claim I2 parity: the I2 owner must supply Rust code and
+runs, and Media must supply an independently captured owner trace from a real
+consumer before I5 can close. Every refusal must leave the full state unchanged;
+a stale receipt after feedback withdrawal or destination change (including one
+with the new sink identity but the cancelled delta ID) must not confirm playback
+or consume any effect. ABI 1.6 ordered-credentials host interop and formal B1,
+K-media signoff, G-core and R-media gates remain independent prerequisites.
+**I5 late-receipt parity vectors (2026-12-18):** Added a refused late receipt
+after feedback withdrawal, plus destination-change receipts for both the old
+binding and the new sink/generation paired with the cancelled delta. The
+`rust_acceptance` checklist now requires byte-for-byte state preservation on
+refusal and explicitly tests the new-sink/old-delta attack. The Python vector
+evaluator now also compares the full reducer state around every refusal and
+checks cancellation-ledger extension, accepted-delta append, exact receipt
+consumption, single effect and confirmed encoder/destination binding. The focused
+owner-trace plus invalidation suites pass **21 tests** in 0.15 seconds after the
+corpus acceptance update. Rust native/WASM remains
+unavailable, so these vectors do not close I2/I5 parity.
+The readiness corpus, reference assertion and invalidation regression changes are
+selectively committed locally as `9af2dfd962` (`Add stale-receipt I5 readiness
+vectors`); the inherited worker modules and plan file were excluded from that
+commit. Current readable `ozma-b12/ozma-controller/gate/B12-RESULTS.md` documents
+the B1.2 host at ABI 1.4 (recorded 2026-12-15), not ABI 1.6 ordered-credential
+interop. The B12 report proves earlier 1.4 host tests only; it is not evidence
+for the required ABI 1.6 Rust host/worker vectors or formal B1 handoff. The
+separate SDK A4.9 candidate remains Python-only with no compatible Rust host in
+the surveyed worktrees.
+
+**Final local discovery-path verification (2026-12-17):** The strict raw TXT-port check was applied to both legacy `DiscoveryService` paths and already-strict `UniversalDiscovery` remains validated before conversion. Focused origin, peer-discovery and TXT-field suites pass 82 tests; `py_compile` passes for both discovery modules and the origin helper. Test inputs use deterministic mocks; no network discovery was run. The worktree still contains 116 untracked files and 64 modified files from the inherited media snapshot plus narrowly edited discovery files; no blanket staging was used. Attempt 8 remains running/pending and was only read. Current R-media blockers and the exact ABI 1.6/I5 Rust handoff are listed above; none is waived.
+
+**Kodi JSON-RPC response correlation (2026-12-17):** The Python playback
+adapter previously accepted any JSON object containing `result` or `error`,
+without checking the JSON-RPC version or matching request ID; a stale or
+malformed reply could therefore be interpreted as current receiver state. It
+now requires version `2.0`, the exact integer request ID (rejecting booleans),
+and exactly one of `result` or `error`. Error objects must contain an integer
+code and string message. Malformed read replies are refused; malformed replies
+after an effectful command are classified outcome-unknown and are never retried.
+The focused playback/API and broader playback, API, plugin, runtime-wiring,
+workflow and Jellyfin-compatibility verification passes 79 tests.
+No live receiver or provider was contacted. This strengthens only Python
+reference RPC semantics; it does not qualify Rust parity, K-media or host gates.
+
+**Discovered controller endpoint validation (2026-12-17):** `api_port` from
+mDNS is now checked as an ASCII decimal integer in the valid TCP port range
+before constructing a peer origin. The HTTP fallback brackets IPv6 literals,
+so legacy endpoints remain parseable. Regression cases reject out-of-range,
+boolean, floating-point, whitespace, malformed and non-ASCII numeric ports.
+Origin-helper, peer-discovery and TXT-field suites pass 78 tests. No network
+discovery was run; this is deterministic local validation only. K-media,
+Rust-host and live viewer-sync gates remain open.
+
+**Raw mDNS port validation on both discovery paths (2026-12-17):** Auditing
+found the legacy `DiscoveryService` in `controller/discovery.py` converted the
+advertised port with `int()` before calling the shared strict validator, so
+malformed strings could raise out of the callback and non-ASCII decimal input
+could bypass the intended ASCII-only contract. Both callback and scan paths now
+validate the raw TXT value before conversion. Added callback vectors for
+malformed, padded, non-ASCII, and out-of-range ports. The shared origin helper,
+peer-discovery, and TXT-field suites pass 82 tests. Deterministic mocks only; no
+network discovery. `discovery_engine.py` remains separately strict. This Python
+reference hardening does not qualify Rust parity or any K-media/host gate.
+The implementation change touches the inherited uncommitted `_kodi` response
+parser hunk in `controller/media_router.py`; selective commit replay interleaves
+that pre-existing change and emitted an invalid patch. I left the change and its
+isolated test file in the worktree, uncommitted, rather than checkpoint inherited
+or malformed content.
+
+**Checkpoint recovery and final focused rerun (2026-12-17):** Inspection of
+local commit `2c2f972` found the discovery engine's two existing `api_port`
+assignments removed by selective replay, and a previously uncommitted partial
+origin-test file had been committed. Restored the tracked playback RPC regression
+tests from the parent commit, restored API-port conversion after the new strict
+raw-port validation, and completed the origin test module in the working tree.
+The accidentally included playback-test deletion was removed from the worktree;
+the committed discovery engine now retains its conversions. After these repairs,
+API-origin, peer discovery/TXT fields, I5 owner trace, HLS encoder, and Kodi RPC
+tests pass together: 113 passed in 5.12 seconds. The SDK media profile suite
+remains blocked in this checkout by absent `sdk/spec/schemas/media/` schemas
+(7 failures are `FileNotFoundError`; 27 other tests pass). No attempt was made to
+copy schemas from protected worktrees. External A4.9/ABI 1.6 Rust host interop,
+formal B1, K-media generation/signoff, G-core, I5 Rust parity, R-media
+implementation/cutover, and viewer-sync full-scan/24-hour acceptance remain open.
+
+**Acquisition evidence boundary validation (2026-12-17):** `AcquisitionRecord`
+now rejects blank or oversized provider request IDs and evidence beyond the
+supported 1,000-character bound, matching the checks already applied when
+transitioning persisted acquisition records. This prevents constructing and
+persisting records that cannot be safely accepted through the state-transition
+API. `tests/unit/controller/test_media_index.py`,
+`tests/unit/controller/test_media_catalog_runtime.py`, and
+`controller/tests/test_voice_seerr.py` pass together: 107 passed in 24.26
+seconds. No provider was contacted. Host/K-media signoff and Rust parity gates
+remain open as recorded above.
+
+**GE12 recipient-outcome qualification and Graphic Equalisation (2026-12-17):**
+The protected attempt-8 manifest remains unchanged and its observer was not
+interacted with. Its current report records 137 observations through
+`2026-12-17T05:07:10.434127Z`, complete Jellyfin sync at revision 103, zero fresh
+items, maximum observed poll gap 60.353 seconds, and no failure. It does not yet
+record the scheduled post-baseline full scan or complete its 24-hour window;
+`passed=false`, with no finish time. This is sender/worker continuity evidence
+only: the unchanged container start and repeated completed sync observations do
+not establish that a recipient actually played or saw media.
+
+Separate, previously captured recipient evidence exists but is not joined to
+attempt 8: Jellyfin Media Player 1.12.0 completed provider-backed H.264/AAC
+playback with position advance, pause/resume and seek; Chromium evidence records
+virtual-output audio/video, seek/pause/resume, HLS error recovery, and manifest /
+segment recovery after controller restart. A network-isolated container
+recovery record proves restored index/media/artwork, named-viewer HTTP 206 range
+and artwork reads, and second-viewer HTTP 403 denial. These prove recipient
+outcomes for those separate runs, not continuous receipt or playback during the
+24-hour sync trial. The sanitized protected evidence records are
+`jmp-provider-backed-playback-2026-12-16.json` (captured
+`2026-12-16T11:03:41.099957Z`, SHA-256
+`dbb221f3599f903b868e010615a9e4fa4108d29451709b9684e8c6cab23bb494`),
+`native-media-controller-browser-2026-12-16-164813055902.json` (captured
+`2026-12-16T05:48:13.055617Z`, SHA-256
+`c7fbceb1304e578b1de9ed8b7eca30ce07c94b93629d866fdc7cffd1c88ea01f`), and
+`media-recovery-container-2026-12-17-013825.json` (captured
+`2026-12-17T01:38:25+11:00`, SHA-256
+`0377d8aa9f1a9bd94cc5c6323581f286de46b2b1f3162b09660b84eca6dab58c`). The
+attempt-8 report itself is
+`jellyfin-continuous-viewer-sync-2026-12-17/attempt-8.json`, mode 0600; its
+current digest changes as the observer appends observations, so the read-only
+ledger records its timestamp/count rather than pinning a mutable hash. All files
+remain protected; identifiers, provider payloads, and private media bytes are
+not copied here.
+
+GE12 decision at this gate: preserve the current trial, manifest, observer,
+approval and isolation safeguards; do not restart, interrupt, or perturb it.
+The present zero-fresh-item and no-failure observations cannot be scored as
+zero recipient incidents: the trial does not observe recipient playback,
+visible interruptions, or missed recipient obligations, and no exposure-linked
+incident denominator is available. Adequacy at the recipient remains
+unestablished for this trial. Contribution is plausible but not isolated: sync
+continuity, separate receiver playback, and separate recovery runs have not been
+compared on a shared trace or against removal/substitution. Comparative
+alternative cost is also unmeasured; there are no matched measurements of
+observer polling/storage, recipient interruption, recovery time, displaced
+media work, or the cost of less frequent polling, event-driven sync, or a
+reconciliation-only alternative. These options are not currently shown to be
+admissible substitutes for the viewer's freshness obligations.
+
+Before deciding to retain, change, or end this arrangement, use a permitted
+recipient-observed qualification that joins sender revision/sync transitions to
+actual playback and recovery outcomes under the same source trace. Count
+exposure and interruptions before recovery, distinguish pending/failed/unknown
+from verified playback, then compare the existing cycle with no-change and a
+safe substitute while measuring recipient adequacy, contribution and costs by
+payer/horizon. Do not reinterpret the present trial as a recipient-success,
+zero-incident, or efficiency claim. Its scheduled scan, 24-hour completion, and
+all independent ABI 1.6, B1, K-media, G-core and R-media gates remain open.
+
+**I5 owner-replacement fixture extension (2026-12-18):** Added an explicit
+owner-replacement transition to the Python reference trace and readiness corpus.
+Replacing the playback owner advances its binding generation, cancels queued
+deltas and withdraws feedback until the new owner/generation is explicitly bound.
+Encoder removal and destination change also invalidate confirmed playback to
+`unknown`, and controls remain refused until feedback is rebound to the exact
+current owner, encoder, and destination generations. Feedback-only withdrawal
+cancels deltas and refuses new controls while preserving the last confirmed
+playback state. Stale, boolean-generation, and duplicate-bind attempts are
+refused; receipts must match the exact queued delta and active feedback binding,
+and are consumed once. The corpus has 13 machine-executed Python reference
+vectors; `tests/unit/controller/test_media_owner_trace.py`: 17 passed after
+these changes. The final scoped regression set passed 119 tests across I5,
+media identity, media index and Jellyfin catalog; JSON validation passed. This
+remains a Python fixture, not I2 Rust native/WASM parity or a live media-owner
+trace; those gates remain open.
+
+**I5 invalid receipt-state refusal (2026-12-18):** The reference reducer now
+rejects unsupported or non-string owner-confirmed playback states before
+consuming the pending delta or changing confirmed state. The readiness corpus
+includes boolean and unsupported-string receipt states, then verifies a valid
+receipt can still consume that same pending delta exactly once. `tests/unit/controller/test_media_owner_trace.py`: 17 passed; the 13-case corpus parses as JSON. Source and vector changes were selectively committed as `da8bd19e76` (`Reject invalid media owner receipt states`). The corpus remains Python reference evidence only and does not qualify I2 Rust native/WASM parity or a live owner trace.
+
+The follow-up mutated-receipt regression was committed separately as `7f644c4e53` (`Test mutated owner receipts are rejected`). It alters a queued delta's operation/value, verifies refusal without consuming the pending delta or changing confirmed state/effects, then confirms the original receipt succeeds once. Final focused set: **120 passed**; JSON parsing and Python compilation passed.
+
+**Provider capability numeric evidence validation (2026-12-18):** The tracked
+provider-neutral media contract now rejects booleans and non-finite timing
+values, plus non-integer or boolean requests-per-minute values. Previously NaN
+and infinity could serialize to non-standard JSON numbers, while booleans passed
+integer comparisons. The focused contract suite covers malformed numeric evidence and existing
+polling/version/provider-authority checks. Follow-up hardening also rejects an
+arbitrary-size integer that overflows `math.isfinite`; the latest focused run
+passed **11 tests**. The fix was selectively committed as
+`8151fb225f` (`Reject overflowing media capability timings`). This is repository
+contract validation only; no provider or runtime qualification was performed.
+
+**I5 stale receipt after binding-loss vectors (2026-12-18):** Extended the
+feedback-withdrawal and destination-change readiness cases with late receipts for
+already-cancelled deltas, including a stale delta presented with the new
+ destination generation. Tightened the corpus evaluator so every refused
+transition preserves the complete reducer state, cancelled IDs extend the durable
+cancellation ledger, accepted IDs append only the matching pending delta, and a
+confirmed receipt consumes its exact delta, increments effects once, and confirms
+the current encoder/destination binding. Rust parity handoff requires the same
+full-state checks. `test_media_owner_trace.py` plus
+`test_media_owner_trace_invalidation.py`: **21 passed** in 0.15 seconds. This is
+Python executable oracle evidence only; no SDK Rust native/WASM implementation or
+independent live owner trace is available, so I5 remains open.
+
+**I5 mutated receipt replay refusal (2026-12-18):** The focused owner-trace
+suite now proves that a receipt carrying a modified operation/value is refused,
+leaves the original pending delta and confirmed playback intact, and does not
+increment effects; the exact queued delta can then be accepted once. The
+expanded scoped regression set passed **120 tests** across I5, media identity,
+media index, and Jellyfin catalog. JSON parsing and Python compilation passed.
+This adds Python oracle coverage only; Rust native/WASM and live-owner parity
+remain open.
+
+**Malformed Unicode identity refusal (2026-12-18):** Canonical identity
+projection now leaves provider or item metadata unresolved when strings contain
+unpaired surrogate code points that cannot be UTF-8 encoded; reviewed local
+external IDs receive the same rejection. This avoids uncaught encoding failures
+and invalid canonical IDs. Identity, media-index, owner-trace, and placement
+focused tests passed **109**, with one unrelated shared-library placement test
+deselected because its inherited SDK golden fixture is absent at
+`sdk/conformance/golden/shared-media-library.json`. The attempted unfiltered
+run had 109 passes and that single fixture-not-found failure. No provider was
+contacted. This is Python metadata behavior only; Rust parity and K-media gates
+remain open.
+
+Full-goal audit (2026-12-18): I5 now has a selectively reviewed local Python
+reference commit and executable reference vectors, but no Rust native/WASM
+port or independent live media-owner trace. Jellyfin sync/recovery, discovery,
+metadata and playback qualification work is recorded above; attempt 8 remains a
+separate pending sender-continuity trial, not a recipient playback result.
+K-media remains candidate-only with 12 issues and unsigned contract; A4.9 / ABI
+1.6 host interop and formal B1 are unavailable. G-core, Rust media implementation
+and parity, shadow-read, single-owner rollback and cutover remain gated. Do not
+claim the delivery DAG complete or start implementation/cutover past these gates.
+
+The I5 source and vector files were selectively reviewed and committed locally
+as `c2fc2b7556` (`Add I5 owner binding readiness vectors`); the follow-up source,
+test, and vector correction was selectively committed as `4ccfcaa73` (`Require
+current media owner feedback binding`). Inherited and mixed worktree changes
+were excluded. The GE12 ledger update and metadata-identity change remain
+uncommitted because their surrounding hunks overlap inherited plan/test changes
+and cannot be isolated confidently with the commit helper.
+
+**Attempt-8 read-only refresh (2026-12-18):** The protected report remains mode
+0600 and unchanged by this worker. It records 250 observations through
+`2026-12-17T07:01:36.300106Z`; the latest reports complete sync at revision 103,
+zero fresh items and no failure. `passed=false`, `finished_at=null`, the last
+full-scan watermark is still `2026-12-16T14:10:57.734195Z`, and the next scan /
+24-hour completion conditions remain pending. This is sender continuity only;
+no recipient-playback or recovery outcome is inferred. Preserve the active
+observer and manifest; do not restart or perturb it.
+
+**K-media handoff refresh (2026-12-18):** The artifact-owner directory
+`/applications/data/projects/ozma-wt/ozma-artifacts/capabilities/media` is
+readable; the previously cited `ozma-artifacts-kmedia-repro` checkout is absent.
+Its current `manifest.json` declares capability contract ABI 1.2 and requires
+`org.ozma.controller.video-streams` 1.0. `SIGNOFF.md` remains A4.7 / ABI 1.4
+with singular credential context, so no A4.9 / ABI 1.6 approval, formal B1, or
+K-media signoff is evidenced. Do not patch this artifact tree or regenerate
+from an unavailable generator checkout. The existing concrete media handoff
+remains to repair generator input (`gpu_order.nvenc_child_environment` in the
+library API), refresh artifact provenance, resolve the remaining 12 K-media
+issues, and obtain media Codex review and signed contract. No ABI 1.6 Rust host
+or R-media worker is available; the controller handoff stays ordered
+`context.credentials` interoperability plus canonical and `/emby` M0 malformed-
+ticket / valid-header cases and exact traces before B1. `R-media.impl`, G-core,
+parity, shadow-read, rollback, and cutover remain blocked on their independent
+acceptance evidence.
+
+**K-media AV1 probe metadata candidate (2026-12-18):** Reproduced the
+generation failure in a disposable copy without editing the owner checkout. The available
+`ozma-artifacts` owner worktree (`cc53576b24fbda07cdf9da95e5e2cef263c099cf`)
+contains generator `tools/controller_migration/manifest_gen.py` and the K-media
+`overrides.json`; its `controller/routing/probe.py` lacks the top-level
+`probe_av1_rfc6381_codec` definition still listed in the library API. The exact
+`--report --cap media` error is `libraries['ozma-media-probe']:
+routing.probe.probe_av1_rfc6381_codec is not a top-level definition`.
+Reproduced from a disposable copy under `/applications/data/projects/ozma/`.
+Adding the probe implementation from the current worker controller source to
+that copy makes report generation deterministic (two reports byte-identical;
+128 routes, 130 operations, 144 issues, zero reviewed) and allows candidate
+artifact generation. The generated candidate still declares ABI 1.2 and the
+video-streams requirement; it is not a signoff artifact. `--check` remains
+blocked because the A3 inventory hash `f1c5021806f7` does not match the copied
+live tree `5b6c7a167b4e`. The current source regression file
+`tests/unit/test_routing/test_probe.py` passes **13 tests**. An isolated M0 replay
+is unavailable because this artifact snapshot omits `docs/media-migration/m0`;
+the worker checkout's M0 command also cannot resolve absent
+`docs/controller-migration/ownership-map.json`.
+
+Prepared `/applications/data/projects/ozma/kmedia-probe-av1-metadata.patch`
+for Kiro: it adds the missing top-level AV1 probe and `shutil` import to
+`controller/routing/probe.py`. This is a candidate source-input correction, not
+a patch to the generator or Kiro-owned input. The artifact owner should apply
+it to their matching controller snapshot, rerun A3 and M0 capture generation,
+then regenerate media contract/library API, refresh copied fixture provenance,
+resolve the 144 report issues, and seek media Codex sign-off. ABI 1.6 ordered
+credential context and a compatible Rust host remain absent; formal B1, G-core,
+R-media implementation/parity, shadow-read, rollback, and cutover remain gated.
+No Kiro-owned checkout was modified; the latest read-only attempt-8 observation
+had 282 observations through `2026-12-17T07:33:43.287394Z`, mode 0600, no recorded
+failure or finish, and the prior full-scan watermark unchanged.
+
+**Current Python provider playback regression (2026-12-18):** Full Jellyfin
+catalog sync now validates `/Users/Me` against the configured user ID before
+requesting any catalog pages, preventing a credential for another viewer from
+populating the configured principal's index. Regression coverage asserts that
+mismatched identity causes no item request, marks prior catalog state unknown,
+and leaves existing rows intact. The focused Jellyfin catalog and HLS package
+suites pass **56 tests** in 5.55 seconds on the current worktree. These exercise
+viewer-scoped catalog/readback and local HLS package behavior; they are not a
+live-provider run, recipient playback proof, Rust parity, or gate closure.
+Attempt 8 remains a separate sender-continuity trial; preserve its manifest and
+observer until its full-scan and duration conditions complete.
+
+**Viewer identity guard follow-up (2026-12-18):** Both full and incremental
+Jellyfin catalog sync validate `/Users/Me` against the configured viewer before
+fetching catalog items. A wrong-viewer incremental poll now has explicit
+regression coverage: it requests no delta items, records the catalog unavailable,
+and preserves existing rows as unknown. The refreshed catalog and local HLS
+regression suites pass **57 tests** in 5.24 seconds. No live provider was
+contacted. The protected attempt-8 report remains mode 0600 with 290
+observations through `2026-12-17T07:41:45.010187Z`; no failure or finish is
+recorded, and the full-scan watermark remains `2026-12-16T14:10:57.734195Z`.
+This is sender continuity only, not recipient playback evidence.
+**Bounded Jellyfin error response handling (2026-12-18):** Catalog sync no
+longer reads error response bodies before returning a sanitized HTTP-status
+failure. This avoids consuming arbitrarily large untrusted provider payloads on
+error. A streaming mock regression asserts the 503 body iterator is never
+entered, while the prior catalog is preserved as unknown and sync state becomes
+unavailable. The combined I5 owner-trace, Jellyfin catalog, and local HLS suites
+pass **76 tests** in 5.37 seconds. This is local Python regression evidence; no
+provider was contacted and no migration gate is closed.
+**VMAF scratch-estimate input validation (2026-12-18):** Scratch-space planning
+now rejects malformed, non-finite duration/frame-rate values and malformed
+geometry through the worker's sanitized planning error rather than leaking
+conversion exceptions or reaching unsafe arithmetic. Added deterministic tests
+for valid estimates, NaN/infinity, malformed width and probe container shapes.
+`tests/unit/controller/test_media_optimization_worker.py`: **17 passed** in
+0.72 seconds. This changes Python optimization safety only; it does not close
+provider, Rust parity, or migration gates.
+
+**Media probe input hardening (2026-12-18):** Both the offline optimization
+worker and local-library registrar reject malformed FFprobe JSON structures
+before downstream indexing or catalog publication. The worker validates stream
+and chapter row shapes, codec metadata, video geometry and scratch estimates;
+the registrar rejects non-object roots/stream rows, boolean video dimensions,
+and missing, boolean or negative audio/subtitle indexes. Indexed audio/subtitle
+streams require codec names. Deterministic tests cover malformed roots, rows,
+nested tags/dispositions, missing video streams, malformed format objects,
+NaN/infinity and boolean/invalid geometry. The optimization worker, model and
+local-library suites pass **32 tests** in 5.36 seconds, including generated-media
+range delivery and malformed audio/subtitle indexes.
+
+**Missing-video optimization job refusal (2026-12-18):** FFprobe output with no
+video stream now fails as a sanitized `OptimizationWorkerError` inside the
+worker's guarded execution block. Previously `next()` raised `StopIteration`
+after claim, bypassing the failure-state update. A job-level regression verifies
+that the job becomes failed, source bytes remain unchanged, and its capacity
+reservation is retained. No provider or receiver was contacted; this is not
+production optimization or Rust parity evidence.
+These are local Python checks; no external provider was contacted and no
+recipient playback or migration gate is inferred.
+
+Protected attempt 8 was read-only: mode 0600, 299 observations through
+`2026-12-17T07:50:46.943996Z`, latest sync complete at revision 103 with zero
+fresh items; `passed=false`, no failure or finish, and full-scan watermark
+`2026-12-16T14:10:57.734195Z`. This is sender continuity only, not recipient
+playback evidence. The artifact owner checkout remains `6d2864636`; signoff is
+unchecked A4.7 / ABI 1.4 and the manifest still requires
+`org.ozma.controller.video-streams`. ABI 1.6 host interop, formal B1, K-media
+sign-off, G-core, R-media implementation/parity, shadow-read, rollback and
+cutover remain open.
+
+**Current gate recheck (2026-12-17):** The worker branch is at
+`9af2dfd962`, following the selectively committed I5 vector checkpoint; the
+inherited baseline remains `0bd28a6d4` with 126 modified and 234 untracked paths.
+Current status was 64 modified and 115 untracked paths at the last checkpoint
+reconciliation; no inherited files were staged. The protected attempt-8 report
+is mode 0600 with 336 observations through `2026-12-17T08:27:55.218578Z`; latest
+recorded full-sync watermark is still `2026-12-16T14:10:57.734195Z`, which
+predates scheduled target `2026-12-17T14:10:57.734195Z`. `passed=false`, with no
+failure or finish and no evidence of an achieved scheduled full scan or 24-hour
+minimum observation endpoint (`2026-12-18T02:50:39.233449Z`). This remains
+sender continuity only. No attempt-7/8 observer was started, stopped, or
+perturbed by this continuation; attempt 8 has not completed its gate. The current
+worker M0 replay was attempted read-only and exits before fixture comparison
+because `docs/controller-migration/ownership-map.json` is absent from this
+inherited checkout. Thus there is no current worker-tree M0 replay result; the
+isolated candidate's previous M0 success cannot be reproduced without the pinned
+ownership map. The readable artifact checkout is `6d2864636`; its signoff remains
+unchecked at A4.7 / ABI 1.4 and its generated manifest still requires
+video-streams. ABI 1.6 host interop, formal B1, K-media sign-off, I5 Rust
+native/WASM parity and live owner trace,
+G-core, and R-media implementation/parity, shadow-read, rollback and cutover
+remain open. No attempt-7/8 observer was started, stopped, or perturbed.
+
+**K-media generator failure current reproduction (2026-12-17):** Read-only run
+of `manifest_gen.py --report --cap media` in the artifact-owner checkout fails
+with `libraries['ozma-media-probe']: routing.probe.probe_av1_rfc6381_codec is
+not a top-level definition`. Reapplied the existing `input-fix.patch` in a
+throwaway artifact copy under `/applications/data`, then supplied the current
+worker `gpu_order.py`, `media_owner_trace.py` and `routing/probe.py`. The stale
+AV1 definition error disappeared, confirming the artifact source snapshot as the
+cause. The resulting report still has 143 other contract/inventory findings,
+including route-to-handler mismatches against the copied controller tree; this
+is not a clean K-media regeneration. Candidate note `kmedia-candidate-out`
+recorded an earlier synchronized candidate report with 12 open issues, so those
+counts are not interchangeable. No artifact-owner files were modified. The
+patch is still candidate-only; A4.9 / ABI 1.6, A3/M0 provenance synchronization,
+remaining issue disposition and signed review are still required.
+After synchronizing the disposable artifact copy with the full current worker
+`controller/` tree (not only the minimal patch paths), a second
+`manifest_gen.py --report --cap media` run was stable at 12 issues, zero reviewed,
+and `route_set_equal=True`; it no longer reports the stale AV1 definition and no
+longer reports the absent `gpu_order` module. The initial 143-issue report came
+from a deliberately partial source copy and must not be used as the candidate's
+synchronized issue count. The 12 remaining findings include unsigned signoff,
+media bytes/cookie data-plane design, compatibility credentials, voice principal
+and settings ownership, storage leases and timeout decisions.
+The initial isolated --check did expose a stale A3 fingerprint. Following the
+user-directed worktree inventory, the authoritative controller checkout is
+`/applications/data/projects/ozma` on `media/ozma-media-probe`, HEAD
+`02e8135755ff66f97aecc90386f5f21215011282`. That checkout contains inherited
+uncommitted work (72 changed paths under controller); it was read-only. The
+isolated snapshot at `/applications/data/projects/ozma/kmedia-a3-refresh-20261217`
+contains only readable Python controller sources plus pinned OpenAPI, A3
+sources and generators, all copied without edits. Source and snapshot each
+contain 370 inventoried controller Python files and have identical controller
+inventory SHA-256
+`31f7d07bf34ddb9a3720a7c033ac68f97c0e05b7ef365b7820ebd58c6b01e2b3`; A3 records
+that digest and the authoritative HEAD. The isolated A3 generators were run in
+dependency order: `openapi_working_tree.py`, `callback_graph.py`,
+`ownership_map.py`, `capability_map.py`; all four subsequent `--check` commands
+reported up to date. A3 gates reported 963 paths, 369 modules, zero cycles,
+zero core-RPC gaps and `gate=pass`. Their output hashes are recorded in the
+artifact under `/applications/data/projects/ozma/kmedia-a3-refresh-20261217`.
+
+K-media was then copied into a separate disposable tree
+`/applications/data/projects/ozma/kmedia-a3-refresh-20261217-kmedia`, using that
+same controller snapshot, A3 outputs and the existing candidate `overrides.json`
+and `manifest_gen.py`. Two consecutive `manifest_gen.py --cap media --out`
+runs were byte-identical across `contract.md`, `contract.schema.json`,
+`inventory.json`, `manifest.json`, and `index.json`; exact hashes are recorded
+in `kmedia-a3-refresh-20261217-hashes1.txt` and `hashes2.txt`. Both report
+128 routes, 130 operations, 12 issues, zero reviewed, and `route_set_equal=True`.
+On that exact input snapshot, `manifest_gen.py --check --cap media --out`
+returned `up to date: media (A3 inventory 31f7d07bf34d)` (exit 0). This proves
+repeatable generation and freshness against the refreshed A3; it does not
+resolve the 12 open findings. The report still awaits K-media owner signoff;
+the generated manifest remains ABI 1.2 and does not require library-only
+`ozma-media-probe`. ABI 1.6, A4.9 verification, current Rust host interoperability,
+formal B1 handoff and signed review remain independent gates. No artifact-owner
+or authoritative controller files were modified, and attempt 8 was not read or
+perturbed during this requested check.
+
+**K-media finding triage and ABI 1.6 candidate (2026-12-18):** Used the current
+project-plan checkout `/applications/data/projects/ozma` at `7589647ddaa9`; its
+controller inventory still matches the isolated A3 fingerprint `31f7d07bf34d`
+(370 files; full digest and A3 provenance remain above). The twelve generated
+findings are inventoried in the disposable report and classified here; no issue
+was removed or marked reviewed:
+
+| Finding | Owner / evidence | Required disposition |
+|---|---|---|
+| `MEDIA-SIGNOFF` | Media contract owner; `SIGNOFF.md` remains unchecked and generated report has 12 findings, zero reviewed | Media Codex must review route/provider/method/event/resource/library inventory and each issue, then sign; not self-signable |
+| `MEDIA-BYTES` | Controller transport + media owner; data-plane byte routes conflict with core IPC streaming prohibition | Approve transport decision (leased media listener and short-lived ticket/redirect, or another permitted design); implement and fixture its behavior |
+| `MEDIA-CONTENT-COOKIE` | Core/SDK edge + media; scoped cookie is stripped by edge and uses core JWT key | Resolve together with byte-plane design: media-held signing key and data-plane validation, then credential/readback M0 coverage |
+| `MEDIA-JF-STREAM-CRED` | SDK A4.9 + Rust host + media; M0 canonical and `/emby` vectors require invalid ticket then valid header success | ABI 1.6 ordered credential vector exists in SDK candidate; consume it in ABI-aware worker/host and retain both route vectors in parity |
+| `MEDIA-JF-OZMA-FALLBACK` | Media compatibility auth owner; `catalog.json` contains fallback cases but broader route parity is unsigned | Review concrete legacy JWT/WireGuard cases route-by-route; affirm or amend the stricter auth-none behavior and fixture expected outcomes |
+| `MEDIA-HLS-PACKAGING` | Media runtime + Jellyfin client compatibility owner; `package_hls_vod` may run up to 1800s vs 300s route ceiling | Decide/implement durable asynchronous preparation and polling or demonstrate bounded route timing under contract; add recovery fixtures |
+| `MEDIA-VOICE-PRINCIPAL` | B1 host authorization + voice/media owners; polling has no live `on_behalf_of` context | Specify authenticated voice-only worker identity and media-owned principal setting; test no payload-supplied scope escalation |
+| `MEDIA-RADARR-METHOD` | Media Codex + voice owner; `download_status` is in A2 import but absent from media method table | Confirm method ownership or remove media operation and keep Radarr credential/call in voice; owner decision required |
+| `MEDIA-SHARE-TOKEN` | Jellyfin-share + network-services owners; dormant filter expects injectable Jellyfin token | Decide delegated media authorization versus explicit secret-handle release; coordinate with proxy hook before activating plugin |
+| `MEDIA-STORAGE-LEASES` | B1 host + media; SQLite state requires fenced exclusive ownership and HLS restart policy is undefined | Formalize epoch lease handoff/reopen semantics; add compatibility-store and HLS recovery M0 fixtures |
+| `MEDIA-SEERR-CONFIG` | Voice + media settings owners; A3 cycle risk if media reads voice-owned config | Move Seerr origin/user/request target into media settings with secret lease; preserve voice's schedule only and prove no dependency cycle |
+| `MEDIA-TIMEOUTS` | Media + receiver/provider owners; Kodi/provider waits currently lack measured ABI deadlines | Measure representative calls or convert long-running calls to jobs; set explicit timeout per route and test deadline behavior |
+
+The only correction unblocked within this isolated worker was generator support
+for A4.9 / ABI 1.6: the shared `manifest_gen.py` candidate identified itself as
+A4.8 / ABI 1.5, had no ordered-credential feature detector and capped generated
+contract minor at 5. The isolated copy now labels A4.9 / SDK `1a6d8b1` revision 9,
+sets served ABI to 1.6, and assigns ABI minor 6 when a route declares multiple
+credential sources. The direct-stream route rationale now describes ordered
+fallback on ABI 1.6 and explicitly preserves the 1.2–1.5 limitation. The
+artifact-owner checkout and inherited controller checkout were not changed.
+
+Candidate outputs report media contract ABI 1.6, 128 routes, 130 operations,
+12 findings, zero reviewed, and `route_set_equal=True`, against A3
+`31f7d07bf34d`. The A4.9 SDK credential conformance selection passed (**3 passed,
+126 deselected, 11 subtests passed**). Generator `--verify --cap media` using the
+A4.9 SDK candidate passed schema validation, signed-set admission, tampered and
+unsigned rejection, and set admission with load order `['media']`. These are
+candidate-only checks; they do not prove a current Rust host implements ABI 1.6.
+Media signoff, B1 host interop, remaining eleven design/owner decisions, and
+G-core/R-media cutover gates remain open. A fourth A4.9 generator invocation
+(`--verify --cap media`) against the isolated core+media output also passed; the
+SDK credential-focused test command passed 3 tests with 126 deselected and 11
+subtests. ABI feature selection is structural: it assigns minor 6 to all 72
+routes declaring multiple sources, not only the direct stream pair. This is
+conservative (all are declared as multi-source credentials) but each route's
+semantic dependence and the SDK's emitted list still require Rust host parity.
+No end-to-end host was available here, so signing in a temporary verification
+copy does not establish ABI 1.6 runtime interoperability. No K-media source,
+A3 snapshot, SDK or artifact-owner file was committed or published. Attempt 8
+was not read or perturbed.
+**Artifact-owner and checkpoint refresh (2026-12-18):** The readable
+`ozma-artifacts` worktree is now at `6d2864636`, with only its migration plan
+modified; its media manifest still requires `org.ozma.controller.video-streams`
+and its K-media signoff is unchecked at A4.7 / ABI 1.4. The isolated candidate
+at `/applications/data/projects/ozma/kmedia-candidate-out/README.md` records
+repeatable generation and M0 checks with 12 open issues, but no A4.9 / ABI 1.6
+or signoff. The previously cited B1.2 host path is absent; the clean A4.9 SDK
+candidate `1a6d8b1` and media-probe crate `2be96c6ee` remain readable, but no
+Rust controller host or R-media worker worktree was found in the available
+survey. The inherited checkout baseline was recorded as 126 modified and 234 untracked
+paths at base `0bd28a6d4`; the current worker branch is at
+`9af2dfd962`. The viewer-check change is not committed: its source hunk depends
+on the inherited uncommitted Jellyfin sync refactor, and the focused regression
+functions share an ambiguous inherited test hunk. Selective checkpoint review
+therefore leaves both out rather than risking a partial or mixed commit.
+**Final scoped media verification (2026-12-18):** After adding the incremental
+wrong-viewer refusal case, ran the I5 owner-trace, Jellyfin catalog and local
+HLS package test modules together: **75 passed in 5.31 seconds**. This includes
+all 13 machine-executed I5 vectors and local Jellyfin/HLS behavior. No live
+provider or receiver was contacted. ABI 1.6 Rust host interop, formal B1,
+K-media signoff, G-core, Rust native/WASM parity, live owner evidence, attempt-8
+completion, R-media implementation/parity, shadow-read, rollback and cutover
+remain independently open.
+**Ambiguous external-ID namespace refusal (2026-12-17):** Canonical media
+identity projection now refuses to resolve a work when provider metadata contains
+case-fold-equivalent namespace keys with conflicting IDs (for example, `Tmdb`
+and `tmdb` carrying different values). Identical duplicate values still resolve
+normally. This avoids silently selecting one contradictory provider identity
+based on map iteration order. The focused identity, media-index, catalog-runtime,
+and Jellyfin catalog suites pass together: 126 passed in 16.81 seconds. No
+provider was contacted. This is Python metadata/reference behavior only and does
+not satisfy K-media review, Rust parity, or the remaining migration gates.
+**Media grant validity-window boundary (2026-12-18):** `OfferGrant` now rejects
+empty or reversed `[valid_from, valid_until)` windows during construction. The
+exclusive end boundary allows playback immediately before `valid_until`, then
+refuses at the exact expiry instant. The new regression is isolated in
+`tests/unit/controller/test_offer_grant_window.py`. On the earlier version of
+the change, `test_delivery_offers.py` and `test_media_index.py` passed 63 tests,
+and the authenticated media offer API suite passed 13 tests. A grouped
+catalog/placement run had 133 passed and one unrelated inherited fixture failure:
+`test_shared_library_fixture_drives_verified_cache_capacity_grant_and_eviction`
+requires absent `sdk/conformance/golden/shared-media-library.json`. Re-run the
+focused tests after the current test extraction before relying on those results.
+No provider was contacted; this local Python validation does not close Rust
+parity, K-media review or any cutover gate. The new production guard in
+`controller/delivery_offers.py` belongs to an inherited-untracked file; its
+selectively attributable code is kept with a new owned test file, avoiding a
+partial commit with the inherited `test_media_index.py` hunk. No inherited source
+files were staged.
+
+**Current I5 and entitlement focused rerun (2026-12-17):** After isolating the
+expiry regression into its own module, the changed offer grant and caller suites
+(`test_offer_grant_window.py`, `test_delivery_offers.py`, `test_media_index.py`,
+`test_media_catalog_runtime.py`, and `test_media_router_api.py`) pass **101 tests**
+in 26.89 seconds. The I5 owner-trace and invalidation pair passes **21 tests**
+in 0.15 seconds in the final rerun. No API source changed in
+the expiry slice after that verification. The plan's I5 vector change is
+committed at `9af2dfd962`; the entitlement implementation and isolated test
+remain uncommitted because the production module is inherited-untracked and
+cannot be staged independently as a valid new file (selecting its owned lines
+alone would commit only a five-line fragment).

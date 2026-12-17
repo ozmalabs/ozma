@@ -125,6 +125,28 @@ def _vm_guest_ip_from_txt(txt: dict[str, str]) -> str | None:
     return txt.get("vm_ip") or txt.get("vm_guest_ip") or None
 
 
+def _camera_streams_from_txt(raw: str, node_name: str) -> list[dict]:
+    """Parse camera streams without admitting malformed untrusted TXT JSON."""
+    try:
+        streams = json.loads(raw) if raw else []
+    except json.JSONDecodeError:
+        streams = None
+    if (
+        not isinstance(streams, list)
+        or any(
+            not isinstance(stream, dict)
+            or any(
+                key in stream and not isinstance(stream[key], str)
+                for key in ("name", "rtsp_inbound", "hls", "backchannel")
+            )
+            for stream in streams
+        )
+    ):
+        log.warning("Node %s has malformed camera_streams TXT record", node_name)
+        return []
+    return streams
+
+
 class DiscoveryService:
     def __init__(self, config: Config, state: AppState) -> None:
         self._config = config
@@ -231,12 +253,7 @@ class DiscoveryService:
         frigate_host = txt.get("frigate_host") or None
         frigate_port_str = txt.get("frigate_port", "")
         frigate_port = int(frigate_port_str) if frigate_port_str.isdigit() else None
-        camera_streams_raw = txt.get("camera_streams", "")
-        try:
-            camera_streams = json.loads(camera_streams_raw) if camera_streams_raw else []
-        except json.JSONDecodeError:
-            log.warning("Node %s has malformed camera_streams TXT record", name)
-            camera_streams = []
+        camera_streams = _camera_streams_from_txt(txt.get("camera_streams", ""), name)
 
         node = NodeInfo(
             id=name,

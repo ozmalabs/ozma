@@ -20,6 +20,7 @@ from discovery import (
     _seat_id_from_txt,
     _vm_guest_ip_from_txt,
 )
+from discovery_engine import UniversalDiscovery
 from state import AppState
 
 pytestmark = pytest.mark.unit
@@ -212,6 +213,40 @@ class TestDiscoveryRegistration:
         await service._resolve_and_add(None, "_ozma._udp.local.", "bad._ozma._udp.local.")
 
         assert state.nodes == {}
+
+    @pytest.mark.parametrize("camera_streams", [
+        "not-json", "{}", "[null]", "[1]", '[{"name": false}]',
+    ])
+    async def test_malformed_camera_stream_txt_is_discarded(self, monkeypatch, camera_streams):
+        node = await _resolve(
+            monkeypatch,
+            "camera-node._ozma._udp.local.",
+            {"proto": "1", "machine_class": "camera", "camera_streams": camera_streams},
+        )
+        assert node.camera_streams == []
+
+    async def test_valid_camera_stream_txt_is_preserved(self, monkeypatch):
+        expected = [{"name": "main", "rtsp_inbound": "rtsp://camera/stream"}]
+        import json
+
+        node = await _resolve(
+            monkeypatch,
+            "camera-node._ozma._udp.local.",
+            {"proto": "1", "machine_class": "camera", "camera_streams": json.dumps(expected)},
+        )
+        assert node.camera_streams == expected
+
+    @pytest.mark.parametrize("camera_streams", ["{}", "[null]", '[{"hls": false}]'])
+    async def test_universal_discovery_discards_malformed_camera_streams(self, camera_streams):
+        state = AppState()
+        discovery = UniversalDiscovery(Config(), state)
+        info = type("Info", (), {"name": "camera._ozma._udp.local."})()
+        await discovery._handle_ozma_node(
+            info, "10.0.0.50", 7331,
+            {"proto": "1", "machine_class": "camera", "camera_streams": camera_streams},
+            "10.0.0.50:7331",
+        )
+        assert state.nodes[info.name].camera_streams == []
 
     async def test_protocol_pair_is_stored_and_survives_to_dict(self, monkeypatch):
         node = await _resolve(
