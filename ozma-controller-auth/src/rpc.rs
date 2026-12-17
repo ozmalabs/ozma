@@ -56,9 +56,7 @@ fn valid_auth_method(method: &str) -> bool {
                 && provider.len() <= 64
                 && provider.as_bytes()[0].is_ascii_alphanumeric()
                 && provider.bytes().all(|b| {
-                    b.is_ascii_lowercase()
-                        || b.is_ascii_digit()
-                        || matches!(b, b'_' | b'-' | b'.')
+                    b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'_' | b'-' | b'.')
                 })
                 && parts.next().is_none()
         }
@@ -98,60 +96,113 @@ impl AuthCoreService {
     /// core's own login's method and refused here.
     fn create_session(&self, call: &CoreCall) -> Result<Value, FaultError> {
         if !SESSION_CREATORS.contains(&call.caller.capability.as_str()) {
-            return Err(FaultError::new(Fault::Denied, "sessions.create is limited by local policy"));
+            return Err(FaultError::new(
+                Fault::Denied,
+                "sessions.create is limited by local policy",
+            ));
         }
-        Self::only(&call.args, &["user_id", "auth_method", "expires_ms", "authenticated_at_ms"])?;
+        Self::only(
+            &call.args,
+            &[
+                "user_id",
+                "auth_method",
+                "expires_ms",
+                "authenticated_at_ms",
+            ],
+        )?;
         let user_id = Self::str_arg(&call.args, "user_id", 256)?;
         if user_id.is_empty() {
-            return Err(FaultError::new(Fault::InvalidRequest, "user_id must not be empty"));
+            return Err(FaultError::new(
+                Fault::InvalidRequest,
+                "user_id must not be empty",
+            ));
         }
         let method = Self::str_arg(&call.args, "auth_method", 97)?;
         if !valid_auth_method(method) {
-            return Err(FaultError::new(Fault::InvalidRequest, "auth_method does not match the core contract"));
+            return Err(FaultError::new(
+                Fault::InvalidRequest,
+                "auth_method does not match the core contract",
+            ));
         }
         if method == "password" || method.starts_with("password:") {
-            return Err(FaultError::new(Fault::Denied, "auth_method password is recorded only by the core's own login"));
+            return Err(FaultError::new(
+                Fault::Denied,
+                "auth_method password is recorded only by the core's own login",
+            ));
         }
         let ttl = match call.args.get("expires_ms") {
             None => None,
-            Some(v) => Some(v.as_u64().filter(|ms| *ms >= 1000).ok_or_else(|| FaultError::new(Fault::InvalidRequest, "expires_ms must be at least 1000"))? as f64 / 1000.0),
+            Some(v) => Some(
+                v.as_u64().filter(|ms| *ms >= 1000).ok_or_else(|| {
+                    FaultError::new(Fault::InvalidRequest, "expires_ms must be at least 1000")
+                })? as f64
+                    / 1000.0,
+            ),
         };
         if self.auth.users.get(user_id).is_none() {
             return Err(FaultError::new(Fault::NotFound, "no such user"));
         }
         if let Some(value) = call.args.get("authenticated_at_ms") {
             if value.as_u64().is_none() {
-                return Err(FaultError::new(Fault::InvalidRequest, "authenticated_at_ms must be a non-negative integer"));
+                return Err(FaultError::new(
+                    Fault::InvalidRequest,
+                    "authenticated_at_ms must be a non-negative integer",
+                ));
             }
         }
         let now = crate::jwt::now_secs();
         let authenticated_at_ms = match call.args.get("authenticated_at_ms") {
             None => None,
             Some(v) => {
-                let ms = v.as_u64().ok_or_else(|| FaultError::new(Fault::InvalidRequest, "authenticated_at_ms must be a non-negative integer"))?;
+                let ms = v.as_u64().ok_or_else(|| {
+                    FaultError::new(
+                        Fault::InvalidRequest,
+                        "authenticated_at_ms must be a non-negative integer",
+                    )
+                })?;
                 let at = ms as f64 / 1000.0;
                 if at > now + 60.0 {
-                    return Err(FaultError::new(Fault::InvalidRequest, "authenticated_at_ms is in the future"));
+                    return Err(FaultError::new(
+                        Fault::InvalidRequest,
+                        "authenticated_at_ms is in the future",
+                    ));
                 }
                 Some(ms)
             }
         };
-        let (id, expires_at) = self.auth.sessions.create_with(user_id, "", method, ttl, authenticated_at_ms, now);
+        let (id, expires_at) =
+            self.auth
+                .sessions
+                .create_with(user_id, "", method, ttl, authenticated_at_ms, now);
         tracing::info!(target: "ozma_controller::audit", capability = %call.caller.capability, user_id, auth_method = method, "browser session created");
         let max_age = ((expires_at - now).floor() as u64).max(1);
-        Ok(json!({"session_id": id, "expires_at_ms": (expires_at * 1000.0) as u64, "max_age_seconds": max_age}))
+        Ok(
+            json!({"session_id": id, "expires_at_ms": (expires_at * 1000.0) as u64, "max_age_seconds": max_age}),
+        )
     }
 
-    fn str_arg<'a>(args: &'a Map<String, Value>, k: &str, max: usize) -> Result<&'a str, FaultError> {
+    fn str_arg<'a>(
+        args: &'a Map<String, Value>,
+        k: &str,
+        max: usize,
+    ) -> Result<&'a str, FaultError> {
         args.get(k)
             .and_then(Value::as_str)
             .filter(|s| s.chars().count() <= max)
-            .ok_or_else(|| FaultError::new(Fault::InvalidRequest, format!("{k} must be a string of at most {max} characters")))
+            .ok_or_else(|| {
+                FaultError::new(
+                    Fault::InvalidRequest,
+                    format!("{k} must be a string of at most {max} characters"),
+                )
+            })
     }
 
     fn only(args: &Map<String, Value>, keys: &[&str]) -> Result<(), FaultError> {
         match args.keys().find(|k| !keys.contains(&k.as_str())) {
-            Some(k) => Err(FaultError::new(Fault::InvalidRequest, format!("unknown field {k}"))),
+            Some(k) => Err(FaultError::new(
+                Fault::InvalidRequest,
+                format!("unknown field {k}"),
+            )),
             None => Ok(()),
         }
     }
@@ -165,18 +216,29 @@ impl AuthCoreService {
     }
 
     fn record_failure(&self, username: &str) {
-        self.failures.lock().unwrap().entry(username.to_string()).or_default().push(Instant::now());
+        self.failures
+            .lock()
+            .unwrap()
+            .entry(username.to_string())
+            .or_default()
+            .push(Instant::now());
     }
 
     async fn authenticate(&self, call: &CoreCall) -> Result<Value, FaultError> {
         if !AUTHENTICATE_CALLERS.contains(&call.caller.capability.as_str()) {
-            return Err(FaultError::new(Fault::Denied, "users.authenticate is limited by local policy"));
+            return Err(FaultError::new(
+                Fault::Denied,
+                "users.authenticate is limited by local policy",
+            ));
         }
         Self::only(&call.args, &["username", "password"])?;
         let username = Self::str_arg(&call.args, "username", 128)?.to_string();
         let password = Self::str_arg(&call.args, "password", 1024)?.to_string();
         if self.throttled(&username) {
-            return Err(FaultError::new(Fault::ResourceExhausted, "too many failed attempts"));
+            return Err(FaultError::new(
+                Fault::ResourceExhausted,
+                "too many failed attempts",
+            ));
         }
         let users = self.auth.users.clone();
         let name = username.clone();
@@ -201,7 +263,10 @@ impl AuthCoreService {
 impl CoreService for AuthCoreService {
     async fn call(&self, call: CoreCall) -> Result<Value, FaultError> {
         if call.contract != CORE_CONTRACT || call.major != 1 {
-            return Err(FaultError::new(Fault::Unsupported, format!("{}/{} is not served", call.contract, call.major)));
+            return Err(FaultError::new(
+                Fault::Unsupported,
+                format!("{}/{} is not served", call.contract, call.major),
+            ));
         }
         match call.method.as_str() {
             "users.authenticate" => self.authenticate(&call).await,
@@ -210,19 +275,34 @@ impl CoreService for AuthCoreService {
                 Self::only(&call.args, &["mesh", "username"])?;
                 let mesh = Self::str_arg(&call.args, "mesh", 128)?;
                 let username = Self::str_arg(&call.args, "username", 128)?;
-                let u = (mesh == self.mesh).then(|| self.auth.users.find_by_username(username)).flatten();
-                u.map(|u| self.user_view(&u)).ok_or_else(|| FaultError::new(Fault::NotFound, "no such user"))
+                let u = (mesh == self.mesh)
+                    .then(|| self.auth.users.find_by_username(username))
+                    .flatten();
+                u.map(|u| self.user_view(&u))
+                    .ok_or_else(|| FaultError::new(Fault::NotFound, "no such user"))
             }
             "users.get" => {
                 Self::only(&call.args, &["user"])?;
-                let r = call.args.get("user").and_then(Value::as_object).ok_or_else(|| FaultError::new(Fault::InvalidRequest, "user must be {mesh, id}"))?;
+                let r = call
+                    .args
+                    .get("user")
+                    .and_then(Value::as_object)
+                    .ok_or_else(|| {
+                        FaultError::new(Fault::InvalidRequest, "user must be {mesh, id}")
+                    })?;
                 Self::only(r, &["mesh", "id"])?;
                 let mesh = Self::str_arg(r, "mesh", 128)?;
                 let id = Self::str_arg(r, "id", 256)?;
-                let u = (mesh == self.mesh).then(|| self.auth.users.get(id)).flatten();
-                u.map(|u| self.user_view(&u)).ok_or_else(|| FaultError::new(Fault::NotFound, "no such user"))
+                let u = (mesh == self.mesh)
+                    .then(|| self.auth.users.get(id))
+                    .flatten();
+                u.map(|u| self.user_view(&u))
+                    .ok_or_else(|| FaultError::new(Fault::NotFound, "no such user"))
             }
-            other => Err(FaultError::new(Fault::Unsupported, format!("{CORE_CONTRACT}.{other} is not implemented by this core"))),
+            other => Err(FaultError::new(
+                Fault::Unsupported,
+                format!("{CORE_CONTRACT}.{other} is not implemented by this core"),
+            )),
         }
     }
 }
@@ -250,90 +330,231 @@ mod tests {
     #[tokio::test]
     async fn sessions_create_enforces_contract_and_single_authority() {
         let (_dir, auth) = crate::authn::tests::test_auth(true);
-        let user = auth.users.create_user("federated-user", "Federated User", "pw", "", "member").unwrap();
+        let user = auth
+            .users
+            .create_user("federated-user", "Federated User", "pw", "", "member")
+            .unwrap();
         let svc = AuthCoreService::new(auth.clone(), "mesh-a");
         let max_method = format!("{}:{}", "a".repeat(32), "b".repeat(64));
+        let before_unauthorized = auth.sessions.active_count();
+        let unauthorized = svc
+            .call(call(
+                "media",
+                "sessions.create",
+                json!({
+                    "user_id": user.id,
+                    "auth_method": "federated:google",
+                    "authenticated_at_ms": 1_700_000_000_123_u64
+                }),
+            ))
+            .await
+            .unwrap_err();
+        assert_eq!(
+            unauthorized.fault,
+            Fault::Denied,
+            "only the approved identity provider can establish a federated session"
+        );
+        assert_eq!(
+            auth.sessions.active_count(),
+            before_unauthorized,
+            "refused caller creates no session"
+        );
+
         let created = svc
-            .call(call("identity-services", "sessions.create", json!({
-                "user_id": user.id,
-                "auth_method": max_method,
-                "expires_ms": 60_000
-            })))
+            .call(call(
+                "identity-services",
+                "sessions.create",
+                json!({
+                    "user_id": user.id,
+                    "auth_method": max_method,
+                    "expires_ms": 60_000
+                }),
+            ))
             .await
             .unwrap();
-        assert_eq!(auth.sessions.validate(created["session_id"].as_str().unwrap()), Some(user.id.clone()));
-        assert!(created["max_age_seconds"].as_u64().is_some_and(|age| age <= 60));
-        let created_session = auth.sessions.get(created["session_id"].as_str().unwrap()).unwrap();
-        assert_eq!(created_session.authenticated_at_ms, None, "no provider evidence stays absent");
+        assert_eq!(
+            auth.sessions
+                .validate(created["session_id"].as_str().unwrap()),
+            Some(user.id.clone())
+        );
+        assert!(created["max_age_seconds"]
+            .as_u64()
+            .is_some_and(|age| age <= 60));
+        let created_session = auth
+            .sessions
+            .get(created["session_id"].as_str().unwrap())
+            .unwrap();
+        assert_eq!(
+            created_session.authenticated_at_ms, None,
+            "no provider evidence stays absent"
+        );
 
-        let authenticated = svc.call(call("identity-services", "sessions.create", json!({
-            "user_id": user.id,
-            "auth_method": "federated:google",
-            "authenticated_at_ms": 1_700_000_000_123_u64
-        }))).await.unwrap();
-        assert_eq!(auth.sessions.get(authenticated["session_id"].as_str().unwrap()).unwrap().authenticated_at_ms, Some(1_700_000_000_123));
+        let authenticated = svc
+            .call(call(
+                "identity-services",
+                "sessions.create",
+                json!({
+                    "user_id": user.id,
+                    "auth_method": "federated:google",
+                    "authenticated_at_ms": 1_700_000_000_123_u64
+                }),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(
+            auth.sessions
+                .get(authenticated["session_id"].as_str().unwrap())
+                .unwrap()
+                .authenticated_at_ms,
+            Some(1_700_000_000_123)
+        );
 
         for bad in [json!(-1), json!("1700000000000"), json!(u64::MAX)] {
-            let error = svc.call(call("identity-services", "sessions.create", json!({
-                "user_id": user.id,
-                "auth_method": "federated:google",
-                "authenticated_at_ms": bad
-            }))).await.unwrap_err();
+            let error = svc
+                .call(call(
+                    "identity-services",
+                    "sessions.create",
+                    json!({
+                        "user_id": user.id,
+                        "auth_method": "federated:google",
+                        "authenticated_at_ms": bad
+                    }),
+                ))
+                .await
+                .unwrap_err();
             assert_eq!(error.fault, Fault::InvalidRequest);
         }
 
         let too_long_method = format!("{}:{}", "a".repeat(32), "b".repeat(65));
-        for method in ["Federated:google", "federated:Google", "federated:", "federated:google:extra", too_long_method.as_str()] {
+        for method in [
+            "Federated:google",
+            "federated:Google",
+            "federated:",
+            "federated:google:extra",
+            too_long_method.as_str(),
+        ] {
             let error = svc
-                .call(call("identity-services", "sessions.create", json!({
-                    "user_id": user.id,
-                    "auth_method": method
-                })))
+                .call(call(
+                    "identity-services",
+                    "sessions.create",
+                    json!({
+                        "user_id": user.id,
+                        "auth_method": method
+                    }),
+                ))
                 .await
                 .unwrap_err();
             assert_eq!(error.fault, Fault::InvalidRequest, "{method}");
         }
         let error = svc
-            .call(call("identity-services", "sessions.create", json!({
-                "user_id": "",
-                "auth_method": "federated:google"
-            })))
+            .call(call(
+                "identity-services",
+                "sessions.create",
+                json!({
+                    "user_id": "",
+                    "auth_method": "federated:google"
+                }),
+            ))
             .await
             .unwrap_err();
         assert_eq!(error.fault, Fault::InvalidRequest);
         let error = svc
-            .call(call("identity-services", "sessions.create", json!({
-                "user_id": user.id,
-                "auth_method": "password"
-            })))
+            .call(call(
+                "identity-services",
+                "sessions.create",
+                json!({
+                    "user_id": user.id,
+                    "auth_method": "password"
+                }),
+            ))
             .await
             .unwrap_err();
-        assert_eq!(error.fault, Fault::Denied, "password authentication remains core-owned");
-        assert_eq!(auth.sessions.validate(created["session_id"].as_str().unwrap()), Some(user.id));
+        assert_eq!(
+            error.fault,
+            Fault::Denied,
+            "password authentication remains core-owned"
+        );
+        assert_eq!(
+            auth.sessions
+                .validate(created["session_id"].as_str().unwrap()),
+            Some(user.id)
+        );
     }
 
     #[tokio::test]
     async fn users_and_keys() {
         let (_d, auth) = crate::authn::tests::test_auth(true);
-        let u = auth.users.create_user("olga", "Olga", "o-1", "", "owner").unwrap();
+        let u = auth
+            .users
+            .create_user("olga", "Olga", "o-1", "", "owner")
+            .unwrap();
         let svc = AuthCoreService::new(auth, "mesh-a");
-        let ok = svc.call(call("remote-access", "users.authenticate", json!({"username": "olga", "password": "o-1"}))).await.unwrap();
+        let ok = svc
+            .call(call(
+                "remote-access",
+                "users.authenticate",
+                json!({"username": "olga", "password": "o-1"}),
+            ))
+            .await
+            .unwrap();
         assert_eq!(ok["user"]["ref"]["id"], u.id.as_str());
         assert_eq!(ok["scopes"], json!(["read", "write", "admin"]));
         assert!(ok.to_string().find("argon2").is_none());
-        let denied = svc.call(call("grid", "users.authenticate", json!({"username": "olga", "password": "o-1"}))).await.unwrap_err();
+        let denied = svc
+            .call(call(
+                "grid",
+                "users.authenticate",
+                json!({"username": "olga", "password": "o-1"}),
+            ))
+            .await
+            .unwrap_err();
         assert_eq!(denied.fault, Fault::Denied);
         for _ in 0..MAX_FAILURES_PER_MINUTE {
-            let e = svc.call(call("media", "users.authenticate", json!({"username": "olga", "password": "x"}))).await.unwrap_err();
+            let e = svc
+                .call(call(
+                    "media",
+                    "users.authenticate",
+                    json!({"username": "olga", "password": "x"}),
+                ))
+                .await
+                .unwrap_err();
             assert_eq!(e.fault, Fault::Denied);
         }
-        let e = svc.call(call("media", "users.authenticate", json!({"username": "olga", "password": "o-1"}))).await.unwrap_err();
+        let e = svc
+            .call(call(
+                "media",
+                "users.authenticate",
+                json!({"username": "olga", "password": "o-1"}),
+            ))
+            .await
+            .unwrap_err();
         assert_eq!(e.fault, Fault::ResourceExhausted);
-        let v = svc.call(call("grid", "users.find", json!({"mesh": "mesh-a", "username": "olga"}))).await.unwrap();
+        let v = svc
+            .call(call(
+                "grid",
+                "users.find",
+                json!({"mesh": "mesh-a", "username": "olga"}),
+            ))
+            .await
+            .unwrap();
         assert_eq!(v["user"], json!({"mesh": "mesh-a", "id": u.id}));
-        let other = svc.call(call("grid", "users.get", json!({"user": {"mesh": "mesh-b", "id": u.id}}))).await.unwrap_err();
-        assert_eq!(other.fault, Fault::NotFound, "equal local IDs on another mesh are a different user");
-        let e = svc.call(call("grid", "secrets.open", json!({}))).await.unwrap_err();
+        let other = svc
+            .call(call(
+                "grid",
+                "users.get",
+                json!({"user": {"mesh": "mesh-b", "id": u.id}}),
+            ))
+            .await
+            .unwrap_err();
+        assert_eq!(
+            other.fault,
+            Fault::NotFound,
+            "equal local IDs on another mesh are a different user"
+        );
+        let e = svc
+            .call(call("grid", "secrets.open", json!({})))
+            .await
+            .unwrap_err();
         assert_eq!(e.fault, Fault::Unsupported);
     }
 }
