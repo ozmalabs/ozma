@@ -825,10 +825,11 @@ behavior remains covered by integrated controller tests, not this auth crate.
 **OIDC authenticated-at provenance gate (2026-12-17):** the browser-session
 context in capability ABI 1.4 forwards principal, scopes, session ID and
 `auth_method=browser_session`; it has no authenticated-at field. The core's
-browser session stores `created_at` and `auth_method` but no reauthentication
-time; its login session creation uses the core clock, and identity-services'
-federation callback creates a session after the provider return without
-preserving the provider authentication timestamp. The identity capability's
+browser session stores `created_at` and `auth_method`; successful local password
+login now records the core time at the password-verification boundary, while
+the generic session-store API does not infer it. Identity-services' federation
+callback creates a session after the provider return and must explicitly pass
+verified provider authentication time. The identity capability's
 own session store likewise records creation only, is process-local, and its
 `sign_in` is used by both local password login and federation callback. The
 federation verifier validates provider token `iat` for issuance-time bounds, but
@@ -879,11 +880,14 @@ unmodified rather than weakening the core-owned-key requirement. Aligning the
 implementation or test requires an explicit current ownership decision and a
 proper migration/copy-precedence regression; no G-core or cutover claim follows.
 
-**Core auth-time provenance correction (2026-12-17):** local password login now
-leaves `authenticated_at_ms` absent; its session creation timestamp is not
-substituted for authenticated-at evidence. Added focused regressions for local
-password login and session replacement without evidence. Verification after the
-last source edit passed `cargo test -p ozma-controller-auth api::tests::local_login_sessions`,
+**Core auth-time provenance correction (2026-12-17):** successful local password
+login now records `authenticated_at_ms` explicitly at the password-verification
+boundary. The lower-level session-store convenience API continues to omit the
+field; session creation time is not substituted as authentication evidence.
+Regressions cover successful login, asserting its verified timestamp matches
+that login's separate creation clock within millisecond truncation, evidence-free
+session replacement, and exact preservation of explicitly supplied evidence.
+Verification after the source edit passed `cargo test -p ozma-controller-auth api::tests::local_login_sessions`,
 `local_password_session_does_not_synthesize_authentication_time`,
 `replacement_session_does_not_inherit_authentication_time`,
 `authentication_time_is_preserved_only_when_explicitly_supplied`,
