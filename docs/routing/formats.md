@@ -24,10 +24,13 @@ A format is a media-type-specific description of data shape:
 
 ```yaml
 Format:
-  media_type: video | audio | hid | screen | rgb | control | data
+  media_type: video | audio | subtitle | hid | screen | rgb | control | data
   # one of the following, depending on media_type:
   video: VideoFormat?
   audio: AudioFormat?
+  subtitle: SubtitleFormat?
+  subtitle_tracks: SubtitleFormat[]?  # optional companion tracks on video
+  selected_subtitle_stream_index: uint?  # selects one attached video subtitle
   hid: HidFormat?
   screen: ScreenFormat?         # rendered frames/widgets for small screens
   rgb: RgbFormat?               # LED color data for RGB endpoints
@@ -36,13 +39,14 @@ Format:
 ```
 
 Every port MUST include exactly one media-type-specific sub-structure matching
-its `media_type` field. Consumers MUST ignore unrecognised media types.
+its `media_type` field. The optional companion fields above are valid only on
+video formats. Consumers MUST ignore unrecognised media types.
 
 **VideoFormat**:
 
 ```yaml
 VideoFormat:
-  schema_version: uint          # currently 2; identifies this serialized contract
+  schema_version: uint          # currently 3; identifies this serialized contract
   codec: string                 # "raw", "h264", "h265", "av1", "vp9", "mjpeg", "ndi"
   container: string?            # "rtp", "rtsp", "hls", "mpegts", "raw", null
   resolution: Resolution        # { w: uint, h: uint }
@@ -63,6 +67,11 @@ VideoFormat:
   color_range: string?          # full or limited
   hdr_format: string?           # hdr10, hdr10_plus, hlg, dolby_vision
   dolby_vision_profile: uint?
+  dolby_vision_level: uint?
+  dolby_vision_compatibility_id: uint? # zero is a valid reported value
+  dolby_vision_rpu_present: bool?       # omitted means unknown
+  dolby_vision_base_layer_present: bool?
+  dolby_vision_enhancement_layer_present: bool?
   mastering_display: object?    # preserve probe fields without fabricating absent values
   content_light: object?       # e.g. MaxCLL and MaxFALL when reported
   interlaced: bool?             # omitted means unknown
@@ -70,7 +79,7 @@ VideoFormat:
   evidence: object?             # per-property source, basis, confidence, and freshness
 ```
 
-For schema version 2, absent optional color and HDR properties mean unknown.
+For schema version 2 and later, absent optional color and HDR properties mean unknown.
 They MUST NOT be interpreted as SDR, BT.709, full range, or a compatible Dolby
 Vision base layer. `hdr` is a derived summary only when the source provides
 enough evidence; `hdr_format` and the original color and HDR metadata carry the
@@ -78,6 +87,13 @@ actual distinctions. When reading version 1 records, the historical default
 `hdr: false` cannot establish that the source was SDR; readers SHOULD treat a
 missing v1 `hdr` field as unknown. Preserve unknown and source evidence through
 negotiation and serialization.
+
+Dolby Vision profile, level, base-layer compatibility ID, and RPU/base-layer/
+enhancement-layer presence are independent facts. A probe that reports the
+DOVI configuration record but omits the layer flags establishes the profile,
+level, and compatibility ID only; the layer flags remain unknown. Other
+provider metadata may supply separate claims with its own evidence and must not
+be used to fill a probe's unknown values without an explicit merge policy.
 
 `MediaPresentationFormat` schema version 1 groups one container presentation
 with its video, audio, and subtitle tracks. A subtitle track records codec,
@@ -87,13 +103,32 @@ omitted. Image subtitles must not be treated as renderable text, and a receiver
 that cannot render an image subtitle needs a verified burn-in transform before
 the path can be planned.
 
+Standalone timed-text assets also have a `subtitle` `Format` variant. Its
+codec, text/image kind, language and role reuse the subtitle track contract;
+format ranges negotiate accepted subtitle codecs. The current FFmpeg executor
+verifies and runs single-file text conversion among supported SubRip, ASS/SSA,
+and WebVTT encoders.
+
+A video `Format` may carry the synchronized `subtitle_tracks` bundle and an
+explicit `selected_subtitle_stream_index`. This binds a burn-in edge to the
+probed stream identity instead of treating a video-only codec as sufficient
+input. The verifier currently supports one selected text track at a time,
+known SDR video, unchanged geometry/frame rate, and a subtitle-free output.
+Execution verifies the source bundle and that all subtitle streams were
+removed; qualification also checks that cues exist. The synthetic 25 fps
+fixture preserved AAC and measured an 18.833 ms change in packet end-offset
+against a 50 ms tolerance. This does not establish perceived or receiver A/V
+synchronization. Image subtitles and HDR burn-in remain unsupported.
+
 The controller's `probe_local_file` adapter invokes local `ffprobe` without a
 shell, with a timeout and a 2 MiB output cap. It binds observations to a
 size/mtime source revision and gives field evidence a default 24-hour lifetime.
 It preserves reported color fields and HDR side data. It classifies HDR10 only
 when PQ transfer and mastering-display side data are both present, and Dolby
 Vision only when DOVI side data includes a profile. A transfer tag alone does
-not establish HDR. Subtitle burn-in remains receiver-dependent and unknown.
+not establish HDR. DOVI profile, level, compatibility ID, and explicitly
+reported layer flags retain separate ffprobe provenance; omitted flags remain
+unknown. Receiver rendering support remains receiver-dependent and unknown.
 
 `verify_ffmpeg_video_transform` can qualify a specific video-encode edge using
 a local fixture: it probes and checks the declared source format, executes the
@@ -103,16 +138,34 @@ is tied to that FFmpeg build fingerprint. The caller still supplies estimated
 quality loss and latency; this verification does not measure visual quality or
 generalize beyond the exercised fixture and settings.
 
-`execute_ffmpeg_plan` currently materializes verified `remux`, `video_encode`,
-and `audio_encode` steps. It stages in the destination directory, probes each
-step output, checks the declared target codec and known format fields, checks
-audio/subtitle track continuity, and publishes without overwriting an existing
-path. It also checks the transform's FFmpeg revision against the selected build
-and verifies the mapped encoder is listed by that build. The
+`execute_ffmpeg_plan` materializes verified `remux`, `video_encode`,
+`video_color_convert`, `video_tone_map`, `audio_encode`, text
+`subtitle_convert`, and selected text `subtitle_burn_in` steps. Subtitle
+conversion qualification and each execution compare bounded ffprobe cue
+packets: cue count and text must match, and start times and durations must stay
+within 50 ms. Color conversion is currently limited to explicit
+fresh 8-bit yuv420p SDR contracts and FFmpeg's inventoried
+`colorspace` filter. It preserves codec, container and geometry, then probes
+the resulting color metadata. A synthetic SMPTE color-bar round-trip checks
+first-frame RGB channel error after converting output back to BT.709 (mean ≤1,
+p95 ≤4 on FFmpeg 6.1.1); this is not broad perceptual or display qualification.
+HDR10-to-BT.709 tone mapping now compares seven grayscale levels and six
+BT.2020 primary/secondary patches against analytic Hable, matrix, clipping, and
+BT.709 OETF references on one synthetic HDR10 fixture. Real-content quality,
+broader gamut accuracy, and display qualification remain open. Other HDR
+transforms are unsupported. The executor
+stages in the destination directory, probes each step output, checks the
+declared target codec and known format fields, checks audio/subtitle track
+continuity, and publishes without overwriting an existing path. It checks each
+capability's input and output against the corresponding plan boundaries,
+checks the transform's FFmpeg revision against the selected build, and
+verifies required encoders and filters are listed by that build. Format
+boundary comparison ignores evidence metadata while requiring identical
+representation semantics. The
 `discover_ffmpeg_build` inventory reports available encoders, decoders, filters,
 and build flags; these are discovery evidence only. The executor does not yet
-measure perceptual quality, execute tone mapping or subtitle burn-in, or select
-among hardware backends.
+measure perceptual quality, qualify image subtitle paths, or select among
+hardware backends.
 
 The optional `evidence` map is keyed by the property name and records the
 provenance of that property. Its basis is `declared`, `probed`, `measured`, or
@@ -127,8 +180,25 @@ explicit policy that permits stale evidence.
 `check_required_properties` enforces this rule for concrete format records.
 `plan_transforms` accepts `required_target_properties` and rejects values that
 are absent, lack observation time, are expired, or do not match the requested
-value. The general graph `ConstraintChecker` still negotiates advertised port
-ranges separately and does not yet consume concrete media facts.
+value. It also accepts an estimated latency ceiling, per-resource capacity
+budgets, and a maximum output bandwidth. Latency sums across the chain;
+resource budgets constrain the peak requirement of a sequential transform
+step. Compressed output with unknown bitrate cannot satisfy a bandwidth cap.
+The general graph `ConstraintChecker` still negotiates advertised port ranges
+separately and does not yet consume concrete media facts or these plans.
+`Router.recommend_media` is the explicit media path: the caller supplies the
+observed source format and exact receiver format, verified transform
+capabilities scoped to that router, and optional required target properties.
+The router composes the plan with reported latency and bandwidth (both required
+on every physical link) and declared port output ranges,
+then includes the serialized plan and transform count in the returned pipeline.
+A missing port format declaration
+or a port that cannot carry the selected output rejects that path. The generic
+`recommend` path keeps its previous range-only behavior. `max_quality_loss` in
+the media stream constraints limits the normalized transform loss; its scale
+still needs calibration against measured quality. Every declared transform
+resource must have a corresponding router capacity budget before that
+capability can be selected.
 
 **AudioFormat**:
 
@@ -318,7 +388,7 @@ FormatSet:
   formats: FormatRange[]
 
 FormatRange:
-  media_type: video | audio | hid | screen | rgb | control | data
+  media_type: video | audio | subtitle | hid | screen | rgb | control | data
   # Ranges allow compact expression of capabilities.
   # Each field can be a single value, a list of accepted values, or a range.
   video:
@@ -326,6 +396,7 @@ FormatRange:
     resolution: { min: {w: 320, h: 240}, max: {w: 3840, h: 2160} }  # range
     framerate: { min: 1, max: 60 }             # range
     # ... other fields follow the same pattern
+  subtitle_codecs: ["subrip", "ass", "webvtt"]
 ```
 
 This is directly inspired by PipeWire's SPA format enumeration -- ports

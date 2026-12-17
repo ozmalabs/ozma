@@ -129,6 +129,23 @@ class TestPeers:
         p = sharing_mgr.add_peer("ctrl-x", "u-1", "X Ctrl", "10.0.0.5", port=7390)
         assert p.port == 7390
 
+    def test_peer_https_origin_is_validated_and_persisted(self, tmp_path):
+        from sharing import SharingManager
+        path = tmp_path / "shares.json"
+        manager = SharingManager(path, ownership_resolver=lambda _t, _i: "")
+        peer = manager.add_peer(
+            "ctrl-secure", "u-1", "Secure", "192.0.2.10",
+            api_origin="https://media.example.test",
+        )
+        reloaded = SharingManager(path, ownership_resolver=lambda _t, _i: "")
+        assert peer.api_origin == "https://media.example.test"
+        assert reloaded.get_peer("ctrl-secure").api_origin == "https://media.example.test"
+        with pytest.raises(ValueError, match="HTTPS origin"):
+            manager.add_peer(
+                "ctrl-insecure", "u-1", "Insecure", "192.0.2.11",
+                api_origin="http://media.example.test",
+            )
+
     def test_remove_peer(self, sharing_mgr):
         sharing_mgr.add_peer("ctrl-x", "u-1", "X", "10.0.0.5")
         assert sharing_mgr.remove_peer("ctrl-x")
@@ -295,6 +312,9 @@ class TestPeerProxyToken:
         import httpx
         grant = sharing_mgr.create_grant("u-alice", "u-bob", "service", "svc-1")
         sharing_mgr.add_peer("ctrl-peer", "u-alice", "Peer", "10.0.0.9")
+        sharing_mgr.mark_peer_online(
+            "ctrl-peer", "10.0.0.9", 7380, "https://media.example.test"
+        )
         captured = {}
 
         class FakeResponse:
@@ -323,6 +343,7 @@ class TestPeerProxyToken:
         assert claims is not None
         assert claims["grant_id"] == grant.id
         assert captured["url"].endswith("/api/v1/services/proxy/svc-1")
+        assert captured["url"].startswith("https://media.example.test/")
 
     async def test_proxy_fails_closed_when_token_cannot_be_issued(
         self, sharing_mgr, monkeypatch

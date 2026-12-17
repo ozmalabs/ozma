@@ -1,0 +1,444 @@
+{
+  "credential_context": {
+    "context_field": "http.context.credentials",
+    "source_order": [
+      {
+        "in": "query",
+        "name": "api_key"
+      },
+      {
+        "in": "header",
+        "name": "x-emby-token"
+      },
+      {
+        "in": "header",
+        "name": "authorization"
+      }
+    ],
+    "status": "acceptance-vectors-pending-sdk-and-rust-implementation",
+    "target": "A4.9 / SDK revision 9 / ABI 1.6",
+    "vectors": [
+      {
+        "alias": "canonical",
+        "expected_forwarded_request": {
+          "headers": {
+            "Range": "bytes=5-15"
+          },
+          "query": {
+            "PlaySessionId": "{play_session_id}"
+          }
+        },
+        "expected_legacy_decision": "invalid ticket falls back to valid MediaBrowser header",
+        "expected_log_behavior": "credential-values-omitted",
+        "expected_status": 206,
+        "id": "compat.direct-stream-invalid-ticket-header-fallback",
+        "ordered_context_credentials": [
+          {
+            "in": "query",
+            "kind": "jellyfin_stream",
+            "name": "api_key",
+            "value": "<invalid-ticket>"
+          },
+          {
+            "in": "header",
+            "kind": "jellyfin_stream",
+            "name": "x-emby-token",
+            "value": "<media-browser-token>"
+          }
+        ],
+        "requirement": "Preserve every present declared credential source in route order; strip each source from the forwarded request and never log its value. The stream handler validates api_key as a scoped ticket first, then uses the first-present MediaBrowser header according to legacy order.",
+        "source_case": "compat.direct-stream-invalid-ticket-header-fallback"
+      },
+      {
+        "alias": "canonical",
+        "expected_forwarded_request": {
+          "headers": {
+            "Range": "bytes=5-15"
+          },
+          "query": {
+            "PlaySessionId": "{play_session_id}"
+          }
+        },
+        "expected_legacy_decision": "invalid ticket falls back to valid MediaBrowser header",
+        "expected_log_behavior": "credential-values-omitted",
+        "expected_status": 206,
+        "id": "compat.authorization.direct-stream-invalid-ticket-header-fallback",
+        "ordered_context_credentials": [
+          {
+            "in": "query",
+            "kind": "jellyfin_stream",
+            "name": "api_key",
+            "value": "<invalid-ticket>"
+          },
+          {
+            "in": "header",
+            "kind": "jellyfin_stream",
+            "name": "authorization",
+            "value": "MediaBrowser Client=\"Ozma\", Device=\"Ozma Controller\", DeviceId=\"ozma-controller\", Version=\"1.0.0\", Token=\"<media-browser-token>\""
+          }
+        ],
+        "requirement": "Preserve every present declared credential source in route order; strip each source from the forwarded request and never log its value. The stream handler validates api_key as a scoped ticket first, then uses the first-present MediaBrowser header according to legacy order.",
+        "source_case": "compat.authorization.direct-stream-invalid-ticket-header-fallback"
+      },
+      {
+        "alias": "emby",
+        "expected_forwarded_request": {
+          "headers": {
+            "Range": "bytes=5-15"
+          },
+          "query": {
+            "PlaySessionId": "{play_session_id}"
+          }
+        },
+        "expected_legacy_decision": "invalid ticket falls back to valid MediaBrowser header",
+        "expected_log_behavior": "credential-values-omitted",
+        "expected_status": 206,
+        "id": "compat.emby.direct-stream-invalid-ticket-header-fallback",
+        "ordered_context_credentials": [
+          {
+            "in": "query",
+            "kind": "jellyfin_stream",
+            "name": "api_key",
+            "value": "<invalid-ticket>"
+          },
+          {
+            "in": "header",
+            "kind": "jellyfin_stream",
+            "name": "x-emby-token",
+            "value": "<media-browser-token>"
+          }
+        ],
+        "requirement": "Preserve every present declared credential source in route order; strip each source from the forwarded request and never log its value. The stream handler validates api_key as a scoped ticket first, then uses the first-present MediaBrowser header according to legacy order.",
+        "source_case": "compat.emby.direct-stream-invalid-ticket-header-fallback"
+      },
+      {
+        "alias": "emby",
+        "expected_forwarded_request": {
+          "headers": {
+            "Range": "bytes=5-15"
+          },
+          "query": {
+            "PlaySessionId": "{play_session_id}"
+          }
+        },
+        "expected_legacy_decision": "invalid ticket falls back to valid MediaBrowser header",
+        "expected_log_behavior": "credential-values-omitted",
+        "expected_status": 206,
+        "id": "compat.emby.authorization.direct-stream-invalid-ticket-header-fallback",
+        "ordered_context_credentials": [
+          {
+            "in": "query",
+            "kind": "jellyfin_stream",
+            "name": "api_key",
+            "value": "<invalid-ticket>"
+          },
+          {
+            "in": "header",
+            "kind": "jellyfin_stream",
+            "name": "authorization",
+            "value": "MediaBrowser Client=\"Ozma\", Device=\"Ozma Controller\", DeviceId=\"ozma-controller\", Version=\"1.0.0\", Token=\"<media-browser-token>\""
+          }
+        ],
+        "requirement": "Preserve every present declared credential source in route order; strip each source from the forwarded request and never log its value. The stream handler validates api_key as a scoped ticket first, then uses the first-present MediaBrowser header according to legacy order.",
+        "source_case": "compat.emby.authorization.direct-stream-invalid-ticket-header-fallback"
+      },
+      {
+        "alias": "canonical",
+        "expected_forwarded_request": {
+          "headers": {
+            "Range": "bytes=5-15"
+          },
+          "query": {
+            "PlaySessionId": "{play_session_id}"
+          }
+        },
+        "expected_legacy_decision": "401 authentication error without a media representation",
+        "expected_log_behavior": "credential-values-omitted",
+        "expected_status": 401,
+        "id": "compat.direct-stream-invalid-ticket-denied",
+        "ordered_context_credentials": [
+          {
+            "in": "query",
+            "kind": "jellyfin_stream",
+            "name": "api_key",
+            "value": "<invalid-ticket>"
+          }
+        ],
+        "requirement": "Preserve every present declared credential source in route order; strip each source from the forwarded request and never log its value. The stream handler validates api_key as a scoped ticket first, then uses the first-present MediaBrowser header according to legacy order.",
+        "source_case": "compat.direct-stream-invalid-ticket-denied"
+      },
+      {
+        "alias": "canonical",
+        "expected_forwarded_request": {
+          "headers": {
+            "Range": "bytes=5-15"
+          },
+          "query": {
+            "PlaySessionId": "{play_session_id}"
+          }
+        },
+        "expected_legacy_decision": "401 authentication error without a media representation",
+        "expected_log_behavior": "credential-values-omitted",
+        "expected_status": 401,
+        "id": "compat.authorization.direct-stream-invalid-ticket-denied",
+        "ordered_context_credentials": [
+          {
+            "in": "query",
+            "kind": "jellyfin_stream",
+            "name": "api_key",
+            "value": "<invalid-ticket>"
+          }
+        ],
+        "requirement": "Preserve every present declared credential source in route order; strip each source from the forwarded request and never log its value. The stream handler validates api_key as a scoped ticket first, then uses the first-present MediaBrowser header according to legacy order.",
+        "source_case": "compat.authorization.direct-stream-invalid-ticket-denied"
+      },
+      {
+        "alias": "emby",
+        "expected_forwarded_request": {
+          "headers": {
+            "Range": "bytes=5-15"
+          },
+          "query": {
+            "PlaySessionId": "{play_session_id}"
+          }
+        },
+        "expected_legacy_decision": "401 authentication error without a media representation",
+        "expected_log_behavior": "credential-values-omitted",
+        "expected_status": 401,
+        "id": "compat.emby.direct-stream-invalid-ticket-denied",
+        "ordered_context_credentials": [
+          {
+            "in": "query",
+            "kind": "jellyfin_stream",
+            "name": "api_key",
+            "value": "<invalid-ticket>"
+          }
+        ],
+        "requirement": "Preserve every present declared credential source in route order; strip each source from the forwarded request and never log its value. The stream handler validates api_key as a scoped ticket first, then uses the first-present MediaBrowser header according to legacy order.",
+        "source_case": "compat.emby.direct-stream-invalid-ticket-denied"
+      },
+      {
+        "alias": "emby",
+        "expected_forwarded_request": {
+          "headers": {
+            "Range": "bytes=5-15"
+          },
+          "query": {
+            "PlaySessionId": "{play_session_id}"
+          }
+        },
+        "expected_legacy_decision": "401 authentication error without a media representation",
+        "expected_log_behavior": "credential-values-omitted",
+        "expected_status": 401,
+        "id": "compat.emby.authorization.direct-stream-invalid-ticket-denied",
+        "ordered_context_credentials": [
+          {
+            "in": "query",
+            "kind": "jellyfin_stream",
+            "name": "api_key",
+            "value": "<invalid-ticket>"
+          }
+        ],
+        "requirement": "Preserve every present declared credential source in route order; strip each source from the forwarded request and never log its value. The stream handler validates api_key as a scoped ticket first, then uses the first-present MediaBrowser header according to legacy order.",
+        "source_case": "compat.emby.authorization.direct-stream-invalid-ticket-denied"
+      },
+      {
+        "alias": "canonical",
+        "expected_forwarded_request": {
+          "headers": {
+            "Range": "bytes=5-15"
+          },
+          "query": {
+            "PlaySessionId": "{play_session_id}"
+          }
+        },
+        "expected_legacy_decision": "valid scoped ticket takes precedence over invalid header credentials",
+        "expected_log_behavior": "credential-values-omitted",
+        "expected_status": 206,
+        "id": "compat.direct-stream-valid-ticket-priority",
+        "ordered_context_credentials": [
+          {
+            "in": "query",
+            "kind": "jellyfin_stream",
+            "name": "api_key",
+            "value": "<ticket>"
+          },
+          {
+            "in": "header",
+            "kind": "jellyfin_stream",
+            "name": "x-emby-token",
+            "value": "<invalid-media-browser-token>"
+          },
+          {
+            "in": "header",
+            "kind": "jellyfin_stream",
+            "name": "authorization",
+            "value": "MediaBrowser Client=\"Ozma\", Device=\"Ozma Controller\", DeviceId=\"ozma-controller\", Version=\"1.0.0\", Token=\"<invalid-media-browser-token>\""
+          }
+        ],
+        "requirement": "Preserve every present declared credential source in route order; strip each source from the forwarded request and never log its value. The stream handler validates api_key as a scoped ticket first, then uses the first-present MediaBrowser header according to legacy order.",
+        "source_case": "compat.direct-stream-valid-ticket-priority"
+      },
+      {
+        "alias": "emby",
+        "expected_forwarded_request": {
+          "headers": {
+            "Range": "bytes=5-15"
+          },
+          "query": {
+            "PlaySessionId": "{play_session_id}"
+          }
+        },
+        "expected_legacy_decision": "valid scoped ticket takes precedence over invalid header credentials",
+        "expected_log_behavior": "credential-values-omitted",
+        "expected_status": 206,
+        "id": "compat.emby.direct-stream-valid-ticket-priority",
+        "ordered_context_credentials": [
+          {
+            "in": "query",
+            "kind": "jellyfin_stream",
+            "name": "api_key",
+            "value": "<ticket>"
+          },
+          {
+            "in": "header",
+            "kind": "jellyfin_stream",
+            "name": "x-emby-token",
+            "value": "<invalid-media-browser-token>"
+          },
+          {
+            "in": "header",
+            "kind": "jellyfin_stream",
+            "name": "authorization",
+            "value": "MediaBrowser Client=\"Ozma\", Device=\"Ozma Controller\", DeviceId=\"ozma-controller\", Version=\"1.0.0\", Token=\"<invalid-media-browser-token>\""
+          }
+        ],
+        "requirement": "Preserve every present declared credential source in route order; strip each source from the forwarded request and never log its value. The stream handler validates api_key as a scoped ticket first, then uses the first-present MediaBrowser header according to legacy order.",
+        "source_case": "compat.emby.direct-stream-valid-ticket-priority"
+      },
+      {
+        "alias": "canonical",
+        "expected_forwarded_request": {
+          "headers": {
+            "Range": "bytes=5-15"
+          },
+          "query": {
+            "PlaySessionId": "{play_session_id}"
+          }
+        },
+        "expected_legacy_decision": "first-present X-Emby-Token wins; invalid token denies despite valid Authorization",
+        "expected_log_behavior": "credential-values-omitted",
+        "expected_status": 401,
+        "id": "compat.direct-stream-header-source-order",
+        "ordered_context_credentials": [
+          {
+            "in": "query",
+            "kind": "jellyfin_stream",
+            "name": "api_key",
+            "value": "<invalid-ticket>"
+          },
+          {
+            "in": "header",
+            "kind": "jellyfin_stream",
+            "name": "x-emby-token",
+            "value": "<invalid-media-browser-token>"
+          },
+          {
+            "in": "header",
+            "kind": "jellyfin_stream",
+            "name": "authorization",
+            "value": "MediaBrowser Client=\"Ozma\", Device=\"Ozma Controller\", DeviceId=\"ozma-controller\", Version=\"1.0.0\", Token=\"<media-browser-token>\""
+          }
+        ],
+        "requirement": "Preserve every present declared credential source in route order; strip each source from the forwarded request and never log its value. The stream handler validates api_key as a scoped ticket first, then uses the first-present MediaBrowser header according to legacy order.",
+        "source_case": "compat.direct-stream-header-source-order"
+      },
+      {
+        "alias": "emby",
+        "expected_forwarded_request": {
+          "headers": {
+            "Range": "bytes=5-15"
+          },
+          "query": {
+            "PlaySessionId": "{play_session_id}"
+          }
+        },
+        "expected_legacy_decision": "first-present X-Emby-Token wins; invalid token denies despite valid Authorization",
+        "expected_log_behavior": "credential-values-omitted",
+        "expected_status": 401,
+        "id": "compat.emby.direct-stream-header-source-order",
+        "ordered_context_credentials": [
+          {
+            "in": "query",
+            "kind": "jellyfin_stream",
+            "name": "api_key",
+            "value": "<invalid-ticket>"
+          },
+          {
+            "in": "header",
+            "kind": "jellyfin_stream",
+            "name": "x-emby-token",
+            "value": "<invalid-media-browser-token>"
+          },
+          {
+            "in": "header",
+            "kind": "jellyfin_stream",
+            "name": "authorization",
+            "value": "MediaBrowser Client=\"Ozma\", Device=\"Ozma Controller\", DeviceId=\"ozma-controller\", Version=\"1.0.0\", Token=\"<media-browser-token>\""
+          }
+        ],
+        "requirement": "Preserve every present declared credential source in route order; strip each source from the forwarded request and never log its value. The stream handler validates api_key as a scoped ticket first, then uses the first-present MediaBrowser header according to legacy order.",
+        "source_case": "compat.emby.direct-stream-header-source-order"
+      }
+    ],
+    "wire_requirements": [
+      "Include every present declared source in the declared order as {kind, in, name, value}.",
+      "Preserve the sanitized test value exactly in context.credentials; production values are secret and must never be logged.",
+      "Strip api_key, x-emby-token, and authorization from the forwarded request whenever those credential sources are present.",
+      "Keep non-credential request data such as Range and PlaySessionId intact.",
+      "Expose context.credentials only on ABI 1.6 or later; older workers do not receive the additive field."
+    ]
+  },
+  "implementation_notes": [
+    "These are acceptance vectors, not evidence that the Rust media worker currently passes.",
+    "Replay them through the capability edge and the media handler after B1, K-media, and dependency contracts unblock R-media.impl.",
+    "Retain raw wire strings in evidence so key order, integer spelling, and rejection are observable."
+  ],
+  "schema": "org.ozma.media.rust-wire-parity/1",
+  "source": {
+    "gate": "P1 grid pilot",
+    "purpose": "Carry observed cross-language wire requirements into R-media parity review.",
+    "report": "/applications/data/projects/ozma-wt/ozma-p1/ozma-controller/gate/P1-RESULTS.md"
+  },
+  "status": "acceptance-vectors-pending-rust-implementation",
+  "vectors": [
+    {
+      "expected_wire_json": "{\"marks\":{\"z\":1,\"a\":2}}",
+      "id": "json-object-key-order",
+      "p1_observation": "Rust serialized the nested keys as a then z; Python preserved z then a.",
+      "requirement": "Preserve the received JSON object key order through decode, handling, and encode.",
+      "serde_json_features": [
+        "preserve_order"
+      ],
+      "wire_json": "{\"marks\":{\"z\":1,\"a\":2}}"
+    },
+    {
+      "expected_wire_json": "{\"priority\":1180591620717411303424}",
+      "id": "integer-beyond-u64",
+      "p1_observation": "Rust emitted 1.1805916207174113e+21 while Python retained the exact integer.",
+      "requirement": "Preserve an integer larger than 64 bits exactly; do not coerce it to floating point or exponent notation.",
+      "serde_json_features": [
+        "arbitrary_precision"
+      ],
+      "wire_json": "{\"priority\":1180591620717411303424}"
+    },
+    {
+      "expected": "reject-before-handler-with-protocol-error",
+      "id": "nan-rejected-on-wire",
+      "p1_observation": "Python's permissive JSON parser accepted NaN; Rust rejected it. The media contract adopts rejection by design.",
+      "requirement": "Reject NaN at the wire boundary; NaN is not a JSON number in the capability protocol.",
+      "serde_json_features": [],
+      "wire_json": "{\"priority\":NaN}"
+    }
+  ]
+}

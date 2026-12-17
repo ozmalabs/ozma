@@ -239,8 +239,38 @@ POST /api/v1/cognition/understand   {text, context}
 POST /api/v1/intent                 {text, context}
 GET  /api/v1/media/health
 GET  /api/v1/media/search?query=...&kind=...
-POST /api/v1/media/play             {query, kind, target, profile, mode}
+POST /api/v1/media/play             {query, kind, target, mode}
+GET  /api/v1/media/catalog/search?q=...&limit=50&cursor=...
 ```
+
+The media-router endpoints require a JWT bound to the configured
+`OZMA_MEDIA_ROUTER_PRINCIPAL_USER_ID`: search requires `read`, playback
+requires `write`, and health requires `admin`. Provider profile IDs are fixed
+in server configuration and cannot be selected in a request. Set
+`OZMA_MEDIA_ROUTER_PRINCIPAL_USER_ID` to the Ozma user UUID and
+`OZMA_JELLYFIN_USER_ID` to the corresponding Jellyfin viewer ID. Health omits
+provider URLs and error bodies. A timeout after Kodi accepts `Player.Open` but
+before item readback is returned as HTTP 504 with
+`detail.code=playback_outcome_unknown`; clients must inspect receiver state
+before retrying. The router only accepts `play` and `next` modes. Existing
+resume state is applied by Kodi when available.
+Search responses include `complete` and `unavailable_providers`. Voice play
+results include `search_complete` and the same provider list; an incomplete
+search with no match reports `search_incomplete` instead of claiming the item
+is absent. Partial results remain usable but are marked incomplete. Provider
+error bodies and credentials are not returned or logged.
+
+`/api/v1/media/search` is the deployment-bound voice adapter. The canonical
+index endpoint `/api/v1/media/catalog/search` searches the durable scoped
+catalog and returns provider item identity, freshness evidence, and a signed
+snapshot cursor. It requires a read-scoped JWT whose named user ID matches
+`OZMA_MEDIA_PRINCIPAL_USER_ID`; it never resolves a viewer from query
+parameters, WireGuard identity, or a legacy admin token. Query length is
+limited to 200 characters and page size to 100 rows. The API currently permits
+the indexed `prefix` mode only; substring search remains unavailable until
+the index can bound its database work. A cursor is bound to the viewer's
+configured principal scope and search filters; a changed snapshot returns
+`409` and a malformed or mismatched cursor returns `400`.
 
 The voice web console becomes a client of `POST /api/v1/intent`; it no longer
 owns media parsing or routing.
@@ -261,6 +291,8 @@ OZMA_KODI_PASSWORD=...
 OZMA_JELLYFIN_URL=http://127.0.0.1:8096
 OZMA_JELLYFIN_API_KEY=...
 OZMA_JELLYFIN_USER_ID=...
+OZMA_MEDIA_ROUTER_PRINCIPAL_USER_ID=...  # Ozma UUID authorized for this fixed provider viewer
+OZMA_MEDIA_ROUTER=1                    # set to 0 to disable the media router
 
 # Optional TV wake (Kodi/CEC usually handles this)
 OZMA_HA_URL=http://127.0.0.1:8123
@@ -268,9 +300,25 @@ OZMA_HA_TOKEN=...
 OZMA_TV_ENTITY=media_player.lounge_tv
 ```
 
-Without `OZMA_OCELOT_TOKEN`, the deterministic rules remain active. Without
-Kodi/Jellyfin configuration, the media plugin does not register and the
-endpoint returns `503`.
+Without `OZMA_OCELOT_TOKEN`, deterministic rules remain active. The controller
+loads the media router from `main.py` when `OZMA_MEDIA_ROUTER` is enabled. If
+the router is not configured, or the requested provider is unavailable, the
+endpoints return a sanitized service error. Search and playback also remain
+unavailable until the named Ozma viewer binding is set.
+
+The optional controller catalog poller is separately configured with a
+private index path and an explicit Jellyfin-to-Ozma identity binding:
+
+```sh
+OZMA_MEDIA_INDEX_PATH=/var/lib/ozma/media-index.sqlite
+OZMA_MEDIA_PRINCIPAL_SCOPE=viewer:ozma-user-id
+OZMA_MEDIA_PRINCIPAL_USER_ID=ozma-user-id
+```
+
+It reuses the configured Jellyfin URL, API key, and Jellyfin user ID above,
+but verifies the API key against `/Users/Me` on every sync before importing
+into the configured scope. Keep this token dedicated to the selected viewer.
+With any setting missing, catalog sync and index search stay unavailable.
 
 ---
 

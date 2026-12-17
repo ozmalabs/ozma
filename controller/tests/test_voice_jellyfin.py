@@ -51,7 +51,7 @@ def test_duplicate_title_requires_year_before_playing(monkeypatch, tmp_path):
     assert "more than one" in asyncio.run(voice_jellyfin.play_movie("Dune", **config))
     assert not played
     assert "Playing Dune" in asyncio.run(voice_jellyfin.play_movie("Dune 2021", **config))
-    assert played == [(socket, f"http://127.0.0.1:8096/Videos/{second_id}/stream?Static=true&MediaSourceId={second_id}", 'MediaBrowser Token="test-token"')]
+    assert played == [(socket, f"http://127.0.0.1:8096/Videos/{second_id}/stream?Static=true&MediaSourceId={second_id}", 'MediaBrowser Client="Ozma", Device="Ozma Controller", DeviceId="ozma-controller", Version="1.0.0", Token="test-token"')]
 
 
 def test_description_uses_provider_metadata_and_selected_movie(monkeypatch, tmp_path):

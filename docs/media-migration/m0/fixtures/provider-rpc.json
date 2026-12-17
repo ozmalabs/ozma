@@ -1,0 +1,2696 @@
+{
+  "cases": [
+    {
+      "id": "media.jellyfin.search-scoped-normalized-items",
+      "input": {
+        "descriptions": true,
+        "kind": "movie",
+        "limit": 10,
+        "query": "Arrival"
+      },
+      "method": "media.jellyfin.search",
+      "provider_requests": [
+        {
+          "method": "GET",
+          "path": "/Items",
+          "query": [
+            [
+              "Fields",
+              "ProductionYear,UserData,Overview,Tags,Genres,ProviderIds"
+            ],
+            [
+              "IncludeItemTypes",
+              "Movie"
+            ],
+            [
+              "Limit",
+              "10"
+            ],
+            [
+              "Recursive",
+              "true"
+            ],
+            [
+              "UserId",
+              "00000000-0000-4000-8000-000000000654"
+            ],
+            [
+              "searchTerm",
+              "Arrival"
+            ]
+          ]
+        }
+      ],
+      "result": {
+        "items": [
+          {
+            "genres": [
+              "Drama",
+              "Sci-Fi"
+            ],
+            "id": "item-arrival-2016",
+            "kind": "movie",
+            "overview": "A linguist studies an unfamiliar arrival.",
+            "provider_ids": {
+              "Tmdb": "329865"
+            },
+            "source": "jellyfin",
+            "tags": [
+              "science fiction"
+            ],
+            "title": "Arrival",
+            "user_data": {
+              "play_count": 0,
+              "playback_position_ticks": 12500000,
+              "played": false
+            },
+            "year": 2016
+          }
+        ]
+      }
+    },
+    {
+      "empty_result_reported": false,
+      "error": "provider_failure",
+      "id": "media.jellyfin.search-provider-failure-not-no-match",
+      "input": {
+        "kind": "movie",
+        "limit": 10,
+        "query": "Unavailable"
+      },
+      "method": "media.jellyfin.search",
+      "provider_detail_serialized": false,
+      "provider_requests": [
+        {
+          "method": "GET",
+          "path": "/Items",
+          "query": [
+            [
+              "Fields",
+              "ProductionYear,UserData"
+            ],
+            [
+              "IncludeItemTypes",
+              "Movie"
+            ],
+            [
+              "Limit",
+              "10"
+            ],
+            [
+              "Recursive",
+              "true"
+            ],
+            [
+              "UserId",
+              "00000000-0000-4000-8000-000000000654"
+            ],
+            [
+              "searchTerm",
+              "Unavailable"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "media.jellyfin.playback-info-normalizes-video-source",
+      "input": {
+        "item_id": "00000000-0000-4000-8000-000000000001"
+      },
+      "method": "media.jellyfin.playback_info",
+      "provider_requests": [
+        {
+          "method": "GET",
+          "path": "/Items/00000000-0000-4000-8000-000000000001/PlaybackInfo",
+          "query": [
+            [
+              "UserId",
+              "00000000-0000-4000-8000-000000000654"
+            ]
+          ]
+        }
+      ],
+      "result": {
+        "media_sources": [
+          {
+            "bitrate": 1234567,
+            "id": "source-101",
+            "video": {
+              "codec": "hevc",
+              "height": 1080,
+              "width": 1920
+            }
+          },
+          {
+            "bitrate": null,
+            "id": "source-102",
+            "video": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "media.jellyfin.list-episodes-preserves-page-facts",
+      "input": {
+        "limit": 500,
+        "series_id": "00000000-0000-4000-8000-000000000321",
+        "start_index": 0
+      },
+      "method": "media.jellyfin.list_episodes",
+      "provider_requests": [
+        {
+          "method": "GET",
+          "path": "/Shows/00000000-0000-4000-8000-000000000321/Episodes",
+          "query": [
+            [
+              "EnableUserData",
+              "true"
+            ],
+            [
+              "Fields",
+              "PremiereDate"
+            ],
+            [
+              "UserId",
+              "00000000-0000-4000-8000-000000000654"
+            ]
+          ]
+        }
+      ],
+      "result": {
+        "episodes": [
+          {
+            "episode": 1,
+            "id": "episode-s01e01",
+            "name": "Pilot",
+            "premiere_date": "2020-01-01T00:00:00Z",
+            "season": 1,
+            "user_data": {
+              "play_count": 1,
+              "playback_position_ticks": 0,
+              "played": true
+            }
+          },
+          {
+            "episode": 2,
+            "id": "episode-s01e02",
+            "name": "Arrival",
+            "premiere_date": "2020-01-08T00:00:00Z",
+            "season": 1,
+            "user_data": {
+              "play_count": 0,
+              "playback_position_ticks": 9000000,
+              "played": false
+            }
+          }
+        ],
+        "total": 2
+      }
+    },
+    {
+      "error": "provider_failure",
+      "id": "media.jellyfin.list-episodes-provider-failure-sanitized",
+      "input": {
+        "limit": 500,
+        "series_id": "00000000-0000-4000-8000-000000000321",
+        "start_index": 0
+      },
+      "method": "media.jellyfin.list_episodes",
+      "provider_detail_serialized": false,
+      "provider_requests": [
+        {
+          "method": "GET",
+          "path": "/Shows/00000000-0000-4000-8000-000000000321/Episodes",
+          "query": [
+            [
+              "EnableUserData",
+              "true"
+            ],
+            [
+              "Fields",
+              "PremiereDate"
+            ],
+            [
+              "UserId",
+              "00000000-0000-4000-8000-000000000654"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "media.voice.sequence-list-episodes-provider-failure-sanitized",
+      "input": {
+        "text": "what is next in failing series"
+      },
+      "method": "media.voice.sequence",
+      "provider_detail_serialized": false,
+      "provider_requests": [
+        {
+          "method": "GET",
+          "path": "/Items",
+          "query": [
+            [
+              "Fields",
+              "ProductionYear,UserData"
+            ],
+            [
+              "IncludeItemTypes",
+              "Series"
+            ],
+            [
+              "Limit",
+              "100"
+            ],
+            [
+              "Recursive",
+              "true"
+            ],
+            [
+              "UserId",
+              "00000000-0000-4000-8000-000000000654"
+            ],
+            [
+              "searchTerm",
+              "Fixture Series"
+            ]
+          ]
+        },
+        {
+          "method": "GET",
+          "path": "/Shows/00000000-0000-4000-8000-000000000321/Episodes",
+          "query": [
+            [
+              "EnableUserData",
+              "true"
+            ],
+            [
+              "Fields",
+              "PremiereDate"
+            ],
+            [
+              "UserId",
+              "00000000-0000-4000-8000-000000000654"
+            ]
+          ]
+        }
+      ],
+      "result": {
+        "message": "I could not confirm the Jellyfin library, playlist state, or display response."
+      }
+    },
+    {
+      "error": "unavailable",
+      "id": "media.jellyfin.playback-info-provider-failure-sanitized",
+      "input": {
+        "item_id": "item-unavailable"
+      },
+      "method": "media.jellyfin.playback_info",
+      "provider_detail_serialized": false,
+      "provider_requests": [
+        {
+          "method": "GET",
+          "path": "/Items/item-unavailable/PlaybackInfo",
+          "query": [
+            [
+              "UserId",
+              "00000000-0000-4000-8000-000000000654"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "media.home_assistant.wake-tv-with-state-readback",
+      "input": {
+        "entity_id": "media_player.lounge_tv",
+        "initial_state": "off"
+      },
+      "method": "media_router._ensure_tv_on",
+      "provider": "home_assistant",
+      "provider_requests": [
+        {
+          "method": "GET",
+          "path": "/api/states/media_player.lounge_tv",
+          "query": []
+        },
+        {
+          "body": {
+            "entity_id": "media_player.lounge_tv"
+          },
+          "method": "POST",
+          "path": "/api/services/media_player/turn_on",
+          "query": []
+        },
+        {
+          "method": "GET",
+          "path": "/api/states/media_player.lounge_tv",
+          "query": []
+        }
+      ],
+      "result": {
+        "final_state": "on"
+      }
+    },
+    {
+      "id": "media.home_assistant.already-on-does-not-write",
+      "input": {
+        "entity_id": "media_player.lounge_tv",
+        "initial_state": "on"
+      },
+      "method": "media_router._ensure_tv_on",
+      "provider": "home_assistant",
+      "provider_requests": [
+        {
+          "method": "GET",
+          "path": "/api/states/media_player.lounge_tv",
+          "query": []
+        }
+      ],
+      "result": {
+        "final_state": "on"
+      }
+    },
+    {
+      "id": "media.home_assistant.state-read-failure-does-not-wake",
+      "input": {
+        "entity_id": "media_player.lounge_tv",
+        "state_read_status": 503
+      },
+      "method": "media_router._ensure_tv_on",
+      "provider": "home_assistant",
+      "provider_detail_serialized": false,
+      "provider_requests": [
+        {
+          "method": "GET",
+          "path": "/api/states/media_player.lounge_tv",
+          "query": []
+        }
+      ],
+      "result": {
+        "wake_command_sent": false
+      }
+    },
+    {
+      "id": "media.home_assistant.turn-on-failure-remains-off",
+      "input": {
+        "entity_id": "media_player.lounge_tv",
+        "initial_state": "off",
+        "turn_on_status": 503
+      },
+      "method": "media_router._ensure_tv_on",
+      "provider": "home_assistant",
+      "provider_detail_serialized": false,
+      "provider_requests": [
+        {
+          "method": "GET",
+          "path": "/api/states/media_player.lounge_tv",
+          "query": []
+        },
+        {
+          "body": {
+            "entity_id": "media_player.lounge_tv"
+          },
+          "method": "POST",
+          "path": "/api/services/media_player/turn_on",
+          "query": []
+        },
+        {
+          "method": "GET",
+          "path": "/api/states/media_player.lounge_tv",
+          "query": []
+        },
+        {
+          "method": "GET",
+          "path": "/api/states/media_player.lounge_tv",
+          "query": []
+        },
+        {
+          "method": "GET",
+          "path": "/api/states/media_player.lounge_tv",
+          "query": []
+        }
+      ],
+      "result": {
+        "final_state": "off",
+        "turn_on_attempts": 1
+      }
+    },
+    {
+      "id": "media.home_assistant.turn-on-lost-reply-resolves-by-readback",
+      "input": {
+        "effect_applied_before_reply_loss": true,
+        "entity_id": "media_player.lounge_tv",
+        "initial_state": "off",
+        "turn_on_transport": "connect_error"
+      },
+      "method": "media_router._ensure_tv_on",
+      "provider": "home_assistant",
+      "provider_detail_serialized": false,
+      "provider_requests": [
+        {
+          "method": "GET",
+          "path": "/api/states/media_player.lounge_tv",
+          "query": []
+        },
+        {
+          "body": {
+            "entity_id": "media_player.lounge_tv"
+          },
+          "method": "POST",
+          "path": "/api/services/media_player/turn_on",
+          "query": []
+        },
+        {
+          "method": "GET",
+          "path": "/api/states/media_player.lounge_tv",
+          "query": []
+        }
+      ],
+      "result": {
+        "final_state": "on",
+        "state_readbacks_after_failure": 1,
+        "turn_on_attempts": 1
+      }
+    },
+    {
+      "id": "media.home_assistant.turn-on-lost-reply-remains-unconfirmed",
+      "input": {
+        "effect_applied_before_reply_loss": false,
+        "entity_id": "media_player.lounge_tv",
+        "initial_state": "off",
+        "turn_on_transport": "connect_error"
+      },
+      "method": "media_router._ensure_tv_on",
+      "provider": "home_assistant",
+      "provider_detail_serialized": false,
+      "provider_requests": [
+        {
+          "method": "GET",
+          "path": "/api/states/media_player.lounge_tv",
+          "query": []
+        },
+        {
+          "body": {
+            "entity_id": "media_player.lounge_tv"
+          },
+          "method": "POST",
+          "path": "/api/services/media_player/turn_on",
+          "query": []
+        },
+        {
+          "method": "GET",
+          "path": "/api/states/media_player.lounge_tv",
+          "query": []
+        },
+        {
+          "method": "GET",
+          "path": "/api/states/media_player.lounge_tv",
+          "query": []
+        },
+        {
+          "method": "GET",
+          "path": "/api/states/media_player.lounge_tv",
+          "query": []
+        }
+      ],
+      "result": {
+        "final_state": "off",
+        "state_readbacks_after_failure": 3,
+        "turn_on_attempts": 1
+      }
+    },
+    {
+      "id": "media.kodi.active-player-json-rpc-read",
+      "input": {
+        "params": {}
+      },
+      "method": "Player.GetActivePlayers",
+      "provider": "kodi",
+      "provider_requests": [
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetActivePlayers",
+            "params": {}
+          },
+          "path": "/jsonrpc"
+        }
+      ],
+      "result": [
+        {
+          "playerid": 1,
+          "type": "video"
+        }
+      ]
+    },
+    {
+      "error": "credentials_rejected",
+      "id": "media.kodi.authentication-failure-sanitized",
+      "input": {
+        "params": {}
+      },
+      "method": "Player.GetActivePlayers",
+      "provider": "kodi",
+      "provider_detail_serialized": false,
+      "provider_requests": [
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetActivePlayers",
+            "params": {}
+          },
+          "path": "/jsonrpc"
+        }
+      ]
+    },
+    {
+      "error": "Kodi HTTP 503",
+      "id": "media.kodi.server-failure-sanitized",
+      "input": {
+        "params": {}
+      },
+      "method": "Player.GetActivePlayers",
+      "provider": "kodi",
+      "provider_detail_serialized": false,
+      "provider_requests": [
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetActivePlayers",
+            "params": {}
+          },
+          "path": "/jsonrpc"
+        }
+      ]
+    },
+    {
+      "error": {
+        "code": -32601,
+        "kind": "json_rpc"
+      },
+      "id": "media.kodi.json-rpc-error-sanitized",
+      "input": {
+        "params": {}
+      },
+      "method": "Player.GetActivePlayers",
+      "provider": "kodi",
+      "provider_detail_serialized": false,
+      "provider_requests": [
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetActivePlayers",
+            "params": {}
+          },
+          "path": "/jsonrpc"
+        }
+      ]
+    },
+    {
+      "error": "Kodi is unreachable",
+      "id": "media.kodi.transport-failure-sanitized",
+      "input": {
+        "params": {}
+      },
+      "method": "Player.GetActivePlayers",
+      "provider": "kodi",
+      "provider_detail_serialized": false,
+      "provider_requests": [
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetActivePlayers",
+            "params": {}
+          },
+          "path": "/jsonrpc"
+        }
+      ]
+    },
+    {
+      "error": "Kodi returned invalid JSON",
+      "id": "media.kodi.invalid-json-response-sanitized",
+      "input": {
+        "params": {}
+      },
+      "method": "Player.GetActivePlayers",
+      "provider": "kodi",
+      "provider_detail_serialized": false,
+      "provider_requests": [
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetActivePlayers",
+            "params": {}
+          },
+          "path": "/jsonrpc"
+        }
+      ]
+    },
+    {
+      "error": "Kodi returned an invalid JSON-RPC response",
+      "id": "media.kodi.invalid-json-rpc-shape-sanitized",
+      "input": {
+        "params": {}
+      },
+      "method": "Player.GetActivePlayers",
+      "provider": "kodi",
+      "provider_detail_serialized": false,
+      "provider_requests": [
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetActivePlayers",
+            "params": {}
+          },
+          "path": "/jsonrpc"
+        }
+      ]
+    },
+    {
+      "attempts": 1,
+      "id": "media.kodi.player-open-lost-transport-reply-no-retry",
+      "input": {
+        "item": {
+          "movieid": 42
+        }
+      },
+      "method": "Player.Open",
+      "outcome": "outcome_unknown",
+      "provider": "kodi",
+      "provider_detail_serialized": false,
+      "provider_requests": [
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.Open",
+            "params": {
+              "item": {
+                "movieid": 42
+              }
+            }
+          },
+          "path": "/jsonrpc"
+        }
+      ]
+    },
+    {
+      "attempts": 1,
+      "id": "media.kodi.player-open-server-error-no-retry",
+      "input": {
+        "item": {
+          "movieid": 43
+        }
+      },
+      "method": "Player.Open",
+      "outcome": "outcome_unknown",
+      "provider": "kodi",
+      "provider_detail_serialized": false,
+      "provider_requests": [
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.Open",
+            "params": {
+              "item": {
+                "movieid": 43
+              }
+            }
+          },
+          "path": "/jsonrpc"
+        }
+      ]
+    },
+    {
+      "effect_attempts": 1,
+      "effect_method": "Player.PlayPause",
+      "id": "media.kodi.control-workflow-pause",
+      "input": {
+        "action": "pause"
+      },
+      "method": "media_router.control",
+      "provider": "kodi",
+      "provider_requests": [
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetActivePlayers",
+            "params": {}
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetItem",
+            "params": {
+              "playerid": 8,
+              "properties": [
+                "title",
+                "file"
+              ]
+            }
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetProperties",
+            "params": {
+              "playerid": 8,
+              "properties": [
+                "time",
+                "totaltime",
+                "speed"
+              ]
+            }
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.PlayPause",
+            "params": {
+              "play": false,
+              "playerid": 8
+            }
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetProperties",
+            "params": {
+              "playerid": 8,
+              "properties": [
+                "time",
+                "totaltime",
+                "speed"
+              ]
+            }
+          },
+          "path": "/jsonrpc"
+        }
+      ],
+      "result": {
+        "action": "pause",
+        "evidence": {
+          "level": "provider_readback",
+          "media_type": "movie",
+          "method": "Player.GetProperties",
+          "position_seconds": 10.0,
+          "previous_position_seconds": 10.0,
+          "provider": "kodi",
+          "provider_item_id": "46",
+          "speed": 0
+        },
+        "ok": true,
+        "status": "confirmed"
+      }
+    },
+    {
+      "effect_attempts": 0,
+      "effect_method": "Player.PlayPause",
+      "id": "media.kodi.control-workflow-pause-already-paused",
+      "input": {
+        "action": "pause"
+      },
+      "method": "media_router.control",
+      "provider": "kodi",
+      "provider_requests": [
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetActivePlayers",
+            "params": {}
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetItem",
+            "params": {
+              "playerid": 8,
+              "properties": [
+                "title",
+                "file"
+              ]
+            }
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetProperties",
+            "params": {
+              "playerid": 8,
+              "properties": [
+                "time",
+                "totaltime",
+                "speed"
+              ]
+            }
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetProperties",
+            "params": {
+              "playerid": 8,
+              "properties": [
+                "time",
+                "totaltime",
+                "speed"
+              ]
+            }
+          },
+          "path": "/jsonrpc"
+        }
+      ],
+      "result": {
+        "action": "pause",
+        "evidence": {
+          "level": "provider_readback",
+          "media_type": "movie",
+          "method": "Player.GetProperties",
+          "position_seconds": 10.0,
+          "previous_position_seconds": 10.0,
+          "provider": "kodi",
+          "provider_item_id": "46",
+          "speed": 0
+        },
+        "ok": true,
+        "status": "confirmed"
+      }
+    },
+    {
+      "effect_attempts": 1,
+      "effect_method": "Player.PlayPause",
+      "id": "media.kodi.control-workflow-resume",
+      "input": {
+        "action": "resume"
+      },
+      "method": "media_router.control",
+      "provider": "kodi",
+      "provider_requests": [
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetActivePlayers",
+            "params": {}
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetItem",
+            "params": {
+              "playerid": 8,
+              "properties": [
+                "title",
+                "file"
+              ]
+            }
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetProperties",
+            "params": {
+              "playerid": 8,
+              "properties": [
+                "time",
+                "totaltime",
+                "speed"
+              ]
+            }
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.PlayPause",
+            "params": {
+              "play": true,
+              "playerid": 8
+            }
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetProperties",
+            "params": {
+              "playerid": 8,
+              "properties": [
+                "time",
+                "totaltime",
+                "speed"
+              ]
+            }
+          },
+          "path": "/jsonrpc"
+        }
+      ],
+      "result": {
+        "action": "resume",
+        "evidence": {
+          "level": "provider_readback",
+          "media_type": "movie",
+          "method": "Player.GetProperties",
+          "position_seconds": 10.0,
+          "previous_position_seconds": 10.0,
+          "provider": "kodi",
+          "provider_item_id": "46",
+          "speed": 1
+        },
+        "ok": true,
+        "status": "confirmed"
+      }
+    },
+    {
+      "effect_attempts": 1,
+      "effect_method": "Player.Seek",
+      "id": "media.kodi.control-workflow-seek",
+      "input": {
+        "action": "seek",
+        "position_seconds": 20
+      },
+      "method": "media_router.control",
+      "provider": "kodi",
+      "provider_requests": [
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetActivePlayers",
+            "params": {}
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetItem",
+            "params": {
+              "playerid": 8,
+              "properties": [
+                "title",
+                "file"
+              ]
+            }
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetProperties",
+            "params": {
+              "playerid": 8,
+              "properties": [
+                "time",
+                "totaltime",
+                "speed"
+              ]
+            }
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.Seek",
+            "params": {
+              "playerid": 8,
+              "value": {
+                "time": {
+                  "hours": 0,
+                  "minutes": 0,
+                  "seconds": 20
+                }
+              }
+            }
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetProperties",
+            "params": {
+              "playerid": 8,
+              "properties": [
+                "time",
+                "totaltime",
+                "speed"
+              ]
+            }
+          },
+          "path": "/jsonrpc"
+        }
+      ],
+      "result": {
+        "action": "seek",
+        "evidence": {
+          "level": "provider_readback",
+          "media_type": "movie",
+          "method": "Player.GetProperties",
+          "position_seconds": 20.0,
+          "previous_position_seconds": 10.0,
+          "provider": "kodi",
+          "provider_item_id": "46",
+          "speed": 1
+        },
+        "ok": true,
+        "status": "confirmed"
+      }
+    },
+    {
+      "effect_attempts": 1,
+      "effect_method": "Player.Stop",
+      "id": "media.kodi.control-workflow-stop",
+      "input": {
+        "action": "stop"
+      },
+      "method": "media_router.control",
+      "provider": "kodi",
+      "provider_requests": [
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetActivePlayers",
+            "params": {}
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetItem",
+            "params": {
+              "playerid": 8,
+              "properties": [
+                "title",
+                "file"
+              ]
+            }
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetProperties",
+            "params": {
+              "playerid": 8,
+              "properties": [
+                "time",
+                "totaltime",
+                "speed"
+              ]
+            }
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.Stop",
+            "params": {
+              "playerid": 8
+            }
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetActivePlayers",
+            "params": {}
+          },
+          "path": "/jsonrpc"
+        }
+      ],
+      "result": {
+        "action": "stop",
+        "evidence": {
+          "active_players": 0,
+          "level": "provider_readback",
+          "media_type": "movie",
+          "method": "Player.GetActivePlayers",
+          "provider": "kodi",
+          "provider_item_id": "46"
+        },
+        "ok": true,
+        "status": "stopped"
+      }
+    },
+    {
+      "effect_attempts": 0,
+      "effect_method": "Player.PlayPause",
+      "error_class": "MediaRouterError",
+      "failed_method": "Player.GetItem",
+      "id": "media.kodi.control-workflow-item-read-failure-before-effect",
+      "input": {
+        "action": "pause"
+      },
+      "method": "media_router.control",
+      "outcome": "provider_read_failed",
+      "provider": "kodi",
+      "provider_detail_serialized": false,
+      "provider_requests": [
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetActivePlayers",
+            "params": {}
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetItem",
+            "params": {
+              "playerid": 8,
+              "properties": [
+                "title",
+                "file"
+              ]
+            }
+          },
+          "path": "/jsonrpc"
+        }
+      ]
+    },
+    {
+      "effect_attempts": 0,
+      "effect_method": "Player.PlayPause",
+      "error_class": "MediaRouterError",
+      "failed_method": "Player.GetProperties",
+      "id": "media.kodi.control-workflow-initial-state-read-failure-before-effect",
+      "input": {
+        "action": "pause"
+      },
+      "method": "media_router.control",
+      "outcome": "provider_read_failed",
+      "provider": "kodi",
+      "provider_detail_serialized": false,
+      "provider_requests": [
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetActivePlayers",
+            "params": {}
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetItem",
+            "params": {
+              "playerid": 8,
+              "properties": [
+                "title",
+                "file"
+              ]
+            }
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetProperties",
+            "params": {
+              "playerid": 8,
+              "properties": [
+                "time",
+                "totaltime",
+                "speed"
+              ]
+            }
+          },
+          "path": "/jsonrpc"
+        }
+      ]
+    },
+    {
+      "effect_attempts": 0,
+      "id": "media.kodi.control-workflow-no-active-video-no-write",
+      "input": {
+        "action": "pause"
+      },
+      "method": "media_router.control",
+      "provider": "kodi",
+      "provider_requests": [
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetActivePlayers",
+            "params": {}
+          },
+          "path": "/jsonrpc"
+        }
+      ],
+      "result": {
+        "action": "pause",
+        "ok": false,
+        "status": "no_active_video"
+      }
+    },
+    {
+      "effect_attempts": 0,
+      "id": "media.kodi.control-workflow-ambiguous-active-video-no-write",
+      "input": {
+        "action": "pause"
+      },
+      "method": "media_router.control",
+      "provider": "kodi",
+      "provider_requests": [
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetActivePlayers",
+            "params": {}
+          },
+          "path": "/jsonrpc"
+        }
+      ],
+      "result": {
+        "action": "pause",
+        "ok": false,
+        "status": "ambiguous_active_video"
+      }
+    },
+    {
+      "effect_attempts": 0,
+      "id": "media.kodi.control-workflow-offer-mismatch-no-write",
+      "input": {
+        "action": "pause",
+        "offer_id": "expected-offer"
+      },
+      "item_path_serialized": false,
+      "method": "media_router.control",
+      "provider": "kodi",
+      "provider_requests": [
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetActivePlayers",
+            "params": {}
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetItem",
+            "params": {
+              "playerid": 8,
+              "properties": [
+                "title",
+                "file"
+              ]
+            }
+          },
+          "path": "/jsonrpc"
+        }
+      ],
+      "result": {
+        "offer_mismatch": true
+      }
+    },
+    {
+      "effect_attempts": 1,
+      "effect_method": "Player.PlayPause",
+      "id": "media.kodi.control-workflow-pause-lost-reply-no-retry",
+      "input": {
+        "action": "pause"
+      },
+      "method": "media_router.control",
+      "outcome": "outcome_unknown",
+      "provider": "kodi",
+      "provider_detail_serialized": false,
+      "provider_requests": [
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetActivePlayers",
+            "params": {}
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetItem",
+            "params": {
+              "playerid": 8,
+              "properties": [
+                "title",
+                "file"
+              ]
+            }
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetProperties",
+            "params": {
+              "playerid": 8,
+              "properties": [
+                "time",
+                "totaltime",
+                "speed"
+              ]
+            }
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.PlayPause",
+            "params": {
+              "play": false,
+              "playerid": 8
+            }
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetProperties",
+            "params": {
+              "playerid": 8,
+              "properties": [
+                "time",
+                "totaltime",
+                "speed"
+              ]
+            }
+          },
+          "path": "/jsonrpc"
+        }
+      ]
+    },
+    {
+      "effect_attempts": 1,
+      "effect_method": "Player.PlayPause",
+      "failed_method": "Player.GetProperties",
+      "id": "media.kodi.control-workflow-pause-readback-failure-no-retry",
+      "input": {
+        "action": "pause"
+      },
+      "method": "media_router.control",
+      "outcome": "outcome_unknown",
+      "provider": "kodi",
+      "provider_detail_serialized": false,
+      "provider_requests": [
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetActivePlayers",
+            "params": {}
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetItem",
+            "params": {
+              "playerid": 8,
+              "properties": [
+                "title",
+                "file"
+              ]
+            }
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetProperties",
+            "params": {
+              "playerid": 8,
+              "properties": [
+                "time",
+                "totaltime",
+                "speed"
+              ]
+            }
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.PlayPause",
+            "params": {
+              "play": false,
+              "playerid": 8
+            }
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetProperties",
+            "params": {
+              "playerid": 8,
+              "properties": [
+                "time",
+                "totaltime",
+                "speed"
+              ]
+            }
+          },
+          "path": "/jsonrpc"
+        }
+      ]
+    },
+    {
+      "effect_attempts": 1,
+      "effect_method": "Player.Seek",
+      "failed_method": "Player.GetProperties",
+      "id": "media.kodi.control-workflow-seek-readback-failure-no-retry",
+      "input": {
+        "action": "seek",
+        "position_seconds": 20
+      },
+      "method": "media_router.control",
+      "outcome": "outcome_unknown",
+      "provider": "kodi",
+      "provider_detail_serialized": false,
+      "provider_requests": [
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetActivePlayers",
+            "params": {}
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetItem",
+            "params": {
+              "playerid": 8,
+              "properties": [
+                "title",
+                "file"
+              ]
+            }
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetProperties",
+            "params": {
+              "playerid": 8,
+              "properties": [
+                "time",
+                "totaltime",
+                "speed"
+              ]
+            }
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.Seek",
+            "params": {
+              "playerid": 8,
+              "value": {
+                "time": {
+                  "hours": 0,
+                  "minutes": 0,
+                  "seconds": 20
+                }
+              }
+            }
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetProperties",
+            "params": {
+              "playerid": 8,
+              "properties": [
+                "time",
+                "totaltime",
+                "speed"
+              ]
+            }
+          },
+          "path": "/jsonrpc"
+        }
+      ]
+    },
+    {
+      "effect_attempts": 1,
+      "effect_method": "Player.Stop",
+      "failed_method": "Player.GetActivePlayers",
+      "id": "media.kodi.control-workflow-stop-readback-failure-no-retry",
+      "input": {
+        "action": "stop"
+      },
+      "method": "media_router.control",
+      "outcome": "outcome_unknown",
+      "provider": "kodi",
+      "provider_detail_serialized": false,
+      "provider_requests": [
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetActivePlayers",
+            "params": {}
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetItem",
+            "params": {
+              "playerid": 8,
+              "properties": [
+                "title",
+                "file"
+              ]
+            }
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetProperties",
+            "params": {
+              "playerid": 8,
+              "properties": [
+                "time",
+                "totaltime",
+                "speed"
+              ]
+            }
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.Stop",
+            "params": {
+              "playerid": 8
+            }
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetActivePlayers",
+            "params": {}
+          },
+          "path": "/jsonrpc"
+        }
+      ]
+    },
+    {
+      "effect_attempts": 1,
+      "effect_method": "Player.Seek",
+      "id": "media.kodi.control-workflow-seek-lost-reply-no-retry",
+      "input": {
+        "action": "seek",
+        "position_seconds": 20
+      },
+      "method": "media_router.control",
+      "outcome": "outcome_unknown",
+      "provider": "kodi",
+      "provider_detail_serialized": false,
+      "provider_requests": [
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetActivePlayers",
+            "params": {}
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetItem",
+            "params": {
+              "playerid": 8,
+              "properties": [
+                "title",
+                "file"
+              ]
+            }
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetProperties",
+            "params": {
+              "playerid": 8,
+              "properties": [
+                "time",
+                "totaltime",
+                "speed"
+              ]
+            }
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.Seek",
+            "params": {
+              "playerid": 8,
+              "value": {
+                "time": {
+                  "hours": 0,
+                  "minutes": 0,
+                  "seconds": 20
+                }
+              }
+            }
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetProperties",
+            "params": {
+              "playerid": 8,
+              "properties": [
+                "time",
+                "totaltime",
+                "speed"
+              ]
+            }
+          },
+          "path": "/jsonrpc"
+        }
+      ]
+    },
+    {
+      "effect_attempts": 1,
+      "effect_method": "Player.Stop",
+      "id": "media.kodi.control-workflow-stop-lost-reply-no-retry",
+      "input": {
+        "action": "stop"
+      },
+      "method": "media_router.control",
+      "outcome": "outcome_unknown",
+      "provider": "kodi",
+      "provider_detail_serialized": false,
+      "provider_requests": [
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetActivePlayers",
+            "params": {}
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetItem",
+            "params": {
+              "playerid": 8,
+              "properties": [
+                "title",
+                "file"
+              ]
+            }
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetProperties",
+            "params": {
+              "playerid": 8,
+              "properties": [
+                "time",
+                "totaltime",
+                "speed"
+              ]
+            }
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.Stop",
+            "params": {
+              "playerid": 8
+            }
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetActivePlayers",
+            "params": {}
+          },
+          "path": "/jsonrpc"
+        }
+      ]
+    },
+    {
+      "effect_attempts": 1,
+      "effect_method": "Player.PlayPause",
+      "id": "media.kodi.control-workflow-pause-lost-reply-confirmed-by-readback",
+      "input": {
+        "action": "pause"
+      },
+      "method": "media_router.control",
+      "provider": "kodi",
+      "provider_detail_serialized": false,
+      "provider_requests": [
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetActivePlayers",
+            "params": {}
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetItem",
+            "params": {
+              "playerid": 8,
+              "properties": [
+                "title",
+                "file"
+              ]
+            }
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetProperties",
+            "params": {
+              "playerid": 8,
+              "properties": [
+                "time",
+                "totaltime",
+                "speed"
+              ]
+            }
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.PlayPause",
+            "params": {
+              "play": false,
+              "playerid": 8
+            }
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetProperties",
+            "params": {
+              "playerid": 8,
+              "properties": [
+                "time",
+                "totaltime",
+                "speed"
+              ]
+            }
+          },
+          "path": "/jsonrpc"
+        }
+      ],
+      "result": {
+        "action": "pause",
+        "evidence": {
+          "level": "provider_readback",
+          "media_type": "movie",
+          "method": "Player.GetProperties",
+          "position_seconds": 10.0,
+          "previous_position_seconds": 10.0,
+          "provider": "kodi",
+          "provider_item_id": "46",
+          "speed": 0
+        },
+        "ok": true,
+        "status": "confirmed"
+      }
+    },
+    {
+      "effect_attempts": 1,
+      "effect_method": "Player.Seek",
+      "id": "media.kodi.control-workflow-seek-lost-reply-confirmed-by-readback",
+      "input": {
+        "action": "seek",
+        "position_seconds": 20
+      },
+      "method": "media_router.control",
+      "provider": "kodi",
+      "provider_detail_serialized": false,
+      "provider_requests": [
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetActivePlayers",
+            "params": {}
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetItem",
+            "params": {
+              "playerid": 8,
+              "properties": [
+                "title",
+                "file"
+              ]
+            }
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetProperties",
+            "params": {
+              "playerid": 8,
+              "properties": [
+                "time",
+                "totaltime",
+                "speed"
+              ]
+            }
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.Seek",
+            "params": {
+              "playerid": 8,
+              "value": {
+                "time": {
+                  "hours": 0,
+                  "minutes": 0,
+                  "seconds": 20
+                }
+              }
+            }
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetProperties",
+            "params": {
+              "playerid": 8,
+              "properties": [
+                "time",
+                "totaltime",
+                "speed"
+              ]
+            }
+          },
+          "path": "/jsonrpc"
+        }
+      ],
+      "result": {
+        "action": "seek",
+        "evidence": {
+          "level": "provider_readback",
+          "media_type": "movie",
+          "method": "Player.GetProperties",
+          "position_seconds": 20.0,
+          "previous_position_seconds": 10.0,
+          "provider": "kodi",
+          "provider_item_id": "46",
+          "speed": 1
+        },
+        "ok": true,
+        "status": "confirmed"
+      }
+    },
+    {
+      "effect_attempts": 1,
+      "effect_method": "Player.Stop",
+      "id": "media.kodi.control-workflow-stop-lost-reply-confirmed-by-readback",
+      "input": {
+        "action": "stop"
+      },
+      "method": "media_router.control",
+      "provider": "kodi",
+      "provider_detail_serialized": false,
+      "provider_requests": [
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetActivePlayers",
+            "params": {}
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetItem",
+            "params": {
+              "playerid": 8,
+              "properties": [
+                "title",
+                "file"
+              ]
+            }
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetProperties",
+            "params": {
+              "playerid": 8,
+              "properties": [
+                "time",
+                "totaltime",
+                "speed"
+              ]
+            }
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.Stop",
+            "params": {
+              "playerid": 8
+            }
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetActivePlayers",
+            "params": {}
+          },
+          "path": "/jsonrpc"
+        }
+      ],
+      "result": {
+        "action": "stop",
+        "evidence": {
+          "active_players": 0,
+          "level": "provider_readback",
+          "media_type": "movie",
+          "method": "Player.GetActivePlayers",
+          "provider": "kodi",
+          "provider_item_id": "46"
+        },
+        "ok": true,
+        "status": "stopped"
+      }
+    },
+    {
+      "id": "media.kodi.play-workflow-exact-item-readback",
+      "input": {
+        "kind": "movie",
+        "provider_item_id": "46"
+      },
+      "method": "media_router._play_kodi_item",
+      "outcome": "playing",
+      "playback_evidence": {
+        "criteria": [
+          "provider_item_id",
+          "media_type"
+        ],
+        "level": "provider_readback",
+        "media_type": "movie",
+        "method": "Player.GetItem",
+        "player_id": 7,
+        "provider": "kodi",
+        "provider_item_id": "46",
+        "title": "Solaris"
+      },
+      "player_open_attempts": 1,
+      "provider": "kodi",
+      "provider_requests": [
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "VideoLibrary.GetMovieDetails",
+            "params": {
+              "movieid": 46,
+              "properties": [
+                "resume"
+              ]
+            }
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.Open",
+            "params": {
+              "item": {
+                "movieid": 46
+              }
+            }
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetActivePlayers",
+            "params": {}
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetItem",
+            "params": {
+              "playerid": 7,
+              "properties": [
+                "title"
+              ]
+            }
+          },
+          "path": "/jsonrpc"
+        }
+      ]
+    },
+    {
+      "id": "media.kodi.play-workflow-lost-open-reply-no-retry",
+      "input": {
+        "kind": "movie",
+        "provider_item_id": "44"
+      },
+      "method": "media_router._play_kodi_item",
+      "outcome": "outcome_unknown",
+      "player_open_attempts": 1,
+      "provider": "kodi",
+      "provider_detail_serialized": false,
+      "provider_requests": [
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "VideoLibrary.GetMovieDetails",
+            "params": {
+              "movieid": 44,
+              "properties": [
+                "resume"
+              ]
+            }
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.Open",
+            "params": {
+              "item": {
+                "movieid": 44
+              }
+            }
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetActivePlayers",
+            "params": {}
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetActivePlayers",
+            "params": {}
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetActivePlayers",
+            "params": {}
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetActivePlayers",
+            "params": {}
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetActivePlayers",
+            "params": {}
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetActivePlayers",
+            "params": {}
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetActivePlayers",
+            "params": {}
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetActivePlayers",
+            "params": {}
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetActivePlayers",
+            "params": {}
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetActivePlayers",
+            "params": {}
+          },
+          "path": "/jsonrpc"
+        }
+      ]
+    },
+    {
+      "id": "media.kodi.play-workflow-open-http-503-no-retry",
+      "input": {
+        "kind": "movie",
+        "provider_item_id": "45"
+      },
+      "method": "media_router._play_kodi_item",
+      "outcome": "outcome_unknown",
+      "player_open_attempts": 1,
+      "provider": "kodi",
+      "provider_detail_serialized": false,
+      "provider_requests": [
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "VideoLibrary.GetMovieDetails",
+            "params": {
+              "movieid": 45,
+              "properties": [
+                "resume"
+              ]
+            }
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.Open",
+            "params": {
+              "item": {
+                "movieid": 45
+              }
+            }
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetActivePlayers",
+            "params": {}
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetActivePlayers",
+            "params": {}
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetActivePlayers",
+            "params": {}
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetActivePlayers",
+            "params": {}
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetActivePlayers",
+            "params": {}
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetActivePlayers",
+            "params": {}
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetActivePlayers",
+            "params": {}
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetActivePlayers",
+            "params": {}
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetActivePlayers",
+            "params": {}
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetActivePlayers",
+            "params": {}
+          },
+          "path": "/jsonrpc"
+        }
+      ]
+    },
+    {
+      "id": "media.kodi.play-workflow-lost-open-reply-confirmed-by-readback",
+      "input": {
+        "kind": "movie",
+        "provider_item_id": "47"
+      },
+      "method": "media_router._play_kodi_item",
+      "outcome": "playing",
+      "playback_evidence": {
+        "criteria": [
+          "provider_item_id",
+          "media_type"
+        ],
+        "level": "provider_readback",
+        "media_type": "movie",
+        "method": "Player.GetItem",
+        "player_id": 7,
+        "provider": "kodi",
+        "provider_item_id": "47",
+        "title": "Solaris"
+      },
+      "player_open_attempts": 1,
+      "provider": "kodi",
+      "provider_detail_serialized": false,
+      "provider_requests": [
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "VideoLibrary.GetMovieDetails",
+            "params": {
+              "movieid": 47,
+              "properties": [
+                "resume"
+              ]
+            }
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.Open",
+            "params": {
+              "item": {
+                "movieid": 47
+              }
+            }
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetActivePlayers",
+            "params": {}
+          },
+          "path": "/jsonrpc"
+        },
+        {
+          "http_method": "POST",
+          "json": {
+            "id": 1,
+            "jsonrpc": "2.0",
+            "method": "Player.GetItem",
+            "params": {
+              "playerid": 7,
+              "properties": [
+                "title"
+              ]
+            }
+          },
+          "path": "/jsonrpc"
+        }
+      ]
+    }
+  ],
+  "controller_inventory_sha256": "f1c5021806f7c2fcc98ee5a10deddd07df59c7c36042c3ae66db1ac95d483b07",
+  "fixture_set": "media-provider-methods",
+  "schema": "org.ozma.controller-migration.media-m0-fixtures/1"
+}

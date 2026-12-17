@@ -1,0 +1,1208 @@
+{
+  "schema": "org.ozma.controller-capability/1",
+  "manifest": {
+    "id": "media",
+    "version": "0.1.0",
+    "contract": {
+      "major": 1,
+      "minor": 0
+    },
+    "implementation": "python-process",
+    "origin": {
+      "kind": "in-tree"
+    },
+    "entrypoint": "controller.media_catalog_runtime",
+    "worker_group": "legacy",
+    "provides": [
+      {
+        "contract": "org.ozma.controller.media",
+        "major": 1,
+        "minor": 0
+      }
+    ],
+    "requires": [
+      {
+        "contract": "org.ozma.controller.core",
+        "major": 1,
+        "min_minor": 0,
+        "methods": [
+          "users.authenticate",
+          "users.get"
+        ]
+      },
+      {
+        "contract": "org.ozma.controller.video-streams",
+        "major": 1,
+        "min_minor": 0
+      }
+    ],
+    "routes": [
+      {
+        "id": "branding.configuration.read",
+        "path": "/Branding/Configuration",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "displaypreferences.preference_id.read",
+        "path": "/DisplayPreferences/{preference_id}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "items.read",
+        "path": "/Items",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "items.filters.read",
+        "path": "/Items/Filters",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "items.filters2.read",
+        "path": "/Items/Filters2",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "items.latest.read",
+        "path": "/Items/Latest",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "items.item_id.read",
+        "path": "/Items/{item_id}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "items.item_id.ancestors.read",
+        "path": "/Items/{item_id}/Ancestors",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "items.item_id.collections.read",
+        "path": "/Items/{item_id}/Collections",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "items.item_id.images.image_type.read",
+        "path": "/Items/{item_id}/Images/{image_type}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "items.item_id.images.image_type.image_index.read",
+        "path": "/Items/{item_id}/Images/{image_type}/{image_index}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "items.item_id.playbackinfo.write",
+        "path": "/Items/{item_id}/PlaybackInfo",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "items.item_id.similar.read",
+        "path": "/Items/{item_id}/Similar",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "items.item_id.thememedia.read",
+        "path": "/Items/{item_id}/ThemeMedia",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "playback.bitratetest.read",
+        "path": "/Playback/BitrateTest",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "quickconnect.enabled.read",
+        "path": "/QuickConnect/Enabled",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "sessions.read",
+        "path": "/Sessions",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "sessions.capabilities.full.write",
+        "path": "/Sessions/Capabilities/Full",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "sessions.logout.write",
+        "path": "/Sessions/Logout",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "sessions.playing.write",
+        "path": "/Sessions/Playing",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "sessions.playing.progress.write",
+        "path": "/Sessions/Playing/Progress",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "sessions.playing.stopped.write",
+        "path": "/Sessions/Playing/Stopped",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "shows.nextup.read",
+        "path": "/Shows/NextUp",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "studios.read",
+        "path": "/Studios",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "syncplay.list.read",
+        "path": "/SyncPlay/List",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "system.endpoint.read",
+        "path": "/System/Endpoint",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "system.info.read",
+        "path": "/System/Info",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "system.info.public.read",
+        "path": "/System/Info/Public",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "useritems.resume.read",
+        "path": "/UserItems/Resume",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "useritems.item_id.userdata.read",
+        "path": "/UserItems/{item_id}/UserData",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "userviews.read",
+        "path": "/UserViews",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "users.authenticatebyname.write.b5213d",
+        "path": "/Users/AuthenticateByName",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "users.me.read",
+        "path": "/Users/Me",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "users.public.read.e5ef06",
+        "path": "/Users/Public",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "users.authenticatebyname.write.b3d2ad",
+        "path": "/Users/authenticatebyname",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "users.user_id.read",
+        "path": "/Users/{user_id}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "users.user_id.items.read",
+        "path": "/Users/{user_id}/Items",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "users.user_id.items.item_id.read",
+        "path": "/Users/{user_id}/Items/{item_id}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "users.user_id.items.item_id.intros.read",
+        "path": "/Users/{user_id}/Items/{item_id}/Intros",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "users.user_id.items.item_id.userdata.read",
+        "path": "/Users/{user_id}/Items/{item_id}/UserData",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "users.user_id.views.read",
+        "path": "/Users/{user_id}/Views",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "videos.item_id.hls.play_session_id.hls_session_id.asset.a460d22e",
+        "path": "/Videos/{item_id}/hls/{play_session_id}/{hls_session_id}/{asset_path:path}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "videos.item_id.stream.read",
+        "path": "/Videos/{item_id}/stream",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "media.acquisitions.read",
+        "path": "/api/v1/media/acquisitions",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "media.catalog.artwork.entity_type.entity_id.image_type..1cf2107a",
+        "path": "/api/v1/media/catalog/artwork/{entity_type}/{entity_id}/{image_type}/{image_index}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "media.catalog.browse.read",
+        "path": "/api/v1/media/catalog/browse",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "media.catalog.collections.read",
+        "path": "/api/v1/media/catalog/collections",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "media.catalog.collections.collection_id.members.read",
+        "path": "/api/v1/media/catalog/collections/{collection_id}/members",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "media.catalog.identity-candidates.media_type.namespace..374c08b5",
+        "path": "/api/v1/media/catalog/identity-candidates/{media_type}/{namespace}/{external_id}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "media.catalog.items.provider.provider_item_id.read",
+        "path": "/api/v1/media/catalog/items/{provider}/{provider_item_id}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "media.catalog.items.provider.provider_item_id.identity.write",
+        "path": "/api/v1/media/catalog/items/{provider}/{provider_item_id}/identity",
+        "methods": [
+          "PUT"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "media.catalog.items.provider.provider_item_id.metadata.write",
+        "path": "/api/v1/media/catalog/items/{provider}/{provider_item_id}/metadata",
+        "methods": [
+          "PUT"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "media.catalog.library-access.read",
+        "path": "/api/v1/media/catalog/library-access",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "media.catalog.search.read",
+        "path": "/api/v1/media/catalog/search",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "media.control.write",
+        "path": "/api/v1/media/control",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "media.discovery.seerr.read",
+        "path": "/api/v1/media/discovery/seerr",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "media.health.admin",
+        "path": "/api/v1/media/health",
+        "methods": [
+          "GET"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "media.hls.session_id.write",
+        "path": "/api/v1/media/hls/{session_id}",
+        "methods": [
+          "DELETE"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "media.hls.session_id.asset_path.read",
+        "path": "/api/v1/media/hls/{session_id}/{asset_path:path}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "media.offers.select.read",
+        "path": "/api/v1/media/offers/select",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "media.offers.offer_id.content.read",
+        "path": "/api/v1/media/offers/{offer_id}/content",
+        "methods": [
+          "GET",
+          "HEAD"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "media.offers.offer_id.content-ticket.write",
+        "path": "/api/v1/media/offers/{offer_id}/content-ticket",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "media.offers.offer_id.hls.write",
+        "path": "/api/v1/media/offers/{offer_id}/hls",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "media.offers.offer_id.play.write",
+        "path": "/api/v1/media/offers/{offer_id}/play",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "media.offers.offer_id.tracks.read",
+        "path": "/api/v1/media/offers/{offer_id}/tracks",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "media.optimization-policies.read",
+        "path": "/api/v1/media/optimization-policies",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "media.optimization-policies.policy_id.write",
+        "path": "/api/v1/media/optimization-policies/{policy_id}",
+        "methods": [
+          "PUT"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "media.placement-jobs.read",
+        "path": "/api/v1/media/placement-jobs",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "media.placement-jobs.job_id.cancel.write",
+        "path": "/api/v1/media/placement-jobs/{job_id}/cancel",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "media.placement-policies.read",
+        "path": "/api/v1/media/placement-policies",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "media.placement-policies.policy_id.write",
+        "path": "/api/v1/media/placement-policies/{policy_id}",
+        "methods": [
+          "PUT"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "media.play.write",
+        "path": "/api/v1/media/play",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "media.progress.read",
+        "path": "/api/v1/media/progress",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "media.progress.write",
+        "path": "/api/v1/media/progress",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "media.search.read",
+        "path": "/api/v1/media/search",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "media.watchlist.read",
+        "path": "/api/v1/media/watchlist",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "media.watchlist.write",
+        "path": "/api/v1/media/watchlist",
+        "methods": [
+          "POST",
+          "DELETE"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "media.workflows.jobs.read",
+        "path": "/api/v1/media/workflows/jobs",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "media.workflows.jobs.write",
+        "path": "/api/v1/media/workflows/jobs",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "media.workflows.jobs.job_id.read",
+        "path": "/api/v1/media/workflows/jobs/{job_id}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "media.workflows.jobs.job_id.cancel.write",
+        "path": "/api/v1/media/workflows/jobs/{job_id}/cancel",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "media.workflows.jobs.job_id.dispatch.write",
+        "path": "/api/v1/media/workflows/jobs/{job_id}/dispatch",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "media.workflows.jobs.job_id.reconsider.write",
+        "path": "/api/v1/media/workflows/jobs/{job_id}/reconsider",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "media.workflows.jobs.job_id.resume.write",
+        "path": "/api/v1/media/workflows/jobs/{job_id}/resume",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "emby.branding.configuration.read",
+        "path": "/emby/Branding/Configuration",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "emby.displaypreferences.preference_id.read",
+        "path": "/emby/DisplayPreferences/{preference_id}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "emby.items.read",
+        "path": "/emby/Items",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "emby.items.filters.read",
+        "path": "/emby/Items/Filters",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "emby.items.filters2.read",
+        "path": "/emby/Items/Filters2",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "emby.items.latest.read",
+        "path": "/emby/Items/Latest",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "emby.items.item_id.read",
+        "path": "/emby/Items/{item_id}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "emby.items.item_id.ancestors.read",
+        "path": "/emby/Items/{item_id}/Ancestors",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "emby.items.item_id.collections.read",
+        "path": "/emby/Items/{item_id}/Collections",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "emby.items.item_id.images.image_type.read",
+        "path": "/emby/Items/{item_id}/Images/{image_type}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "emby.items.item_id.images.image_type.image_index.read",
+        "path": "/emby/Items/{item_id}/Images/{image_type}/{image_index}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "emby.items.item_id.playbackinfo.write",
+        "path": "/emby/Items/{item_id}/PlaybackInfo",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "emby.items.item_id.similar.read",
+        "path": "/emby/Items/{item_id}/Similar",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "emby.items.item_id.thememedia.read",
+        "path": "/emby/Items/{item_id}/ThemeMedia",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "emby.playback.bitratetest.read",
+        "path": "/emby/Playback/BitrateTest",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "emby.quickconnect.enabled.read",
+        "path": "/emby/QuickConnect/Enabled",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "emby.sessions.read",
+        "path": "/emby/Sessions",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "emby.sessions.capabilities.full.write",
+        "path": "/emby/Sessions/Capabilities/Full",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "emby.sessions.logout.write",
+        "path": "/emby/Sessions/Logout",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "emby.sessions.playing.write",
+        "path": "/emby/Sessions/Playing",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "emby.sessions.playing.progress.write",
+        "path": "/emby/Sessions/Playing/Progress",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "emby.sessions.playing.stopped.write",
+        "path": "/emby/Sessions/Playing/Stopped",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "emby.shows.nextup.read",
+        "path": "/emby/Shows/NextUp",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "emby.studios.read",
+        "path": "/emby/Studios",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "emby.syncplay.list.read",
+        "path": "/emby/SyncPlay/List",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "emby.system.endpoint.read",
+        "path": "/emby/System/Endpoint",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "emby.system.info.read",
+        "path": "/emby/System/Info",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "emby.system.info.public.read",
+        "path": "/emby/System/Info/Public",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "emby.useritems.resume.read",
+        "path": "/emby/UserItems/Resume",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "emby.useritems.item_id.userdata.read",
+        "path": "/emby/UserItems/{item_id}/UserData",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "emby.userviews.read",
+        "path": "/emby/UserViews",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "emby.users.authenticatebyname.write.ffde80",
+        "path": "/emby/Users/AuthenticateByName",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "emby.users.me.read",
+        "path": "/emby/Users/Me",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "emby.users.public.read",
+        "path": "/emby/Users/Public",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "emby.users.authenticatebyname.write.f2d44d",
+        "path": "/emby/Users/authenticatebyname",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "emby.users.user_id.read",
+        "path": "/emby/Users/{user_id}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "emby.users.user_id.items.read",
+        "path": "/emby/Users/{user_id}/Items",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "emby.users.user_id.items.item_id.read",
+        "path": "/emby/Users/{user_id}/Items/{item_id}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "emby.users.user_id.items.item_id.intros.read",
+        "path": "/emby/Users/{user_id}/Items/{item_id}/Intros",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "emby.users.user_id.items.item_id.userdata.read",
+        "path": "/emby/Users/{user_id}/Items/{item_id}/UserData",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "emby.users.user_id.views.read",
+        "path": "/emby/Users/{user_id}/Views",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "emby.videos.item_id.hls.play_session_id.hls_session_id..beed63fb",
+        "path": "/emby/Videos/{item_id}/hls/{play_session_id}/{hls_session_id}/{asset_path:path}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "emby.videos.item_id.stream.read",
+        "path": "/emby/Videos/{item_id}/stream",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "users.public.read.c18365",
+        "path": "/users/public",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      }
+    ],
+    "events": {
+      "publish": [],
+      "subscribe": []
+    },
+    "resources": [],
+    "dispatch": {
+      "template": {
+        "id": "controller.media",
+        "revision": "1"
+      },
+      "instance_key": "singleton"
+    }
+  }
+}

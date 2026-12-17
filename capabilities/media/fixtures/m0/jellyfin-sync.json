@@ -1,0 +1,386 @@
+{
+  "all_requests_read_only": true,
+  "all_requests_viewer_scoped": true,
+  "cases": [
+    {
+      "id": "jellyfin.full-scan-paged-viewer-scope",
+      "operation": "read_catalog",
+      "provider": "jellyfin",
+      "requests": [
+        {
+          "method": "GET",
+          "path": "/Items",
+          "query": [
+            [
+              "Fields",
+              "ProductionYear,DateCreated,DateLastSaved,Overview,Genres,Tags,Studios,People,ImageTags,BackdropImageTags,OriginalTitle,SortName,OfficialRating,CommunityRating,PremiereDate,RunTimeTicks,ProviderIds,UserData,IndexNumber,ParentIndexNumber,SeriesId,SeasonId,SeriesName,SeasonName,ParentId"
+            ],
+            [
+              "IncludeItemTypes",
+              "Movie,Series,Episode"
+            ],
+            [
+              "Limit",
+              "1"
+            ],
+            [
+              "Recursive",
+              "true"
+            ],
+            [
+              "StartIndex",
+              "0"
+            ],
+            [
+              "UserId",
+              "fixture-user"
+            ]
+          ]
+        },
+        {
+          "method": "GET",
+          "path": "/Items",
+          "query": [
+            [
+              "Fields",
+              "ProductionYear,DateCreated,DateLastSaved,Overview,Genres,Tags,Studios,People,ImageTags,BackdropImageTags,OriginalTitle,SortName,OfficialRating,CommunityRating,PremiereDate,RunTimeTicks,ProviderIds,UserData,IndexNumber,ParentIndexNumber,SeriesId,SeasonId,SeriesName,SeasonName,ParentId"
+            ],
+            [
+              "IncludeItemTypes",
+              "Movie,Series,Episode"
+            ],
+            [
+              "Limit",
+              "1"
+            ],
+            [
+              "Recursive",
+              "true"
+            ],
+            [
+              "StartIndex",
+              "1"
+            ],
+            [
+              "UserId",
+              "fixture-user"
+            ]
+          ]
+        }
+      ],
+      "result": {
+        "catalog": [
+          {
+            "freshness": "fresh",
+            "provider_item_id": "jf-arrival",
+            "source_revision": "2099-01-01T00:00:00Z",
+            "title": "Arrival"
+          },
+          {
+            "freshness": "fresh",
+            "provider_item_id": "jf-dune",
+            "source_revision": "2099-01-01T00:00:00Z",
+            "title": "Dune"
+          }
+        ],
+        "completed": true,
+        "full_scan": true,
+        "other_principal_has_no_rows": true,
+        "received": 2,
+        "stale_marked": 0
+      }
+    },
+    {
+      "id": "jellyfin.incremental-overlap-updates-one-item",
+      "operation": "read_catalog",
+      "provider": "jellyfin",
+      "requests": [
+        {
+          "method": "GET",
+          "path": "/Items",
+          "query": [
+            [
+              "Fields",
+              "ProductionYear,DateCreated,DateLastSaved,Overview,Genres,Tags,Studios,People,ImageTags,BackdropImageTags,OriginalTitle,SortName,OfficialRating,CommunityRating,PremiereDate,RunTimeTicks,ProviderIds,UserData,IndexNumber,ParentIndexNumber,SeriesId,SeasonId,SeriesName,SeasonName,ParentId"
+            ],
+            [
+              "IncludeItemTypes",
+              "Movie,Series,Episode"
+            ],
+            [
+              "Limit",
+              "10"
+            ],
+            [
+              "MinDateLastSaved",
+              "2098-12-31T23:55:00+00:00"
+            ],
+            [
+              "Recursive",
+              "true"
+            ],
+            [
+              "StartIndex",
+              "0"
+            ],
+            [
+              "UserId",
+              "fixture-user"
+            ]
+          ]
+        }
+      ],
+      "result": {
+        "catalog": [
+          {
+            "freshness": "fresh",
+            "provider_item_id": "jf-arrival",
+            "source_revision": "2099-01-02T00:00:00Z",
+            "title": "Arrival Revised"
+          },
+          {
+            "freshness": "fresh",
+            "provider_item_id": "jf-dune",
+            "source_revision": "2099-01-01T00:00:00Z",
+            "title": "Dune"
+          }
+        ],
+        "completed": true,
+        "full_scan": false,
+        "received": 1,
+        "stale_marked": 0
+      }
+    },
+    {
+      "id": "jellyfin.missing-saved-date-fingerprints-metadata-only",
+      "input": {
+        "DateLastSaved": null,
+        "has_UserData": true
+      },
+      "operation": "read_catalog_projection",
+      "provider": "jellyfin",
+      "result": {
+        "revision_changes_with_metadata": true,
+        "revision_is_stable_without_metadata_change": true
+      }
+    },
+    {
+      "id": "jellyfin.failed-partial-snapshot-is-not-published",
+      "operation": "read_catalog",
+      "provider": "jellyfin",
+      "requests": [
+        {
+          "method": "GET",
+          "path": "/Items",
+          "query": [
+            [
+              "Fields",
+              "ProductionYear,DateCreated,DateLastSaved,Overview,Genres,Tags,Studios,People,ImageTags,BackdropImageTags,OriginalTitle,SortName,OfficialRating,CommunityRating,PremiereDate,RunTimeTicks,ProviderIds,UserData,IndexNumber,ParentIndexNumber,SeriesId,SeasonId,SeriesName,SeasonName,ParentId"
+            ],
+            [
+              "IncludeItemTypes",
+              "Movie,Series,Episode"
+            ],
+            [
+              "Limit",
+              "1"
+            ],
+            [
+              "Recursive",
+              "true"
+            ],
+            [
+              "StartIndex",
+              "0"
+            ],
+            [
+              "UserId",
+              "fixture-user"
+            ]
+          ]
+        },
+        {
+          "method": "GET",
+          "path": "/Items",
+          "query": [
+            [
+              "Fields",
+              "ProductionYear,DateCreated,DateLastSaved,Overview,Genres,Tags,Studios,People,ImageTags,BackdropImageTags,OriginalTitle,SortName,OfficialRating,CommunityRating,PremiereDate,RunTimeTicks,ProviderIds,UserData,IndexNumber,ParentIndexNumber,SeriesId,SeasonId,SeriesName,SeasonName,ParentId"
+            ],
+            [
+              "IncludeItemTypes",
+              "Movie,Series,Episode"
+            ],
+            [
+              "Limit",
+              "1"
+            ],
+            [
+              "Recursive",
+              "true"
+            ],
+            [
+              "StartIndex",
+              "1"
+            ],
+            [
+              "UserId",
+              "fixture-user"
+            ]
+          ]
+        }
+      ],
+      "result": {
+        "error": "Jellyfin catalog returned HTTP 503.",
+        "existing_rows": [
+          {
+            "freshness": "unknown",
+            "provider_item_id": "jf-arrival",
+            "source_revision": "2099-01-01T00:00:00Z",
+            "title": "Arrival"
+          },
+          {
+            "freshness": "unknown",
+            "provider_item_id": "jf-dune",
+            "source_revision": "2099-01-01T00:00:00Z",
+            "title": "Dune"
+          }
+        ],
+        "staged_item_published": false,
+        "sync_state": "unavailable"
+      }
+    },
+    {
+      "id": "jellyfin.changed-page-total-is-not-published",
+      "operation": "read_catalog",
+      "provider": "jellyfin",
+      "requests": [
+        {
+          "method": "GET",
+          "path": "/Items",
+          "query": [
+            [
+              "Fields",
+              "ProductionYear,DateCreated,DateLastSaved,Overview,Genres,Tags,Studios,People,ImageTags,BackdropImageTags,OriginalTitle,SortName,OfficialRating,CommunityRating,PremiereDate,RunTimeTicks,ProviderIds,UserData,IndexNumber,ParentIndexNumber,SeriesId,SeasonId,SeriesName,SeasonName,ParentId"
+            ],
+            [
+              "IncludeItemTypes",
+              "Movie,Series,Episode"
+            ],
+            [
+              "Limit",
+              "1"
+            ],
+            [
+              "Recursive",
+              "true"
+            ],
+            [
+              "StartIndex",
+              "0"
+            ],
+            [
+              "UserId",
+              "fixture-user"
+            ]
+          ]
+        },
+        {
+          "method": "GET",
+          "path": "/Items",
+          "query": [
+            [
+              "Fields",
+              "ProductionYear,DateCreated,DateLastSaved,Overview,Genres,Tags,Studios,People,ImageTags,BackdropImageTags,OriginalTitle,SortName,OfficialRating,CommunityRating,PremiereDate,RunTimeTicks,ProviderIds,UserData,IndexNumber,ParentIndexNumber,SeriesId,SeasonId,SeriesName,SeasonName,ParentId"
+            ],
+            [
+              "IncludeItemTypes",
+              "Movie,Series,Episode"
+            ],
+            [
+              "Limit",
+              "1"
+            ],
+            [
+              "Recursive",
+              "true"
+            ],
+            [
+              "StartIndex",
+              "1"
+            ],
+            [
+              "UserId",
+              "fixture-user"
+            ]
+          ]
+        }
+      ],
+      "result": {
+        "error": "Jellyfin catalog changed during the paged snapshot.",
+        "existing_rows": [
+          {
+            "freshness": "unknown",
+            "provider_item_id": "jf-arrival",
+            "source_revision": "fixture-r1",
+            "title": "Arrival"
+          }
+        ],
+        "staged_item_published": false,
+        "sync_state": "unavailable"
+      }
+    },
+    {
+      "id": "jellyfin.credential-rejection-preserves-unknown-catalog",
+      "operation": "read_catalog",
+      "provider": "jellyfin",
+      "requests": [
+        {
+          "method": "GET",
+          "path": "/Items",
+          "query": [
+            [
+              "Fields",
+              "ProductionYear,DateCreated,DateLastSaved,Overview,Genres,Tags,Studios,People,ImageTags,BackdropImageTags,OriginalTitle,SortName,OfficialRating,CommunityRating,PremiereDate,RunTimeTicks,ProviderIds,UserData,IndexNumber,ParentIndexNumber,SeriesId,SeasonId,SeriesName,SeasonName,ParentId"
+            ],
+            [
+              "IncludeItemTypes",
+              "Movie,Series,Episode"
+            ],
+            [
+              "Limit",
+              "200"
+            ],
+            [
+              "Recursive",
+              "true"
+            ],
+            [
+              "StartIndex",
+              "0"
+            ],
+            [
+              "UserId",
+              "fixture-user"
+            ]
+          ]
+        }
+      ],
+      "result": {
+        "catalog": [
+          {
+            "freshness": "unknown",
+            "provider_item_id": "jf-arrival",
+            "source_revision": "fixture-r1",
+            "title": "Arrival"
+          }
+        ],
+        "error": "Jellyfin catalog credential is rejected.",
+        "sync_state": "revoked"
+      }
+    }
+  ],
+  "controller_inventory_sha256": "f1c5021806f7c2fcc98ee5a10deddd07df59c7c36042c3ae66db1ac95d483b07",
+  "fixture_set": "jellyfin-catalog-sync",
+  "schema": "org.ozma.controller-migration.media-m0-fixtures/1"
+}

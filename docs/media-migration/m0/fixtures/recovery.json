@@ -1,0 +1,127 @@
+{
+  "cases": [
+    {
+      "id": "recovery.lost-post-reconciled",
+      "input": {
+        "movie": {
+          "title": "Example Movie",
+          "tmdb_id": 123,
+          "year": "2020"
+        },
+        "post_reply": "lost",
+        "status_readback": "requested"
+      },
+      "method": "media.seerr.request",
+      "result": {
+        "message": "Seerr now reports this movie as requested or available. I won't submit it again.",
+        "post_calls": 1,
+        "request_id": "request-42",
+        "status": "requested",
+        "status_read_calls": 2
+      },
+      "rpc_request": {
+        "idempotency_key": "fixture-work-tmdb-123",
+        "movie": {
+          "id": 123,
+          "title": "Example Movie",
+          "year": "2020"
+        }
+      },
+      "rpc_response": {
+        "message": "Seerr now reports this movie as requested or available. I won't submit it again.",
+        "outcome": "now_exists",
+        "request_id": "request-42"
+      }
+    },
+    {
+      "id": "recovery.lost-post-remains-unknown",
+      "input": {
+        "movie": {
+          "title": "Example Movie",
+          "tmdb_id": 123,
+          "year": "2020"
+        },
+        "post_reply": "lost",
+        "status_readback": "absent"
+      },
+      "method": "media.seerr.request",
+      "result": {
+        "message": "I couldn't confirm that Seerr accepted the request. Check Seerr before retrying.",
+        "post_calls": 1,
+        "request_id": null,
+        "status": "unknown",
+        "status_read_calls": 2
+      },
+      "rpc_fault": "outcome_unknown",
+      "rpc_request": {
+        "idempotency_key": "fixture-work-tmdb-123",
+        "movie": {
+          "id": 123,
+          "title": "Example Movie",
+          "year": "2020"
+        }
+      }
+    },
+    {
+      "id": "recovery.lost-post-status-unavailable",
+      "input": {
+        "movie": {
+          "title": "Example Movie",
+          "tmdb_id": 123,
+          "year": "2020"
+        },
+        "post_reply": "lost",
+        "status_readback": "provider_error"
+      },
+      "method": "media.seerr.request",
+      "result": {
+        "message": "I couldn't confirm that Seerr accepted the request. Check Seerr before retrying.",
+        "post_calls": 1,
+        "request_id": null,
+        "status": "unknown",
+        "status_read_calls": 2
+      },
+      "rpc_fault": "outcome_unknown",
+      "rpc_request": {
+        "idempotency_key": "fixture-work-tmdb-123",
+        "movie": {
+          "id": 123,
+          "title": "Example Movie",
+          "year": "2020"
+        }
+      }
+    },
+    {
+      "id": "recovery.definite-request-rejection",
+      "input": {
+        "movie": {
+          "title": "Example Movie",
+          "tmdb_id": 123,
+          "year": "2020"
+        },
+        "post_reply": "http_400",
+        "status_readback": "not-read-after-rejection"
+      },
+      "method": "media.seerr.request",
+      "result": {
+        "message": "Seerr rejected the request (HTTP 400); it was not accepted.",
+        "post_calls": 1,
+        "request_id": null,
+        "status": "rejected",
+        "status_read_calls": 1
+      },
+      "rpc_fault": "rejected",
+      "rpc_request": {
+        "idempotency_key": "fixture-work-tmdb-123",
+        "movie": {
+          "id": 123,
+          "title": "Example Movie",
+          "year": "2020"
+        }
+      }
+    }
+  ],
+  "controller_inventory_sha256": "f1c5021806f7c2fcc98ee5a10deddd07df59c7c36042c3ae66db1ac95d483b07",
+  "fixture_set": "request-recovery",
+  "schema": "org.ozma.controller-migration.media-m0-fixtures/1"
+}

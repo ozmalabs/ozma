@@ -40,6 +40,7 @@ from node_auth import node_api_headers_for_state
 from discovery import DiscoveryService
 from hid import HIDForwarder
 from scenarios import ScenarioManager
+from media_router import MediaRouter, MediaRouterConfig
 from rgb import RGBEngine
 from stream import StreamManager
 from audio import AudioRouter
@@ -85,6 +86,7 @@ from guacamole import GuacamoleManager
 from provisioning import ProvisioningManager
 from auth import AuthConfig, load_jwt_keypair, setup_auth_password
 from users import UserManager
+from jellyfin_compat import JellyfinCompatibilityRuntime
 from vaultwarden import VaultwardenManager, VaultwardenConfig
 from email_security import EmailSecurityMonitor
 from cloud_backup import CloudBackupManager
@@ -550,7 +552,7 @@ async def run(config: Config) -> None:
             log.warning("=" * 60)
 
     # User management
-    users_path = Path(__file__).parent / "users.json"
+    users_path = Path(os.environ.get("OZMA_USERS_PATH", Path(__file__).parent / "users.json"))
     user_mgr = UserManager(users_path)
 
     # Migrate single-admin password to a User on first run with auth enabled
@@ -562,6 +564,19 @@ async def run(config: Config) -> None:
         log.info("Migrated admin password to user account")
 
     state.user_manager = user_mgr
+
+    jellyfin_compat_runtime = None
+    if os.environ.get("OZMA_JELLYFIN_COMPAT", "").strip().lower() in {"1", "true", "yes", "on"}:
+        if not auth_cfg.enabled:
+            raise RuntimeError("OZMA_JELLYFIN_COMPAT requires OZMA_AUTH_ENABLED=1.")
+        compat_db = os.environ.get("OZMA_JELLYFIN_COMPAT_DB", "").strip()
+        if not compat_db:
+            raise RuntimeError("OZMA_JELLYFIN_COMPAT_DB must be an absolute private database path.")
+        jellyfin_compat_runtime = JellyfinCompatibilityRuntime(
+            user_manager=user_mgr,
+            database_path=compat_db,
+            server_name=os.environ.get("OZMA_JELLYFIN_COMPAT_SERVER_NAME", "Ozma"),
+        )
 
     # Vaultwarden — self-hosted password manager
     vw_cfg = VaultwardenConfig(
@@ -931,7 +946,19 @@ async def run(config: Config) -> None:
     wg_mgr = WGPeeringManager(controller_id=_ctrl_id_for_wg, api_port=config.api_port)
 
     # Build the FastAPI app — all managers must be created before this point
-    app = build_app(state, scenarios, streams, audio, controls, rgb_out, motion, bt, kdeconnect, wifi_audio, captures, paste_typer, kbd_mgr, macro_mgr, sched, notifier, recorder, net_health, ocr_triggers, auto_engine, metrics_collector, screen_mgr, codec_mgr=codec_mgr, camera_mgr=camera_mgr, obs_studio=obs_studio, stream_router=stream_router, guac_mgr=guac_mgr, provision_mgr=provision_mgr, connect=connect, mesh_ca=mesh_ca, sess_mgr=sess_mgr, room_correction=room_corr, testbench=testbench, agent_engine=agent_engine, test_runner=test_runner, auth_config=auth_cfg, user_manager=user_mgr, service_proxy=svc_proxy, idp=idp_instance, sharing=sharing_mgr, ext_publish=ext_pub, node_reconciler=reconciler, update_mgr=update_mgr, transcription_mgr=transcription_mgr, discovery=discovery, doorbell_mgr=doorbell_mgr, alert_mgr=alert_mgr, vaultwarden=vault_mgr, email_security=email_sec, cloud_backup=cloud_backup, iot=iot_mgr, wg=wg_mgr, itsm=itsm_mgr, license_mgr=license_mgr, mdm=mdm_mgr, job_queue=job_queue, net_scan=net_scan_mgr, key_store=key_store, dlp=dlp_mgr, saas_mgr=saas_mgr, threat_intel=threat_intel, compliance=compliance_engine, cam_rec=cam_rec_mgr, wifi_ap=wifi_ap_mgr, router=router_mgr, backup_tracker=backup_tracker, mobile_cam=mob_cam, sunshine=sunshine_mgr, msp_mgr=msp_mgr, msp_portal=msp_portal_mgr, auto_configure=auto_configure_mgr, cam_connect=cam_connect_mgr, grid=grid_svc, parental=parental_mgr, backup_nudge=backup_nudge, dns_filter=dns_filter_mgr, local_proxy=local_proxy_mgr, file_sharing=file_sharing_mgr, zfs=zfs_mgr, failover=failover_mgr, ups_monitor=ups_monitor, ddns=ddns_mgr, speedtest=speedtest_mgr, dns_verifier=dns_verifier, node_api_token=config.node_api_token, webrtc_ice_servers=_webrtc_ice_servers, supervisor_status_url=config.supervisor_status_url, supervisor_status_token=config.supervisor_status_token, turn_issuer=turn_issuer, mesh_ca_issuer=mesh_ca_issuer, jwt_keypair=jwt_keypair)
+    media_router_runtime = None
+    if os.environ.get("OZMA_MEDIA_ROUTER", "1").strip().lower() not in {"0", "false", "no", "off"}:
+        router_config = MediaRouterConfig.from_env()
+        media_router_runtime = (
+            MediaRouter(router_config),
+            os.environ.get("OZMA_MEDIA_ROUTER_PRINCIPAL_USER_ID", "").strip(),
+        )
+        if router_config.enabled and not media_router_runtime[1]:
+            logging.warning(
+                "Media router health is available, but search/play are disabled until "
+                "OZMA_MEDIA_ROUTER_PRINCIPAL_USER_ID is configured"
+            )
+    app = build_app(state, scenarios, streams, audio, controls, rgb_out, motion, bt, kdeconnect, wifi_audio, captures, paste_typer, kbd_mgr, macro_mgr, sched, notifier, recorder, net_health, ocr_triggers, auto_engine, metrics_collector, screen_mgr, codec_mgr=codec_mgr, camera_mgr=camera_mgr, obs_studio=obs_studio, stream_router=stream_router, guac_mgr=guac_mgr, provision_mgr=provision_mgr, connect=connect, mesh_ca=mesh_ca, sess_mgr=sess_mgr, room_correction=room_corr, testbench=testbench, agent_engine=agent_engine, test_runner=test_runner, auth_config=auth_cfg, user_manager=user_mgr, service_proxy=svc_proxy, idp=idp_instance, sharing=sharing_mgr, ext_publish=ext_pub, node_reconciler=reconciler, update_mgr=update_mgr, transcription_mgr=transcription_mgr, discovery=discovery, doorbell_mgr=doorbell_mgr, alert_mgr=alert_mgr, vaultwarden=vault_mgr, email_security=email_sec, cloud_backup=cloud_backup, iot=iot_mgr, wg=wg_mgr, itsm=itsm_mgr, license_mgr=license_mgr, mdm=mdm_mgr, job_queue=job_queue, net_scan=net_scan_mgr, key_store=key_store, dlp=dlp_mgr, saas_mgr=saas_mgr, threat_intel=threat_intel, compliance=compliance_engine, cam_rec=cam_rec_mgr, wifi_ap=wifi_ap_mgr, router=router_mgr, backup_tracker=backup_tracker, mobile_cam=mob_cam, sunshine=sunshine_mgr, msp_mgr=msp_mgr, msp_portal=msp_portal_mgr, auto_configure=auto_configure_mgr, cam_connect=cam_connect_mgr, grid=grid_svc, parental=parental_mgr, backup_nudge=backup_nudge, dns_filter=dns_filter_mgr, local_proxy=local_proxy_mgr, file_sharing=file_sharing_mgr, zfs=zfs_mgr, failover=failover_mgr, ups_monitor=ups_monitor, ddns=ddns_mgr, speedtest=speedtest_mgr, dns_verifier=dns_verifier, node_api_token=config.node_api_token, webrtc_ice_servers=_webrtc_ice_servers, supervisor_status_url=config.supervisor_status_url, supervisor_status_token=config.supervisor_status_token, turn_issuer=turn_issuer, mesh_ca_issuer=mesh_ca_issuer, jwt_keypair=jwt_keypair, media_router_runtime=media_router_runtime, jellyfin_compat_runtime=jellyfin_compat_runtime)
 
     uv_config = uvicorn.Config(
         app,
@@ -985,10 +1012,18 @@ async def run(config: Config) -> None:
         if existing:
             # Update address in case it changed; mark online
             was_online = existing.online
-            updated = sharing_mgr.mark_peer_online(info["id"], info["host"], info["api_port"])
+            advertised_origin = info.get("base_url", "")
+            if not advertised_origin.startswith("https://"):
+                advertised_origin = ""
+            updated = sharing_mgr.mark_peer_online(
+                info["id"], info["host"], info["api_port"], advertised_origin
+            )
             if updated and not was_online:
                 await state.events.put({"type": "peer.online", "controller_id": info["id"]})
         else:
+            advertised_origin = info.get("base_url", "")
+            if not advertised_origin.startswith("https://"):
+                advertised_origin = ""
             peer = sharing_mgr.add_peer(
                 controller_id=info["id"],
                 owner_user_id="",
@@ -996,13 +1031,14 @@ async def run(config: Config) -> None:
                 host=info["host"],
                 port=info["api_port"],
                 transport="lan",
+                api_origin=advertised_origin,
             )
             peer.auto_discovered = True
             await state.events.put({"type": "peer.discovered", "peer": peer.to_dict()})
             log.info("Auto-linked LAN peer: %s @ %s:%d", info["id"], info["host"], info["api_port"])
             # Initiate WireGuard peering with the newly discovered controller
             asyncio.create_task(
-                wg_mgr.peer_with(info["host"], info["api_port"]),
+                wg_mgr.peer_with(info["host"], info["api_port"], info.get("base_url", "")),
                 name=f"wg-peer-{info['id'][:8]}",
             )
 

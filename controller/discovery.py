@@ -35,6 +35,7 @@ from zeroconf import ServiceBrowser, ServiceStateChange, Zeroconf
 from zeroconf.asyncio import AsyncServiceInfo, AsyncZeroconf
 
 from state import AppState, NodeInfo, PROTOCOL_MAJOR, negotiate_protocol
+from api_origin import discovered_controller_origin
 from config import Config
 
 if TYPE_CHECKING:
@@ -318,6 +319,10 @@ class DiscoveryService:
                 b"controller_id": controller_id.encode(),
                 b"version": b"1",
                 b"mesh_transports": b"wg,quic",
+                **(
+                    {b"api_origin": self._config.api_public_origin.encode()}
+                    if self._config.api_public_origin else {}
+                ),
             },
             server=f"{controller_id}.local.",
         )
@@ -394,8 +399,14 @@ class DiscoveryService:
             k.decode(): (v.decode() if isinstance(v, bytes) else (v or ""))
             for k, v in (info.properties or {}).items()
         }
-        api_port = int(props.get("api_port", "7380"))
+        raw_api_port = props.get("api_port", "7380")
         ctrl_id = props.get("controller_id", name.split(".")[0])
+        try:
+            api_origin = discovered_controller_origin(props, ip, raw_api_port)
+            api_port = int(raw_api_port)
+        except ValueError as error:
+            log.warning("Ignoring controller %s with invalid API origin: %s", ctrl_id, error)
+            return
 
         # Skip self
         my_info = getattr(self, "_ctrl_info", None)
@@ -408,7 +419,7 @@ class DiscoveryService:
                 "id": ctrl_id,
                 "host": ip,
                 "api_port": api_port,
-                "base_url": f"http://{ip}:{api_port}",
+                "base_url": api_origin,
             })
 
     async def _peer_lost(self, ctrl_id: str) -> None:
@@ -436,13 +447,19 @@ class DiscoveryService:
                 k.decode(): v.decode() if isinstance(v, bytes) else (v or "")
                 for k, v in (info.properties or {}).items()
             }
-            api_port = int(props.get("api_port", "7380"))
+            raw_api_port = props.get("api_port", "7380")
             ctrl_id = props.get("controller_id", name.split(".")[0])
+            try:
+                api_origin = discovered_controller_origin(props, ip, raw_api_port)
+                api_port = int(raw_api_port)
+            except ValueError as error:
+                log.warning("Ignoring controller %s with invalid API origin: %s", ctrl_id, error)
+                return
             # Skip self
             if my_id and name == my_id:
                 return
             found.append({"id": ctrl_id, "host": ip, "api_port": api_port,
-                          "base_url": f"http://{ip}:{api_port}"})
+                          "base_url": api_origin})
 
         tasks: list[asyncio.Task] = []
 

@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any
+from typing import Any, TYPE_CHECKING
 
 from .model import (
     ActivationTimeSpec,
@@ -23,6 +23,9 @@ from .model import (
     PortRef,
 )
 from .intent import Intent
+
+if TYPE_CHECKING:
+    from .transforms import TransformPlan
 
 
 # ── Pipeline state ────────────────────────────────────────────────────────────
@@ -251,6 +254,7 @@ class Pipeline:
     source: PortRef
     destination: PortRef
     hops: list[PipelineHop] = field(default_factory=list)
+    transform_plan: TransformPlan | None = None
     aggregate: PipelineMetrics = field(default_factory=PipelineMetrics)
     state: PipelineState = PipelineState.standby
     warmth_policy: WarmthPolicy = field(default_factory=WarmthPolicy)
@@ -262,6 +266,7 @@ class Pipeline:
             "source": self.source.to_dict(),
             "destination": self.destination.to_dict(),
             "hops": [h.to_dict() for h in self.hops],
+            "transform_plan": self.transform_plan.to_dict() if self.transform_plan else None,
             "aggregate": self.aggregate.to_dict(),
             "state": self.state.value,
             "warmth_policy": self.warmth_policy.to_dict(),

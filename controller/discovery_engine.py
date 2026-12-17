@@ -30,6 +30,7 @@ from zeroconf import ServiceBrowser, ServiceStateChange, Zeroconf
 from zeroconf.asyncio import AsyncServiceInfo, AsyncZeroconf
 
 from config import Config
+from api_origin import discovered_controller_origin
 from discovery import _camera_streams_from_txt
 from state import AppState, NodeInfo
 
@@ -771,6 +772,10 @@ class UniversalDiscovery:
                 b"api_port": str(api_port).encode(),
                 b"controller_id": controller_id.encode(),
                 b"version": b"1",
+                **(
+                    {b"api_origin": self._config.api_public_origin.encode()}
+                    if self._config.api_public_origin else {}
+                ),
             },
             server=f"{controller_id}.local.",
         )
@@ -848,6 +853,13 @@ class UniversalDiscovery:
             for k, v in (info.properties or {}).items()
         }
         ctrl_id = props.get("controller_id", name.split(".")[0])
+        try:
+            raw_api_port = props.get("api_port", "7380")
+            api_origin = discovered_controller_origin(props, ip, raw_api_port)
+            api_port = int(raw_api_port)
+        except ValueError as error:
+            log.warning("Ignoring controller %s with invalid API endpoint: %s", ctrl_id, error)
+            return
 
         # Skip self
         my_info = getattr(self, "_ctrl_info", None)
@@ -860,7 +872,7 @@ class UniversalDiscovery:
                 "id": ctrl_id,
                 "host": ip,
                 "api_port": api_port,
-                "base_url": f"http://{ip}:{api_port}",
+                "base_url": api_origin,
             })
 
     async def _peer_lost(self, ctrl_id: str) -> None:
@@ -889,11 +901,18 @@ class UniversalDiscovery:
                 for k, v in (info.properties or {}).items()
             }
             ctrl_id = props.get("controller_id", name.split(".")[0])
+            try:
+                raw_api_port = props.get("api_port", "7380")
+                api_origin = discovered_controller_origin(props, ip, raw_api_port)
+                api_port = int(raw_api_port)
+            except ValueError as error:
+                log.warning("Ignoring controller %s with invalid API origin: %s", ctrl_id, error)
+                return
             # Skip self
             if my_id and name == my_id:
                 return
             found.append({"id": ctrl_id, "host": ip, "api_port": api_port,
-                          "base_url": f"http://{ip}:{api_port}"})
+                          "base_url": api_origin})
 
         tasks: list[asyncio.Task] = []
 

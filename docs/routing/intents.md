@@ -79,10 +79,20 @@ Constraints:
   max_jitter_ms: float?         # maximum acceptable jitter
   max_hops: uint?               # maximum number of links traversed
   max_conversions: uint?        # maximum format changes allowed
+  max_quality_loss: float?      # maximum normalized verified media-transform loss (0–1)
   required_formats: Format[]?   # MUST support at least one of these formats
   forbidden_formats: Format[]?  # MUST NOT use these formats
+  required_media_properties: map<string, value>? # concrete hard properties; unknown/stale evidence fails
   encryption: required | preferred | none  # data-in-transit encryption requirement
 ```
+
+`required_media_properties` names properties on the concrete media component
+for that stream, such as `hdr_format: hdr10`, `bit_depth: 10`, or
+`channels: 2`. `Router.recommend_media` checks them against the selected target
+and requires matching fresh evidence; a default or inferred value without
+fresh provenance does not satisfy the constraint. The range-only router does
+not have concrete media facts and rejects intents with this requirement; use
+`Router.recommend_media` to evaluate it against an exact target.
 
 **Preferences** (soft -- used for ranking candidate pipelines):
 

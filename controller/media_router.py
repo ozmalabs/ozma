@@ -19,8 +19,14 @@ import os
 import re
 from dataclasses import dataclass, field
 from typing import Any, Optional
+from urllib.parse import urlsplit
 
 import httpx
+
+if __package__:
+    from .jellyfin_auth import jellyfin_authorization_header
+else:
+    from jellyfin_auth import jellyfin_authorization_header
 
 log = logging.getLogger("ozma.media_router")
 
@@ -30,6 +36,7 @@ UNSUPPORTED_ROOM_WORDS = (
 )
 TV_WORDS = ("tv", "television", "telly", "lounge", "living room", "living", "kodi", "here")
 MUSIC_WORDS = ("spotify", "music", "song", "album", "playlist", "radio", "podcast")
+KODI_EFFECTFUL_METHODS = {"Player.Open", "Player.PlayPause", "Player.Seek", "Player.Stop"}
 
 
 def _norm(text: str) -> str:
@@ -37,6 +44,13 @@ def _norm(text: str) -> str:
     text = re.sub(r"^(the|a|an)\s+", "", text)
     text = re.sub(r"[^\w\s]", " ", text)
     return re.sub(r"\s+", " ", text).strip()
+
+
+def _split_release_year(query: str) -> tuple[str, int | None]:
+    match = re.fullmatch(r"\s*(.+?)\s+(?:\(((?:19|20)\d{2})\)|((?:19|20)\d{2}))\s*", query)
+    if not match:
+        return query.strip(), None
+    return match[1], int(match[2] or match[3])
 
 
 @dataclass
@@ -52,6 +66,7 @@ class MediaRouterConfig:
     ha_token: str = ""
     tv_entity: str = "media_player.lounge_tv"
     default_target: str = "lounge"
+    receiver_content_origin: str = ""
 
     @classmethod
     def from_env(cls) -> "MediaRouterConfig":
@@ -67,6 +82,9 @@ class MediaRouterConfig:
             ha_token=os.environ.get("OZMA_HA_TOKEN", ""),
             tv_entity=os.environ.get("OZMA_TV_ENTITY", "media_player.lounge_tv"),
             default_target=os.environ.get("OZMA_MEDIA_TARGET_DEFAULT", "lounge"),
+            receiver_content_origin=os.environ.get(
+                "OZMA_MEDIA_RECEIVER_CONTENT_ORIGIN", ""
+            ).rstrip("/"),
         )
 
     @property
@@ -95,9 +113,12 @@ class MediaItem:
     season: int = 0
     episode: int = 0
     raw: dict[str, Any] = field(default_factory=dict)
+    match_evidence: dict[str, Any] | None = None
+    selection_evidence: dict[str, Any] | None = None
+    playback_evidence: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        item = {
             "id": self.id,
             "title": self.title,
             "year": self.year,
@@ -107,10 +128,37 @@ class MediaItem:
             "season": self.season or None,
             "episode": self.episode or None,
         }
+        evidence: dict[str, Any] = {
+            "identity": {
+                "level": "provider_reported",
+                "provider": self.source,
+                "provider_item_id": self.id,
+            },
+        }
+        if self.match_evidence is not None:
+            evidence["query_match"] = dict(self.match_evidence)
+        if self.selection_evidence is not None:
+            evidence["selection"] = dict(self.selection_evidence)
+        if self.playback_evidence is not None:
+            evidence["playback"] = dict(self.playback_evidence)
+        item["evidence"] = evidence
+        return item
 
 
 class MediaRouterError(RuntimeError):
     pass
+
+
+class KodiRpcError(MediaRouterError):
+    """Kodi returned an explicit JSON-RPC error response."""
+
+    def __init__(self, message: str, code: int | None = None) -> None:
+        super().__init__(message)
+        self.code = code
+
+
+class KodiCommandOutcomeUnknown(MediaRouterError):
+    """A Kodi effect may have happened, but its reply was not observed."""
 
 
 class MediaRouter:
@@ -131,14 +179,91 @@ class MediaRouter:
                     auth=(self.config.kodi_user, self.config.kodi_password),
                 )
         except httpx.HTTPError as exc:
-            raise MediaRouterError(f"Kodi is unreachable: {exc}") from exc
+            if method in KODI_EFFECTFUL_METHODS:
+                if method != "Player.Open":
+                    raise KodiCommandOutcomeUnknown(
+                        f"Kodi may have applied {method}; check the receiver before retrying."
+                    ) from None
+                raise KodiCommandOutcomeUnknown(
+                    "Kodi may have started playback, but its reply was lost. Check the player before retrying."
+                ) from None
+            raise MediaRouterError("Kodi is unreachable") from None
         if r.status_code == 401:
             raise MediaRouterError("Kodi rejected the configured credentials")
         if r.status_code >= 400:
+            if method in KODI_EFFECTFUL_METHODS and r.status_code >= 500:
+                if method != "Player.Open":
+                    raise KodiCommandOutcomeUnknown(
+                        f"Kodi returned a server error after {method}; check the receiver before retrying."
+                    )
+                raise KodiCommandOutcomeUnknown(
+                    "Kodi returned a server error after the playback command. Check the player before retrying."
+                )
             raise MediaRouterError(f"Kodi HTTP {r.status_code}")
-        data = r.json()
-        if "error" in data:
-            raise MediaRouterError(str(data["error"].get("message", data["error"])))
+        try:
+            data = r.json()
+        except ValueError:
+            if method in KODI_EFFECTFUL_METHODS:
+                if method != "Player.Open":
+                    raise KodiCommandOutcomeUnknown(
+                        f"Kodi returned an unreadable reply after {method}; check the receiver before retrying."
+                    ) from None
+                raise KodiCommandOutcomeUnknown(
+                    "Kodi returned an unreadable playback reply. Check the player before retrying."
+                ) from None
+            raise MediaRouterError("Kodi returned invalid JSON") from None
+        if not isinstance(data, dict):
+            if method in KODI_EFFECTFUL_METHODS:
+                if method != "Player.Open":
+                    raise KodiCommandOutcomeUnknown(
+                        f"Kodi returned an invalid reply after {method}; check the receiver before retrying."
+                    )
+                raise KodiCommandOutcomeUnknown(
+                    "Kodi returned an invalid playback reply. Check the player before retrying."
+                )
+            raise MediaRouterError("Kodi returned an invalid JSON-RPC response")
+        if (
+            data.get("jsonrpc") != "2.0"
+            or type(data.get("id")) is not int
+            or data["id"] != payload["id"]
+        ):
+            if method in KODI_EFFECTFUL_METHODS:
+                if method == "Player.Open":
+                    raise KodiCommandOutcomeUnknown(
+                        "Kodi returned an uncorrelated playback reply. Check the player before retrying."
+                    )
+                raise KodiCommandOutcomeUnknown(
+                    f"Kodi returned an uncorrelated reply after {method}; check the receiver before retrying."
+                )
+            raise MediaRouterError("Kodi returned an uncorrelated JSON-RPC response")
+        has_error = "error" in data
+        if has_error == ("result" in data):
+            if method in KODI_EFFECTFUL_METHODS:
+                if method == "Player.Open":
+                    raise KodiCommandOutcomeUnknown(
+                        "Kodi returned an invalid playback response envelope. Check the player before retrying."
+                    )
+                raise KodiCommandOutcomeUnknown(
+                    f"Kodi returned an invalid response envelope after {method}; check the receiver before retrying."
+                )
+            raise MediaRouterError("Kodi returned an invalid JSON-RPC response envelope")
+        if has_error:
+            error = data["error"]
+            if (
+                not isinstance(error, dict)
+                or type(error.get("code")) is not int
+                or not isinstance(error.get("message"), str)
+            ):
+                if method in KODI_EFFECTFUL_METHODS:
+                    if method == "Player.Open":
+                        raise KodiCommandOutcomeUnknown(
+                            "Kodi returned an invalid playback error response. Check the player before retrying."
+                        )
+                    raise KodiCommandOutcomeUnknown(
+                        f"Kodi returned an invalid error response after {method}; check the receiver before retrying."
+                    )
+                raise MediaRouterError("Kodi returned an invalid JSON-RPC error")
+            raise KodiRpcError(error["message"], error["code"])
         return data.get("result") or {}
 
     async def _ensure_tv_on(self) -> None:
@@ -155,11 +280,16 @@ class MediaRouter:
                     return
                 state = (r.json() or {}).get("state")
                 if state in ("off", "standby", "unavailable", "unknown"):
-                    await client.post(
-                        f"{self.config.ha_url}/api/services/media_player/turn_on",
-                        headers=headers,
-                        json={"entity_id": self.config.tv_entity},
-                    )
+                    try:
+                        await client.post(
+                            f"{self.config.ha_url}/api/services/media_player/turn_on",
+                            headers=headers,
+                            json={"entity_id": self.config.tv_entity},
+                        )
+                    except httpx.HTTPError:
+                        # The TV may have accepted the request before its reply
+                        # was lost; read state before treating wake as failed.
+                        log.debug("TV wake acknowledgement failed")
                     for _ in range(3):
                         await asyncio.sleep(1.0)
                         r = await client.get(
@@ -203,16 +333,120 @@ class MediaRouter:
         except MediaRouterError:
             pass
 
-    async def _wait_for_playback(self, timeout: float = 5.0) -> None:
+    async def _wait_for_playback(self, expected: MediaItem, timeout: float = 5.0) -> dict[str, Any]:
         deadline = asyncio.get_running_loop().time() + timeout
         while asyncio.get_running_loop().time() < deadline:
-            players = await self._kodi("Player.GetActivePlayers")
-            if players:
-                return
+            try:
+                players = await self._kodi("Player.GetActivePlayers")
+            except MediaRouterError:
+                # Player.Open may already have taken effect. A lost or failed
+                # readback must remain an unknown outcome, never a safe retry.
+                await asyncio.sleep(0.5)
+                continue
+            for player in players:
+                try:
+                    current = await self._kodi("Player.GetItem", {
+                        "playerid": player["playerid"], "properties": ["title"],
+                    })
+                except MediaRouterError:
+                    continue
+                observed = current.get("item") or {}
+                expected_type = "movie" if expected.kind == "movie" else "episode"
+                try:
+                    matches_id = int(observed.get("id")) == int(expected.id)
+                except (TypeError, ValueError):
+                    matches_id = False
+                if matches_id and observed.get("type") == expected_type:
+                    return {
+                        "level": "provider_readback",
+                        "provider": "kodi",
+                        "method": "Player.GetItem",
+                        "player_id": player.get("playerid"),
+                        "provider_item_id": str(observed["id"]),
+                        "media_type": observed["type"],
+                        "title": observed.get("label") or observed.get("title"),
+                        "criteria": ["provider_item_id", "media_type"],
+                    }
             await asyncio.sleep(0.5)
-        raise MediaRouterError(
-            "Kodi accepted the command but no player started; check that the "
-            "TV is on, no dialog is open, or a Jellyfin playback error is showing"
+        raise KodiCommandOutcomeUnknown(
+            f"Kodi did not confirm playback of the selected {expected.kind}; "
+            "check the active item and receiver before retrying"
+        )
+
+    async def play_granted_content(
+        self, content_url: str, ticket: str, offer_id: str,
+        target: str | None = None,
+    ) -> dict[str, Any]:
+        """Open one controller content URL using its short-lived viewer cookie."""
+        if not self.config.kodi_enabled:
+            raise MediaRouterError("Playback requires Kodi to be configured")
+        origin = self.config.receiver_content_origin
+        parsed_origin = urlsplit(origin)
+        parsed_content = urlsplit(content_url)
+        from urllib.parse import quote
+        expected_offer_path = f"/api/v1/media/offers/{quote(offer_id, safe='')}/content"
+        if (
+            not origin or parsed_origin.scheme not in {"http", "https"}
+            or not parsed_origin.netloc or parsed_origin.username or parsed_origin.password
+            or parsed_origin.path not in {"", "/"} or parsed_origin.query or parsed_origin.fragment
+            or parsed_content.scheme != parsed_origin.scheme
+            or parsed_content.netloc != parsed_origin.netloc
+            or re.fullmatch(r"/api/v1/media/offers/[^/]+/content", parsed_content.path) is None
+            or parsed_content.path != expected_offer_path
+            or parsed_content.query or parsed_content.fragment
+            or not ticket or not offer_id
+        ):
+            raise MediaRouterError("Receiver content origin is not configured safely")
+        supported, target_reason = self.resolve_target(target)
+        if not supported:
+            return {"ok": False, "reply": target_reason, "intent": "media.play"}
+
+        cookie = quote(f"ozma_media_content={ticket}", safe=".-_")
+        file_url = f"{content_url}|Cookie={cookie}"
+        await self._ensure_tv_on()
+        await self._ensure_kodi_ready()
+        try:
+            await self._kodi("Player.Open", {"item": {"file": file_url}})
+        except KodiRpcError as exc:
+            raise MediaRouterError("Kodi rejected the granted media URL") from exc
+
+        deadline = asyncio.get_running_loop().time() + 8.0
+        expected_endpoint = (parsed_content.scheme, parsed_content.netloc, expected_offer_path)
+        while asyncio.get_running_loop().time() < deadline:
+            try:
+                players = await self._kodi("Player.GetActivePlayers")
+                for player in players:
+                    if player.get("type") != "video":
+                        continue
+                    current = await self._kodi("Player.GetItem", {
+                        "playerid": player["playerid"], "properties": ["file"],
+                    })
+                    observed_url = urlsplit(
+                        str((current.get("item") or {}).get("file") or "").split("|", 1)[0]
+                    )
+                    observed_endpoint = (
+                        observed_url.scheme, observed_url.netloc, observed_url.path,
+                    )
+                    if observed_endpoint == expected_endpoint:
+                        return {
+                            "ok": True,
+                            "reply": "Playing the selected Ozma media offer on the lounge TV.",
+                            "intent": "media.play",
+                            "status": "playing",
+                            "evidence": {
+                                "level": "provider_readback",
+                                "provider": "kodi",
+                                "method": "Player.GetItem",
+                                "offer_id": offer_id,
+                                "player_id": player.get("playerid"),
+                                "criteria": ["content_endpoint_path", "video_player"],
+                            },
+                        }
+            except MediaRouterError:
+                pass
+            await asyncio.sleep(0.4)
+        raise KodiCommandOutcomeUnknown(
+            "Kodi did not confirm the granted content URL. Check the receiver before retrying."
         )
 
     # ── Jellyfin ──────────────────────────────────────────────────────────
@@ -220,7 +454,7 @@ class MediaRouter:
     async def _jellyfin(self, path: str, params: dict | None = None) -> Any:
         if not self.config.jellyfin_enabled:
             raise MediaRouterError("Jellyfin is not configured")
-        headers = {"Authorization": f'MediaBrowser Token="{self.config.jellyfin_api_key}"'}
+        headers = {"Authorization": jellyfin_authorization_header(self.config.jellyfin_api_key)}
         try:
             async with httpx.AsyncClient(timeout=10.0) as client:
                 r = await client.get(
@@ -264,6 +498,27 @@ class MediaRouter:
         ]
 
     async def search(self, query: str, kind: str = "auto", limit: int = 10) -> list[MediaItem]:
+        """Search configured providers, retaining the historical list result."""
+        return await self._search(query, kind, limit, unavailable_providers=None)
+
+    async def search_with_status(
+        self, query: str, kind: str = "auto", limit: int = 10,
+    ) -> tuple[list[MediaItem], list[str]]:
+        """Return partial results with provider availability evidence."""
+        unavailable: list[str] = []
+        items = await self._search(query, kind, limit, unavailable_providers=unavailable)
+        return items, sorted(set(unavailable))
+
+    @staticmethod
+    def _with_search_status(result: dict[str, Any], unavailable: list[str]) -> dict[str, Any]:
+        result["search_complete"] = not unavailable
+        result["unavailable_providers"] = unavailable
+        return result
+
+    async def _search(
+        self, query: str, kind: str, limit: int,
+        *, unavailable_providers: list[str] | None,
+    ) -> list[MediaItem]:
         query = query.strip()
         if not query:
             return []
@@ -273,8 +528,10 @@ class MediaRouter:
         if self.config.jellyfin_enabled:
             try:
                 items.extend(await self.search_jellyfin(query, kind, limit))
-            except MediaRouterError as exc:
-                log.warning("Jellyfin search failed: %s", exc)
+            except MediaRouterError:
+                if unavailable_providers is not None:
+                    unavailable_providers.append("jellyfin")
+                log.warning("Jellyfin search failed")
 
         # Kodi supplements/validates; it is also the playback source.
         if self.config.kodi_enabled:
@@ -329,8 +586,10 @@ class MediaRouter:
                                 raw=s,
                             )
                         )
-            except MediaRouterError as exc:
-                log.warning("Kodi search failed: %s", exc)
+            except MediaRouterError:
+                if unavailable_providers is not None:
+                    unavailable_providers.append("kodi")
+                log.warning("Kodi search failed")
 
         # If the exact multi-word query missed Kodi (e.g. "Dune Part Two" vs
         # "Dune: Part Two"), retry Kodi with the first significant word.
@@ -343,41 +602,88 @@ class MediaRouter:
                 w = word.strip(" .,!?:;-")
                 if len(w) > 2 and w.casefold() not in {"the", "and", "of", "part"}:
                     try:
-                        items.extend(await self.search(w, kind=kind, limit=limit))
+                        items.extend(await self._search(
+                            w, kind, limit, unavailable_providers=unavailable_providers,
+                        ))
                     except MediaRouterError:
-                        pass
+                        if unavailable_providers is not None:
+                            unavailable_providers.append("kodi")
                     break
 
         # De-duplicate by kind + normalized title + year. Prefer the Kodi copy:
         # Kodi is currently the playback API, so its ids are the actionable ones.
         out: list[MediaItem] = []
-        index: dict[tuple[str, str, int | None], int] = {}
+        index: dict[tuple[str, str, int | None], list[int]] = {}
         for item in items:
             key = (item.kind, _norm(item.title), item.year)
-            if key in index:
-                if item.source == "kodi" and out[index[key]].source != "kodi":
-                    out[index[key]] = item
+            matching_positions = index.get(key, [])
+            same_source = [position for position in matching_positions if out[position].source == item.source]
+            if any(out[position].id == item.id for position in same_source):
                 continue
-            index[key] = len(out)
+            if same_source:
+                # Same-provider rows with separate IDs can be separate editions.
+                index[key].append(len(out))
+            elif matching_positions:
+                # Collapse a single cross-provider duplicate, retaining Kodi's
+                # actionable ID. Multiple same-title items stay ambiguous.
+                if len(matching_positions) == 1 and item.source == "kodi":
+                    out[matching_positions[0]] = item
+                    continue
+                else:
+                    continue
+            else:
+                index[key] = [len(out)]
             out.append(item)
+        for item in out[:limit]:
+            similarity = difflib.SequenceMatcher(
+                None, _norm(query), _norm(item.title),
+            ).ratio()
+            item.match_evidence = {
+                "basis": "normalized_title_similarity",
+                "score": round(similarity, 4),
+                "score_semantics": "SequenceMatcher ratio, not a calibrated probability",
+            }
         return out[:limit]
 
     # ── Selection ─────────────────────────────────────────────────────────
 
     def _pick(self, query: str, items: list[MediaItem], kind: str) -> MediaItem | None:
+        def selected(
+            item: MediaItem, basis: str, score: float,
+            *, runner_up_score: float | None = None,
+        ) -> MediaItem:
+            item.selection_evidence = {
+                "basis": basis,
+                "score": round(score, 4),
+                "score_semantics": "normalized-title SequenceMatcher ratio, not a calibrated probability",
+                "requested_year": year,
+            }
+            if runner_up_score is not None:
+                item.selection_evidence["runner_up_score"] = round(runner_up_score, 4)
+            return item
+
         if not items:
             return None
-        q = _norm(query)
-        exact = [x for x in items if _norm(x.title) == q and (kind == "auto" or x.kind == kind)]
+        title, year = _split_release_year(query)
+        q = _norm(title)
+        exact = [x for x in items if _norm(x.title) == q and (kind == "auto" or x.kind == kind)
+                 and (year is None or x.year == year)]
         if exact:
-            return max(exact, key=lambda x: (x.source == "kodi", x.year or 0))
+            if len(exact) != 1:
+                return None
+            return selected(
+                exact[0], "exact_title_and_year" if year is not None else "exact_title",
+                1.0,
+            )
         candidates = [x for x in items if kind == "auto" or x.kind == kind]
+        if year is not None:
+            candidates = [x for x in candidates if x.year == year]
         if not candidates:
             return None
         if len(candidates) == 1:
             only = candidates[0]
             ratio = difflib.SequenceMatcher(None, q, _norm(only.title)).ratio()
-            return only if ratio >= 0.5 else None
+            return selected(only, "unique_fuzzy_title", ratio) if ratio >= 0.5 else None
         ranked = sorted(
             candidates,
             key=lambda x: (
@@ -388,7 +694,12 @@ class MediaRouter:
             reverse=True,
         )
         best = ranked[0]
-        return best if difflib.SequenceMatcher(None, q, _norm(best.title)).ratio() >= 0.7 else None
+        score = difflib.SequenceMatcher(None, q, _norm(best.title)).ratio()
+        runner_up_score = difflib.SequenceMatcher(None, q, _norm(ranked[1].title)).ratio()
+        return (
+            selected(best, "ranked_fuzzy_title", score, runner_up_score=runner_up_score)
+            if score >= 0.7 else None
+        )
 
     async def _episodes(self, series: MediaItem) -> list[MediaItem]:
         data = await self._kodi(
@@ -468,12 +779,16 @@ class MediaRouter:
 
         try:
             await self._kodi("Player.Open", params)
-        except MediaRouterError:
+        except KodiCommandOutcomeUnknown:
+            # Do not replay a possibly applied open; exact-item readback below
+            # can reconcile the lost reply without starting playback twice.
+            pass
+        except KodiRpcError:
             if "options" in params:
                 await self._kodi("Player.Open", {"item": params["item"]})
             else:
                 raise
-        await self._wait_for_playback()
+        item.playback_evidence = await self._wait_for_playback(item)
         return resume > 0
 
     # ── Public API ────────────────────────────────────────────────────────
@@ -511,7 +826,31 @@ class MediaRouter:
             search_kind = "movie"
         else:
             search_kind = "auto"
-        items = await self.search(query, kind=search_kind)
+        search_query, release_year = _split_release_year(query)
+        items, unavailable = await self.search_with_status(search_query, kind=search_kind)
+        with_search_status = lambda result: self._with_search_status(result, unavailable)
+        exact_title = _norm(search_query)
+        ambiguous_movies = [x for x in items if x.kind == "movie" and _norm(x.title) == exact_title
+                            and (release_year is None or x.year == release_year)]
+        ambiguous_series = [x for x in items if x.kind == "series" and _norm(x.title) == exact_title
+                            and (release_year is None or x.year == release_year)]
+        if kind == "auto" and ambiguous_movies and ambiguous_series:
+            return with_search_status({
+                "ok": False,
+                "reply": f"I found both a movie and a show called {search_query}. Which one do you mean?",
+                "intent": "media.play",
+                "ambiguous": True,
+                "candidates": [item.to_dict() for item in (*ambiguous_movies, *ambiguous_series)],
+            })
+        if len(ambiguous_movies) > 1 or len(ambiguous_series) > 1:
+            if len(ambiguous_movies) > 1 and len({x.year for x in ambiguous_movies}) > 1:
+                reply = f"I found more than one movie called {search_query}. Which release year do you mean?"
+            else:
+                reply = f"I found more than one match for {search_query}. Please specify the movie or show."
+            return with_search_status({
+                "ok": False, "reply": reply, "intent": "media.play", "ambiguous": True,
+                "candidates": [item.to_dict() for item in (*ambiguous_movies, *ambiguous_series)],
+            })
         # Prefer a series when the query looks like a series or the user asks for next.
         movie = self._pick(query, items, "movie")
         series = self._pick(query, items, "series")
@@ -526,11 +865,25 @@ class MediaRouter:
             episodes = await self._episodes(series)
             episode, restart = self._next_episode(episodes)
             if not episode:
-                return {
+                return with_search_status({
                     "ok": False,
                     "reply": f"I couldn't find any episodes for {series.title}.",
                     "intent": "media.play",
-                }
+                })
+            episode.selection_evidence = {
+                "basis": (
+                    "resume_unwatched_episode" if episode.resume_position > 0 and episode.playcount == 0
+                    else "first_unwatched_episode" if not restart
+                    else "first_episode_replay_all_watched"
+                ),
+                "series_provider": series.source,
+                "series_provider_item_id": series.id,
+                "episode_id": episode.id,
+                "season": episode.season,
+                "episode_number": episode.episode,
+                "resume_position_seconds": episode.resume_position,
+                "playcount": episode.playcount,
+            }
             resumed = await self._play_kodi_item(episode)
             if restart:
                 reply = (
@@ -543,31 +896,216 @@ class MediaRouter:
                     f"S{episode.season:02d}E{episode.episode:02d} — {episode.title} "
                     f"on the lounge TV."
                 )
-            return {
+            return with_search_status({
                 "ok": True,
                 "reply": reply,
                 "intent": "media.play",
                 "item": episode.to_dict(),
                 "series": series.to_dict(),
                 "resumed": resumed,
-            }
+            })
 
         movie = movie or self._pick(query, items, "movie")
         if not movie:
-            return {
+            if unavailable:
+                return with_search_status({
+                    "ok": False,
+                    "reply": "I couldn't complete the library search because a media provider is unavailable. Check provider health and try again.",
+                    "intent": "media.play",
+                    "status": "search_incomplete",
+                })
+            return with_search_status({
                 "ok": False,
                 "reply": f"I couldn't find a movie or show called '{query}' in the library.",
                 "intent": "media.play",
-            }
+            })
         resumed = await self._play_kodi_item(movie)
         title = f"{movie.title} ({movie.year})" if movie.year else movie.title
-        return {
+        return with_search_status({
             "ok": True,
             "reply": f"{'Resuming' if resumed else 'Playing'} {title} on the lounge TV.",
             "intent": "media.play",
             "item": movie.to_dict(),
             "resumed": resumed,
-        }
+        })
+
+    @staticmethod
+    def _seconds_from_kodi_time(value: Any) -> float | None:
+        if not isinstance(value, dict):
+            return None
+        parts = [value.get("hours", 0), value.get("minutes", 0), value.get("seconds", 0)]
+        if any(isinstance(part, bool) or not isinstance(part, (int, float)) for part in parts):
+            return None
+        milliseconds = value.get("milliseconds", 0)
+        if isinstance(milliseconds, bool) or not isinstance(milliseconds, (int, float)):
+            return None
+        return float(parts[0]) * 3600 + float(parts[1]) * 60 + float(parts[2]) + float(milliseconds) / 1000
+
+    async def control(
+        self,
+        action: str,
+        *,
+        target: str | None = None,
+        position_seconds: int | None = None,
+        offer_id: str | None = None,
+        expected_content_url: str | None = None,
+    ) -> dict[str, Any]:
+        """Control one active Kodi video player and confirm the resulting state."""
+        if not self.config.kodi_enabled:
+            raise MediaRouterError("Kodi is not configured")
+        if action not in {"pause", "resume", "seek", "stop"}:
+            raise MediaRouterError("Kodi control action is unsupported")
+        if action == "seek":
+            if (
+                isinstance(position_seconds, bool)
+                or not isinstance(position_seconds, int)
+                or position_seconds < 0
+            ):
+                raise MediaRouterError("Seek position must be a non-negative whole number of seconds")
+        elif position_seconds is not None:
+            raise MediaRouterError("Seek position is only valid for the seek action")
+
+        supported, target_reason = self.resolve_target(target)
+        if not supported:
+            return {"ok": False, "status": "unsupported_target", "reply": target_reason}
+
+        players = await self._kodi("Player.GetActivePlayers")
+        video_players = [player for player in players if player.get("type") == "video"]
+        if not video_players:
+            return {"ok": False, "status": "no_active_video", "action": action}
+        if len(video_players) != 1:
+            return {"ok": False, "status": "ambiguous_active_video", "action": action}
+        player_id = video_players[0].get("playerid")
+        if isinstance(player_id, bool) or not isinstance(player_id, int):
+            raise MediaRouterError("Kodi active player identity is malformed")
+
+        item_result = await self._kodi(
+            "Player.GetItem", {
+                "playerid": player_id, "properties": ["title", "file"],
+            },
+        )
+        item = item_result.get("item") if isinstance(item_result, dict) else None
+        if not isinstance(item, dict):
+            raise MediaRouterError("Kodi active video item identity is unavailable")
+        if expected_content_url is not None:
+            expected = urlsplit(expected_content_url)
+            observed = urlsplit(str(item.get("file") or "").split("|", 1)[0])
+            if (
+                not offer_id or expected.query or expected.fragment
+                or (observed.scheme, observed.netloc, observed.path)
+                != (expected.scheme, expected.netloc, expected.path)
+            ):
+                raise MediaRouterError("Active Kodi video does not match the granted offer")
+        elif item.get("type") not in {"movie", "episode"}:
+            raise MediaRouterError("Kodi active video item identity is unavailable")
+        media_type = item.get("type") if item.get("type") in {"movie", "episode"} else "granted_offer"
+        initial = await self._kodi(
+            "Player.GetProperties", {"playerid": player_id, "properties": ["time", "totaltime", "speed"]},
+        )
+        initial_position = self._seconds_from_kodi_time(initial.get("time"))
+        total = self._seconds_from_kodi_time(initial.get("totaltime"))
+        speed = initial.get("speed")
+
+        effect_outcome_unknown = False
+        if action == "seek":
+            if total is not None and position_seconds is not None and position_seconds > total:
+                raise MediaRouterError("Seek position exceeds the active item's duration")
+            assert position_seconds is not None
+            try:
+                await self._kodi(
+                    "Player.Seek", {
+                        "playerid": player_id,
+                        "value": {"time": {
+                            "hours": position_seconds // 3600,
+                            "minutes": (position_seconds % 3600) // 60,
+                            "seconds": position_seconds % 60,
+                        }},
+                    },
+                )
+            except KodiCommandOutcomeUnknown:
+                effect_outcome_unknown = True
+        elif action in {"pause", "resume"}:
+            should_pause = action == "pause"
+            is_paused = speed == 0
+            if should_pause != is_paused:
+                try:
+                    await self._kodi(
+                        "Player.PlayPause", {"playerid": player_id, "play": not should_pause},
+                    )
+                except KodiCommandOutcomeUnknown:
+                    effect_outcome_unknown = True
+        else:
+            try:
+                await self._kodi("Player.Stop", {"playerid": player_id})
+            except KodiCommandOutcomeUnknown:
+                effect_outcome_unknown = True
+
+        deadline = asyncio.get_running_loop().time() + 4.0
+        if action == "stop":
+            while asyncio.get_running_loop().time() < deadline:
+                try:
+                    active = await self._kodi("Player.GetActivePlayers")
+                except MediaRouterError:
+                    raise KodiCommandOutcomeUnknown(
+                        "Kodi may have stopped playback, but active-player readback failed; check before retrying."
+                    ) from None
+                if not active:
+                    return {
+                        "ok": True, "status": "stopped", "action": action,
+                        "evidence": {
+                            "level": "provider_readback", "provider": "kodi",
+                            "method": "Player.GetActivePlayers", "active_players": 0,
+                            "provider_item_id": str(item.get("id", "")),
+                            "media_type": media_type,
+                            **({"offer_id": offer_id} if offer_id else {}),
+                        },
+                    }
+                if effect_outcome_unknown:
+                    raise KodiCommandOutcomeUnknown(
+                        "Kodi may have stopped playback, but it remains active; check before retrying."
+                    )
+                await asyncio.sleep(0.25)
+        else:
+            while asyncio.get_running_loop().time() < deadline:
+                try:
+                    observed = await self._kodi(
+                        "Player.GetProperties",
+                        {"playerid": player_id, "properties": ["time", "totaltime", "speed"]},
+                    )
+                except MediaRouterError:
+                    raise KodiCommandOutcomeUnknown(
+                        f"Kodi may have applied {action}, but player readback failed; check before retrying."
+                    ) from None
+                observed_position = self._seconds_from_kodi_time(observed.get("time"))
+                observed_speed = observed.get("speed")
+                matches = (
+                    observed_speed == 0 if action == "pause" else
+                    observed_speed > 0 if action == "resume" and isinstance(observed_speed, (int, float)) else
+                    observed_position is not None and position_seconds is not None
+                    and abs(observed_position - position_seconds) <= 2.0
+                )
+                if matches:
+                    return {
+                        "ok": True, "status": "confirmed", "action": action,
+                        "evidence": {
+                            "level": "provider_readback", "provider": "kodi",
+                            "method": "Player.GetProperties",
+                            "provider_item_id": str(item.get("id", "")),
+                            "media_type": media_type,
+                            **({"offer_id": offer_id} if offer_id else {}),
+                            "position_seconds": observed_position,
+                            "speed": observed_speed,
+                            "previous_position_seconds": initial_position,
+                        },
+                    }
+                if effect_outcome_unknown:
+                    raise KodiCommandOutcomeUnknown(
+                        f"Kodi may have applied {action}, but one state readback did not confirm it; check before retrying."
+                    )
+                await asyncio.sleep(0.25)
+        raise KodiCommandOutcomeUnknown(
+            f"Kodi did not confirm {action}; check the active player before retrying."
+        )
 
     async def health(self) -> dict[str, Any]:
         result: dict[str, Any] = {

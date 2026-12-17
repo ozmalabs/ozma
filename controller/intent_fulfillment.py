@@ -54,6 +54,7 @@ class Status(StrEnum):
     NOT_FOUND = "not_found"
     UNAVAILABLE = "unavailable"
     REJECTED = "rejected"
+    LAUNCHED = "launched"
     UNKNOWN = "unknown"
     FULFILLED = "fulfilled"
 

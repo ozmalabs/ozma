@@ -1,0 +1,2356 @@
+{
+  "schema": "org.ozma.controller-capability/1",
+  "manifest": {
+    "id": "media",
+    "version": "0.1.0",
+    "contract": {
+      "major": 1,
+      "minor": 2
+    },
+    "implementation": "python-process",
+    "origin": {
+      "kind": "in-tree"
+    },
+    "entrypoint": "controller.media_catalog_runtime",
+    "worker_group": "legacy",
+    "provides": [
+      {
+        "contract": "org.ozma.controller.media",
+        "major": 1,
+        "minor": 0
+      }
+    ],
+    "requires": [
+      {
+        "contract": "org.ozma.controller.core",
+        "major": 1,
+        "min_minor": 4,
+        "methods": [
+          "secrets.close",
+          "secrets.open",
+          "secrets.unseal",
+          "settings.get",
+          "users.authenticate",
+          "users.get"
+        ]
+      },
+      {
+        "contract": "org.ozma.controller.video-streams",
+        "major": 1,
+        "min_minor": 0
+      }
+    ],
+    "routes": [
+      {
+        "id": "branding.configuration.public",
+        "path": "/Branding/Configuration",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http"
+      },
+      {
+        "id": "displaypreferences.preference_id.public",
+        "path": "/DisplayPreferences/{preference_id}",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "items.public",
+        "path": "/Items",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "items.filters.public",
+        "path": "/Items/Filters",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "items.filters2.public",
+        "path": "/Items/Filters2",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "items.latest.public",
+        "path": "/Items/Latest",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "items.item_id.public",
+        "path": "/Items/{item_id}",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "items.item_id.ancestors.public",
+        "path": "/Items/{item_id}/Ancestors",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "items.item_id.collections.public",
+        "path": "/Items/{item_id}/Collections",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "items.item_id.images.image_type.public",
+        "path": "/Items/{item_id}/Images/{image_type}",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "items.item_id.images.image_type.image_index.public",
+        "path": "/Items/{item_id}/Images/{image_type}/{image_index}",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "items.item_id.playbackinfo.public",
+        "path": "/Items/{item_id}/PlaybackInfo",
+        "methods": [
+          "POST"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "timeout_ms": 300000,
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "items.item_id.similar.public",
+        "path": "/Items/{item_id}/Similar",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "items.item_id.thememedia.public",
+        "path": "/Items/{item_id}/ThemeMedia",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "playback.bitratetest.public",
+        "path": "/Playback/BitrateTest",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "quickconnect.enabled.public",
+        "path": "/QuickConnect/Enabled",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http"
+      },
+      {
+        "id": "sessions.public",
+        "path": "/Sessions",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "sessions.capabilities.full.public",
+        "path": "/Sessions/Capabilities/Full",
+        "methods": [
+          "POST"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "sessions.logout.public",
+        "path": "/Sessions/Logout",
+        "methods": [
+          "POST"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "sessions.playing.public",
+        "path": "/Sessions/Playing",
+        "methods": [
+          "POST"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "sessions.playing.progress.public",
+        "path": "/Sessions/Playing/Progress",
+        "methods": [
+          "POST"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "sessions.playing.stopped.public",
+        "path": "/Sessions/Playing/Stopped",
+        "methods": [
+          "POST"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "shows.nextup.public",
+        "path": "/Shows/NextUp",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "studios.public",
+        "path": "/Studios",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "syncplay.list.public",
+        "path": "/SyncPlay/List",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "system.endpoint.public",
+        "path": "/System/Endpoint",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "system.info.public",
+        "path": "/System/Info",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "system.info.public.public",
+        "path": "/System/Info/Public",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http"
+      },
+      {
+        "id": "useritems.resume.public",
+        "path": "/UserItems/Resume",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "useritems.item_id.userdata.public",
+        "path": "/UserItems/{item_id}/UserData",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "userviews.public",
+        "path": "/UserViews",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "users.authenticatebyname.public.b5213d",
+        "path": "/Users/AuthenticateByName",
+        "methods": [
+          "POST"
+        ],
+        "auth": "none",
+        "kind": "http"
+      },
+      {
+        "id": "users.me.public",
+        "path": "/Users/Me",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "users.public.public.e5ef06",
+        "path": "/Users/Public",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http"
+      },
+      {
+        "id": "users.authenticatebyname.public.b3d2ad",
+        "path": "/Users/authenticatebyname",
+        "methods": [
+          "POST"
+        ],
+        "auth": "none",
+        "kind": "http"
+      },
+      {
+        "id": "users.user_id.public",
+        "path": "/Users/{user_id}",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "users.user_id.items.public",
+        "path": "/Users/{user_id}/Items",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "users.user_id.items.item_id.public",
+        "path": "/Users/{user_id}/Items/{item_id}",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "users.user_id.items.item_id.intros.public",
+        "path": "/Users/{user_id}/Items/{item_id}/Intros",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "users.user_id.items.item_id.userdata.public",
+        "path": "/Users/{user_id}/Items/{item_id}/UserData",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "users.user_id.views.public",
+        "path": "/Users/{user_id}/Views",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "videos.item_id.hls.play_session_id.hls_session_id.asset.7c5c61c9",
+        "path": "/Videos/{item_id}/hls/{play_session_id}/{hls_session_id}/{asset_path:path}",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "timeout_ms": 300000,
+        "credential": {
+          "kind": "jellyfin_stream",
+          "sources": [
+            {
+              "in": "query",
+              "name": "api_key"
+            }
+          ]
+        }
+      },
+      {
+        "id": "videos.item_id.stream.public",
+        "path": "/Videos/{item_id}/stream",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "timeout_ms": 300000,
+        "credential": {
+          "kind": "jellyfin_stream",
+          "sources": [
+            {
+              "in": "query",
+              "name": "api_key"
+            },
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "media.acquisitions.read",
+        "path": "/api/v1/media/acquisitions",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "media.catalog.artwork.entity_type.entity_id.image_type..1cf2107a",
+        "path": "/api/v1/media/catalog/artwork/{entity_type}/{entity_id}/{image_type}/{image_index}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "media.catalog.browse.read",
+        "path": "/api/v1/media/catalog/browse",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "media.catalog.collections.read",
+        "path": "/api/v1/media/catalog/collections",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "media.catalog.collections.collection_id.members.read",
+        "path": "/api/v1/media/catalog/collections/{collection_id}/members",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "media.catalog.identity-candidates.media_type.namespace..374c08b5",
+        "path": "/api/v1/media/catalog/identity-candidates/{media_type}/{namespace}/{external_id}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "media.catalog.items.provider.provider_item_id.read",
+        "path": "/api/v1/media/catalog/items/{provider}/{provider_item_id}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "media.catalog.items.provider.provider_item_id.identity.write",
+        "path": "/api/v1/media/catalog/items/{provider}/{provider_item_id}/identity",
+        "methods": [
+          "PUT"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "media.catalog.items.provider.provider_item_id.metadata.write",
+        "path": "/api/v1/media/catalog/items/{provider}/{provider_item_id}/metadata",
+        "methods": [
+          "PUT"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "media.catalog.library-access.read",
+        "path": "/api/v1/media/catalog/library-access",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "media.catalog.search.read",
+        "path": "/api/v1/media/catalog/search",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "media.control.write",
+        "path": "/api/v1/media/control",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "media.discovery.seerr.read",
+        "path": "/api/v1/media/discovery/seerr",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "media.health.admin",
+        "path": "/api/v1/media/health",
+        "methods": [
+          "GET"
+        ],
+        "scope": "admin",
+        "kind": "http"
+      },
+      {
+        "id": "media.hls.session_id.write",
+        "path": "/api/v1/media/hls/{session_id}",
+        "methods": [
+          "DELETE"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "media.hls.session_id.asset_path.read",
+        "path": "/api/v1/media/hls/{session_id}/{asset_path:path}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http",
+        "timeout_ms": 300000
+      },
+      {
+        "id": "media.offers.select.read",
+        "path": "/api/v1/media/offers/select",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "media.offers.offer_id.content.read",
+        "path": "/api/v1/media/offers/{offer_id}/content",
+        "methods": [
+          "GET",
+          "HEAD"
+        ],
+        "scope": "read",
+        "kind": "http",
+        "timeout_ms": 300000
+      },
+      {
+        "id": "media.offers.offer_id.content-ticket.read",
+        "path": "/api/v1/media/offers/{offer_id}/content-ticket",
+        "methods": [
+          "POST"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "media.offers.offer_id.hls.write",
+        "path": "/api/v1/media/offers/{offer_id}/hls",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http",
+        "timeout_ms": 300000
+      },
+      {
+        "id": "media.offers.offer_id.play.write",
+        "path": "/api/v1/media/offers/{offer_id}/play",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "media.offers.offer_id.tracks.read",
+        "path": "/api/v1/media/offers/{offer_id}/tracks",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "media.optimization-policies.read",
+        "path": "/api/v1/media/optimization-policies",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "media.optimization-policies.policy_id.write",
+        "path": "/api/v1/media/optimization-policies/{policy_id}",
+        "methods": [
+          "PUT"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "media.placement-jobs.read",
+        "path": "/api/v1/media/placement-jobs",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "media.placement-jobs.job_id.cancel.write",
+        "path": "/api/v1/media/placement-jobs/{job_id}/cancel",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "media.placement-policies.read",
+        "path": "/api/v1/media/placement-policies",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "media.placement-policies.policy_id.write",
+        "path": "/api/v1/media/placement-policies/{policy_id}",
+        "methods": [
+          "PUT"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "media.play.write",
+        "path": "/api/v1/media/play",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "media.progress.read",
+        "path": "/api/v1/media/progress",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "media.progress.write",
+        "path": "/api/v1/media/progress",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "media.search.read",
+        "path": "/api/v1/media/search",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "media.watchlist.read",
+        "path": "/api/v1/media/watchlist",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "media.watchlist.write",
+        "path": "/api/v1/media/watchlist",
+        "methods": [
+          "POST",
+          "DELETE"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "media.workflows.jobs.read",
+        "path": "/api/v1/media/workflows/jobs",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "media.workflows.jobs.write",
+        "path": "/api/v1/media/workflows/jobs",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "media.workflows.jobs.job_id.read",
+        "path": "/api/v1/media/workflows/jobs/{job_id}",
+        "methods": [
+          "GET"
+        ],
+        "scope": "read",
+        "kind": "http"
+      },
+      {
+        "id": "media.workflows.jobs.job_id.cancel.write",
+        "path": "/api/v1/media/workflows/jobs/{job_id}/cancel",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "media.workflows.jobs.job_id.dispatch.write",
+        "path": "/api/v1/media/workflows/jobs/{job_id}/dispatch",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "media.workflows.jobs.job_id.reconsider.write",
+        "path": "/api/v1/media/workflows/jobs/{job_id}/reconsider",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "media.workflows.jobs.job_id.resume.write",
+        "path": "/api/v1/media/workflows/jobs/{job_id}/resume",
+        "methods": [
+          "POST"
+        ],
+        "scope": "write",
+        "kind": "http"
+      },
+      {
+        "id": "emby.branding.configuration.public",
+        "path": "/emby/Branding/Configuration",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http"
+      },
+      {
+        "id": "emby.displaypreferences.preference_id.public",
+        "path": "/emby/DisplayPreferences/{preference_id}",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "emby.items.public",
+        "path": "/emby/Items",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "emby.items.filters.public",
+        "path": "/emby/Items/Filters",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "emby.items.filters2.public",
+        "path": "/emby/Items/Filters2",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "emby.items.latest.public",
+        "path": "/emby/Items/Latest",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "emby.items.item_id.public",
+        "path": "/emby/Items/{item_id}",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "emby.items.item_id.ancestors.public",
+        "path": "/emby/Items/{item_id}/Ancestors",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "emby.items.item_id.collections.public",
+        "path": "/emby/Items/{item_id}/Collections",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "emby.items.item_id.images.image_type.public",
+        "path": "/emby/Items/{item_id}/Images/{image_type}",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "emby.items.item_id.images.image_type.image_index.public",
+        "path": "/emby/Items/{item_id}/Images/{image_type}/{image_index}",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "emby.items.item_id.playbackinfo.public",
+        "path": "/emby/Items/{item_id}/PlaybackInfo",
+        "methods": [
+          "POST"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "timeout_ms": 300000,
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "emby.items.item_id.similar.public",
+        "path": "/emby/Items/{item_id}/Similar",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "emby.items.item_id.thememedia.public",
+        "path": "/emby/Items/{item_id}/ThemeMedia",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "emby.playback.bitratetest.public",
+        "path": "/emby/Playback/BitrateTest",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "emby.quickconnect.enabled.public",
+        "path": "/emby/QuickConnect/Enabled",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http"
+      },
+      {
+        "id": "emby.sessions.public",
+        "path": "/emby/Sessions",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "emby.sessions.capabilities.full.public",
+        "path": "/emby/Sessions/Capabilities/Full",
+        "methods": [
+          "POST"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "emby.sessions.logout.public",
+        "path": "/emby/Sessions/Logout",
+        "methods": [
+          "POST"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "emby.sessions.playing.public",
+        "path": "/emby/Sessions/Playing",
+        "methods": [
+          "POST"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "emby.sessions.playing.progress.public",
+        "path": "/emby/Sessions/Playing/Progress",
+        "methods": [
+          "POST"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "emby.sessions.playing.stopped.public",
+        "path": "/emby/Sessions/Playing/Stopped",
+        "methods": [
+          "POST"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "emby.shows.nextup.public",
+        "path": "/emby/Shows/NextUp",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "emby.studios.public",
+        "path": "/emby/Studios",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "emby.syncplay.list.public",
+        "path": "/emby/SyncPlay/List",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "emby.system.endpoint.public",
+        "path": "/emby/System/Endpoint",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "emby.system.info.public",
+        "path": "/emby/System/Info",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "emby.system.info.public.public",
+        "path": "/emby/System/Info/Public",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http"
+      },
+      {
+        "id": "emby.useritems.resume.public",
+        "path": "/emby/UserItems/Resume",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "emby.useritems.item_id.userdata.public",
+        "path": "/emby/UserItems/{item_id}/UserData",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "emby.userviews.public",
+        "path": "/emby/UserViews",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "emby.users.authenticatebyname.public.ffde80",
+        "path": "/emby/Users/AuthenticateByName",
+        "methods": [
+          "POST"
+        ],
+        "auth": "none",
+        "kind": "http"
+      },
+      {
+        "id": "emby.users.me.public",
+        "path": "/emby/Users/Me",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "emby.users.public.public",
+        "path": "/emby/Users/Public",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http"
+      },
+      {
+        "id": "emby.users.authenticatebyname.public.f2d44d",
+        "path": "/emby/Users/authenticatebyname",
+        "methods": [
+          "POST"
+        ],
+        "auth": "none",
+        "kind": "http"
+      },
+      {
+        "id": "emby.users.user_id.public",
+        "path": "/emby/Users/{user_id}",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "emby.users.user_id.items.public",
+        "path": "/emby/Users/{user_id}/Items",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "emby.users.user_id.items.item_id.public",
+        "path": "/emby/Users/{user_id}/Items/{item_id}",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "emby.users.user_id.items.item_id.intros.public",
+        "path": "/emby/Users/{user_id}/Items/{item_id}/Intros",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "emby.users.user_id.items.item_id.userdata.public",
+        "path": "/emby/Users/{user_id}/Items/{item_id}/UserData",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "emby.users.user_id.views.public",
+        "path": "/emby/Users/{user_id}/Views",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "credential": {
+          "kind": "jellyfin_token",
+          "sources": [
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "emby.videos.item_id.hls.play_session_id.hls_session_id..6c5a2ffc",
+        "path": "/emby/Videos/{item_id}/hls/{play_session_id}/{hls_session_id}/{asset_path:path}",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "timeout_ms": 300000,
+        "credential": {
+          "kind": "jellyfin_stream",
+          "sources": [
+            {
+              "in": "query",
+              "name": "api_key"
+            }
+          ]
+        }
+      },
+      {
+        "id": "emby.videos.item_id.stream.public",
+        "path": "/emby/Videos/{item_id}/stream",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http",
+        "timeout_ms": 300000,
+        "credential": {
+          "kind": "jellyfin_stream",
+          "sources": [
+            {
+              "in": "query",
+              "name": "api_key"
+            },
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      {
+        "id": "users.public.public.c18365",
+        "path": "/users/public",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "kind": "http"
+      }
+    ],
+    "events": {
+      "publish": [],
+      "subscribe": []
+    },
+    "resources": [
+      {
+        "id": "settings",
+        "kind": "setting",
+        "name": "media",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "media-index",
+        "kind": "storage",
+        "name": "media/index",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "jellyfin-compat-state",
+        "kind": "storage",
+        "name": "media/jellyfin-compat",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "hls-packages",
+        "kind": "storage",
+        "name": "media/hls",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "artwork",
+        "kind": "storage",
+        "name": "media/artwork",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "library-sources",
+        "kind": "storage",
+        "name": "media/library-sources",
+        "use": "shared",
+        "share_within": "mesh",
+        "access": "read"
+      },
+      {
+        "id": "placement-sources",
+        "kind": "storage",
+        "name": "media/placement-sources",
+        "use": "shared",
+        "share_within": "mesh",
+        "access": "read"
+      },
+      {
+        "id": "placement-staging",
+        "kind": "storage",
+        "name": "media/placement-staging",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "placement-destination",
+        "kind": "storage",
+        "name": "media/placement-destination",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "nvenc",
+        "kind": "device",
+        "name": "/dev/nvidia* (nvidia0..N, nvidiactl, nvidia-uvm)",
+        "use": "shared",
+        "share_within": "mesh",
+        "access": "read-write"
+      },
+      {
+        "id": "jellyfin-api-key",
+        "kind": "secret",
+        "name": "media.jellyfin-api-key",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "jellyfin-admin-api-key",
+        "kind": "secret",
+        "name": "media.jellyfin-admin-api-key",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "seerr-api-key",
+        "kind": "secret",
+        "name": "media.seerr-api-key",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "radarr-api-key",
+        "kind": "secret",
+        "name": "media.radarr-api-key",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "kodi-credentials",
+        "kind": "secret",
+        "name": "media.kodi-credentials",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "home-assistant-token",
+        "kind": "secret",
+        "name": "media.home-assistant-token",
+        "use": "exclusive",
+        "access": "read"
+      },
+      {
+        "id": "content-ticket-key",
+        "kind": "secret",
+        "name": "media.content-ticket-key",
+        "use": "exclusive",
+        "access": "read-write"
+      },
+      {
+        "id": "jellyfin",
+        "kind": "network",
+        "name": "Jellyfin server API (catalog, search, PlaybackInfo, admin)",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "media-jellyfin"
+        }
+      },
+      {
+        "id": "seerr",
+        "kind": "network",
+        "name": "Seerr API",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "media-seerr"
+        }
+      },
+      {
+        "id": "radarr",
+        "kind": "network",
+        "name": "Radarr queue API (GET only)",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "media-radarr"
+        }
+      },
+      {
+        "id": "kodi",
+        "kind": "network",
+        "name": "Kodi receivers (JSON-RPC)",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "media-kodi"
+        }
+      },
+      {
+        "id": "home-assistant",
+        "kind": "network",
+        "name": "Home Assistant API (TV power entity)",
+        "use": "exclusive",
+        "access": "read-write",
+        "egress": {
+          "profile": "media-home-assistant"
+        }
+      }
+    ],
+    "dispatch": {
+      "template": {
+        "id": "controller.media",
+        "revision": "1"
+      },
+      "instance_key": "singleton"
+    }
+  }
+}

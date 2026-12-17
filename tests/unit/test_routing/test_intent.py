@@ -48,11 +48,36 @@ class TestConstraints:
         assert d["max_hops"] == 4
         assert d["encryption"] == "preferred"
 
+    def test_to_dict_includes_concrete_hard_media_properties(self):
+        c = Constraints(required_media_properties={"hdr_format": "hdr10", "bit_depth": 10})
+        assert c.to_dict()["required_media_properties"] == {
+            "hdr_format": "hdr10", "bit_depth": 10,
+        }
+
+    def test_intersect_unions_compatible_hard_media_properties(self):
+        result = Constraints(required_media_properties={"hdr_format": "hdr10"}).intersect(
+            Constraints(required_media_properties={"bit_depth": 10}),
+        )
+        assert result.required_media_properties == {"hdr_format": "hdr10", "bit_depth": 10}
+
+    def test_intersect_rejects_conflicting_hard_media_properties(self):
+        with pytest.raises(ValueError, match="Conflicting hard media property"):
+            Constraints(required_media_properties={"hdr_format": "hdr10"}).intersect(
+                Constraints(required_media_properties={"hdr_format": "hlg"}),
+            )
+
     def test_intersect_picks_stricter_latency(self):
         a = Constraints(max_latency_ms=100.0)
         b = Constraints(max_latency_ms=50.0)
         r = a.intersect(b)
         assert r.max_latency_ms == 50.0
+
+    def test_intersect_picks_stricter_transform_loss_budget(self):
+        a = Constraints(max_quality_loss=0.4)
+        b = Constraints(max_quality_loss=0.2)
+        r = a.intersect(b)
+        assert r.max_quality_loss == 0.2
+        assert r.to_dict()["max_quality_loss"] == 0.2
 
     def test_intersect_picks_none_when_one_is_none(self):
         a = Constraints(max_latency_ms=100.0)

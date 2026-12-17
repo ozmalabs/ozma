@@ -1,0 +1,83 @@
+{
+  "cases": [
+    {
+      "id": "recovery.lost-post-reconciled",
+      "input": {
+        "movie": {
+          "title": "Example Movie",
+          "tmdb_id": 123,
+          "year": "2020"
+        },
+        "post_reply": "lost",
+        "status_readback": "requested"
+      },
+      "result": {
+        "message": "Seerr now reports this movie as requested or available. I won't submit it again.",
+        "post_calls": 1,
+        "request_id": "request-42",
+        "status": "requested",
+        "status_read_calls": 2
+      }
+    },
+    {
+      "id": "recovery.lost-post-remains-unknown",
+      "input": {
+        "movie": {
+          "title": "Example Movie",
+          "tmdb_id": 123,
+          "year": "2020"
+        },
+        "post_reply": "lost",
+        "status_readback": "absent"
+      },
+      "result": {
+        "message": "I couldn't confirm that Seerr accepted the request. Check Seerr before retrying.",
+        "post_calls": 1,
+        "request_id": null,
+        "status": "unknown",
+        "status_read_calls": 2
+      }
+    },
+    {
+      "id": "recovery.lost-post-status-unavailable",
+      "input": {
+        "movie": {
+          "title": "Example Movie",
+          "tmdb_id": 123,
+          "year": "2020"
+        },
+        "post_reply": "lost",
+        "status_readback": "provider_error"
+      },
+      "result": {
+        "message": "I couldn't confirm that Seerr accepted the request. Check Seerr before retrying.",
+        "post_calls": 1,
+        "request_id": null,
+        "status": "unknown",
+        "status_read_calls": 2
+      }
+    },
+    {
+      "id": "recovery.definite-request-rejection",
+      "input": {
+        "movie": {
+          "title": "Example Movie",
+          "tmdb_id": 123,
+          "year": "2020"
+        },
+        "post_reply": "http_400",
+        "status_readback": "not-read-after-rejection"
+      },
+      "result": {
+        "message": "Seerr rejected the request (HTTP 400); it was not accepted.",
+        "post_calls": 1,
+        "request_id": null,
+        "status": "rejected",
+        "status_read_calls": 1
+      }
+    }
+  ],
+  "controller_inventory_sha256": "f1c5021806f7c2fcc98ee5a10deddd07df59c7c36042c3ae66db1ac95d483b07",
+  "fixture_set": "request-recovery",
+  "schema": "org.ozma.controller-migration.media-m0-fixtures/1"
+}

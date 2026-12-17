@@ -159,6 +159,7 @@ def repository_baseline_contracts() -> tuple[ProviderContract, ...]:
         auth_scopes: tuple[str, ...] = (),
         state_authority: str | None = None,
         update_mode: UpdateMode = UpdateMode.request,
+        poll_interval_seconds: float | None = None,
         limitations: tuple[str, ...] = (),
     ) -> ProviderCapability:
         return ProviderCapability(
@@ -168,6 +169,7 @@ def repository_baseline_contracts() -> tuple[ProviderContract, ...]:
             auth_scopes=auth_scopes,
             state_authority=state_authority,
             update_mode=update_mode,
+            poll_interval_seconds=poll_interval_seconds,
             limitations=limitations,
             evidence=(CapabilityEvidence(EvidenceKind.repository, reference),),
         )
@@ -176,9 +178,10 @@ def repository_baseline_contracts() -> tuple[ProviderContract, ...]:
         ProviderContract("jellyfin", "repository-baseline-1", (
             capability("search", CapabilityStatus.supported, "controller/media_router.py:search_jellyfin",
                        media_types=("movie", "series", "episode"), auth_scopes=("catalog.read",)),
-            capability("read_catalog", CapabilityStatus.limited, "controller/media_router.py:search_jellyfin",
+            capability("read_catalog", CapabilityStatus.supported, "controller/jellyfin_catalog.py:JellyfinCatalogAdapter",
                        media_types=("movie", "series", "episode"), auth_scopes=("catalog.read",),
-                       state_authority="jellyfin", limitations=("Interactive query only; no durable index or sync cursor.",)),
+                       state_authority="jellyfin", update_mode=UpdateMode.cursor,
+                       limitations=("Read-only, viewer-scoped full and timestamp-filtered sync; live filter, cadence, production load, and two-centre offer qualification remain open.",)),
             capability("read_availability", CapabilityStatus.limited, "controller/voice_jellyfin.py:movie_available",
                        media_types=("movie",), auth_scopes=("availability.read",), state_authority="jellyfin",
                        limitations=("TMDB identity check for movie availability only.",)),
@@ -214,5 +217,12 @@ def repository_baseline_contracts() -> tuple[ProviderContract, ...]:
         ProviderContract("plex", "repository-baseline-1", (
             capability("read_catalog", CapabilityStatus.unsupported, "controller/integrations/media.py:PlexClient.status",
                        auth_scopes=("catalog.read",), limitations=("Status method is a placeholder; no API call is implemented.",)),
+        )),
+        ProviderContract("ffmpeg", "repository-baseline-1", (
+            capability("transcode", CapabilityStatus.limited,
+                       "controller/routing/ffmpeg_provider.py:discover_ffmpeg_build",
+                       media_types=("video", "audio"), auth_scopes=("local.execute",),
+                       state_authority="selected FFmpeg build",
+                       limitations=("Verified remux, video encode, audio encode, and narrow 8-bit SDR colorspace fixtures; no HDR transform, broad pixel-reference or perceptual quality qualification, tone mapping, subtitle rendering, hardware path, or live capacity reservation.",)),
         )),
     )
