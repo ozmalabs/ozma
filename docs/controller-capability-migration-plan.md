@@ -815,6 +815,24 @@ client header.
 
 **Auth-time edge boundary regression (2026-12-17):** the ABI 1.5 optional browser-session edge test now supplies a client `authenticated_at_ms` header alongside both a session with verified evidence and one without. The forwarded timestamp remains the core session record's exact value in the first case; the second retains the valid user principal but omits the timestamp. Neither client value is trusted or used to synthesize evidence. Verified after the final test edit with `CARGO_BUILD_JOBS=1 cargo test -p ozma-capability --test host_r5 abi_1_4_edge_features` (1 passed), `CARGO_BUILD_JOBS=1 cargo test -p ozma-controller-auth sessions_create_enforces_contract_and_single_authority` (1 passed), `rustfmt --edition 2021 --check --config skip_children=true ozma-capability/tests/host_r5.rs`, and `git diff --check`. This exercises the local host's HTTP-header-to-context boundary and RPC evidence storage separately; it is not end-to-end OIDC `auth_time` provenance or coverage of login, refresh, reauthentication, rotation, restore or federated lifecycle continuity.
 
+**Session authentication-time lifecycle regression (2026-12-17):** the core
+session-store test creates one session with verified time, a replacement with
+no evidence, and a later replacement with explicitly supplied fresh evidence.
+It asserts exact preservation, no inheritance into the evidence-free session,
+and no derivation from the later creation time. `CARGO_BUILD_JOBS=1 cargo test
+-p ozma-controller-auth authentication_time_is_preserved_only_when_explicitly_supplied`
+passed (1 test); `sessions_create_enforces_contract_and_single_authority` passed
+(1 test); `cargo test -p ozma-controller browser_session::tests` passed (3
+focused tests). This is a store/API-input boundary regression, not proof of
+refresh or reauthentication behavior: there is
+no session refresh or in-place authentication-time update operation in this
+candidate, and supplying the later time in a create call does not qualify where
+that evidence came from. Consequently, the correct auth-time contract for
+refresh, session rotation/replacement, restore and reauthentication remains
+unqualified; a real reauthentication entry point and lifecycle-level tests are
+required before claiming it. This does not change the core as sole authority or
+permit synthesizing evidence.
+
 **OIDC provider `max_age` regression (2026-12-17):** the Rust identity-services `Provider::authorize` test now checks the policy boundary directly: a missing time and a future time both produce `login_required`; a fresh supplied value creates a one-use authorization code carrying that exact value. `CARGO_BUILD_JOBS=1 cargo test --lib oidc::tests::max_age_requires_fresh_forwarded_authentication_time` and `cargo test --lib federation::tests::claims` both passed on `controller-migration/r-identity-services`. The integrated test binaries cannot currently be used for a process/edge regression: the port’s bundled `ozma-capability` is pre-A4.8 and rejects the port manifest's `credential` route field at test harness admission. This is provider-policy evidence only; no claim of core-edge-to-identity-services integration, end-to-end OIDC callback continuity, or production lifecycle provenance. Requalification requires syncing the port with a compatible current ABI/core candidate and proving verified provider `auth_time` through federation callback, `sessions.create`, the ABI 1.5 edge context and OIDC authorization; refresh, reauthentication, rotation and restoration semantics remain open.
 
 The implementation omits OIDC `auth_time` when verified evidence is absent
