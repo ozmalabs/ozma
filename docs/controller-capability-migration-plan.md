@@ -763,10 +763,16 @@ reconciled `server.rs` with the current core APIs: removed the stale
 strictly deserialized core config, carrying it to extension claim validation.
 The package compiles after the repair. Added a focused integration test for
 exact and wildcard policy retention, the empty default, and malformed value
-rejection. This is configuration plumbing only; it does not implement Host
-hand-off, advance identity/auth-time qualification, or close C6/G-core. The
-Rust controller package's integration tests currently encounter unrelated
-stale test fixtures; see the candidate notes immediately above.
+rejection. The stale C7 conformance fixture was aligned to the current public
+auth API. The browser-session unit tests now construct their own auth fixture
+instead of depending on another crate's `#[cfg(test)]` helper; the authentication
+time test uses a live session and confirms creation time does not become auth
+time. `cargo test -p ozma-controller --lib` passes (40 tests), the focused
+`core_config` integration test passes (1), C7 conformance passes (1), and
+`cargo check -p ozma-controller` passes. This repairs package/lib and focused
+integration checks, not the broader migration: this is configuration plumbing
+only, it does not implement Host hand-off or close C6/G-core. The auth crate's
+own lib-test still has stale `api.rs` errors.
 
 **OIDC authenticated-at provenance gate (2026-12-17):** the browser-session
 context in capability ABI 1.4 forwards principal, scopes, session ID and
