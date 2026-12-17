@@ -574,6 +574,10 @@ mod tests {
         let response = router.clone().oneshot(request("username=olga&password=o-1&redirect_to=https%3A%2F%2Fevil")).await.unwrap();
         assert_eq!(response.headers()["location"], "/");
         let cookie = response.headers()["set-cookie"].to_str().unwrap().split(';').next().unwrap().to_owned();
+        let sid = cookie.split_once('=').unwrap().1;
+        let session = state.auth.sessions.get(sid).unwrap();
+        assert_eq!(session.auth_method, "password");
+        assert_eq!(session.authenticated_at_ms, None, "local login must not synthesize provider evidence");
         let userinfo = axum::http::Request::builder().uri("/auth/userinfo").header("cookie", &cookie).body(Body::empty()).unwrap();
         assert_eq!(router.clone().oneshot(userinfo).await.unwrap().status(), StatusCode::OK);
         let api = axum::http::Request::builder().uri("/api/v1/users").header("cookie", &cookie).body(Body::empty()).unwrap();

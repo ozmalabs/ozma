@@ -53,7 +53,7 @@ impl SessionStore {
     /// `create_session`.
     pub fn create(&self, user_id: &str, ip: &str) -> String {
         let now = crate::jwt::now_secs();
-        self.create_with(user_id, ip, "password", None, Some((now * 1000.0) as u64), now).0
+        self.create_with(user_id, ip, "password", None, None, now).0
     }
 
     pub fn create_at(&self, user_id: &str, ip: &str, now: f64) -> String {
@@ -183,20 +183,37 @@ mod tests {
     }
 
     #[test]
+    fn replacement_session_does_not_inherit_authentication_time() {
+        let store = SessionStore::new(3600);
+        let now = crate::jwt::now_secs();
+        let first = store.create_with("u1", "", "federated:google", None, Some(1_700_000_000_123), now).0;
+        let replacement = store.create_with("u1", "", "federated:google", None, None, now + 1.0).0;
+
+        assert_eq!(store.get(&first).unwrap().authenticated_at_ms, Some(1_700_000_000_123));
+        assert_eq!(store.get(&replacement).unwrap().authenticated_at_ms, None);
+    }
+
+    #[test]
+    fn local_password_session_does_not_synthesize_authentication_time() {
+        let store = SessionStore::new(3600);
+        let id = store.create("u1", "127.0.0.1");
+
+        let session = store.get(&id).unwrap();
+        assert_eq!(session.auth_method, "password");
+        assert_eq!(session.authenticated_at_ms, None);
+        assert!(session.created_at > 0.0, "session creation remains separate metadata");
+    }
+
+    #[test]
     fn authentication_time_is_preserved_only_when_explicitly_supplied() {
         let store = SessionStore::new(3600);
         let now = crate::jwt::now_secs();
         let evidence_ms = ((now - 100.0) * 1000.0) as u64;
-        let fresh_evidence_ms = (now * 1000.0) as u64;
         let first = store.create_with("u1", "", "federated:google", None, Some(evidence_ms), now - 100.0).0;
         let replacement_without_evidence = store.create_with("u1", "", "federated:google", None, None, now).0;
-        let replacement_after_reauthentication = store
-            .create_with("u1", "", "federated:google", None, Some(fresh_evidence_ms), now)
-            .0;
 
         assert_eq!(store.get(&first).unwrap().authenticated_at_ms, Some(evidence_ms));
         assert_eq!(store.get(&replacement_without_evidence).unwrap().authenticated_at_ms, None);
-        assert_eq!(store.get(&replacement_after_reauthentication).unwrap().authenticated_at_ms, Some(fresh_evidence_ms));
     }
 
     #[test]
