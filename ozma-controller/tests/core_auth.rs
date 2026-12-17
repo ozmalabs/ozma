@@ -8,11 +8,13 @@
 //! process environment (`OZMA_AUTH`, `OZMA_AUTH_PASSWORD`, `OZMA_NODE_API_TOKEN`),
 //! as main.py does.
 
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use clap::Parser;
 use futures_util::StreamExt;
 use ozma_controller::{Config, Controller};
+use ozma_controller_keystore::{KeyPaths, KeyStore, KeyStoreOptions};
 use serde_json::{json, Value};
 
 fn python() -> Option<(PathBuf, PathBuf)> {
@@ -84,16 +86,26 @@ async fn core_authenticates_and_forwards_identity() {
     }
     let state = tempfile::tempdir().unwrap();
     let ctl = tempfile::tempdir().unwrap();
-    std::fs::write(ctl.path().join("node_tokens.json"), r#"{"nodes": {"n1": {"token": "node-tok-1"}}}"#).unwrap();
+    let legacy_keys = KeyStore::open(KeyPaths::for_controller(ctl.path()), KeyStoreOptions::default()).unwrap();
+    let legacy_jwt_kid = legacy_keys.jwt().current_kid();
+    drop(legacy_keys);
+    let legacy_jwt_bytes = std::fs::read(ctl.path().join("state/controller-jwt.key")).unwrap();
+    let token_store = r#"{"nodes": {"n1": {"token": "node-tok-1"}}}"#;
+    std::fs::write(ctl.path().join("node_tokens.json"), token_store).unwrap();
     let Some(controller) = start(state.path(), ctl.path()).await else { return };
     let base = format!("http://{}", controller.local_addr);
     let c = reqwest::Client::new();
 
-    // The core migrated the admin password to a user and created the JWT key
-    // where the Python controller keeps it.
-    assert!(ctl.path().join("state/controller-jwt.key").exists());
-    let users: Value = serde_json::from_str(&std::fs::read_to_string(ctl.path().join("users.json")).unwrap()).unwrap();
+    // The core migrated auth and key state into its private state directory.
+    assert!(state.path().join("core/state/controller-jwt.key").exists());
+    assert_eq!(std::fs::read(state.path().join("core/state/controller-jwt.key")).unwrap(), legacy_jwt_bytes);
+    let core_keys = KeyStore::open(KeyPaths::for_controller(&state.path().join("core")), KeyStoreOptions::default()).unwrap();
+    assert_eq!(core_keys.jwt().current_kid(), legacy_jwt_kid);
+    assert!(ctl.path().join("state/controller-jwt.key").exists(), "legacy key source is retained for rollback");
+    let users: Value = serde_json::from_str(&std::fs::read_to_string(state.path().join("core/users.json")).unwrap()).unwrap();
     assert_eq!(users["users"][0]["username"], "admin");
+    assert!(!ctl.path().join("users.json").exists(), "the legacy directory is not the user-store owner");
+    assert_eq!(std::fs::metadata(state.path().join("core/users.json")).unwrap().permissions().mode() & 0o777, 0o600);
 
     // Core routes.
     let (s, b) = send(c.post(format!("{base}/api/v1/auth/token")).json(&json!({"password": "core-auth-test-pw"}))).await;
@@ -115,9 +127,9 @@ async fn core_authenticates_and_forwards_identity() {
     assert!(auth_seen.starts_with("Bearer ") && !auth_seen.contains(&admin), "JWT never reaches the capability");
     assert_eq!(b["cookie"], Value::Null);
     assert_eq!(b["carriers"], json!([]));
-    // Public route: no principal, no credentials.
+    // Public route: no principal; the edge strips the supplied credential.
     let (s, b) = send(c.get(format!("{base}/health")).bearer_auth(&admin)).await;
-    assert_eq!((s, &b["principal"], &b["authorization"]), (200, &Value::Null, &json!([])));
+    assert_eq!((s, &b["principal"], &b["authorization"]), (200, &Value::Null, &Value::Null));
 
     // D6 and D3 through the core's user routes and the legacy write route.
     let (s, milo) = send(c.post(format!("{base}/api/v1/users")).bearer_auth(&admin).json(&json!({"username": "milo", "password": "m-1"}))).await;
@@ -125,6 +137,14 @@ async fn core_authenticates_and_forwards_identity() {
     let mid = milo["id"].as_str().unwrap();
     let (_, b) = send(c.post(format!("{base}/api/v1/auth/token")).json(&json!({"username": "milo", "password": "m-1"}))).await;
     let member = b["token"].as_str().unwrap().to_string();
+    let (_, listed) = send(c.get(format!("{base}/api/v1/users")).bearer_auth(&admin)).await;
+    let admin_id = listed["users"].as_array().unwrap().iter().find(|u| u["username"] == "admin").unwrap()["id"].as_str().unwrap();
+    // Contrast the permitted self-target with the same principal targeting
+    // another user: deny before mutation and leave that recipient unchanged.
+    let (s, b) = send(c.put(format!("{base}/api/v1/users/{admin_id}")).bearer_auth(&member).json(&json!({"display_name": "Hijacked"}))).await;
+    assert_eq!((s, b["detail"].as_str()), (403, Some("Cannot modify other users")));
+    let (s, admin_view) = send(c.get(format!("{base}/api/v1/users/{admin_id}")).bearer_auth(&admin)).await;
+    assert_eq!((s, admin_view["display_name"].as_str()), (200, Some("Admin")));
     let (s, b) = send(c.put(format!("{base}/api/v1/users/{mid}")).bearer_auth(&member).json(&json!({"display_name": "Milo M"}))).await;
     assert_eq!((s, b["display_name"].as_str()), (200, Some("Milo M")), "D6: self-update");
     let (s, b) = send(c.get(format!("{base}/api/v1/pairing")).bearer_auth(&member)).await;
@@ -135,6 +155,20 @@ async fn core_authenticates_and_forwards_identity() {
     assert_eq!((s, b["detail"]["code"].as_str()), (403, Some("insufficient_scope")), "D3: demotion applies at once");
     assert_eq!(send(c.delete(format!("{base}/api/v1/users/{mid}")).bearer_auth(&admin)).await.0, 200);
     assert_eq!(send(c.get(format!("{base}/echo")).bearer_auth(&member)).await.0, 401, "D3: deleted user");
+
+    // The core imports the Python token file at startup but does not rewrite
+    // it after registration by default. Python rollback uses state export.
+    let (s, registered) = send(c.post(format!("{base}/api/v1/nodes/register")).json(&json!({
+        "id": "core-auth-new._ozma._udp.local.", "host": "192.0.2.33", "port": 7331,
+        "protocol": {"major": 1, "minor": 0}, "proto": "1", "proto_major": "1", "proto_minor": "0",
+        "role": "compute", "hw": "core-auth-test", "fw": "1", "cap": "hid",
+        "mesh_transports": [], "api_port": "7382", "quic_port": "7384", "machine_class": "workstation",
+        "capture_device": "", "display_outputs": "[]", "pci_devices": "[]",
+    }))).await;
+    assert_eq!(s, 200, "{registered}");
+    assert!(registered["node_enrollment_token"].as_str().is_some());
+    assert_eq!(std::fs::read_to_string(ctl.path().join("node_tokens.json")).unwrap(), token_store,
+               "core registration must not rewrite the plaintext compatibility source by default");
 
     // Node credentials on a node-credential route only.
     let (s, b) = send(c.post(format!("{base}/api/v1/turn/credentials")).bearer_auth("node-tok-1")).await;
