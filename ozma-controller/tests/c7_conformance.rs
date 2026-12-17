@@ -943,6 +943,30 @@ async fn c7_core_contract_conformance() {
         .unwrap();
     let resp = api.oneshot(req).await.unwrap();
     assert!(resp.status().is_success(), "{}", resp.status());
+    let created: Value = {
+        let bytes = axum::body::to_bytes(resp.into_body(), 1 << 20).await.unwrap();
+        serde_json::from_slice(&bytes).unwrap()
+    };
+    let user_id = created["id"].as_str().expect("created user id").to_string();
+
+    let api = ozma_controller_auth::api::router(ozma_controller_auth::api::ApiState {
+        auth: w.setup.auth.clone(),
+        events: Arc::new(ozma_controller::core_auth::HostEvents(w.host.clone())),
+        ice_servers: Vec::new(),
+        supervisor_status_url: String::new(),
+        supervisor_status_token: String::new(),
+        audit_dir: std::path::PathBuf::new(),
+    });
+    let admin = w.setup.auth.issue(
+        &w.user_id,
+        ozma_controller_auth::scopes::Role::Owner.scopes(),
+    );
+    let req = axum::http::Request::delete(format!("/api/v1/users/{user_id}"))
+        .header("authorization", format!("Bearer {admin}"))
+        .body(axum::body::Body::empty())
+        .unwrap();
+    let resp = api.oneshot(req).await.unwrap();
+    assert!(resp.status().is_success(), "{}", resp.status());
     tokio::time::sleep(Duration::from_millis(500)).await;
     let mut fanout = Map::new();
     for topic in ["settings.changed", "resource.owner_changed", "node.updated", "node.registered", "node.removed", "focus.changed", "user.created"] {
@@ -959,8 +983,57 @@ async fn c7_core_contract_conformance() {
         }
         fanout.insert(full, json!(got.len()));
     }
-    let changed: Vec<Value> = w.stubs["grid"].events.lock().unwrap().iter().filter(|(t, _)| t.ends_with("settings.changed")).map(|(_, d)| d.clone()).collect();
-    assert!(changed.iter().all(|d| d.get("value").is_none()), "settings.changed never carries the value");
+    let deleted_topic = "org.ozma.controller.core.user.deleted";
+    let deleted_subscribers: Vec<&String> = w
+        .stubs
+        .iter()
+        .filter(|(_, stub)| {
+            stub.events
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|(topic, _)| topic == deleted_topic)
+        })
+        .map(|(capability, _)| capability)
+        .collect();
+    assert_eq!(deleted_subscribers.len(), w.stubs.len());
+    assert_eq!(
+        w.stubs["grid"]
+            .events
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(topic, _)| topic == deleted_topic)
+            .count(),
+        1,
+        "the deleted-user event is delivered once per subscriber"
+    );
+    for (topic, data) in w.stubs["grid"]
+        .events
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(topic, _)| topic == deleted_topic)
+    {
+        assert_eq!(
+            contract::schema().check(&format!("event.{topic}"), data),
+            Some(Ok(())),
+            "{topic}: {data}"
+        );
+        assert_eq!(data["user_id"], user_id);
+    }
+    let changed: Vec<Value> = w.stubs["grid"]
+        .events
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(t, _)| t.ends_with("settings.changed"))
+        .map(|(_, d)| d.clone())
+        .collect();
+    assert!(
+        changed.iter().all(|d| d.get("value").is_none()),
+        "settings.changed never carries the value"
+    );
     report.insert("fanout_subscribers".into(), Value::Object(fanout));
 
     // ── 8. Generation end drops what the caller held ──────────────────────
