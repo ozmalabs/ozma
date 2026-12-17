@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -181,6 +182,36 @@ def test_destination_change_cancels_old_route_without_retargeting_owner():
         confirmed_state="paused",
     ).refused == "stale_or_unbound_owner_receipt"
     assert trace.state.effect_count == 0
+
+
+def test_mutated_receipt_cannot_consume_a_pending_delta():
+    trace = MediaOwnerTrace(owner_id="owner-1", encoder_id="encoder-1", destination_id="sink-1")
+    delta, queued = trace.enqueue("pause", True)
+    assert queued.accepted == (1,)
+    assert delta is not None
+
+    altered = replace(delta, operation="seek", value=12000)
+    refused = trace.owner_receipt(
+        altered, owner_id="owner-1", owner_generation=1,
+        encoder_id="encoder-1", encoder_generation=1,
+        destination_id="sink-1", destination_generation=1,
+        confirmed_state="paused",
+    )
+    assert refused.refused == "stale_or_unbound_owner_receipt"
+    assert trace.state.pending == (delta,)
+    assert trace.state.confirmed_state == "playing"
+    assert trace.state.effect_count == 0
+
+    accepted = trace.owner_receipt(
+        delta, owner_id="owner-1", owner_generation=1,
+        encoder_id="encoder-1", encoder_generation=1,
+        destination_id="sink-1", destination_generation=1,
+        confirmed_state="paused",
+    )
+    assert accepted.confirmed
+    assert trace.state.pending == ()
+    assert trace.state.confirmed_state == "paused"
+    assert trace.state.effect_count == 1
 
 
 def test_feedback_withdrawal_cancels_inflight_deltas_and_refuses_new_controls():
