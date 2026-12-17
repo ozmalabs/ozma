@@ -220,6 +220,12 @@ def main() -> None:
         assert mirror.get_user(core_user.id).username == "core-owner"
         assert mirror.get_by_username("core-owner").id == core_user.id
         assert mirror.list_users()[0].id == core_user.id
+        mirror.get_user(core_user.id).role = "guest"
+        mirror.get_by_username("core-owner").display_name = "Locally changed"
+        mirror.list_users()[0].password_hash = "attacker-controlled"
+        assert mirror.get_user(core_user.id).role == "owner"
+        assert mirror.get_by_username("core-owner").display_name == "Core Owner"
+        assert mirror.list_users()[0].password_hash == core_user.password_hash
         assert mirror.has_users()
         for mutate in (
             lambda: mirror.create_user("intruder", "Intruder"),

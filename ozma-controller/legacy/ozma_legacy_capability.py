@@ -88,6 +88,7 @@ controller identity); main.py's peer browser and ``discover_controllers``
 """
 import asyncio
 import contextvars
+import copy
 import hmac
 import importlib
 import json
@@ -514,7 +515,19 @@ class CoreIdentityShim:
             original_init(self_, Path(os.environ.get('OZMA_CORE_USERS_FILE', path)))
         cls.__init__ = init
 
-        for name in ('get_user', 'get_by_username', 'list_users', 'has_users'):
+        for name in ('get_user', 'get_by_username', 'list_users'):
+            original = getattr(cls, name)
+
+            def read_snapshot(self_, *args, _original=original, _name=name, **kwargs):
+                refresh(self_)
+                result = _original(self_, *args, **kwargs)
+                self_._ozma_stamp = stamp(self_._path)
+                if _name == 'list_users':
+                    return [copy.copy(user) for user in result]
+                return copy.copy(result) if result is not None else None
+
+            setattr(cls, name, read_snapshot)
+        for name in ('has_users',):
             wrap(name)
 
         def core_owned(*_args, **_kwargs):
