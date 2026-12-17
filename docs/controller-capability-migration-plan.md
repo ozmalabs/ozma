@@ -893,14 +893,13 @@ wins; the source is retained for rollback. The legacy worker receives
 file instead of a stale copy. The core-auth fixture verifies the worker's active
 JWT path and that the worker uses the core users path; the HTTP test verifies the
 admin record was imported byte-for-byte into core state and the legacy source
-remained unchanged for rollback. The integration now seeds an existing admin record, verifies byte-identical
-first-start import and legacy-source retention, and checks that the worker reads
-the core path. This covers the shared file and worker readers only; Python API
-routes and other user-store mutations have not been fully delegated to core RPCs.
-C6 and G-core
-remain open. The default master, registry and ZK stores remain at their existing
-paths; moving master alone would strand registry/ZK envelopes, so those key files
-need coordinated migration.
+remained unchanged for rollback. The integration seeds an existing admin record, verifies byte-identical
+first-start import and legacy-source retention, and asserts the worker's active
+users, JWT, registry and ZK paths match the paths used by Rust. This fixes path
+availability, not keystore ownership: Python API user mutations, MeshCA and
+KeyStore remain active consumers behind C6 shims, and registry/ZK files plus the
+default master remain at legacy paths. Those wrapped-key stores need coordinated
+migration; C6 and G-core remain open.
 
 **Core auth-time provenance correction (2026-12-17):** successful local password
 login now records `authenticated_at_ms` explicitly at the password-verification
