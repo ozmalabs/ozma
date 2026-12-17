@@ -1008,6 +1008,29 @@ async fn c7_core_contract_conformance() {
         &w.user_id,
         ozma_controller_auth::scopes::Role::Owner.scopes(),
     );
+    let absent_user_delete = api
+        .clone()
+        .oneshot(
+            axum::http::Request::delete("/api/v1/users/no-such-user")
+                .body(axum::body::Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(absent_user_delete.status(), axum::http::StatusCode::NOT_FOUND);
+    assert!(w
+        .setup
+        .auth
+        .users
+        .get(&user_id)
+        .is_some(), "absent-target delete leaves the existing user intact");
+    assert!(w.stubs.values().all(|stub| {
+        !stub.events
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(topic, _)| topic == "org.ozma.controller.core.user.deleted")
+    }), "absent-target delete publishes no user-deleted event");
     let req = axum::http::Request::delete(format!("/api/v1/users/{user_id}"))
         .header("authorization", format!("Bearer {admin}"))
         .body(axum::body::Body::empty())
