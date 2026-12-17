@@ -1157,6 +1157,18 @@ at `ozma-b12/ozma-controller/gate/B12-RESULTS.md` is dated 2026-12-15 and
 supports only ABI 1.4. Do not infer K-media, formal B1 handoff, G-core,
 R-media implementation/parity, or cutover from the isolated Rust pass.
 
+**Current media/Jellyfin regression recheck (2026-12-17):** The broad selection
+initially reported 381 passed and one failed in 60.53 seconds because this
+worktree lacks `sdk/conformance/golden/shared-media-library.json`. The A4.9
+coherence checkout contains a different, cache-less revision, so it cannot
+satisfy the placement test. The authoritative matching cache-capable fixture
+at `/applications/data/projects/ozma/sdk/conformance/golden/shared-media-library.json`
+was linked read-only into the expected path for verification; the targeted cache
+placement case passed, and the full selection later passed all 388 tests in
+59.05 seconds after the provider-ID regression cases were added. The symlink and
+temporary directories were removed by cleanup traps. No fixture was copied and
+no provider or receiver was contacted.
+
 **Jellyfin metadata identity validation (2026-12-17):** `_convert` now retains
 external provider identifiers only when both key and value are non-empty
 strings; numeric, boolean, collection, mapping and whitespace-only values are
