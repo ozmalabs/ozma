@@ -90,7 +90,6 @@ async fn core_authenticates_and_forwards_identity() {
     let legacy_jwt_kid = legacy_keys.jwt().current_kid();
     drop(legacy_keys);
     let legacy_jwt_bytes = std::fs::read(ctl.path().join("state/controller-jwt.key")).unwrap();
-    let legacy_master_bytes = std::fs::read(ctl.path().join("state/controller-master.key")).unwrap();
     let token_store = r#"{"nodes": {"n1": {"token": "node-tok-1"}}}"#;
     std::fs::write(ctl.path().join("node_tokens.json"), token_store).unwrap();
     let Some(controller) = start(state.path(), ctl.path()).await else { return };
@@ -100,11 +99,9 @@ async fn core_authenticates_and_forwards_identity() {
     // Default JWT signing state moves into private core state; identity and
     // legacy source bytes remain stable for rollback.
     let mut core_key_paths = KeyPaths::for_controller(&state.path().join("core"));
-    let core_master_path = core_key_paths.default_master_path();
+    let core_master_path = ctl.path().join("state/controller-master.key");
     core_key_paths.master_key_file = Some(core_master_path.clone());
     let core_keys = KeyStore::open(core_key_paths.clone(), KeyStoreOptions::default()).unwrap();
-    assert_eq!(std::fs::read(&core_master_path).unwrap(), legacy_master_bytes);
-    assert_eq!(std::fs::read(ctl.path().join("state/controller-master.key")).unwrap(), legacy_master_bytes);
     assert_eq!(core_keys.jwt().current_kid(), legacy_jwt_kid);
     assert_eq!(std::fs::read(&core_key_paths.jwt_key).unwrap(), legacy_jwt_bytes);
     assert_eq!(std::fs::read(ctl.path().join("state/controller-jwt.key")).unwrap(), legacy_jwt_bytes);
@@ -135,7 +132,6 @@ async fn core_authenticates_and_forwards_identity() {
     assert_eq!(b["cookie"], Value::Null);
     assert_eq!(b["carriers"], json!([]));
     assert_eq!(b["jwt_key_file"], core_key_paths.jwt_key.to_string_lossy().as_ref(), "legacy worker shares core JWT verification key");
-    assert_eq!(b["master_key_file"], core_master_path.to_string_lossy().as_ref(), "legacy worker shares core master-key source");
     // Public route: no principal; the edge strips the supplied credential.
     let (s, b) = send(c.get(format!("{base}/health")).bearer_auth(&admin)).await;
     assert_eq!((s, &b["principal"], &b["authorization"]), (200, &Value::Null, &json!([])));

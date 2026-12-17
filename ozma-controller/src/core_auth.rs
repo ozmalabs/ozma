@@ -12,9 +12,10 @@
 //! * the key store (C4, `ozma-controller-keystore`): the default JWT signing
 //!   key, rotation ring and revocation list are copied to `<state>/core/state`
 //!   on first start; an explicit `OZMA_JWT_KEY_FILE` remains authoritative.
-//!   The default master key is copied into core state; explicit master-key and
-//!   passphrase sources remain authoritative. Mesh registry and ZK-store files
-//!   remain on their legacy paths;
+//!   The key still uses the existing master-key path (`OZMA_CONTROLLER_MASTER_KEY_FILE`,
+//!   `OZMA_CONTROLLER_KEY_PASSPHRASE_FILE` or
+//!   `<controller>/state/controller-master.key`), so existing token verification
+//!   survives. Mesh registry and ZK-store files remain on their legacy paths;
 //!   the controller identity and mesh CA keys from `mesh_registry.json`;
 //! * WireGuard bypass `10.200.0.0/16` plus the mesh ULA `/48` from
 //!   `<controller>/mesh_network.json`;
@@ -119,17 +120,6 @@ fn copy_private_if_absent(source: &Path, target: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Copy the default master key into core state; never relocate an explicit source.
-fn core_master_key_path(state_dir: &Path, source_master: &Path, has_explicit_source: bool) -> anyhow::Result<PathBuf> {
-    crate::devkey::ensure_private_dir(state_dir)?;
-    let target_dir = std::fs::canonicalize(state_dir)?.join("core/state");
-    crate::devkey::ensure_private_dir(&target_dir)?;
-    let target = target_dir.join(ozma_controller_keystore::at_rest::MASTER_KEY_FILENAME);
-    if !has_explicit_source {
-        copy_private_if_absent(source_master, &target)?;
-    }
-    Ok(target)
-}
 fn configured_jwt_path(state_dir: &Path, controller_dir: &Path, explicit_path: Option<&std::ffi::OsStr>) -> anyhow::Result<PathBuf> {
     let source_paths = KeyPaths::from_env(controller_dir);
     let explicit = explicit_path.and_then(|v| v.to_str()).map(str::trim).filter(|v| !v.is_empty());
@@ -199,24 +189,18 @@ pub fn setup(p: SetupPaths<'_>) -> anyhow::Result<Setup> {
     let source_paths = KeyPaths::from_env(controller_dir);
     let explicit_jwt_path = std::env::var_os(ozma_controller_keystore::at_rest::ENV_JWT_KEY_FILE);
     let jwt_path = configured_jwt_path(p.state_dir, controller_dir, explicit_jwt_path.as_deref())?;
-    let explicit_master = source_paths.master_key_file.is_some() || source_paths.passphrase_file.is_some();
-    let master_path = core_master_key_path(p.state_dir, &source_paths.default_master_path(), explicit_master)?;
-    let mut paths = KeyPaths::for_controller(&p.state_dir.join("core"));
+    let mut paths = KeyPaths::for_controller(controller_dir);
     paths.jwt_key = jwt_path.clone();
-    paths.registry = source_paths.registry;
-    paths.zk_dir = source_paths.zk_dir;
     paths.master_key_file = source_paths.master_key_file.clone();
     paths.passphrase_file = source_paths.passphrase_file.clone();
-    if !explicit_master {
-        paths.master_key_file = None;
+    if paths.master_key_file.is_none() && paths.passphrase_file.is_none() {
+        paths.master_key_file = Some(source_paths.default_master_path());
     }
     worker_env.push(("OZMA_JWT_KEY_FILE".into(), jwt_path.to_string_lossy().into_owned()));
     if let Some(path) = &paths.master_key_file {
         worker_env.push(("OZMA_CONTROLLER_MASTER_KEY_FILE".into(), path.to_string_lossy().into_owned()));
     } else if let Some(path) = &paths.passphrase_file {
         worker_env.push(("OZMA_CONTROLLER_KEY_PASSPHRASE_FILE".into(), path.to_string_lossy().into_owned()));
-    } else {
-        worker_env.push(("OZMA_CONTROLLER_MASTER_KEY_FILE".into(), master_path.to_string_lossy().into_owned()));
     }
     let keys = Arc::new(
         KeyStore::open(
@@ -341,36 +325,6 @@ mod core_jwt_migration_tests {
         assert_eq!(std::fs::read(&target).unwrap(), b"core key", "core state takes precedence");
         assert_eq!(std::fs::read(&target_ring).unwrap(), b"core ring", "core ring takes precedence");
         assert_eq!(std::fs::read(&source).unwrap(), b"rotated legacy key");
-    }
-
-    #[test]
-    fn copies_default_master_key_once_and_preserves_core_precedence() {
-        let temp = tempfile::tempdir().unwrap();
-        let source = temp.path().join("controller/state/controller-master.key");
-        std::fs::create_dir_all(source.parent().unwrap()).unwrap();
-        std::fs::write(&source, b"legacy master").unwrap();
-        std::fs::set_permissions(&source, std::fs::Permissions::from_mode(0o600)).unwrap();
-        let state = temp.path().join("runtime");
-        let target = core_master_key_path(&state, &source, false).unwrap();
-        assert_eq!(std::fs::read(&target).unwrap(), b"legacy master");
-        assert_eq!(std::fs::metadata(&target).unwrap().permissions().mode() & 0o777, 0o600);
-        assert_eq!(std::fs::read(&source).unwrap(), b"legacy master");
-        std::fs::write(&source, b"rotated legacy master").unwrap();
-        std::fs::write(&target, b"core master").unwrap();
-        assert_eq!(core_master_key_path(&state, &source, false).unwrap(), target);
-        assert_eq!(std::fs::read(&target).unwrap(), b"core master");
-        assert_eq!(std::fs::read(&source).unwrap(), b"rotated legacy master");
-    }
-
-    #[test]
-    fn explicit_master_source_is_not_relocated() {
-        let temp = tempfile::tempdir().unwrap();
-        let source = temp.path().join("operator/master.key");
-        std::fs::create_dir_all(source.parent().unwrap()).unwrap();
-        std::fs::write(&source, b"operator master").unwrap();
-        let target = core_master_key_path(&temp.path().join("state"), &source, true).unwrap();
-        assert!(!target.exists());
-        assert_eq!(std::fs::read(source).unwrap(), b"operator master");
     }
 
     #[test]
