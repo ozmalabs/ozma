@@ -1,0 +1,293 @@
+{
+  "cases": [
+    {
+      "empty_result_reported": false,
+      "error": "I couldn't read Seerr right now.",
+      "id": "seerr.find-provider-failure-not-no-match",
+      "input": {
+        "query": "Unavailable (2020)"
+      },
+      "method": "media.seerr.find",
+      "provider_detail_serialized": false,
+      "request": [
+        {
+          "method": "GET",
+          "path": "/search",
+          "query": {
+            "query": [
+              "Unavailable"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "absence_reported": false,
+      "error": "I couldn't read Seerr right now.",
+      "id": "seerr.status-provider-failure-not-absent",
+      "input": {
+        "movie": {
+          "id": 2002,
+          "title": "Example Film",
+          "year": "2020"
+        }
+      },
+      "method": "media.seerr.status",
+      "provider_detail_serialized": false,
+      "request": [
+        {
+          "method": "GET",
+          "path": "/movie/2002",
+          "query": {}
+        }
+      ]
+    },
+    {
+      "id": "seerr.find-exact-movie-and-year",
+      "input": {
+        "query": "Arrival (2016)"
+      },
+      "method": "media.seerr.find",
+      "request": [
+        {
+          "method": "GET",
+          "path": "/search",
+          "query": {
+            "query": [
+              "Arrival"
+            ]
+          }
+        }
+      ],
+      "result": [
+        {
+          "id": 329865,
+          "title": "Arrival",
+          "year": "2016"
+        }
+      ],
+      "rpc_request": {
+        "query": "Arrival (2016)"
+      },
+      "rpc_response": [
+        {
+          "id": 329865,
+          "title": "Arrival",
+          "year": "2016"
+        }
+      ]
+    },
+    {
+      "id": "seerr.status-selects-viewer-request",
+      "input": {
+        "movie": {
+          "id": 2002,
+          "title": "Example Film",
+          "year": "2020"
+        }
+      },
+      "method": "media.seerr.status",
+      "request": [
+        {
+          "method": "GET",
+          "path": "/movie/2002",
+          "query": {}
+        }
+      ],
+      "result": {
+        "existing": true,
+        "request_id": "42",
+        "status": 2
+      },
+      "rpc_request": {
+        "movie": {
+          "id": 2002,
+          "title": "Example Film",
+          "year": "2020"
+        }
+      },
+      "rpc_response": {
+        "existing": true,
+        "request_id": "42",
+        "status": 2
+      }
+    },
+    {
+      "id": "seerr.request-already-exists",
+      "input": {
+        "idempotency_key": "fixture-work-tmdb-2002",
+        "movie": {
+          "id": 2002,
+          "title": "Example Film",
+          "year": "2020"
+        }
+      },
+      "method": "media.seerr.request",
+      "provider_requests": [
+        {
+          "method": "GET",
+          "path": "/movie/2002",
+          "query": {}
+        }
+      ],
+      "provider_write_count": 0,
+      "result": {
+        "message": "Seerr already has this movie or a request for it. I'll watch for it in Jellyfin.",
+        "request_id": "42"
+      },
+      "rpc_request": {
+        "idempotency_key": "fixture-work-tmdb-2002",
+        "movie": {
+          "id": 2002,
+          "title": "Example Film",
+          "year": "2020"
+        }
+      },
+      "rpc_response": {
+        "message": "Seerr already has this movie or a request for it. I'll watch for it in Jellyfin.",
+        "outcome": "already_exists",
+        "request_id": "42"
+      }
+    },
+    {
+      "id": "seerr.request-created",
+      "input": {
+        "idempotency_key": "fixture-work-tmdb-2002",
+        "movie": {
+          "id": 2002,
+          "title": "Example Film",
+          "year": "2020"
+        }
+      },
+      "method": "media.seerr.request",
+      "provider_requests": [
+        {
+          "method": "GET",
+          "path": "/movie/2002",
+          "query": {}
+        },
+        {
+          "method": "POST",
+          "path": "/request",
+          "query": {}
+        }
+      ],
+      "provider_write_count": 1,
+      "result": {
+        "message": "I requested Example Film (2020) in Seerr. I'll let you know when Jellyfin has it.",
+        "request_id": "43"
+      },
+      "rpc_request": {
+        "idempotency_key": "fixture-work-tmdb-2002",
+        "movie": {
+          "id": 2002,
+          "title": "Example Film",
+          "year": "2020"
+        }
+      },
+      "rpc_response": {
+        "message": "I requested Example Film (2020) in Seerr. I'll let you know when Jellyfin has it.",
+        "outcome": "requested",
+        "request_id": "43"
+      }
+    },
+    {
+      "id": "seerr.bootstrap-at-newest",
+      "input": {
+        "cursor": null
+      },
+      "method": "media.seerr.requested_movies",
+      "request": [
+        {
+          "method": "GET",
+          "path": "/request",
+          "query": {
+            "skip": [
+              "0"
+            ],
+            "sort": [
+              "added"
+            ],
+            "take": [
+              "1"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "cursor": 41,
+        "items": []
+      },
+      "rpc_request": {
+        "after_id": null
+      },
+      "rpc_response": {
+        "cursor": 41,
+        "movies": []
+      }
+    },
+    {
+      "id": "seerr.viewer-eligible-feed",
+      "input": {
+        "cursor": 41
+      },
+      "method": "media.seerr.requested_movies",
+      "request": [
+        {
+          "method": "GET",
+          "path": "/request",
+          "query": {
+            "skip": [
+              "0"
+            ],
+            "sort": [
+              "added"
+            ],
+            "take": [
+              "50"
+            ]
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/movie/2002",
+          "query": {}
+        }
+      ],
+      "result": {
+        "cursor": 45,
+        "items": [
+          {
+            "created_at": 1767312000.0,
+            "movie": {
+              "id": 2002,
+              "title": "Example Film",
+              "year": "2020"
+            },
+            "request_id": 42
+          }
+        ]
+      },
+      "rpc_request": {
+        "after_id": 41
+      },
+      "rpc_response": {
+        "cursor": 45,
+        "movies": [
+          {
+            "movie": {
+              "id": 2002,
+              "title": "Example Film",
+              "year": "2020"
+            },
+            "request_id": 42,
+            "requested_at": 1767312000.0
+          }
+        ]
+      }
+    }
+  ],
+  "controller_inventory_sha256": "f1c5021806f7c2fcc98ee5a10deddd07df59c7c36042c3ae66db1ac95d483b07",
+  "fixture_set": "seerr-request-feed",
+  "schema": "org.ozma.controller-migration.media-m0-fixtures/1"
+}

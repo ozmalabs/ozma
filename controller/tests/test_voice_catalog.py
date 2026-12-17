@@ -29,6 +29,52 @@ async def test_catalogue_selection_preserves_named_source_and_stops_on_unknown(m
 
 
 @pytest.mark.asyncio
+async def test_catalogue_launch_receipt_does_not_claim_playback(monkeypatch):
+    calls = []
+
+    async def call(catalog, operation, payload):
+        calls.append((operation, payload))
+        if operation == "search":
+            return {"offers": [{
+                "subject": "tmdb:45745", "title": "Sintel", "destination": "desk",
+                "reference": "opaque", "entitlement": "included",
+            }]}
+        return {"status": "launched", "subject": "tmdb:45745", "destination": "desk"}
+
+    monkeypatch.setattr(voice_catalog, "_call", call)
+    catalog = voice_catalog.Catalog(
+        provider="streaming", endpoint="https://catalog.example", destinations=["desk"],
+    )
+    result = await voice_catalog.play_catalog_movie(
+        "Sintel", [catalog], source=None, destination="desk",
+    )
+    assert result.status == Status.LAUNCHED
+    assert "playback has not been verified" in result.message
+    assert [operation for operation, _payload in calls] == ["search", "play"]
+
+
+@pytest.mark.asyncio
+async def test_mismatched_launch_receipt_remains_unknown(monkeypatch):
+    async def call(_catalog, operation, _payload):
+        if operation == "search":
+            return {"offers": [{
+                "subject": "tmdb:45745", "title": "Sintel", "destination": "desk",
+                "reference": "opaque", "entitlement": "included",
+            }]}
+        return {"status": "launched", "subject": "tmdb:other", "destination": "desk"}
+
+    monkeypatch.setattr(voice_catalog, "_call", call)
+    catalog = voice_catalog.Catalog(
+        provider="streaming", endpoint="https://catalog.example", destinations=["desk"],
+    )
+    result = await voice_catalog.play_catalog_movie(
+        "Sintel", [catalog], source=None, destination="desk",
+    )
+    assert result.status == Status.UNKNOWN
+    assert "hasn't verified playback" in result.message
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize('utterance', ['movie night', 'play Movie on the desk', 'play Movie from One on the desk'])
 async def test_movie_phrases_use_same_planner_and_destination(monkeypatch, utterance):
     from controller import voice_terminal

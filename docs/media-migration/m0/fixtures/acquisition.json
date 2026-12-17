@@ -1,0 +1,272 @@
+{
+  "after_acceptance_restart": [
+    {
+      "acquisition_id": "acquisition-fixture-42",
+      "created_at": "2026-12-15T13:00:00+00:00",
+      "evidence": "Seerr status readback confirms the request.",
+      "idempotency_key": "fixture-work-tmdb-45745",
+      "principal_scope": "viewer:fixture",
+      "provider": "seerr",
+      "provider_request_id": "seerr-request-42",
+      "state": "accepted",
+      "updated_at": "2026-12-15T13:00:01+00:00",
+      "work_id": "movie:tmdb:45745"
+    }
+  ],
+  "after_completion_restart": [
+    {
+      "acquisition_id": "acquisition-fixture-42",
+      "created_at": "2026-12-15T13:00:00+00:00",
+      "evidence": "Receiver readback confirmed advancing playback.",
+      "idempotency_key": "fixture-work-tmdb-45745",
+      "principal_scope": "viewer:fixture",
+      "provider": "seerr",
+      "provider_request_id": "seerr-request-42",
+      "state": "playable",
+      "updated_at": "2026-12-15T13:00:04+00:00",
+      "work_id": "movie:tmdb:45745"
+    }
+  ],
+  "after_queue_restart": {
+    "acquisition_id": "acquisition-fixture-42",
+    "created_at": "2026-12-15T13:00:00+00:00",
+    "evidence": "Radarr returned one matching queue row.",
+    "idempotency_key": "fixture-work-tmdb-45745",
+    "principal_scope": "viewer:fixture",
+    "provider": "seerr",
+    "provider_request_id": "seerr-request-42",
+    "state": "queued",
+    "updated_at": "2026-12-15T13:00:02+00:00",
+    "work_id": "movie:tmdb:45745"
+  },
+  "controller_inventory_sha256": "f1c5021806f7c2fcc98ee5a10deddd07df59c7c36042c3ae66db1ac95d483b07",
+  "fixture_set": "durable-acquisition-recovery",
+  "intermediate_states": [
+    "accepted",
+    "queued",
+    "imported",
+    "playable"
+  ],
+  "other_scope_record_count": 0,
+  "rpc_vectors": [
+    {
+      "id": "media.acquisitions.begin-created",
+      "method": "media.acquisitions.begin",
+      "principal_scope_context": "viewer:fixture",
+      "request": {
+        "acquisition_id": "acquisition-fixture-42",
+        "created_at": "2026-12-15T13:00:00+00:00",
+        "evidence": null,
+        "idempotency_key": "fixture-work-tmdb-45745",
+        "provider": "seerr",
+        "provider_request_id": null,
+        "state": "submitting",
+        "updated_at": "2026-12-15T13:00:00+00:00",
+        "work_id": "movie:tmdb:45745"
+      },
+      "response": {
+        "created": true,
+        "record": {
+          "acquisition_id": "acquisition-fixture-42",
+          "created_at": "2026-12-15T13:00:00+00:00",
+          "evidence": null,
+          "idempotency_key": "fixture-work-tmdb-45745",
+          "principal_scope": "viewer:fixture",
+          "provider": "seerr",
+          "provider_request_id": null,
+          "state": "submitting",
+          "updated_at": "2026-12-15T13:00:00+00:00",
+          "work_id": "movie:tmdb:45745"
+        }
+      }
+    },
+    {
+      "id": "media.acquisitions.transition-accepted",
+      "method": "media.acquisitions.transition",
+      "principal_scope_context": "viewer:fixture",
+      "request": {
+        "acquisition_id": "acquisition-fixture-42",
+        "at": "2026-12-15T13:00:01+00:00",
+        "evidence": "Seerr status readback confirms the request.",
+        "provider_request_id": "seerr-request-42",
+        "state": "accepted"
+      },
+      "response": {
+        "acquisition_id": "acquisition-fixture-42",
+        "created_at": "2026-12-15T13:00:00+00:00",
+        "evidence": "Seerr status readback confirms the request.",
+        "idempotency_key": "fixture-work-tmdb-45745",
+        "principal_scope": "viewer:fixture",
+        "provider": "seerr",
+        "provider_request_id": "seerr-request-42",
+        "state": "accepted",
+        "updated_at": "2026-12-15T13:00:01+00:00",
+        "work_id": "movie:tmdb:45745"
+      }
+    },
+    {
+      "id": "media.acquisitions.list-scoped-work",
+      "method": "media.acquisitions.list",
+      "principal_scope_context": "viewer:fixture",
+      "request": {
+        "limit": 100,
+        "work_id": "movie:tmdb:45745"
+      },
+      "response": [
+        {
+          "acquisition_id": "acquisition-fixture-42",
+          "created_at": "2026-12-15T13:00:00+00:00",
+          "evidence": "Seerr status readback confirms the request.",
+          "idempotency_key": "fixture-work-tmdb-45745",
+          "principal_scope": "viewer:fixture",
+          "provider": "seerr",
+          "provider_request_id": "seerr-request-42",
+          "state": "accepted",
+          "updated_at": "2026-12-15T13:00:01+00:00",
+          "work_id": "movie:tmdb:45745"
+        }
+      ]
+    },
+    {
+      "id": "media.acquisitions.begin-idempotent-replay",
+      "method": "media.acquisitions.begin",
+      "principal_scope_context": "viewer:fixture",
+      "request": {
+        "acquisition_id": "acquisition-fixture-42",
+        "created_at": "2026-12-15T13:00:00+00:00",
+        "evidence": null,
+        "idempotency_key": "fixture-work-tmdb-45745",
+        "provider": "seerr",
+        "provider_request_id": null,
+        "state": "submitting",
+        "updated_at": "2026-12-15T13:00:00+00:00",
+        "work_id": "movie:tmdb:45745"
+      },
+      "response": {
+        "created": false,
+        "record": {
+          "acquisition_id": "acquisition-fixture-42",
+          "created_at": "2026-12-15T13:00:00+00:00",
+          "evidence": "Seerr status readback confirms the request.",
+          "idempotency_key": "fixture-work-tmdb-45745",
+          "principal_scope": "viewer:fixture",
+          "provider": "seerr",
+          "provider_request_id": "seerr-request-42",
+          "state": "accepted",
+          "updated_at": "2026-12-15T13:00:01+00:00",
+          "work_id": "movie:tmdb:45745"
+        }
+      }
+    },
+    {
+      "id": "media.acquisitions.transition-queued",
+      "method": "media.acquisitions.transition",
+      "principal_scope_context": "viewer:fixture",
+      "request": {
+        "acquisition_id": "acquisition-fixture-42",
+        "at": "2026-12-15T13:00:02+00:00",
+        "evidence": "Radarr returned one matching queue row.",
+        "state": "queued"
+      },
+      "response": {
+        "acquisition_id": "acquisition-fixture-42",
+        "created_at": "2026-12-15T13:00:00+00:00",
+        "evidence": "Radarr returned one matching queue row.",
+        "idempotency_key": "fixture-work-tmdb-45745",
+        "principal_scope": "viewer:fixture",
+        "provider": "seerr",
+        "provider_request_id": "seerr-request-42",
+        "state": "queued",
+        "updated_at": "2026-12-15T13:00:02+00:00",
+        "work_id": "movie:tmdb:45745"
+      }
+    },
+    {
+      "id": "media.acquisitions.transition-imported",
+      "method": "media.acquisitions.transition",
+      "principal_scope_context": "viewer:fixture",
+      "request": {
+        "acquisition_id": "acquisition-fixture-42",
+        "at": "2026-12-15T13:00:03+00:00",
+        "evidence": "Jellyfin scoped catalog observed the imported work.",
+        "state": "imported"
+      },
+      "response": {
+        "acquisition_id": "acquisition-fixture-42",
+        "created_at": "2026-12-15T13:00:00+00:00",
+        "evidence": "Jellyfin scoped catalog observed the imported work.",
+        "idempotency_key": "fixture-work-tmdb-45745",
+        "principal_scope": "viewer:fixture",
+        "provider": "seerr",
+        "provider_request_id": "seerr-request-42",
+        "state": "imported",
+        "updated_at": "2026-12-15T13:00:03+00:00",
+        "work_id": "movie:tmdb:45745"
+      }
+    },
+    {
+      "id": "media.acquisitions.transition-playable",
+      "method": "media.acquisitions.transition",
+      "principal_scope_context": "viewer:fixture",
+      "request": {
+        "acquisition_id": "acquisition-fixture-42",
+        "at": "2026-12-15T13:00:04+00:00",
+        "evidence": "Receiver readback confirmed advancing playback.",
+        "state": "playable"
+      },
+      "response": {
+        "acquisition_id": "acquisition-fixture-42",
+        "created_at": "2026-12-15T13:00:00+00:00",
+        "evidence": "Receiver readback confirmed advancing playback.",
+        "idempotency_key": "fixture-work-tmdb-45745",
+        "principal_scope": "viewer:fixture",
+        "provider": "seerr",
+        "provider_request_id": "seerr-request-42",
+        "state": "playable",
+        "updated_at": "2026-12-15T13:00:04+00:00",
+        "work_id": "movie:tmdb:45745"
+      }
+    },
+    {
+      "id": "media.acquisitions.list-current-work",
+      "method": "media.acquisitions.list",
+      "principal_scope_context": "viewer:fixture",
+      "request": {
+        "limit": 100,
+        "work_id": "movie:tmdb:45745"
+      },
+      "response": [
+        {
+          "acquisition_id": "acquisition-fixture-42",
+          "created_at": "2026-12-15T13:00:00+00:00",
+          "evidence": "Receiver readback confirmed advancing playback.",
+          "idempotency_key": "fixture-work-tmdb-45745",
+          "principal_scope": "viewer:fixture",
+          "provider": "seerr",
+          "provider_request_id": "seerr-request-42",
+          "state": "playable",
+          "updated_at": "2026-12-15T13:00:04+00:00",
+          "work_id": "movie:tmdb:45745"
+        }
+      ]
+    },
+    {
+      "id": "media.acquisitions.list-other-principal-empty",
+      "method": "media.acquisitions.list",
+      "principal_scope_context": "viewer:other",
+      "request": {
+        "limit": 100
+      },
+      "response": []
+    }
+  ],
+  "schema": "org.ozma.controller-migration.media-m0-fixtures/1",
+  "state_survived_restarts": true,
+  "submission": {
+    "created": true,
+    "duplicate_created": false,
+    "duplicate_state": "accepted",
+    "provider_request_id": "seerr-request-42",
+    "provider_write_count": 1
+  }
+}

@@ -19,6 +19,7 @@ from tempfile import NamedTemporaryFile
 from pydantic import BaseModel, Field
 from yarl import URL
 
+from .jellyfin_auth import jellyfin_authorization_header
 from .media_router import MediaRouter, MediaRouterConfig, MediaRouterError
 from .voice_display import DisplayError, play
 from .voice_live import playback_owner
@@ -129,7 +130,7 @@ class SequenceAdapter:
         )
 
     async def start(self, path):
-        await play(self.socket, path, f'MediaBrowser Token="{self.token}"')
+        await play(self.socket, path, jellyfin_authorization_header(self.token))
 
     async def command(self, *args):
         async with asyncio.timeout(4):

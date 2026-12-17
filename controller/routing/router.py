@@ -17,10 +17,12 @@ Algorithm:
 from __future__ import annotations
 
 import logging
+import math
 import uuid
 from dataclasses import dataclass, field
+from typing import Any, Mapping
 
-from .formats import FormatSet, negotiate_format, NegotiationFailure
+from .formats import Format, FormatSet, negotiate_format, NegotiationFailure
 from .graph import RoutingGraph
 from .intent import Intent, StreamIntent, Preferences
 from .model import (
@@ -31,6 +33,7 @@ from .pipeline import (
     Pipeline, PipelineHop, PipelineMetrics, PipelineState,
     FormatRef, LinkRef, WarmthPolicy,
 )
+from .transforms import TransformCapability, TransformPlan, TransformPlanningError, plan_transforms
 
 log = logging.getLogger("ozma.routing.router")
 
@@ -54,6 +57,7 @@ class CandidatePath:
     links: list[Link] = field(default_factory=list)
     violations: list[ConstraintViolation] = field(default_factory=list)
     cost: float = 0.0
+    transform_plan: TransformPlan | None = None
 
     @property
     def feasible(self) -> bool:
@@ -65,8 +69,7 @@ class CandidatePath:
 
     @property
     def conversion_count(self) -> int:
-        # Phase 2: we don't model converters yet — each distinct codec change is 1
-        return 0
+        return len(self.transform_plan.steps) if self.transform_plan else 0
 
     @property
     def total_latency_ms(self) -> float:
@@ -75,6 +78,8 @@ class CandidatePath:
             ls = link.state
             if ls and ls.latency:
                 total += ls.latency.typical_ms
+        if self.transform_plan:
+            total += self.transform_plan.estimated_latency_ms
         return total
 
     @property
@@ -142,9 +147,18 @@ class ConstraintChecker:
         self,
         path: CandidatePath,
         stream: StreamIntent,
+        *,
+        check_formats: bool = True,
+        media_properties_checked: bool = False,
     ) -> list[ConstraintViolation]:
         violations: list[ConstraintViolation] = []
         c = stream.constraints
+
+        if c.required_media_properties and not media_properties_checked:
+            violations.append(ConstraintViolation(
+                "format_evidence",
+                "hard media properties require an exact target format and fresh evidence",
+            ))
 
         # 1. Latency
         if c.max_latency_ms is not None:
@@ -190,7 +204,7 @@ class ConstraintChecker:
 
         # 9. Format negotiation — collect format_sets from all ports on the path
         #    and verify they have at least one compatible intersection.
-        if self._graph is not None:
+        if self._graph is not None and check_formats:
             format_sets: list[FormatSet] = []
             for link in path.links:
                 for ref in (link.source, link.sink):
@@ -302,6 +316,8 @@ def _compute_cost(
 
     # Quality loss = 1 - trust_factor of weakest link
     quality_loss = 1.0 - _TRUST_FACTOR.get(path.weakest_quality, 0.1)
+    if path.transform_plan:
+        quality_loss = max(quality_loss, path.transform_plan.total_quality_loss)
 
     # Uncertainty = same as quality_loss in Phase 2
     uncertainty = quality_loss
@@ -419,9 +435,22 @@ class Router:
         # results: list of (StreamIntent, list[Pipeline]) — one entry per stream
     """
 
-    def __init__(self, graph: RoutingGraph) -> None:
+    def __init__(
+        self,
+        graph: RoutingGraph,
+        transform_capabilities: tuple[TransformCapability, ...] | list[TransformCapability] = (),
+        *,
+        resource_budgets: Mapping[str, float] | None = None,
+        instance_resource_budgets: Mapping[str, Mapping[str, float]] | None = None,
+    ) -> None:
         self._graph = graph
         self._checker = ConstraintChecker(graph)
+        self._transform_capabilities = tuple(transform_capabilities)
+        self._resource_budgets = dict(resource_budgets or {})
+        self._instance_resource_budgets = {
+            instance_id: dict(values)
+            for instance_id, values in (instance_resource_budgets or {}).items()
+        }
 
     def recommend(
         self,
@@ -477,6 +506,161 @@ class Router:
 
         return results
 
+    def recommend_media(
+        self,
+        intent: Intent,
+        source: PortRef,
+        destination: PortRef,
+        format_pairs: Mapping[MediaType, tuple[Format, Format]],
+        *,
+        required_target_properties: Mapping[MediaType, Mapping[str, Any]] | None = None,
+        top_n: int = 3,
+    ) -> list[tuple[StreamIntent, list[Pipeline]]]:
+        """Route exact media representations and attach their verified transform plans.
+
+        `format_pairs` supplies the observed asset representation and the exact
+        receiver representation for each stream type. Transform capabilities
+        and resource budgets are scoped to this Router instance. A transform
+        must name an execution instance with a configured capacity budget;
+        router-wide resource budgets are only additional constraints. Each physical
+        port on the selected route must accept the planned output format.
+        """
+        results: list[tuple[StreamIntent, list[Pipeline]]] = []
+        target_properties = required_target_properties or {}
+        for stream in intent.streams:
+            pair = format_pairs.get(stream.media_type)
+            if pair is None:
+                results.append((stream, []))
+                continue
+            source_format, target_format = pair
+            if source_format.media_type != stream.media_type or target_format.media_type != stream.media_type:
+                results.append((stream, []))
+                continue
+            output_codec = getattr(target_format._sub(), "codec", None)
+            if (
+                stream.constraints.required_formats
+                and output_codec not in stream.constraints.required_formats
+            ) or output_codec in stream.constraints.forbidden_formats:
+                results.append((stream, []))
+                continue
+
+            required_properties = dict(stream.constraints.required_media_properties)
+            call_properties = target_properties.get(stream.media_type, {})
+            if any(
+                name in required_properties and required_properties[name] != value
+                for name, value in call_properties.items()
+            ):
+                results.append((stream, []))
+                continue
+            required_properties.update(call_properties)
+
+            max_physical_hops = stream.constraints.max_hops or 8
+            paths = _enumerate_paths(
+                self._graph, source, destination,
+                stream.media_type, max_hops=max_physical_hops,
+            )
+            feasible: list[CandidatePath] = []
+            for path in paths:
+                violations = self._checker.check(
+                    path, stream, check_formats=False, media_properties_checked=True,
+                )
+                if violations:
+                    continue
+                incompatible = self._route_output_violations(path, target_format)
+                if incompatible:
+                    continue
+
+                constraints = stream.constraints
+                route_latency = self._reported_path_latency_ms(path)
+                if route_latency is None:
+                    continue
+                remaining_latency = None
+                if constraints.max_latency_ms is not None:
+                    remaining_latency = constraints.max_latency_ms - route_latency
+                bandwidth = self._reported_path_bandwidth(path)
+                if bandwidth is None:
+                    continue
+                try:
+                    path.transform_plan = plan_transforms(
+                        source_format,
+                        target_format,
+                        self._transform_capabilities,
+                        max_quality_loss=(
+                            constraints.max_quality_loss
+                            if constraints.max_quality_loss is not None else 1.0
+                        ),
+                        max_hops=(
+                            constraints.max_conversions
+                            if constraints.max_conversions is not None else 8
+                        ),
+                        max_latency_ms=remaining_latency,
+                        resource_budgets=self._resource_budgets,
+                        instance_resource_budgets=self._instance_resource_budgets,
+                        require_resource_budgets=True,
+                        max_output_bandwidth_bps=bandwidth,
+                        required_target_properties=required_properties,
+                    )
+                except (TransformPlanningError, ValueError):
+                    continue
+                feasible.append(path)
+
+            for path in feasible:
+                path.cost = _compute_cost(path, stream.preferences, graph=self._graph)
+            feasible.sort(key=lambda path: path.cost)
+            pipelines = [
+                self._build_pipeline(intent, stream, path, source, destination)
+                for path in feasible[:top_n]
+            ]
+            results.append((stream, pipelines))
+        return results
+
+    def _route_output_violations(self, path: CandidatePath, output: Format) -> list[ConstraintViolation]:
+        """Check that every routed port can carry the planned representation."""
+        violations: list[ConstraintViolation] = []
+        for link in path.links:
+            for ref in (link.source, link.sink):
+                device = self._graph.get_device(ref.device_id)
+                port = device.get_port(ref.port_id) if device else None
+                if port is None or port.format_set is None:
+                    violations.append(ConstraintViolation(
+                        "format",
+                        f"port {ref.device_id}/{ref.port_id} has no declared output format capability",
+                    ))
+                    continue
+                advertised = port.format_set.for_media_type(output.media_type)
+                if advertised is None or not advertised.can_produce(output):
+                    violations.append(ConstraintViolation(
+                        "format",
+                        f"port {ref.device_id}/{ref.port_id} cannot carry planned {output.media_type.value} output",
+                    ))
+        return violations
+
+    @staticmethod
+    def _reported_path_bandwidth(path: CandidatePath) -> int | None:
+        """Return bottleneck capacity only when every physical link reports it."""
+        available = []
+        for link in path.links:
+            if link.state is None or link.state.bandwidth is None:
+                return None
+            capacity = link.state.bandwidth.available_bps
+            if capacity <= 0:
+                return None
+            available.append(capacity)
+        return min(available) if available else None
+
+    @staticmethod
+    def _reported_path_latency_ms(path: CandidatePath) -> float | None:
+        """Return route latency only when every physical link reports a finite estimate."""
+        total = 0.0
+        for link in path.links:
+            if link.state is None or link.state.latency is None:
+                return None
+            latency = link.state.latency.typical_ms
+            if not math.isfinite(latency) or latency < 0:
+                return None
+            total += latency
+        return total if path.links else None
+
     def _build_pipeline(
         self,
         intent: Intent,
@@ -506,6 +690,7 @@ class Router:
             source=source,
             destination=destination,
             hops=hops,
+            transform_plan=path.transform_plan,
             state=PipelineState.standby,
         )
         pipeline.recompute_metrics()

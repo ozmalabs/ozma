@@ -25,6 +25,11 @@ class PendingMovie:
     occurrence: str = field(default_factory=lambda: uuid4().hex)
     external: bool = False
 
+    @property
+    def work_id(self) -> str:
+        """Provider-neutral movie identity backed by the request's TMDB ID."""
+        return f"movie:tmdb:{self.id}"
+
 
 class PendingMovies:
     def __init__(self, path: Path, scope: str) -> None:
@@ -75,7 +80,7 @@ class PendingMovies:
     async def watching(self, *, recover=False) -> list[PendingMovie]:
         def read() -> list[PendingMovie]:
             with closing(self._connect()) as db:
-                predicate = "status NOT IN ('done','expired')" if recover else "status = 'watching'"
+                predicate = "status NOT IN ('done','expired','cancelled','rejected')" if recover else "status = 'watching'"
                 rows = db.execute(f"SELECT data FROM movie_occurrences WHERE scope = ? AND {predicate}", (self.scope,))
                 return [PendingMovie(**json.loads(row[0])) for row in rows]
 
@@ -87,6 +92,19 @@ class PendingMovies:
                 changed = db.execute(
                     "UPDATE movie_occurrences SET status=?,result=? WHERE scope=? AND occurrence=? AND status=?",
                     (after, result, self.scope, movie.occurrence, before),
+                ).rowcount
+                return changed == 1
+
+        return await asyncio.to_thread(write)
+
+    async def cancel(self, movie: PendingMovie) -> bool:
+        """Cancel a watch before playback is dispatched; active effects stay uncertain."""
+        def write() -> bool:
+            with closing(self._connect()) as db, db:
+                changed = db.execute(
+                    "UPDATE movie_occurrences SET status='cancelled',result=NULL "
+                    "WHERE scope=? AND occurrence=? AND status IN ('watching','ready','decision','approved')",
+                    (self.scope, movie.occurrence),
                 ).rowcount
                 return changed == 1
 
@@ -124,9 +142,12 @@ class PendingMovies:
             if not owned:
                 return 'Another watcher is handling this movie.'
             status, result = await self.state(movie)
+            if status == 'cancelled':
+                return f'The watch for {movie.title} was canceled.'
             if status == 'ready':
                 await interaction.notify(f'{movie.title} is now in Jellyfin.')
-                await self.transition(movie, 'ready', 'decision')
+                if not await self.transition(movie, 'ready', 'decision'):
+                    return f'The watch for {movie.title} was canceled.'
                 status = 'decision'
             if status == 'decision':
                 if movie.autoplay_until:
@@ -134,17 +155,20 @@ class PendingMovies:
                 else:
                     approved = not movie.external and await interaction.confirm(f'Would you like to play {movie.title}?')
                 if approved:
-                    await self.transition(movie, 'decision', 'approved')
+                    if not await self.transition(movie, 'decision', 'approved'):
+                        return f'The watch for {movie.title} was canceled.'
                     status = 'approved'
                 else:
                     result = f'{movie.title} is available whenever you are ready.'
-                    await self.transition(movie, 'decision', 'result', result)
+                    if not await self.transition(movie, 'decision', 'result', result):
+                        return f'The watch for {movie.title} was canceled.'
                     status = 'result'
             if status == 'approved':
                 if movie.autoplay_until and time() > movie.autoplay_until:
                     result = 'The automatic playback window has ended.'
                 else:
-                    await self.transition(movie, 'approved', 'playing')
+                    if not await self.transition(movie, 'approved', 'playing'):
+                        return f'The watch for {movie.title} was canceled.'
                     status = 'playing'
                     result = await play()
                 await self.transition(movie, status, 'result', result)

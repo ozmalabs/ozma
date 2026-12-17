@@ -8,6 +8,7 @@ Environment:
 """
 
 import logging
+import os
 
 from media_router import MediaRouter, MediaRouterConfig
 
@@ -16,26 +17,29 @@ log = logging.getLogger("ozma.plugins.media-router")
 
 def register(ozma):
     cfg = getattr(ozma, "config", None)
-    if cfg is None:
-        log.warning("No controller config available; media router disabled")
-        return
-    if not getattr(cfg, "media_router_enabled", True):
+    enabled_by_env = os.environ.get("OZMA_MEDIA_ROUTER", "1").strip().lower() not in {
+        "0", "false", "no", "off",
+    }
+    if not getattr(cfg, "media_router_enabled", enabled_by_env):
         log.info("Media router disabled by OZMA_MEDIA_ROUTER")
         return
 
-    router_cfg = MediaRouterConfig(
-        kodi_url=getattr(cfg, "kodi_url", ""),
-        kodi_user=getattr(cfg, "kodi_user", ""),
-        kodi_password=getattr(cfg, "kodi_password", ""),
-        kodi_timeout=float(getattr(cfg, "kodi_timeout", 10.0)),
-        jellyfin_url=getattr(cfg, "jellyfin_url", ""),
-        jellyfin_api_key=getattr(cfg, "jellyfin_api_key", ""),
-        jellyfin_user_id=getattr(cfg, "jellyfin_user_id", ""),
-        ha_url=getattr(cfg, "ha_url", "http://127.0.0.1:8123"),
-        ha_token=getattr(cfg, "ha_token", ""),
-        tv_entity=getattr(cfg, "tv_entity", "media_player.lounge_tv"),
-        default_target=getattr(cfg, "media_target_default", "lounge"),
-    )
+    if cfg is None:
+        router_cfg = MediaRouterConfig.from_env()
+    else:
+        router_cfg = MediaRouterConfig(
+            kodi_url=getattr(cfg, "kodi_url", ""),
+            kodi_user=getattr(cfg, "kodi_user", ""),
+            kodi_password=getattr(cfg, "kodi_password", ""),
+            kodi_timeout=float(getattr(cfg, "kodi_timeout", 10.0)),
+            jellyfin_url=getattr(cfg, "jellyfin_url", ""),
+            jellyfin_api_key=getattr(cfg, "jellyfin_api_key", ""),
+            jellyfin_user_id=getattr(cfg, "jellyfin_user_id", ""),
+            ha_url=getattr(cfg, "ha_url", "http://127.0.0.1:8123"),
+            ha_token=getattr(cfg, "ha_token", ""),
+            tv_entity=getattr(cfg, "tv_entity", "media_player.lounge_tv"),
+            default_target=getattr(cfg, "media_target_default", "lounge"),
+        )
     if not router_cfg.enabled:
         log.info("No Kodi/Jellyfin media configuration; media router disabled")
         return

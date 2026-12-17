@@ -14,6 +14,7 @@ const NAV_ITEMS: NavItem[] = [
   { to: '/apps',      label: 'Remote Apps' },
   { to: '/scenarios', label: 'Scenarios' },
   { to: '/streaming', label: 'Streaming' },
+  { to: '/media',     label: 'Media' },
   { to: '/streams',   label: 'Streams & Cameras' },
   { to: '/audio',     label: 'Audio' },
   { to: '/rgb',       label: 'RGB' },

@@ -31,6 +31,11 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import quote
 
+try:
+    from .api_origin import parse_https_origin
+except ImportError:
+    from api_origin import parse_https_origin
+
 log = logging.getLogger("ozma.sharing")
 
 # ── Grant token format ───────────────────────────────────────────────────
@@ -163,6 +168,7 @@ class PeerController:
     online: bool = False
     transport: str = "lan"           # "lan" | "relay"
     auto_discovered: bool = False    # True = linked automatically via mDNS
+    api_origin: str = ""              # Validated advertised HTTPS origin, when available
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -175,6 +181,7 @@ class PeerController:
             "online": self.online,
             "transport": self.transport,
             "auto_discovered": self.auto_discovered,
+            "api_origin": self.api_origin,
         }
 
     @classmethod
@@ -189,7 +196,15 @@ class PeerController:
             online=d.get("online", False),
             transport=d.get("transport", "lan"),
             auto_discovered=d.get("auto_discovered", False),
+            api_origin=d.get("api_origin", ""),
         )
+
+
+def _peer_api_base_url(peer: PeerController) -> str:
+    """Resolve a stored peer to its validated TLS origin or legacy endpoint."""
+    if peer.api_origin:
+        return parse_https_origin(peer.api_origin)
+    return f"http://{peer.host}:{peer.port}"
 
 
 # ── Sharing manager ─────────────────────────────────────────────────────
@@ -498,7 +513,9 @@ class SharingManager:
 
     def add_peer(self, controller_id: str, owner_user_id: str,
                  name: str, host: str, port: int = 7380,
-                 transport: str = "lan") -> PeerController:
+                 transport: str = "lan", api_origin: str = "") -> PeerController:
+        if api_origin:
+            api_origin = parse_https_origin(api_origin)
         peer = PeerController(
             id=controller_id,
             owner_user_id=owner_user_id,
@@ -508,6 +525,7 @@ class SharingManager:
             last_seen=time.time(),
             online=True,
             transport=transport,
+            api_origin=api_origin,
         )
         self._peers[peer.id] = peer
         self._save()
@@ -536,15 +554,21 @@ class SharingManager:
                 return p
         return None
 
-    def mark_peer_online(self, controller_id: str, host: str, port: int) -> PeerController | None:
+    def mark_peer_online(self, controller_id: str, host: str, port: int,
+                         api_origin: str = "") -> PeerController | None:
         """Update a peer's address and mark it online. Returns the peer if found."""
         peer = self._peers.get(controller_id)
         if not peer:
             return None
+        origin = parse_https_origin(api_origin) if api_origin else ""
+        changed = (peer.host, peer.port, peer.api_origin) != (host, port, origin)
         peer.host = host
         peer.port = port
+        peer.api_origin = origin
         peer.online = True
         peer.last_seen = time.time()
+        if changed:
+            self._save()
         return peer
 
     def mark_peer_offline(self, controller_id: str) -> PeerController | None:
@@ -587,7 +611,8 @@ class SharingManager:
                             content="Grant token unavailable; peer proxy denied")
 
         import httpx
-        target_url = (f"http://{peer.host}:{peer.port}"
+        base_url = _peer_api_base_url(peer)
+        target_url = (f"{base_url}"
                       f"/api/v1/services/proxy/{quote(grant.resource_id, safe='')}")
         try:
             async with httpx.AsyncClient(timeout=30.0) as client:
@@ -618,7 +643,7 @@ class SharingManager:
                 try:
                     async with httpx.AsyncClient(timeout=5.0) as client:
                         resp = await client.get(
-                            f"http://{peer.host}:{peer.port}/health"
+                            f"{_peer_api_base_url(peer)}/health"
                         )
                         was_online = peer.online
                         peer.online = resp.status_code == 200

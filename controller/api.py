@@ -20,11 +20,15 @@ WebSocket:
 import asyncio
 import json
 import logging
+import math
 import os
+import re
 import secrets
+import sqlite3
+import stat
 import time
 import unicodedata
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Literal
 
@@ -521,8 +525,22 @@ RemoteControlRpcResponse = (
     | RemoteControlNodeStatusResponse
 )
 
-def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManager | None = None, audio: AudioRouter | None = None, controls: ControlManager | None = None, rgb_out: RGBOutputManager | None = None, motion: MotionManager | None = None, bt: BluetoothManager | None = None, kdeconnect: KDEConnectBridge | None = None, wifi_audio: WiFiAudioManager | None = None, captures: DisplayCaptureManager | None = None, paste_typer: PasteTyper | None = None, kbd_mgr: KeyboardManager | None = None, macro_mgr: MacroManager | None = None, sched: Scheduler | None = None, notifier: NotificationManager | None = None, recorder: SessionRecorder | None = None, net_health: NetworkHealthMonitor | None = None, ocr_triggers: OCRTriggerManager | None = None, auto_engine: AutomationEngine | None = None, metrics_collector: MetricsCollector | None = None, screen_mgr: ScreenManager | None = None, codec_mgr: CodecManager | None = None, camera_mgr: CameraManager | None = None, obs_studio: OBSStudioManager | None = None, stream_router: StreamRouter | None = None, guac_mgr: GuacamoleManager | None = None, provision_mgr: ProvisioningManager | None = None, connect: OzmaConnect | None = None, mesh_ca: MeshCA | None = None, sess_mgr: SessionManager | None = None, room_correction: Any = None, testbench: Any = None, agent_engine: Any = None, test_runner: Any = None, auth_config: AuthConfig | None = None, user_manager: UserManager | None = None, service_proxy: ServiceProxyManager | None = None, idp: IdentityProvider | None = None, sharing: SharingManager | None = None, ext_publish: ExternalPublishManager | None = None, node_reconciler=None, update_mgr=None, transcription_mgr=None, discovery=None, doorbell_mgr=None, alert_mgr=None, vaultwarden: VaultwardenManager | None = None, email_security: EmailSecurityMonitor | None = None, cloud_backup: CloudBackupManager | None = None, iot: IoTNetworkManager | None = None, wg: WGPeeringManager | None = None, itsm: ITSMManager | None = None, license_mgr: LicenseManager | None = None, mdm: MDMBridgeManager | None = None, job_queue: JobQueue | None = None, net_scan: NetworkScanManager | None = None, key_store: KeyStore | None = None, dlp: DLPManager | None = None, saas_mgr: SaaSManager | None = None, threat_intel: ThreatIntelligenceEngine | None = None, compliance: ComplianceReportEngine | None = None, cam_rec: Any | None = None, wifi_ap: Any | None = None, router: Any | None = None, backup_tracker: Any | None = None, mobile_cam: Any | None = None, sunshine: Any | None = None, msp_mgr: MSPDashboardManager | None = None, msp_portal: MSPPortalManager | None = None, auto_configure: Any | None = None, cam_connect: Any | None = None, grid: Any | None = None, parental: ParentalControlsManager | None = None, backup_nudge: BackupNudgeService | None = None, dns_filter: Any | None = None, local_proxy: Any | None = None, file_sharing: Any | None = None, zfs: Any | None = None, failover: Any | None = None, ups_monitor: Any | None = None, ddns: Any | None = None, speedtest: Any | None = None, dns_verifier: Any | None = None, node_api_token: str = "", webrtc_ice_servers: list[dict] | None = None, supervisor_status_url: str = "", supervisor_status_token: str = "", display_config: Any | None = None, workflow_host: Any | None = None, mobile_enrollment: Any | None = None, component_manager: Any | None = None, cloud_drive_manager: Any | None = None, mesh_sync_manager: Any | None = None, storage_index_manager: Any | None = None, app_registry: Any | None = None, turn_issuer: TurnCredentialIssuer | None = None, mesh_ca_issuer: MeshCaIssuer | None = None, jwt_keypair: Any = None) -> FastAPI:
+def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManager | None = None, audio: AudioRouter | None = None, controls: ControlManager | None = None, rgb_out: RGBOutputManager | None = None, motion: MotionManager | None = None, bt: BluetoothManager | None = None, kdeconnect: KDEConnectBridge | None = None, wifi_audio: WiFiAudioManager | None = None, captures: DisplayCaptureManager | None = None, paste_typer: PasteTyper | None = None, kbd_mgr: KeyboardManager | None = None, macro_mgr: MacroManager | None = None, sched: Scheduler | None = None, notifier: NotificationManager | None = None, recorder: SessionRecorder | None = None, net_health: NetworkHealthMonitor | None = None, ocr_triggers: OCRTriggerManager | None = None, auto_engine: AutomationEngine | None = None, metrics_collector: MetricsCollector | None = None, screen_mgr: ScreenManager | None = None, codec_mgr: CodecManager | None = None, camera_mgr: CameraManager | None = None, obs_studio: OBSStudioManager | None = None, stream_router: StreamRouter | None = None, guac_mgr: GuacamoleManager | None = None, provision_mgr: ProvisioningManager | None = None, connect: OzmaConnect | None = None, mesh_ca: MeshCA | None = None, sess_mgr: SessionManager | None = None, room_correction: Any = None, testbench: Any = None, agent_engine: Any = None, test_runner: Any = None, auth_config: AuthConfig | None = None, user_manager: UserManager | None = None, service_proxy: ServiceProxyManager | None = None, idp: IdentityProvider | None = None, sharing: SharingManager | None = None, ext_publish: ExternalPublishManager | None = None, node_reconciler=None, update_mgr=None, transcription_mgr=None, discovery=None, doorbell_mgr=None, alert_mgr=None, vaultwarden: VaultwardenManager | None = None, email_security: EmailSecurityMonitor | None = None, cloud_backup: CloudBackupManager | None = None, iot: IoTNetworkManager | None = None, wg: WGPeeringManager | None = None, itsm: ITSMManager | None = None, license_mgr: LicenseManager | None = None, mdm: MDMBridgeManager | None = None, job_queue: JobQueue | None = None, net_scan: NetworkScanManager | None = None, key_store: KeyStore | None = None, dlp: DLPManager | None = None, saas_mgr: SaaSManager | None = None, threat_intel: ThreatIntelligenceEngine | None = None, compliance: ComplianceReportEngine | None = None, cam_rec: Any | None = None, wifi_ap: Any | None = None, router: Any | None = None, backup_tracker: Any | None = None, mobile_cam: Any | None = None, sunshine: Any | None = None, msp_mgr: MSPDashboardManager | None = None, msp_portal: MSPPortalManager | None = None, auto_configure: Any | None = None, cam_connect: Any | None = None, grid: Any | None = None, parental: ParentalControlsManager | None = None, backup_nudge: BackupNudgeService | None = None, dns_filter: Any | None = None, local_proxy: Any | None = None, file_sharing: Any | None = None, zfs: Any | None = None, failover: Any | None = None, ups_monitor: Any | None = None, ddns: Any | None = None, speedtest: Any | None = None, dns_verifier: Any | None = None, node_api_token: str = "", webrtc_ice_servers: list[dict] | None = None, supervisor_status_url: str = "", supervisor_status_token: str = "", display_config: Any | None = None, workflow_host: Any | None = None, mobile_enrollment: Any | None = None, component_manager: Any | None = None, cloud_drive_manager: Any | None = None, mesh_sync_manager: Any | None = None, storage_index_manager: Any | None = None, app_registry: Any | None = None, turn_issuer: TurnCredentialIssuer | None = None, mesh_ca_issuer: MeshCaIssuer | None = None, jwt_keypair: Any = None, media_workflow_runtime: Any | None = None, media_router_runtime: tuple[Any, str] | None = None, jellyfin_compat_runtime: Any | None = None) -> FastAPI:
     app = FastAPI(title="Ozma Controller", version="0.1.0")
+    app.state.jellyfin_compat_runtime = jellyfin_compat_runtime
+    if jellyfin_compat_runtime is not None:
+        if not (auth_config and auth_config.enabled and user_manager):
+            raise ValueError("Jellyfin compatibility requires enabled Ozma authentication and a named-user manager.")
+        try:
+            from .jellyfin_compat import build_router as _jellyfin_compat_router
+        except ImportError:
+            from jellyfin_compat import build_router as _jellyfin_compat_router
+        app.include_router(_jellyfin_compat_router(jellyfin_compat_runtime))
+    app.state.media_workflow_runtime = media_workflow_runtime
+    app.state.media_router_runtime = media_router_runtime
+    app.state.media_workflow_tasks = set()
+    app.state.media_workflow_task_ids = set()
+    app.state.media_workflow_worker_id = secrets.token_hex(16)
 
     if workflow_host is None:
         try:
@@ -722,6 +740,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         "/api/v1/mobile/enroll",
         "/api/v1/mobile/renew",
         "/api/v1/shares/verify",
+        "/api/v1/wg/info",
         "/api/v1/nodes/register",
         "/api/v1/nodes/heartbeat",
         "/api/v1/mesh/ca",
@@ -829,6 +848,47 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     @app.middleware("http")
     async def auth_middleware(request: Request, call_next):
         path = request.url.path
+        compat_runtime = getattr(app.state, "jellyfin_compat_runtime", None)
+        if compat_runtime is not None and (
+            compat_runtime.is_public_path(path) or compat_runtime.is_protected_path(path)
+        ):
+            client_ip = request.client.host if request.client else "127.0.0.1"
+            if compat_runtime.is_public_path(path):
+                request.state.auth = AuthContext(
+                    authenticated=True, scopes=[SCOPE_READ], source_ip=client_ip,
+                    auth_method="jellyfin-compat",
+                )
+                return await call_next(request)
+            canonical_compat_path = compat_runtime.canonical_path(path)
+            stream_path = re.fullmatch(r"/videos/([0-9a-f-]{36})/stream", canonical_compat_path)
+            hls_path = re.fullmatch(
+                r"/videos/([0-9a-f-]{36})/hls/[0-9a-f-]{36}/[0-9a-f]{32}/"
+                r"(?:master\.m3u8|[0-9]{2,4}p/(?:index\.m3u8|segment_[0-9]{5}\.ts))",
+                canonical_compat_path,
+            )
+            ticket_path = stream_path or hls_path
+            if ticket_path:
+                ticket = request.query_params.get("api_key", "")
+                ticket_context = compat_runtime.authorize_stream_ticket(ticket, ticket_path.group(1))
+                if ticket_context is not None:
+                    request.state.auth = AuthContext(
+                        authenticated=True, scopes=[SCOPE_READ], source_ip=client_ip,
+                        auth_method="jellyfin-compat-ticket", user_id=ticket_context["user_id"],
+                    )
+                    request.state.jellyfin_compat_stream_ticket = ticket_context
+                    return await call_next(request)
+            token = compat_runtime.token_from_request(request)
+            user = compat_runtime.authorize(token) if token else None
+            if user is not None:
+                request.state.auth = AuthContext(
+                    authenticated=True, scopes=[SCOPE_READ], source_ip=client_ip,
+                    auth_method="jellyfin-compat", user_id=user.id,
+                )
+                request.state.jellyfin_compat_token = token
+                return await call_next(request)
+            # Do not let an invalid MediaBrowser token fall through to a
+            # WireGuard bypass or broad dashboard authentication.
+            return JSONResponse(status_code=401, content={"error": "Authentication required"})
         # Publication accepts only the dedicated app-host credential, even when
         # dashboard auth is disabled or WireGuard normally bypasses it.
         app_host_ingest = (
@@ -876,7 +936,9 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         ) or component_node_status
 
         # Skip auth for exempt paths, prefixes, and static files
-        ui_shell = request.method in {"GET", "HEAD"} and path in {"/ui", "/ui/"}
+        ui_shell = request.method in {"GET", "HEAD"} and (
+            path == "/ui" or path == "/ui/" or path.startswith("/ui/")
+        )
         if (path in _AUTH_EXEMPT or ui_shell or software_ingest or node_clipboard_sync or component_node_pull or path.startswith("/static") or path == "/"
                 or any(path.startswith(p) for p in _AUTH_EXEMPT_PREFIXES)):
             request.state.auth = AuthContext(
@@ -956,11 +1018,41 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
                     source_ip=client_ip, auth_method="jwt",
                     user_id=user_id,
                 )
-                required = _required_scope(request.method, path)
+                required = (
+                    SCOPE_READ
+                    if request.method == "POST"
+                    and re.fullmatch(r"/api/v1/media/offers/[^/]+/content-ticket", path)
+                    else _required_scope(request.method, path)
+                )
                 if not has_scope(ctx, required):
                     return _scope_denied(required)
                 request.state.auth = ctx
                 return await call_next(request)
+
+        # A short-lived, audience-bound cookie is accepted only for the exact
+        # offer content endpoint. Its Path is scoped to one offer by the
+        # content-ticket issuer, which lets browser and receiver clients probe
+        # and range-read media without putting a bearer token in the URL.
+        if (
+            request.method in {"GET", "HEAD"}
+            and re.fullmatch(r"/api/v1/media/offers/[^/]+/content", path)
+            and _verify_key
+        ):
+            ticket = request.cookies.get("ozma_media_content", "")
+            claims = verify_jwt(
+                ticket, _verify_key, expected_audience="ozma-media-content",
+            ) if ticket else None
+            subject = claims.get("sub", "") if claims else ""
+            scopes = claims.get("scopes", []) if claims else []
+            if subject and subject != "admin" and isinstance(scopes, list) and "read" in scopes:
+                ctx = AuthContext(
+                    authenticated=True, scopes=scopes, source_ip=client_ip,
+                    auth_method="jwt", user_id=subject,
+                )
+                required = _required_scope(request.method, path)
+                if has_scope(ctx, required):
+                    request.state.auth = ctx
+                    return await call_next(request)
 
         # Per-node bearer tokens are accepted only on the node-facing mesh and
         # relay endpoints. They never expand into the dashboard API surface.
@@ -1017,7 +1109,2283 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             raise HTTPException(403, f"Scope '{scope}' required")
         return ctx
 
+    def _media_owner(ctx: AuthContext) -> str:
+        if ctx.auth_method != "jwt" or not ctx.user_id:
+            raise HTTPException(403, "A named viewer identity is required for media workflows")
+        return f"user:{ctx.user_id}"
+
+    def _media_router_for_user(request: Request, scope: str) -> Any:
+        ctx = _require_scope(request, scope)
+        runtime = getattr(app.state, "media_router_runtime", None)
+        if runtime is None:
+            raise HTTPException(503, "Media router is not configured")
+        media_router, principal_user_id = runtime
+        if (
+            ctx.auth_method != "jwt" or not ctx.user_id
+            or not principal_user_id or ctx.user_id != principal_user_id
+        ):
+            raise HTTPException(403, "Media router is not bound to this authenticated user")
+        if not getattr(getattr(media_router, "config", None), "enabled", False):
+            raise HTTPException(503, "Media providers are not configured")
+        return media_router
+
+    def _media_index():
+        index = getattr(app.state, "media_index", None)
+        if index is None:
+            raise HTTPException(503, "Media index is not configured")
+        return index
+
+    async def _run_leased_media_workflow(run, index, job_id: str, runtime, owner: str) -> None:
+        worker_id = app.state.media_workflow_worker_id
+        execution = asyncio.create_task(
+            asyncio.to_thread(run, index, job_id, runtime, principal_scope=owner),
+            name=f"media-workflow-execution-{job_id}",
+        )
+        try:
+            while not execution.done():
+                try:
+                    await asyncio.wait_for(asyncio.shield(execution), timeout=20)
+                except asyncio.TimeoutError:
+                    renewed = await asyncio.to_thread(
+                        index.renew_media_workflow_lease,
+                        job_id, owner_id=worker_id, lease_seconds=60,
+                    )
+                    if not renewed:
+                        log.warning("Media workflow worker lease was lost for %s", job_id)
+            await execution
+        finally:
+            # If shutdown interrupted a still-running adapter thread, retain
+            # the lease until expiry so another process cannot overlap it.
+            if execution.done():
+                await asyncio.to_thread(
+                    index.release_media_workflow_lease, job_id, owner_id=worker_id,
+                )
+
+    def _queue_media_workflow(
+        run, index, job_id: str, runtime, owner: str, *, lease_acquired: bool = False,
+    ) -> bool:
+        if job_id in app.state.media_workflow_task_ids:
+            return False
+        worker_id = app.state.media_workflow_worker_id
+        if not lease_acquired and not index.acquire_media_workflow_lease(
+            job_id, owner_id=worker_id, lease_seconds=60,
+        ):
+            return False
+        app.state.media_workflow_task_ids.add(job_id)
+        task = asyncio.create_task(
+            _run_leased_media_workflow(run, index, job_id, runtime, owner),
+            name=f"media-workflow-{job_id}",
+        )
+        app.state.media_workflow_tasks.add(task)
+
+        def finished(done):
+            app.state.media_workflow_tasks.discard(done)
+            app.state.media_workflow_task_ids.discard(job_id)
+            if not done.cancelled() and done.exception() is not None:
+                log.error("Media workflow %s stopped: %s", job_id, type(done.exception()).__name__)
+
+        task.add_done_callback(finished)
+        return True
+
+    @app.post("/api/v1/media/workflows/jobs", status_code=202)
+    async def create_media_workflow_job(request: Request, body: dict[str, Any]) -> dict[str, Any]:
+        ctx = _require_scope(request, "write")
+        owner = _media_owner(ctx)
+        try:
+            if (
+                set(body) != {"workflow", "trigger_key"}
+                or not isinstance(body["workflow"], dict)
+                or not isinstance(body["trigger_key"], str)
+            ):
+                raise ValueError("Expected workflow and trigger_key.")
+            if __package__:
+                from .media_workflow import MediaWorkflowDefinition, new_media_workflow_job
+                from .media_index import CatalogError
+            else:
+                from media_workflow import MediaWorkflowDefinition, new_media_workflow_job
+                from media_index import CatalogError
+            definition_data = dict(body["workflow"])
+            if definition_data.get("principal_scope") != owner:
+                raise ValueError("Workflow owner must match the authenticated viewer.")
+            definition = MediaWorkflowDefinition.from_dict(definition_data)
+            job = _media_index().create_media_workflow_job(
+                new_media_workflow_job(definition, trigger_key=body["trigger_key"]),
+            )
+            reservation = (
+                _media_index().reserve_tuner_for_workflow_job(job.job_id, principal_scope=owner)
+                if definition.capture_kind.value == "tuner_record"
+                else _media_index().get_tuner_reservation(job.job_id, principal_scope=owner)
+            )
+            return {"job": job.to_dict(), "reservation": reservation.to_dict() if reservation else None}
+        except HTTPException:
+            raise
+        except CatalogError as exc:
+            raise HTTPException(409, "Media workflow conflicts with existing state") from exc
+        except (ValueError, TypeError, KeyError) as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+    @app.get("/api/v1/media/workflows/jobs/{job_id}")
+    async def get_media_workflow_job(job_id: str, request: Request) -> dict[str, Any]:
+        owner = _media_owner(_require_scope(request, "read"))
+        job = _media_index().get_media_workflow_job(job_id)
+        if job is None or job.principal_scope != owner:
+            raise HTTPException(404, "Media workflow job not found")
+        reservation = _media_index().get_tuner_reservation(job_id, principal_scope=owner)
+        return {"job": job.to_dict(), "reservation": reservation.to_dict() if reservation else None}
+
+    @app.get("/api/v1/media/workflows/jobs")
+    async def list_media_workflow_jobs(request: Request, limit: int = 100, state: str | None = None) -> dict[str, Any]:
+        owner = _media_owner(_require_scope(request, "read"))
+        if __package__:
+            from .media_workflow import MediaWorkflowJobState
+        else:
+            from media_workflow import MediaWorkflowJobState
+        try:
+            parsed_state = MediaWorkflowJobState(state) if state is not None else None
+            jobs = _media_index().list_media_workflow_jobs(
+                principal_scope=owner, limit=limit, state=parsed_state,
+            )
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        index = _media_index()
+        return {
+            "jobs": [
+                {
+                    "job": job.to_dict(),
+                    "reservation": (
+                        reservation.to_dict()
+                        if (reservation := index.get_tuner_reservation(
+                            job.job_id, principal_scope=owner,
+                        )) is not None else None
+                    ),
+                }
+                for job in jobs
+            ],
+            "limit": limit,
+        }
+
+    @app.post("/api/v1/media/workflows/jobs/{job_id}/cancel")
+    async def cancel_media_workflow_job(job_id: str, request: Request) -> dict[str, Any]:
+        owner = _media_owner(_require_scope(request, "write"))
+        try:
+            if __package__:
+                from .media_index import CatalogError
+            else:
+                from media_index import CatalogError
+            job = _media_index().request_media_workflow_cancel(job_id, principal_scope=owner)
+            return {"job": job.to_dict()}
+        except CatalogError as exc:
+            raise HTTPException(404, "Media workflow job not found") from exc
+
+    @app.post("/api/v1/media/workflows/jobs/{job_id}/resume", status_code=202)
+    async def resume_media_workflow_job(job_id: str, request: Request) -> dict[str, Any]:
+        owner = _media_owner(_require_scope(request, "write"))
+        runtime = getattr(app.state, "media_workflow_runtime", None)
+        if runtime is None:
+            raise HTTPException(503, "Media workflow execution is not configured")
+        try:
+            if __package__:
+                from .media_workflow_runtime import resume_media_workflow_job as resume, run_media_workflow_job as run
+                from .media_index import CatalogError
+            else:
+                from media_workflow_runtime import resume_media_workflow_job as resume, run_media_workflow_job as run
+                from media_index import CatalogError
+            index = _media_index()
+            if job_id in app.state.media_workflow_task_ids:
+                raise HTTPException(409, "Media workflow already has a local worker")
+            worker_id = app.state.media_workflow_worker_id
+            if not index.acquire_media_workflow_lease(job_id, owner_id=worker_id, lease_seconds=60):
+                raise HTTPException(409, "Media workflow is leased by another worker")
+            job = resume(index, job_id, principal_scope=owner)
+            if not _queue_media_workflow(run, index, job_id, runtime, owner, lease_acquired=True):
+                index.release_media_workflow_lease(job_id, owner_id=worker_id)
+                raise HTTPException(409, "Media workflow could not be queued")
+            return {"job": job.to_dict(), "dispatch": "queued"}
+        except CatalogError as exc:
+            index.release_media_workflow_lease(job_id, owner_id=app.state.media_workflow_worker_id)
+            raise HTTPException(404, "Media workflow job unavailable or not resumable") from exc
+
+    @app.post("/api/v1/media/workflows/jobs/{job_id}/dispatch", status_code=202)
+    async def dispatch_media_workflow_job(job_id: str, request: Request) -> dict[str, Any]:
+        owner = _media_owner(_require_scope(request, "write"))
+        runtime = getattr(app.state, "media_workflow_runtime", None)
+        if runtime is None:
+            raise HTTPException(503, "Media workflow execution is not configured")
+        index = _media_index()
+        job = index.get_media_workflow_job(job_id)
+        if job is None or job.principal_scope != owner or job.state.value != "planned":
+            raise HTTPException(404, "Planned media workflow job not found")
+        if __package__:
+            from .media_workflow import MediaCaptureKind, MediaWorkflowDefinition
+            from .media_tuner import TunerReservationState
+        else:
+            from media_workflow import MediaCaptureKind, MediaWorkflowDefinition
+            from media_tuner import TunerReservationState
+        definition = MediaWorkflowDefinition.from_dict(job.workflow)
+        if definition.capture_kind == MediaCaptureKind.tuner_record:
+            reservation = index.get_tuner_reservation(job_id, principal_scope=owner)
+            if reservation is None:
+                raise HTTPException(409, "Tuner workflow has no reservation")
+            if reservation.state == TunerReservationState.conflict:
+                raise HTTPException(409, "Tuner conflict must be reconsidered before dispatch")
+            if reservation.state != TunerReservationState.scheduled:
+                raise HTTPException(409, "Tuner reservation is not scheduled")
+            now = datetime.now(timezone.utc)
+            if now < reservation.start_utc:
+                raise HTTPException(409, "Tuner recording cannot start before its scheduled time")
+            if now >= reservation.end_utc:
+                index.transition_tuner_reservation(
+                    job_id, principal_scope=owner, state=TunerReservationState.missed,
+                    expected_revision=reservation.revision, at=now,
+                )
+                raise HTTPException(409, "Tuner recording window elapsed; reservation marked missed")
+        if __package__:
+            from .media_workflow_runtime import run_media_workflow_job as run
+        else:
+            from media_workflow_runtime import run_media_workflow_job as run
+        if not _queue_media_workflow(run, index, job_id, runtime, owner):
+            raise HTTPException(409, "Media workflow is already queued or leased")
+        return {"job": job.to_dict(), "dispatch": "queued"}
+
+    @app.post("/api/v1/media/workflows/jobs/{job_id}/reconsider")
+    async def reconsider_media_workflow_conflict(job_id: str, request: Request, body: dict[str, Any]) -> dict[str, Any]:
+        owner = _media_owner(_require_scope(request, "write"))
+        if set(body) != {"expected_revision"} or not isinstance(body["expected_revision"], int):
+            raise HTTPException(422, "expected_revision is required")
+        try:
+            if __package__:
+                from .media_index import CatalogError
+            else:
+                from media_index import CatalogError
+            reservation = _media_index().reconsider_tuner_conflict(
+                job_id, principal_scope=owner, expected_revision=body["expected_revision"],
+            )
+            return {"reservation": reservation.to_dict()}
+        except CatalogError as exc:
+            raise HTTPException(404, "Tuner conflict unavailable or changed") from exc
+
     # --- Auth endpoints ---
+
+    @app.get("/api/v1/media/health")
+    async def media_router_health(request: Request) -> dict[str, Any]:
+        ctx = _require_scope(request, SCOPE_ADMIN)
+        if ctx.auth_method != "jwt":
+            raise HTTPException(403, "Administrator authentication is required")
+        runtime = getattr(app.state, "media_router_runtime", None)
+        if runtime is None:
+            raise HTTPException(503, "Media router is not configured")
+        media_router, _principal_user_id = runtime
+        try:
+            result = await media_router.health()
+        except Exception:
+            raise HTTPException(502, "Media provider health check failed") from None
+        # Health is operational metadata only. Never return provider URLs,
+        # credentials, or upstream response/error bodies from this endpoint.
+        safe_provider = lambda name: {
+            "ok": result.get(name, {}).get("ok")
+            if isinstance(result.get(name), dict)
+            and result.get(name, {}).get("ok") in (True, False, None) else None
+        }
+        return {
+            "enabled": bool(result.get("enabled")),
+            "kodi_enabled": bool(result.get("kodi_enabled")),
+            "jellyfin_enabled": bool(result.get("jellyfin_enabled")),
+            "kodi": safe_provider("kodi"),
+            "jellyfin": safe_provider("jellyfin"),
+        }
+
+    @app.get("/api/v1/media/search")
+    async def search_media_router(request: Request) -> dict[str, Any]:
+        media_router = _media_router_for_user(request, SCOPE_READ)
+        query = request.query_params.get("query", "").strip()
+        kind = request.query_params.get("kind", "auto")
+        if not query or len(query) > 200:
+            raise HTTPException(422, "query must contain 1 to 200 characters")
+        if not isinstance(kind, str) or kind not in {"auto", "movie", "series", "episode"}:
+            raise HTTPException(422, "kind must be auto, movie, series, or episode")
+        try:
+            items, unavailable = await media_router.search_with_status(
+                query, kind=kind, limit=10,
+            )
+        except Exception:
+            raise HTTPException(502, "Media search failed") from None
+        return {
+            "items": [item.to_dict() for item in items], "query": query, "kind": kind,
+            "complete": not unavailable, "unavailable_providers": unavailable,
+        }
+
+    @app.post("/api/v1/media/play")
+    async def play_media_router(request: Request, body: dict[str, Any]) -> dict[str, Any]:
+        media_router = _media_router_for_user(request, SCOPE_WRITE)
+        if set(body) - {"query", "kind", "target", "mode"}:
+            raise HTTPException(422, "Unsupported media play fields")
+        query = body.get("query")
+        kind = body.get("kind", "auto")
+        target = body.get("target")
+        mode = body.get("mode", "play")
+        if not isinstance(query, str) or not query.strip() or len(query.strip()) > 200:
+            raise HTTPException(422, "query must contain 1 to 200 characters")
+        if not isinstance(kind, str) or kind not in {"auto", "movie", "series", "episode"}:
+            raise HTTPException(422, "kind must be auto, movie, series, or episode")
+        if target is not None and (not isinstance(target, str) or len(target) > 128):
+            raise HTTPException(422, "target must be at most 128 characters")
+        if not isinstance(mode, str) or mode not in {"play", "next"}:
+            raise HTTPException(422, "mode must be play or next")
+        if __package__:
+            from .media_router import KodiCommandOutcomeUnknown, MediaRouterError
+        else:
+            from media_router import KodiCommandOutcomeUnknown, MediaRouterError
+        try:
+            return await media_router.play(
+                query.strip(), kind=kind, target=target, mode=mode,
+            )
+        except KodiCommandOutcomeUnknown:
+            raise HTTPException(status_code=504, detail={
+                "code": "playback_outcome_unknown",
+                "message": "The receiver did not confirm playback. Check its current state before retrying.",
+            }) from None
+        except MediaRouterError:
+            raise HTTPException(status_code=502, detail={
+                "code": "media_provider_error", "message": "Media playback could not be completed",
+            }) from None
+
+    @app.post("/api/v1/media/control")
+    async def control_media_router(request: Request, body: dict[str, Any]) -> dict[str, Any]:
+        media_router = _media_router_for_user(request, SCOPE_WRITE)
+        if set(body) - {"action", "target", "position_seconds", "offer_id"}:
+            raise HTTPException(422, "Unsupported media control fields")
+        action = body.get("action")
+        target = body.get("target")
+        if not isinstance(action, str) or action not in {"pause", "resume", "seek", "stop"}:
+            raise HTTPException(422, "action must be pause, resume, seek, or stop")
+        if target is not None and (not isinstance(target, str) or len(target) > 128):
+            raise HTTPException(422, "target must be at most 128 characters")
+        position = body.get("position_seconds")
+        if action == "seek":
+            if isinstance(position, bool) or not isinstance(position, int) or position < 0:
+                raise HTTPException(422, "seek requires a non-negative whole-number position_seconds")
+        elif "position_seconds" in body:
+            raise HTTPException(422, "position_seconds is only valid for seek")
+        grant_control: dict[str, str] = {}
+        offer_id = body.get("offer_id")
+        if offer_id is not None:
+            if not isinstance(offer_id, str) or not offer_id or len(offer_id) > 256:
+                raise HTTPException(422, "offer_id must be a non-empty string of at most 256 characters")
+            runtime = getattr(app.state, "media_catalog_runtime", None)
+            if runtime is None:
+                raise HTTPException(503, "Granted media controls are not configured")
+            index, _adapter, principal_scope, principal_user_id = runtime
+            ctx = _require_scope(request, SCOPE_WRITE)
+            if (
+                ctx.auth_method != "jwt" or not ctx.user_id
+                or ctx.user_id != principal_user_id
+            ):
+                raise HTTPException(403, "Media controls are not bound to this authenticated user")
+            if __package__:
+                from .media_catalog_runtime import catalog_user_is_bound
+                from .media_index import CatalogError
+            else:
+                from media_catalog_runtime import catalog_user_is_bound
+                from media_index import CatalogError
+            if not catalog_user_is_bound(ctx, principal_user_id):
+                raise HTTPException(403, "Media controls are not bound to this authenticated user")
+            try:
+                authorized = index.authorize_delivery_offer(principal_scope, offer_id)
+            except (CatalogError, OSError, sqlite3.Error, ValueError) as exc:
+                raise HTTPException(503, "Media offer authorization is unavailable") from exc
+            if authorized is None:
+                raise HTTPException(404, "Ready media offer is unavailable")
+            from urllib.parse import quote, urlsplit
+            origin = getattr(getattr(media_router, "config", None), "receiver_content_origin", "")
+            parsed_origin = urlsplit(origin)
+            if (
+                parsed_origin.scheme not in {"http", "https"}
+                or not parsed_origin.netloc or parsed_origin.username or parsed_origin.password
+                or parsed_origin.path not in {"", "/"}
+                or parsed_origin.query or parsed_origin.fragment
+            ):
+                raise HTTPException(503, "Receiver-reachable media origin is not configured")
+            grant_control = {
+                "offer_id": offer_id,
+                "expected_content_url": (
+                    origin.rstrip("/")
+                    + f"/api/v1/media/offers/{quote(offer_id, safe='')}/content"
+                ),
+            }
+        if __package__:
+            from .media_router import KodiCommandOutcomeUnknown, MediaRouterError
+        else:
+            from media_router import KodiCommandOutcomeUnknown, MediaRouterError
+        try:
+            result = await media_router.control(
+                action, target=target, position_seconds=position,
+                **grant_control,
+            )
+        except KodiCommandOutcomeUnknown:
+            raise HTTPException(status_code=504, detail={
+                "code": "receiver_command_outcome_unknown",
+                "message": "The receiver did not confirm the command. Check its current state before retrying.",
+            }) from None
+        except MediaRouterError:
+            raise HTTPException(status_code=502, detail={
+                "code": "media_provider_error", "message": "Media control could not be completed",
+            }) from None
+        if not result.get("ok"):
+            raise HTTPException(status_code=409, detail={
+                "code": str(result.get("status", "receiver_unavailable")),
+                "message": "The receiver has no single active video session to control",
+            })
+        return result
+
+    @app.get("/api/v1/media/catalog/search")
+    async def search_media_catalog(request: Request) -> dict[str, Any]:
+        """Search the configured user's provider catalog with bounded pages."""
+        ctx = _require_scope(request, "read")
+        runtime = getattr(app.state, "media_catalog_runtime", None)
+        if runtime is None:
+            raise HTTPException(503, "Media catalog is not configured")
+        index, _adapter, principal_scope, principal_user_id = runtime
+        if __package__:
+            from .media_catalog_runtime import catalog_user_is_bound
+            from .media_index import (
+                CatalogSearchTooBroad, InvalidCatalogCursor, StaleCatalogCursor,
+            )
+        else:
+            from media_catalog_runtime import catalog_user_is_bound
+            from media_index import (
+                CatalogSearchTooBroad, InvalidCatalogCursor, StaleCatalogCursor,
+            )
+        if not catalog_user_is_bound(ctx, principal_user_id):
+            raise HTTPException(403, "Catalog is not bound to this authenticated user")
+
+        params = request.query_params
+        query = params.get("q", "").strip()
+        if not query or len(query) > 200:
+            raise HTTPException(422, "q must contain 1 to 200 characters")
+        try:
+            limit = int(params.get("limit", "50"))
+        except ValueError as exc:
+            raise HTTPException(422, "limit must be an integer") from exc
+        if not 1 <= limit <= 100:
+            raise HTTPException(422, "limit must be between 1 and 100")
+        mode = params.get("mode", "prefix")
+        if mode not in {"prefix", "substring"}:
+            raise HTTPException(422, "mode must be 'prefix' or 'substring'")
+        provider = params.get("provider")
+        if provider is not None and (not provider or len(provider) > 64):
+            raise HTTPException(422, "provider filter is invalid")
+        include_stale_value = params.get("include_stale", "false").casefold()
+        if include_stale_value not in {"true", "false"}:
+            raise HTTPException(422, "include_stale must be true or false")
+        try:
+            page = index.search_page(
+                principal_scope, query, provider=provider,
+                include_stale=include_stale_value == "true", limit=limit,
+                mode=mode, cursor=params.get("cursor"),
+            )
+        except InvalidCatalogCursor as exc:
+            raise HTTPException(400, str(exc)) from exc
+        except StaleCatalogCursor as exc:
+            raise HTTPException(409, str(exc)) from exc
+        except CatalogSearchTooBroad as exc:
+            raise HTTPException(422, str(exc)) from exc
+        return {
+            "items": list(page.items),
+            "next_cursor": page.next_cursor,
+            "snapshot_revision": page.snapshot_revision,
+            "principal_scope": principal_scope,
+        }
+
+    @app.get("/api/v1/media/catalog/browse")
+    async def browse_media_catalog(request: Request) -> dict[str, Any]:
+        """List a bounded provider view without requiring a search term."""
+        ctx = _require_scope(request, "read")
+        runtime = getattr(app.state, "media_catalog_runtime", None)
+        if runtime is None:
+            raise HTTPException(503, "Media catalog is not configured")
+        index, _adapter, principal_scope, principal_user_id = runtime
+        if __package__:
+            from .media_catalog_runtime import catalog_user_is_bound
+            from .media_index import InvalidCatalogCursor, StaleCatalogCursor
+        else:
+            from media_catalog_runtime import catalog_user_is_bound
+            from media_index import InvalidCatalogCursor, StaleCatalogCursor
+        if not catalog_user_is_bound(ctx, principal_user_id):
+            raise HTTPException(403, "Catalog is not bound to this authenticated user")
+        params = request.query_params
+        try:
+            limit = int(params.get("limit", "50"))
+        except ValueError as exc:
+            raise HTTPException(422, "limit must be an integer") from exc
+        if not 1 <= limit <= 100:
+            raise HTTPException(422, "limit must be between 1 and 100")
+        provider = params.get("provider")
+        media_type = params.get("media_type")
+        include_stale_value = params.get("include_stale", "false").casefold()
+        if include_stale_value not in {"true", "false"}:
+            raise HTTPException(422, "include_stale must be true or false")
+        try:
+            page = index.browse_page(
+                principal_scope, provider=provider, media_type=media_type,
+                include_stale=include_stale_value == "true", limit=limit,
+                cursor=params.get("cursor"),
+            )
+        except InvalidCatalogCursor as exc:
+            raise HTTPException(400, str(exc)) from exc
+        except StaleCatalogCursor as exc:
+            raise HTTPException(409, str(exc)) from exc
+        return {
+            "items": list(page.items),
+            "next_cursor": page.next_cursor,
+            "snapshot_revision": page.snapshot_revision,
+            "principal_scope": principal_scope,
+        }
+
+    @app.get("/api/v1/media/catalog/collections")
+    async def list_media_catalog_collections(request: Request) -> dict[str, Any]:
+        """List imported Jellyfin collections for the authenticated viewer."""
+        ctx = _require_scope(request, "read")
+        runtime = getattr(app.state, "media_catalog_runtime", None)
+        if runtime is None:
+            raise HTTPException(503, "Media catalog is not configured")
+        index, _adapter, principal_scope, principal_user_id = runtime
+        if __package__:
+            from .media_catalog_runtime import catalog_user_is_bound
+            from .media_index import CatalogError
+        else:
+            from media_catalog_runtime import catalog_user_is_bound
+            from media_index import CatalogError
+        if not catalog_user_is_bound(ctx, principal_user_id):
+            raise HTTPException(403, "Catalog is not bound to this authenticated user")
+        params = request.query_params
+        try:
+            limit = int(params.get("limit", "100"))
+        except ValueError as exc:
+            raise HTTPException(422, "limit must be an integer") from exc
+        if not 1 <= limit <= 1000:
+            raise HTTPException(422, "limit must be between 1 and 1000")
+        include_stale = params.get("include_stale", "false").casefold()
+        if include_stale not in {"true", "false"}:
+            raise HTTPException(422, "include_stale must be true or false")
+        try:
+            collections = index.list_migration_collections(
+                principal_scope, include_stale=include_stale == "true",
+                limit=limit, include_members=False,
+            )
+        except CatalogError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        return {"collections": list(collections), "principal_scope": principal_scope}
+
+    @app.get("/api/v1/media/catalog/library-access")
+    async def get_media_catalog_library_access(request: Request) -> dict[str, Any]:
+        """Read the imported Jellyfin folder policy for the authenticated viewer."""
+        ctx = _require_scope(request, "read")
+        runtime = getattr(app.state, "media_catalog_runtime", None)
+        if runtime is None:
+            raise HTTPException(503, "Media catalog is not configured")
+        index, _adapter, principal_scope, principal_user_id = runtime
+        if __package__:
+            from .media_catalog_runtime import catalog_user_is_bound
+        else:
+            from media_catalog_runtime import catalog_user_is_bound
+        if not catalog_user_is_bound(ctx, principal_user_id):
+            raise HTTPException(403, "Catalog is not bound to this authenticated user")
+        access = index.get_migration_library_access(principal_scope)
+        if access is None:
+            raise HTTPException(404, "Imported library access is unavailable")
+        return {"access": access, "principal_scope": principal_scope}
+
+    @app.get("/api/v1/media/catalog/collections/{collection_id}/members")
+    async def get_media_catalog_collection_members(
+        request: Request, collection_id: str,
+    ) -> dict[str, Any]:
+        """Read one bounded page of ordered, viewer-scoped collection members."""
+        ctx = _require_scope(request, "read")
+        runtime = getattr(app.state, "media_catalog_runtime", None)
+        if runtime is None:
+            raise HTTPException(503, "Media catalog is not configured")
+        index, _adapter, principal_scope, principal_user_id = runtime
+        if __package__:
+            from .media_catalog_runtime import catalog_user_is_bound
+        else:
+            from media_catalog_runtime import catalog_user_is_bound
+        if not catalog_user_is_bound(ctx, principal_user_id):
+            raise HTTPException(403, "Catalog is not bound to this authenticated user")
+        params = request.query_params
+        try:
+            offset = int(params.get("offset", "0"))
+            limit = int(params.get("limit", "100"))
+        except ValueError as exc:
+            raise HTTPException(422, "offset and limit must be integers") from exc
+        if offset < 0 or not 1 <= limit <= 1000:
+            raise HTTPException(422, "offset or limit is outside its allowed range")
+        if not collection_id.strip() or len(collection_id) > 256:
+            raise HTTPException(422, "collection_id is invalid")
+        page = index.get_migration_collection_page(
+            principal_scope, collection_id, offset=offset, limit=limit,
+        )
+        if page is None:
+            raise HTTPException(404, "Collection is unavailable")
+        return {"collection": page, "principal_scope": principal_scope}
+
+    @app.get("/api/v1/media/catalog/artwork/{entity_type}/{entity_id}/{image_type}/{image_index}")
+    async def get_migrated_media_artwork(
+        request: Request, entity_type: str, entity_id: str,
+        image_type: str, image_index: int = 0,
+    ) -> Response:
+        """Serve a current migrated artwork asset from the private content store."""
+        ctx = _require_scope(request, "read")
+        runtime = getattr(app.state, "media_catalog_runtime", None)
+        if runtime is None:
+            raise HTTPException(503, "Media catalog is not configured")
+        index, _adapter, principal_scope, principal_user_id = runtime
+        if __package__:
+            from .media_catalog_runtime import catalog_user_is_bound
+        else:
+            from media_catalog_runtime import catalog_user_is_bound
+        if not catalog_user_is_bound(ctx, principal_user_id):
+            raise HTTPException(403, "Catalog is not bound to this authenticated user")
+        try:
+            artwork = index.get_migration_artwork(
+                principal_scope, entity_type, entity_id, image_type, image_index,
+            )
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        if artwork is None:
+            raise HTTPException(404, "Artwork is unavailable")
+        root_value = os.environ.get("OZMA_MEDIA_ARTWORK_ROOT", "").strip()
+        root = Path(root_value).expanduser() if root_value else None
+        if root is None or not root.is_absolute():
+            raise HTTPException(503, "Media artwork storage is not configured")
+        try:
+            root_info = root.lstat()
+            if (
+                not stat.S_ISDIR(root_info.st_mode) or stat.S_ISLNK(root_info.st_mode)
+                or root_info.st_mode & 0o077
+            ):
+                raise OSError("invalid artwork root")
+            canonical_root = root.resolve(strict=True)
+            stored = root.joinpath(*Path(artwork["relative_path"]).parts)
+            stored_info = stored.lstat()
+            canonical_file = stored.resolve(strict=True)
+            if (
+                not stat.S_ISREG(stored_info.st_mode) or stat.S_ISLNK(stored_info.st_mode)
+                or not canonical_file.is_relative_to(canonical_root)
+                or stored_info.st_size != artwork["size_bytes"]
+            ):
+                raise OSError("invalid artwork file")
+            import hashlib
+            artwork_bytes = canonical_file.read_bytes()
+            digest = hashlib.sha256(artwork_bytes).hexdigest()
+            if digest != artwork["sha256"]:
+                raise OSError("artwork digest mismatch")
+        except OSError as exc:
+            raise HTTPException(503, "Media artwork is unavailable") from exc
+        return Response(
+            content=artwork_bytes, media_type=artwork["content_type"],
+            headers={"Cache-Control": "private, max-age=3600", "ETag": f'"{artwork["sha256"]}"'},
+        )
+
+    @app.get("/api/v1/media/catalog/identity-candidates/{media_type}/{namespace}/{external_id}")
+    async def find_media_catalog_identity_candidates(
+        request: Request, media_type: str, namespace: str, external_id: str,
+    ) -> dict[str, Any]:
+        """List scoped catalog rows that would share a proposed external work identity."""
+        ctx = _require_scope(request, "read")
+        runtime = getattr(app.state, "media_catalog_runtime", None)
+        if runtime is None:
+            raise HTTPException(503, "Media catalog is not configured")
+        index, _adapter, principal_scope, principal_user_id = runtime
+        if __package__:
+            from .media_catalog_runtime import catalog_user_is_bound
+        else:
+            from media_catalog_runtime import catalog_user_is_bound
+        if not catalog_user_is_bound(ctx, principal_user_id):
+            raise HTTPException(403, "Catalog is not bound to this authenticated user")
+        if len(media_type) > 16 or len(namespace) > 16 or len(external_id) > 128:
+            raise HTTPException(422, "Catalog identity candidate query is too long")
+        try:
+            rows, truncated = index.get_fresh_catalog_items_for_identity(
+                principal_scope, media_type, namespace, external_id, limit=50,
+            )
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        fields = (
+            "title", "media_type", "release_year", "provider", "provider_item_id", "freshness",
+            "source_revision", "media_identity", "reviewed_identity",
+        )
+        return {
+            "items": [{field: item.get(field) for field in fields} for item in rows],
+            "truncated": truncated,
+            "principal_scope": principal_scope,
+        }
+
+    @app.get("/api/v1/media/catalog/items/{provider}/{provider_item_id}")
+    async def get_media_catalog_item(
+        request: Request, provider: str, provider_item_id: str,
+    ) -> dict[str, Any]:
+        """Read one fresh provider item in the caller's bound catalog scope."""
+        ctx = _require_scope(request, "read")
+        runtime = getattr(app.state, "media_catalog_runtime", None)
+        if runtime is None:
+            raise HTTPException(503, "Media catalog is not configured")
+        index, _adapter, principal_scope, principal_user_id = runtime
+        if __package__:
+            from .media_catalog_runtime import catalog_user_is_bound
+        else:
+            from media_catalog_runtime import catalog_user_is_bound
+        if not catalog_user_is_bound(ctx, principal_user_id):
+            raise HTTPException(403, "Catalog is not bound to this authenticated user")
+        item = index.get_catalog_item(principal_scope, provider, provider_item_id)
+        if item is None:
+            raise HTTPException(404, "Catalog item is unavailable")
+        return {"item": item, "principal_scope": principal_scope}
+
+    @app.put("/api/v1/media/catalog/items/{provider}/{provider_item_id}/metadata")
+    async def update_media_catalog_metadata(
+        request: Request, provider: str, provider_item_id: str, body: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Save explicit viewer-scoped local metadata corrections."""
+        ctx = _require_scope(request, "write")
+        runtime = getattr(app.state, "media_catalog_runtime", None)
+        if runtime is None:
+            raise HTTPException(503, "Media catalog is not configured")
+        index, _adapter, principal_scope, principal_user_id = runtime
+        if __package__:
+            from .media_catalog_runtime import catalog_user_is_bound
+            from .media_index import CatalogError, StaleCatalogCursor
+        else:
+            from media_catalog_runtime import catalog_user_is_bound
+            from media_index import CatalogError, StaleCatalogCursor
+        if not catalog_user_is_bound(ctx, principal_user_id):
+            raise HTTPException(403, "Catalog is not bound to this authenticated user")
+        if len(provider) > 64 or not provider.strip() or len(provider_item_id) > 256:
+            raise HTTPException(422, "Catalog item identity is invalid")
+        if (
+            set(body) != {"expected_source_revision", "overrides"}
+            or not isinstance(body.get("expected_source_revision"), str)
+            or not body["expected_source_revision"].strip()
+            or len(body["expected_source_revision"]) > 256
+            or not isinstance(body.get("overrides"), dict)
+        ):
+            raise HTTPException(422, "Metadata update requires a source revision and overrides object")
+        if index.get_catalog_item(principal_scope, provider, provider_item_id) is None:
+            raise HTTPException(404, "Catalog item is unavailable")
+        try:
+            item = index.set_manual_metadata_overrides(
+                principal_scope, provider, provider_item_id, body["overrides"],
+                expected_source_revision=body["expected_source_revision"],
+            )
+        except StaleCatalogCursor:
+            raise HTTPException(409, "Catalog item changed; reload it before editing metadata") from None
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        except CatalogError:
+            raise HTTPException(409, "Catalog item is no longer editable") from None
+        return {"item": item, "principal_scope": principal_scope}
+
+    @app.put("/api/v1/media/catalog/items/{provider}/{provider_item_id}/identity")
+    async def review_media_catalog_identity(
+        request: Request, provider: str, provider_item_id: str, body: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Explicitly link one native asset to a reviewed external work ID."""
+        ctx = _require_scope(request, "write")
+        runtime = getattr(app.state, "media_catalog_runtime", None)
+        if runtime is None:
+            raise HTTPException(503, "Media catalog is not configured")
+        index, _adapter, principal_scope, principal_user_id = runtime
+        if __package__:
+            from .media_catalog_runtime import catalog_user_is_bound
+            from .media_index import CatalogError, StaleCatalogCursor
+        else:
+            from media_catalog_runtime import catalog_user_is_bound
+            from media_index import CatalogError, StaleCatalogCursor
+        if (
+            ctx.auth_method != "jwt" or not ctx.user_id
+            or ctx.user_id != principal_user_id
+            or not catalog_user_is_bound(ctx, principal_user_id)
+        ):
+            raise HTTPException(403, "Catalog identity is not bound to this authenticated user")
+        if (
+            provider != "ozma-local" or not provider_item_id.strip() or len(provider_item_id) > 256
+            or set(body) != {"expected_source_revision", "namespace", "external_id"}
+            or not all(isinstance(body.get(field), str) and body[field].strip() for field in body)
+            or len(body.get("expected_source_revision", "")) > 256
+            or len(body.get("namespace", "")) > 16 or len(body.get("external_id", "")) > 32
+        ):
+            raise HTTPException(422, "Identity review requires a native item, source revision, namespace, and ID")
+        try:
+            item = index.review_catalog_identity(
+                principal_scope, provider, provider_item_id,
+                body["namespace"], body["external_id"],
+                expected_source_revision=body["expected_source_revision"],
+                reviewed_by=ctx.user_id,
+            )
+        except StaleCatalogCursor:
+            raise HTTPException(409, "Native item changed; reload it before reviewing identity") from None
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        except CatalogError as exc:
+            raise HTTPException(409, str(exc)) from None
+        return {"item": item, "principal_scope": principal_scope}
+
+    @app.get("/api/v1/media/placement-policies")
+    async def list_media_placement_policies(request: Request) -> dict[str, Any]:
+        """List desired media placement rules for the bound viewer only."""
+        ctx = _require_scope(request, "read")
+        runtime = getattr(app.state, "media_catalog_runtime", None)
+        if runtime is None:
+            raise HTTPException(503, "Media catalog is not configured")
+        index, _adapter, principal_scope, principal_user_id = runtime
+        if __package__:
+            from .media_catalog_runtime import catalog_user_is_bound
+        else:
+            from media_catalog_runtime import catalog_user_is_bound
+        if not catalog_user_is_bound(ctx, principal_user_id):
+            raise HTTPException(403, "Placement policies are not bound to this authenticated user")
+        policies = []
+        for policy, revision in index.list_placement_policies(principal_scope):
+            payload = policy.to_dict()
+            payload.pop("destination_root", None)
+            payload.pop("staging_root", None)
+            policies.append({"policy": payload, "revision": revision})
+        return {"policies": policies, "principal_scope": principal_scope}
+
+    @app.get("/api/v1/media/optimization-policies")
+    async def list_media_optimization_policies(request: Request) -> dict[str, Any]:
+        """List offline optimization rules for the bound viewer only."""
+        ctx = _require_scope(request, "read")
+        runtime = getattr(app.state, "media_catalog_runtime", None)
+        if runtime is None:
+            raise HTTPException(503, "Media catalog is not configured")
+        index, _adapter, principal_scope, principal_user_id = runtime
+        if __package__:
+            from .media_catalog_runtime import catalog_user_is_bound
+        else:
+            from media_catalog_runtime import catalog_user_is_bound
+        if not catalog_user_is_bound(ctx, principal_user_id):
+            raise HTTPException(403, "Optimization policies are not bound to this authenticated user")
+        policies = []
+        for policy, revision in index.list_optimization_policies(principal_scope):
+            payload = policy.to_dict()
+            for key in ("destination_root", "staging_root", "allowed_source_roots", "capacity_bytes"):
+                payload.pop(key, None)
+            policies.append({"policy": payload, "revision": revision})
+        return {"policies": policies, "principal_scope": principal_scope}
+
+    @app.put("/api/v1/media/optimization-policies/{policy_id}")
+    async def put_media_optimization_policy(request: Request, policy_id: str) -> dict[str, Any]:
+        """Create or compare-and-swap one viewer-scoped optimization policy."""
+        ctx = _require_scope(request, "write")
+        runtime = getattr(app.state, "media_catalog_runtime", None)
+        if runtime is None:
+            raise HTTPException(503, "Media catalog is not configured")
+        index, _adapter, principal_scope, principal_user_id = runtime
+        if __package__:
+            from .media_catalog_runtime import catalog_user_is_bound, configured_placement_storage
+            from .media_index import CatalogError
+            from .media_optimization import OptimizationPolicy
+        else:
+            from media_catalog_runtime import catalog_user_is_bound, configured_placement_storage
+            from media_index import CatalogError
+            from media_optimization import OptimizationPolicy
+        if not catalog_user_is_bound(ctx, principal_user_id):
+            raise HTTPException(403, "Optimization policies are not bound to this authenticated user")
+        if not re.fullmatch(r"[A-Za-z0-9._-]{1,128}", policy_id) or policy_id in {".", ".."}:
+            raise HTTPException(422, "policy_id is invalid")
+        try:
+            body = await request.json()
+        except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+            raise HTTPException(400, "Request body must be valid JSON") from exc
+        allowed = {
+            "expected_revision", "minimum_savings_fraction", "minimum_mean_vmaf",
+            "max_jobs_per_run", "enabled",
+        }
+        if not isinstance(body, dict) or set(body) - allowed:
+            raise HTTPException(422, "Optimization policy fields are invalid")
+        expected_revision = body.get("expected_revision")
+        if expected_revision is not None and (
+            not isinstance(expected_revision, int) or isinstance(expected_revision, bool)
+            or expected_revision < 1
+        ):
+            raise HTTPException(422, "expected_revision must be a positive integer")
+        savings = body.get("minimum_savings_fraction", 0.25)
+        vmaf = body.get("minimum_mean_vmaf", 95.0)
+        max_jobs = body.get("max_jobs_per_run", 10)
+        enabled = body.get("enabled", True)
+        if (
+            isinstance(savings, bool) or not isinstance(savings, (float, int))
+            or not math.isfinite(savings) or not 0 <= savings < 1
+            or isinstance(vmaf, bool) or not isinstance(vmaf, (float, int))
+            or not math.isfinite(vmaf) or not 0 <= vmaf <= 100
+            or not isinstance(max_jobs, int) or isinstance(max_jobs, bool)
+            or not 1 <= max_jobs <= 100 or not isinstance(enabled, bool)
+        ):
+            raise HTTPException(422, "Optimization policy limits or enabled flag are invalid")
+        try:
+            storage = configured_placement_storage()
+            if storage is None:
+                raise HTTPException(503, "Optimization storage is not configured")
+            destination, staging, source_roots, capacity, minimum_free = storage
+            policy = OptimizationPolicy(
+                policy_id=policy_id, principal_scope=principal_scope,
+                staging_root=staging, destination_root=destination,
+                allowed_source_roots=source_roots, capacity_bytes=capacity,
+                minimum_free_bytes=minimum_free,
+                minimum_savings_fraction=float(savings),
+                minimum_mean_vmaf=float(vmaf), max_jobs_per_run=max_jobs,
+                enabled=enabled,
+            )
+            index.configure_placement_capacity(
+                destination, capacity_bytes=capacity, minimum_free_bytes=minimum_free,
+            )
+            revision = index.put_optimization_policy(policy, expected_revision=expected_revision)
+        except HTTPException:
+            raise
+        except CatalogError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        payload = policy.to_dict()
+        for key in ("destination_root", "staging_root", "allowed_source_roots", "capacity_bytes"):
+            payload.pop(key, None)
+        return {"policy": payload, "revision": revision, "principal_scope": principal_scope}
+
+    @app.put("/api/v1/media/placement-policies/{policy_id}")
+    async def put_media_placement_policy(request: Request, policy_id: str) -> dict[str, Any]:
+        """Create or compare-and-swap one scoped working-set policy."""
+        ctx = _require_scope(request, "write")
+        runtime = getattr(app.state, "media_catalog_runtime", None)
+        if runtime is None:
+            raise HTTPException(503, "Media catalog is not configured")
+        index, _adapter, principal_scope, principal_user_id = runtime
+        if __package__:
+            from .media_catalog_runtime import catalog_user_is_bound, configured_placement_storage
+            from .media_index import CatalogError
+            from .media_placement import PlacementPolicy
+        else:
+            from media_catalog_runtime import catalog_user_is_bound, configured_placement_storage
+            from media_index import CatalogError
+            from media_placement import PlacementPolicy
+        if not catalog_user_is_bound(ctx, principal_user_id):
+            raise HTTPException(403, "Placement policies are not bound to this authenticated user")
+        if not re.fullmatch(r"[A-Za-z0-9._-]{1,128}", policy_id) or policy_id in {".", ".."}:
+            raise HTTPException(422, "policy_id is invalid")
+        try:
+            body = await request.json()
+        except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+            raise HTTPException(400, "Request body must be valid JSON") from exc
+        allowed = {
+            "expected_revision", "selected_series_provider_item_id", "pinned_movie_work_ids",
+            "max_height", "required_audio_track_ids", "required_subtitle_track_ids",
+            "max_bytes_per_item", "minimum_free_bytes", "enabled", "evict_out_of_policy",
+        }
+        if not isinstance(body, dict) or set(body) - allowed:
+            raise HTTPException(422, "Placement policy fields are invalid")
+        series_id = body.get("selected_series_provider_item_id")
+        pins = body.get("pinned_movie_work_ids", [])
+        audio = body.get("required_audio_track_ids", [])
+        subtitles = body.get("required_subtitle_track_ids", [])
+        if (
+            not isinstance(series_id, str)
+            or not isinstance(pins, list) or not all(isinstance(value, str) for value in pins)
+            or not isinstance(audio, list) or not all(isinstance(value, str) for value in audio)
+            or not isinstance(subtitles, list) or not all(isinstance(value, str) for value in subtitles)
+        ):
+            raise HTTPException(422, "Placement policy identities and track lists are invalid")
+        expected_revision = body.get("expected_revision")
+        if expected_revision is not None and (
+            not isinstance(expected_revision, int) or isinstance(expected_revision, bool)
+            or expected_revision < 1
+        ):
+            raise HTTPException(422, "expected_revision must be a positive integer")
+        defaults = {
+            "max_height": 1080, "max_bytes_per_item": 100_000_000_000,
+            "minimum_free_bytes": 0, "enabled": True,
+            "evict_out_of_policy": False,
+        }
+        values = {key: body.get(key, value) for key, value in defaults.items()}
+        if (
+            any(not isinstance(values[key], int) or isinstance(values[key], bool)
+                for key in ("max_height", "max_bytes_per_item", "minimum_free_bytes"))
+            or not isinstance(values["enabled"], bool)
+            or not isinstance(values["evict_out_of_policy"], bool)
+        ):
+            raise HTTPException(422, "Placement policy limits or enabled flag are invalid")
+        try:
+            storage = configured_placement_storage()
+            if storage is None:
+                raise HTTPException(503, "Placement storage is not configured")
+            destination_root, staging_root, _source_roots, capacity_bytes, configured_minimum = storage
+            minimum_free = values["minimum_free_bytes"]
+            if minimum_free == 0:
+                minimum_free = configured_minimum
+            if minimum_free >= capacity_bytes:
+                raise ValueError("Policy free-space reserve must be below configured capacity.")
+            policy = PlacementPolicy(
+                policy_id=policy_id, principal_scope=principal_scope,
+                destination_root=destination_root, staging_root=staging_root,
+                selected_series_provider_item_id=series_id,
+                pinned_movie_work_ids=frozenset(pins),
+                max_height=values["max_height"],
+                required_audio_track_ids=frozenset(audio),
+                required_subtitle_track_ids=frozenset(subtitles),
+                max_bytes_per_item=values["max_bytes_per_item"],
+                minimum_free_bytes=minimum_free, enabled=values["enabled"],
+                evict_out_of_policy=values["evict_out_of_policy"],
+            )
+            index.configure_placement_capacity(
+                destination_root, capacity_bytes=capacity_bytes,
+                minimum_free_bytes=configured_minimum,
+            )
+            revision = index.put_placement_policy(policy, expected_revision=expected_revision)
+        except HTTPException:
+            raise
+        except CatalogError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        payload = policy.to_dict()
+        payload.pop("destination_root", None)
+        payload.pop("staging_root", None)
+        return {"policy": payload, "revision": revision, "principal_scope": principal_scope}
+
+    @app.get("/api/v1/media/placement-jobs")
+    async def list_media_placement_jobs(request: Request) -> dict[str, Any]:
+        """List copy progress for the caller's configured viewer scope."""
+        ctx = _require_scope(request, "read")
+        runtime = getattr(app.state, "media_catalog_runtime", None)
+        if runtime is None:
+            raise HTTPException(503, "Media catalog is not configured")
+        index, _adapter, principal_scope, principal_user_id = runtime
+        if __package__:
+            from .media_catalog_runtime import catalog_user_is_bound
+        else:
+            from media_catalog_runtime import catalog_user_is_bound
+        if not catalog_user_is_bound(ctx, principal_user_id):
+            raise HTTPException(403, "Placement jobs are not bound to this authenticated user")
+        try:
+            limit = int(request.query_params.get("limit", "50"))
+            offset = int(request.query_params.get("offset", "0"))
+            jobs = index.list_placement_jobs(principal_scope, limit=limit, offset=offset)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        return {
+            "jobs": [{
+                "job_id": job.job_id, "work_id": job.work_id,
+                "source_offer_id": job.source_offer_id,
+                "source_revision": job.source_revision, "state": job.state.value,
+                "attempts": job.attempts, "expected_size_bytes": job.expected_size_bytes,
+                "error": job.error, "created_at": job.created_at.isoformat() if job.created_at else None,
+                "updated_at": job.updated_at.isoformat() if job.updated_at else None,
+                "copy_completed_at": (
+                    job.copy_receipt.completed_at.isoformat() if job.copy_receipt else None
+                ),
+                "playable": job.state.value == "verified",
+            } for job in jobs],
+            "principal_scope": principal_scope,
+            "limit": limit, "offset": offset,
+        }
+
+    @app.post("/api/v1/media/placement-jobs/{job_id}/cancel")
+    async def cancel_media_placement_job(request: Request, job_id: str) -> dict[str, Any]:
+        """Cancel an unstarted or cleanly failed copy in the caller's viewer scope."""
+        ctx = _require_scope(request, "write")
+        runtime = getattr(app.state, "media_catalog_runtime", None)
+        if runtime is None:
+            raise HTTPException(503, "Media catalog is not configured")
+        index, _adapter, principal_scope, principal_user_id = runtime
+        if __package__:
+            from .media_catalog_runtime import catalog_user_is_bound
+            from .media_index import CatalogError
+        else:
+            from media_catalog_runtime import catalog_user_is_bound
+            from media_index import CatalogError
+        if not catalog_user_is_bound(ctx, principal_user_id):
+            raise HTTPException(403, "Placement jobs are not bound to this authenticated user")
+        job = index.get_placement_job(job_id)
+        if job is None or job.principal_scope != principal_scope:
+            raise HTTPException(404, "Placement job is unavailable")
+        try:
+            cancelled = index.cancel_planned_placement_job(job_id, reason="cancelled by viewer")
+        except CatalogError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        return {
+            "job_id": cancelled.job_id, "state": cancelled.state.value,
+            "principal_scope": principal_scope,
+        }
+
+    @app.post("/api/v1/media/offers/{offer_id}/content-ticket")
+    async def issue_media_content_ticket(request: Request, offer_id: str) -> Response:
+        """Set a short-lived path-scoped cookie for native media delivery."""
+        ctx = _require_scope(request, "read")
+        from urllib.parse import quote
+        runtime = getattr(app.state, "media_catalog_runtime", None)
+        if runtime is None or _signing_key is None:
+            raise HTTPException(503, "Native media content tickets are not configured")
+        index, _adapter, principal_scope, principal_user_id = runtime
+        if __package__:
+            from .media_catalog_runtime import catalog_user_is_bound
+            from .media_index import CatalogError
+        else:
+            from media_catalog_runtime import catalog_user_is_bound
+            from media_index import CatalogError
+        if (
+            ctx.auth_method != "jwt" or not ctx.user_id
+            or ctx.user_id != principal_user_id
+            or not catalog_user_is_bound(ctx, principal_user_id)
+        ):
+            raise HTTPException(403, "Media content is not bound to this authenticated user")
+        try:
+            authorized = index.authorize_delivery_offer(principal_scope, offer_id)
+        except (CatalogError, OSError, sqlite3.Error, ValueError) as exc:
+            raise HTTPException(503, "Media offer authorization is unavailable") from exc
+        if authorized is None:
+            raise HTTPException(404, "Media offer is unavailable")
+        content_path = f"/api/v1/media/offers/{quote(offer_id, safe='')}/content"
+        ticket = create_jwt(
+            _signing_key, [SCOPE_READ], expiry_seconds=300,
+            subject=principal_user_id, audience="ozma-media-content",
+        )
+        response = JSONResponse({"content_url": content_path, "expires_in": 300})
+        response.headers["Cache-Control"] = "no-store"
+        response.set_cookie(
+            "ozma_media_content", ticket, max_age=300, path=content_path,
+            secure=request.url.scheme == "https", httponly=True, samesite="strict",
+        )
+        return response
+
+    @app.post("/api/v1/media/offers/{offer_id}/play")
+    async def play_granted_media_offer(
+        request: Request, offer_id: str, body: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Play a ready viewer-granted offer on Kodi through native delivery."""
+        media_router = _media_router_for_user(request, SCOPE_WRITE)
+        if set(body) - {"target"}:
+            raise HTTPException(422, "Unsupported granted media play fields")
+        target = body.get("target")
+        if target is not None and (not isinstance(target, str) or len(target) > 128):
+            raise HTTPException(422, "target must be at most 128 characters")
+        runtime = getattr(app.state, "media_catalog_runtime", None)
+        if runtime is None or _signing_key is None:
+            raise HTTPException(503, "Granted media playback is not configured")
+        index, _adapter, principal_scope, principal_user_id = runtime
+        ctx = _require_scope(request, SCOPE_WRITE)
+        if (
+            ctx.auth_method != "jwt" or not ctx.user_id
+            or ctx.user_id != principal_user_id
+        ):
+            raise HTTPException(403, "Media playback is not bound to this authenticated user")
+        if __package__:
+            from .media_catalog_runtime import catalog_user_is_bound
+            from .media_index import CatalogError
+        else:
+            from media_catalog_runtime import catalog_user_is_bound
+            from media_index import CatalogError
+        if not catalog_user_is_bound(ctx, principal_user_id):
+            raise HTTPException(403, "Media playback is not bound to this authenticated user")
+        try:
+            authorized = index.authorize_delivery_offer(principal_scope, offer_id)
+        except (CatalogError, OSError, sqlite3.Error, ValueError) as exc:
+            raise HTTPException(503, "Media offer authorization is unavailable") from exc
+        if authorized is None:
+            raise HTTPException(404, "Ready media offer is unavailable")
+        offer, _grant = authorized
+        origin = getattr(getattr(media_router, "config", None), "receiver_content_origin", "")
+        from urllib.parse import quote, urlsplit
+        parsed_origin = urlsplit(origin)
+        if (
+            not origin or parsed_origin.scheme not in {"http", "https"}
+            or not parsed_origin.netloc or parsed_origin.username or parsed_origin.password
+            or parsed_origin.path not in {"", "/"} or parsed_origin.query or parsed_origin.fragment
+        ):
+            raise HTTPException(503, "Receiver-reachable media origin is not configured")
+        content_path = f"/api/v1/media/offers/{quote(offer.offer_id, safe='')}/content"
+        content_url = origin.rstrip("/") + content_path
+        ticket = create_jwt(
+            _signing_key, [SCOPE_READ], expiry_seconds=300,
+            subject=principal_user_id, audience="ozma-media-content",
+        )
+        try:
+            return await media_router.play_granted_content(
+                content_url, ticket, offer.offer_id, target=target,
+            )
+        except Exception as exc:
+            try:
+                from .media_router import KodiCommandOutcomeUnknown, MediaRouterError
+            except ImportError:
+                from media_router import KodiCommandOutcomeUnknown, MediaRouterError
+            if isinstance(exc, KodiCommandOutcomeUnknown):
+                raise HTTPException(status_code=504, detail={
+                    "code": "playback_outcome_unknown",
+                    "message": "The receiver did not confirm playback. Check its current state before retrying.",
+                }) from None
+            if isinstance(exc, MediaRouterError):
+                raise HTTPException(status_code=502, detail={
+                    "code": "media_provider_error",
+                    "message": "Granted media playback could not be completed",
+                }) from None
+            raise
+
+    @app.api_route(
+        "/api/v1/media/offers/{offer_id}/content", methods=["GET", "HEAD"],
+    )
+    async def deliver_media_offer(request: Request, offer_id: str) -> Response:
+        """Probe or serve a fresh viewer-granted media file with byte ranges."""
+        ctx = _require_scope(request, "read")
+        runtime = getattr(app.state, "media_catalog_runtime", None)
+        if runtime is None:
+            raise HTTPException(503, "Native media delivery is not configured")
+        index, adapter, principal_scope, principal_user_id = runtime
+        if __package__:
+            from .media_catalog_runtime import catalog_user_is_bound
+            from .media_delivery import (
+                InvalidByteRange, configured_source_roots, media_descriptor_is_stable,
+                open_verified_media_file, parse_single_byte_range,
+            )
+            from .media_index import CatalogError
+            from .jellyfin_catalog import JellyfinCatalogError
+        else:
+            from media_catalog_runtime import catalog_user_is_bound
+            from media_delivery import (
+                InvalidByteRange, configured_source_roots, media_descriptor_is_stable,
+                open_verified_media_file, parse_single_byte_range,
+            )
+            from media_index import CatalogError
+            from jellyfin_catalog import JellyfinCatalogError
+        if not catalog_user_is_bound(ctx, principal_user_id):
+            raise HTTPException(403, "Media offer is not bound to this authenticated user")
+        try:
+            authorized = index.authorize_delivery_offer(principal_scope, offer_id)
+        except (CatalogError, OSError, sqlite3.Error, ValueError) as exc:
+            raise HTTPException(503, "Media offer authorization is unavailable") from exc
+        if authorized is None:
+            raise HTTPException(404, "Media offer is unavailable")
+        offer, grant = authorized
+        try:
+            roots = configured_source_roots()
+        except ValueError as exc:
+            raise HTTPException(503, "Native media source roots are not configured safely") from exc
+        if not roots:
+            raise HTTPException(503, "Native media source roots are not configured")
+        try:
+            if offer.provider == "ozma-local":
+                if __package__:
+                    from .media_library import resolve_registered_local_path
+                else:
+                    from media_library import resolve_registered_local_path
+                media_path = resolve_registered_local_path(
+                    index, principal_scope, offer.provider_item_id, roots,
+                )
+            else:
+                media_path = index.resolve_migration_adoption_path(
+                    principal_scope, offer.provider, offer.provider_item_id, allowed_roots=roots,
+                )
+                if media_path is None:
+                    media_path = await adapter.resolve_local_item_path(
+                        item_id=offer.provider_item_id, allowed_roots=roots,
+                    )
+            if media_path is None:
+                raise ValueError("Registered media path is unavailable")
+            evidence = offer.verified_readiness_evidence
+            assert evidence is not None
+            fd, size, content_sha256, identity = await asyncio.to_thread(
+                open_verified_media_file,
+                media_path, expected_sha256=evidence.content_sha256 or "",
+                expected_path_sha256=evidence.destination_path_sha256 or "",
+            )
+        except (RuntimeError, OSError, sqlite3.Error, ValueError) as exc:
+            raise HTTPException(404, "Media offer bytes are unavailable") from exc
+
+        etag = f'"{content_sha256}"'
+        range_value = request.headers.get("range") if request.method == "GET" else None
+        if range_value and request.headers.get("if-range") not in (None, etag):
+            range_value = None
+        if range_value:
+            try:
+                byte_range = parse_single_byte_range(range_value, size)
+            except InvalidByteRange as exc:
+                os.close(fd)
+                raise HTTPException(
+                    416, "Requested byte range is not satisfiable",
+                    headers={"Content-Range": f"bytes */{size}", "Accept-Ranges": "bytes"},
+                ) from exc
+            start, length, status_code = byte_range.start, byte_range.length, 206
+            content_range = f"bytes {byte_range.start}-{byte_range.end}/{size}"
+        else:
+            start, length, status_code = 0, size, 200
+            content_range = None
+
+        import mimetypes
+        headers = {
+            "Accept-Ranges": "bytes", "Content-Length": str(length),
+            "ETag": etag, "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+        }
+        if content_range:
+            headers["Content-Range"] = content_range
+        media_type = mimetypes.guess_type(media_path.name)[0] or "application/octet-stream"
+        if request.method == "HEAD":
+            os.close(fd)
+            return Response(status_code=200, media_type=media_type, headers=headers)
+
+        async def stream_bytes():
+            offset = start
+            remaining = length
+            try:
+                while remaining > 0:
+                    active = await asyncio.to_thread(
+                        index.offer_grant_is_active, principal_scope, offer_id, grant.grant_id,
+                        expected_offer=offer,
+                    )
+                    if not active or not media_descriptor_is_stable(fd, identity):
+                        return
+                    block = await asyncio.to_thread(os.pread, fd, min(64 * 1024, remaining), offset)
+                    if not block or not media_descriptor_is_stable(fd, identity):
+                        return
+                    offset += len(block)
+                    remaining -= len(block)
+                    yield block
+            finally:
+                os.close(fd)
+
+        return StreamingResponse(
+            stream_bytes(), status_code=status_code, media_type=media_type, headers=headers,
+        )
+
+    @app.get("/api/v1/media/offers/select")
+    async def select_media_offer(request: Request) -> dict[str, Any]:
+        """Choose a fresh ready rendition under the configured viewer grant."""
+        ctx = _require_scope(request, "read")
+        runtime = getattr(app.state, "media_catalog_runtime", None)
+        if runtime is None:
+            raise HTTPException(503, "Media offer selection is not configured")
+        index, _adapter, principal_scope, principal_user_id = runtime
+        if __package__:
+            from .delivery_offers import OfferRequest
+            from .media_catalog_runtime import catalog_user_is_bound
+            from .media_index import CatalogError
+        else:
+            from delivery_offers import OfferRequest
+            from media_catalog_runtime import catalog_user_is_bound
+            from media_index import CatalogError
+        if not catalog_user_is_bound(ctx, principal_user_id):
+            raise HTTPException(403, "Media offers are not bound to this authenticated user")
+        params = request.query_params
+        work_id = params.get("work_id", "").strip()
+        if not work_id or len(work_id) > 256:
+            raise HTTPException(422, "work_id must contain 1 to 256 characters")
+        edition_id = params.get("edition_id")
+        if edition_id is not None:
+            edition_id = edition_id.strip()
+            if not edition_id or len(edition_id) > 256:
+                raise HTTPException(422, "edition_id must contain 1 to 256 characters when supplied")
+
+        def dimension(name: str, default: int | None = None) -> int | None:
+            raw = params.get(name)
+            if raw is None:
+                return default
+            try:
+                parsed = int(raw)
+            except ValueError as exc:
+                raise HTTPException(422, f"{name} must be a positive integer") from exc
+            if not 1 <= parsed <= 16384:
+                raise HTTPException(422, f"{name} must be between 1 and 16384")
+            return parsed
+
+        min_width = dimension("min_width", 1)
+        min_height = dimension("min_height", 1)
+        preferred_width = dimension("preferred_width")
+        preferred_height = dimension("preferred_height")
+        if (preferred_width is None) != (preferred_height is None):
+            raise HTTPException(422, "preferred_width and preferred_height must be supplied together")
+        audio_tracks = params.getlist("audio_track")
+        subtitle_tracks = params.getlist("subtitle_track")
+        if (
+            len(audio_tracks) > 32 or len(subtitle_tracks) > 32
+            or any(not value or len(value) > 128 for value in audio_tracks + subtitle_tracks)
+        ):
+            raise HTTPException(422, "Required media track IDs are invalid")
+        try:
+            selection = index.select_delivery_offer(OfferRequest(
+                work_id=work_id, principal_scope=principal_scope,
+                edition_id=edition_id,
+                minimum_resolution=(min_width, min_height),
+                preferred_resolution=(preferred_width, preferred_height)
+                if preferred_width is not None and preferred_height is not None else None,
+                required_audio_track_ids=frozenset(audio_tracks),
+                required_subtitle_track_ids=frozenset(subtitle_tracks),
+                allow_activation=False,
+            ))
+        except (CatalogError, OSError, sqlite3.Error, ValueError) as exc:
+            raise HTTPException(503, "Media offer selection is unavailable") from exc
+        if selection is None or selection.readiness.value != "ready":
+            raise HTTPException(404, "No ready authorized media offer matches this request")
+        from urllib.parse import quote
+        offer = selection.offer
+        return {
+            "offer": offer.to_dict(),
+            "content_url": f"/api/v1/media/offers/{quote(offer.offer_id, safe='')}/content",
+            "readiness": selection.readiness.value,
+            "expected_wait_ms": selection.expected_wait_ms,
+        }
+
+    @app.get("/api/v1/media/offers/{offer_id}/tracks")
+    async def get_media_offer_tracks(request: Request, offer_id: str) -> dict[str, Any]:
+        """Return probed track choices only for the caller's verified ready offer."""
+        ctx = _require_scope(request, "read")
+        runtime = getattr(app.state, "media_catalog_runtime", None)
+        if runtime is None:
+            raise HTTPException(503, "Media catalog is not configured")
+        index, adapter, principal_scope, principal_user_id = runtime
+        if __package__:
+            from .media_catalog_runtime import catalog_user_is_bound
+            from .media_delivery import configured_source_roots, open_verified_media_file, media_descriptor_is_stable
+            from .media_index import CatalogError
+            from .media_hls import hls_subtitle_burn_in_support
+            from .routing.probe import probe_av1_rfc6381_codec, probe_local_file
+        else:
+            from media_catalog_runtime import catalog_user_is_bound
+            from media_delivery import configured_source_roots, open_verified_media_file, media_descriptor_is_stable
+            from media_index import CatalogError
+            from media_hls import hls_subtitle_burn_in_support
+            from routing.probe import probe_av1_rfc6381_codec, probe_local_file
+        if not catalog_user_is_bound(ctx, principal_user_id):
+            raise HTTPException(403, "Media tracks are not bound to this authenticated user")
+        try:
+            roots = configured_source_roots()
+            authorized = index.authorize_delivery_offer(principal_scope, offer_id)
+        except (ValueError, CatalogError, OSError, sqlite3.Error) as exc:
+            raise HTTPException(503, "Media track discovery is unavailable") from exc
+        if not roots:
+            raise HTTPException(503, "Media source roots are not configured")
+        if authorized is None:
+            raise HTTPException(404, "Ready media offer is unavailable")
+        offer, grant = authorized
+        evidence = offer.verified_readiness_evidence
+        assert evidence is not None
+        fd = None
+        try:
+            if offer.provider == "ozma-local":
+                if __package__:
+                    from .media_library import resolve_registered_local_path
+                else:
+                    from media_library import resolve_registered_local_path
+                media_path = resolve_registered_local_path(
+                    index, principal_scope, offer.provider_item_id, roots,
+                )
+            else:
+                media_path = index.resolve_migration_adoption_path(
+                    principal_scope, offer.provider, offer.provider_item_id, allowed_roots=roots,
+                )
+                if media_path is None:
+                    media_path = await adapter.resolve_local_item_path(
+                        item_id=offer.provider_item_id, allowed_roots=roots,
+                    )
+            if media_path is None:
+                raise ValueError("Registered media path is unavailable")
+            fd, _size, _digest, identity = await asyncio.to_thread(
+                open_verified_media_file, media_path,
+                expected_sha256=evidence.content_sha256 or "",
+                expected_path_sha256=evidence.destination_path_sha256 or "",
+            )
+            presentation = await asyncio.to_thread(probe_local_file, media_path)
+            video_codec_string = None
+            if presentation.video is not None and presentation.video.codec.casefold() == "av1":
+                video_codec_string = await asyncio.to_thread(
+                    probe_av1_rfc6381_codec, media_path,
+                )
+            if not media_descriptor_is_stable(fd, identity, path=media_path):
+                raise ValueError("Media source changed while its tracks were being probed.")
+            if not index.offer_grant_is_active(
+                principal_scope, offer_id, grant.grant_id, expected_offer=offer,
+            ):
+                raise HTTPException(404, "Ready media offer is unavailable")
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise HTTPException(404, "Verified media tracks are unavailable") from exc
+        finally:
+            if fd is not None:
+                os.close(fd)
+        default_audio_index = next(
+            (track.stream_index for track in presentation.audio_tracks if track.default is True),
+            presentation.audio_tracks[0].stream_index if presentation.audio_tracks else None,
+        )
+        return {
+            "offer_id": offer.offer_id,
+            "source_revision": offer.source_revision,
+            "container": presentation.container,
+            "video_codec": presentation.video.codec if presentation.video else None,
+            "video_codec_string": video_codec_string,
+            "audio_tracks": [{
+                "stream_index": track.stream_index,
+                "codec": track.codec,
+                "codec_string": "mp4a.40.2" if track.codec.casefold() == "aac" and track.profile == "LC" else None,
+                "language": track.language,
+                "channels": track.channels,
+                "channel_layout": track.channel_layout,
+                "default": track.stream_index == default_audio_index,
+            } for track in presentation.audio_tracks if track.stream_index is not None],
+            "subtitle_tracks": [{
+                "stream_index": track.stream_index,
+                "codec": track.codec,
+                "kind": track.kind,
+                "language": track.language,
+                "role": track.role,
+                "forced": track.forced,
+                "hearing_impaired": track.hearing_impaired,
+                "hls_burn_in_supported": hls_subtitle_burn_in_support(
+                    presentation.video, track,
+                )[0],
+                "hls_burn_in_reason": hls_subtitle_burn_in_support(
+                    presentation.video, track,
+                )[1],
+            } for track in presentation.subtitle_tracks if track.stream_index is not None],
+        }
+
+    @app.get("/api/v1/media/progress")
+    async def get_media_playback_progress(request: Request) -> dict[str, Any]:
+        """Read playback state only within the caller's configured media principal."""
+        ctx = _require_scope(request, "read")
+        runtime = getattr(app.state, "media_catalog_runtime", None)
+        if runtime is None:
+            raise HTTPException(503, "Media progress storage is not configured")
+        index, _adapter, principal_scope, principal_user_id = runtime
+        if __package__:
+            from .media_catalog_runtime import catalog_user_is_bound
+        else:
+            from media_catalog_runtime import catalog_user_is_bound
+        if not catalog_user_is_bound(ctx, principal_user_id):
+            raise HTTPException(403, "Media progress is not bound to this authenticated user")
+        if __package__:
+            from .media_index import CatalogError
+        else:
+            from media_index import CatalogError
+        work_id = request.query_params.get("work_id", "").strip()
+        edition_id = request.query_params.get("edition_id", "").strip()
+        provider_item_id = request.query_params.get("provider_item_id", "").strip()
+        if not work_id or len(work_id) > 256 or not edition_id or len(edition_id) > 256:
+            raise HTTPException(422, "work_id and edition_id must contain 1 to 256 characters")
+        if len(provider_item_id) > 256:
+            raise HTTPException(422, "provider_item_id must contain at most 256 characters")
+        try:
+            progress = index.get_playback_progress(principal_scope, work_id, edition_id)
+            provider_progress = (
+                index.get_provider_playback_progress(principal_scope, work_id, provider_item_id)
+                if provider_item_id else None
+            )
+        except (CatalogError, OSError, sqlite3.Error, ValueError) as exc:
+            raise HTTPException(503, "Media progress is unavailable") from exc
+        return {"progress": progress, "provider_progress": provider_progress}
+
+    @app.post("/api/v1/media/progress")
+    async def save_media_playback_progress(request: Request) -> dict[str, Any]:
+        """Save progress derived from an authenticated HLS session or direct offer."""
+        ctx = _require_scope(request, "write")
+        runtime = getattr(app.state, "media_catalog_runtime", None)
+        if runtime is None:
+            raise HTTPException(503, "Media progress storage is not configured")
+        index, _adapter, principal_scope, principal_user_id = runtime
+        if __package__:
+            from .media_catalog_runtime import catalog_user_is_bound
+        else:
+            from media_catalog_runtime import catalog_user_is_bound
+        from json import JSONDecodeError
+        if __package__:
+            from .media_index import CatalogError
+        else:
+            from media_index import CatalogError
+        if not catalog_user_is_bound(ctx, principal_user_id):
+            raise HTTPException(403, "Media progress is not bound to this authenticated user")
+        try:
+            body = await request.json()
+            if not isinstance(body, dict):
+                raise ValueError("Playback progress fields are invalid.")
+            session_id = body.get("session_id")
+            offer_id = body.get("offer_id")
+            identity_fields = {"session_id"} if session_id is not None else {"offer_id"}
+            if set(body) != identity_fields | {"position_ms", "duration_ms"}:
+                raise ValueError("Playback progress fields are invalid.")
+            position_ms = body["position_ms"]
+            duration_ms = body["duration_ms"]
+            if (
+                (session_id is not None and (
+                    not isinstance(session_id, str) or len(session_id) != 32
+                    or any(char not in "0123456789abcdef" for char in session_id)
+                ))
+                or (session_id is None and (
+                    not isinstance(offer_id, str) or not offer_id or len(offer_id) > 256
+                ))
+                or isinstance(position_ms, bool) or not isinstance(position_ms, int)
+                or isinstance(duration_ms, bool) or not isinstance(duration_ms, int)
+            ):
+                raise ValueError("Playback progress fields are invalid.")
+        except (JSONDecodeError, ValueError) as exc:
+            raise HTTPException(422, "Playback progress is invalid") from exc
+        if session_id is not None:
+            try:
+                session = index.get_hls_session(session_id, principal_scope)
+            except (OSError, sqlite3.Error, ValueError) as exc:
+                raise HTTPException(503, "Playback session lookup failed") from exc
+            if session is None:
+                raise HTTPException(404, "Active HLS session is unavailable")
+            offer_id = session.offer_id
+            offer = session.offer
+            grant_id = session.grant_id
+        else:
+            try:
+                authorized = index.authorize_delivery_offer(principal_scope, offer_id)
+            except (CatalogError, OSError, sqlite3.Error, ValueError) as exc:
+                raise HTTPException(503, "Playback offer lookup failed") from exc
+            if authorized is None:
+                raise HTTPException(404, "Active media offer is unavailable")
+            offer, grant = authorized
+            grant_id = grant.grant_id
+        try:
+            active = index.offer_grant_is_active(
+                principal_scope, offer_id, grant_id, expected_offer=offer,
+            )
+        except (CatalogError, OSError, sqlite3.Error, ValueError) as exc:
+            raise HTTPException(503, "Playback authorization check failed") from exc
+        if not active:
+            raise HTTPException(403, "Playback grant is no longer active")
+        try:
+            progress = index.save_playback_progress(
+                principal_scope, offer.work_id, offer.edition_id,
+                position_ms, duration_ms,
+            )
+        except ValueError as exc:
+            raise HTTPException(422, "Playback progress is outside supported bounds") from exc
+        except (OSError, sqlite3.Error) as exc:
+            raise HTTPException(503, "Media progress could not be saved") from exc
+        return {"progress": progress}
+
+    @app.post("/api/v1/media/offers/{offer_id}/hls")
+    async def create_media_hls_session(request: Request, offer_id: str) -> Response:
+        """Create or resume a durable, viewer-bound HLS VOD session."""
+        ctx = _require_scope(request, "write")
+        runtime = getattr(app.state, "media_catalog_runtime", None)
+        if runtime is None:
+            raise HTTPException(503, "HLS media delivery is not configured")
+        index, adapter, principal_scope, principal_user_id = runtime
+        if __package__:
+            from .media_catalog_runtime import catalog_user_is_bound
+            from .media_delivery import configured_source_roots, open_verified_media_file
+            from .media_hls import (
+                HlsPackagingError, cleanup_expired_hls_packages, configured_hls_root, configured_hls_video_encoder,
+                inspect_published_hls_vod,
+                package_hls_vod, remove_hls_package,
+            )
+            from .media_index import CatalogError
+        else:
+            from media_catalog_runtime import catalog_user_is_bound
+            from media_delivery import configured_source_roots, open_verified_media_file
+            from media_hls import (
+                HlsPackagingError, cleanup_expired_hls_packages, configured_hls_root, configured_hls_video_encoder,
+                inspect_published_hls_vod,
+                package_hls_vod, remove_hls_package,
+            )
+            from media_index import CatalogError
+        if not catalog_user_is_bound(ctx, principal_user_id):
+            raise HTTPException(403, "Media offers are not bound to this authenticated user")
+        try:
+            if request.headers.get("content-length") in (None, "", "0"):
+                body = {}
+            else:
+                body = await request.json()
+            if not isinstance(body, dict) or set(body) - {"audio_stream_index", "subtitle_stream_index"}:
+                raise ValueError("HLS session request has unsupported fields.")
+            audio_stream_index = body.get("audio_stream_index")
+            subtitle_stream_index = body.get("subtitle_stream_index")
+            if audio_stream_index is not None and (
+                isinstance(audio_stream_index, bool) or not isinstance(audio_stream_index, int)
+                or not 0 <= audio_stream_index <= 100_000
+            ):
+                raise ValueError("Selected audio stream index is invalid.")
+            if subtitle_stream_index is not None and (
+                isinstance(subtitle_stream_index, bool) or not isinstance(subtitle_stream_index, int)
+                or not 0 <= subtitle_stream_index <= 100_000
+            ):
+                raise ValueError("Selected subtitle stream index is invalid.")
+        except (json.JSONDecodeError, ValueError) as exc:
+            raise HTTPException(422, "HLS session options are invalid") from exc
+        try:
+            roots = configured_source_roots()
+            hls_root = configured_hls_root()
+            hls_video_encoder, hls_gpu_index = configured_hls_video_encoder()
+        except ValueError as exc:
+            raise HTTPException(503, "HLS source and storage roots are not configured safely") from exc
+        if not roots or hls_root is None:
+            raise HTTPException(503, "HLS source and storage roots are not configured")
+
+        now = datetime.now(timezone.utc)
+        try:
+            authorized = index.authorize_delivery_offer(principal_scope, offer_id, at=now)
+        except (CatalogError, OSError, sqlite3.Error, ValueError) as exc:
+            raise HTTPException(503, "HLS offer authorization is unavailable") from exc
+        if authorized is None:
+            raise HTTPException(404, "Ready media offer is unavailable")
+        offer, grant = authorized
+        evidence = offer.verified_readiness_evidence
+        assert evidence is not None
+        expires_at = now + timedelta(hours=2)
+        if grant.valid_until is not None:
+            expires_at = min(expires_at, grant.valid_until)
+        if expires_at <= now:
+            raise HTTPException(404, "Media playback grant has expired")
+
+        cleanup_expired_hls_packages(index, hls_root, at=now)
+
+        try:
+            reusable = index.find_reusable_hls_session(
+                principal_scope, offer_id, grant.grant_id,
+                audio_stream_index, subtitle_stream_index, at=now,
+            )
+        except (CatalogError, OSError, sqlite3.Error, ValueError):
+            reusable = None
+        if reusable is not None:
+            package = None
+            try:
+                package = reusable.package_root.resolve(strict=True)
+                if (
+                    reusable.offer != offer or reusable.source_revision != offer.source_revision
+                    or reusable.source_sha256 != evidence.content_sha256
+                    or package.parent != hls_root or package.name != reusable.session_id
+                ):
+                    raise HlsPackagingError("Reusable HLS session does not match the current offer.")
+                variants = inspect_published_hls_vod(
+                    package, expected_total_bytes=reusable.total_bytes,
+                )
+                if not index.offer_grant_is_active(
+                    principal_scope, offer_id, grant.grant_id, expected_offer=offer,
+                ):
+                    raise HTTPException(404, "HLS playback grant is no longer active")
+                from urllib.parse import quote
+                return JSONResponse(status_code=200, content={
+                    "session_id": reusable.session_id,
+                    "master_url": f"/api/v1/media/hls/{reusable.session_id}/master.m3u8",
+                    "expires_at": reusable.expires_at.isoformat(),
+                    "source_revision": reusable.source_revision,
+                    "audio_stream_index": reusable.audio_stream_index,
+                    "audio_language": reusable.audio_language,
+                    "subtitle_stream_index": reusable.subtitle_stream_index,
+                    "subtitle_language": reusable.subtitle_language,
+                    "subtitle_kind": reusable.subtitle_kind,
+                    "variants": [{
+                        "name": variant.name,
+                        "height": variant.target_height,
+                        "video_bitrate": variant.video_bitrate,
+                        "audio_bitrate": variant.audio_bitrate,
+                        "playlist_url": (
+                            f"/api/v1/media/hls/{reusable.session_id}/"
+                            f"{quote(variant.name, safe='')}/index.m3u8"
+                        ),
+                        "segment_count": variant.segment_count,
+                    } for variant in variants],
+                })
+            except HTTPException:
+                raise
+            except (CatalogError, OSError, ValueError, HlsPackagingError):
+                stale_root = index.discard_hls_session(reusable.session_id)
+                if stale_root is not None:
+                    try:
+                        if stale_root.parent.resolve(strict=True) == hls_root:
+                            remove_hls_package(hls_root, stale_root)
+                    except (OSError, ValueError, HlsPackagingError):
+                        pass
+        session_id = secrets.token_hex(16)
+        package_root = hls_root / session_id
+        try:
+            index.reserve_hls_session(
+                session_id, principal_scope, offer_id, grant.grant_id, package_root,
+                expires_at=expires_at, reserved_bytes=8 * 1024**3, at=now,
+                maximum_scope_sessions=2, maximum_global_sessions=4,
+            )
+        except CatalogError as exc:
+            raise HTTPException(409, "HLS session capacity or authorization is unavailable") from exc
+        package = None
+        try:
+            if offer.provider == "ozma-local":
+                if __package__:
+                    from .media_library import resolve_registered_local_path
+                else:
+                    from media_library import resolve_registered_local_path
+                media_path = resolve_registered_local_path(
+                    index, principal_scope, offer.provider_item_id, roots,
+                )
+            else:
+                media_path = index.resolve_migration_adoption_path(
+                    principal_scope, offer.provider, offer.provider_item_id, allowed_roots=roots,
+                )
+                if media_path is None:
+                    media_path = await adapter.resolve_local_item_path(
+                        item_id=offer.provider_item_id, allowed_roots=roots,
+                    )
+            if media_path is None:
+                raise ValueError("Registered media path is unavailable")
+            fd, _size, _digest, _identity = await asyncio.to_thread(
+                open_verified_media_file, media_path,
+                expected_sha256=evidence.content_sha256 or "",
+                expected_path_sha256=evidence.destination_path_sha256 or "",
+            )
+            os.close(fd)
+            package = await asyncio.to_thread(
+                package_hls_vod, media_path,
+                expected_source_sha256=evidence.content_sha256 or "",
+                source_revision=offer.source_revision, staging_root=hls_root,
+                maximum_output_bytes=8 * 1024**3, minimum_free_bytes=512 * 1024**2,
+                package_id=session_id, audio_stream_index=audio_stream_index,
+                subtitle_stream_index=subtitle_stream_index,
+                video_encoder=hls_video_encoder, gpu_index=hls_gpu_index,
+            )
+            if not index.offer_grant_is_active(
+                principal_scope, offer_id, grant.grant_id, expected_offer=offer,
+            ):
+                raise CatalogError("HLS offer authorization changed while encoding.")
+            session = index.publish_hls_session(
+                session_id, total_bytes=package.total_bytes,
+                audio_stream_index=package.audio_stream_index,
+                audio_language=package.audio_language,
+                subtitle_stream_index=package.subtitle_stream_index,
+                subtitle_language=package.subtitle_language,
+                subtitle_kind=package.subtitle_kind,
+            )
+        except Exception as exc:
+            path = index.discard_hls_session(session_id)
+            cleanup_target = package.root if package is not None else path
+            if cleanup_target is not None:
+                try:
+                    remove_hls_package(hls_root, cleanup_target)
+                except (OSError, ValueError, HlsPackagingError):
+                    pass
+            if isinstance(exc, HlsPackagingError) and "Selected HLS audio stream is unavailable" in str(exc):
+                raise HTTPException(422, "Selected audio track is unavailable") from exc
+            if isinstance(exc, HlsPackagingError) and "Selected HLS subtitle" in str(exc):
+                raise HTTPException(422, "Selected subtitle track is unavailable or unsupported") from exc
+            if isinstance(exc, HlsPackagingError) and "subtitle burn-in requires" in str(exc):
+                raise HTTPException(422, "Subtitle burn-in is unavailable for this video format") from exc
+            if isinstance(exc, HlsPackagingError) and exc.code == "NVENC_UNAVAILABLE":
+                raise HTTPException(
+                    503,
+                    f"NVIDIA HLS encoding could not initialize on GPU {hls_gpu_index}; "
+                    "GPU memory or driver resources may be unavailable.",
+                ) from exc
+            raise HTTPException(503, "HLS package could not be safely prepared") from exc
+
+        from urllib.parse import quote
+        master_url = f"/api/v1/media/hls/{session.session_id}/master.m3u8"
+        return JSONResponse(status_code=201, content={
+            "session_id": session.session_id,
+            "master_url": master_url,
+            "expires_at": session.expires_at.isoformat(),
+            "source_revision": session.source_revision,
+            "audio_stream_index": session.audio_stream_index,
+            "audio_language": session.audio_language,
+            "subtitle_stream_index": session.subtitle_stream_index,
+            "subtitle_language": session.subtitle_language,
+            "subtitle_kind": session.subtitle_kind,
+            "variants": [{
+                "name": variant.name,
+                "height": variant.target_height,
+                "video_bitrate": variant.video_bitrate,
+                "audio_bitrate": variant.audio_bitrate,
+                "playlist_url": f"/api/v1/media/hls/{session.session_id}/{quote(variant.name, safe='')}/index.m3u8",
+                "segment_count": variant.segment_count,
+            } for variant in package.variants],
+        })
+
+    @app.delete("/api/v1/media/hls/{session_id}", status_code=204)
+    async def close_media_hls_session(request: Request, session_id: str) -> Response:
+        """Close one HLS session owned by the authenticated media principal."""
+        ctx = _require_scope(request, "write")
+        runtime = getattr(app.state, "media_catalog_runtime", None)
+        if runtime is None:
+            raise HTTPException(503, "HLS media delivery is not configured")
+        index, _adapter, principal_scope, principal_user_id = runtime
+        if __package__:
+            from .media_catalog_runtime import catalog_user_is_bound
+            from .media_hls import HlsPackagingError, configured_hls_root, remove_hls_package
+            from .media_index import CatalogError
+        else:
+            from media_catalog_runtime import catalog_user_is_bound
+            from media_hls import HlsPackagingError, configured_hls_root, remove_hls_package
+            from media_index import CatalogError
+        if not catalog_user_is_bound(ctx, principal_user_id):
+            raise HTTPException(403, "HLS session is not bound to this authenticated user")
+        if len(session_id) != 32 or any(char not in "0123456789abcdef" for char in session_id):
+            raise HTTPException(404, "HLS session is unavailable")
+        try:
+            hls_root = configured_hls_root()
+        except ValueError as exc:
+            raise HTTPException(503, "HLS storage root is not configured safely") from exc
+        if hls_root is None:
+            raise HTTPException(503, "HLS storage root is not configured")
+        try:
+            session = index.get_hls_session(session_id, principal_scope)
+            package_root = (
+                session.package_root if session is not None
+                else index.discard_hls_session(session_id, principal_scope=principal_scope)
+            )
+            if package_root is not None:
+                if package_root != hls_root / session_id:
+                    raise ValueError("HLS session package path does not match its scoped identity.")
+                remove_hls_package(hls_root, package_root)
+                if session is not None:
+                    index.discard_hls_session(session_id, principal_scope=principal_scope)
+        except (CatalogError, OSError, sqlite3.Error, ValueError, HlsPackagingError) as exc:
+            raise HTTPException(503, "HLS session could not be closed safely") from exc
+        return Response(status_code=204)
+
+    @app.get("/api/v1/media/hls/{session_id}/{asset_path:path}")
+    async def serve_media_hls_asset(request: Request, session_id: str, asset_path: str) -> Response:
+        """Serve only session playlist/segment names under the exact viewer grant."""
+        ctx = _require_scope(request, "read")
+        runtime = getattr(app.state, "media_catalog_runtime", None)
+        if runtime is None:
+            raise HTTPException(503, "HLS media delivery is not configured")
+        index, _adapter, principal_scope, principal_user_id = runtime
+        if __package__:
+            from .media_catalog_runtime import catalog_user_is_bound
+            from .media_hls import configured_hls_root
+            from .media_index import CatalogError
+        else:
+            from media_catalog_runtime import catalog_user_is_bound
+            from media_hls import configured_hls_root
+            from media_index import CatalogError
+        if not catalog_user_is_bound(ctx, principal_user_id):
+            raise HTTPException(403, "HLS session is not bound to this authenticated user")
+        try:
+            hls_root = configured_hls_root()
+        except ValueError as exc:
+            raise HTTPException(503, "HLS storage root is not configured safely") from exc
+        if hls_root is None:
+            raise HTTPException(503, "HLS storage root is not configured")
+        if (
+            len(session_id) != 32 or any(char not in "0123456789abcdef" for char in session_id)
+            or not re.fullmatch(r"(?:master\.m3u8|[0-9]{2,4}p/(?:index\.m3u8|segment_[0-9]{5}\.ts))", asset_path)
+        ):
+            raise HTTPException(404, "HLS asset is unavailable")
+        try:
+            session = index.get_hls_session(session_id, principal_scope)
+            if session is None or session.package_root.parent.resolve(strict=True) != hls_root:
+                raise HTTPException(404, "HLS session is unavailable")
+            if not index.offer_grant_is_active(
+                principal_scope, session.offer_id, session.grant_id,
+                expected_offer=session.offer,
+            ):
+                raise HTTPException(404, "HLS playback grant is unavailable")
+            package_root = session.package_root.resolve(strict=True)
+            if package_root.name != session_id or package_root.parent != hls_root:
+                raise HTTPException(404, "HLS session package is unavailable")
+            target = package_root.joinpath(*asset_path.split("/"))
+            target_resolved = target.resolve(strict=True)
+            if target_resolved.parent == package_root:
+                pass
+            elif target_resolved.parent.parent != package_root:
+                raise HTTPException(404, "HLS asset is outside its session package")
+            info = target.lstat()
+            if not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077 or info.st_size <= 0:
+                raise HTTPException(404, "HLS asset is unavailable")
+            if asset_path.endswith(".m3u8"):
+                if info.st_size > 1024 * 1024:
+                    raise HTTPException(404, "HLS playlist exceeds its size limit")
+                fd = os.open(target, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+                try:
+                    body = os.read(fd, info.st_size + 1)
+                finally:
+                    os.close(fd)
+                if len(body) != info.st_size:
+                    raise HTTPException(404, "HLS playlist changed while being read")
+                return Response(
+                    content=body,
+                    media_type="application/vnd.apple.mpegurl",
+                    headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
+                )
+            fd = os.open(target, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+            opened = os.fstat(fd)
+            if (opened.st_dev, opened.st_ino, opened.st_size) != (info.st_dev, info.st_ino, info.st_size):
+                os.close(fd)
+                raise HTTPException(404, "HLS segment changed while being opened")
+        except HTTPException:
+            raise
+        except (CatalogError, OSError, ValueError, sqlite3.Error) as exc:
+            raise HTTPException(404, "HLS asset is unavailable") from exc
+
+        async def stream_segment():
+            offset = 0
+            try:
+                while offset < opened.st_size:
+                    if datetime.now(timezone.utc) >= session.expires_at:
+                        return
+                    active = await asyncio.to_thread(
+                        index.offer_grant_is_active, principal_scope, session.offer_id,
+                        session.grant_id, expected_offer=session.offer,
+                    )
+                    current = os.fstat(fd)
+                    if not active or (current.st_dev, current.st_ino, current.st_size) != (
+                        opened.st_dev, opened.st_ino, opened.st_size,
+                    ):
+                        return
+                    block = await asyncio.to_thread(os.pread, fd, min(64 * 1024, opened.st_size - offset), offset)
+                    if not block:
+                        return
+                    offset += len(block)
+                    yield block
+            finally:
+                os.close(fd)
+
+        return StreamingResponse(
+            stream_segment(), media_type="video/mp2t",
+            headers={
+                "Content-Length": str(opened.st_size),
+                "Cache-Control": "private, no-store",
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
+
+    def _watchlist_scope(request: Request, permission: str) -> str:
+        ctx = _require_scope(request, permission)
+        if ctx.auth_method != "jwt" or not ctx.user_id:
+            raise HTTPException(403, "A named authenticated user is required for the watchlist")
+        return f"user:{ctx.user_id}"
+
+    @app.get("/api/v1/media/watchlist")
+    async def list_media_watchlist(request: Request) -> dict[str, Any]:
+        scope = _watchlist_scope(request, "read")
+        index = getattr(app.state, "media_index", None)
+        if index is None:
+            raise HTTPException(503, "Media index is not configured")
+        try:
+            limit = int(request.query_params.get("limit", "100"))
+            offset = int(request.query_params.get("offset", "0"))
+            entries = index.list_watchlist_entries(scope, limit=limit, offset=offset)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        return {"entries": entries, "limit": limit, "offset": offset}
+
+    @app.post("/api/v1/media/watchlist")
+    async def add_media_watchlist_entry(request: Request) -> Response:
+        scope = _watchlist_scope(request, "write")
+        index = getattr(app.state, "media_index", None)
+        if index is None:
+            raise HTTPException(503, "Media index is not configured")
+        try:
+            body = await request.json()
+        except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+            raise HTTPException(400, "Request body must be valid JSON") from exc
+        if not isinstance(body, dict) or set(body) - {"work_id", "title", "media_type"}:
+            raise HTTPException(422, "Watchlist entry fields are invalid")
+        work_id, title, media_type = body.get("work_id"), body.get("title"), body.get("media_type")
+        if (
+            not isinstance(work_id, str) or not isinstance(title, str)
+            or (media_type is not None and not isinstance(media_type, str))
+        ):
+            raise HTTPException(422, "work_id, title, and media_type have invalid types")
+        try:
+            entry, created = index.add_watchlist_entry(
+                scope, work_id, title, media_type=media_type,
+            )
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        return JSONResponse(
+            status_code=201 if created else 200,
+            content={"entry": entry, "created": created},
+        )
+
+    @app.delete("/api/v1/media/watchlist")
+    async def remove_media_watchlist_entry(request: Request) -> dict[str, bool]:
+        scope = _watchlist_scope(request, "write")
+        index = getattr(app.state, "media_index", None)
+        if index is None:
+            raise HTTPException(503, "Media index is not configured")
+        entry_id = request.query_params.get("entry_id", "")
+        if not entry_id or len(entry_id) > 64:
+            raise HTTPException(422, "entry_id is invalid")
+        if not index.remove_watchlist_entry(scope, entry_id):
+            raise HTTPException(404, "Watchlist entry is unavailable")
+        return {"removed": True}
+
+    def _movie_watch_runtime(request: Request, permission: str) -> Any:
+        ctx = _require_scope(request, permission)
+        runtime = getattr(app.state, "movie_watch_runtime", None)
+        if runtime is None:
+            raise HTTPException(503, "Movie watch management is not configured")
+        config, principal_user_id = runtime
+        if ctx.auth_method != "jwt" or not ctx.user_id or ctx.user_id != principal_user_id:
+            raise HTTPException(403, "Movie watches are not bound to this authenticated user")
+        return config
+
+    @app.get("/api/v1/media/movie-watches")
+    async def list_media_movie_watches(request: Request) -> dict[str, Any]:
+        config = _movie_watch_runtime(request, "read")
+        if __package__:
+            from .voice_terminal import list_movie_watches
+            from .media_index import CatalogError
+        else:
+            from controller.voice_terminal import list_movie_watches
+            from controller.media_index import CatalogError
+        try:
+            watches = await list_movie_watches(config)
+            ctx = _require_scope(request, "read")
+            index = getattr(app.state, "media_index", None)
+            acquisitions = (
+                await asyncio.to_thread(index.list_acquisitions, f"user:{ctx.user_id}")
+                if index is not None and ctx.user_id else []
+            )
+            acquisition_by_id = {record.acquisition_id: record for record in acquisitions}
+            for watch in watches:
+                record = acquisition_by_id.get(str(watch["watch_id"]))
+                watch["acquisition"] = ({
+                    "state": record.state.value,
+                    "provider": record.provider,
+                    "provider_request_id": record.provider_request_id,
+                    "updated_at": record.updated_at.isoformat(),
+                } if record else None)
+            return {"watches": watches}
+        except (OSError, sqlite3.Error, ValueError, CatalogError) as exc:
+            raise HTTPException(503, "Movie watch storage is unavailable") from exc
+
+    @app.get("/api/v1/media/acquisitions")
+    async def list_media_acquisitions(request: Request) -> dict[str, Any]:
+        ctx = _require_scope(request, "read")
+        owner = _media_owner(ctx)
+        index = _media_index()
+        if __package__:
+            from .media_index import CatalogError
+        else:
+            from controller.media_index import CatalogError
+        work_id = request.query_params.get("work_id")
+        try:
+            limit = int(request.query_params.get("limit", "100"))
+            records = await asyncio.to_thread(
+                index.list_acquisitions, owner, work_id=work_id, limit=limit,
+            )
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        except (OSError, sqlite3.Error, CatalogError) as exc:
+            raise HTTPException(503, "Acquisition storage is unavailable") from exc
+        return {"acquisitions": [{
+            "acquisition_id": record.acquisition_id,
+            "work_id": record.work_id,
+            "provider": record.provider,
+            "state": record.state.value,
+            "provider_request_id": record.provider_request_id,
+            "created_at": record.created_at.isoformat(),
+            "updated_at": record.updated_at.isoformat(),
+        } for record in records]}
+
+    @app.get("/api/v1/media/discovery/seerr")
+    async def search_seerr_media(request: Request) -> dict[str, Any]:
+        """Search exact Seerr movie matches without submitting a request."""
+        config = _movie_watch_runtime(request, "read")
+        if config.seerr is None:
+            raise HTTPException(503, "Seerr discovery is not configured")
+        query = request.query_params.get("q", "").strip()
+        if not query or len(query) > 200:
+            raise HTTPException(422, "q must contain 1 to 200 characters")
+        if __package__:
+            from .voice_seerr import Seerr, SeerrError
+        else:
+            from controller.voice_seerr import Seerr, SeerrError
+        try:
+            provider = Seerr(
+                config.seerr.origin, os.environ.get("OZMA_SEERR_API_KEY", ""),
+                config.seerr.user_id,
+            )
+            movies = await provider.find(query)
+        except SeerrError as exc:
+            raise HTTPException(503, "Seerr discovery is unavailable") from exc
+        observed_at = datetime.now(timezone.utc).isoformat()
+        catalog_state = "unconfigured"
+        catalog_items_by_work: dict[str, list[dict[str, Any]]] = {}
+        media_runtime = getattr(app.state, "media_catalog_runtime", None)
+        if media_runtime is not None:
+            if __package__:
+                from .media_catalog_runtime import catalog_user_is_bound
+                from .media_index import CatalogError
+            else:
+                from controller.media_catalog_runtime import catalog_user_is_bound
+                from controller.media_index import CatalogError
+            try:
+                ctx = _require_scope(request, "read")
+                index, _adapter, principal_scope, principal_user_id = media_runtime
+                if catalog_user_is_bound(ctx, principal_user_id):
+                    catalog_state = "joined"
+                    for movie in movies:
+                        work_id = f"movie:tmdb:{movie.id}"
+                        records = index.get_fresh_movie_items_for_tmdb_id(
+                            principal_scope, str(movie.id),
+                        )
+                        offers = index.list_delivery_offers_for_work(principal_scope, work_id)
+                        offers_by_item: dict[tuple[str, str], list[dict[str, Any]]] = {}
+                        for offer in offers:
+                            if not any(
+                                record["provider"] == offer.provider
+                                and record["provider_item_id"] == offer.provider_item_id
+                                and record["source_revision"] == offer.source_revision
+                                for record in records
+                            ):
+                                continue
+                            authorized = index.authorize_delivery_offer(
+                                principal_scope, offer.offer_id,
+                            )
+                            offers_by_item.setdefault(
+                                (offer.provider, offer.provider_item_id), []
+                            ).append({
+                                "offer_id": offer.offer_id,
+                                "edition_id": offer.edition_id,
+                                "rendition_id": offer.rendition_id,
+                                "readiness_observed": offer.readiness.value,
+                                "observed_at": offer.observed_at.isoformat(),
+                                "playback_authorized": authorized is not None,
+                            })
+                        catalog_items_by_work[work_id] = [
+                            {
+                                "provider": record["provider"],
+                                "provider_item_id": record["provider_item_id"],
+                                "provider_ids": record["provider_ids"],
+                                "media_identity": record["media_identity"],
+                                "source_revision": record["source_revision"],
+                                "observed_at": record["observed_at"],
+                                "freshness": record["freshness"],
+                                "offers": offers_by_item.get(
+                                    (record["provider"], record["provider_item_id"]), [],
+                                ),
+                            }
+                            for record in records
+                        ]
+                else:
+                    catalog_state = "not_bound"
+            except (CatalogError, sqlite3.Error) as exc:
+                raise HTTPException(503, "Media catalog projection is unavailable") from exc
+        return {
+            "provider": "seerr", "observed_at": observed_at,
+            "catalog_projection": catalog_state,
+            "items": [{
+                "work_id": f"movie:tmdb:{movie.id}", "title": movie.title,
+                "release_year": int(movie.year) if movie.year.isdigit() else None,
+                "media_type": "movie", "availability": "not_checked",
+                "catalog_items": catalog_items_by_work.get(f"movie:tmdb:{movie.id}", []),
+            } for movie in movies],
+        }
+
+    @app.post("/api/v1/media/movie-watches/{watch_id}/cancel")
+    async def cancel_media_movie_watch(request: Request, watch_id: str) -> dict[str, Any]:
+        config = _movie_watch_runtime(request, "write")
+        if not watch_id or len(watch_id) > 128:
+            raise HTTPException(422, "watch_id is invalid")
+        if __package__:
+            from .voice_terminal import cancel_movie_watch
+        else:
+            from controller.voice_terminal import cancel_movie_watch
+        try:
+            cancelled, message = await cancel_movie_watch(config, watch_id)
+        except (OSError, sqlite3.Error, ValueError) as exc:
+            raise HTTPException(503, "Movie watch storage is unavailable") from exc
+        if not cancelled:
+            raise HTTPException(409, message)
+        return {"cancelled": True, "message": message}
 
     @app.post(
         "/api/v1/auth/token",
@@ -1675,6 +4043,31 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             if socket_path.exists():
                 socket_path.unlink()
 
+    async def _media_workflow_scheduler() -> None:
+        """Dispatch due tuner jobs and resume interrupted checkpointed work."""
+        while True:
+            try:
+                index = getattr(app.state, "media_index", None)
+                runtime = getattr(app.state, "media_workflow_runtime", None)
+                if index is not None and runtime is not None:
+                    if __package__:
+                        from .media_workflow_runtime import run_media_workflow_job as run
+                    else:
+                        from media_workflow_runtime import run_media_workflow_job as run
+                    jobs = await asyncio.to_thread(
+                        index.runnable_media_workflow_jobs,
+                        at=datetime.now(timezone.utc),
+                    )
+                    for job in jobs:
+                        _queue_media_workflow(
+                            run, index, job.job_id, runtime, job.principal_scope,
+                        )
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                log.warning("Media workflow scheduler iteration failed: %s", type(exc).__name__)
+            await asyncio.sleep(2)
+
     @app.on_event("startup")
     async def _startup() -> None:
         asyncio.create_task(_event_pump(), name="event-pump")
@@ -1682,6 +4075,72 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         ipc_path = getattr(app.state, "ipc_path", None)
         if ipc_path:
             asyncio.create_task(_ipc_reader(ipc_path), name="ipc-reader")
+        # The optional media catalog runtime requires an explicit index path,
+        # Jellyfin token/user binding, and principal scope. Partial config is
+        # ignored with a token-free diagnostic; it never widens user authority.
+        try:
+            if __package__:
+                from .media_catalog_runtime import configured_runtime, run_catalog_sync
+            else:
+                from media_catalog_runtime import configured_runtime, run_catalog_sync
+            media_runtime = configured_runtime()
+            if media_runtime is not None:
+                app.state.media_catalog_runtime = media_runtime
+                app.state.media_index = media_runtime[0]
+                if media_runtime[1] is not None:
+                    app.state.media_catalog_task = asyncio.create_task(
+                        run_catalog_sync(*media_runtime[:3]), name="media-catalog-sync",
+                    )
+        except Exception as exc:
+            log.warning("Media catalog runtime could not start: %s", type(exc).__name__)
+        if getattr(app.state, "media_index", None) is None:
+            media_index_path = os.environ.get("OZMA_MEDIA_INDEX_PATH", "").strip()
+            if media_index_path:
+                try:
+                    path = Path(media_index_path).expanduser()
+                    if not path.is_absolute():
+                        raise ValueError("OZMA_MEDIA_INDEX_PATH must be absolute.")
+                    if __package__:
+                        from .media_index import MediaIndex
+                    else:
+                        from media_index import MediaIndex
+                    app.state.media_index = MediaIndex(path)
+                except Exception as exc:
+                    log.warning("Media index runtime could not start: %s", type(exc).__name__)
+        media_index = getattr(app.state, "media_index", None)
+        if media_index is not None:
+            try:
+                if __package__:
+                    from .media_hls import cleanup_configured_hls_packages
+                else:
+                    from media_hls import cleanup_configured_hls_packages
+                await asyncio.to_thread(cleanup_configured_hls_packages, media_index)
+            except Exception as exc:
+                log.warning("Expired HLS packages could not be cleaned at startup: %s", type(exc).__name__)
+        try:
+            if __package__:
+                from .media_watch_runtime import configured_runtime as configured_movie_watches
+            else:
+                from media_watch_runtime import configured_runtime as configured_movie_watches
+            movie_watch_runtime = configured_movie_watches()
+            if movie_watch_runtime is not None:
+                app.state.movie_watch_runtime = movie_watch_runtime
+        except Exception as exc:
+            log.warning("Movie watch API could not start: %s", type(exc).__name__)
+        app.state.media_workflow_scheduler_task = asyncio.create_task(
+            _media_workflow_scheduler(), name="media-workflow-scheduler",
+        )
+
+    @app.on_event("shutdown")
+    async def _shutdown_media_catalog() -> None:
+        scheduler_task = getattr(app.state, "media_workflow_scheduler_task", None)
+        if scheduler_task is not None:
+            scheduler_task.cancel()
+            await asyncio.gather(scheduler_task, return_exceptions=True)
+        task = getattr(app.state, "media_catalog_task", None)
+        if task is not None:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
 
     # --- WebSocket endpoint ---
 
@@ -16618,6 +19077,22 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             if not path.is_file():
                 raise HTTPException(404, "The Ozma WebTransport client bundle is not installed")
             return FileResponse(path, media_type="application/wasm" if asset.endswith(".wasm") else "text/javascript")
+
+        @app.get("/ui/{ui_path:path}", include_in_schema=False)
+        async def ui_client_route(ui_path: str) -> FileResponse:
+            """Serve built assets and return the SPA shell for deep client routes."""
+            ui_root = (static_dir / "ui").resolve()
+            index = ui_root / "index.html"
+            if not index.is_file():
+                raise HTTPException(404, "The controller UI bundle is not installed")
+            requested = (ui_root / ui_path).resolve()
+            try:
+                requested.relative_to(ui_root)
+            except ValueError as exc:
+                raise HTTPException(404) from exc
+            if requested.is_file():
+                return FileResponse(requested)
+            return FileResponse(index)
 
         app.mount("/", StaticFiles(directory=static_dir, html=True), name="static")
 

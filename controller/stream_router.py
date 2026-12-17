@@ -64,6 +64,11 @@ from enum import Enum
 from pathlib import Path
 from typing import Any
 
+try:
+    from .gpu_order import nvenc_child_environment
+except ImportError:  # direct module execution from controller/
+    from gpu_order import nvenc_child_environment
+
 log = logging.getLogger("ozma.stream_router")
 
 
@@ -398,6 +403,7 @@ class StreamRouter:
                 stdin=asyncio.subprocess.PIPE if route.input.protocol == "vnc" else None,
                 stdout=asyncio.subprocess.DEVNULL,
                 stderr=asyncio.subprocess.PIPE,
+                env=nvenc_child_environment(command=cmd),
             )
             route.proc = proc
             route.active = True

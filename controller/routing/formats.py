@@ -3,7 +3,7 @@
 Format system for the Ozma routing graph — Phase 3.
 
 Implements the full format hierarchy from docs/routing/formats.md:
-  VideoFormat, AudioFormat, HidFormat, ScreenFormat, RgbFormat,
+  VideoFormat, AudioFormat, SubtitleFormat, HidFormat, ScreenFormat, RgbFormat,
   ControlFormat, DataFormat, FormatSet, FormatRange.
 
 Also implements the three-phase format negotiation algorithm:
@@ -149,7 +149,7 @@ class VideoFormat:
     chroma_subsampling: str | None = None  # "4:4:4", "4:2:2", "4:2:0"
     bitrate_bps: int | None = None
     profile: str | None = None
-    level: str | None = None
+    level: int | None = None
     keyframe_interval: int | None = None
     lossy: bool = False
     pixel_format: str | None = None
@@ -159,11 +159,16 @@ class VideoFormat:
     color_range: str | None = None
     hdr_format: str | None = None    # "hdr10", "hdr10_plus", "hlg", "dolby_vision"
     dolby_vision_profile: int | None = None
+    dolby_vision_level: int | None = None
+    dolby_vision_compatibility_id: int | None = None
+    dolby_vision_rpu_present: bool | None = None
+    dolby_vision_base_layer_present: bool | None = None
+    dolby_vision_enhancement_layer_present: bool | None = None
     mastering_display: dict[str, Any] | None = None
     content_light: dict[str, Any] | None = None
     interlaced: bool | None = None
     frame_rate_mode: str | None = None  # "constant", "variable", or unknown
-    schema_version: int = 2           # version of this serialized video contract
+    schema_version: int = 3           # version of this serialized video contract
     evidence: dict[str, PropertyEvidence] = field(default_factory=dict)
 
     @property
@@ -192,8 +197,10 @@ class VideoFormat:
         for attr in ("container", "color_space", "chroma_subsampling", "bitrate_bps",
                      "profile", "level", "keyframe_interval", "pixel_format",
                      "color_primaries", "transfer_characteristics", "matrix_coefficients",
-                     "color_range", "hdr_format", "dolby_vision_profile", "mastering_display",
-                     "content_light", "interlaced", "frame_rate_mode"):
+                     "color_range", "hdr_format", "dolby_vision_profile", "dolby_vision_level",
+                     "dolby_vision_compatibility_id", "dolby_vision_rpu_present",
+                     "dolby_vision_base_layer_present", "dolby_vision_enhancement_layer_present",
+                     "mastering_display", "content_light", "interlaced", "frame_rate_mode"):
             v = getattr(self, attr)
             if v is not None:
                 d[attr] = v
@@ -224,8 +231,14 @@ class AudioFormat:
     language: str | None = None
     role: str | None = None
     loudness_lufs: float | None = None
+    default: bool | None = None
+    stream_index: int | None = None
     schema_version: int = 2
     evidence: dict[str, PropertyEvidence] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if self.stream_index is not None and self.stream_index < 0:
+            raise ValueError("Audio stream index cannot be negative.")
 
     @property
     def bandwidth_bps(self) -> int:
@@ -243,7 +256,7 @@ class AudioFormat:
             "lossy": self.lossy,
         }
         for attr in ("container", "sample_format", "bitrate_bps", "frame_size",
-                     "channel_layout", "profile", "language", "role", "loudness_lufs"):
+                     "channel_layout", "profile", "language", "role", "loudness_lufs", "default", "stream_index"):
             v = getattr(self, attr)
             if v is not None:
                 d[attr] = v
@@ -565,11 +578,28 @@ class Format:
     media_type: MediaType
     video: VideoFormat | None = None
     audio: AudioFormat | None = None
+    subtitle: SubtitleFormat | None = None
+    # Synchronized subtitle tracks accompanying a primary video representation.
+    # None means unspecified; an empty tuple declares that no subtitle tracks exist.
+    subtitle_tracks: tuple[SubtitleFormat, ...] | None = None
+    selected_subtitle_stream_index: int | None = None
     hid: HidFormat | None = None
     screen: ScreenFormat | None = None
     rgb: RgbFormat | None = None
     control: ControlFormat | None = None
     data: DataFormat | None = None
+
+    def __post_init__(self) -> None:
+        if self.subtitle_tracks is not None and self.media_type != MediaType.video:
+            raise ValueError("Synchronized subtitle tracks can only accompany a video format.")
+        indexes = [track.stream_index for track in self.subtitle_tracks or () if track.stream_index is not None]
+        if len(indexes) != len(set(indexes)):
+            raise ValueError("Synchronized subtitle track indexes must be unique.")
+        if self.selected_subtitle_stream_index is not None:
+            if self.media_type != MediaType.video or self.subtitle_tracks is None:
+                raise ValueError("Selected subtitle index requires a video format with observed subtitle tracks.")
+            if self.selected_subtitle_stream_index not in indexes:
+                raise ValueError("Selected subtitle index must identify one of the declared subtitle tracks.")
 
     @property
     def bandwidth_bps(self) -> int:
@@ -580,6 +610,7 @@ class Format:
         return {
             MediaType.video: self.video,
             MediaType.audio: self.audio,
+            MediaType.subtitle: self.subtitle,
             MediaType.hid: self.hid,
             MediaType.screen: self.screen,
             MediaType.rgb: self.rgb,
@@ -592,6 +623,10 @@ class Format:
         sub = self._sub()
         if sub is not None:
             d[self.media_type.value] = sub.to_dict()
+        if self.subtitle_tracks is not None:
+            d["subtitle_tracks"] = [item.to_dict() for item in self.subtitle_tracks]
+        if self.selected_subtitle_stream_index is not None:
+            d["selected_subtitle_stream_index"] = self.selected_subtitle_stream_index
         return d
 
 
@@ -639,6 +674,9 @@ class FormatRange:
     audio_bit_depths: list[int] = field(default_factory=list)
     audio_lossy: bool | None = None
 
+    # Timed text and caption streams
+    subtitle_codecs: list[str] = field(default_factory=list)
+
     # HID
     hid_device_types: list[str] = field(default_factory=list)
     hid_report_rate: NumericRange | None = None
@@ -665,6 +703,8 @@ class FormatRange:
             d["video_codecs"] = list(self.video_codecs)
         if self.audio_codecs:
             d["audio_codecs"] = list(self.audio_codecs)
+        if self.subtitle_codecs:
+            d["subtitle_codecs"] = list(self.subtitle_codecs)
         if self.audio_sample_rates:
             d["audio_sample_rates"] = list(self.audio_sample_rates)
         if self.hid_device_types:
@@ -710,9 +750,18 @@ class FormatRange:
             else:
                 fps = self.video_framerate or other.video_framerate
 
-            depths = list(set(self.video_bit_depths) & set(other.video_bit_depths)) \
-                if self.video_bit_depths and other.video_bit_depths \
-                else (self.video_bit_depths or other.video_bit_depths)
+            if self.video_bit_depths and other.video_bit_depths:
+                depths = list(set(self.video_bit_depths) & set(other.video_bit_depths))
+                if not depths:
+                    return None
+            else:
+                depths = self.video_bit_depths or other.video_bit_depths
+            if self.video_lossy is not None and other.video_lossy is not None:
+                if self.video_lossy != other.video_lossy:
+                    return None
+                lossy = self.video_lossy
+            else:
+                lossy = self.video_lossy if self.video_lossy is not None else other.video_lossy
 
             return FormatRange(
                 media_type=mt,
@@ -720,6 +769,7 @@ class FormatRange:
                 video_resolution=res,
                 video_framerate=fps,
                 video_bit_depths=depths,
+                video_lossy=lossy,
             )
 
         if mt == MediaType.audio:
@@ -729,15 +779,40 @@ class FormatRange:
             rates = list(set(self.audio_sample_rates) & set(other.audio_sample_rates)) \
                 if self.audio_sample_rates and other.audio_sample_rates \
                 else (self.audio_sample_rates or other.audio_sample_rates)
-            depths = list(set(self.audio_bit_depths) & set(other.audio_bit_depths)) \
-                if self.audio_bit_depths and other.audio_bit_depths \
-                else (self.audio_bit_depths or other.audio_bit_depths)
+            if self.audio_sample_rates and other.audio_sample_rates and not rates:
+                return None
+            if self.audio_bit_depths and other.audio_bit_depths:
+                depths = list(set(self.audio_bit_depths) & set(other.audio_bit_depths))
+                if not depths:
+                    return None
+            else:
+                depths = self.audio_bit_depths or other.audio_bit_depths
+            if self.audio_channels and other.audio_channels:
+                channels = self.audio_channels.intersect(other.audio_channels)
+                if channels is None:
+                    return None
+            else:
+                channels = self.audio_channels or other.audio_channels
+            if self.audio_lossy is not None and other.audio_lossy is not None:
+                if self.audio_lossy != other.audio_lossy:
+                    return None
+                lossy = self.audio_lossy
+            else:
+                lossy = self.audio_lossy if self.audio_lossy is not None else other.audio_lossy
             return FormatRange(
                 media_type=mt,
                 audio_codecs=codecs,
                 audio_sample_rates=rates,
+                audio_channels=channels,
                 audio_bit_depths=depths,
+                audio_lossy=lossy,
             )
+
+        if mt == MediaType.subtitle:
+            codecs = list(set(self.subtitle_codecs) & set(other.subtitle_codecs))
+            if not codecs:
+                return None
+            return FormatRange(media_type=mt, subtitle_codecs=codecs)
 
         if mt == MediaType.hid:
             dtypes = list(set(self.hid_device_types) & set(other.hid_device_types)) \
@@ -788,7 +863,19 @@ class FormatRange:
             f = fmt.video
             if self.video_codecs and f.codec not in self.video_codecs:
                 return False
-            if self.video_framerate and not self.video_framerate.contains(f.framerate):
+            if self.video_resolution and not (
+                f.width > 0 and f.height > 0
+                and self.video_resolution[0].contains(f.width)
+                and self.video_resolution[1].contains(f.height)
+            ):
+                return False
+            if self.video_framerate and not (
+                f.framerate > 0 and self.video_framerate.contains(f.framerate)
+            ):
+                return False
+            if self.video_bit_depths and f.bit_depth not in self.video_bit_depths:
+                return False
+            if self.video_lossy is not None and f.lossy != self.video_lossy:
                 return False
             return True
         if mt == MediaType.audio and fmt.audio:
@@ -797,7 +884,15 @@ class FormatRange:
                 return False
             if self.audio_sample_rates and f.sample_rate not in self.audio_sample_rates:
                 return False
+            if self.audio_channels and not (f.channels > 0 and self.audio_channels.contains(f.channels)):
+                return False
+            if self.audio_bit_depths and f.bit_depth not in self.audio_bit_depths:
+                return False
+            if self.audio_lossy is not None and f.lossy != self.audio_lossy:
+                return False
             return True
+        if mt == MediaType.subtitle and fmt.subtitle:
+            return not self.subtitle_codecs or fmt.subtitle.codec in self.subtitle_codecs
         if mt == MediaType.hid and fmt.hid:
             f = fmt.hid
             if self.hid_device_types and f.device_type not in self.hid_device_types:
@@ -910,6 +1005,13 @@ def restrict_formats(
                 audio_sample_rates=r.audio_sample_rates,
                 audio_bit_depths=r.audio_bit_depths,
             ))
+        elif mt == MediaType.subtitle:
+            codecs = [c for c in r.subtitle_codecs
+                      if (not forbidden_formats or c not in forbidden_formats)
+                      and (not required_formats or c in required_formats or not r.subtitle_codecs)]
+            if not codecs and r.subtitle_codecs:
+                continue
+            result.append(FormatRange(media_type=mt, subtitle_codecs=codecs))
         else:
             result.append(r)
 
@@ -1023,6 +1125,10 @@ def fixate_format(
                 lossy=(codec not in _lossless_audio),
             ),
         )
+
+    if media_type == MediaType.subtitle:
+        codecs = r.subtitle_codecs or ["subrip"]
+        return Format(media_type=media_type, subtitle=SubtitleFormat(codec=codecs[0], kind="text"))
 
     if media_type == MediaType.hid:
         dtypes = r.hid_device_types or ["keyboard"]

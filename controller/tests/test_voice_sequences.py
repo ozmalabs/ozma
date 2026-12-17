@@ -91,7 +91,10 @@ def test_live_read_only_entry(tmp_path):
 
     class Library(BaseHTTPRequestHandler):
         def do_GET(self):
-            assert self.headers["Authorization"] == 'MediaBrowser Token="fixture"'
+            assert self.headers["Authorization"] == (
+                'MediaBrowser Client="Ozma", Device="Ozma Controller", '
+                'DeviceId="ozma-controller", Version="1.0.0", Token="fixture"'
+            )
             rows = (
                 [{"Name": "Zoo", "Id": "a" * 32, "Type": "Series"}]
                 if self.path.startswith("/Items?")

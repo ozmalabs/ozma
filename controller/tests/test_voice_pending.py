@@ -27,6 +27,41 @@ async def test_watch_survives_restart_and_is_claimed_only_once(tmp_path):
     assert await restarted.watching() == []
 
 
+@pytest.mark.asyncio
+async def test_cancelled_watch_is_not_recovered_after_restart(tmp_path):
+    store = PendingMovies(tmp_path / 'watches.db', 'home')
+    movie = PendingMovie(2, 'Local Hero', '1983', time()+60, 0)
+    await store.remember(movie)
+
+    assert await store.cancel(movie)
+    assert not await PendingMovies(store.path, store.scope).cancel(movie)
+    assert await PendingMovies(store.path, store.scope).watching(recover=True) == []
+    assert (await store.state(movie))[0] == 'cancelled'
+
+
+@pytest.mark.asyncio
+async def test_cancel_during_confirmation_wins_before_playback_dispatch(tmp_path):
+    store = PendingMovies(tmp_path / 'watches.db', 'home')
+    movie = PendingMovie(3, 'Rear Window', '1954', time()+60, 0)
+    await store.remember(movie)
+    assert await store.claim(movie)
+    playback = AsyncMock(return_value='Started')
+
+    class Interaction:
+        async def notify(self, _message):
+            pass
+
+        async def confirm(self, _prompt):
+            assert await store.cancel(movie)
+            return True
+
+    result = await store.deliver(movie, Interaction(), playback)
+
+    assert 'canceled' in result
+    playback.assert_not_awaited()
+    assert (await store.state(movie))[0] == 'cancelled'
+
+
 def test_corrections_are_attributed_weighed_and_removable(tmp_path):
     path = tmp_path / "corrections.db"
     assert correction_store(path, "one", phrase="play spunkel", intent="album") == {"play spunkel": "album"}
