@@ -7,6 +7,7 @@ snapshot projection; the actual Python controller NodeInfo model is imported.
 
 from __future__ import annotations
 
+import asyncio
 import importlib.util
 import json
 import os
@@ -118,8 +119,132 @@ def main() -> None:
         "headers": [(b"authorization", b"Bearer component-update-secret")],
     }
     identity.apply(component_scope, worker.CoreIdentity("none", "", (), None, None))
-    assert (b"authorization", b"Bearer component-update-secret") in component_scope["headers"]
-    print("PASS: node token store empty; node bearer stripped; component credential preserved")
+    assert (b'authorization', b'Bearer component-update-secret') in component_scope['headers']
+
+    # Core node/focus events dispatch directly to GraphQL and remain on the
+    # legacy queue for its WebSocket, notifications and control consumers.
+    app_state.events = asyncio.Queue()
+    delivered = []
+
+    async def dispatch(event):
+        if event["type"] in {
+            "org.ozma.controller.core.node.registered",
+            "org.ozma.controller.core.node.updated",
+            "org.ozma.controller.core.node.removed",
+            "org.ozma.controller.core.focus.changed",
+            "user.created",
+            "user.deleted",
+        }:
+            delivered.append(event)
+            return True
+        return False
+
+    app_state.core_event_dispatch = dispatch
+    shim = worker.CoreRegistryShim()
+    shim.app_state = app_state
+
+    async def check_core_event():
+        await shim.on_core_event(SimpleNamespace(
+            topic="org.ozma.controller.core.focus.changed",
+            data={"previous_node_id": "node-a", "active_node_id": "node-b", "scenario_id": None},
+        ))
+
+    asyncio.run(check_core_event())
+    expected = {
+        "type": "org.ozma.controller.core.focus.changed",
+        "previous_node_id": "node-a",
+        "active_node_id": "node-b",
+        "scenario_id": None,
+    }
+    assert delivered == [expected]
+    queued_focus = app_state.events.get_nowait()
+    assert queued_focus == expected
+    assert queued_focus.core_graphql_dispatched is True
+    assert app_state.events.empty()
+
+    # Non-GraphQL core events still reach the legacy event consumers without
+    # dispatching to the GraphQL registry or refreshing the node snapshot.
+    delivered.clear()
+    original_ensure_future = asyncio.ensure_future
+    try:
+        asyncio.ensure_future = lambda *_args, **_kwargs: (_ for _ in ()).throw(
+            AssertionError("non-node lifecycle event triggered a registry refresh")
+        )
+        asyncio.run(shim.on_core_event(SimpleNamespace(
+            topic="org.ozma.controller.core.capability.state_changed",
+            data={"capability": "network-services", "generation": 4, "state": "serving"},
+        )))
+    finally:
+        asyncio.ensure_future = original_ensure_future
+    assert delivered == []
+    assert app_state.events.get_nowait() == {
+        "type": "org.ozma.controller.core.capability.state_changed",
+        "capability": "network-services",
+        "generation": 4,
+        "state": "serving",
+    }
+    assert app_state.events.empty()
+
+    # Core user events also dispatch directly to GraphQL while retaining the
+    # historical payload on AppState.events for non-GraphQL consumers.
+    core_identity = worker.CoreIdentityShim()
+    core_identity.app_state = app_state
+    delivered.clear()
+
+    async def check_user_event():
+        await core_identity.on_user_event(SimpleNamespace(
+            topic="org.ozma.controller.core.user.created",
+            data={"user": {"id": "user-1", "name": "Alice"}},
+        ))
+
+    asyncio.run(check_user_event())
+    expected_user = {"type": "user.created", "user": {"id": "user-1", "name": "Alice"}}
+    assert delivered == [expected_user]
+    queued_user = app_state.events.get_nowait()
+    assert queued_user == expected_user
+    assert queued_user.core_graphql_dispatched is True
+    assert app_state.events.empty()
+
+    # The legacy UserManager is a read-only view of the core-owned user file.
+    from users import UserManager, Zone
+    with tempfile.TemporaryDirectory(prefix="c6-core-users-") as directory:
+        user_path = Path(directory) / "users.json"
+        source = UserManager(user_path)
+        core_user = source.create_user("core-owner", "Core Owner", password="pw")
+        before = user_path.read_bytes()
+        lock_path = Path(str(user_path) + ".lock")
+        lock_before = lock_path.read_bytes()
+        os.environ["OZMA_CORE_USERS_FILE"] = str(user_path)
+        worker.CoreIdentityShim._fresh_user_manager(UserManager)
+        mirror = UserManager(Path(directory) / "ignored-users.json")
+        assert mirror.get_user(core_user.id).username == "core-owner"
+        assert mirror.get_by_username("core-owner").id == core_user.id
+        assert mirror.list_users()[0].id == core_user.id
+        assert mirror.has_users()
+        for mutate in (
+            lambda: mirror.create_user("intruder", "Intruder"),
+            lambda: mirror.create_user_with_hash("intruder", "Intruder", "hash"),
+            lambda: mirror.update_user(core_user.id, display_name="Changed"),
+            lambda: mirror.delete_user(core_user.id),
+            lambda: mirror.authenticate("core-owner", "pw"),
+            lambda: mirror.set_zone(Zone("z", core_user.id, "home", "")),
+            lambda: mirror._save(),
+        ):
+            try:
+                mutate()
+            except PermissionError as error:
+                assert str(error) == "users are owned by the Rust core"
+            else:
+                raise AssertionError("legacy UserManager mutated core-owned users")
+        assert user_path.read_bytes() == before
+        assert lock_path.read_bytes() == lock_before
+        updated = json.loads(before)
+        updated["users"][0]["display_name"] = "Updated by core"
+        user_path.write_text(json.dumps(updated))
+        assert mirror.get_user(core_user.id).display_name == "Updated by core"
+    os.environ.pop("OZMA_CORE_USERS_FILE", None)
+
+    print("PASS: node token isolation, core lifecycle forwarding, and read-only user ownership")
 
 
 if __name__ == "__main__":

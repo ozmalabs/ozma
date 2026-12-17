@@ -73,8 +73,8 @@ identity onto what ``controller/auth.py``'s users expect, without editing
   node bearer is never reconstructed or copied into an HTTP header in Python;
 * ``IdentityProvider.validate_session_from_request`` returns the user the
   core resolved from the ``ozma_session`` cookie (``x-ozma-legacy-session-user``);
-* ``users.UserManager`` re-reads ``users.json`` when the core replaced it,
-  since the core now serves the user routes;
+* ``users.UserManager`` reads the core-owned users file (``OZMA_CORE_USERS_FILE``)
+  and re-reads it when the core replaces it, since the core serves user routes;
 * the core's ``user.created`` / ``user.deleted`` events are put on
   ``AppState.events`` as the Python handlers did.
 
@@ -95,6 +95,7 @@ import logging
 import os
 import secrets
 import signal
+from pathlib import Path
 import sys
 import time
 import types
@@ -449,6 +450,19 @@ class CoreIdentityShim:
 
         state_module.AppState.__init__ = app_state_init
         self._fresh_user_manager(users.UserManager)
+        import pairing
+        registry_path = Path(os.environ['OZMA_CORE_MESH_REGISTRY'])
+        original_mesh_init = pairing.MeshCA.__init__
+        def mesh_init(self_, registry_path_arg=pairing.REGISTRY_PATH, **kwargs):
+            original_mesh_init(self_, registry_path=registry_path, **kwargs)
+        pairing.MeshCA.__init__ = mesh_init
+        import key_store
+        key_data_dir = Path(os.environ['OZMA_CORE_KEY_DATA_DIR'])
+        original_key_store_init = key_store.KeyStore.__init__
+        def key_store_init(self_, controller_id='', *, auth_key=None, allow_legacy=False, data_dir=None):
+            original_key_store_init(self_, data_dir=Path(data_dir) if data_dir is not None else key_data_dir,
+                                    controller_id=controller_id, auth_key=auth_key, allow_legacy=allow_legacy)
+        key_store.KeyStore.__init__ = key_store_init
         try:
             import idp
         except ImportError:  # pragma: no cover - idp is part of the controller
@@ -494,10 +508,25 @@ class CoreIdentityShim:
             method.__name__ = name
             setattr(cls, name, method)
 
-        for name in ('get_user', 'get_by_username', 'list_users', 'has_users', 'create_user',
-                     'create_user_with_hash', 'update_user', 'delete_user', 'authenticate', 'set_zone'):
+        original_init = cls.__init__
+
+        def init(self_, path):
+            original_init(self_, Path(os.environ.get('OZMA_CORE_USERS_FILE', path)))
+        cls.__init__ = init
+
+        for name in ('get_user', 'get_by_username', 'list_users', 'has_users'):
             wrap(name)
+
+        def core_owned(*_args, **_kwargs):
+            raise PermissionError('users are owned by the Rust core')
+
+        # The legacy worker reads the core-owned file for Python consumers;
+        # it must not mutate it or make a second password-auth decision.
+        for name in ('create_user', 'create_user_with_hash', 'update_user',
+                     'delete_user', 'authenticate', 'set_zone', '_save'):
+            setattr(cls, name, core_owned)
         count = cls.user_count.fget
+
 
         def user_count(self_):
             refresh(self_)
@@ -543,8 +572,8 @@ class CoreIdentityShim:
         scope['headers'] = headers
         return scope
 
-    def on_user_event(self, event):
-        """A core user event, put on AppState.events as the Python handlers did."""
+    async def on_user_event(self, event):
+        """Route core user events to direct subscribers and legacy consumers."""
         if self.app_state is None:
             return
         # The SDK freezes event data (mappingproxy, tuples) and, from ABI 1.2
@@ -556,7 +585,13 @@ class CoreIdentityShim:
             item = {'type': 'user.created', 'user': data.get('user')}
         else:
             item = {'type': 'user.deleted', 'user_id': data.get('user_id')}
-        self.app_state.events.put_nowait(item)
+        dispatch = getattr(self.app_state, 'core_event_dispatch', None)
+        if dispatch is not None and await dispatch(item):
+            from gql.subscriptions import CoreDispatchedEvent
+            queued = CoreDispatchedEvent(item)
+        else:
+            queued = item
+        self.app_state.events.put_nowait(queued)
 
 
 CORE_SHIM = None
@@ -764,15 +799,25 @@ class CoreRegistryShim:
         except Exception:  # noqa: BLE001 - observational graph only
             log.exception('routing graph update after a core registry change failed')
 
-    def on_core_event(self, event):
-        """A core node or focus event: on AppState.events, and refresh the mirror."""
+    async def on_core_event(self, event):
+        """Forward core lifecycle frames and route node/focus events to GraphQL."""
         st = self.app_state
         if st is None:
             return
         frame = {'type': event.topic}
         frame.update(_plain(event.data))
-        st.events.put_nowait(frame)
-        if not event.topic.endswith('.node.heartbeat'):
+        dispatch = getattr(st, 'core_event_dispatch', None)
+        if dispatch is not None and await dispatch(frame):
+            from gql.subscriptions import CoreDispatchedEvent
+            queued = CoreDispatchedEvent(frame)
+        else:
+            queued = frame
+        st.events.put_nowait(queued)
+        if (
+            event.topic.startswith('org.ozma.controller.core.node.')
+            or '.seat.' in event.topic
+            or event.topic.endswith('.focus.changed')
+        ) and not event.topic.endswith('.node.heartbeat'):
             asyncio.ensure_future(self._fresh_logged())
 
     async def _fresh_logged(self):
@@ -1022,17 +1067,13 @@ class CoreMdnsShim:
             log.warning('Ignoring controller %s with invalid api_port', name)
             return None
         ctrl_id = props.get('controller_id', name.split('.')[0])
-        base_url = f'http://{ipv4[0]}:{api_port}'
         try:
             from api_origin import discovered_controller_origin
-        except ImportError:
-            discovered_controller_origin = None
-        if discovered_controller_origin is not None:
-            try:
-                base_url = discovered_controller_origin(props, ipv4[0], api_port)
-            except ValueError as error:
-                log.warning('Ignoring controller %s with invalid API origin: %s', ctrl_id, error)
-                return None
+
+            base_url = discovered_controller_origin(props, ipv4[0], api_port)
+        except ValueError as error:
+            log.warning('Ignoring controller %s with invalid API origin: %s', ctrl_id, error)
+            return None
         return {'id': ctrl_id, 'host': ipv4[0], 'api_port': api_port, 'base_url': base_url}
 
     async def watch(self):
@@ -1089,74 +1130,6 @@ class CoreMdnsShim:
 
 
 MDNS_SHIM = None
-
-
-class CoreAuditShim:
-    """``audit_log.AuditLogger`` as a client of the core (C7, for C6).
-
-    The core is the audit log's single writer (``audit.append``; its v2 hash
-    chain in ``<controller>/audit_logs`` is the format ``audit_log.py``
-    writes and ``GET /api/v1/audit`` reads). ``AuditLogger.start`` opens no
-    file here, and ``log_event`` sends the entry to the core with the
-    transitional method ``legacy.audit.append`` (``{event_type, source,
-    data, severity}``): queued until the legacy capability is connected,
-    then sent in order. ``verify_chain`` and the readers are unchanged.
-    """
-
-    def __init__(self, registry):
-        self.registry = registry
-        self.pending = []
-        self.sending = False
-
-    def install(self):
-        try:
-            import audit_log
-        except ImportError:
-            log.warning('core audit shim: audit_log not importable; not installed')
-            return
-        shim = self
-        cls = audit_log.AuditLogger
-
-        async def start(self_):
-            self_._task = None
-
-        def log_event(self_, event_type, source, data, severity='info'):
-            if not getattr(self_, '_enabled', True):
-                return
-            shim.pending.append({'event_type': str(event_type), 'source': str(source),
-                                 'data': _plain(data) if data is not None else {},
-                                 'severity': str(severity)})
-            shim.kick()
-
-        cls.start = start
-        cls.log_event = log_event
-
-    def kick(self):
-        if self.sending or self.registry.session is None:
-            return
-        try:
-            loop = asyncio.get_running_loop()
-        except RuntimeError:
-            return
-        self.sending = True
-        loop.create_task(self._drain())
-
-    async def _drain(self):
-        try:
-            while self.pending and self.registry.session is not None:
-                entry = self.pending[0]
-                try:
-                    await self.registry.call('legacy.audit.append', entry)
-                except Exception:  # noqa: BLE001 - kept, retried on the next event
-                    log.exception('audit entry not written by the core; kept for the next attempt')
-                    return
-                self.pending.pop(0)
-        finally:
-            self.sending = False
-
-
-AUDIT_SHIM = None
-
 
 
 class EdgeScope:
@@ -1256,7 +1229,12 @@ async def serve_capability(server, app, manifest_path):
     for topic, major in capability.manifest.subscribes:
         if '.user.' in topic and CORE_SHIM is not None:
             capability.subscribe(topic, major)(CORE_SHIM.on_user_event)
-        elif REGISTRY_SHIM is not None and ('.node.' in topic or '.seat.' in topic or topic.endswith('.focus.changed')):
+        elif REGISTRY_SHIM is not None and (
+            '.node.' in topic
+            or '.seat.' in topic
+            or topic.endswith('.focus.changed')
+            or topic.endswith('.capability.state_changed')
+        ):
             capability.subscribe(topic, major)(REGISTRY_SHIM.on_core_event)
         elif MDNS_SHIM is not None and topic.endswith('.mdns.service_changed'):
             capability.subscribe(topic, major)(MDNS_SHIM.on_event)
@@ -1275,8 +1253,6 @@ async def serve_capability(server, app, manifest_path):
     if REGISTRY_SHIM is not None:
         try:
             await REGISTRY_SHIM.attach(session)
-            if AUDIT_SHIM is not None:
-                AUDIT_SHIM.kick()
         except Exception:  # noqa: BLE001 - every request retries the mirror
             log.exception('mirroring the core node registry failed')
     if MDNS_SHIM is not None:
@@ -1372,9 +1348,6 @@ def main(argv=None):
         CORE_SHIM.install()
         REGISTRY_SHIM = CoreRegistryShim()
         REGISTRY_SHIM.install()
-        global AUDIT_SHIM
-        AUDIT_SHIM = CoreAuditShim(REGISTRY_SHIM)
-        AUDIT_SHIM.install()
         if options['--core-mdns']:
             global MDNS_SHIM
             MDNS_SHIM = CoreMdnsShim(REGISTRY_SHIM)
