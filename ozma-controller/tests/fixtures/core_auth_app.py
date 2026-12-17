@@ -16,6 +16,8 @@ def seen(request):
         'carriers': [n for n in request.headers.keys() if n.startswith('x-ozma-legacy-')],
         'jwt_key_file': __import__('os').environ.get('OZMA_JWT_KEY_FILE'),
         'users_file': __import__('os').environ.get('OZMA_CORE_USERS_FILE'),
+        'mesh_registry': __import__('os').environ.get('OZMA_CORE_MESH_REGISTRY'),
+        'key_data_dir': __import__('os').environ.get('OZMA_CORE_KEY_DATA_DIR'),
         'principal': ctx.principal,
         'scopes': list(ctx.scopes),
     }

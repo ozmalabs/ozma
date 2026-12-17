@@ -208,6 +208,8 @@ pub fn setup(p: SetupPaths<'_>) -> anyhow::Result<Setup> {
         paths.master_key_file = Some(source_paths.default_master_path());
     }
     worker_env.push(("OZMA_JWT_KEY_FILE".into(), jwt_path.to_string_lossy().into_owned()));
+    worker_env.push(("OZMA_CORE_MESH_REGISTRY".into(), source_paths.registry.to_string_lossy().into_owned()));
+    worker_env.push(("OZMA_CORE_KEY_DATA_DIR".into(), source_paths.zk_dir.to_string_lossy().into_owned()));
     if let Some(path) = &paths.master_key_file {
         worker_env.push(("OZMA_CONTROLLER_MASTER_KEY_FILE".into(), path.to_string_lossy().into_owned()));
     } else if let Some(path) = &paths.passphrase_file {

@@ -200,8 +200,9 @@ operator-controlled; the master key remains at its configured legacy path),
 through the C4 key store which also serves `secrets.*` and `identity.*`,
 `mesh_network.json`, the core's node registry for node tokens (below),
 `OZMA_NODE_API_TOKEN`, `OZMA_IDP` with `idp_config.json`) before the worker
-starts, and gives the worker `OZMA_AUTH_PASSWORD_HASH`, so both agree on
-the admin password and the core does main.py's first-run admin migration.
+starts, and passes the worker the active users, JWT, registry and ZK paths so
+both processes read the same files. Authentication remains core-authoritative;
+the core also performs main.py's first-run admin migration.
 Existing JWTs stay valid: the key is the same file.
 
 * **Core routes.** `POST /api/v1/auth/token`, `GET|POST /api/v1/users`,

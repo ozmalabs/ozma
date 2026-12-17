@@ -141,6 +141,8 @@ async fn core_authenticates_and_forwards_identity() {
     assert_eq!(b["carriers"], json!([]));
     assert_eq!(b["jwt_key_file"], core_key_paths.jwt_key.to_string_lossy().as_ref(), "legacy worker shares core JWT verification key");
     assert_eq!(b["users_file"], state.path().join("core/users.json").to_string_lossy().as_ref(), "legacy worker shares core user store");
+    assert_eq!(b["mesh_registry"], ctl.path().join("mesh_registry.json").to_string_lossy().as_ref());
+    assert_eq!(b["key_data_dir"], ctl.path().join("key_data").to_string_lossy().as_ref());
     // Public route: no principal; the edge strips the supplied credential.
     let (s, b) = send(c.get(format!("{base}/health")).bearer_auth(&admin)).await;
     assert_eq!((s, &b["principal"], &b["authorization"]), (200, &Value::Null, &json!([])));
