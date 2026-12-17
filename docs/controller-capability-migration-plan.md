@@ -757,6 +757,17 @@ mesh-connect admission in the integrated catalog;
 the isolated mesh-connect crate is still outside product feature-graph,
 catalog and runtime qualification.
 
+**Core integration repair (2026-12-17):** on the `auth-time-context` candidate,
+reconciled `server.rs` with the current core APIs: removed the stale
+`CoreParts.core_state_dir` initializer and restored `host_routes` to the
+strictly deserialized core config, carrying it to extension claim validation.
+The package compiles after the repair. Added a focused integration test for
+exact and wildcard policy retention, the empty default, and malformed value
+rejection. This is configuration plumbing only; it does not implement Host
+hand-off, advance identity/auth-time qualification, or close C6/G-core. The
+Rust controller package's integration tests currently encounter unrelated
+stale test fixtures; see the candidate notes immediately above.
+
 **OIDC authenticated-at provenance gate (2026-12-17):** the browser-session
 context in capability ABI 1.4 forwards principal, scopes, session ID and
 `auth_method=browser_session`; it has no authenticated-at field. The core's
