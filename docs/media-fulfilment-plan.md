@@ -1209,3 +1209,9 @@ zero fresh items, and the full-scan watermark remains
 failure is recorded. The scheduled full scan (`2026-12-17T14:10:57.734195Z`) and
 24-hour observation endpoint (`2026-12-17T20:35:25.557628Z`) are still future
 requirements. The observer remains untouched.
+
+**Independent discovery and router regression (2026-12-17):** The discovery
+peer/field tests and media router API/plugin, runtime wiring, and workflow suites
+pass 92 tests in 14.66 seconds. This is local deterministic regression evidence;
+it does not change the open Rust host, K-media, or live provider qualification
+gates.
