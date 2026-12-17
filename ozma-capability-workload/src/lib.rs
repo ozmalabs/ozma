@@ -27,6 +27,8 @@ pub mod cgroup;
 pub mod journal;
 pub mod logs;
 pub mod native;
+#[cfg(unix)]
+pub mod ozmad;
 pub mod proc;
 pub mod report;
 pub mod spec;
@@ -35,10 +37,15 @@ pub mod supervisor;
 pub use cgroup::CgroupMode;
 pub use logs::LogPolicy;
 pub use native::{NativeConfig, NativeProcessBackend};
+#[cfg(unix)]
+pub use ozmad::{
+    O1ControlGrantSource, O1ControlToken, O1Operation, OzmadWorkloadBackend,
+    OzmadWorkloadBinding, QualifiedRef,
+};
 pub use report::{CapabilityReport, EnforcementMode, EvidenceLevel};
 pub use spec::{LaunchRegistry, LaunchSpec, Limits, WorkerUser};
 pub use supervisor::{
-    InstanceState, InstanceStatus, RestartPolicy, Supervisor, SupervisorConfig, SupervisorError,
+    InstanceState, InstanceStatus, RestartPolicy, Supervisor, ProcessSupervisorBackend, SupervisorConfig, SupervisorError,
     SupervisorEvent,
 };
 

@@ -1,14 +1,22 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Workload supervision for process capabilities.
 //!
-//! [`WorkloadBackend`] has the shape of the OzmaOS supervisor's trait
-//! (`ozmad::workload::WorkloadBackend` at `ozmaos f286171`: `capabilities`,
-//! `inspect`, `apply` over desired/observed records), so B4's
-//! self-supervising backend and O1's `ozmad` backend implement the same
-//! interface. Records carry workload intent only, never a PID, path or
-//! command; executables are resolved from trusted local policy by
+//! [`WorkloadBackend`] mirrors the method shape of the OzmaOS supervisor's
+//! trait (`ozmad::workload::WorkloadBackend` at `ozmaos f286171`):
+//! `capabilities`, `inspect`, `apply` over desired/observed records, and
+//! `prepare_launch`. The conventional-host B4 backend implements this trait.
+//! The candidate `ozma-capability-workload::ozmad::OzmadWorkloadBackend`
+//! implements this trait over O1, but the current `Supervisor` still requires
+//! native PID and signal operations through `ProcessSupervisorBackend`; it cannot yet
+//! use that adapter. Records carry workload intent only, never a PID,
+//! path or command; executables are resolved from trusted local policy by
 //! `artifact_digest`. The launch handle travels separately in
 //! [`LaunchSecret`] and reaches the worker only through its environment.
+//!
+//! O1 dispatch/generation mapping is supplied separately from trusted
+//! controller state and is never inferred from `workload_id` or
+//! `artifact_digest`. A production credential issuer, provider Prepare
+//! authority and joined supervisor integration remain open.
 //!
 //! The trait is synchronous like the original; async callers run it with
 //! `tokio::task::spawn_blocking` when a backend blocks.
@@ -209,11 +217,23 @@ pub trait WorkloadBackend {
     }
     fn inspect(&mut self, id: &WorkloadId) -> Result<WorkloadObserved, WorkloadError>;
     fn apply(&mut self, desired: &WorkloadDesired) -> Result<(), WorkloadError>;
-    /// Provide the launch secret before `apply` starts the workload.
-    /// Backends that receive the secret another way (ozmad) ignore it.
-    fn prepare_launch(&mut self, id: &WorkloadId, secret: LaunchSecret) -> Result<(), WorkloadError> {
+    /// Provide one-shot launch authority before `apply` starts the workload.
+    /// Backends that cannot deliver it must fail closed.
+    fn prepare_launch(
+        &mut self,
+        id: &WorkloadId,
+        secret: LaunchSecret,
+    ) -> Result<(), WorkloadError> {
         let _ = (id, secret);
-        Ok(())
+        Err(WorkloadError::Backend(
+            "backend does not support capability launch delivery".into(),
+        ))
+    }
+    /// Drop an unconsumed launch grant after a failed or cancelled start.
+    fn cancel_launch(&mut self, _id: &WorkloadId) -> Result<(), WorkloadError> {
+        Err(WorkloadError::Backend(
+            "backend does not support capability launch cancellation".into(),
+        ))
     }
 }
 
@@ -300,8 +320,17 @@ impl WorkloadBackend for InMemoryBackend {
         Ok(())
     }
 
-    fn prepare_launch(&mut self, id: &WorkloadId, _secret: LaunchSecret) -> Result<(), WorkloadError> {
+    fn prepare_launch(
+        &mut self,
+        id: &WorkloadId,
+        _secret: LaunchSecret,
+    ) -> Result<(), WorkloadError> {
         self.secrets.insert(id.clone());
+        Ok(())
+    }
+
+    fn cancel_launch(&mut self, id: &WorkloadId) -> Result<(), WorkloadError> {
+        self.secrets.remove(id);
         Ok(())
     }
 }
@@ -310,12 +339,47 @@ impl WorkloadBackend for InMemoryBackend {
 mod tests {
     use super::*;
 
+    struct BackendWithoutLaunchSupport;
+
+    impl WorkloadBackend for BackendWithoutLaunchSupport {
+        fn inspect(&mut self, _id: &WorkloadId) -> Result<WorkloadObserved, WorkloadError> {
+            Ok(WorkloadObserved::absent())
+        }
+
+        fn apply(&mut self, _desired: &WorkloadDesired) -> Result<(), WorkloadError> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn launch_operations_fail_closed_by_default() {
+        let mut backend = BackendWithoutLaunchSupport;
+        let id = WorkloadId::parse("capability.test.1").unwrap();
+        let secret = LaunchSecret {
+            environment: vec![],
+        };
+        assert!(matches!(
+            backend.prepare_launch(&id, secret),
+            Err(WorkloadError::Backend(_))
+        ));
+        assert!(matches!(
+            backend.cancel_launch(&id),
+            Err(WorkloadError::Backend(_))
+        ));
+    }
+
     #[test]
     fn in_memory_lifecycle() {
         let mut b = InMemoryBackend::new();
         let d = desired_for("audio", 3, &"a".repeat(64), DesiredPhase::Running, 1).unwrap();
         assert_eq!(b.inspect(&d.id).unwrap(), WorkloadObserved::absent());
-        b.prepare_launch(&d.id, LaunchSecret { environment: vec![] }).unwrap();
+        b.prepare_launch(
+            &d.id,
+            LaunchSecret {
+                environment: vec![],
+            },
+        )
+        .unwrap();
         b.apply(&d).unwrap();
         assert_eq!(b.inspect(&d.id).unwrap().phase, ObservedPhase::Running);
         assert_eq!(b.starts(&d.id), 1);
@@ -327,7 +391,14 @@ mod tests {
         assert_eq!(b.inspect(&d.id).unwrap().phase, ObservedPhase::Stopped);
         let mut hard = stop.clone();
         hard.revision = 3;
-        hard.requirements.require_hard.insert(WorkloadCapability::ProcessTreeContainment);
-        assert!(matches!(b.apply(&hard), Err(WorkloadError::RequirementsUnsatisfied(_))));
+        hard.requirements
+            .require_hard
+            .insert(WorkloadCapability::ProcessTreeContainment);
+        assert!(matches!(
+            b.apply(&hard),
+            Err(WorkloadError::RequirementsUnsatisfied(_))
+        ));
+        b.cancel_launch(&d.id).unwrap();
+        assert!(!b.has_secret(&d.id));
     }
 }

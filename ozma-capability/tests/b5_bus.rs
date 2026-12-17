@@ -1154,4 +1154,3 @@ async fn rpc_throughput() {
     });
     write_result("load-rpc", &result);
 }
-

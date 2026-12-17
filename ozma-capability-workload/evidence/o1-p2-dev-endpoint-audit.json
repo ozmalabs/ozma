@@ -1,0 +1,20 @@
+{
+  "committed_start_effects": 1,
+  "dropped_prepare_replies": 1,
+  "fence_effects": 1,
+  "latest_operation": "observe",
+  "latest_request_id": "o1-read-057e861709ad27c3816e211f556aa1ac",
+  "launch_deliveries": 1,
+  "limitations": [
+    "fixture digest binding does not verify a production artifact",
+    "no worker process is spawned",
+    "worker readiness is unsupported",
+    "same-owner endpoint restart adoption is unsupported",
+    "A4 provider-effect grants are outside this fixture"
+  ],
+  "live_owner_count": 0,
+  "mode": "qemu-smoke-synthetic-owner",
+  "receipt_executed": 9,
+  "receipt_replayed": 1,
+  "version": 1
+}
