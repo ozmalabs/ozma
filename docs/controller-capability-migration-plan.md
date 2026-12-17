@@ -757,6 +757,33 @@ mesh-connect admission in the integrated catalog;
 the isolated mesh-connect crate is still outside product feature-graph,
 catalog and runtime qualification.
 
+**OIDC authenticated-at provenance gate (2026-12-17):** the browser-session
+context in capability ABI 1.4 forwards principal, scopes, session ID and
+`auth_method=browser_session`; it has no authenticated-at field. The core's
+browser session stores `created_at` and `auth_method` but no reauthentication
+time; its login session creation uses the core clock, and identity-services'
+federation callback creates a session after the provider return without
+preserving the provider authentication timestamp. The identity capability's
+own session store likewise records creation only, is process-local, and its
+`sign_in` is used by both local password login and federation callback. The
+available `created_at` therefore cannot be treated as authoritative
+end-user authentication time across password login, reauthentication, refresh,
+session rotation, restore and federation. No authentication-time value may be
+synthesized from session creation, `iat`, token issuance, current time or a
+client header.
+
+The implementation omits OIDC `auth_time` when verified evidence is absent,
+refuses `max_age` with `login_required`, and routes `prompt=login` to the login
+flow. Before any timestamp is propagated, add a versioned optional
+browser-session context field (no extra RPC) sourced from the core's
+per-session authoritative authentication time. Existing ABI minors must remain
+unchanged; older ABI payloads omit the field. Only provider-authenticated or
+core-recorded reauthentication time may populate it. If evidence is unavailable,
+omit it and fail closed where required. Qualification must cover old ABI,
+seconds conversion, spoofed client headers, missing evidence, and reauth versus
+refresh/session rotation. This gate is local-only and does not authorize
+cutover, release, publish, merge, tags or pin changes.
+
 **C1 GE12 recipient-target check (2026-12-17):** the Rust user CRUD integration
 trace contrasts two principals against the same target: the admin reads the
 created user's record (200), while a separate read/write member principal is
