@@ -203,6 +203,14 @@ publication.
 
 ### W — Services, applications and terminals
 
+**December 17 · W3/P2 companion:** the SDK review branch
+`review/contract-coherence` carries `spec/prose/profiles/world-graph.md`,
+`docs/world-workspace-plan.md` and `docs/world-workspace-research.md`.
+Run TR1–TR3 against a conventional terminal first; join WG1–WG3 to
+[Physical IR](physical-ir.md) and PW1–PW4 to [app continuity](apps-architecture.md).
+Start with the Queen spare-memory scenario and the workshop desk terminal.
+These are additional qualification targets, not a change to the SDK pin.
+
 | ID | Delivery and verification | Depends on |
 |---|---|---|
 | **W1 Service contracts and dispatch** | Import one native service end-to-end (systemd socket activation first), prove round-trip and supported cross-binding operations; publish a scoped service catalog, dispatch, adoption and verified resource leasing. Then exercise GPU wake/thaw placement, partial effect and release; qualify managed workload movement with generation-safe handoff, rollback and no duplicate owner. | F1, F4, D1; S2 before moving persistent state |
@@ -284,6 +292,40 @@ exercised contract before SDK registration. Unexercised policy defaults and
 implementation choices remain with the runtime.
 
 ## Execution and review
+
+### 18 December coordination priorities
+
+* Controller: finish verified authentication-time propagation. Reproduce the
+  `credential` schema mismatch with exact SDK and host revisions; retest the
+  federation callback, old ABI omission, spoofing and reauthentication. Keep
+  cutover blocked until the affected path passes without weakening validation.
+* Media: retain the fresh isolated A3 `31f7d07bf34d` baseline. Triage the 12
+  K-media findings by owner, evidence and next check. Verify any fixes against
+  a consistent snapshot. ABI 1.2 output cannot qualify ABI 1.6/A4.9 or stand
+  in for independent signoff. Keep the observer separate from migration work.
+* Coordination: prioritize a real eligible Ozagia task and the B2 journal to
+  B3 host-lease handoff. OzmaOS owns renewal, fencing and reclamation; the SDK
+  owns portable contract fixtures. Keep live dispatch gated.
+* Operations: preserve Jellyfin attempt 8 until the final report is assessed
+  (minimum window ends 13:50:39 AEDT on 18 December). Check full scan, gaps,
+  failures and final verdict. Defer disruptive maintenance until then and
+  separate operator approval. Keep the CUDA build paused pending headroom.
+
+Apply Graphic Equalisation to each acceptance claim. In the existing work
+record, identify who needs what consequence, by when, and where it can be
+observed. Reuse evidence that answers that question. For a proposed change,
+compare the current arrangement and a feasible substitute; include inquiry,
+transition, ongoing cost and work displaced onto others. Distinguish delivery,
+the contribution of the mechanism and the case for preferring it. If a new
+recipient or constraint emerges, revisit the affected decision. Record the
+smallest counterexample that would reverse a material conclusion.
+
+For example, a controller acknowledgement cannot establish target input;
+a continuous sender timeline cannot establish viewer playback; an idle reserve
+cannot establish waste. Exercise receiver loss, upstream demand or a controlled
+substitution as appropriate. Keep unavailable observations explicitly unknown.
+The SDK draft `spec/prose/core/reference.md` and `docs/world-workspace-ge-review.md`
+give the criteria and worked cases. Use existing gates and scoped fixtures.
 
 Start with the following independent review units. Pick one operator-approved
 topology, one board, and one scoped provider; record access as a dependency.

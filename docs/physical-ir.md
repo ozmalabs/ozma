@@ -74,6 +74,12 @@ not by itself establish a physical event or an access restriction.
 
 ## Aperture, composition, and the digital twin
 
+The [W3/P2 workspace plan](project-plan.md#w--services-applications-and-terminals)
+uses this model for real objects. Maintain separate physical and presentation
+frames: a virtual spare DIMM dragged into a slot changes a scenario, not the
+observed installation or allocatable capacity. Promote an intent only after
+rechecking compatibility and authorization, then reconcile against rediscovery.
+
 A node can carry only `room:hall` and a relation to its building, while a site
 planner holds survey geometry and an external provider supplies terrain or
 roads. Partitions may be by site, region, spatial tile, time or subject scope.
