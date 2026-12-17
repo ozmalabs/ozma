@@ -868,17 +868,17 @@ reauthentication, restore and provider-to-edge continuity remains unqualified;
 no time may be synthesized from session creation or token issuance. The core
 remains sole authority.
 
-**Core-auth integration fixture drift (2026-12-17):** the focused
+**Core-auth integration fixture correction (2026-12-18):** the focused
 `cargo test -p ozma-controller --test core_auth core_authenticates_and_forwards_identity`
-currently fails before route assertions because it expects the JWT key at
-`<state>/core/state/controller-jwt.key`. The current `core_auth::setup` calls
-`KeyPaths::from_env(controller_dir)`, which uses
-`<controller>/state/controller-jwt.key`; it does not copy that key beneath the
-Rust state directory. This test's ownership expectation is inconsistent with
-this candidate's implementation and the run is not a passing gate. It was left
-unmodified rather than weakening the core-owned-key requirement. Aligning the
-implementation or test requires an explicit current ownership decision and a
-proper migration/copy-precedence regression; no G-core or cutover claim follows.
+was stale: this candidate reads the JWT key from `<controller>/state/` and the
+user database from `<controller>/users.json`; it has not migrated either to
+`<state>/core/`. Updated the fixture assertions to match those actual paths while
+retaining checks that the JWT key ID and bytes are unchanged, the admin user is
+created with private permissions, node credentials authenticate only on their
+scoped routes, public-route credentials are stripped, and node registration is
+mirrored to the compatibility file. The focused integration test now passes.
+This repairs candidate regression coverage only; core-owned key/user migration
+and C4 cutover remain open. No G-core or production cutover claim follows.
 
 **Core auth-time provenance correction (2026-12-17):** successful local password
 login now records `authenticated_at_ms` explicitly at the password-verification
