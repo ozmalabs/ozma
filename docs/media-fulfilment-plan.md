@@ -963,9 +963,9 @@ qualification. `capture.py --check` also cannot replay here because
 
 **Attempt 7 sanitized evidence check (2026-12-17):** Read only the protected
 attempt-7 report and log; did not contact, stop, restart, or duplicate the
-observer. At the report read, 236 complete observations were recorded through
-`2026-12-17T00:32:18.517470Z`; sync was complete at revision 103 with zero
+observer. At the latest read, 251 complete observations were recorded through
+`2026-12-17T00:47:22.029135Z`; sync was complete at revision 103 with zero
 fresh items, maximum poll gap 60.596 seconds, no failure, and no completed
-full scan after the baseline. `passed` is false; its scheduled full scan and
+full scan after the baseline. `finished_at` remains null. `passed` is false; its scheduled full scan and
 24-hour endpoint (`2026-12-17T14:10:57.734195Z` and
 `2026-12-17T20:35:25.557628Z`) were still pending. This is not a pass.
