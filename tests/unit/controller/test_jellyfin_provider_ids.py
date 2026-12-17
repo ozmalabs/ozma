@@ -11,6 +11,10 @@ from controller.jellyfin_catalog import JellyfinCatalogAdapter
     {"Tmdb": ["123"]},
     {"Tmdb": {"id": "123"}},
     {"Tmdb": "   "},
+    {" Tmdb": "123"},
+    {"Tmdb ": "123"},
+    {"Tmdb": " 123"},
+    {"Tmdb": "123 "},
 ])
 def test_catalog_projection_drops_malformed_provider_identity_values(provider_ids):
     adapter = JellyfinCatalogAdapter("http://localhost:8096", "secret", "jf-user")

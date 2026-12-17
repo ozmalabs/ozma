@@ -142,8 +142,8 @@ class JellyfinCatalogAdapter:
             raise JellyfinCatalogError("Jellyfin provider IDs are malformed.")
         provider_ids = {
             key: value for key, value in raw_provider_ids.items()
-            if isinstance(key, str) and key.strip()
-            and isinstance(value, str) and value.strip()
+            if isinstance(key, str) and key and key == key.strip()
+            and isinstance(value, str) and value and value == value.strip()
         }
         raw = {
             key: item[key] for key in (
