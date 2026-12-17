@@ -9,7 +9,11 @@ license = "AGPL-3.0-only"
 name = "ozma-controller"
 path = "src/main.rs"
 
+[features]
+identity-inproc = ["dep:ozma-identity-services"]
+
 [dependencies]
+ozma-identity-services = { path = "../ozma-identity-services", optional = true }
 ozma-capability = { path = "../ozma-capability" }
 ozma-capability-workload = { path = "../ozma-capability-workload" }
 ozma-grid = { path = "../ozma-grid" }

@@ -89,7 +89,23 @@ fn grid_inproc(grant: EnvGrant, holder: &str) -> anyhow::Result<Arc<dyn Capabili
     })))
 }
 
-pub static CATALOG: [Descriptor; 2] = [
+#[cfg(feature = "identity-inproc")]
+fn identity_inproc(grant: EnvGrant, _holder: &str) -> anyhow::Result<Arc<dyn Capability>> {
+    let state_dir = grant
+        .storage
+        .get("vault-data")
+        .map(|dir| dir.join(".ozma-identity-state"));
+    Ok(Arc::new(ozma_identity_services::IdentityServices::new(
+        ozma_identity_services::Config {
+            state_dir,
+            idp_config_dir: grant.storage.get("idp-config").cloned(),
+            vault_data_dir: grant.storage.get("vault-data").cloned(),
+            ..Default::default()
+        },
+    )))
+}
+
+pub static CATALOG: [Descriptor; 2 + cfg!(feature = "identity-inproc") as usize] = [
     Descriptor {
         id: crate::grid::GRID_ID,
         manifest_source: include_str!("../capabilities/grid/manifest.json"),
@@ -115,6 +131,17 @@ pub static CATALOG: [Descriptor; 2] = [
         rust_inproc: None,
         legacy_storage: &[("state", "auto_configure_data")],
         legacy_events: &[("org.ozma.controller.discovery.device_discovered", "device_discovered")],
+    },
+    #[cfg(feature = "identity-inproc")]
+    Descriptor {
+        id: ozma_identity_services::CAPABILITY_ID,
+        manifest_source: include_str!("../../ozma-identity-services/manifest.json"),
+        python: None,
+        rust_process: None,
+        rust_inproc: Some((identity_inproc, "ozma_identity_services::IdentityServices")),
+        // An operator may point these grants to imported identity storage.
+        legacy_storage: &[("idp-config", "identity-services"), ("vault-data", "vaultwarden-data")],
+        legacy_events: &[],
     },
 ];
 

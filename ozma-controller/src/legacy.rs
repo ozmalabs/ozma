@@ -228,11 +228,25 @@ pub fn route_policy() -> RoutePolicy {
     let writes = ozma_controller_auth::legacy_policy::unauthenticated_write_routes(&routes);
     let credential: Vec<&str> =
         routes.iter().filter(|r| r.get("credential").is_some()).filter_map(|r| r["id"].as_str()).collect();
-    serde_json::from_value(json!({
+    let policy: RoutePolicy = serde_json::from_value(json!({
         "unauthenticated": {LEGACY_ID: {"write_routes": writes}},
         "credential_routes": {LEGACY_ID: credential}
     }))
-    .expect("static route policy")
+    .expect("static route policy");
+    #[cfg(feature = "identity-inproc")]
+    let policy = {
+        let mut policy = policy;
+        let id = ozma_identity_services::CAPABILITY_ID;
+        policy.unauthenticated.insert(
+            id.into(),
+            ozma_capability::set::UnauthenticatedAllowance { write_routes: vec!["auth.token.public".into()] },
+        );
+        policy.credential_routes.insert(id.into(), vec!["auth.token.public".into(), "auth.userinfo.public".into()]);
+        policy.browser_session_optional.insert(id.into(), vec!["auth.authorize.public".into(), "auth.userinfo.public".into()]);
+        policy.set_cookie.insert(id.into(), vec!["auth.callback.provider.public".into()]);
+        policy
+    };
+    policy
 }
 
 /// The reserved routes the core serves: auth token and users (C1;

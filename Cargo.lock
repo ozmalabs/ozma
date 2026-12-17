@@ -5221,6 +5221,7 @@ dependencies = [
  "ozma-controller-keystore",
  "ozma-controller-mdns",
  "ozma-grid",
+ "ozma-identity-services",
  "reqwest",
  "serde",
  "serde_json",
@@ -5579,6 +5580,34 @@ dependencies = [
  "log",
  "thiserror 1.0.69",
  "tokio",
+]
+
+[[package]]
+name = "ozma-identity-services"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "base64 0.22.1",
+ "bytes 1.11.1",
+ "ed25519-dalek",
+ "getrandom 0.2.17",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "libc",
+ "ozma-capability",
+ "ring",
+ "rustls",
+ "ryu",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+ "tokio-rustls",
+ "tracing",
+ "tracing-subscriber",
+ "webpki-roots",
+ "zeroize",
 ]
 
 [[package]]
