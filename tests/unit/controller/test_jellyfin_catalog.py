@@ -74,6 +74,29 @@ def test_jellyfin_adapter_does_not_reconcile_a_partial_failed_snapshot(tmp_path)
     assert index.search("principal/alice", "Arrival") == []
     assert index.sync_state("jellyfin", "principal/alice")["state"] == "unavailable"
 
+@pytest.mark.parametrize("total", [True, False])
+def test_jellyfin_catalog_rejects_boolean_total_count_and_keeps_old_snapshot_unknown(tmp_path, total):
+    index = MediaIndex(tmp_path / "catalog.sqlite")
+    index.sync("jellyfin", "principal/alice", [ProviderMediaItem(
+        provider="jellyfin", provider_item_id="old-id", principal_scope="principal/alice",
+        title="Existing", media_type="movie", source_revision="r0", raw_reference={"Id": "old-id"},
+    )], cursor="previous", completed=True, full_scan=True)
+
+    def malformed_total(_request):
+        return httpx.Response(200, json={"Items": [], "TotalRecordCount": total})
+
+    adapter = JellyfinCatalogAdapter(
+        "http://localhost:8096", "secret", "jf-user",
+        transport=httpx.MockTransport(malformed_total),
+    )
+    with pytest.raises(JellyfinCatalogError, match="no valid total count"):
+        asyncio.run(adapter.sync(index, "principal/alice"))
+
+    rows = index.search("principal/alice", "Existing")
+    assert len(rows) == 1 and rows[0]["freshness"] == "unknown"
+    assert index.sync_state("jellyfin", "principal/alice")["state"] == "unavailable"
+
+
 
 def test_jellyfin_adapter_marks_rejected_credentials_unknown_without_deleting(tmp_path):
     index = MediaIndex(tmp_path / "catalog.sqlite")
