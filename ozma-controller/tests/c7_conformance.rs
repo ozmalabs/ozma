@@ -948,6 +948,53 @@ async fn c7_core_contract_conformance() {
         serde_json::from_slice(&bytes).unwrap()
     };
     let user_id = created["id"].as_str().expect("created user id").to_string();
+    let created_topic = "org.ozma.controller.core.user.created";
+    tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            let delivered = w.stubs.values().all(|stub| {
+                stub.events
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .any(|(topic, _)| topic == created_topic)
+            });
+            if delivered {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("user-created event reaches every capability subscriber");
+    let created_subscribers: Vec<&String> = w
+        .stubs
+        .iter()
+        .filter(|(_, stub)| {
+            stub.events
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|(topic, _)| topic == created_topic)
+        })
+        .map(|(capability, _)| capability)
+        .collect();
+    assert_eq!(created_subscribers.len(), w.stubs.len());
+    let created_events: Vec<Value> = w.stubs["grid"]
+        .events
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(topic, _)| topic == created_topic)
+        .map(|(_, data)| data.clone())
+        .collect();
+    assert_eq!(created_events.len(), 1);
+    assert_eq!(
+        contract::schema().check(&format!("event.{created_topic}"), &created_events[0]),
+        Some(Ok(())),
+        "{created_topic}: {}",
+        created_events[0]
+    );
+    assert_eq!(created_events[0]["user"]["id"], user_id);
 
     let api = ozma_controller_auth::api::router(ozma_controller_auth::api::ApiState {
         auth: w.setup.auth.clone(),
@@ -967,9 +1014,34 @@ async fn c7_core_contract_conformance() {
         .unwrap();
     let resp = api.oneshot(req).await.unwrap();
     assert!(resp.status().is_success(), "{}", resp.status());
-    tokio::time::sleep(Duration::from_millis(500)).await;
+    let deleted_topic = "org.ozma.controller.core.user.deleted";
+    tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            let delivered = w.stubs.values().all(|stub| {
+                stub.events
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .any(|(topic, _)| topic == deleted_topic)
+            });
+            if delivered {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("user-deleted event reaches every capability subscriber");
     let mut fanout = Map::new();
-    for topic in ["settings.changed", "resource.owner_changed", "node.updated", "node.registered", "node.removed", "focus.changed", "user.created"] {
+    for topic in [
+        "settings.changed",
+        "resource.owner_changed",
+        "node.updated",
+        "node.registered",
+        "node.removed",
+        "focus.changed",
+        "user.created",
+    ] {
         let full = format!("org.ozma.controller.core.{topic}");
         let got: Vec<&String> = w.stubs.iter().filter(|(_, s)| s.events.lock().unwrap().iter().any(|(t, _)| *t == full)).map(|(c, _)| c).collect();
         if got.len() != w.stubs.len() {
