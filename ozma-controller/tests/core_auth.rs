@@ -139,6 +139,13 @@ async fn core_authenticates_and_forwards_identity() {
     let member = b["token"].as_str().unwrap().to_string();
     let (_, listed) = send(c.get(format!("{base}/api/v1/users")).bearer_auth(&admin)).await;
     let admin_id = listed["users"].as_array().unwrap().iter().find(|u| u["username"] == "admin").unwrap()["id"].as_str().unwrap();
+    // A non-admin principal cannot delete another user's account; verify both
+    // recipient state and continued usability of the target's credential.
+    let (s, denied_delete) = send(c.delete(format!("{base}/api/v1/users/{admin_id}")).bearer_auth(&member)).await;
+    assert_eq!(s, 403, "non-admin cannot delete another user: {denied_delete}");
+    let (s, admin_view) = send(c.get(format!("{base}/api/v1/users/{admin_id}")).bearer_auth(&admin)).await;
+    assert_eq!((s, admin_view["username"].as_str()), (200, Some("admin")), "denied deletion leaves recipient unchanged");
+    assert_eq!(send(c.get(format!("{base}/echo")).bearer_auth(&admin)).await.0, 200, "recipient's existing credential remains usable");
     // Contrast the permitted self-target with the same principal targeting
     // another user: deny before mutation and leave that recipient unchanged.
     let (s, b) = send(c.put(format!("{base}/api/v1/users/{admin_id}")).bearer_auth(&member).json(&json!({"display_name": "Hijacked"}))).await;
