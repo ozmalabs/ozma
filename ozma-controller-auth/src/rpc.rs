@@ -248,7 +248,8 @@ mod tests {
         assert_eq!(auth.sessions.validate(created["session_id"].as_str().unwrap()), Some(user.id.clone()));
         assert!(created["max_age_seconds"].as_u64().is_some_and(|age| age <= 60));
 
-        for method in ["Federated:google", "federated:Google", "federated:", "federated:google:extra"] {
+        let too_long_method = format!("{}:{}", "a".repeat(32), "b".repeat(65));
+        for method in ["Federated:google", "federated:Google", "federated:", "federated:google:extra", too_long_method.as_str()] {
             let error = svc
                 .call(call("identity-services", "sessions.create", json!({
                     "user_id": user.id,
