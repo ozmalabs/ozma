@@ -30,6 +30,10 @@ def test_i5_readiness_vector_matches_python_reference(case):
             delta, result = trace.enqueue(step["operation"], step["value"])
             if delta is not None:
                 deltas[delta.delta_id] = delta
+        elif op == "replace_owner":
+            result = trace.replace_owner(step["owner"])
+        elif op == "bind_feedback":
+            result = trace.bind_owner_feedback(*step["owner"])
         elif op == "remove_encoder":
             result = trace.remove_encoder(fallback_id=step.get("fallback"))
         elif op == "change_destination":
@@ -75,10 +79,16 @@ def test_i5_readiness_vector_matches_python_reference(case):
             assert result.confirmed == ("refused" not in expected)
             if result.confirmed:
                 assert result.owner_receipt == owner_id
+        if op == "bind_feedback":
+            assert result.feedback_bound == ("refused" not in expected)
         if "confirmed" in expected:
             assert trace.state.confirmed_state == expected["confirmed"]
         if "owner" in expected:
             assert [trace.state.owner.identity, trace.state.owner.generation] == expected["owner"]
+        if "playing" in expected:
+            assert trace.state.playing is expected["playing"]
+        if "feedback_available" in expected:
+            assert trace.state.feedback_available is expected["feedback_available"]
         if "encoder" in expected:
             if expected["encoder"] is None:
                 assert trace.state.encoder is None
@@ -104,7 +114,8 @@ def test_encoder_removal_cancels_delta_and_fallback_needs_bound_owner_receipt():
     assert trace.state.owner.identity == "playback-owner"
     assert trace.state.encoder.identity == "software-encoder"
     assert trace.state.encoder.generation == 2
-    assert trace.state.confirmed_state == "playing"
+    assert trace.state.confirmed_state == "unknown"
+    assert trace.state.playing is None
     assert trace.state.effect_count == 0
     assert trace.owner_receipt(
         delta, owner_id="playback-owner", owner_generation=1,
@@ -138,6 +149,8 @@ def test_destination_change_cancels_old_route_without_retargeting_owner():
     assert trace.state.destination.identity == "sink-b"
     assert trace.state.destination.generation == 2
     assert trace.state.pending == ()
+    assert trace.state.confirmed_state == "unknown"
+    assert trace.state.playing is None
     assert trace.owner_receipt(
         delta, owner_id="jellyfin-session-9", owner_generation=1,
         encoder_id="encoder-a", encoder_generation=1,
@@ -164,7 +177,8 @@ def test_feedback_withdrawal_cancels_inflight_deltas_and_refuses_new_controls():
     assert refused is None
     assert refusal.refused == "required_owner_feedback_unavailable"
     assert trace.state.pending == ()
-    assert trace.state.confirmed_state == "playing"
+    assert trace.state.confirmed_state == "unknown"
+    assert trace.state.playing is None
     assert trace.state.effect_count == 0
 
 

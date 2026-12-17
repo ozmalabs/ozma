@@ -38,7 +38,7 @@ class MediaOwnerState:
     owner: Binding
     encoder: Binding | None
     destination: Binding
-    playing: bool
+    playing: bool | None
     feedback_available: bool
     confirmed_state: str
     confirmed_encoder: Binding
@@ -55,6 +55,7 @@ class Transition:
     refused: str | None = None
     owner_receipt: str | None = None
     confirmed: bool = False
+    feedback_bound: bool = False
 
 
 class MediaOwnerTrace:
@@ -92,6 +93,29 @@ class MediaOwnerTrace:
         self.state = replace(state, pending=(*state.pending, delta))
         return delta, Transition(accepted=(delta.delta_id,))
 
+    def replace_owner(self, owner_id: str) -> Transition:
+        if not isinstance(owner_id, str) or not owner_id.strip():
+            raise ValueError("playback owner identity is required")
+        state = self.state
+        cancelled = tuple(delta.delta_id for delta in state.pending)
+        self.state = replace(
+            state, owner=state.owner.next(owner_id), feedback_available=False,
+            playing=None, confirmed_state="unknown", pending=(),
+            cancelled=(*state.cancelled, *cancelled),
+        )
+        return Transition(cancelled=cancelled)
+
+    def bind_owner_feedback(self, owner_id: str, owner_generation: int) -> Transition:
+        state = self.state
+        if (
+            not isinstance(owner_generation, int) or isinstance(owner_generation, bool)
+            or owner_generation <= 0
+            or (owner_id, owner_generation) != (state.owner.identity, state.owner.generation)
+        ):
+            return Transition(refused="stale_or_unbound_owner_feedback")
+        self.state = replace(state, feedback_available=True)
+        return Transition(feedback_bound=True)
+
     def remove_encoder(self, *, fallback_id: str | None = None) -> Transition:
         state = self.state
         old = state.encoder
@@ -103,7 +127,7 @@ class MediaOwnerTrace:
         )
         encoder = Binding(fallback_id, old.generation + 1) if fallback_id else None
         self.state = replace(
-            state, encoder=encoder,
+            state, encoder=encoder, playing=None, confirmed_state="unknown",
             pending=tuple(delta for delta in state.pending if delta.delta_id not in cancelled),
             cancelled=(*state.cancelled, *cancelled),
         )
@@ -123,6 +147,7 @@ class MediaOwnerTrace:
         )
         self.state = replace(
             state, destination=state.destination.next(destination_id),
+            playing=None, confirmed_state="unknown",
             pending=tuple(delta for delta in state.pending if delta.delta_id not in cancelled),
             cancelled=(*state.cancelled, *cancelled),
         )
@@ -132,7 +157,8 @@ class MediaOwnerTrace:
         state = self.state
         cancelled = tuple(delta.delta_id for delta in state.pending)
         self.state = replace(
-            state, feedback_available=False, pending=(),
+            state, feedback_available=False, playing=None,
+            confirmed_state="unknown", pending=(),
             cancelled=(*state.cancelled, *cancelled),
         )
         return Transition(cancelled=cancelled)
@@ -144,9 +170,14 @@ class MediaOwnerTrace:
         confirmed_state: Literal["playing", "paused", "stopped"],
     ) -> Transition:
         state = self.state
+        generations = (owner_generation, encoder_generation, destination_generation)
+        if any(not isinstance(value, int) or isinstance(value, bool) or value <= 0
+               for value in generations):
+            return Transition(refused="stale_or_unbound_owner_receipt")
         queued_delta = next((item for item in state.pending if item.delta_id == delta.delta_id), None)
         binding_matches = (
-            queued_delta == delta
+            state.feedback_available
+            and queued_delta == delta
             and state.encoder is not None
             and (delta.owner_id, delta.owner_generation) == (state.owner.identity, state.owner.generation)
             and (delta.encoder_id, delta.encoder_generation) == (
