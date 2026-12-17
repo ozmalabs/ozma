@@ -910,12 +910,20 @@ do not model belong in the Rust gateway test suites. Corrected the C6 expectatio
 matrix for these named fixtures and the direct-Python-only assertions, rather
 than weakening production adapter behavior. The stream discovery test now also
 clears the launcher-installed gateway explicitly when it needs to exercise the
-no-gateway state. The full gate rerun uses the previously captured base JUnit
-results and reruns every core test with current worktree sources; result pending
-at this checkpoint. A filtered core-mode C6 run passed (22 pass, 11 replaced,
-0 failures); its base side passed 28 focused cases. C6.1/G-core remain blocked
-until the complete gate passes and the separate rollback and integrated gateway
-acceptance checks are satisfied.
+no-gateway state. A filtered core-mode C6 run passed (22 pass, 11 replaced,
+0 failures); its base side passed 28 focused cases. The complete gate rerun
+reused captured base JUnit results and reran every core test with current
+worktree sources. It finished with 495 pass, 37 refused, 65 replaced, and **2
+failures**: both remaining `test_capability_audio_node_selection_requires_use_before_gateway`
+parametrizations deny the unshared caller before any callback and allow after
+`use` is granted, but then assert invocation of injected Python callbacks. The
+C6 adapter replaces those callbacks with core-owned clients, so Python callback
+assertions cannot observe the effect. Classified only these two fixtures as
+replaced; base rollback tests cover Python callbacks, and Rust node-gateway
+conformance is tested at C7. This is a harness-boundary mismatch, not evidence
+of a production authorization defect. The corrected expected-matrix rerun is
+still required. C6.1/G-core remain blocked pending corrected C6 plus separate
+rollback and integrated gateway acceptance checks.
 
 **C6 suite diagnosis (2026-12-18):** local isolated gate run from the
 `auth-time-context` candidate using its release edge and the C6 launcher from
