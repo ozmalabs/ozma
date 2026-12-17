@@ -108,10 +108,6 @@
       "class": "replaced",
       "reason": "the in-process TestClient cannot consume the Rust edge-forward marker returned for an allowed request; scope enforcement remains at the Python route boundary"
     },
-    "tests.unit.controller.test_node_api_token_proxy::test_remote_stream_codec_query_uses_core_gateway": {
-      "class": "replaced",
-      "reason": "the test injects a fake Python core callback that the capability registry shim replaces with the real Rust gateway; the gateway contract is covered by C7 conformance"
-    },
     "tests.unit.controller.test_node_api_token_proxy::test_serial_stream_proxy_forwards_sse_and_token": {
       "class": "replaced",
       "reason": "capability SSE is streamed through the Rust node gateway and edge-forward path; the Python TestClient cannot consume that Rust response stream"
@@ -160,7 +156,7 @@
       "class": "replaced",
       "reason": "injects a Python fake node adapter, but capability mode replaces it with the core gateway; the Python TestClient cannot substitute the Rust gateway result"
     },
-    "tests.unit.controller.test_node_api_token_proxy::test_remote_stream_codec_query_uses_core_gateway": {
+    "tests.unit.controller.test_node_api_token_proxy::test_remote_stream_codec_query_uses_core_gateway*": {
       "class": "replaced",
       "reason": "injects a Python fake node adapter, but capability mode uses the core node gateway; this in-process TestClient cannot consume the capability-owned result"
     },
