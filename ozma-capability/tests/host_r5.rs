@@ -9,6 +9,7 @@
 mod common;
 
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -85,6 +86,47 @@ fn user() -> Option<Authenticated> {
     })
 }
 
+fn node() -> Option<Authenticated> {
+    Some(Authenticated {
+        principal: Principal { kind: PrincipalKind::Node, id: PrincipalId::new("node-1").unwrap() },
+        scopes: vec![Scope::Read],
+        session: None,
+        auth_method: None,
+    })
+}
+
+struct DispatchCounter(Arc<AtomicUsize>);
+
+#[async_trait]
+impl Capability for DispatchCounter {
+    async fn http(&self, _req: HttpRequest, _cx: Cx) -> Result<HttpResponse, HandlerError> {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        Ok(HttpResponse::new(200, Bytes::new()))
+    }
+}
+
+#[tokio::test]
+async fn abi_1_2_node_only_route_rejects_user_before_dispatch() {
+    init_tracing();
+    let host = host(config(2));
+    let ticket = host.admit(&signed(probe_manifest(2))).unwrap();
+    let calls = Arc::new(AtomicUsize::new(0));
+    host.attach_in_process(&ticket, Arc::new(DispatchCounter(calls.clone())));
+    host.activate(&ticket).await.unwrap();
+
+    assert!(matches!(
+        host.http(call(Method::Get, "/api/v1/probe/node-only", &[], user())).await,
+        HttpOutcome::Unauthenticated
+    ));
+    assert_eq!(calls.load(Ordering::SeqCst), 0, "denied user reached the capability");
+
+    assert!(matches!(
+        host.http(call(Method::Get, "/api/v1/probe/node-only", &[], node())).await,
+        HttpOutcome::Response { status: 200, .. }
+    ));
+    assert_eq!(calls.load(Ordering::SeqCst), 1, "node request did not dispatch exactly once");
+}
+
 /// Echoes contexts and headers; `conflict` answers a coded fault; `node`
 /// answers with an edge-forward handle.
 struct Probe;
@@ -111,6 +153,10 @@ fn probe_manifest(minor: u32) -> Value {
                "forward": {"errors": "map", "headers": {"add": {"cache-control": "no-store"}}}}),
         json!({"id": "info", "path": "/api/v1/probe/info", "methods": ["GET", "HEAD"], "scope": "read", "kind": "http"}),
     ];
+    if minor >= 1 {
+        routes.push(json!({"id": "node-only", "path": "/api/v1/probe/node-only", "methods": ["GET"],
+            "scope": "read", "kind": "http", "principals": ["node"]}));
+    }
     if minor >= 3 {
         routes[2]["forward"]["pass_typed"] = json!([{"status": [409], "body": {"type": "object", "required": ["code"],
             "properties": {"code": {"type": "string", "pattern": "^i2c\\."}}}}]);
