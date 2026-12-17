@@ -52,6 +52,11 @@ from typing import Any
 
 log = logging.getLogger("ozma.wg_peering")
 
+try:
+    from .api_origin import parse_https_origin
+except ImportError:
+    from api_origin import parse_https_origin
+
 CTRL_OVERLAY_SUBNET = "10.201.0"   # /24
 CTRL_WG_INTERFACE   = "ozma-ctrl0"
 CTRL_WG_PORT        = 51820        # WireGuard listen port
@@ -386,7 +391,8 @@ class WGPeeringManager:
             "api_port": self._api_port,
         }
 
-    async def peer_with(self, peer_host: str, peer_api_port: int) -> WGPeer | None:
+    async def peer_with(self, peer_host: str, peer_api_port: int,
+                        api_origin: str = "") -> WGPeer | None:
         """
         Initiate peering with a remote controller.
 
@@ -396,9 +402,14 @@ class WGPeeringManager:
         """
         try:
             import httpx
+            base_url = (
+                parse_https_origin(api_origin)
+                if api_origin.startswith("https://")
+                else f"http://{peer_host}:{peer_api_port}"
+            )
             async with httpx.AsyncClient(timeout=10.0) as client:
                 # 1. Get peer's WG info
-                r = await client.get(f"http://{peer_host}:{peer_api_port}/api/v1/wg/info")
+                r = await client.get(f"{base_url}/api/v1/wg/info")
                 if r.status_code != 200:
                     log.warning("WG peer_with: GET /wg/info from %s returned %d",
                                 peer_host, r.status_code)
@@ -407,12 +418,13 @@ class WGPeeringManager:
 
                 # 2. Send our info to the peer
                 r2 = await client.post(
-                    f"http://{peer_host}:{peer_api_port}/api/v1/wg/peer",
+                    f"{base_url}/api/v1/wg/peer",
                     json=self.get_info(),
                 )
                 if r2.status_code not in (200, 201, 409):
                     log.warning("WG peer_with: POST /wg/peer to %s returned %d",
                                 peer_host, r2.status_code)
+                    return None
 
         except Exception as e:
             log.warning("WG peer_with %s: %s", peer_host, e)

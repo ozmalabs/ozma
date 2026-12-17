@@ -9,7 +9,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent / "controller"))
 
 import pytest
-from routing.formats import FormatRange, FormatSet
+from routing.formats import (
+    EvidenceBasis, Format, FormatRange, FormatSet, NumericRange,
+    PropertyEvidence, VideoFormat,
+)
 from routing.model import (
     BandwidthSpec,
     Device,
@@ -41,6 +44,7 @@ from routing.router import (
     _compute_cost,
     _enumerate_paths,
 )
+from routing.transforms import TransformCapability, TransformEvidence, same_format
 
 pytestmark = pytest.mark.unit
 
@@ -531,11 +535,7 @@ class TestConstraintCheckerFormatNegotiation:
 
     def test_no_graph_skips_check(self):
         """ConstraintChecker without graph → check #9 never runs."""
-        graph, src, dst = self._two_port_graph(
-            _hid_format_set(),
-            _hid_format_set(),
-        )
-        # No graph = no check
+        graph, src, dst = self._two_port_graph(_hid_format_set(), _hid_format_set())
         checker = ConstraintChecker(graph=None)
         link = list(graph.links())[0]
         path = CandidatePath(links=[link])
@@ -544,14 +544,390 @@ class TestConstraintCheckerFormatNegotiation:
         assert not any(v.check == "format" for v in violations)
 
     def test_router_passes_graph_to_checker(self):
-        """Router() passes the graph so format check is active."""
-        graph, src, dst = self._two_port_graph(
-            _hid_format_set(),
-            _hid_format_set(),
-        )
+        graph, _, _ = self._two_port_graph(_hid_format_set(), _hid_format_set())
         router = Router(graph)
         assert router._checker._graph is graph
 
+
+def _video_format(codec: str, bitrate: int) -> Format:
+    return Format(media_type=MediaType.video, video=VideoFormat(
+        codec=codec, width=1920, height=1080, framerate=24, bitrate_bps=bitrate,
+    ))
+
+
+def _video_port(port_id: str, direction: PortDirection) -> Port:
+    return _make_port_with_fmt(
+        port_id, direction, MediaType.video,
+        FormatSet(formats=[FormatRange(media_type=MediaType.video, video_codecs=["hevc"])]),
+    )
+
+
+def _verified_video_transform(identity, source, target, *, loss, latency, cpu):
+    observed_at = "2026-12-12T00:00:00Z"
+    return TransformCapability(
+        id=identity, provider="test-ffmpeg", revision="build-1", operation="video_encode",
+        inputs=(source,), outputs=(target,), execution_instance_id="test-ffmpeg:instance-1",
+        evidence=TransformEvidence.verified,
+        quality_loss=loss, latency_ms=latency, resources={"cpu_cores": cpu},
+        latency_evidence=PropertyEvidence(EvidenceBasis.measured, "router-test-latency", observed_at=observed_at),
+        verification_evidence=PropertyEvidence(EvidenceBasis.measured, "router-test-verification", observed_at=observed_at),
+        verification_scope="synthetic-router-test",
+        quality_loss_evidence=(PropertyEvidence(EvidenceBasis.measured, "router-test-quality", observed_at=observed_at)
+                               if loss > 0 else None),
+    )
+
+
+def test_router_uses_the_same_transform_semantics_for_local_and_full_media_routes():
+    source_format = _video_format("h264", 8_000_000)
+    target_format = _video_format("hevc", 5_000_000)
+    target_format.video.evidence["bit_depth"] = PropertyEvidence(
+        EvidenceBasis.probed, "router-test", confidence=1.0,
+        observed_at="2026-01-01T00:00:00Z", expires_at="2030-01-01T00:00:00Z",
+    )
+    capabilities = [
+        _verified_video_transform(
+            "clean-slow", source_format, target_format, loss=0.1, latency=60, cpu=2,
+        ),
+        _verified_video_transform(
+            "fast-lossy", source_format, target_format, loss=0.4, latency=10, cpu=1,
+        ),
+    ]
+    intent = Intent(
+        name="play video",
+        streams=[StreamIntent(
+            media_type=MediaType.video,
+            constraints=Constraints(
+                max_latency_ms=100, max_conversions=1, max_quality_loss=0.5,
+                required_media_properties={"bit_depth": 8},
+            ),
+        )],
+    )
+
+    local_source = _make_device("local-source", DeviceType.node, [
+        _video_port("out", PortDirection.source),
+    ])
+    local_receiver = _make_device("local-receiver", DeviceType.display, [
+        _video_port("in", PortDirection.sink),
+    ])
+    local_graph = RoutingGraph()
+    local_graph.add_device(local_source)
+    local_graph.add_device(local_receiver)
+    local_graph.add_link(_make_link("local", "local-source", "out", "local-receiver", "in", latency_ms=5))
+
+    relay = _make_device("relay", DeviceType.network_switch, [
+        _video_port("in", PortDirection.sink),
+        _video_port("out", PortDirection.source),
+    ])
+    remote_source = _make_device("remote-source", DeviceType.node, [
+        _video_port("out", PortDirection.source),
+    ])
+    remote_receiver = _make_device("remote-receiver", DeviceType.display, [
+        _video_port("in", PortDirection.sink),
+    ])
+    remote_graph = RoutingGraph()
+    for device in (remote_source, relay, remote_receiver):
+        remote_graph.add_device(device)
+    remote_graph.add_link(_make_link("remote-1", "remote-source", "out", "relay", "in", latency_ms=40))
+    remote_graph.add_link(_make_link("remote-2", "relay", "out", "remote-receiver", "in", latency_ms=40))
+
+    format_pairs = {MediaType.video: (source_format, target_format)}
+    local_result = Router(
+        local_graph, capabilities, resource_budgets={"cpu_cores": 2},
+        instance_resource_budgets={"test-ffmpeg:instance-1": {"cpu_cores": 2}},
+    ).recommend_media(
+        intent, PortRef("local-source", "out"), PortRef("local-receiver", "in"), format_pairs,
+    )
+    remote_result = Router(
+        remote_graph, capabilities, resource_budgets={"cpu_cores": 2},
+        instance_resource_budgets={"test-ffmpeg:instance-1": {"cpu_cores": 2}},
+    ).recommend_media(
+        intent, PortRef("remote-source", "out"), PortRef("remote-receiver", "in"), format_pairs,
+    )
+
+    local_pipeline = local_result[0][1][0]
+    remote_pipeline = remote_result[0][1][0]
+    assert local_pipeline.aggregate.total_conversions == 1
+    assert local_pipeline.aggregate.total_latency_ms == 65
+    assert local_pipeline.transform_plan.steps[0].id == "clean-slow"
+    assert remote_pipeline.aggregate.total_conversions == 1
+    assert remote_pipeline.aggregate.total_latency_ms == 90
+    assert remote_pipeline.transform_plan.steps[0].id == "fast-lossy"
+    for pipeline, expected_loss in ((local_pipeline, 0.1), (remote_pipeline, 0.4)):
+        plan = pipeline.transform_plan
+        assert plan is not None
+        assert same_format(plan.source, source_format)
+        assert same_format(plan.target, target_format)
+        assert same_format(plan.formats[0], source_format)
+        assert same_format(plan.formats[-1], target_format)
+        assert plan.total_quality_loss == expected_loss
+        assert sum(step.quality_loss for step in plan.steps) == expected_loss
+        serialized_plan = pipeline.to_dict()["transform_plan"]
+        assert serialized_plan["total_quality_loss"] == expected_loss
+        assert serialized_plan["source"] == source_format.to_dict()
+        assert serialized_plan["target"] == target_format.to_dict()
+    assert remote_pipeline.transform_plan.steps[0].quality_loss == 0.4
+    assert remote_pipeline.to_dict()["transform_plan"]["steps"][0]["id"] == "fast-lossy"
+
+
+def test_router_rejects_unknown_evidence_for_hard_media_intent_property():
+    source_format = _video_format("h264", 8_000_000)
+    target_format = _video_format("hevc", 5_000_000)
+    capability = _verified_video_transform(
+        "encode", source_format, target_format, loss=0.1, latency=5, cpu=1,
+    )
+    source = _make_device("source", DeviceType.node, [_video_port("out", PortDirection.source)])
+    receiver = _make_device("receiver", DeviceType.display, [_video_port("in", PortDirection.sink)])
+    graph = RoutingGraph()
+    graph.add_device(source)
+    graph.add_device(receiver)
+    graph.add_link(_make_link("link", "source", "out", "receiver", "in"))
+    intent = Intent(name="HDR playback", streams=[StreamIntent(
+        media_type=MediaType.video,
+        constraints=Constraints(required_media_properties={"hdr_format": "hdr10"}),
+    )])
+
+    result = Router(
+        graph, [capability],
+        instance_resource_budgets={"test-ffmpeg:instance-1": {"cpu_cores": 1}},
+    ).recommend_media(
+        intent, PortRef("source", "out"), PortRef("receiver", "in"),
+        {MediaType.video: (source_format, target_format)},
+    )
+
+    assert result[0][1] == []
+
+
+def test_range_only_router_rejects_unverifiable_hard_media_property():
+    source = _make_device("source", DeviceType.node, [_video_port("out", PortDirection.source)])
+    receiver = _make_device("receiver", DeviceType.display, [_video_port("in", PortDirection.sink)])
+    graph = RoutingGraph()
+    graph.add_device(source)
+    graph.add_device(receiver)
+    graph.add_link(_make_link("link", "source", "out", "receiver", "in"))
+    intent = Intent(name="HDR playback", streams=[StreamIntent(
+        media_type=MediaType.video,
+        constraints=Constraints(required_media_properties={"hdr_format": "hdr10"}),
+    )])
+
+    result = Router(graph).recommend(
+        intent, PortRef("source", "out"), PortRef("receiver", "in"),
+    )
+
+    assert result[0][1] == []
+
+
+def test_router_rejects_media_transform_when_receiver_route_cannot_carry_target():
+    source_format = _video_format("h264", 8_000_000)
+    target_format = _video_format("hevc", 5_000_000)
+    source = _make_device("source", DeviceType.node, [
+        _video_port("out", PortDirection.source),
+    ])
+    receiver_port = _make_port_with_fmt(
+        "in", PortDirection.sink, MediaType.video,
+        FormatSet(formats=[FormatRange(media_type=MediaType.video, video_codecs=["h264"])]),
+    )
+    receiver = _make_device("receiver", DeviceType.display, [receiver_port])
+    graph = RoutingGraph()
+    graph.add_device(source)
+    graph.add_device(receiver)
+    graph.add_link(_make_link("link", "source", "out", "receiver", "in"))
+    intent = Intent(name="play", streams=[StreamIntent(media_type=MediaType.video)])
+    capability = _verified_video_transform(
+        "encode", source_format, target_format, loss=0.1, latency=5, cpu=1,
+    )
+
+    result = Router(graph, [capability]).recommend_media(
+        intent, PortRef("source", "out"), PortRef("receiver", "in"),
+        {MediaType.video: (source_format, target_format)},
+    )
+
+    assert result[0][1] == []
+
+
+def test_router_rejects_media_route_with_missing_receiver_format_declaration():
+    source_format = _video_format("h264", 8_000_000)
+    target_format = _video_format("hevc", 5_000_000)
+    source = _make_device("source", DeviceType.node, [_video_port("out", PortDirection.source)])
+    receiver = _make_device("receiver", DeviceType.display, [
+        _make_port_with_fmt("in", PortDirection.sink, MediaType.video),
+    ])
+    graph = RoutingGraph()
+    graph.add_device(source)
+    graph.add_device(receiver)
+    graph.add_link(_make_link("link", "source", "out", "receiver", "in"))
+    capability = _verified_video_transform(
+        "encode", source_format, target_format, loss=0.1, latency=5, cpu=1,
+    )
+    intent = Intent(name="play", streams=[StreamIntent(media_type=MediaType.video)])
+
+    result = Router(graph, [capability]).recommend_media(
+        intent, PortRef("source", "out"), PortRef("receiver", "in"),
+        {MediaType.video: (source_format, target_format)},
+    )
+
+    assert result[0][1] == []
+
+
+def test_router_rejects_receiver_resolution_outside_declared_range():
+    source_format = _video_format("h264", 8_000_000)
+    target_format = _video_format("hevc", 5_000_000)
+    source = _make_device("source", DeviceType.node, [_video_port("out", PortDirection.source)])
+    receiver_port = _make_port_with_fmt(
+        "in", PortDirection.sink, MediaType.video,
+        FormatSet(formats=[FormatRange(
+            media_type=MediaType.video,
+            video_codecs=["hevc"],
+            video_resolution=(NumericRange(1, 1280), NumericRange(1, 720)),
+        )]),
+    )
+    receiver = _make_device("receiver", DeviceType.display, [receiver_port])
+    graph = RoutingGraph()
+    graph.add_device(source)
+    graph.add_device(receiver)
+    graph.add_link(_make_link("link", "source", "out", "receiver", "in"))
+    capability = _verified_video_transform(
+        "encode", source_format, target_format, loss=0.1, latency=5, cpu=1,
+    )
+    intent = Intent(name="play", streams=[StreamIntent(media_type=MediaType.video)])
+
+    result = Router(graph, [capability]).recommend_media(
+        intent, PortRef("source", "out"), PortRef("receiver", "in"),
+        {MediaType.video: (source_format, target_format)},
+    )
+
+    assert result[0][1] == []
+
+
+@pytest.mark.parametrize(
+    ("required_formats", "forbidden_formats"),
+    [(["h264"], []), ([], ["hevc"])],
+)
+def test_router_media_query_applies_required_and_forbidden_output_formats(
+    required_formats, forbidden_formats,
+):
+    source_format = _video_format("h264", 8_000_000)
+    target_format = _video_format("hevc", 5_000_000)
+    source = _make_device("source", DeviceType.node, [_video_port("out", PortDirection.source)])
+    receiver = _make_device("receiver", DeviceType.display, [_video_port("in", PortDirection.sink)])
+    graph = RoutingGraph()
+    graph.add_device(source)
+    graph.add_device(receiver)
+    graph.add_link(_make_link("link", "source", "out", "receiver", "in"))
+    capability = _verified_video_transform(
+        "encode", source_format, target_format, loss=0.1, latency=5, cpu=1,
+    )
+    intent = Intent(name="play", streams=[StreamIntent(
+        media_type=MediaType.video,
+        constraints=Constraints(
+            required_formats=required_formats,
+            forbidden_formats=forbidden_formats,
+        ),
+    )])
+
+    result = Router(graph, [capability]).recommend_media(
+        intent, PortRef("source", "out"), PortRef("receiver", "in"),
+        {MediaType.video: (source_format, target_format)},
+    )
+
+    assert result[0][1] == []
+
+
+def test_router_media_query_limits_output_bitrate_to_route_capacity():
+    source_format = _video_format("h264", 8_000_000)
+    target_format = _video_format("hevc", 5_000_000)
+    source = _make_device("source", DeviceType.node, [_video_port("out", PortDirection.source)])
+    receiver = _make_device("receiver", DeviceType.display, [_video_port("in", PortDirection.sink)])
+    graph = RoutingGraph()
+    graph.add_device(source)
+    graph.add_device(receiver)
+    link = _make_link("link", "source", "out", "receiver", "in")
+    link.state.bandwidth.available_bps = 4_000_000
+    graph.add_link(link)
+    capability = _verified_video_transform(
+        "encode", source_format, target_format, loss=0.1, latency=5, cpu=1,
+    )
+    intent = Intent(name="play", streams=[StreamIntent(media_type=MediaType.video)])
+
+    result = Router(graph, [capability]).recommend_media(
+        intent, PortRef("source", "out"), PortRef("receiver", "in"),
+        {MediaType.video: (source_format, target_format)},
+    )
+
+    assert result[0][1] == []
+
+
+def test_router_media_query_rejects_transform_with_unbudgeted_resources():
+    source_format = _video_format("h264", 8_000_000)
+    target_format = _video_format("hevc", 5_000_000)
+    source = _make_device("source", DeviceType.node, [_video_port("out", PortDirection.source)])
+    receiver = _make_device("receiver", DeviceType.display, [_video_port("in", PortDirection.sink)])
+    graph = RoutingGraph()
+    graph.add_device(source)
+    graph.add_device(receiver)
+    graph.add_link(_make_link("link", "source", "out", "receiver", "in"))
+    capability = _verified_video_transform(
+        "encode", source_format, target_format, loss=0.1, latency=5, cpu=1,
+    )
+    intent = Intent(name="play", streams=[StreamIntent(media_type=MediaType.video)])
+
+    result = Router(graph, [capability]).recommend_media(
+        intent, PortRef("source", "out"), PortRef("receiver", "in"),
+        {MediaType.video: (source_format, target_format)},
+    )
+
+    assert result[0][1] == []
+
+
+def test_router_media_query_rejects_unknown_route_bandwidth():
+    source_format = _video_format("h264", 8_000_000)
+    target_format = _video_format("hevc", 5_000_000)
+    source = _make_device("source", DeviceType.node, [_video_port("out", PortDirection.source)])
+    receiver = _make_device("receiver", DeviceType.display, [_video_port("in", PortDirection.sink)])
+    graph = RoutingGraph()
+    graph.add_device(source)
+    graph.add_device(receiver)
+    link = _make_link("link", "source", "out", "receiver", "in")
+    link.state.bandwidth = None
+    graph.add_link(link)
+    capability = _verified_video_transform(
+        "encode", source_format, target_format, loss=0.1, latency=5, cpu=1,
+    )
+    intent = Intent(name="play", streams=[StreamIntent(media_type=MediaType.video)])
+
+    result = Router(
+        graph, [capability], resource_budgets={"cpu_cores": 1},
+    ).recommend_media(
+        intent, PortRef("source", "out"), PortRef("receiver", "in"),
+        {MediaType.video: (source_format, target_format)},
+    )
+
+    assert result[0][1] == []
+
+
+def test_router_media_query_rejects_unknown_route_latency():
+    source_format = _video_format("h264", 8_000_000)
+    target_format = _video_format("hevc", 5_000_000)
+    source = _make_device("source", DeviceType.node, [_video_port("out", PortDirection.source)])
+    receiver = _make_device("receiver", DeviceType.display, [_video_port("in", PortDirection.sink)])
+    graph = RoutingGraph()
+    graph.add_device(source)
+    graph.add_device(receiver)
+    link = _make_link("link", "source", "out", "receiver", "in")
+    link.state.latency = None
+    graph.add_link(link)
+    capability = _verified_video_transform(
+        "encode", source_format, target_format, loss=0.1, latency=5, cpu=1,
+    )
+    intent = Intent(name="play", streams=[StreamIntent(media_type=MediaType.video)])
+
+    result = Router(
+        graph, [capability], resource_budgets={"cpu_cores": 1},
+    ).recommend_media(
+        intent, PortRef("source", "out"), PortRef("receiver", "in"),
+        {MediaType.video: (source_format, target_format)},
+    )
+
+    assert result[0][1] == []
 
 class TestBuilderFormatSetWiring:
     """Format sets are added to all ports by GraphBuilder._add_node()."""

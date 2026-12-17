@@ -48,7 +48,7 @@ import importlib.util
 import json
 import logging
 import sys
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from pathlib import Path
 from typing import Any
 
@@ -142,6 +142,7 @@ class PluginContext:
         self._screen_drivers: list[Any] = []
         self._export_targets: list[Any] = []
         self._service_filters: dict[str, ServiceFilter] = {}  # service_type → filter
+        self._media_router: Any | None = None
 
     def register_control_surface(self, surface: Any) -> None:
         self._control_surfaces.append(surface)
@@ -165,6 +166,16 @@ class PluginContext:
         """Register a scoped proxy filter for a service type."""
         self._service_filters[filter.service_type] = filter
         log.info("Registered service filter: %s", filter.service_type)
+
+    def register_media_router(self, media_router: Any) -> None:
+        """Register the media source/receiver adapter supplied by a plugin."""
+        if self._media_router is not None:
+            raise ValueError("A media router is already registered")
+        self._media_router = media_router
+
+    @property
+    def media_router(self) -> Any | None:
+        return self._media_router
 
     def get_service_filter(self, service_type: str) -> ServiceFilter | None:
         """Look up a service filter by type."""
@@ -200,7 +211,11 @@ class PluginManager:
 
             try:
                 data = json.loads(manifest_path.read_text())
-                manifest = PluginManifest(**{k: v for k, v in data.items() if hasattr(PluginManifest, k)})
+                manifest_fields = {item.name for item in fields(PluginManifest)}
+                manifest = PluginManifest(**{
+                    key: value for key, value in data.items()
+                    if key in manifest_fields
+                })
                 manifest.id = manifest.id or plugin_dir.name
 
                 if not manifest.enabled:

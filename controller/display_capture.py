@@ -47,6 +47,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, AsyncIterator
 
+try:
+    from .gpu_order import nvenc_child_environment
+except ImportError:  # direct module execution from controller/
+    from gpu_order import nvenc_child_environment
+
 log = logging.getLogger("ozma.display_capture")
 
 CAPTURE_DIR = Path(__file__).parent / "static" / "captures"
@@ -376,7 +381,10 @@ def _test_encoder(enc: EncoderConfig) -> bool:
     cmd.extend(enc.flags[:2])  # only first 2 flags for test
     cmd.extend(["-f", "null", "-"])
     try:
-        result = subprocess.run(cmd, capture_output=True, timeout=10)
+        result = subprocess.run(
+            cmd, capture_output=True, timeout=10,
+            env=nvenc_child_environment(enc.codec),
+        )
         return result.returncode == 0
     except (FileNotFoundError, subprocess.TimeoutExpired):
         return False
@@ -641,6 +649,7 @@ class DisplayCaptureManager:
                 *cmd,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
+                env=nvenc_child_environment(enc.codec),
             )
             source.proc = proc
             source.active = True

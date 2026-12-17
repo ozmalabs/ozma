@@ -65,10 +65,14 @@ def test_contract_rejects_duplicate_profiles_and_unknown_version():
 def test_repository_baseline_keeps_provider_authority_and_qualification_separate():
     contracts = {item.provider: item for item in repository_baseline_contracts()}
 
-    assert set(contracts) == {"jellyfin", "seerr", "radarr", "kodi", "plex"}
+    assert set(contracts) == {"jellyfin", "seerr", "radarr", "kodi", "plex", "ffmpeg"}
     jellyfin = {item.operation: item for item in contracts["jellyfin"].capabilities}
     assert jellyfin["play"].status == CapabilityStatus.delegated
     assert jellyfin["play"].state_authority == "jellyfin"
+    assert jellyfin["read_catalog"].status == CapabilityStatus.supported
+    assert jellyfin["read_catalog"].update_mode == UpdateMode.cursor
+    ffmpeg = {item.operation: item for item in contracts["ffmpeg"].capabilities}
+    assert ffmpeg["transcode"].status == CapabilityStatus.limited
     assert all(evidence.kind == EvidenceKind.repository for item in jellyfin.values() for evidence in item.evidence)
     assert all(not item.evidence or all(
         evidence.kind != EvidenceKind.client_qualification

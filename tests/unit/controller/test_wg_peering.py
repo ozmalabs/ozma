@@ -251,11 +251,19 @@ class TestPeerWith:
         import httpx as _httpx
         with patch.object(WGPeeringManager, "_run", new=_mock_run()):
             with patch.object(_httpx, "AsyncClient", return_value=mock_client):
-                peer = await mgr.peer_with("5.5.5.5", 7380)
+                peer = await mgr.peer_with(
+                    "5.5.5.5", 7380, "https://peer.example.test"
+                )
 
         assert peer is not None
         assert peer.controller_id == "remote-ctrl"
         assert peer.public_key == "remote-pub="
+        assert mock_client.get.await_args.args[0] == (
+            "https://peer.example.test/api/v1/wg/info"
+        )
+        assert mock_client.post.await_args.args[0] == (
+            "https://peer.example.test/api/v1/wg/peer"
+        )
 
     @pytest.mark.asyncio
     async def test_peer_with_returns_none_on_network_error(self, tmp_path):
@@ -283,6 +291,31 @@ class TestPeerWith:
             peer = await mgr.peer_with("host", 7380)
 
         assert peer is None
+
+    @pytest.mark.asyncio
+    async def test_peer_with_does_not_mark_local_peer_after_remote_rejects_registration(
+        self, tmp_path,
+    ):
+        mgr = _mgr(tmp_path)
+        mgr._keys = WGKeys(private_key="p=", public_key="k=")
+        mgr._overlay_ip = "10.201.0.1"
+        info = MagicMock(status_code=200)
+        info.json.return_value = {
+            "controller_id": "remote-ctrl",
+            "public_key": "remote-pub=",
+            "endpoint": "5.5.5.5:51820",
+            "overlay_ip": "10.201.0.50",
+        }
+        rejected = MagicMock(status_code=401)
+        mock_client = self._make_client(info, rejected)
+        import httpx as _httpx
+        with patch.object(_httpx, "AsyncClient", return_value=mock_client):
+            peer = await mgr.peer_with(
+                "5.5.5.5", 7380, "https://peer.example.test"
+            )
+
+        assert peer is None
+        assert mgr.get_peer("remote-ctrl") is None
 
 
 # ── wg-quick config ───────────────────────────────────────────────────────────

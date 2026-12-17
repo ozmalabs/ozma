@@ -136,6 +136,15 @@ async def play_routes(routes: list[CatalogRoute], destination: str) -> Result:
             return Result(Status.UNKNOWN, "I couldn't verify whether the catalogue provider started playback.")
         if result.get("status") == "rejected":
             continue
+        if (
+            result.get("status") == "launched"
+            and result.get("subject") == route.offer.subject
+            and result.get("destination") == destination
+        ):
+            return Result(
+                Status.LAUNCHED,
+                f"Opened {route.offer.title} on {destination}; playback has not been verified.",
+            )
         if result.get("status") == "playing" and result.get("subject") == route.offer.subject and result.get("destination") == destination:
             return Result(Status.FULFILLED, f"Playing {route.offer.title} from {route.catalog.provider}.")
         return Result(Status.UNKNOWN, "The catalogue provider hasn't verified playback on the requested display.")

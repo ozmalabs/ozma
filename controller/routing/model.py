@@ -108,6 +108,7 @@ class DeviceType(str, Enum):
 class MediaType(str, Enum):
     video = "video"
     audio = "audio"
+    subtitle = "subtitle"
     hid = "hid"
     screen = "screen"
     rgb = "rgb"

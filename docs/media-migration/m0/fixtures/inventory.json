@@ -1,0 +1,843 @@
+{
+  "a3_media_route_count": 38,
+  "a3_media_routes": [
+    {
+      "location": "controller/api.py:3250",
+      "methods": [
+        "get"
+      ],
+      "path": "/api/v1/media/acquisitions",
+      "spec": "working-tree-only"
+    },
+    {
+      "location": "controller/api.py:1732",
+      "methods": [
+        "get"
+      ],
+      "path": "/api/v1/media/catalog/artwork/{entity_type}/{entity_id}/{image_type}/{image_index}",
+      "spec": "working-tree-only"
+    },
+    {
+      "location": "controller/api.py:1600",
+      "methods": [
+        "get"
+      ],
+      "path": "/api/v1/media/catalog/browse",
+      "spec": "working-tree-only"
+    },
+    {
+      "location": "controller/api.py:1645",
+      "methods": [
+        "get"
+      ],
+      "path": "/api/v1/media/catalog/collections",
+      "spec": "working-tree-only"
+    },
+    {
+      "location": "controller/api.py:1699",
+      "methods": [
+        "get"
+      ],
+      "path": "/api/v1/media/catalog/collections/{collection_id}/members",
+      "spec": "working-tree-only"
+    },
+    {
+      "location": "controller/api.py:1790",
+      "methods": [
+        "get"
+      ],
+      "path": "/api/v1/media/catalog/identity-candidates/{media_type}/{namespace}/{external_id}",
+      "spec": "working-tree-only"
+    },
+    {
+      "location": "controller/api.py:1824",
+      "methods": [
+        "get"
+      ],
+      "path": "/api/v1/media/catalog/items/{provider}/{provider_item_id}",
+      "spec": "working-tree-only"
+    },
+    {
+      "location": "controller/api.py:1888",
+      "methods": [
+        "put"
+      ],
+      "path": "/api/v1/media/catalog/items/{provider}/{provider_item_id}/identity",
+      "spec": "working-tree-only"
+    },
+    {
+      "location": "controller/api.py:1845",
+      "methods": [
+        "put"
+      ],
+      "path": "/api/v1/media/catalog/items/{provider}/{provider_item_id}/metadata",
+      "spec": "working-tree-only"
+    },
+    {
+      "location": "controller/api.py:1680",
+      "methods": [
+        "get"
+      ],
+      "path": "/api/v1/media/catalog/library-access",
+      "spec": "working-tree-only"
+    },
+    {
+      "location": "controller/api.py:1541",
+      "methods": [
+        "get"
+      ],
+      "path": "/api/v1/media/catalog/search",
+      "spec": "working-tree-only"
+    },
+    {
+      "location": "controller/api.py:1453",
+      "methods": [
+        "post"
+      ],
+      "path": "/api/v1/media/control",
+      "spec": "working-tree-only"
+    },
+    {
+      "location": "controller/api.py:3279",
+      "methods": [
+        "get"
+      ],
+      "path": "/api/v1/media/discovery/seerr",
+      "spec": "working-tree-only"
+    },
+    {
+      "location": "controller/api.py:1370",
+      "methods": [
+        "get"
+      ],
+      "path": "/api/v1/media/health",
+      "spec": "working-tree-only"
+    },
+    {
+      "location": "controller/api.py:2999",
+      "methods": [
+        "delete"
+      ],
+      "path": "/api/v1/media/hls/{session_id}",
+      "spec": "working-tree-only"
+    },
+    {
+      "location": "controller/api.py:3041",
+      "methods": [
+        "get"
+      ],
+      "path": "/api/v1/media/hls/{session_id}/{asset_path}",
+      "spec": "working-tree-only"
+    },
+    {
+      "location": "controller/api.py:2457",
+      "methods": [
+        "get"
+      ],
+      "path": "/api/v1/media/offers/select",
+      "spec": "working-tree-only"
+    },
+    {
+      "location": "controller/api.py:2333",
+      "methods": [
+        "get",
+        "head"
+      ],
+      "path": "/api/v1/media/offers/{offer_id}/content",
+      "spec": "working-tree-only"
+    },
+    {
+      "location": "controller/api.py:2219",
+      "methods": [
+        "post"
+      ],
+      "path": "/api/v1/media/offers/{offer_id}/content-ticket",
+      "spec": "working-tree-only"
+    },
+    {
+      "location": "controller/api.py:2765",
+      "methods": [
+        "post"
+      ],
+      "path": "/api/v1/media/offers/{offer_id}/hls",
+      "spec": "working-tree-only"
+    },
+    {
+      "location": "controller/api.py:2259",
+      "methods": [
+        "post"
+      ],
+      "path": "/api/v1/media/offers/{offer_id}/play",
+      "spec": "working-tree-only"
+    },
+    {
+      "location": "controller/api.py:2534",
+      "methods": [
+        "get"
+      ],
+      "path": "/api/v1/media/offers/{offer_id}/tracks",
+      "spec": "working-tree-only"
+    },
+    {
+      "location": "controller/api.py:1955",
+      "methods": [
+        "get"
+      ],
+      "path": "/api/v1/media/optimization-policies",
+      "spec": "working-tree-only"
+    },
+    {
+      "location": "controller/api.py:1977",
+      "methods": [
+        "put"
+      ],
+      "path": "/api/v1/media/optimization-policies/{policy_id}",
+      "spec": "working-tree-only"
+    },
+    {
+      "location": "controller/api.py:2154",
+      "methods": [
+        "get"
+      ],
+      "path": "/api/v1/media/placement-jobs",
+      "spec": "working-tree-only"
+    },
+    {
+      "location": "controller/api.py:2191",
+      "methods": [
+        "post"
+      ],
+      "path": "/api/v1/media/placement-jobs/{job_id}/cancel",
+      "spec": "working-tree-only"
+    },
+    {
+      "location": "controller/api.py:1933",
+      "methods": [
+        "get"
+      ],
+      "path": "/api/v1/media/placement-policies",
+      "spec": "working-tree-only"
+    },
+    {
+      "location": "controller/api.py:2055",
+      "methods": [
+        "put"
+      ],
+      "path": "/api/v1/media/placement-policies/{policy_id}",
+      "spec": "working-tree-only"
+    },
+    {
+      "location": "controller/api.py:1418",
+      "methods": [
+        "post"
+      ],
+      "path": "/api/v1/media/play",
+      "spec": "working-tree-only"
+    },
+    {
+      "location": "controller/api.py:2648, controller/api.py:2683",
+      "methods": [
+        "get",
+        "post"
+      ],
+      "path": "/api/v1/media/progress",
+      "spec": "working-tree-only"
+    },
+    {
+      "location": "controller/api.py:1398",
+      "methods": [
+        "get"
+      ],
+      "path": "/api/v1/media/search",
+      "spec": "working-tree-only"
+    },
+    {
+      "location": "controller/api.py:3154, controller/api.py:3168, controller/api.py:3197",
+      "methods": [
+        "delete",
+        "get",
+        "post"
+      ],
+      "path": "/api/v1/media/watchlist",
+      "spec": "working-tree-only"
+    },
+    {
+      "location": "controller/api.py:1191, controller/api.py:1237",
+      "methods": [
+        "get",
+        "post"
+      ],
+      "path": "/api/v1/media/workflows/jobs",
+      "spec": "working-tree-only"
+    },
+    {
+      "location": "controller/api.py:1228",
+      "methods": [
+        "get"
+      ],
+      "path": "/api/v1/media/workflows/jobs/{job_id}",
+      "spec": "working-tree-only"
+    },
+    {
+      "location": "controller/api.py:1268",
+      "methods": [
+        "post"
+      ],
+      "path": "/api/v1/media/workflows/jobs/{job_id}/cancel",
+      "spec": "working-tree-only"
+    },
+    {
+      "location": "controller/api.py:1309",
+      "methods": [
+        "post"
+      ],
+      "path": "/api/v1/media/workflows/jobs/{job_id}/dispatch",
+      "spec": "working-tree-only"
+    },
+    {
+      "location": "controller/api.py:1351",
+      "methods": [
+        "post"
+      ],
+      "path": "/api/v1/media/workflows/jobs/{job_id}/reconsider",
+      "spec": "working-tree-only"
+    },
+    {
+      "location": "controller/api.py:1281",
+      "methods": [
+        "post"
+      ],
+      "path": "/api/v1/media/workflows/jobs/{job_id}/resume",
+      "spec": "working-tree-only"
+    }
+  ],
+  "controller_inventory_sha256": "f1c5021806f7c2fcc98ee5a10deddd07df59c7c36042c3ae66db1ac95d483b07",
+  "coverage_status": "inventory captured; see coverage.json for route-level fixture coverage",
+  "fixture_capture": "docs/media-migration/m0/capture.py",
+  "jellyfin_compat_handler_count": 87,
+  "jellyfin_compat_handlers": [
+    {
+      "handler": "branding_configuration",
+      "location": "controller/jellyfin_compat.py:1084",
+      "method": "GET",
+      "path": "/Branding/Configuration"
+    },
+    {
+      "handler": "display_preferences",
+      "location": "controller/jellyfin_compat.py:1148",
+      "method": "GET",
+      "path": "/DisplayPreferences/{preference_id}"
+    },
+    {
+      "handler": "user_items",
+      "location": "controller/jellyfin_compat.py:1244",
+      "method": "GET",
+      "path": "/Items"
+    },
+    {
+      "handler": "item_filters",
+      "location": "controller/jellyfin_compat.py:1364",
+      "method": "GET",
+      "path": "/Items/Filters"
+    },
+    {
+      "handler": "item_filters",
+      "location": "controller/jellyfin_compat.py:1364",
+      "method": "GET",
+      "path": "/Items/Filters2"
+    },
+    {
+      "handler": "latest_items",
+      "location": "controller/jellyfin_compat.py:1352",
+      "method": "GET",
+      "path": "/Items/Latest"
+    },
+    {
+      "handler": "user_item",
+      "location": "controller/jellyfin_compat.py:1401",
+      "method": "GET",
+      "path": "/Items/{item_id}"
+    },
+    {
+      "handler": "item_ancestors",
+      "location": "controller/jellyfin_compat.py:1442",
+      "method": "GET",
+      "path": "/Items/{item_id}/Ancestors"
+    },
+    {
+      "handler": "item_collections",
+      "location": "controller/jellyfin_compat.py:1464",
+      "method": "GET",
+      "path": "/Items/{item_id}/Collections"
+    },
+    {
+      "handler": "item_artwork",
+      "location": "controller/jellyfin_compat.py:2055",
+      "method": "GET",
+      "path": "/Items/{item_id}/Images/{image_type}"
+    },
+    {
+      "handler": "item_artwork",
+      "location": "controller/jellyfin_compat.py:2055",
+      "method": "GET",
+      "path": "/Items/{item_id}/Images/{image_type}/{image_index}"
+    },
+    {
+      "handler": "playback_info",
+      "location": "controller/jellyfin_compat.py:1489",
+      "method": "POST",
+      "path": "/Items/{item_id}/PlaybackInfo"
+    },
+    {
+      "handler": "similar_items",
+      "location": "controller/jellyfin_compat.py:1458",
+      "method": "GET",
+      "path": "/Items/{item_id}/Similar"
+    },
+    {
+      "handler": "item_theme_media",
+      "location": "controller/jellyfin_compat.py:1451",
+      "method": "GET",
+      "path": "/Items/{item_id}/ThemeMedia"
+    },
+    {
+      "handler": "playback_bitrate_test",
+      "location": "controller/jellyfin_compat.py:1178",
+      "method": "GET",
+      "path": "/Playback/BitrateTest"
+    },
+    {
+      "handler": "quick_connect_enabled",
+      "location": "controller/jellyfin_compat.py:1079",
+      "method": "GET",
+      "path": "/QuickConnect/Enabled"
+    },
+    {
+      "handler": "get_sessions",
+      "location": "controller/jellyfin_compat.py:1952",
+      "method": "GET",
+      "path": "/Sessions"
+    },
+    {
+      "handler": "session_capabilities",
+      "location": "controller/jellyfin_compat.py:1138",
+      "method": "POST",
+      "path": "/Sessions/Capabilities/Full"
+    },
+    {
+      "handler": "logout",
+      "location": "controller/jellyfin_compat.py:2123",
+      "method": "POST",
+      "path": "/Sessions/Logout"
+    },
+    {
+      "handler": "session_playing",
+      "location": "controller/jellyfin_compat.py:1996",
+      "method": "POST",
+      "path": "/Sessions/Playing"
+    },
+    {
+      "handler": "session_progress",
+      "location": "controller/jellyfin_compat.py:2009",
+      "method": "POST",
+      "path": "/Sessions/Playing/Progress"
+    },
+    {
+      "handler": "session_stopped",
+      "location": "controller/jellyfin_compat.py:2022",
+      "method": "POST",
+      "path": "/Sessions/Playing/Stopped"
+    },
+    {
+      "handler": "next_up_items",
+      "location": "controller/jellyfin_compat.py:1344",
+      "method": "GET",
+      "path": "/Shows/NextUp"
+    },
+    {
+      "handler": "studios",
+      "location": "controller/jellyfin_compat.py:1383",
+      "method": "GET",
+      "path": "/Studios"
+    },
+    {
+      "handler": "syncplay_groups",
+      "location": "controller/jellyfin_compat.py:1234",
+      "method": "GET",
+      "path": "/SyncPlay/List"
+    },
+    {
+      "handler": "system_endpoint",
+      "location": "controller/jellyfin_compat.py:1170",
+      "method": "GET",
+      "path": "/System/Endpoint"
+    },
+    {
+      "handler": "system_info",
+      "location": "controller/jellyfin_compat.py:1089",
+      "method": "GET",
+      "path": "/System/Info"
+    },
+    {
+      "handler": "public_server_info",
+      "location": "controller/jellyfin_compat.py:1054",
+      "method": "GET",
+      "path": "/System/Info/Public"
+    },
+    {
+      "handler": "resume_items",
+      "location": "controller/jellyfin_compat.py:1319",
+      "method": "GET",
+      "path": "/UserItems/Resume"
+    },
+    {
+      "handler": "item_user_data",
+      "location": "controller/jellyfin_compat.py:1472",
+      "method": "GET",
+      "path": "/UserItems/{item_id}/UserData"
+    },
+    {
+      "handler": "all_user_views",
+      "location": "controller/jellyfin_compat.py:1225",
+      "method": "GET",
+      "path": "/UserViews"
+    },
+    {
+      "handler": "authenticate_by_name",
+      "location": "controller/jellyfin_compat.py:1099",
+      "method": "POST",
+      "path": "/Users/AuthenticateByName"
+    },
+    {
+      "handler": "current_user",
+      "location": "controller/jellyfin_compat.py:1129",
+      "method": "GET",
+      "path": "/Users/Me"
+    },
+    {
+      "handler": "public_users",
+      "location": "controller/jellyfin_compat.py:1072",
+      "method": "GET",
+      "path": "/Users/Public"
+    },
+    {
+      "handler": "authenticate_by_name",
+      "location": "controller/jellyfin_compat.py:1099",
+      "method": "POST",
+      "path": "/Users/authenticatebyname"
+    },
+    {
+      "handler": "get_user",
+      "location": "controller/jellyfin_compat.py:1195",
+      "method": "GET",
+      "path": "/Users/{user_id}"
+    },
+    {
+      "handler": "user_items",
+      "location": "controller/jellyfin_compat.py:1244",
+      "method": "GET",
+      "path": "/Users/{user_id}/Items"
+    },
+    {
+      "handler": "user_item",
+      "location": "controller/jellyfin_compat.py:1401",
+      "method": "GET",
+      "path": "/Users/{user_id}/Items/{item_id}"
+    },
+    {
+      "handler": "item_intros",
+      "location": "controller/jellyfin_compat.py:1420",
+      "method": "GET",
+      "path": "/Users/{user_id}/Items/{item_id}/Intros"
+    },
+    {
+      "handler": "item_user_data",
+      "location": "controller/jellyfin_compat.py:1472",
+      "method": "GET",
+      "path": "/Users/{user_id}/Items/{item_id}/UserData"
+    },
+    {
+      "handler": "user_views",
+      "location": "controller/jellyfin_compat.py:1206",
+      "method": "GET",
+      "path": "/Users/{user_id}/Views"
+    },
+    {
+      "handler": "stream_hls_asset",
+      "location": "controller/jellyfin_compat.py:1808",
+      "method": "GET",
+      "path": "/Videos/{item_id}/hls/{play_session_id}/{hls_session_id}/{asset_path}"
+    },
+    {
+      "handler": "stream_video",
+      "location": "controller/jellyfin_compat.py:1727",
+      "method": "GET",
+      "path": "/Videos/{item_id}/stream"
+    },
+    {
+      "handler": "branding_configuration",
+      "location": "controller/jellyfin_compat.py:1084",
+      "method": "GET",
+      "path": "/emby/Branding/Configuration"
+    },
+    {
+      "handler": "display_preferences",
+      "location": "controller/jellyfin_compat.py:1148",
+      "method": "GET",
+      "path": "/emby/DisplayPreferences/{preference_id}"
+    },
+    {
+      "handler": "user_items",
+      "location": "controller/jellyfin_compat.py:1244",
+      "method": "GET",
+      "path": "/emby/Items"
+    },
+    {
+      "handler": "item_filters",
+      "location": "controller/jellyfin_compat.py:1364",
+      "method": "GET",
+      "path": "/emby/Items/Filters"
+    },
+    {
+      "handler": "item_filters",
+      "location": "controller/jellyfin_compat.py:1364",
+      "method": "GET",
+      "path": "/emby/Items/Filters2"
+    },
+    {
+      "handler": "latest_items",
+      "location": "controller/jellyfin_compat.py:1352",
+      "method": "GET",
+      "path": "/emby/Items/Latest"
+    },
+    {
+      "handler": "user_item",
+      "location": "controller/jellyfin_compat.py:1401",
+      "method": "GET",
+      "path": "/emby/Items/{item_id}"
+    },
+    {
+      "handler": "item_ancestors",
+      "location": "controller/jellyfin_compat.py:1442",
+      "method": "GET",
+      "path": "/emby/Items/{item_id}/Ancestors"
+    },
+    {
+      "handler": "item_collections",
+      "location": "controller/jellyfin_compat.py:1464",
+      "method": "GET",
+      "path": "/emby/Items/{item_id}/Collections"
+    },
+    {
+      "handler": "item_artwork",
+      "location": "controller/jellyfin_compat.py:2055",
+      "method": "GET",
+      "path": "/emby/Items/{item_id}/Images/{image_type}"
+    },
+    {
+      "handler": "item_artwork",
+      "location": "controller/jellyfin_compat.py:2055",
+      "method": "GET",
+      "path": "/emby/Items/{item_id}/Images/{image_type}/{image_index}"
+    },
+    {
+      "handler": "playback_info",
+      "location": "controller/jellyfin_compat.py:1489",
+      "method": "POST",
+      "path": "/emby/Items/{item_id}/PlaybackInfo"
+    },
+    {
+      "handler": "similar_items",
+      "location": "controller/jellyfin_compat.py:1458",
+      "method": "GET",
+      "path": "/emby/Items/{item_id}/Similar"
+    },
+    {
+      "handler": "item_theme_media",
+      "location": "controller/jellyfin_compat.py:1451",
+      "method": "GET",
+      "path": "/emby/Items/{item_id}/ThemeMedia"
+    },
+    {
+      "handler": "playback_bitrate_test",
+      "location": "controller/jellyfin_compat.py:1178",
+      "method": "GET",
+      "path": "/emby/Playback/BitrateTest"
+    },
+    {
+      "handler": "quick_connect_enabled",
+      "location": "controller/jellyfin_compat.py:1079",
+      "method": "GET",
+      "path": "/emby/QuickConnect/Enabled"
+    },
+    {
+      "handler": "get_sessions",
+      "location": "controller/jellyfin_compat.py:1952",
+      "method": "GET",
+      "path": "/emby/Sessions"
+    },
+    {
+      "handler": "session_capabilities",
+      "location": "controller/jellyfin_compat.py:1138",
+      "method": "POST",
+      "path": "/emby/Sessions/Capabilities/Full"
+    },
+    {
+      "handler": "logout",
+      "location": "controller/jellyfin_compat.py:2123",
+      "method": "POST",
+      "path": "/emby/Sessions/Logout"
+    },
+    {
+      "handler": "session_playing",
+      "location": "controller/jellyfin_compat.py:1996",
+      "method": "POST",
+      "path": "/emby/Sessions/Playing"
+    },
+    {
+      "handler": "session_progress",
+      "location": "controller/jellyfin_compat.py:2009",
+      "method": "POST",
+      "path": "/emby/Sessions/Playing/Progress"
+    },
+    {
+      "handler": "session_stopped",
+      "location": "controller/jellyfin_compat.py:2022",
+      "method": "POST",
+      "path": "/emby/Sessions/Playing/Stopped"
+    },
+    {
+      "handler": "next_up_items",
+      "location": "controller/jellyfin_compat.py:1344",
+      "method": "GET",
+      "path": "/emby/Shows/NextUp"
+    },
+    {
+      "handler": "studios",
+      "location": "controller/jellyfin_compat.py:1383",
+      "method": "GET",
+      "path": "/emby/Studios"
+    },
+    {
+      "handler": "syncplay_groups",
+      "location": "controller/jellyfin_compat.py:1234",
+      "method": "GET",
+      "path": "/emby/SyncPlay/List"
+    },
+    {
+      "handler": "system_endpoint",
+      "location": "controller/jellyfin_compat.py:1170",
+      "method": "GET",
+      "path": "/emby/System/Endpoint"
+    },
+    {
+      "handler": "system_info",
+      "location": "controller/jellyfin_compat.py:1089",
+      "method": "GET",
+      "path": "/emby/System/Info"
+    },
+    {
+      "handler": "public_server_info",
+      "location": "controller/jellyfin_compat.py:1054",
+      "method": "GET",
+      "path": "/emby/System/Info/Public"
+    },
+    {
+      "handler": "resume_items",
+      "location": "controller/jellyfin_compat.py:1319",
+      "method": "GET",
+      "path": "/emby/UserItems/Resume"
+    },
+    {
+      "handler": "item_user_data",
+      "location": "controller/jellyfin_compat.py:1472",
+      "method": "GET",
+      "path": "/emby/UserItems/{item_id}/UserData"
+    },
+    {
+      "handler": "all_user_views",
+      "location": "controller/jellyfin_compat.py:1225",
+      "method": "GET",
+      "path": "/emby/UserViews"
+    },
+    {
+      "handler": "authenticate_by_name",
+      "location": "controller/jellyfin_compat.py:1099",
+      "method": "POST",
+      "path": "/emby/Users/AuthenticateByName"
+    },
+    {
+      "handler": "current_user",
+      "location": "controller/jellyfin_compat.py:1129",
+      "method": "GET",
+      "path": "/emby/Users/Me"
+    },
+    {
+      "handler": "public_users",
+      "location": "controller/jellyfin_compat.py:1072",
+      "method": "GET",
+      "path": "/emby/Users/Public"
+    },
+    {
+      "handler": "authenticate_by_name",
+      "location": "controller/jellyfin_compat.py:1099",
+      "method": "POST",
+      "path": "/emby/Users/authenticatebyname"
+    },
+    {
+      "handler": "get_user",
+      "location": "controller/jellyfin_compat.py:1195",
+      "method": "GET",
+      "path": "/emby/Users/{user_id}"
+    },
+    {
+      "handler": "user_items",
+      "location": "controller/jellyfin_compat.py:1244",
+      "method": "GET",
+      "path": "/emby/Users/{user_id}/Items"
+    },
+    {
+      "handler": "user_item",
+      "location": "controller/jellyfin_compat.py:1401",
+      "method": "GET",
+      "path": "/emby/Users/{user_id}/Items/{item_id}"
+    },
+    {
+      "handler": "item_intros",
+      "location": "controller/jellyfin_compat.py:1420",
+      "method": "GET",
+      "path": "/emby/Users/{user_id}/Items/{item_id}/Intros"
+    },
+    {
+      "handler": "item_user_data",
+      "location": "controller/jellyfin_compat.py:1472",
+      "method": "GET",
+      "path": "/emby/Users/{user_id}/Items/{item_id}/UserData"
+    },
+    {
+      "handler": "user_views",
+      "location": "controller/jellyfin_compat.py:1206",
+      "method": "GET",
+      "path": "/emby/Users/{user_id}/Views"
+    },
+    {
+      "handler": "stream_hls_asset",
+      "location": "controller/jellyfin_compat.py:1808",
+      "method": "GET",
+      "path": "/emby/Videos/{item_id}/hls/{play_session_id}/{hls_session_id}/{asset_path}"
+    },
+    {
+      "handler": "stream_video",
+      "location": "controller/jellyfin_compat.py:1727",
+      "method": "GET",
+      "path": "/emby/Videos/{item_id}/stream"
+    },
+    {
+      "handler": "public_users",
+      "location": "controller/jellyfin_compat.py:1072",
+      "method": "GET",
+      "path": "/users/public"
+    }
+  ],
+  "schema": "org.ozma.controller-migration.media-m0-inventory/1"
+}

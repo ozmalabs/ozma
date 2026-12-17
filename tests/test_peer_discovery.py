@@ -36,7 +36,9 @@ def _ip_bytes(ip: str = "192.168.1.10") -> bytes:
     return socket.inet_aton(ip)
 
 
-def _mock_service_info(name: str, ip: str, api_port: int, ctrl_id: str) -> MagicMock:
+def _mock_service_info(
+    name: str, ip: str, api_port: int, ctrl_id: str, api_origin: str | None = None,
+) -> MagicMock:
     info = MagicMock()
     info.name = name
     info.addresses = [_ip_bytes(ip)]
@@ -45,6 +47,8 @@ def _mock_service_info(name: str, ip: str, api_port: int, ctrl_id: str) -> Magic
         b"controller_id": ctrl_id.encode(),
         b"version": b"1",
     }
+    if api_origin is not None:
+        info.properties[b"api_origin"] = api_origin.encode()
     info.async_request = AsyncMock(return_value=True)
     return info
 
@@ -213,6 +217,51 @@ class TestDiscoveryPeerBrowser:
         assert found[0]["id"] == "ctrl-abc"
         assert found[0]["host"] == "10.0.0.5"
         assert found[0]["api_port"] == 7380
+        assert found[0]["base_url"] == "http://10.0.0.5:7380"
+
+    @pytest.mark.asyncio
+    async def test_resolve_peer_uses_advertised_https_origin(self):
+        svc = _discovery()
+        found: list[dict] = []
+
+        async def on_found(info): found.append(info)
+        svc._on_peer_found = on_found
+        mock_info = _mock_service_info(
+            name="ctrl-abc._ozma-ctrl._tcp.local.",
+            ip="10.0.0.5",
+            api_port=7380,
+            ctrl_id="ctrl-abc",
+            api_origin="https://ozma.example.test",
+        )
+
+        from zeroconf.asyncio import AsyncServiceInfo as _ASI
+        with patch("zeroconf.asyncio.AsyncServiceInfo", return_value=mock_info):
+            await svc._resolve_peer(MagicMock(), "ctrl-abc._ozma-ctrl._tcp.local.")
+
+        assert len(found) == 1
+        assert found[0]["host"] == "10.0.0.5"
+        assert found[0]["api_port"] == 7380
+        assert found[0]["base_url"] == "https://ozma.example.test"
+
+    @pytest.mark.asyncio
+    async def test_resolve_peer_rejects_invalid_advertised_origin(self):
+        svc = _discovery()
+        found: list[dict] = []
+
+        async def on_found(info): found.append(info)
+        svc._on_peer_found = on_found
+        mock_info = _mock_service_info(
+            name="ctrl-abc._ozma-ctrl._tcp.local.",
+            ip="10.0.0.5",
+            api_port=7380,
+            ctrl_id="ctrl-abc",
+            api_origin="http://ozma.example.test",
+        )
+
+        with patch("zeroconf.asyncio.AsyncServiceInfo", return_value=mock_info):
+            await svc._resolve_peer(MagicMock(), "ctrl-abc._ozma-ctrl._tcp.local.")
+
+        assert found == []
 
     @pytest.mark.asyncio
     async def test_resolve_peer_skips_self(self):

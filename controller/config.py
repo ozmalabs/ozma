@@ -3,6 +3,8 @@ from dataclasses import dataclass, field
 import json
 import os
 
+from api_origin import parse_https_origin
+
 
 def parse_ice_servers(raw: str) -> list[dict]:
     """Parse ``OZMA_WEBRTC_ICE_SERVERS`` into browser ``iceServers`` entries.
@@ -65,6 +67,8 @@ class Config:
     # API server
     api_host: str = "0.0.0.0"
     api_port: int = 7380
+    # Optional HTTPS reverse-proxy origin advertised to discovered controllers.
+    api_public_origin: str = ""
 
     # Node communication
     node_port: int = 7331
@@ -177,6 +181,11 @@ class Config:
         return cls(
             api_host=os.environ.get("OZMA_API_HOST", "0.0.0.0"),
             api_port=int(os.environ.get("OZMA_API_PORT", "7380")),
+            api_public_origin=(
+                parse_https_origin(os.environ["OZMA_API_PUBLIC_ORIGIN"])
+                if os.environ.get("OZMA_API_PUBLIC_ORIGIN", "").strip()
+                else ""
+            ),
             node_port=int(os.environ.get("OZMA_NODE_PORT", "7331")),
             node_api_token=os.environ.get("OZMA_NODE_API_TOKEN", ""),
             node_token_store=os.environ.get("OZMA_NODE_TOKEN_STORE", ""),

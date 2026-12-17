@@ -1,0 +1,76 @@
+{
+  "controller_inventory_sha256": "f1c5021806f7c2fcc98ee5a10deddd07df59c7c36042c3ae66db1ac95d483b07",
+  "durable_session": {
+    "cross_principal_read_denied": true,
+    "grant_id_after_reopen": "m0-hls-grant",
+    "media_bytes_persisted_in_index": false,
+    "offer_id_after_reopen": "m0-hls-offer",
+    "package_bytes_after_reopen": 60275,
+    "reserved_and_published": true,
+    "state_after_index_reopen": "ready"
+  },
+  "fixture_set": "synthetic-successful-hls-vod",
+  "input": {
+    "audio_codec": "aac",
+    "duration_seconds": 2,
+    "encoder": "libx264",
+    "height": 240,
+    "maximum_variants": 1,
+    "segment_seconds": 2,
+    "video_codec": "h264",
+    "width": 320
+  },
+  "package": {
+    "duration_seconds": 2.0,
+    "ffmpeg_revision": "6.1.1-3ubuntu5+9ce15aba953e8eda",
+    "master_playlist": [
+      "#EXTM3U",
+      "#EXT-X-VERSION:6",
+      "#EXT-X-STREAM-INF:BANDWIDTH=510400,RESOLUTION=320x240,CODECS=\"avc1.64000c,mp4a.40.2\"",
+      "240p/index.m3u8",
+      ""
+    ],
+    "private_published_tree": true,
+    "published": true,
+    "segment_seconds": 2,
+    "source_revision": "fixture-source-revision-1",
+    "source_sha256_verified": true,
+    "total_bytes": 60275,
+    "variant": {
+      "audio_language": null,
+      "audio_stream_index": 1,
+      "name": "240p",
+      "segment_count": 1,
+      "segment_durations": [
+        2.0
+      ],
+      "segment_sizes": [
+        59972
+      ],
+      "target_height": 240
+    },
+    "variant_playlist": [
+      "#EXTM3U",
+      "#EXT-X-VERSION:6",
+      "#EXT-X-TARGETDURATION:2",
+      "#EXT-X-MEDIA-SEQUENCE:0",
+      "#EXT-X-PLAYLIST-TYPE:VOD",
+      "#EXT-X-INDEPENDENT-SEGMENTS",
+      "#EXTINF:2.000000,",
+      "segment_00000.ts",
+      "#EXT-X-ENDLIST"
+    ]
+  },
+  "restart_cleanup": {
+    "abandoned_build_removed_after_30_minutes": true,
+    "cleanup_triggers": [
+      "API startup",
+      "next HLS create"
+    ],
+    "expired_session_and_package_removed_at_startup": true,
+    "path_rebind_survives": false,
+    "ready_session_expired_and_package_removed": true,
+    "ready_session_survived_reopen_before_expiry": true
+  },
+  "schema": "org.ozma.controller-migration.media-m0-fixtures/1"
+}

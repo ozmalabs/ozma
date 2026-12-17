@@ -90,6 +90,11 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
+try:
+    from .gpu_order import nvenc_child_environment
+except ImportError:  # direct module execution from controller/
+    from gpu_order import nvenc_child_environment
+
 log = logging.getLogger("ozma.codecs")
 
 
@@ -109,6 +114,11 @@ class CodecConfig:
     max_width: int = 0             # 0 = no scaling
     max_fps: int = 0               # 0 = no cap
     hw_accel: str = "auto"         # auto, nvenc, vaapi, qsv, v4l2m2m, software
+    gpu_index: int = 0              # CUDA PCI-order index used by NVENC
+
+    def __post_init__(self) -> None:
+        if isinstance(self.gpu_index, bool) or not isinstance(self.gpu_index, int) or self.gpu_index < 0:
+            raise ValueError("gpu_index must be a nonnegative integer")
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -117,6 +127,7 @@ class CodecConfig:
             "profile": self.profile, "keyint": self.keyint,
             "bframes": self.bframes, "latency_mode": self.latency_mode,
             "hw_accel": self.hw_accel, "max_width": self.max_width,
+            "gpu_index": self.gpu_index,
         }
 
     @classmethod
@@ -246,8 +257,13 @@ class CodecManager:
                    "-vf", "format=nv12,hwupload",
                    "-frames:v", "1"]
         cmd.extend(["-c:v", codec, "-f", "null", "-"])
+        if codec.endswith("_nvenc"):
+            cmd[-3:-3] = ["-gpu", "0"]
         try:
-            return subprocess.run(cmd, capture_output=True, timeout=10).returncode == 0
+            return subprocess.run(
+                cmd, capture_output=True, timeout=10,
+                env=nvenc_child_environment(codec),
+            ).returncode == 0
         except Exception:
             return False
 
@@ -289,6 +305,8 @@ class CodecManager:
 
         # Build flags
         flags = list(preset_flags)
+        if variant["codec"].endswith("_nvenc"):
+            flags.extend(["-gpu", str(cfg.gpu_index)])
         if cfg.quality >= 0 and "crf" not in str(preset_flags):
             if "nvenc" in variant["codec"]:
                 flags.extend(["-cq", str(cfg.quality)])
@@ -558,11 +576,14 @@ async def _probe_encoder_async(
             "-f", "lavfi", "-i", "color=black:size=64x64:rate=1",
             "-frames:v", "1", "-c:v", codec, "-f", "null", "-",
         ]
+    if codec.endswith("_nvenc"):
+        cmd[-3:-3] = ["-gpu", "0"]
     try:
         proc = await asyncio.create_subprocess_exec(
             *cmd,
             stdout=asyncio.subprocess.DEVNULL,
             stderr=asyncio.subprocess.DEVNULL,
+            env=nvenc_child_environment(codec),
         )
         try:
             await asyncio.wait_for(proc.wait(), timeout=12.0)

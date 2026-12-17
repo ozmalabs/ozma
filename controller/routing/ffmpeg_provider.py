@@ -48,12 +48,18 @@ class FfmpegBuildInventory:
         ).encode()
         return f"{self.version}+{hashlib.sha256(payload).hexdigest()[:16]}"
 
+    @property
+    def execution_instance_id(self) -> str:
+        """Identify this concrete executable path and inventory revision."""
+        return f"ffmpeg:{self.ffmpeg_path}:{self.revision}"
+
     def to_dict(self) -> dict:
         return {
             "ffmpeg_path": self.ffmpeg_path,
             "ffprobe_path": self.ffprobe_path,
             "version": self.version,
             "revision": self.revision,
+            "execution_instance_id": self.execution_instance_id,
             "configuration": list(self.configuration),
             "encoders": list(self.encoders),
             "decoders": list(self.decoders),
@@ -67,6 +73,29 @@ def _resolve_binary(explicit: str | None, env_name: str, fallback: str) -> str:
     return found or value
 
 
+def _parse_listing(output: str, *, listing: str) -> tuple[str, ...]:
+    """Parse capability tables across FFmpeg's two/three-column flag layouts.
+
+    Encoder/decoder flags have appeared in different widths across builds;
+    filter flags are shorter. Legend rows and headings deliberately do not
+    count as capabilities. An empty/unrecognized table is an inventory error,
+    never evidence that a requested capability is absent.
+    """
+    if listing not in {"encoders", "decoders", "filters"}:
+        raise ValueError(f"Unsupported FFmpeg inventory table: {listing}")
+    allowed = r"[A-Z.]" if listing in {"encoders", "decoders"} else r"[TSC.]"
+    maximum = 7 if listing in {"encoders", "decoders"} else 3
+    pattern = re.compile(rf"^\s*({allowed}{{2,{maximum}}})\s+([A-Za-z0-9_-]+)(?:\s+.+)?$")
+    names = {
+        match[2]
+        for line in output.splitlines()
+        if (match := pattern.match(line))
+    }
+    if not names:
+        raise FfmpegDiscoveryError(f"FFmpeg returned an empty or unrecognized {listing} inventory.")
+    return tuple(sorted(names))
+
+
 def _listing(binary: str, command: str, *, timeout_seconds: float) -> tuple[str, ...]:
     try:
         output = run_bounded_output(
@@ -77,12 +106,7 @@ def _listing(binary: str, command: str, *, timeout_seconds: float) -> tuple[str,
         ).decode("utf-8", errors="replace")
     except (OSError, ProbeError) as exc:
         raise FfmpegDiscoveryError(f"Could not inventory FFmpeg {command}.") from exc
-    names = []
-    pattern = re.compile(r"^\s*[A-Z.]{6}\s+([A-Za-z0-9_]+)\s+")
-    for line in output.splitlines():
-        if match := pattern.match(line):
-            names.append(match[1])
-    return tuple(sorted(set(names)))
+    return _parse_listing(output, listing=command.removeprefix("-"))
 
 
 def _filters(binary: str, *, timeout_seconds: float) -> tuple[str, ...]:
@@ -95,12 +119,7 @@ def _filters(binary: str, *, timeout_seconds: float) -> tuple[str, ...]:
         ).decode("utf-8", errors="replace")
     except (OSError, ProbeError) as exc:
         raise FfmpegDiscoveryError("Could not inventory FFmpeg filters.") from exc
-    names = []
-    pattern = re.compile(r"^\s*[TSC.]{3}\s+([A-Za-z0-9_]+)\s+")
-    for line in output.splitlines():
-        if match := pattern.match(line):
-            names.append(match[1])
-    return tuple(sorted(set(names)))
+    return _parse_listing(output, listing="filters")
 
 
 def discover_ffmpeg_build(

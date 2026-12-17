@@ -1,0 +1,585 @@
+{
+  "cases": [
+    {
+      "id": "radarr.matching-queue-eta",
+      "input": {
+        "matching_tmdb_id": 20,
+        "status": "downloading",
+        "timeleft": "00:08:00"
+      },
+      "method": "media.radarr.download_status",
+      "operation": "read_job",
+      "provider": "radarr",
+      "request": [
+        {
+          "method": "GET",
+          "path": "/api/v3/queue",
+          "query": {
+            "includeMovie": [
+              "true"
+            ],
+            "page": [
+              "1"
+            ],
+            "pageSize": [
+              "100"
+            ]
+          }
+        }
+      ],
+      "result": [
+        "eta:10",
+        "Radarr estimates the download will finish in about 10 minutes, plus time for Jellyfin to add it."
+      ],
+      "rpc_request": {
+        "tmdb_id": 20
+      },
+      "rpc_response": {
+        "message": "Radarr estimates the download will finish in about 10 minutes, plus time for Jellyfin to add it.",
+        "state": "eta:10"
+      },
+      "rpc_response_mapping": "Python (state, message) tuple to the typed RPC object"
+    },
+    {
+      "id": "radarr.complete-read-no-match",
+      "input": {
+        "complete_queue": true,
+        "matching_tmdb_id_present": false
+      },
+      "method": "media.radarr.download_status",
+      "operation": "read_job",
+      "provider": "radarr",
+      "request": [
+        {
+          "method": "GET",
+          "path": "/api/v3/queue",
+          "query": {
+            "includeMovie": [
+              "true"
+            ],
+            "page": [
+              "1"
+            ],
+            "pageSize": [
+              "100"
+            ]
+          }
+        }
+      ],
+      "result": [
+        "not_found",
+        "A complete Radarr queue read did not contain this movie."
+      ],
+      "rpc_request": {
+        "tmdb_id": 20
+      },
+      "rpc_response": {
+        "message": "A complete Radarr queue read did not contain this movie.",
+        "state": "not_found"
+      },
+      "rpc_response_mapping": "Python (state, message) tuple to the typed RPC object"
+    },
+    {
+      "id": "radarr.paged-complete-read-no-match",
+      "input": {
+        "matching_tmdb_id_present": false,
+        "records_returned": 120,
+        "total_records": 120
+      },
+      "method": "media.radarr.download_status",
+      "operation": "read_job",
+      "provider": "radarr",
+      "request": [
+        {
+          "method": "GET",
+          "path": "/api/v3/queue",
+          "query": {
+            "includeMovie": [
+              "true"
+            ],
+            "page": [
+              "1"
+            ],
+            "pageSize": [
+              "100"
+            ]
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/v3/queue",
+          "query": {
+            "includeMovie": [
+              "true"
+            ],
+            "page": [
+              "2"
+            ],
+            "pageSize": [
+              "100"
+            ]
+          }
+        }
+      ],
+      "result": [
+        "not_found",
+        "A complete Radarr queue read did not contain this movie."
+      ],
+      "rpc_request": {
+        "tmdb_id": 20
+      },
+      "rpc_response": {
+        "message": "A complete Radarr queue read did not contain this movie.",
+        "state": "not_found"
+      },
+      "rpc_response_mapping": "Python (state, message) tuple to the typed RPC object"
+    },
+    {
+      "id": "radarr.full-page-without-total-is-incomplete",
+      "input": {
+        "matching_tmdb_id_present": false,
+        "records_returned": 100,
+        "total_records": null
+      },
+      "method": "media.radarr.download_status",
+      "operation": "read_job",
+      "provider": "radarr",
+      "request": [
+        {
+          "method": "GET",
+          "path": "/api/v3/queue",
+          "query": {
+            "includeMovie": [
+              "true"
+            ],
+            "page": [
+              "1"
+            ],
+            "pageSize": [
+              "100"
+            ]
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/v3/queue",
+          "query": {
+            "includeMovie": [
+              "true"
+            ],
+            "page": [
+              "2"
+            ],
+            "pageSize": [
+              "100"
+            ]
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/v3/queue",
+          "query": {
+            "includeMovie": [
+              "true"
+            ],
+            "page": [
+              "3"
+            ],
+            "pageSize": [
+              "100"
+            ]
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/v3/queue",
+          "query": {
+            "includeMovie": [
+              "true"
+            ],
+            "page": [
+              "4"
+            ],
+            "pageSize": [
+              "100"
+            ]
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/v3/queue",
+          "query": {
+            "includeMovie": [
+              "true"
+            ],
+            "page": [
+              "5"
+            ],
+            "pageSize": [
+              "100"
+            ]
+          }
+        }
+      ],
+      "result": [
+        "incomplete",
+        "Radarr returned a partial queue read; absence is not established."
+      ],
+      "rpc_request": {
+        "tmdb_id": 20
+      },
+      "rpc_response": {
+        "message": "Radarr returned a partial queue read; absence is not established.",
+        "state": "incomplete"
+      },
+      "rpc_response_mapping": "Python (state, message) tuple to the typed RPC object"
+    },
+    {
+      "id": "radarr.match-on-second-page",
+      "input": {
+        "matching_tmdb_id": 20,
+        "page": 2,
+        "total_records": 120
+      },
+      "method": "media.radarr.download_status",
+      "operation": "read_job",
+      "provider": "radarr",
+      "request": [
+        {
+          "method": "GET",
+          "path": "/api/v3/queue",
+          "query": {
+            "includeMovie": [
+              "true"
+            ],
+            "page": [
+              "1"
+            ],
+            "pageSize": [
+              "100"
+            ]
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/v3/queue",
+          "query": {
+            "includeMovie": [
+              "true"
+            ],
+            "page": [
+              "2"
+            ],
+            "pageSize": [
+              "100"
+            ]
+          }
+        }
+      ],
+      "result": [
+        "eta:10",
+        "Radarr estimates the download will finish in about 10 minutes, plus time for Jellyfin to add it."
+      ],
+      "rpc_request": {
+        "tmdb_id": 20
+      },
+      "rpc_response": {
+        "message": "Radarr estimates the download will finish in about 10 minutes, plus time for Jellyfin to add it.",
+        "state": "eta:10"
+      },
+      "rpc_response_mapping": "Python (state, message) tuple to the typed RPC object"
+    },
+    {
+      "id": "radarr.pagination-page-bound",
+      "input": {
+        "matching_tmdb_id_present": false,
+        "max_pages": 5,
+        "total_records": 1000
+      },
+      "method": "media.radarr.download_status",
+      "operation": "read_job",
+      "provider": "radarr",
+      "request": [
+        {
+          "method": "GET",
+          "path": "/api/v3/queue",
+          "query": {
+            "includeMovie": [
+              "true"
+            ],
+            "page": [
+              "1"
+            ],
+            "pageSize": [
+              "100"
+            ]
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/v3/queue",
+          "query": {
+            "includeMovie": [
+              "true"
+            ],
+            "page": [
+              "2"
+            ],
+            "pageSize": [
+              "100"
+            ]
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/v3/queue",
+          "query": {
+            "includeMovie": [
+              "true"
+            ],
+            "page": [
+              "3"
+            ],
+            "pageSize": [
+              "100"
+            ]
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/v3/queue",
+          "query": {
+            "includeMovie": [
+              "true"
+            ],
+            "page": [
+              "4"
+            ],
+            "pageSize": [
+              "100"
+            ]
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/v3/queue",
+          "query": {
+            "includeMovie": [
+              "true"
+            ],
+            "page": [
+              "5"
+            ],
+            "pageSize": [
+              "100"
+            ]
+          }
+        }
+      ],
+      "result": [
+        "incomplete",
+        "Radarr returned a partial queue read; absence is not established."
+      ],
+      "rpc_request": {
+        "tmdb_id": 20
+      },
+      "rpc_response": {
+        "message": "Radarr returned a partial queue read; absence is not established.",
+        "state": "incomplete"
+      },
+      "rpc_response_mapping": "Python (state, message) tuple to the typed RPC object"
+    },
+    {
+      "id": "radarr.queue-changed-between-pages",
+      "input": {
+        "total_records_page_1": 200,
+        "total_records_page_2": 250
+      },
+      "method": "media.radarr.download_status",
+      "operation": "read_job",
+      "provider": "radarr",
+      "request": [
+        {
+          "method": "GET",
+          "path": "/api/v3/queue",
+          "query": {
+            "includeMovie": [
+              "true"
+            ],
+            "page": [
+              "1"
+            ],
+            "pageSize": [
+              "100"
+            ]
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/v3/queue",
+          "query": {
+            "includeMovie": [
+              "true"
+            ],
+            "page": [
+              "2"
+            ],
+            "pageSize": [
+              "100"
+            ]
+          }
+        }
+      ],
+      "result": [
+        "incomplete",
+        "Radarr's queue changed during a paginated read; absence is not established."
+      ],
+      "rpc_request": {
+        "tmdb_id": 20
+      },
+      "rpc_response": {
+        "message": "Radarr's queue changed during a paginated read; absence is not established.",
+        "state": "incomplete"
+      },
+      "rpc_response_mapping": "Python (state, message) tuple to the typed RPC object"
+    },
+    {
+      "id": "radarr.matching-download-failed",
+      "input": {
+        "matching_tmdb_id": 20,
+        "tracked_download_state": "importFailed"
+      },
+      "method": "media.radarr.download_status",
+      "operation": "read_job",
+      "provider": "radarr",
+      "request": [
+        {
+          "method": "GET",
+          "path": "/api/v3/queue",
+          "query": {
+            "includeMovie": [
+              "true"
+            ],
+            "page": [
+              "1"
+            ],
+            "pageSize": [
+              "100"
+            ]
+          }
+        }
+      ],
+      "result": [
+        "blocked",
+        "The download needs attention before it can be added to Jellyfin."
+      ],
+      "rpc_request": {
+        "tmdb_id": 20
+      },
+      "rpc_response": {
+        "message": "The download needs attention before it can be added to Jellyfin.",
+        "state": "blocked"
+      },
+      "rpc_response_mapping": "Python (state, message) tuple to the typed RPC object"
+    },
+    {
+      "id": "radarr.authentication-rejected-unknown",
+      "input": {
+        "provider_response": "HTTP 401"
+      },
+      "method": "media.radarr.download_status",
+      "operation": "read_job",
+      "provider": "radarr",
+      "request": [
+        {
+          "method": "GET",
+          "path": "/api/v3/queue",
+          "query": {
+            "includeMovie": [
+              "true"
+            ],
+            "page": [
+              "1"
+            ],
+            "pageSize": [
+              "100"
+            ]
+          }
+        }
+      ],
+      "result": null,
+      "rpc_request": {
+        "tmdb_id": 20
+      },
+      "rpc_response": null,
+      "rpc_response_mapping": "Python (state, message) tuple to the typed RPC object"
+    },
+    {
+      "id": "radarr.malformed-response-unknown",
+      "input": {
+        "provider_response": "records is not an object"
+      },
+      "method": "media.radarr.download_status",
+      "operation": "read_job",
+      "provider": "radarr",
+      "request": [
+        {
+          "method": "GET",
+          "path": "/api/v3/queue",
+          "query": {
+            "includeMovie": [
+              "true"
+            ],
+            "page": [
+              "1"
+            ],
+            "pageSize": [
+              "100"
+            ]
+          }
+        }
+      ],
+      "result": null,
+      "rpc_request": {
+        "tmdb_id": 20
+      },
+      "rpc_response": null,
+      "rpc_response_mapping": "Python (state, message) tuple to the typed RPC object"
+    },
+    {
+      "id": "radarr.provider-timeout-unknown",
+      "input": {
+        "provider_response": "timeout"
+      },
+      "method": "media.radarr.download_status",
+      "operation": "read_job",
+      "provider": "radarr",
+      "request": [
+        {
+          "method": "GET",
+          "path": "/api/v3/queue",
+          "query": {
+            "includeMovie": [
+              "true"
+            ],
+            "page": [
+              "1"
+            ],
+            "pageSize": [
+              "100"
+            ]
+          }
+        }
+      ],
+      "result": null,
+      "rpc_request": {
+        "tmdb_id": 20
+      },
+      "rpc_response": null,
+      "rpc_response_mapping": "Python (state, message) tuple to the typed RPC object"
+    }
+  ],
+  "controller_inventory_sha256": "f1c5021806f7c2fcc98ee5a10deddd07df59c7c36042c3ae66db1ac95d483b07",
+  "fixture_set": "radarr-queue-observation",
+  "schema": "org.ozma.controller-migration.media-m0-fixtures/1"
+}

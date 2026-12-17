@@ -19,6 +19,7 @@ const Setup      = lazy(() => import('./pages/SetupPage'))
 const Help       = lazy(() => import('./pages/HelpPage'))
 const RemoteApps  = lazy(() => import('./pages/RemoteAppsPage'))
 const RemoteAppWindow = lazy(() => import('./pages/RemoteAppWindowPage'))
+const Media = lazy(() => import('./pages/MediaPage'))
 
 function PageFallback() {
   return (
@@ -45,6 +46,7 @@ export default function App() {
               <Route path="scenarios" element={<Scenarios />} />
               <Route path="audio" element={<Audio />} />
               <Route path="streaming" element={<Streaming />} />
+              <Route path="media" element={<Media />} />
               <Route path="controls" element={<Controls />} />
               <Route path="rgb" element={<RGB />} />
               <Route path="streams" element={<Streams />} />

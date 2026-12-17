@@ -108,7 +108,7 @@ class TestVideoFormat:
         assert d["codec"] == "h264"
         assert d["width"] == 1920
         assert d["framerate"] == 60.0
-        assert d["schema_version"] == 2
+        assert d["schema_version"] == 3
         assert "hdr" not in d  # Unknown is not an SDR declaration.
 
     def test_explicit_color_and_hdr_metadata_roundtrip(self):
@@ -128,6 +128,24 @@ class TestVideoFormat:
         assert data["matrix_coefficients"] == "bt2020nc"
         assert data["interlaced"] is False
         assert data["mastering_display"] == {"max_luminance": "1000"}
+
+    def test_dolby_vision_source_facts_roundtrip_without_inference(self):
+        vf = VideoFormat(
+            codec="hevc", hdr=True, hdr_format="dolby_vision",
+            dolby_vision_profile=5, dolby_vision_level=4,
+            dolby_vision_compatibility_id=0,
+            dolby_vision_rpu_present=None,
+            dolby_vision_base_layer_present=None,
+            dolby_vision_enhancement_layer_present=None,
+        )
+        data = vf.to_dict()
+        assert data["schema_version"] == 3
+        assert data["dolby_vision_profile"] == 5
+        assert data["dolby_vision_level"] == 4
+        assert data["dolby_vision_compatibility_id"] == 0
+        assert "dolby_vision_rpu_present" not in data
+        assert "dolby_vision_base_layer_present" not in data
+        assert "dolby_vision_enhancement_layer_present" not in data
 
     def test_explicit_sdr_is_distinct_from_unknown(self):
         assert "hdr" not in VideoFormat().to_dict()
@@ -230,6 +248,13 @@ class TestAudioFormat:
         assert data["role"] == "commentary"
         assert data["evidence"]["language"]["basis"] == "probed"
 
+    def test_to_dict(self):
+        af = AudioFormat(codec="pcm", sample_rate=96000, channels=6)
+        d = af.to_dict()
+        assert d["codec"] == "pcm"
+        assert d["sample_rate"] == 96000
+        assert d["channels"] == 6
+
 
 def test_media_presentation_preserves_independent_audio_and_subtitle_tracks():
     subtitle = SubtitleFormat(
@@ -257,13 +282,35 @@ def test_subtitle_format_rejects_unknown_kind_and_negative_stream_index():
     with pytest.raises(ValueError):
         SubtitleFormat(stream_index=-1)
 
-    def test_to_dict(self):
-        af = AudioFormat(codec="pcm", sample_rate=96000, channels=6)
-        d = af.to_dict()
-        assert d["codec"] == "pcm"
-        assert d["sample_rate"] == 96000
-        assert d["channels"] == 6
 
+def test_subtitle_format_negotiation_intersects_and_fixates_codecs():
+    source = FormatSet([FormatRange(MediaType.subtitle, subtitle_codecs=["subrip", "ass"])])
+    receiver = FormatSet([FormatRange(MediaType.subtitle, subtitle_codecs=["ass", "webvtt"])])
+
+    compatible = enumerate_formats([source, receiver])
+    selected = fixate_format(compatible, MediaType.subtitle)
+    filtered = restrict_formats(compatible, required_formats=["ass"])
+
+    assert compatible.for_media_type(MediaType.subtitle).subtitle_codecs == ["ass"]
+    assert selected.subtitle is not None and selected.subtitle.codec == "ass"
+    assert filtered.for_media_type(MediaType.subtitle).subtitle_codecs == ["ass"]
+
+
+def test_video_format_bundle_requires_unique_indexed_subtitle_tracks():
+    track = SubtitleFormat(codec="subrip", kind="text", stream_index=2)
+    bundled = Format(
+        MediaType.video, video=VideoFormat(codec="h264"),
+        subtitle_tracks=(track,), selected_subtitle_stream_index=2,
+    )
+    assert bundled.to_dict()["subtitle_tracks"][0]["stream_index"] == 2
+    assert bundled.to_dict()["selected_subtitle_stream_index"] == 2
+    with pytest.raises(ValueError, match="identify one"):
+        Format(
+            MediaType.video, video=VideoFormat(codec="h264"),
+            subtitle_tracks=(track,), selected_subtitle_stream_index=1,
+        )
+    with pytest.raises(ValueError, match="video format"):
+        Format(MediaType.audio, audio=AudioFormat(codec="aac"), subtitle_tracks=(track,))
 
 # ── HidFormat ─────────────────────────────────────────────────────────────────
 
@@ -363,6 +410,44 @@ class TestFormatRange:
         assert r is not None
         assert r.audio_sample_rates == [48000]
 
+    def test_video_intersect_rejects_disjoint_depth_and_lossiness(self):
+        depth_a = FormatRange(media_type=MediaType.video, video_codecs=["hevc"], video_bit_depths=[8])
+        depth_b = FormatRange(media_type=MediaType.video, video_codecs=["hevc"], video_bit_depths=[10])
+        lossless = FormatRange(media_type=MediaType.video, video_codecs=["hevc"], video_lossy=False)
+        lossy = FormatRange(media_type=MediaType.video, video_codecs=["hevc"], video_lossy=True)
+
+        assert depth_a.intersect(depth_b) is None
+        assert lossless.intersect(lossy) is None
+
+    def test_audio_intersect_channels_depth_and_lossiness(self):
+        channels_a = FormatRange(
+            media_type=MediaType.audio, audio_codecs=["pcm"],
+            audio_channels=NumericRange(1, 4), audio_bit_depths=[16, 24], audio_lossy=False,
+        )
+        channels_b = FormatRange(
+            media_type=MediaType.audio, audio_codecs=["pcm"],
+            audio_channels=NumericRange(2, 8), audio_bit_depths=[24, 32], audio_lossy=False,
+        )
+        result = channels_a.intersect(channels_b)
+        assert result is not None
+        assert result.audio_channels == NumericRange(2, 4)
+        assert result.audio_bit_depths == [24]
+        assert result.audio_lossy is False
+
+        disjoint_channels = FormatRange(
+            media_type=MediaType.audio, audio_codecs=["pcm"],
+            audio_channels=NumericRange(6, 8),
+        )
+        assert channels_a.intersect(disjoint_channels) is None
+
+        rates_a = FormatRange(
+            media_type=MediaType.audio, audio_codecs=["pcm"], audio_sample_rates=[48000],
+        )
+        rates_b = FormatRange(
+            media_type=MediaType.audio, audio_codecs=["pcm"], audio_sample_rates=[96000],
+        )
+        assert rates_a.intersect(rates_b) is None
+
     def test_hid_intersect_protocols(self):
         a = FormatRange(media_type=MediaType.hid,
                         hid_device_types=["keyboard"],
@@ -394,6 +479,69 @@ class TestFormatRange:
         f = Format(media_type=MediaType.video,
                    video=VideoFormat(codec="av1", framerate=30.0))
         assert not r.can_produce(f)
+
+    def test_can_produce_video_checks_declared_geometry_rate_depth_and_loss(self):
+        r = FormatRange(
+            media_type=MediaType.video,
+            video_codecs=["hevc"],
+            video_resolution=(NumericRange(1280, 3840), NumericRange(720, 2160)),
+            video_framerate=NumericRange(24, 60),
+            video_bit_depths=[10],
+            video_lossy=False,
+        )
+        supported = Format(media_type=MediaType.video, video=VideoFormat(
+            codec="hevc", width=1920, height=1080, framerate=24,
+            bit_depth=10, lossy=False,
+        ))
+        unsupported = [
+            Format(media_type=MediaType.video, video=VideoFormat(
+                codec="hevc", width=4096, height=2160, framerate=24, bit_depth=10, lossy=False,
+            )),
+            Format(media_type=MediaType.video, video=VideoFormat(
+                codec="hevc", width=1920, height=1080, framerate=61, bit_depth=10, lossy=False,
+            )),
+            Format(media_type=MediaType.video, video=VideoFormat(
+                codec="hevc", width=1920, height=1080, framerate=24, bit_depth=8, lossy=False,
+            )),
+            Format(media_type=MediaType.video, video=VideoFormat(
+                codec="hevc", width=1920, height=1080, framerate=24, bit_depth=10, lossy=True,
+            )),
+            Format(media_type=MediaType.video, video=VideoFormat(
+                codec="hevc", width=0, height=0, framerate=0, bit_depth=10, lossy=False,
+            )),
+        ]
+
+        assert r.can_produce(supported)
+        assert all(not r.can_produce(fmt) for fmt in unsupported)
+        permissive_zero_ranges = FormatRange(
+            media_type=MediaType.video,
+            video_codecs=["hevc"],
+            video_resolution=(NumericRange(0, 4096), NumericRange(0, 2160)),
+            video_framerate=NumericRange(0, 120),
+        )
+        assert not permissive_zero_ranges.can_produce(Format(
+            media_type=MediaType.video,
+            video=VideoFormat(codec="hevc", width=0, height=0, framerate=0),
+        ))
+
+    def test_can_produce_audio_checks_channels_depth_and_loss(self):
+        r = FormatRange(
+            media_type=MediaType.audio,
+            audio_codecs=["pcm"],
+            audio_sample_rates=[48000],
+            audio_channels=NumericRange(2, 6),
+            audio_bit_depths=[24],
+            audio_lossy=False,
+        )
+        supported = Format(media_type=MediaType.audio, audio=AudioFormat(
+            codec="pcm", sample_rate=48000, channels=6, bit_depth=24, lossy=False,
+        ))
+        unsupported = Format(media_type=MediaType.audio, audio=AudioFormat(
+            codec="pcm", sample_rate=48000, channels=8, bit_depth=24, lossy=False,
+        ))
+
+        assert r.can_produce(supported)
+        assert not r.can_produce(unsupported)
 
 
 # ── FormatSet ─────────────────────────────────────────────────────────────────

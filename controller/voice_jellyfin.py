@@ -6,6 +6,7 @@ import re
 from yarl import URL
 
 from .intent_fulfillment import Result, Status
+from .jellyfin_auth import jellyfin_authorization_header
 from .media_router import MediaRouter, MediaRouterConfig, MediaRouterError, _norm
 from .voice_display import PlaybackRejected, play
 from .voice_intent import IntentError, choose_candidate
@@ -131,7 +132,7 @@ async def play_movie_result(
         stream = str(url.with_path(f"/Videos/{movie.id}/stream").with_query(Static="true", MediaSourceId=variant.id))
         try:
             kwargs = {} if replace else {"replace": False}
-            await play(socket, stream, f'MediaBrowser Token="{token}"', **kwargs)
+            await play(socket, stream, jellyfin_authorization_header(token), **kwargs)
         except PlaybackRejected:
             continue
         quality = " in lower resolution" if variant.height < preferred_height else ""

@@ -60,8 +60,10 @@ class Constraints:
     max_jitter_ms: float | None = None
     max_hops: int | None = None
     max_conversions: int | None = None
+    max_quality_loss: float | None = None
     required_formats: list[str] = field(default_factory=list)
     forbidden_formats: list[str] = field(default_factory=list)
+    required_media_properties: dict[str, Any] = field(default_factory=dict)
     encryption: EncryptionRequirement = EncryptionRequirement.none
     # Minimum device assurance level for every device in the pipeline.
     # 0=any (default), 1=software-protected, 2=hardware-bound, 3=hardware-attested.
@@ -77,8 +79,10 @@ class Constraints:
             "max_jitter_ms": self.max_jitter_ms,
             "max_hops": self.max_hops,
             "max_conversions": self.max_conversions,
+            "max_quality_loss": self.max_quality_loss,
             "required_formats": list(self.required_formats),
             "forbidden_formats": list(self.forbidden_formats),
+            "required_media_properties": dict(self.required_media_properties),
             "encryption": self.encryption.value,
             "min_assurance_level": self.min_assurance_level,
         }
@@ -108,6 +112,11 @@ class Constraints:
             EncryptionRequirement.none: 0,
         }
         enc = max([self.encryption, other.encryption], key=lambda e: _enc_rank[e])
+        media_properties = dict(self.required_media_properties)
+        for name, value in other.required_media_properties.items():
+            if name in media_properties and media_properties[name] != value:
+                raise ValueError(f"Conflicting hard media property requirement: {name}.")
+            media_properties[name] = value
 
         return Constraints(
             max_latency_ms=_min(self.max_latency_ms, other.max_latency_ms),
@@ -117,8 +126,10 @@ class Constraints:
             max_jitter_ms=_min(self.max_jitter_ms, other.max_jitter_ms),
             max_hops=_min(self.max_hops, other.max_hops),
             max_conversions=_min(self.max_conversions, other.max_conversions),
+            max_quality_loss=_min(self.max_quality_loss, other.max_quality_loss),
             required_formats=list(set(self.required_formats) | set(other.required_formats)),
             forbidden_formats=list(set(self.forbidden_formats) | set(other.forbidden_formats)),
+            required_media_properties=media_properties,
             encryption=enc,
             # Higher assurance requirement wins (stricter)
             min_assurance_level=max(self.min_assurance_level, other.min_assurance_level),

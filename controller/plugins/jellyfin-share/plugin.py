@@ -27,6 +27,8 @@ import logging
 import re
 from typing import Any
 
+from controller.jellyfin_auth import jellyfin_authorization_header
+
 log = logging.getLogger("ozma.plugins.jellyfin-share")
 
 # API paths that grantees are allowed to access (read-only media consumption)
@@ -120,9 +122,8 @@ class JellyfinShareFilter:
         # Inject the scoped Jellyfin auth token
         metadata = self._grant_metadata.get(grant.id)
         if metadata and metadata.get("jf_token"):
-            # Jellyfin accepts auth via X-Emby-Token header or query param
             request.state.inject_headers = {
-                "X-Emby-Token": metadata["jf_token"],
+                "Authorization": jellyfin_authorization_header(metadata["jf_token"]),
             }
             # Rewrite user ID in path if the path references a user
             jf_user_id = metadata.get("jf_user_id", "")
@@ -172,7 +173,7 @@ class JellyfinShareFilter:
                 resp = await client.post(
                     f"{base_url}/Users/New",
                     json={"Name": username, "Password": password},
-                    headers={"X-Emby-Token": admin_key},
+                    headers={"Authorization": jellyfin_authorization_header(admin_key)},
                 )
                 if resp.status_code not in (200, 201):
                     log.error("Failed to create Jellyfin user %s: %d %s",
@@ -208,7 +209,7 @@ class JellyfinShareFilter:
                 await client.post(
                     f"{base_url}/Users/{jf_user_id}/Policy",
                     json=policy,
-                    headers={"X-Emby-Token": admin_key},
+                    headers={"Authorization": jellyfin_authorization_header(admin_key)},
                 )
 
                 # 3. Authenticate as the new user to get a token
@@ -216,10 +217,7 @@ class JellyfinShareFilter:
                     f"{base_url}/Users/AuthenticateByName",
                     json={"Username": username, "Pw": password},
                     headers={
-                        "X-Emby-Authorization": (
-                            'MediaBrowser Client="Ozma", Device="Controller", '
-                            'DeviceId="ozma-share", Version="1.0.0"'
-                        ),
+                        "Authorization": jellyfin_authorization_header(),
                     },
                 )
                 if auth_resp.status_code != 200:
@@ -264,7 +262,7 @@ class JellyfinShareFilter:
             async with httpx.AsyncClient(timeout=10.0) as client:
                 resp = await client.delete(
                     f"{base_url}/Users/{jf_user_id}",
-                    headers={"X-Emby-Token": admin_key},
+                    headers={"Authorization": jellyfin_authorization_header(admin_key)},
                 )
                 if resp.status_code in (200, 204):
                     log.info("Deleted Jellyfin user %s (grant %s revoked)",
