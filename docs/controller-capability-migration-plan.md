@@ -1093,11 +1093,18 @@ routes, C6, or G-core.
   and 11 unclassified failures. Most remaining failures exercise in-process
   Python mocks for streaming paths now returned as Rust edge-forward markers;
   one RPA screenshot failure was a real `Content-Type` header compatibility
-  bug and has a local fix awaiting a full rerun. The subsequent run at
-  `/tmp/ozma-c61-c6-gate-authoritative` was stopped at the user's request to
-  pause, after `test_state`, `test_node_token_store`, and
-  `test_node_api_token_direct`; it has no final report and is not a gate
-  result. Cached base XML is at `/tmp/ozma-c61-c6-gate-full/base`.
+  bug and has a local fix awaiting a full rerun. The subsequent full C6 run in the integrated worktree completed with 496
+passes, 37 expected refusals, 65 replaced outcomes, and one stale expectation
+(`test_metrics_poller_sends_global_token`, which passed under the core because
+the Python global token is intentionally cleared). The re-run with the cached base recorded two failures: the stale global-token
+expectation and a codec fixture whose fake `/codec` endpoint returned a
+generic success body. The expected-difference entry was removed and the fake
+endpoint now returns the codec document. A subsequent full rerun exposed
+missing node gateway adapters on AppState objects constructed by later test
+modules. `c6_plugin.app_state_init` now attaches both adapters to every state,
+filesystem was full (`tar: No space left on device`); it was not a gate result.
+It was superseded by the successful full rerun on 2026-12-17 recorded above.
+The base XML was taken from `/tmp/ozma-c61-c6-gate-full/base`.
 
   At pause, uncommitted C6.1 work in `/applications/data/projects/ozma-wt/ozma-c61`
   includes the test-loop bridge and core-token fixture adapter in
