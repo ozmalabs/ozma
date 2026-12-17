@@ -98,6 +98,7 @@ impl Capability for Viewer {
             return Ok(HttpResponse::json(200, &json!({
                 "principal": c.principal.as_ref().map(|p| p.id.as_wire().to_string()),
                 "scopes": c.scopes, "session": c.session.as_ref().map(|s| s.as_wire().to_string()),
+                "authenticated_at_ms": c.authenticated_at_ms,
                 "auth_failed": c.auth_failed,
             })));
         }
@@ -139,7 +140,7 @@ fn other_manifest() -> Value {
 
 fn manifest() -> Value {
     json!({
-        "id": "viewer", "version": "1.0.0", "contract": {"major": 1, "minor": 4},
+        "id": "viewer", "version": "1.0.0", "contract": {"major": 1, "minor": 5},
         "implementation": "rust-inproc", "origin": {"kind": "in-tree"}, "entrypoint": "viewer",
         "provides": [{"contract": "org.ozma.controller.viewer", "major": 1, "minor": 0}],
         "requires": [{"contract": CORE, "major": 1, "min_minor": 0, "methods": ["nodes.credential.open"]}],
@@ -292,7 +293,16 @@ async fn edge_forward_reaches_the_node_and_never_relays_401() {
 
     // browser_session: optional over C1's session store.
     let olga = setup.auth.users.create_user("olga", "Olga", "pw-int2", "olga@int2.example", "member").unwrap();
-    let cookie = setup.auth.sessions.create(&olga.id, "127.0.0.1");
+    let now = ozma_controller_auth::jwt::now_secs();
+    let verified_auth_time_ms = 1_700_000_000_123;
+    let cookie = setup.auth.sessions.create_with(
+        &olga.id,
+        "127.0.0.1",
+        "federated:google",
+        None,
+        Some(verified_auth_time_ms),
+        now,
+    ).0;
     let whoami = |cookie: Option<String>| {
         let mut req = http.get(format!("http://{edge}/api/v1/int2/whoami"));
         if let Some(c) = cookie {
@@ -300,10 +310,19 @@ async fn edge_forward_reaches_the_node_and_never_relays_401() {
         }
         req.send()
     };
-    let with = whoami(Some(cookie.clone())).await.unwrap().json::<Value>().await.unwrap();
+    let with = http.get(format!("http://{edge}/api/v1/int2/whoami"))
+        .header("cookie", format!("ozma_session={cookie}"))
+        .header("authenticated_at_ms", "1")
+        .send().await.unwrap().json::<Value>().await.unwrap();
     assert_eq!(with["principal"], olga.id.as_str(), "{with}");
     assert_eq!(with["session"], ozma_controller::browser_session::session_reference(&cookie));
+    assert_eq!(with["authenticated_at_ms"], verified_auth_time_ms, "client header cannot override core session evidence");
     assert!(!with.to_string().contains(&cookie), "the cookie never reaches the capability");
+    let without_evidence_cookie = setup.auth.sessions.create_with(
+        &olga.id, "127.0.0.1", "federated:google", None, None, now,
+    ).0;
+    let without_evidence = whoami(Some(without_evidence_cookie)).await.unwrap().json::<Value>().await.unwrap();
+    assert!(without_evidence["authenticated_at_ms"].is_null(), "missing evidence stays absent: {without_evidence}");
     let bad = whoami(Some("not-a-session".into())).await.unwrap().json::<Value>().await.unwrap();
     assert_eq!((bad["principal"].clone(), bad["auth_failed"].clone()), (Value::Null, json!(true)), "{bad}");
     let none = whoami(None).await.unwrap().json::<Value>().await.unwrap();

@@ -250,7 +250,7 @@ pub fn reserved_routes() -> Vec<Value> {
     r
 }
 
-/// The core's side: contract ABI 1.4 (revision 7; a worker that offers an
+/// The core's side: contract ABI 1.5 (revision 8; a worker that offers an
 /// older minor negotiates it per connection), the core contract name, the topics the
 /// core publishes (users, nodes, focus, seats) and [`reserved_routes`].
 pub fn core_descriptor() -> CoreDescriptor {
@@ -263,7 +263,7 @@ pub fn core_descriptor() -> CoreDescriptor {
         crate::core_mdns::TOPIC_MDNS_SERVICE_CHANGED,
     ]);
     CoreDescriptor::from_value(&json!({
-        "contract": {"major": 1, "minor": 4},
+        "contract": {"major": 1, "minor": 5},
         "contracts": [{"contract": "org.ozma.controller.core", "major": 1, "minor": crate::contract::CORE_MINOR}],
         "topics": topics.iter().map(|t| json!({"topic": t, "major": 1})).collect::<Vec<_>>(),
         "reserved_routes": reserved_routes()
