@@ -717,7 +717,7 @@ emits `org.ozma.controller.core.user.created` with the returned user object,
 and successful `DELETE /api/v1/users/{id}` emits
 `org.ozma.controller.core.user.deleted` with only `user_id`; the test asserts
 both exact topic/payload pairs and no extra emissions. Verified with
-`cargo test -p ozma-controller-auth user_lifecycle_routes_publish_contract_events -- --nocapture` (1 passed). This confirms the core route producer contract, not the end-to-end capability subscriber or every Python queue consumer. The legacy callback maps these core topics into the legacy `user.created`/`user.deleted` payloads and direct GraphQL fan-out; the existing event pump still carries queue copies to WebSocket and other consumers. The broader C6 event bus and consumer migration remains open.
+`cargo test -p ozma-controller-auth user_lifecycle_routes_publish_contract_events -- --nocapture` (1 passed). This confirms the core route producer contract, not the end-to-end capability subscriber or every Python queue consumer. The legacy callback maps these core topics into the legacy `user.created`/`user.deleted` payloads and direct GraphQL fan-out; the existing event pump still carries queue copies to WebSocket and other consumers.
 The X.509 mesh CA is a concrete unresolved key-owner
 cut: Python `MeshCaIssuer` still mutates the legacy PEM pair while Rust
 mesh-connect's rotate/overlap handlers mutate the C4.1 key store. Although the
