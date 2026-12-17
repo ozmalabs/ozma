@@ -986,3 +986,78 @@ fresh items, maximum poll gap 60.596 seconds, no failure, and no completed full
 scan after the baseline. `finished_at` remains null. `passed` is false; its
 scheduled full scan and 24-hour endpoint (`2026-12-17T14:10:57.734195Z` and
 `2026-12-17T20:35:25.557628Z`) were still pending. This is not a pass.
+
+**Migration-inventory count validation regression (2026-12-17):** The
+`inspect_migration_file_inventory` pagination path also used Python's
+`isinstance(value, int)` without excluding booleans, allowing `true`/`false` to
+masquerade as item counts. Added the same strict integer guard used by catalog,
+collection and placement inventory pagination, with `true` and `false` refusal
+vectors. `tests/unit/controller/test_jellyfin_catalog.py`: 41 passed in 0.74
+seconds. The Rust readiness acceptance list now mirrors the count validation guard
+for its planned parity port. Final combined verification of Jellyfin catalog,
+I5 trace and HLS encoder tests passes 55 tests in 5.36 seconds; the JSON vectors
+parse successfully. No live provider was contacted.
+
+**Viewer inventory pagination edge vectors (2026-12-17):** Added focused
+`true`/`false` JSON count refusal tests for Jellyfin collection pagination and
+viewer-visible destination-path lookup, closing the guard's currently untested
+branches without changing inherited implementation. The readiness acceptance
+list already names both surfaces. Combined verification of collection/path count
+vectors, catalog sync, I5 receipt transitions and HLS encoder behavior passes 59
+tests in 5.56 seconds; the JSON readiness vectors parse successfully. No live
+provider was contacted.
+
+**Composed I5 invalidation trace (2026-12-17):** Added a single sequential
+readiness vector and executable test covering queued work invalidated by encoder
+loss with fallback, audio destination change, and feedback withdrawal. The trace
+keeps playback owner identity/generation stable, records three cancelled deltas,
+leaves confirmed playback and effect count unchanged, refuses a later seek, and
+never reuses the stale output destination. Combined verification of both I5
+trace files, catalog sync, inventory count refusals, and HLS encoder behavior
+passes 60 tests in 5.35 seconds; I5 JSON parses successfully. This remains a
+Python reference trace, not I2 Rust resolver or host qualification. No live
+provider was contacted.
+
+**Discovery, catalog, and delivery regression recheck (2026-12-17):** The
+current focused selection of `test_discovery_fields.py`,
+`test_media_catalog_runtime.py`, and `test_media_delivery.py` passes 53 tests in
+12.70 seconds. The discovery-only file passes 15 tests in 0.30 seconds. These
+are offline Python reference checks and do not qualify provider-backed or Rust
+behavior. The focused migration and workflow selection passes 43 tests in 2.25
+seconds; these validate deterministic archive/runtime behavior only and do not
+clear live-provider migration or cutover qualification. The runtime-wiring,
+identity and library selection passes 8 tests in 5.55 seconds. No external
+provider or receiver was contacted.
+
+**Playback placement/optimization regression and fixture dependency (2026-12-17):**
+The focused placement, placement-worker, optimization, optimization-worker,
+media-router API and plugin selection reports 86 passed and 1 failed in 15.56
+seconds. The sole failure is the inherited
+`test_shared_library_fixture_drives_verified_cache_capacity_grant_and_eviction`,
+which cannot open `sdk/conformance/golden/shared-media-library.json` because
+that file is absent from this worktree. I did not copy or synthesize the SDK
+fixture; rerun this selection once the authoritative fixture is available. No
+code change or claim of a clean placement suite is based on this run.
+
+**Contract and API governance regression recheck (2026-12-17):** A focused
+selection of media contracts/index, Jellyfin auth/compatibility, API origin and
+governance suites reports 99 passed and 1 failed in 29.45 seconds. The failure
+is inherited `TestRouterScopeGuard.test_ui_deep_link_serves_spa_shell_and_assets_without_api_auth`,
+which expected `/ui/media` to serve the SPA shell but received HTTP 404. No
+changes were made to UI assets or auth policy; treat the governance group as not
+fully green until that pre-existing asset/route mismatch is resolved.
+
+**Attempt 7 read-only refresh (2026-12-17):** The protected report advanced to
+261 observations through `2026-12-17T00:57:24.247416Z`; the latest sync remains
+complete at revision 103 with zero fresh items and a 60.596-second maximum poll
+gap. No failure is recorded, but `finished_at` is null, `passed` is false, and
+the full-scan watermark is still the pre-run baseline. The scheduled full scan
+and 24-hour endpoint remain unproven; observer left untouched.
+
+**Attempt 7 latest sanitized observation (2026-12-17):** Read only the protected
+report, still mode 0600. It now contains 285 observations; the latest completed
+sync is revision 103 with zero fresh items, and the full-scan watermark remains
+`2026-12-16T14:10:57.734195Z`. `finished_at` is null, `passed` is false, and no
+failure is recorded. The scheduled full scan (`2026-12-17T14:10:57.734195Z`) and
+24-hour observation endpoint (`2026-12-17T20:35:25.557628Z`) are still future
+requirements. The observer remains untouched.
