@@ -5,6 +5,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
+import math
+from numbers import Real
 from typing import Any
 
 
@@ -72,10 +74,17 @@ class ProviderCapability:
         if not self.operation.strip() or not self.profile.strip():
             raise ValueError("Capability operation and profile are required.")
         for value in (self.poll_interval_seconds, self.typical_latency_ms):
-            if value is not None and value < 0:
-                raise ValueError("Capability timing values cannot be negative.")
-        if self.requests_per_minute is not None and self.requests_per_minute < 1:
-            raise ValueError("Request limits must be positive when specified.")
+            if value is not None and (
+                isinstance(value, bool) or not isinstance(value, Real)
+                or not math.isfinite(value) or value < 0
+            ):
+                raise ValueError("Capability timing values must be finite non-negative numbers.")
+        if self.requests_per_minute is not None and (
+            not isinstance(self.requests_per_minute, int)
+            or isinstance(self.requests_per_minute, bool)
+            or self.requests_per_minute < 1
+        ):
+            raise ValueError("Request limits must be positive integers when specified.")
         if self.update_mode == UpdateMode.poll and self.poll_interval_seconds is None:
             raise ValueError("Polling capabilities must declare their poll interval.")
         if self.update_mode != UpdateMode.poll and self.poll_interval_seconds is not None:
