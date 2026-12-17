@@ -1,4 +1,78 @@
+import json
+from pathlib import Path
+
+import pytest
+
 from controller.media_owner_trace import MediaOwnerTrace
+
+
+@pytest.mark.parametrize(
+    "case",
+    json.loads(
+        (Path(__file__).resolve().parents[3] / "docs" / "media-migration"
+         / "i5-readiness-vectors.json").read_text()
+    )["cases"],
+    ids=lambda case: case["id"],
+)
+def test_i5_readiness_vector_matches_python_reference(case):
+    initial = case["initial"]
+    trace = MediaOwnerTrace(
+        owner_id=initial["owner"][0],
+        encoder_id=initial["encoder"][0],
+        destination_id=initial["destination"][0],
+    )
+    deltas = {}
+
+    for step in case["steps"]:
+        op = step["op"]
+        expected = step["expected"]
+        if op == "enqueue":
+            delta, result = trace.enqueue(step["operation"], step["value"])
+            if delta is not None:
+                deltas[delta.delta_id] = delta
+        elif op == "remove_encoder":
+            result = trace.remove_encoder(fallback_id=step.get("fallback"))
+        elif op == "change_destination":
+            result = trace.change_destination(step["destination"])
+        elif op == "withdraw_feedback":
+            result = trace.withdraw_feedback()
+        elif op == "receipt":
+            delta = deltas[step["delta"]]
+            owner_id, owner_generation = step.get(
+                "owner", [trace.state.owner.identity, trace.state.owner.generation],
+            )
+            encoder_id, encoder_generation = step.get(
+                "encoder", [trace.state.encoder.identity, trace.state.encoder.generation],
+            )
+            destination_id, destination_generation = step.get(
+                "destination", [trace.state.destination.identity,
+                               trace.state.destination.generation],
+            )
+            result = trace.owner_receipt(
+                delta, owner_id=owner_id, owner_generation=owner_generation,
+                encoder_id=encoder_id, encoder_generation=encoder_generation,
+                destination_id=destination_id,
+                destination_generation=destination_generation,
+                confirmed_state=step.get("confirmed_state", "paused"),
+            )
+        else:
+            pytest.fail(f"unsupported I5 readiness operation: {op}")
+
+        assert result.accepted == tuple(expected.get("accepted", ()))
+        assert result.cancelled == tuple(expected.get("cancelled", ()))
+        assert result.refused == expected.get("refused")
+        if "confirmed" in expected:
+            assert trace.state.confirmed_state == expected["confirmed"]
+        if "owner" in expected:
+            assert [trace.state.owner.identity, trace.state.owner.generation] == expected["owner"]
+        if "encoder" in expected:
+            assert [trace.state.encoder.identity, trace.state.encoder.generation] == expected["encoder"]
+        if "destination" in expected:
+            assert [trace.state.destination.identity,
+                    trace.state.destination.generation] == expected["destination"]
+        if "pending" in expected:
+            assert [delta.delta_id for delta in trace.state.pending] == expected["pending"]
+        assert trace.state.effect_count == expected.get("effects", trace.state.effect_count)
 
 
 def test_encoder_removal_cancels_delta_and_fallback_needs_bound_owner_receipt():
