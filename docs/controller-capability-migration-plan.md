@@ -925,6 +925,17 @@ of a production authorization defect. The corrected expected-matrix rerun is
 still required. C6.1/G-core remain blocked pending corrected C6 plus separate
 rollback and integrated gateway acceptance checks.
 
+**C6 gate result correction (2026-12-18):** the complete C6 rerun initially
+reported two apparent failures because the expected matrix used literal pytest
+parameter IDs containing `[` and `]`, which the judge evaluates as fnmatch
+patterns. Replaced the per-case entries with a function-level `*` pattern and
+rejudged the same complete captured base/core outputs. Corrected result:
+**GATE PASS — 495 pass, 37 refused (guarded expected writes), 67 replaced,
+0 failures.** The focused audio authorization test also passes locally (6/6).
+C6.1 is not thereby closed: its caller audit, integrated node-grant gateway and
+stream revocation/disconnect checks, and whole-product Python rollback exercise
+remain required before G-core.
+
 **C6 suite diagnosis (2026-12-18):** local isolated gate run from the
 `auth-time-context` candidate using its release edge and the C6 launcher from
 that worktree. The base runs passed: state 11, token store 14, direct node API
