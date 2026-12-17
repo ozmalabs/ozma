@@ -89,6 +89,21 @@ mod tests {
     }
 
     #[test]
+    fn verified_authentication_time_is_forwarded_without_replacement() {
+        let (_dir, auth) = test_auth();
+        let user = auth.users.create_user("auth-time", "Auth Time", "pw", "", "member").unwrap();
+        let evidence_ms = 1_700_000_000_123;
+        let cookie = auth
+            .sessions
+            .create_with(&user.id, "", "federated:google", None, Some(evidence_ms), 1_800_000_000.0)
+            .0;
+
+        let record = CoreSessions(auth).lookup(&cookie).unwrap();
+        assert_eq!(record.authenticated_at_ms, Some(evidence_ms));
+        assert_ne!(record.authenticated_at_ms, Some((1_800_000_000.0 * 1000.0) as u64));
+    }
+
+    #[test]
     fn the_reference_hides_the_cookie() {
         let r = session_reference("secret-cookie-value");
         assert!(r.starts_with("sess-") && r.len() == 5 + 32);
