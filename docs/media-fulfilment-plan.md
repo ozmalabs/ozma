@@ -1127,6 +1127,23 @@ passes all 160 focused discovery/peer/camera tests in 0.83 seconds; the broader
 175-test discovery + I5 + HLS group passed before the final parity-test-only
 commit. No network discovery was performed.
 
+**Standalone Rust probe qualification (2026-12-17):** The clean
+`ozma-media-probe` worktree remains at `2be96c6ee0c8`; with build and temp
+artifacts under `/applications/data/projects/ozma`, `cargo test --locked
+--offline` passes 18 tests across three suites (one ignored),
+`cargo clippy --locked --offline --all-targets -- -D warnings` passes, and
+`cargo fmt --all -- --check` passes. This qualifies only the isolated crate at
+that source revision; it does not satisfy K-media, B1, G-core, ABI 1.6 host
+interop, media parity, or cutover.
+
+**Attempt 8 read-only observer refresh (2026-12-17):** Its protected mode-0600
+report contains seven observations; the latest completed at
+`2026-12-17T02:56:31.162841Z`, revision 103, with zero fresh items. It has no
+failure or finish time and `passed=false`; the full-scan watermark remains
+`2026-12-16T14:10:57.734195Z`, next full scan is due
+`2026-12-17T14:10:57.734195Z`, and the minimum observation endpoint is
+`2026-12-18T02:50:39.233449Z`. Report read only; observer left untouched.
+
 **Superseded attempt-7 observer snapshot (2026-12-17):** Earlier read-only
 snapshots recorded the observer as active, but its current protected report now
 records `TimeoutExpired`, `passed=false`, and a finish time (see the attempt-7
