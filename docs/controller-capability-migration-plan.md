@@ -805,7 +805,10 @@ session rotation, restore and federation. In the core auth-time candidate,
 `authenticated_at_ms` is forwarded unchanged and does not become the session's
 later creation time; the browser-session library tests pass (3). This verifies
 field pass-through only, not end-to-end OIDC freshness or the missing lifecycle
-provenance cases. Session creation timestamps cannot
+provenance cases. Reverification after the regression edit passed
+`cargo test -p ozma-controller --lib browser_session::tests` (3 tests) and
+`cargo test -p ozma-capability --test host_r5` (6 tests, including ABI 1.4
+edge features). Session creation timestamps cannot
 fill any of those gaps. No authentication-time value may be
 synthesized from session creation, `iat`, token issuance, current time or a
 client header.
