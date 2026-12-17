@@ -11,12 +11,24 @@ def test_encoder_destination_and_feedback_invalidation_preserve_playback_owner()
     assert encoder_delta is not None
     encoder_loss = trace.remove_encoder(fallback_id="software-encoder")
     assert encoder_loss.cancelled == (1,)
+    rebound = trace.bind_owner_feedback(
+        owner_id="playback-owner", owner_generation=1,
+        encoder_id="software-encoder", encoder_generation=2,
+        destination_id="sink-a", destination_generation=1,
+    )
+    assert rebound.feedback_bound
 
     destination_delta, accepted = trace.enqueue("route_audio", "sink-a")
     assert accepted.accepted == (2,)
     assert destination_delta is not None
     destination_change = trace.change_destination("sink-b")
     assert destination_change.cancelled == (2,)
+    rebound = trace.bind_owner_feedback(
+        owner_id="playback-owner", owner_generation=1,
+        encoder_id="software-encoder", encoder_generation=2,
+        destination_id="sink-b", destination_generation=2,
+    )
+    assert rebound.feedback_bound
 
     feedback_delta, accepted = trace.enqueue("pause", True)
     assert accepted.accepted == (3,)
@@ -30,7 +42,7 @@ def test_encoder_destination_and_feedback_invalidation_preserve_playback_owner()
     assert trace.state.encoder.generation == 2
     assert trace.state.destination.identity == "sink-b"
     assert trace.state.destination.generation == 2
-    assert trace.state.confirmed_state == "playing"
+    assert trace.state.confirmed_state == "unknown"
     assert trace.state.confirmed_encoder == Binding("nvenc-0", 1)
     assert trace.state.confirmed_destination.identity == "sink-a"
     assert trace.state.effect_count == 0

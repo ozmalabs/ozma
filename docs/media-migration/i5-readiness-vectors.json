@@ -24,6 +24,7 @@
       "steps": [
         {"op": "enqueue", "operation": "route_audio", "value": "sink-A", "expected": {"accepted": [1], "effects": 0}},
         {"op": "change_destination", "destination": "sink-B", "expected": {"cancelled": [1], "owner": ["owner-A", 1], "destination": ["sink-B", 2], "confirmed": "unknown", "playing": null, "feedback_available": false, "effects": 0}},
+        {"op": "receipt", "delta": 1, "owner": ["owner-A", 1], "destination": ["sink-B", 2], "expected": {"refused": "stale_or_unbound_owner_receipt", "confirmed": "unknown", "playing": null, "effects": 0}},
         {"op": "receipt", "delta": 1, "owner": ["owner-A", 1], "expected": {"refused": "stale_or_unbound_owner_receipt", "confirmed": "unknown", "playing": null, "effects": 0}},
         {"op": "bind_feedback", "owner": ["owner-A", 1], "encoder": ["encoder-A", 1], "destination": ["sink-A", 1], "expected": {"refused": "stale_or_unbound_owner_feedback"}},
         {"op": "bind_feedback", "owner": ["owner-A", 1], "encoder": ["encoder-A", 1], "destination": ["sink-B", true], "expected": {"refused": "stale_or_unbound_owner_feedback"}},
@@ -38,6 +39,7 @@
       "steps": [
         {"op": "enqueue", "operation": "seek", "value": 12000, "expected": {"accepted": [1], "effects": 0}},
         {"op": "withdraw_feedback", "expected": {"cancelled": [1], "confirmed": "playing", "playing": true, "feedback_available": false, "pending": [], "effects": 0}},
+        {"op": "receipt", "delta": 1, "owner": ["owner-A", 1], "expected": {"refused": "stale_or_unbound_owner_receipt", "confirmed": "playing", "playing": true, "pending": [], "effects": 0}},
         {"op": "enqueue", "operation": "pause", "value": true, "expected": {"refused": "required_owner_feedback_unavailable", "confirmed": "playing", "playing": true, "effects": 0}},
         {"op": "bind_feedback", "owner": ["owner-A", 1], "encoder": ["encoder-A", 1], "destination": ["sink-A", 1], "expected": {"feedback_bound": [["owner-A", 1], ["encoder-A", 1], ["sink-A", 1]]}},
         {"op": "enqueue", "operation": "pause", "value": true, "expected": {"accepted": [2], "effects": 0}},
@@ -160,6 +162,8 @@
     "Invalidate and cancel all affected queued deltas on owner replacement, encoder removal, destination change or feedback withdrawal; confirmed playback becomes unknown on binding replacement, while feedback-only withdrawal preserves the last confirmed state.",
     "A fallback encoder is a new generation and never proves playback state; owner replacement invalidates confirmation until the replacement owner provides a current receipt.",
     "Without current owner, encoder, and destination feedback binding, refuse controls; after any binding transition, require rebinding with the exact current positive-integer generations before accepting commands.",
-    "A valid current owner receipt produces exactly one effect and state confirmation."
+    "A valid current owner receipt produces exactly one effect and state confirmation.",
+    "Every refused transition leaves the complete owner, encoder, destination, confirmed playback, feedback, pending/cancelled delta, and effect-count state unchanged.",
+    "After feedback withdrawal or destination change, a late receipt for the cancelled delta is refused even if it names the new destination generation; it cannot confirm state or increment effects."
   ]
 }

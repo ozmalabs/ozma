@@ -27,6 +27,7 @@ def test_i5_readiness_vector_matches_python_reference(case):
     for step in case["steps"]:
         op = step["op"]
         expected = step["expected"]
+        before = trace.state
         if op == "enqueue":
             delta, result = trace.enqueue(step["operation"], step["value"])
             if delta is not None:
@@ -113,6 +114,20 @@ def test_i5_readiness_vector_matches_python_reference(case):
                     trace.state.destination.generation] == expected["destination"]
         if "pending" in expected:
             assert [delta.delta_id for delta in trace.state.pending] == expected["pending"]
+        if result.refused is not None:
+            assert trace.state == before
+        if result.cancelled:
+            assert trace.state.cancelled[-len(result.cancelled):] == result.cancelled
+        if result.accepted:
+            assert trace.state.pending[:-1] == before.pending
+            assert trace.state.pending[-1].delta_id == result.accepted[-1]
+        if result.confirmed:
+            assert trace.state.effect_count == before.effect_count + 1
+            assert all(delta.delta_id != step["delta"] for delta in trace.state.pending)
+            assert trace.state.confirmed_encoder == trace.state.encoder
+            assert trace.state.confirmed_destination == trace.state.destination
+        else:
+            assert trace.state.effect_count == before.effect_count
         assert trace.state.effect_count == expected.get("effects", trace.state.effect_count)
 
 
