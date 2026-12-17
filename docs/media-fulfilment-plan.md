@@ -1041,6 +1041,29 @@ copy or synthesize the SDK fixture; rerun the excluded assertion once the
 authoritative fixture is available. This is offline Python reference evidence,
 not provider-backed playback qualification.
 
+**Playback source dimension guard and UI bundle regression (2026-12-17):** Hardened
+Jellyfin viewer `PlaybackInfo` source selection to reject boolean and non-positive
+video dimensions instead of accepting JSON booleans as Python integers. Added four
+invalid-dimension vectors. The Jellyfin catalog suite plus the SPA deep-link test
+passes 46 tests in 2.74 seconds after building the expected UI bundle with
+`npm --prefix controller/ui ci --cache /home/matt/.cache/npm-media-fulfilment
+--no-audit --no-fund && npm --prefix controller/ui run build`; the build's pinned
+intent model/runtime assets verified. The generated bundle was used only for the
+test and removed with temporary dependencies afterward; no build outputs are
+retained. The Vite build emitted its existing >500 kB chunk-size advisory.
+
+**Current gate recheck (2026-12-17):** Re-running M0 `capture.py --check` is
+blocked because this worker snapshot lacks `docs/controller-migration/ownership-map.json`;
+no fixture was regenerated. In the read-only `ozma-artifacts` worktree, the K-media
+manifest report still exits with `libraries['ozma-media-probe']:
+routing.probe.probe_av1_rfc6381_codec is not a top-level definition`; its
+`SIGNOFF.md` remains unchecked at A4.7 / ABI 1.4. The current attempt-7 report is
+mode 0600 with 295 observations through `2026-12-17T01:31:31.910012Z`; latest
+sync revision 103 has zero fresh items, but the full-scan watermark is still the
+pre-run baseline, `finished_at` is null, `passed` is false, and no failure is
+recorded. The observer process remains active and untouched. These gates remain
+open.
+
 **Broad offline media-reference regression (2026-12-17):** The focused selection
 of all `test_media_*.py`, `test_jellyfin_*.py`, and discovery-field unit tests,
 excluding only the separately documented test that requires the absent
