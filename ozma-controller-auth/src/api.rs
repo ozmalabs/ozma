@@ -467,7 +467,60 @@ mod tests {
         (dir, st, r)
     }
 
-    async fn call(r: &Router, method: &str, uri: &str, token: Option<&str>, body: Option<Value>) -> (StatusCode, Value) {
+    #[tokio::test]
+    async fn user_lifecycle_routes_publish_contract_events() {
+        let (_dir, auth) = crate::authn::tests::test_auth(true);
+        let events = Arc::new(RecordingEvents::default());
+        let st = ApiState {
+            auth,
+            events: events.clone(),
+            ice_servers: Vec::new(),
+            supervisor_status_url: String::new(),
+            supervisor_status_token: String::new(),
+            audit_dir: std::path::PathBuf::new(),
+        };
+        let r = router(st.clone());
+        let admin = st.auth.issue("admin", crate::scopes::Role::Owner.scopes());
+        let (status, user) = call(
+            &r,
+            "POST",
+            "/api/v1/users",
+            Some(&admin),
+            Some(json!({"username":"event-user", "password":"pw"})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            events.0.lock().unwrap().as_slice(),
+            &[(TOPIC_USER_CREATED.into(), serde_json::Map::from_iter([("user".into(), user.clone())]))],
+        );
+
+        let user_id = user["id"].as_str().unwrap().to_owned();
+        let (status, result) = call(
+            &r,
+            "DELETE",
+            &format!("/api/v1/users/{user_id}"),
+            Some(&admin),
+            None,
+        )
+        .await;
+        assert_eq!((status, result), (StatusCode::OK, json!({"ok":true})));
+        assert_eq!(
+            events.0.lock().unwrap().as_slice(),
+            &[
+                (TOPIC_USER_CREATED.into(), serde_json::Map::from_iter([("user".into(), user)])),
+                (TOPIC_USER_DELETED.into(), serde_json::Map::from_iter([("user_id".into(), Value::String(user_id.into()))])),
+            ],
+        );
+    }
+
+    async fn call(
+        r: &Router,
+        method: &str,
+        uri: &str,
+        token: Option<&str>,
+        body: Option<Value>,
+    ) -> (StatusCode, Value) {
         let mut b = axum::http::Request::builder().method(method).uri(uri);
         if let Some(t) = token {
             b = b.header("authorization", format!("Bearer {t}"));
