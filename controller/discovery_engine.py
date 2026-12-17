@@ -847,7 +847,6 @@ class UniversalDiscovery:
             k.decode(): (v.decode() if isinstance(v, bytes) else (v or ""))
             for k, v in (info.properties or {}).items()
         }
-        api_port = int(props.get("api_port", "7380"))
         ctrl_id = props.get("controller_id", name.split(".")[0])
 
         # Skip self
@@ -889,7 +888,6 @@ class UniversalDiscovery:
                 k.decode(): v.decode() if isinstance(v, bytes) else (v or "")
                 for k, v in (info.properties or {}).items()
             }
-            api_port = int(props.get("api_port", "7380"))
             ctrl_id = props.get("controller_id", name.split(".")[0])
             # Skip self
             if my_id and name == my_id:

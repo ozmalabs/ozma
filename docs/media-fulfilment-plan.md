@@ -1279,3 +1279,46 @@ implementation, Python parity, shadow-read and single-owner rollback checks.
 The isolated candidate only clears the stale source-symbol and library API
 metadata findings; it does not satisfy any of those gates. Do not start
 `R-media.impl` or `R-media.cut` until their documented prerequisites pass.
+
+**Current handoff blockers and protected attempt-8 refresh (2026-12-17):**
+Read-only inspection of `/home/matt/.config/ozma/media-qualification/evidence/jellyfin-continuous-viewer-sync-2026-12-17/attempt-8.json` found mode `0600`, 78 observations through `2026-12-17T04:07:57.038463Z`, latest sync complete at revision 103 with zero fresh items, and `passed=false` with no failure or finish time. Full-scan watermark remains `2026-12-16T14:10:57.734195Z`; scheduled next full scan is `2026-12-17T14:10:57.734195Z`, and minimum observation endpoint is `2026-12-18T02:50:39.233449Z`. Attempt 8 was not interacted with.
+
+The read-only host/candidate inventory still identifies B1.2 at `a37db92d3` (ABI 1.4), A4.9 SDK candidate at `1a6d8b1` (ABI 1.6 Python conformance only), K-media artifact worktree at `9dba8c6ed`, and media-probe crate at `2be96c6ee`; no ABI 1.6 Rust host or R-media worker worktree is available. Concrete host-worker handoff: implement ordered `context.credentials` at ABI 1.6, run canonical and `/emby` M0 invalid-ticket/valid-header fallback vectors through Rust host and media worker, and record exact trace, source revisions, and results before formal B1. Media handoff remains candidate-only: review the isolated refreshed-source and `gpu_order` API input patch, refresh A3 and copied M0 provenance in the artifact-owner tree, dispose of the 12 remaining K-media issues, and obtain media Codex review plus signed contract. I5 has 11 Python-executed readiness vectors for encoder loss, destination change, stale owner/encoder/destination receipts, feedback withdrawal and no-fallback refusal; port these same vectors to I2 Rust native/WASM verifier and capture independent media-owner trace before claiming I5 parity. G-core, Rust media implementation/parity, shadow-read and single-owner rollback remain separate gates. Do not start `R-media.impl` or cutover.
+
+**Kodi JSON-RPC response correlation (2026-12-17):** The Python playback
+adapter previously accepted any JSON object containing `result` or `error`,
+without checking the JSON-RPC version or matching request ID; a stale or
+malformed reply could therefore be interpreted as current receiver state. It
+now requires version `2.0`, the exact integer request ID (rejecting booleans),
+and exactly one of `result` or `error`. Error objects must contain an integer
+code and string message. Malformed read replies are refused; malformed replies
+after an effectful command are classified outcome-unknown and are never retried.
+The focused playback/API and broader playback, API, plugin, runtime-wiring,
+workflow and Jellyfin-compatibility verification passes 79 tests.
+No live receiver or provider was contacted. This strengthens only Python
+reference RPC semantics; it does not qualify Rust parity, K-media or host gates.
+
+**Discovered controller endpoint validation (2026-12-17):** `api_port` from
+mDNS is now checked as an ASCII decimal integer in the valid TCP port range
+before constructing a peer origin. The HTTP fallback brackets IPv6 literals,
+so legacy endpoints remain parseable. Regression cases reject out-of-range,
+boolean, floating-point, whitespace, malformed and non-ASCII numeric ports.
+Origin-helper, peer-discovery and TXT-field suites pass 78 tests. No network
+discovery was run; this is deterministic local validation only. K-media,
+Rust-host and live viewer-sync gates remain open.
+
+**Raw mDNS port validation on both discovery paths (2026-12-17):** Auditing
+found the legacy `DiscoveryService` in `controller/discovery.py` converted the
+advertised port with `int()` before calling the shared strict validator, so
+malformed strings could raise out of the callback and non-ASCII decimal input
+could bypass the intended ASCII-only contract. Both callback and scan paths now
+validate the raw TXT value before conversion. Added callback vectors for
+malformed, padded, non-ASCII, and out-of-range ports. The shared origin helper,
+peer-discovery, and TXT-field suites pass 82 tests. Deterministic mocks only; no
+network discovery. `discovery_engine.py` remains separately strict. This Python
+reference hardening does not qualify Rust parity or any K-media/host gate.
+The implementation change touches the inherited uncommitted `_kodi` response
+parser hunk in `controller/media_router.py`; selective commit replay interleaves
+that pre-existing change and emitted an invalid patch. I left the change and its
+isolated test file in the worktree, uncommitted, rather than checkpoint inherited
+or malformed content.
