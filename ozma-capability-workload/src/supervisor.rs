@@ -221,9 +221,15 @@ struct Inner<B: ProcessSupervisorBackend> {
 }
 
 /// The process manager for one controller. Cheap to clone.
-#[derive(Clone)]
 pub struct Supervisor<B: ProcessSupervisorBackend = NativeProcessBackend> {
     inner: Arc<Inner<B>>,
+}
+
+// Handles share the running owner; the backend itself need not be cloneable.
+impl<B: ProcessSupervisorBackend> Clone for Supervisor<B> {
+    fn clone(&self) -> Self {
+        Self { inner: Arc::clone(&self.inner) }
+    }
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
