@@ -203,6 +203,14 @@ publication.
 
 ### W — Services, applications and terminals
 
+**December 17 · W3/P2 companion:** the SDK review branch
+`review/contract-coherence` carries `spec/prose/profiles/world-graph.md`,
+`docs/world-workspace-plan.md` and `docs/world-workspace-research.md`.
+Run TR1–TR3 against a conventional terminal first; join WG1–WG3 to
+[Physical IR](physical-ir.md) and PW1–PW4 to [app continuity](apps-architecture.md).
+Start with the Queen spare-memory scenario and the workshop desk terminal.
+These are additional qualification targets, not a change to the SDK pin.
+
 | ID | Delivery and verification | Depends on |
 |---|---|---|
 | **W1 Service contracts and dispatch** | Import one native service end-to-end (systemd socket activation first), prove round-trip and supported cross-binding operations; publish a scoped service catalog, dispatch, adoption and verified resource leasing. Then exercise GPU wake/thaw placement, partial effect and release; qualify managed workload movement with generation-safe handoff, rollback and no duplicate owner. | F1, F4, D1; S2 before moving persistent state |
