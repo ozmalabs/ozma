@@ -1097,6 +1097,49 @@ gap. No failure is recorded, but `finished_at` is null, `passed` is false, and
 the full-scan watermark is still the pre-run baseline. The scheduled full scan
 and 24-hour endpoint remain unproven; observer left untouched.
 
+**Discovery camera TXT validation (2026-12-17):** Both `DiscoveryService` and
+`UniversalDiscovery` share `_camera_streams_from_txt`; malformed JSON,
+non-array JSON, non-object array entries, and non-string values for consumed
+stream fields are discarded as an empty stream list. Valid string-valued stream
+records remain unchanged. Dedicated malformed-TXT vectors exercise both
+registration paths. The focused discovery/peer and camera tests pass 160 tests
+in 0.87 seconds. The combined discovery, camera, I5 owner-trace and HLS group
+passes 175 tests in 5.95 seconds. The readiness JSON parsed and
+`discovery_engine` imported successfully. No network discovery was run.
+
+**Attempt 7 termination and attempt 8 start (2026-12-17):** The protected
+attempt-7 report now records `failure: TimeoutExpired`, `passed: false`, and
+`finished_at: 2026-12-17T02:06:44.394357Z`; its last full-scan watermark is
+still `2026-12-16T14:10:57.734195Z`. The user reports attempt 8 is active. Its
+mode-0600 report currently has three observations; the latest sync completed at
+`2026-12-17T02:52:29.953394Z`, revision 103, with zero fresh items. It has no
+failure or finish time; its full scan is due `2026-12-17T14:10:57.734195Z`, and
+the minimum observation endpoint is `2026-12-18T02:50:39.233449Z`. These are
+read-only report observations; neither observer was contacted, stopped, or
+restarted. Attempt 8 remains unqualified until its own report records all
+acceptance conditions and `passed=true`.
+
+**Discovery input-validation commits (2026-12-17):** Commits
+`1ad9776fb5` and `b1591c6305` on `media/fulfilment-omp` add the shared
+camera-stream TXT validator and explicit malformed-input vectors for both
+`DiscoveryService` and `UniversalDiscovery`. Post-commit offline verification
+passes all 160 focused discovery/peer/camera tests in 0.83 seconds; the broader
+175-test discovery + I5 + HLS group passed before the final parity-test-only
+commit. No network discovery was performed.
+
+**Superseded attempt-7 observer snapshot (2026-12-17):** Earlier read-only
+snapshots recorded the observer as active, but its current protected report now
+records `TimeoutExpired`, `passed=false`, and a finish time (see the attempt-7
+termination entry above). Treat the earlier snapshots below as historical only.
+
+**Host and K-media recheck (2026-12-17):** The available B1.2 results remain
+from 2026-12-15 and describe ABI 1.4 / A4.7, not the ordered-credentials ABI
+1.6 candidate. The read-only artifact worktree's generated media manifest is
+still ABI 1.2, still requires `video-streams`, and its sign-off checklist
+remains unchecked at A4.7 / ABI 1.4. The known `gpu_order` library export gap
+and SDK-to-host interop requirement are unresolved; no B1 handoff, G-core,
+R-media implementation/parity, or cutover gate is inferred from these reports.
+
 **Attempt 7 latest sanitized observation (2026-12-17):** Read only the protected
 report, still mode 0600. It now contains 291 observations through
 `2026-12-17T01:27:31.002790Z`; the latest completed sync is revision 103 with
