@@ -949,7 +949,7 @@ this worktree or rerun after the controller migration docs snapshot arrives;
 no file was copied from another worktree.
 
 **Current executable-slice regression (2026-12-17):** The focused I5 trace plus
-HLS encoder tests pass: 14 passed in 4.60 seconds. The current Python
+HLS encoder tests pass: 14 passed in 4.90 seconds on the final implementation. The current Python
 media/Jellyfin/voice reference selection passes 368 tests and has one unrelated
 inherited-fixture failure: `test_shared_library_fixture_drives_verified_cache_capacity_grant_and_eviction`
 expects `sdk/conformance/golden/shared-media-library.json`, absent from this
