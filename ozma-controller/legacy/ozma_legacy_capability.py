@@ -538,13 +538,23 @@ class CoreIdentityShim:
         for name in ('create_user', 'create_user_with_hash', 'update_user',
                      'delete_user', 'authenticate', 'set_zone', '_save'):
             setattr(cls, name, core_owned)
-        count = cls.user_count.fget
+        original_zone = cls.zone.fget
 
+        @property
+        def zone(self_):
+            refresh(self_)
+            result = original_zone(self_)
+            self_._ozma_stamp = stamp(self_._path)
+            return copy.copy(result) if result is not None else None
+
+        cls.zone = zone
+        count = cls.user_count.fget
 
         def user_count(self_):
             refresh(self_)
             return count(self_)
         cls.user_count = property(user_count)
+
 
     def identity(self, scope, headers_meta):
         """The CoreIdentity for a request, or None on an auth: none route."""

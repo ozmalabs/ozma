@@ -211,6 +211,7 @@ def main() -> None:
         user_path = Path(directory) / "users.json"
         source = UserManager(user_path)
         core_user = source.create_user("core-owner", "Core Owner", password="pw")
+        source.set_zone(Zone("zone-1", core_user.id, "Home", "home"))
         before = user_path.read_bytes()
         lock_path = Path(str(user_path) + ".lock")
         lock_before = lock_path.read_bytes()
@@ -226,6 +227,8 @@ def main() -> None:
         assert mirror.get_user(core_user.id).role == "owner"
         assert mirror.get_by_username("core-owner").display_name == "Core Owner"
         assert mirror.list_users()[0].password_hash == core_user.password_hash
+        mirror.zone.name = "Locally changed"
+        assert mirror.zone.name == "Home"
         assert mirror.has_users()
         for mutate in (
             lambda: mirror.create_user("intruder", "Intruder"),
