@@ -499,6 +499,15 @@ mod tests {
         let (s, b) = call(&r, "POST", "/api/v1/auth/token", None, Some(json!({"username": "milo", "password": "m-1"}))).await;
         assert_eq!((s, b["scopes"].clone()), (StatusCode::OK, json!(["read", "write"])));
         let member = b["token"].as_str().unwrap().to_string();
+        // The same user record is visible to the admin but not to a different
+        // principal with only read/write scopes; the denied response must not
+        // reveal the target user.
+        let (s, visible) = call(&r, "GET", &format!("/api/v1/users/{mid}"), Some(&admin), None).await;
+        assert_eq!((s, visible["id"].as_str()), (StatusCode::OK, Some(mid.as_str())));
+        let (s, denied) = call(&r, "GET", &format!("/api/v1/users/{mid}"), Some(&member), None).await;
+        assert_eq!(s, StatusCode::FORBIDDEN);
+        assert_eq!(denied["detail"]["code"], "insufficient_scope");
+        assert!(denied.get("username").is_none());
         // D6: self-update works; role in the body is ignored; others are refused.
         let (s, b) = call(&r, "PUT", &format!("/api/v1/users/{mid}"), Some(&member), Some(json!({"display_name": "Milo M", "role": "owner"}))).await;
         assert_eq!((s, b["display_name"].as_str(), b["role"].as_str()), (StatusCode::OK, Some("Milo M"), Some("member")));
