@@ -895,3 +895,77 @@ compatibility only for a qualified client profile.
 - [SDK media continuity profile](../sdk/spec/prose/profiles/media-continuity.md)
 - [SDK object storage and indexed search profile](../sdk/spec/prose/profiles/object-storage.md)
 - [SDK shared media library fixture](../sdk/conformance/golden/shared-media-library.json)
+
+**Media worker handoff and I5 executable reference (2026-12-17):** Before
+editing, recorded the inherited tree at `0bd28a6d4`: 126 tracked paths modified
+and 234 untracked paths. The original `git status --short --branch`, tracked
+diff summary, and HEAD were observed before edits in the session baseline
+capture; the attempt to archive the full patch under `/applications/data` was
+denied by permissions. A compact baseline note is at
+`/tmp/media-fulfilment-baseline-record.txt`. No inherited paths were reset,
+staged, or rewritten.
+
+Added `controller/media_owner_trace.py` and
+`tests/unit/controller/test_media_owner_trace.py` as a bounded Python
+readiness model for I5, not as an I2 resolver, playback adapter, Rust worker,
+or qualification result. Its vectors bind playback owner, encoder and audio
+destination to independent identity/generation witnesses. Encoder removal and
+destination change cancel queued deltas; encoder fallback increments the
+encoder generation but cannot confirm playback state; feedback withdrawal
+cancels queued work and refuses new controls; only a current full-binding
+receipt from the playback owner changes confirmed state and increments effect
+count. Four focused tests pass and assert stale/invalid receipt refusals (the combined I5/HLS selection is 14 tests).
+The JSON vectors at
+[`i5-readiness-vectors.json`](media-migration/i5-readiness-vectors.json) encode
+the same transitions for Rust parity: stale receipt refusal, unchanged owner
+across fallback, zero effects on invalidation/refusal, and exactly one effect
+after a valid owner receipt. This file is a readiness input, not evidence of a
+Rust run. I5 remains open until an I2 Rust resolver candidate and media-owned
+trace run against it provide independently reviewable evidence. The executable
+model additionally requires receipt witnesses for the exact current owner,
+encoder and destination generations; old receipts cannot confirm state even
+when they assert the newly selected destination.
+
+**Controller/K-media handoff:** Current read-only worktree evidence remains
+B1.1 `b3a568390` and B1.2 `a37db92d3`; B1.2 reports ABI 1.4. The Kiro-owned
+artifact worktree remains `9dba8c6ed`, with `SIGNOFF.md` at A4.7/ABI 1.4 and
+unchecked items. SDK A4.9/ABI 1.6 candidate `1a6d8b17` has Python conformance
+and M0 credential-vector replay recorded above, but no local host/worker
+interop host implements the ordered credentials edge. Handoff to Kiro:
+regenerate A3 and K-media against A4.9 revision 9 / ABI 1.6; copy current M0
+fixture files and provenance; record complete `gpu_order` exports in the
+library edge and remove `video-streams` only after B5 exact-edge validation;
+run canonical and `/emby` invalid-ticket/valid-header and ticket-only denial
+vectors against a compatible Rust host/worker; then request independent review
+and signoff. Formal B1 handoff, G-core, R-media implementation/parity, shadow
+reads, single-Python-owner rollback, and cutover remain distinct gates.
+
+**M0 capture limitation:** `python3 docs/media-migration/m0/capture.py --check`
+was attempted on this snapshot and is blocked before fixture comparison:
+`docs/controller-migration/ownership-map.json` is absent from this worktree.
+The existing source/copy assertions in the prior ledger do not replace a
+successful current-tree replay. Restore the required ownership-map input in
+this worktree or rerun after the controller migration docs snapshot arrives;
+no file was copied from another worktree.
+
+**Current executable-slice regression (2026-12-17):** The focused I5 trace plus
+HLS encoder tests pass: 14 passed in 4.60 seconds. The current Python
+media/Jellyfin/voice reference selection passes 368 tests and has one unrelated
+inherited-fixture failure: `test_shared_library_fixture_drives_verified_cache_capacity_grant_and_eviction`
+expects `sdk/conformance/golden/shared-media-library.json`, absent from this
+snapshot. The same command reports 368 passed, 1 failed in 55.37 seconds; it
+cannot qualify the missing cross-worktree shared-library fixture. No fixture
+was copied. A focused 95-test run for catalog discovery, Jellyfin metadata
+synchronization, media-router API and workflow delivery passes in 24.08 seconds;
+this is deterministic Python reference coverage, not live provider
+qualification. `capture.py --check` also cannot replay here because
+`docs/controller-migration/ownership-map.json` is absent, as recorded above.
+
+**Attempt 7 sanitized evidence check (2026-12-17):** Read only the protected
+attempt-7 report and log; did not contact, stop, restart, or duplicate the
+observer. At the report read, 236 complete observations were recorded through
+`2026-12-17T00:32:18.517470Z`; sync was complete at revision 103 with zero
+fresh items, maximum poll gap 60.596 seconds, no failure, and no completed
+full scan after the baseline. `passed` is false; its scheduled full scan and
+24-hour endpoint (`2026-12-17T14:10:57.734195Z` and
+`2026-12-17T20:35:25.557628Z`) were still pending. This is not a pass.
