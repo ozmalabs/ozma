@@ -1263,3 +1263,19 @@ resolve A4.9 / ABI 1.6 ordered credentials, host compatibility, B1 handoff,
 G-core, or media Codex review/sign-off. I5 parity regression is 17 passed.
 No generated artifact or source worktree was changed; candidate work and build
 outputs remain in `/applications/data`.
+
+**Attempt 8 and R-media gate refresh (2026-12-17):** Read-only inspection of
+the protected attempt-8 report now finds 55 observations. The latest sync
+completed at revision 103 with zero fresh items; `passed=false`, with no failure
+or finish time. The full-scan watermark remains `2026-12-16T14:10:57.734195Z`;
+the scheduled scan and minimum observation endpoint
+`2026-12-18T02:50:39.233449Z` are still pending. The observer was not touched.
+
+R-media remains gated on all of: media Codex disposition of the 12 remaining
+K-media issues and signed regenerated contract; A4.9 / ABI 1.6 generation with
+the canonical and `/emby` ordered-credential M0 vectors; formal B1 handoff and
+Rust host/worker interop against that ABI; G-core; and the Rust media worker's
+implementation, Python parity, shadow-read and single-owner rollback checks.
+The isolated candidate only clears the stale source-symbol and library API
+metadata findings; it does not satisfy any of those gates. Do not start
+`R-media.impl` or `R-media.cut` until their documented prerequisites pass.
