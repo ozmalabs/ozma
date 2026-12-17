@@ -4137,7 +4137,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
                 return 200, "image/jpeg", content
             except urllib.error.HTTPError as error:
                 content_type = (
-                    error.headers.get_content_type()
+                    error.headers.get("Content-Type", "application/json").split(";", 1)[0]
                     if error.headers is not None
                     else "application/json"
                 )
@@ -8011,7 +8011,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
                         status_code=502, detail=_node_auth_error(error.code)
                     ) from error
                 content_type = (
-                    error.headers.get_content_type()
+                    error.headers.get("Content-Type", "application/json").split(";", 1)[0]
                     if error.headers is not None
                     else "application/json"
                 )
