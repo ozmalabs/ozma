@@ -293,6 +293,22 @@ implementation choices remain with the runtime.
 
 ## Execution and review
 
+Apply Graphic Equalisation to each acceptance claim. In the existing work
+record, identify who needs what consequence, by when, and where it can be
+observed. Reuse evidence that answers that question. For a proposed change,
+compare the current arrangement and a feasible substitute; include inquiry,
+transition, ongoing cost and work displaced onto others. Distinguish delivery,
+the contribution of the mechanism and the case for preferring it. If a new
+recipient or constraint emerges, revisit the affected decision. Record the
+smallest counterexample that would reverse a material conclusion.
+
+For example, a controller acknowledgement cannot establish target input;
+a continuous sender timeline cannot establish viewer playback; an idle reserve
+cannot establish waste. Exercise receiver loss, upstream demand or a controlled
+substitution as appropriate. Keep unavailable observations explicitly unknown.
+The SDK draft `spec/prose/core/reference.md` and `docs/world-workspace-ge-review.md`
+give the criteria and worked cases. Use existing gates and scoped fixtures.
+
 Start with the following independent review units. Pick one operator-approved
 topology, one board, and one scoped provider; record access as a dependency.
 
