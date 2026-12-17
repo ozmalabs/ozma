@@ -1151,6 +1151,15 @@ which expects the absent `sdk/conformance/golden/shared-media-library.json`;
 no fixture was copied or synthesized. Rerunning with only that case deselected
 passes 381 tests in 64.99 seconds. No provider or receiver was contacted.
 
+**Jellyfin metadata identity validation (2026-12-17):** `_convert` now retains
+external provider identifiers only when both key and value are non-empty
+strings; numeric, boolean, collection, mapping and whitespace-only values are
+excluded from normalized identity while the raw projected metadata remains
+available for audit. Six malformed/mixed-shape cases were added. Combined
+catalog, media-index and identity suites pass 103 tests. After this fix, the
+complete media/Jellyfin/voice selection, including the authoritative shared
+library fixture, passes 388 tests in 59.05 seconds. No provider was contacted.
+
 **Superseded attempt-7 observer snapshot (2026-12-17):** Earlier read-only
 snapshots recorded the observer as active, but its current protected report now
 records `TimeoutExpired`, `passed=false`, and a finish time (see the attempt-7
