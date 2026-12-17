@@ -1144,12 +1144,18 @@ failure or finish time and `passed=false`; the full-scan watermark remains
 `2026-12-17T14:10:57.734195Z`, and the minimum observation endpoint is
 `2026-12-18T02:50:39.233449Z`. Report read only; observer left untouched.
 
-**Current media/Jellyfin regression recheck (2026-12-17):** The broad current
-selection reports 381 passed and one failed in 60.53 seconds. The lone failure
-is the inherited `test_shared_library_fixture_drives_verified_cache_capacity_grant_and_eviction`,
-which expects the absent `sdk/conformance/golden/shared-media-library.json`;
-no fixture was copied or synthesized. Rerunning with only that case deselected
-passes 381 tests in 64.99 seconds. No provider or receiver was contacted.
+**Current L-media-probe and K-media boundary recheck (2026-12-17):** At
+`2be96c6ee0c8`, the standalone probe's full locked offline tests, formatting,
+warning-free Clippy, and ignored real 10-bit AV1/libaom test pass; artifacts
+remain under `/applications/data/projects/ozma`. The artifact checkout remains
+at `9dba8c6edb5f` with only its migration plan modified. Its generated media
+manifest remains contract 1.2 and requires `video-streams`; `SIGNOFF.md` is
+unchecked and still records A4.7 / ABI 1.4. Its read-only manifest generator
+fails on stale `routing.probe.probe_av1_rfc6381_codec` API metadata before the
+previously identified `gpu_order` API omission can be reviewed. B1.2 evidence
+at `ozma-b12/ozma-controller/gate/B12-RESULTS.md` is dated 2026-12-15 and
+supports only ABI 1.4. Do not infer K-media, formal B1 handoff, G-core,
+R-media implementation/parity, or cutover from the isolated Rust pass.
 
 **Jellyfin metadata identity validation (2026-12-17):** `_convert` now retains
 external provider identifiers only when both key and value are non-empty
