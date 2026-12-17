@@ -854,22 +854,29 @@ client header.
 **Auth-time edge boundary regression (2026-12-17):** the ABI 1.5 optional browser-session edge test now supplies a client `authenticated_at_ms` header alongside both a session with verified evidence and one without. The forwarded timestamp remains the core session record's exact value in the first case; the second retains the valid user principal but omits the timestamp. Neither client value is trusted or used to synthesize evidence. Verified after the final test edit with `CARGO_BUILD_JOBS=1 cargo test -p ozma-capability --test host_r5 abi_1_4_edge_features` (1 passed), `CARGO_BUILD_JOBS=1 cargo test -p ozma-controller-auth sessions_create_enforces_contract_and_single_authority` (1 passed), `rustfmt --edition 2021 --check --config skip_children=true ozma-capability/tests/host_r5.rs`, and `git diff --check`. This exercises the local host's HTTP-header-to-context boundary and RPC evidence storage separately; it is not end-to-end OIDC `auth_time` provenance or coverage of login, refresh, reauthentication, rotation, restore or federated lifecycle continuity.
 
 **Session authentication-time lifecycle regression (2026-12-17):** the core
-session-store test creates one session with verified time, a replacement with
-no evidence, and a later replacement with explicitly supplied fresh evidence.
-It asserts exact preservation, no inheritance into the evidence-free session,
-and no derivation from the later creation time. `CARGO_BUILD_JOBS=1 cargo test
--p ozma-controller-auth authentication_time_is_preserved_only_when_explicitly_supplied`
-passed (1 test); `sessions_create_enforces_contract_and_single_authority` passed
-(1 test); `cargo test -p ozma-controller browser_session::tests` passed (3
-focused tests). This is a store/API-input boundary regression, not proof of
-refresh or reauthentication behavior: there is
-no session refresh or in-place authentication-time update operation in this
-candidate, and supplying the later time in a create call does not qualify where
-that evidence came from. Consequently, the correct auth-time contract for
-refresh, session rotation/replacement, restore and reauthentication remains
-unqualified; a real reauthentication entry point and lifecycle-level tests are
-required before claiming it. This does not change the core as sole authority or
-permit synthesizing evidence.
+session-store test creates one session with explicitly supplied evidence, then
+a replacement without it. It asserts exact preservation on the first session
+and no inheritance into the replacement. A follow-up regression verifies local
+password login records no `authenticated_at_ms`, keeping creation time separate.
+Focused tests pass for explicit evidence preservation, evidence-free replacement,
+and local password login. These are store/API-input boundaries, not proof of
+refresh or reauthentication: this candidate has no session refresh or in-place
+authentication-time update operation. The auth-time contract for refresh,
+rotation/replacement with reauthentication, restore and provider-to-edge
+continuity remains unqualified; no time may be synthesized from session
+creation or issuance. The core remains sole authority.
+
+**Core-auth integration fixture drift (2026-12-17):** the focused
+`cargo test -p ozma-controller --test core_auth core_authenticates_and_forwards_identity`
+currently fails before route assertions because it expects the JWT key at
+`<state>/core/state/controller-jwt.key`. The current `core_auth::setup` calls
+`KeyPaths::from_env(controller_dir)`, which uses
+`<controller>/state/controller-jwt.key`; it does not copy that key beneath the
+Rust state directory. This test's ownership expectation is inconsistent with
+this candidate's implementation and the run is not a passing gate. It was left
+unmodified rather than weakening the core-owned-key requirement. Aligning the
+implementation or test requires an explicit current ownership decision and a
+proper migration/copy-precedence regression; no G-core or cutover claim follows.
 
 **Core auth-time provenance correction (2026-12-17):** local password login now
 leaves `authenticated_at_ms` absent; its session creation timestamp is not
