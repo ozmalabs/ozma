@@ -221,12 +221,16 @@ def main() -> None:
         assert mirror.get_user(core_user.id).username == "core-owner"
         assert mirror.get_by_username("core-owner").id == core_user.id
         assert mirror.list_users()[0].id == core_user.id
+        assert mirror.get_user(core_user.id).password_hash == ""
+        assert mirror.get_by_username("core-owner").password_hash == ""
+        assert mirror.list_users()[0].password_hash == ""
+        assert mirror._users[core_user.id].password_hash == ""
         mirror.get_user(core_user.id).role = "guest"
         mirror.get_by_username("core-owner").display_name = "Locally changed"
         mirror.list_users()[0].password_hash = "attacker-controlled"
         assert mirror.get_user(core_user.id).role == "owner"
         assert mirror.get_by_username("core-owner").display_name == "Core Owner"
-        assert mirror.list_users()[0].password_hash == core_user.password_hash
+        assert mirror.list_users()[0].password_hash == ""
         mirror.zone.name = "Locally changed"
         assert mirror.zone.name == "Home"
         assert mirror.has_users()

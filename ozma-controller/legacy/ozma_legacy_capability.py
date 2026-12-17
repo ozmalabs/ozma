@@ -510,9 +510,16 @@ class CoreIdentityShim:
             setattr(cls, name, method)
 
         original_init = cls.__init__
+        original_load = cls._load
+
+        def load_public_snapshot(self_):
+            original_load(self_)
+            for user in self_._users.values():
+                user.password_hash = ''
 
         def init(self_, path):
             original_init(self_, Path(os.environ.get('OZMA_CORE_USERS_FILE', path)))
+        cls._load = load_public_snapshot
         cls.__init__ = init
 
         for name in ('get_user', 'get_by_username', 'list_users'):
