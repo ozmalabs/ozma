@@ -23,7 +23,7 @@
       {
         "contract": "org.ozma.controller.core",
         "major": 1,
-        "min_minor": 5,
+        "min_minor": 7,
         "methods": [
           "sessions.create",
           "identity.public_keys",

@@ -1101,6 +1101,11 @@ pub fn abi_features(request: &Request) -> Vec<&'static str> {
 /// `invalid_request` for an ABI 1.1 field on a connection that negotiated
 /// minor 0.
 pub fn check_abi(request: &Request, minor: u32) -> Result<(), FaultError> {
+    if let Request::Http(payload) = request {
+        if minor < 5 && payload.context.authenticated_at_ms.is_some() {
+            return Err(invalid("http context authenticated_at_ms needs contract ABI 1.5"));
+        }
+    }
     if minor >= 1 {
         return Ok(());
     }
@@ -1109,6 +1114,42 @@ pub fn check_abi(request: &Request, minor: u32) -> Result<(), FaultError> {
         Ok(())
     } else {
         Err(invalid(format!("{} needs contract ABI 1.1", used.join(", "))))
+    }
+}
+#[cfg(test)]
+mod authenticated_at_abi_tests {
+    use super::*;
+
+    fn request(authenticated_at_ms: Option<u64>) -> Request {
+        Request::Http(HttpPayload {
+            route: "auth.userinfo.public".into(),
+            method: crate::manifest::Method::Get,
+            path: "/auth/userinfo".into(),
+            query: None,
+            headers: Vec::new(),
+            body_b64: None,
+            streamed: None,
+            timeout_ms: 1_000,
+            context: HttpContext {
+                principal: Some(crate::context::Principal {
+                    kind: crate::context::PrincipalKind::User,
+                    id: crate::context::PrincipalId::new("alice").unwrap(),
+                }),
+                scopes: Some(vec![crate::scopes::Scope::Read]),
+                session: Some(crate::context::SessionId::new("s1").unwrap()),
+                auth_method: Some(crate::context::AuthMethod::BrowserSession),
+                authenticated_at_ms,
+                ..HttpContext::default()
+            },
+        })
+    }
+
+    #[test]
+    fn authenticated_at_requires_abi_1_5() {
+        let with_time = request(Some(1_700_000_000_123));
+        assert_eq!(check_abi(&with_time, 4).unwrap_err().fault, Fault::InvalidRequest);
+        assert!(check_abi(&with_time, 5).is_ok());
+        assert!(check_abi(&request(None), 4).is_ok());
     }
 }
 

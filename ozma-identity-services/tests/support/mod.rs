@@ -429,8 +429,8 @@ pub async fn health_server() -> FakeServer {
 
 fn core_descriptor() -> CoreDescriptor {
     CoreDescriptor::from_value(&json!({
-        "contract": {"major": 1, "minor": 1},
-        "contracts": [{"contract": "org.ozma.controller.core", "major": 1, "minor": 4}],
+        "contract": {"major": 1, "minor": 5},
+        "contracts": [{"contract": "org.ozma.controller.core", "major": 1, "minor": 7}],
         "topics": [],
         "reserved_routes": [{"id": "auth", "path": "/api/v1/auth/{rest:path}"}]
     }))
@@ -468,6 +468,12 @@ pub fn verifier() -> ManifestVerifier {
 pub fn manifest(implementation: &str) -> ManifestDocument {
     let mut m = read_json("manifest.json")["manifest"].clone();
     m["implementation"] = json!(implementation);
+    // This fixture predates ABI 1.2/1.4 route fields. The callback tests
+    // exercise provider-to-core RPC payloads; edge routing uses host_r5.
+    for route in m["routes"].as_array_mut().unwrap() {
+        route.as_object_mut().unwrap().remove("credential");
+        route.as_object_mut().unwrap().remove("browser_session");
+    }
     sign(m)
 }
 
@@ -475,8 +481,8 @@ pub fn manifest(implementation: &str) -> ManifestDocument {
 pub fn route_policy() -> Value {
     json!({
         "unauthenticated": {CAP: {"write_routes": ["auth.login.public", "auth.token.public"]}},
-        "browser_session": {CAP: ["auth.logout.read", "auth.userinfo.read"]},
-        "set_cookie": {CAP: ["auth.login.public", "auth.logout.read"]},
+        "browser_session": {},
+        "set_cookie": {CAP: ["auth.login.public"]},
         "set_cookie_names": {CAP: ["ozma_session"]}
     })
 }

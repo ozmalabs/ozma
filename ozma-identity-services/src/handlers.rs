@@ -57,7 +57,7 @@ impl Who {
             principal: c.principal.as_ref().map(|p| p.id.as_wire().to_string()),
             session: c.session.as_ref().map(|s| s.as_wire().to_string()),
             auth_method: c.auth_method,
-            authenticated_at_ms: None,
+            authenticated_at_ms: c.authenticated_at_ms,
         }
     }
 

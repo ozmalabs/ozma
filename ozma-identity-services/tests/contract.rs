@@ -18,7 +18,7 @@ fn manifest_deltas_are_the_documented_ones() {
     }
     assert_eq!(m["implementation"], "rust-process");
     assert_eq!(m["contract"], json!({"major": 1, "minor": 4}));
-    assert_eq!(m["requires"][0]["min_minor"], 5);
+    assert_eq!(m["requires"][0]["min_minor"], 7);
     let routes = m["routes"].as_array().unwrap();
     assert_eq!(routes.len(), 10, "core owns browser logout, password login, and JWKS");
     assert!(!routes.iter().any(|r| r["id"] == "auth.logout.read" || r["id"] == "auth.jwks.public"));

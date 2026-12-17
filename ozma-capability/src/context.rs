@@ -145,6 +145,10 @@ pub struct HttpContext {
     pub auth_method: Option<AuthMethod>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub client_cert: Option<ClientCert>,
+    /// ABI 1.5: verified end-user authentication time from core-owned session
+    /// metadata. Never inferred from session creation or token issuance.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub authenticated_at_ms: Option<u64>,
 }
 
 impl HttpContext {
@@ -168,16 +172,63 @@ impl HttpContext {
         self.principal.is_some() == self.scopes.is_some()
             && (self.session.is_none() || self.principal.is_some())
             && (self.auth_method.is_none() || self.principal.is_some())
+            && (self.authenticated_at_ms.is_none_or(|_| {
+                self.principal.is_some()
+                    && self.session.is_some()
+                    && self.auth_method == Some(AuthMethod::BrowserSession)
+            }))
             && self.client_cert.as_ref().is_none_or(ClientCert::well_formed)
     }
 
-    /// The same context without the ABI 1.1 fields, for a 1.0 connection.
+    /// The same context without fields newer than the negotiated ABI.
     pub fn for_minor(mut self, minor: u32) -> Self {
         if minor < 1 {
             self.auth_method = None;
             self.client_cert = None;
         }
+        if minor < 5 {
+            self.authenticated_at_ms = None;
+        }
         self
+    }
+}
+
+#[cfg(test)]
+mod authenticated_at_tests {
+    use super::*;
+
+    fn authenticated_context() -> HttpContext {
+        HttpContext {
+            principal: Some(Principal { kind: PrincipalKind::User, id: PrincipalId::new("alice").unwrap() }),
+            scopes: Some(vec![Scope::Read]),
+            session: Some(SessionId::new("session-1").unwrap()),
+            auth_method: Some(AuthMethod::BrowserSession),
+            authenticated_at_ms: Some(1_700_000_000_123),
+            ..HttpContext::default()
+        }
+    }
+
+    #[test]
+    fn auth_time_requires_session_and_browser_authentication() {
+        let mut context = authenticated_context();
+        assert!(context.well_formed());
+        context.session = None;
+        assert!(!context.well_formed());
+        context = authenticated_context();
+        context.auth_method = Some(AuthMethod::Jwt);
+        assert!(!context.well_formed());
+    }
+
+    #[test]
+    fn auth_time_is_optional_and_removed_for_old_abi() {
+        let context = authenticated_context();
+        assert_eq!(context.clone().for_minor(4).authenticated_at_ms, None);
+        assert_eq!(context.for_minor(5).authenticated_at_ms, Some(1_700_000_000_123));
+        let legacy: HttpContext = serde_json::from_value(serde_json::json!({
+            "principal": {"kind":"user", "id":"alice"},
+            "scopes":["read"], "session":"session-1", "auth_method":"browser_session"
+        })).unwrap();
+        assert_eq!(legacy.authenticated_at_ms, None);
     }
 }
 
