@@ -162,7 +162,7 @@ fn prune<V>(m: &mut HashMap<String, V>, expires: impl Fn(&V) -> f64, now: f64) {
 impl Provider {
     /// `GET /auth/authorize`. `params` are the decoded query pairs;
     /// `request_target` is the path and query to come back to after login;
-    /// `session` is the signed-in user and the session's creation time.
+    /// `session` is the signed-in user and verified authentication time, if known.
     pub fn authorize(&self, cfg: &IdpConfig, params: &[(String, String)], request_target: &str, session: Option<(UserRef, Option<f64>)>) -> Authorize {
         let mut seen: HashMap<&str, &str> = HashMap::new();
         let mut repeated = false;
@@ -229,13 +229,10 @@ impl Provider {
             let Some(auth_time) = auth_time else {
                 return fail("login_required", "the session has no verified authentication time");
             };
-            if now() - auth_time > max_age as f64 {
-                return fail("login_required", "the session authentication is too old");
+            let current_time = now();
+            if auth_time > current_time || current_time - auth_time > max_age as f64 {
+                return fail("login_required", "the session authentication time is invalid or too old");
             }
-        }
-        if get("prompt").is_some_and(|p| p.split(' ').any(|x| x == "login")) {
-            let q = pyhttp::urlencode([("redirect_to", request_target)]);
-            return Authorize::Login(format!("/auth/login?{q}"));
         }
         let code = token_urlsafe(32);
         let t = now();
@@ -471,9 +468,7 @@ mod tests {
         let mut stale_time = p(&base);
         stale_time.push(("max_age".into(), "0".into()));
         assert!(matches!(pr.authorize(&c, &stale_time, "/", user()), Authorize::Redirect(r) if r.contains("error=login_required") && r.contains("too+old")));
-        let mut login_prompt = p(&base);
-        login_prompt.push(("prompt".into(), "login".into()));
-        assert_eq!(pr.authorize(&c, &login_prompt, "/auth/authorize", user()), Authorize::Login("/auth/login?redirect_to=%2Fauth%2Fauthorize".into()));
+        assert!(matches!(pr.authorize(&c, &p(&base), "/", Some((UserRef { mesh: "local".into(), id: "u1".into() }, Some(f64::MAX)))), Authorize::Redirect(r) if r.contains("error=login_required") && r.contains("invalid+or+too+old")));
         assert_eq!(pr.authorize(&c, &p(&base), "/auth/authorize?a=b", None), Authorize::Login("/auth/login?redirect_to=%2Fauth%2Fauthorize%3Fa%3Db".into()));
         let mut none = p(&base);
         none.push(("prompt".into(), "none".into()));

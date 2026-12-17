@@ -90,7 +90,7 @@ With `oidc_clients` configured:
   to `/auth/login?redirect_to=<this request>`, or `login_required` with
   `prompt=none`; only a `browser_session` caller is signed in (a JWT caller
   is not a browser login).
-* OIDC `auth_time` is emitted only when the core supplies verified end-user authentication time. The browser-session context currently carries no such evidence, so it is omitted. Session creation time is not a substitute. `max_age` fails closed with `login_required` when evidence is absent; `prompt=login` starts the login flow. A versioned optional browser-session context field is required before this capability can make freshness claims.
+* OIDC `auth_time` is emitted only when the core supplies verified end-user authentication time. The browser-session context currently carries no such evidence, so it is omitted. Session creation time is not a substitute. `max_age` fails closed with `login_required` when evidence is absent. A versioned optional browser-session context field is required before this capability can make freshness claims; `prompt=login` must not be enabled until reauthentication can update that evidence without redirecting in a loop.
 * `POST /auth/token`: `authorization_code` only; `client_secret_post`, or
   `client_secret_basic` when the header reaches the capability, or `none`
   for public clients; codes are single use (a replay is `invalid_grant` and

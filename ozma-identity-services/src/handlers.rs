@@ -279,9 +279,7 @@ pub async fn dispatch(svc: &IdentityServices, core: &CoreClient, mut req: Req, w
             }
             let session = who.browser_session().and_then(|sid| {
                 let user = svc.shared.sessions.validate(sid)?;
-                // Session creation time is not proof of the user's last
-                // authentication time (for example, federation may refresh
-                // or rotate a session after provider authentication).
+                // The edge context provides no verified authentication time.
                 Some((UserRef { mesh: svc.shared.config.mesh.clone(), id: user }, None))
             });
             let target = if req.raw_query.is_empty() { "/auth/authorize".to_string() } else { format!("/auth/authorize?{}", req.raw_query) };
