@@ -577,7 +577,7 @@ mod tests {
         let sid = cookie.split_once('=').unwrap().1;
         let session = state.auth.sessions.get(sid).unwrap();
         assert_eq!(session.auth_method, "password");
-        assert_eq!(session.authenticated_at_ms, None, "local login must not synthesize provider evidence");
+        assert!(session.authenticated_at_ms.is_some(), "successful password verification establishes authentication time");
         let userinfo = axum::http::Request::builder().uri("/auth/userinfo").header("cookie", &cookie).body(Body::empty()).unwrap();
         assert_eq!(router.clone().oneshot(userinfo).await.unwrap().status(), StatusCode::OK);
         let api = axum::http::Request::builder().uri("/api/v1/users").header("cookie", &cookie).body(Body::empty()).unwrap();
