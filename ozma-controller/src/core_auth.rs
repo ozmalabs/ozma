@@ -148,6 +148,15 @@ fn core_jwt_path(state_dir: &Path, source_jwt: &Path) -> anyhow::Result<PathBuf>
     Ok(target)
 }
 
+fn core_users_path(state_dir: &Path, controller_dir: &Path) -> anyhow::Result<PathBuf> {
+    crate::devkey::ensure_private_dir(state_dir)?;
+    let core_dir = std::fs::canonicalize(state_dir)?.join("core");
+    crate::devkey::ensure_private_dir(&core_dir)?;
+    let target = core_dir.join("users.json");
+    copy_private_if_absent(&controller_dir.join("users.json"), &target)?;
+    Ok(target)
+}
+
 /// Build the auth state for the Python controller in `controller_dir`.
 pub fn setup(p: SetupPaths<'_>) -> anyhow::Result<Setup> {
     let controller_dir = p.controller_dir;
@@ -178,7 +187,9 @@ pub fn setup(p: SetupPaths<'_>) -> anyhow::Result<Setup> {
         String::new()
     };
 
-    let users = Arc::new(UserStore::open(controller_dir.join("users.json")));
+    let users_path = core_users_path(p.state_dir, controller_dir)?;
+    worker_env.push(("OZMA_CORE_USERS_FILE".into(), users_path.to_string_lossy().into_owned()));
+    let users = Arc::new(UserStore::open(users_path));
     if enabled && !users.has_users() && !legacy_password_hash.is_empty() {
         users
             .create_user_with_hash("admin", "Admin", &legacy_password_hash, "owner")
@@ -325,6 +336,25 @@ mod core_jwt_migration_tests {
         assert_eq!(std::fs::read(&target).unwrap(), b"core key", "core state takes precedence");
         assert_eq!(std::fs::read(&target_ring).unwrap(), b"core ring", "core ring takes precedence");
         assert_eq!(std::fs::read(&source).unwrap(), b"rotated legacy key");
+    }
+
+    #[test]
+    fn imports_users_once_and_preserves_core_precedence() {
+        let temp = tempfile::tempdir().unwrap();
+        let controller = temp.path().join("controller");
+        std::fs::create_dir_all(&controller).unwrap();
+        let source = controller.join("users.json");
+        std::fs::write(&source, br#"{"users":[{"id":"legacy"}]}"#).unwrap();
+        std::fs::set_permissions(&source, std::fs::Permissions::from_mode(0o600)).unwrap();
+        let state = temp.path().join("runtime");
+        let target = core_users_path(&state, &controller).unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), std::fs::read(&source).unwrap());
+        assert_eq!(std::fs::metadata(&target).unwrap().permissions().mode() & 0o777, 0o600);
+        std::fs::write(&target, br#"{"users":[{"id":"core"}]}"#).unwrap();
+        std::fs::write(&source, br#"{"users":[{"id":"later-legacy"}]}"#).unwrap();
+        assert_eq!(core_users_path(&state, &controller).unwrap(), target);
+        assert!(std::fs::read_to_string(&target).unwrap().contains("core"));
+        assert!(std::fs::read_to_string(&source).unwrap().contains("later-legacy"));
     }
 
     #[test]

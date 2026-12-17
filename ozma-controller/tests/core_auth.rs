@@ -106,10 +106,11 @@ async fn core_authenticates_and_forwards_identity() {
     assert_eq!(std::fs::read(&core_key_paths.jwt_key).unwrap(), legacy_jwt_bytes);
     assert_eq!(std::fs::read(ctl.path().join("state/controller-jwt.key")).unwrap(), legacy_jwt_bytes);
     assert!(controller.worker_log.exists());
-    let users_path = ctl.path().join("users.json");
+    let users_path = state.path().join("core/users.json");
     let users: Value = serde_json::from_slice(&std::fs::read(&users_path).unwrap()).unwrap();
     assert_eq!(users["users"][0]["username"], "admin");
     assert_eq!(std::fs::metadata(users_path).unwrap().permissions().mode() & 0o777, 0o600);
+    assert!(!ctl.path().join("users.json").exists(), "legacy user file is not recreated");
 
     // Core routes.
     let (s, b) = send(c.post(format!("{base}/api/v1/auth/token")).json(&json!({"password": "core-auth-test-pw"}))).await;
@@ -132,6 +133,7 @@ async fn core_authenticates_and_forwards_identity() {
     assert_eq!(b["cookie"], Value::Null);
     assert_eq!(b["carriers"], json!([]));
     assert_eq!(b["jwt_key_file"], core_key_paths.jwt_key.to_string_lossy().as_ref(), "legacy worker shares core JWT verification key");
+    assert_eq!(b["users_file"], state.path().join("core/users.json").to_string_lossy().as_ref(), "legacy worker shares core user store");
     // Public route: no principal; the edge strips the supplied credential.
     let (s, b) = send(c.get(format!("{base}/health")).bearer_auth(&admin)).await;
     assert_eq!((s, &b["principal"], &b["authorization"]), (200, &Value::Null, &json!([])));
