@@ -700,10 +700,7 @@ stripped before the worker. Targeted run: `cargo test -p ozma-controller
 --test core_auth -- --nocapture` passed (1 end-to-end test). Recipient-side
 state confirms no target mutation for that wrong-target request; no separate
 audit/event/notification or external receiver was observed, so absence of such
-effects beyond the exercised request path remains unknown. Reverse this
-assessment if a supported member policy permits editing another user's
-profile, or a receiver trace shows denied requests mutate or notify another
-recipient. The same integrated edge test now contrasts a user JWT with the
+effects beyond the exercised request path remains unknown. Reverse this assessment if a supported member policy permits editing another user's profile, or a receiver trace shows denied requests mutate or notify another recipient. The same real-edge fixture now attempts a member-principal `DELETE` against the admin user and asserts 403; a subsequent owner read confirms the account still exists, and the target's preexisting token still receives 200 on the capability route. `cargo test -p ozma-controller --test core_auth -- --nocapture` passed (1 end-to-end test), with `git diff --check` on the test. This observes target state and credential usability, not separate audit, event, or notification recipients; those effects remain unknown. The same integrated edge test now contrasts a user JWT with the
 capability's dedicated mesh-enrollment credential: the user JWT is forwarded
 but rejected by the recipient with 401 before its enrollment counter changes;
 the dedicated bearer is accepted and increments the receiver-side counter
