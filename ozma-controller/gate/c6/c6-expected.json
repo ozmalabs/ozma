@@ -128,6 +128,14 @@
       "class": "replaced",
       "reason": "expects the direct-Python rollback to advertise an authenticated node origin; capability mode must expose only a controller-relative scoped HLS route"
     },
+    "tests.unit.controller.test_node_api_token_proxy::test_capability_audio_node_selection_requires_use_before_gateway*": {
+      "class": "replaced",
+      "reason": "the C6 worker replaces test-injected Python callbacks with core-owned callbacks; base mode covers the Python callback tests and C7 covers the Rust gateway"
+    },
+    "tests.unit.controller.test_node_api_token_proxy::test_capability_audio_node_selection_requires_use_before_gateway[post-/api/v1/audio/room-correction/sweep-body3-/audio/sweep-False]": {
+      "class": "replaced",
+      "reason": "the C6 worker replaces injected Python node HTTP callbacks with core-owned callbacks; Python fake callback invocation assertions run only in the base rollback suite"
+    },
     "tests.unit.controller.test_node_api_token_proxy::test_node_api_proxy_rejects_invalid_registered_authority*": {
       "class": "replaced",
       "reason": "injects malformed Python-only registry metadata; core node admission validates authorities before the node is available to the gateway"
