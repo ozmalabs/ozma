@@ -20,6 +20,9 @@ from controller.media_delivery import (
         ("bytes=-3", 10, (7, 9)),
         ("bytes=-30", 10, (0, 9)),
         ("bytes=8-50", 10, (8, 9)),
+        ('bytes=0-0', 1, (0, 0)),
+        ('bytes=00000000000000000000-1', 2, (0, 1)),
+        ('bytes=0-00000000000000000001', 2, (0, 1)),
     ],
 )
 def test_single_byte_range(header, size, expected):

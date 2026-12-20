@@ -840,3 +840,17 @@ class TestBandwidthHelpers:
     def test_serial_9600(self):
         bps = serial_bandwidth_bytes_per_sec(9600)
         assert bps == 960
+
+
+def test_boundary_audioformat_stream_index():
+    value = AudioFormat(stream_index=0)
+    assert value.stream_index == 0
+    with pytest.raises(ValueError):
+        AudioFormat(stream_index=-1)
+
+
+def test_boundary_subtitleformat_stream_index():
+    value = SubtitleFormat(stream_index=0)
+    assert value.stream_index == 0
+    with pytest.raises(ValueError):
+        SubtitleFormat(stream_index=-1)

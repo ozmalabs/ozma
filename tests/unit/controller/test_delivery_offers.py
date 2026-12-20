@@ -248,3 +248,17 @@ def test_media_index_rejects_grant_for_missing_or_other_scope_offer(tmp_path):
     index.put_delivery_offer(offer("small", "viewer-1", OfferReadiness.ready, 1280, 720))
     with pytest.raises(CatalogError, match="scoped offer is unavailable"):
         index.put_offer_grant(grant("small", scope="viewer-2"))
+
+
+def test_boundary_offerrequest_maximum_activation_time_ms():
+    value = OfferRequest(work_id='work-1', principal_scope='viewer-1', maximum_activation_time_ms=0)
+    assert value.maximum_activation_time_ms == 0
+    with pytest.raises(ValueError):
+        OfferRequest(work_id='work-1', principal_scope='viewer-1', maximum_activation_time_ms=-1)
+
+
+def test_boundary_offerrequest_maximum_observation_age_ms():
+    value = OfferRequest(work_id='work-1', principal_scope='viewer-1', maximum_observation_age_ms=1)
+    assert value.maximum_observation_age_ms == 1
+    with pytest.raises(ValueError):
+        OfferRequest(work_id='work-1', principal_scope='viewer-1', maximum_observation_age_ms=0)

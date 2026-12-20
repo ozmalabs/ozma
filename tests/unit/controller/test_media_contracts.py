@@ -104,3 +104,10 @@ def test_repository_baseline_keeps_provider_authority_and_qualification_separate
         evidence.kind != EvidenceKind.client_qualification
         for evidence in item.evidence
     ) for contract in contracts.values() for item in contract.capabilities)
+
+
+def test_minimum_request_limit():
+    capability = ProviderCapability("search", CapabilityStatus.supported, requests_per_minute=1)
+    assert capability.to_dict()["requests_per_minute"] == 1
+    with pytest.raises(ValueError):
+        ProviderCapability("search", CapabilityStatus.supported, requests_per_minute=0)

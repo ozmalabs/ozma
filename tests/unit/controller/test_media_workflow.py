@@ -655,3 +655,10 @@ def test_media_workflow_worker_lease_has_one_concurrent_owner(tmp_path):
     with ThreadPoolExecutor(max_workers=2) as workers:
         results = list(workers.map(acquire, ("worker-a", "worker-b")))
     assert sorted(results) == [False, True]
+
+
+def test_boundary_mediaworkflowartifact_size_bytes():
+    value = MediaWorkflowArtifact(artifact_id='capture-1', uri='file:///media/capture.ts', sha256='aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', media_type='video/mp2t', source_binding_id='living-room-tuner', source_revision='capture:channel-7:2026-12-14T08:00Z', size_bytes=0)
+    assert value.size_bytes == 0
+    with pytest.raises(ValueError):
+        MediaWorkflowArtifact(artifact_id='capture-1', uri='file:///media/capture.ts', sha256='aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', media_type='video/mp2t', source_binding_id='living-room-tuner', source_revision='capture:channel-7:2026-12-14T08:00Z', size_bytes=-1)
