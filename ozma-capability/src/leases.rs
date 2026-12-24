@@ -36,7 +36,7 @@ use serde::{Deserialize, Serialize};
 use crate::manifest::{LeaseKind, LeaseUse};
 
 mod recovery;
-pub use recovery::StorageEvidence;
+pub use recovery::{DurableStorageLeases, StorageEvidence, StorageStart};
 
 /// One host resource.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]

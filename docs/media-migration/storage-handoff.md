@@ -25,7 +25,7 @@ Run from the repository root (`ozma-integration-20261218`):
 cargo test --locked --offline -p ozma-capability --test media_storage_handoff
 ```
 
-Result: `7 passed; 0 failed`:
+Result: `11 passed; 0 failed`:
 
 - `exact_register_grant_handoff_rejects_rival_and_stale_marker_abi_1_2`
 - `exact_register_grant_handoff_rejects_rival_and_stale_marker_abi_1_6`
@@ -34,6 +34,10 @@ Result: `7 passed; 0 failed`:
 - `killed_host_readmits_survivor_then_refuses_stale_epoch_abi_1_6`
 - `failed_readmission_preserves_incumbent_abi_1_6`
 - `verified_restore_requires_exact_records_and_is_atomic` (direct provider test)
+- `failed_publication_never_registers_or_displaces_ownership`
+- `corruption_during_health_rolls_back_before_serve`
+- `retirement_failure_blocks_handoff_and_retains_reservations`
+- `fenced_owner_requires_retired_restart_and_new_epochs`
 
 The ABI tests set the synthetic manifest contract minor and host core
 descriptor to the target minor (`2` or `6`) and then assert
@@ -123,11 +127,24 @@ After an orderly `Host::unload` and connection close, it creates a brand-new
   `g2` at epoch `2` and refuses the stale `g1`/epoch `1` pair for every
   resource.
 
+### Opt-in publication failures (ABI 1.6)
+
+The dedicated `DurableStorageLeases` provider runs inside `Host::activate`.
+With a rival on the final key, epoch exhaustion, or an obstructed temporary
+file for the last marker or snapshot, the worker receives no
+register, health, serve or grants. The connection closes, no route activates,
+and the table retains even an unrelated key held under the candidate's own
+holder identity. Disk writes can be partial. In a separate test the worker
+verifies the durable set during health and corrupts one epoch. The Host refuses
+serve, unregisters the worker, retires the snapshot and releases the grants.
+A retirement write failure during handoff stops the transition with the old
+reservations intact and neither generation serving.
+
 ### Host SIGKILL and surviving worker readmission (ABI 1.6)
 
-The first `Host` runs in a child process. After activation, the child writes
-both marker files for each grant and calls `StorageEvidence::initialize`
-against its live lease table in a separate private directory. It confirms
+The first `Host` runs in a child process. During activation the provider in
+`StorageStart::Provision` mode publishes both marker files for each grant and
+the private `StorageEvidence` snapshot before register. The child confirms
 generation 1 serves a route and signals readiness. The parent caches the
 markers and writes disposable state under all three epoch-1 grants.
 The parent kills the child, verifies signal 9 and waits for connection loss.
@@ -137,7 +154,7 @@ The parent supplies the recorded generation and launch handle to a fresh
 `Host::readmit` with `registered = true`. The table is empty through reconnect.
 During activation, before health and serve, the host calls `LeaseProvider::restore`.
 The parent opens the child's durable snapshot through a new `StorageEvidence`
-and installs `restore_source(1)` via `TableLeases::with_restore_source`.
+and installs `DurableStorageLeases` with `StorageStart::Readmit(1)`.
 The source verifies the resolved resources and both disk markers against the
 snapshot. The provider restores ownership in one table transaction without
 using the worker's cache, seeding epochs or manually inserting holders. See
@@ -148,12 +165,12 @@ Unix socket. Both ends confirm minor 6. Health and serve repeat without a
 second register. The original grants remain available, the route responds,
 and the worker reads and updates each file at epoch 1.
 
-The fixture retires generation 1's snapshot before handoff. Generation 2
-receives epoch 2 on the same paths. The old markers still match until the
-fixture replaces them and records the successor. After replacement, both the table
+The provider retires generation 1's snapshot during handoff. Generation 2
+receives epoch 2 on the same paths after the provider replaces the markers
+and records the successor. After replacement, both the table
 and the cooperative write helper refuse the old holder and also refuse
 epoch 1 with the **current** holder identity. All three files retain the
-replacement's bytes. The fixture retires generation 2 before unload clears the holders.
+replacement's bytes. Unload retires generation 2 before clearing the holders.
 
 ### Verified restoration and refusal paths
 
@@ -186,7 +203,7 @@ it supplies no verified readmission source and is unchanged.
 | Exclusive ownership | `TableLeases`/`LeaseTable` refuses a second holder; rival capability activation returns `conflict` before `register` | The rival is a synthetic second capability; real resource identity depends on core policy mapping names to the same `ResourceKey` |
 | Epochs and hand-off | Exclusive grants increment; `Host::activate` stops, drains and unregisters generation N, releases its leases, then grants N+1 with a new epoch | Epoch seeding from disk after restart is done by the fixture via `LeaseTable::seed_epoch`, as the core provider must do |
 | Lease-table write check | `LeaseTable::write` accepts only the current holder and epoch (`conflict` otherwise) | A provider/worker must actually call it; the host does not invoke it on file writes |
-| Storage directories/markers | None: the host does not create directories, write `.ozma-lease.json`/`.ozma-lease-epoch`, or read them at startup | Fixture creates private directories, writes `StorageMarker::write` records (atomic `0600`), seeds epochs from them, and checks markers before writes |
+| Storage directories/markers | Opt-in `DurableStorageLeases` publishes markers and evidence before register; ordinary `TableLeases` leaves paths alone | Fixture provisions private directories, installs markers in the ordinary provider tests and checks markers before writes |
 | Stale-writer refusal | Host refuses the stale holder in the lease table; the old connection is closed and unregistered | `StorageMarker::check` in the fixture is cooperative; a stale/inattentive process or direct filesystem write is not intercepted or blocked |
 | Orderly restart | Fresh host/table can continue generation numbering via `reserve_generations` and grant the next epoch when the table is seeded | Fixture performs unload/recreate in one process |
 | Host SIGKILL | `Host::readmit` and `hello.readmit` resume the registered generation; the opt-in provider restores the whole set during activation without redelivering grants | Parent retains the launch record and reopens the killed child's private `StorageEvidence` snapshot |

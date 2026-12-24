@@ -251,6 +251,19 @@ pub trait LeaseProvider: Send + Sync + 'static {
     fn requires_vacant_handoff_on_readmit(&self) -> bool {
         false
     }
+    /// Last ownership check after health, including same-host reconnects.
+    fn before_serve(&self, _holder: &LeaseHolder<'_>) -> Result<(), FaultError> {
+        Ok(())
+    }
+    /// Fallible retirement for providers with durable ownership records.
+    fn finish(&self, capability: &str, generation: u64, answered: bool) -> Result<(), FaultError> {
+        if answered {
+            self.release(capability, generation);
+        } else {
+            self.fence(capability, generation);
+        }
+        Ok(())
+    }
     /// The generation unregistered: release what it holds.
     fn release(&self, capability: &str, generation: u64);
     /// The generation is hung or gone: revoke without its cooperation.
@@ -1486,7 +1499,7 @@ impl Host {
         let b = conn.binding.clone();
         let health_ms = conn.manifest.health_timeout_ms();
         let ok = self.lifecycle(&conn, Phase::Health, health_ms).await.is_ok()
-            && self.lifecycle(&conn, Phase::Serve, health_ms).await.is_ok();
+            && self.serve_generation(&conn, health_ms).await.is_ok();
         if ok {
             self.set_phase(&b.capability, b.generation, GenerationPhase::Serving);
             self.state_changed(&b.capability, b.generation, "serving");
@@ -1929,7 +1942,9 @@ impl Host {
                     let host = self.clone();
                     let capability = ticket.capability.clone();
                     crate::spawn_named("ozma-capability-retire", async move {
-                        host.retire(&capability, old).await;
+                        if let Err(e) = host.retire(&capability, old).await {
+                            warn!(%capability, old, %e, "lease retirement failed");
+                        }
                     });
                 }
                 Ok(Activation::Serving {
@@ -1941,8 +1956,9 @@ impl Host {
             Err(e) => {
                 warn!(capability = %ticket.capability, generation = ticket.generation, %e, "activation failed; rolling back");
                 self.state_changed(&ticket.capability, ticket.generation, "failed");
-                self.unregister_generation(&ticket.capability, ticket.generation).await;
+                let cleanup = self.unregister_generation(&ticket.capability, ticket.generation).await;
                 self.forget_if_empty(&ticket.capability);
+                cleanup?;
                 Err(e)
             }
         }
@@ -2004,7 +2020,7 @@ impl Host {
             self.state_changed(&ticket.capability, old, "draining");
             window_start = Some(std::time::Instant::now());
             info!(capability = %ticket.capability, from = old, to = ticket.generation, "lease hand-off: N stopped");
-            self.retire(&ticket.capability, old).await;
+            self.retire(&ticket.capability, old).await?;
         }
         if readmitted {
             // Readmitted after a core restart: it continues in registered,
@@ -2038,7 +2054,7 @@ impl Host {
         self.state_changed(&ticket.capability, ticket.generation, "registered");
         self.lifecycle(&conn, Phase::Health, health_ms).await?;
         self.state_changed(&ticket.capability, ticket.generation, "healthy");
-        self.lifecycle(&conn, Phase::Serve, health_ms).await?;
+        self.serve_generation(&conn, health_ms).await?;
         // Atomic swap of the route table, providers and subscriptions.
         let replaced = {
             let mut state = lock(&self.inner.state);
@@ -2072,6 +2088,15 @@ impl Host {
         Ok((replaced, unavailable_ms, handoff))
     }
 
+    async fn serve_generation(&self, conn: &Arc<Conn>, health_ms: u64) -> Result<(), FaultError> {
+        let b = &conn.binding;
+        self.inner.config.leases.before_serve(&LeaseHolder {
+            capability: &b.capability, generation: b.generation, manifest: &conn.manifest, minor: conn.minor,
+        })?;
+        self.lifecycle(conn, Phase::Serve, health_ms).await?;
+        Ok(())
+    }
+
     async fn lifecycle(&self, conn: &Arc<Conn>, phase: Phase, timeout_ms: u64) -> Result<Value, FaultError> {
         self.lifecycle_with(conn, phase, timeout_ms, None).await
     }
@@ -2092,7 +2117,7 @@ impl Host {
     }
 
     /// Drain then unregister a generation that left the route table.
-    async fn retire(&self, capability: &str, generation: u64) {
+    async fn retire(&self, capability: &str, generation: u64) -> Result<(), FaultError> {
         if let Ok(conn) = self.conn_of(capability, generation) {
             let drain_ms = conn.manifest.drain_timeout_ms();
             let frame_ms = drain_frame_timeout_ms(drain_ms);
@@ -2104,10 +2129,10 @@ impl Host {
                 debug!(capability, generation, ?lost, "fenced as uncertain");
             }
         }
-        self.unregister_generation(capability, generation).await;
+        self.unregister_generation(capability, generation).await
     }
 
-    async fn unregister_generation(&self, capability: &str, generation: u64) {
+    async fn unregister_generation(&self, capability: &str, generation: u64) -> Result<(), FaultError> {
         let mut answered = false;
         if let Ok(conn) = self.conn_of(capability, generation) {
             answered = self.lifecycle(&conn, Phase::Unregister, 5_000).await.is_ok();
@@ -2141,13 +2166,10 @@ impl Host {
         };
         if handle.is_some() {
             // Release its leases; a generation that did not answer is fenced.
-            if answered {
-                self.inner.config.leases.release(capability, generation);
-            } else {
-                self.inner.config.leases.fence(capability, generation);
-            }
+            self.inner.config.leases.finish(capability, generation, answered)?;
         }
         info!(capability, generation, "capability generation unregistered; launch handle revoked");
+        Ok(())
     }
 
     /// Unload a capability. Refused while other loaded capabilities require
@@ -2181,7 +2203,7 @@ impl Host {
             }
         }
         for g in generations {
-            self.retire(capability, g).await;
+            self.retire(capability, g).await?;
         }
         lock(&self.inner.state).capabilities.remove(capability);
         lock(&self.inner.bus.subscribers).remove(capability);

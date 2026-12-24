@@ -20,6 +20,57 @@ The source rejects two roots with the same device and inode, and rejects a
 root nested under another resource root in either manifest order. A parent
 lease would otherwise expose the child's writable subtree.
 
+## Opt-in Host activation
+
+For a dedicated Host, construct `StorageEvidence` with the trusted resolver
+and install the provider **before admission**:
+
+```rust
+let evidence = StorageEvidence::new(private_dir, capability, resolver)?;
+config.leases = Arc::new(DurableStorageLeases::new(table, evidence, start));
+```
+
+`DurableStorageLeases`, `StorageEvidence` and `StorageStart` are exported by
+`ozma_capability::leases`. The caller chooses `start` under the workload lock:
+
+- `StorageStart::Provision` is an explicit first-use decision. All approved
+  directories must already exist and both marker files and the snapshot must
+  be absent. Never use this mode to recover from missing history.
+- `StorageStart::Readmit(g)` requires an independently authenticated, registered
+  survivor. Only `hello.readmit` for that generation can establish ownership.
+  The provider verifies active evidence and restores the complete set at its
+  original epochs in one table transaction. No register or marker rewrite occurs.
+- `StorageStart::Retired` requires a fenced predecessor, a retired snapshot,
+  matching markers and unchanged bindings. Reserve generation numbers from the
+  journal before admission. Each epoch advances above both the snapshot and
+  table high-water marks. Preserve any higher external floors with `seed_epoch`.
+
+The provider requires ABI 1.1+ and handles only this capability. On a new
+activation the Host calls `grant` before `register`. The provider resolves
+and validates the whole set, checks vacancy and epoch bounds, writes and
+verifies both markers for every resource, then durably publishes the private
+snapshot. Only then does it commit all table grants and return the wire records.
+The synchronous filesystem operations hold the table lock through publication;
+slow disks can delay other users of the table and the calling runtime thread.
+The Host checks ownership again after health immediately before `serve`,
+including on a same-host reconnect. A failure closes the reconnect or rolls
+back activation through unregister and handle revocation. Failed publication
+delivers no grants, leaves the table untouched and may leave partial disk
+writes. The provider blocks further grants after a write error. Reconcile all
+files and the workload journal under the lock before constructing a replacement.
+
+After successful publication or restore, unregister (including activation
+rollback) and fencing retire the exact snapshot before releasing its specific
+table keys. A failed retirement retains reservations and blocks succession.
+The Host propagates retirement errors during handoff and unload; the synchronous
+fence API can only log them. A stopped predecessor stays stopped if activation
+fails. A stale active snapshot alone never authorizes a restart: independently
+exclude failed, fenced or unregistered workers even after a persistence error.
+Serialize activation, unload and fencing; do not cancel activation mid-flight.
+The provider neither authenticates the journal nor enforces process isolation.
+
+## Manual TableLeases integration
+
 1. On **first provisioning only**, obtain real `TableLeases` grants. Install
    `StorageMarker` for each manifest resource ID, capability, `g<generation>`
    and granted epoch using `StorageMarker::write`. Call `initialize(&table,
@@ -47,7 +98,7 @@ lease would otherwise expose the child's writable subtree.
    active record can be retried. On any error stop the transition, keep
    writers out and reconcile under the lock. Never fall back to empty state.
 
-These lifecycle steps are explicit. The restore hook cannot intercept grant
+These manual lifecycle steps are explicit. The restore hook cannot intercept grant
 or release, and the provider's release callback cannot report persistence
 failure. `ControllerLeases` in the controller delivers manager-planned
 implementation leases. The manager owns its switch sequence, markers and
@@ -76,14 +127,14 @@ an interrupted update can require operator reconciliation.
 This assumes a trusted local filesystem and exclusive core control. Unix modes
 cannot isolate a malicious same-UID worker. A coordinated rollback of trusted
 state and markers, generation reuse or hostile path races defeat these checks.
-The snapshot supplies readmission evidence only. It does not revoke file
-descriptors, kill old processes, seed future grants or serialize a worker's
+The snapshot alone does not revoke file
+descriptors, kill old processes or serialize a worker's
 check with its write. Writers must honor fencing before writes; the owner must
 quiesce or isolate stale writers before handoff.
 
 The [ABI 1.6 SIGKILL test](storage-handoff.md) reopens evidence created by
-the killed host process. The fixture publishes after activation and before
-the first storage write; it does not enforce a production pre-serve barrier.
+the killed host process. The opt-in provider publishes during activation,
+before registration, and checks the evidence again before service.
 Separate recovery tests simulate interrupted publication, corrupt retired
 markers and incompatible directory layouts on temporary storage.
 

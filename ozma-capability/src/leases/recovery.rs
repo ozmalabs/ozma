@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Private, single-writer evidence for generation-based storage readmission.
 
-use super::{write_atomic, Grant, Holder, LeaseTable, StorageMarker, EPOCH_FILE, MARKER_FILE};
-use crate::host::{LeaseHolder, LeaseResolver, LeaseRestoreSource};
+use super::{
+    write_atomic, Grant, Holder, LeaseTable, ResourceKey, StorageMarker, EPOCH_FILE, MARKER_FILE,
+};
+use crate::host::{LeaseHolder, LeaseProvider, LeaseResolver, LeaseRestoreSource};
 use crate::manifest::{Lease, LeaseKind, LeaseUse, Overlap};
-use crate::wire::MAX_GENERATION;
+use crate::wire::{check_lease_grants_at, LeaseGrant, MAX_GENERATION};
 use crate::{Fault, FaultError};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -12,10 +14,240 @@ use std::fs::{self, OpenOptions};
 use std::io::{self, Read};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 const FILE: &str = "storage-leases.json";
 const LIMIT: u64 = 1 << 20;
+
+/// Workload manager's independently established starting condition.
+pub enum StorageStart {
+    /// Explicit first provisioning. Snapshot and both markers must be absent.
+    Provision,
+    /// Recover only this authenticated surviving generation.
+    Readmit(u64),
+    /// Continue from a retired, intact predecessor after fencing its writer.
+    Retired,
+}
+
+enum State {
+    Ready(StorageStart),
+    Owned { saved: Snapshot, retiring: bool },
+    Blocked,
+}
+
+/// Opt-in provider for one fixed storage set. Serializes synchronous publication
+/// and retirement. The manager must still hold its external state lock.
+pub struct DurableStorageLeases {
+    store: StorageEvidence,
+    table: LeaseTable,
+    state: Mutex<State>,
+}
+
+fn conflict() -> FaultError {
+    FaultError::new(
+        Fault::Conflict,
+        "storage ownership could not be verified or persisted",
+    )
+}
+
+impl DurableStorageLeases {
+    pub fn new(table: LeaseTable, store: StorageEvidence, start: StorageStart) -> Self {
+        Self {
+            table,
+            store,
+            state: Mutex::new(State::Ready(start)),
+        }
+    }
+
+    fn predecessor(
+        &self,
+        h: &LeaseHolder<'_>,
+        bindings: &[Binding],
+        start: &StorageStart,
+    ) -> io::Result<Vec<u64>> {
+        match start {
+            StorageStart::Readmit(_) => Err(invalid()),
+            StorageStart::Provision => {
+                let absent = |path| match fs::symlink_metadata(path) {
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+                    _ => Err(invalid()),
+                };
+                absent(self.store.state.join(FILE))?;
+                for b in bindings {
+                    absent(b.directory.join(EPOCH_FILE))?;
+                    absent(b.directory.join(MARKER_FILE))?;
+                }
+                Ok(vec![0; bindings.len()])
+            }
+            StorageStart::Retired => {
+                let old = self.store.read()?;
+                if !old.retired || old.generation >= h.generation {
+                    return Err(invalid());
+                }
+                let prior = LeaseHolder {
+                    generation: old.generation,
+                    ..*h
+                };
+                let (mut observed, grants) = self.store.inspect(&prior, bindings)?;
+                observed.retired = true;
+                if observed != old {
+                    return Err(invalid());
+                }
+                Ok(grants.into_iter().map(|(_, g)| g.epoch).collect())
+            }
+        }
+    }
+
+    fn retire(&self, capability: &str, generation: u64) -> Result<(), FaultError> {
+        if capability != self.store.capability {
+            return Ok(());
+        }
+        let mut state = self.state.lock().map_err(|_| conflict())?;
+        let State::Owned { saved, retiring } = &mut *state else {
+            return Ok(());
+        };
+        if saved.generation != generation {
+            return Ok(());
+        }
+        *retiring = true;
+        // Retain the reservation on error. Never release_all: rollback also
+        // runs for tickets whose grant/restore failed and for stale handles.
+        if self.store.read().map_err(|_| conflict())? != *saved {
+            return Err(conflict());
+        }
+        self.store.retire(generation).map_err(|_| conflict())?;
+        let holder = Holder::new(capability, format!("g{generation}"));
+        let mut slots = self.table.lock();
+        for entry in &saved.entries {
+            let key = ResourceKey::new(LeaseKind::Storage, &entry.key_name);
+            if let Some(slot) = slots.get_mut(&key) {
+                if slot.epoch == entry.marker.epoch {
+                    slot.holders.remove(&holder);
+                }
+            }
+        }
+        *state = State::Ready(StorageStart::Retired);
+        Ok(())
+    }
+}
+
+impl LeaseProvider for DurableStorageLeases {
+    fn grant(&self, h: &LeaseHolder<'_>, overlap: bool) -> Result<Vec<LeaseGrant>, FaultError> {
+        if overlap || h.minor == 0 {
+            return Err(conflict());
+        }
+        let mut state = self.state.lock().map_err(|_| conflict())?;
+        let State::Ready(start) = &*state else {
+            return Err(conflict());
+        };
+        let bindings = self.store.resolve(h).map_err(|_| conflict())?;
+        let floors = self
+            .predecessor(h, &bindings, start)
+            .map_err(|_| conflict())?;
+        // Hold the table across the commit so no competing grant can race the
+        // vacancy checks. Do not invoke resolver callbacks under this lock.
+        let mut slots = self.table.lock();
+        let mut wires = Vec::new();
+        for (b, floor) in bindings.iter().zip(floors) {
+            let slot = slots.get(&b.key);
+            if slot.is_some_and(|s| !s.holders.is_empty()) {
+                return Err(conflict());
+            }
+            let epoch = floor.max(slot.map_or(0, |s| s.epoch));
+            if epoch >= MAX_GENERATION {
+                return Err(conflict());
+            }
+            let mut wire = b.wire.clone();
+            wire.epoch = Some(epoch + 1);
+            wires.push(wire);
+        }
+        check_lease_grants_at(h.manifest, Some(&wires), h.minor)?;
+        // A partial disk update needs reconciliation, never automatic retry.
+        *state = State::Blocked;
+        let holder = Holder::new(h.capability, format!("g{}", h.generation));
+        for (b, wire) in bindings.iter().zip(&wires) {
+            StorageMarker {
+                capability: h.capability.into(),
+                resource: wire.id.clone(),
+                holder: holder.instance.clone(),
+                epoch: wire.epoch.ok_or_else(conflict)?,
+            }
+            .write(&b.directory)
+            .map_err(|_| conflict())?;
+        }
+        let (next, grants) = self.store.inspect(h, &bindings).map_err(|_| conflict())?;
+        if grants
+            .iter()
+            .zip(&wires)
+            .any(|((_, g), w)| Some(g.epoch) != w.epoch)
+        {
+            return Err(conflict());
+        }
+        self.store.publish(&next).map_err(|_| conflict())?;
+        if self.store.read().map_err(|_| conflict())? != next {
+            return Err(conflict());
+        }
+        for (_, g) in grants {
+            let slot = slots.entry(g.key).or_default();
+            slot.use_ = Some(g.use_);
+            slot.epoch = g.epoch;
+            slot.holders.insert(g.holder);
+        }
+        *state = State::Owned {
+            saved: next,
+            retiring: false,
+        };
+        Ok(wires)
+    }
+
+    fn requires_vacant_handoff_on_readmit(&self) -> bool {
+        true
+    }
+
+    fn restore(&self, h: &LeaseHolder<'_>) -> Result<(), FaultError> {
+        let mut state = self.state.lock().map_err(|_| conflict())?;
+        if h.minor == 0
+            || !matches!(&*state, State::Ready(StorageStart::Readmit(g)) if *g == h.generation)
+        {
+            return Err(conflict());
+        }
+        let (saved, grants) = self.store.verified(h).map_err(|_| conflict())?;
+        self.table
+            .restore_verified(&grants.into_iter().map(|(_, g)| g).collect::<Vec<_>>())?;
+        *state = State::Owned {
+            saved,
+            retiring: false,
+        };
+        Ok(())
+    }
+
+    fn before_serve(&self, h: &LeaseHolder<'_>) -> Result<(), FaultError> {
+        let state = self.state.lock().map_err(|_| conflict())?;
+        let State::Owned {
+            saved,
+            retiring: false,
+        } = &*state
+        else {
+            return Err(conflict());
+        };
+        if self.store.read().map_err(|_| conflict())? != *saved
+            || self.store.current(&self.table, h).map_err(|_| conflict())? != *saved
+        {
+            return Err(conflict());
+        }
+        Ok(())
+    }
+
+    fn finish(&self, capability: &str, generation: u64, _answered: bool) -> Result<(), FaultError> {
+        self.retire(capability, generation)
+    }
+
+    fn release(&self, capability: &str, generation: u64) {
+        if let Err(e) = self.retire(capability, generation) {
+            tracing::error!(capability, generation, %e, "storage retirement failed; retaining leases");
+        }
+    }
+}
 
 #[derive(Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -36,6 +268,14 @@ struct Entry {
     device: u64,
     inode: u64,
     marker: StorageMarker,
+}
+
+struct Binding {
+    key: ResourceKey,
+    wire: LeaseGrant,
+    directory: PathBuf,
+    device: u64,
+    inode: u64,
 }
 
 fn valid_marker(marker: &StorageMarker, capability: &str, resource: &str, holder: &str) -> bool {
@@ -154,7 +394,7 @@ impl StorageEvidence {
     }
 
     // Resolve only trusted current policy. Never open a path from the snapshot.
-    fn observe(&self, h: &LeaseHolder<'_>) -> io::Result<(Snapshot, Vec<(String, Grant)>)> {
+    fn resolve(&self, h: &LeaseHolder<'_>) -> io::Result<Vec<Binding>> {
         self.check_state()?;
         if h.capability != self.capability
             || h.manifest.id != self.capability
@@ -163,12 +403,10 @@ impl StorageEvidence {
         {
             return Err(invalid());
         }
-        let holder = Holder::new(h.capability, format!("g{}", h.generation));
         let mut ids = BTreeSet::new();
         let mut keys = BTreeSet::new();
         let mut dirs = BTreeSet::new();
-        let mut entries: Vec<Entry> = Vec::new();
-        let mut grants = Vec::new();
+        let mut entries: Vec<Binding> = Vec::new();
         for lease in &h.manifest.resources {
             if lease.kind != LeaseKind::Storage
                 || lease.use_ != LeaseUse::Exclusive
@@ -186,7 +424,7 @@ impl StorageEvidence {
             {
                 return Err(invalid());
             }
-            let dir = PathBuf::from(wire.path.ok_or_else(invalid)?);
+            let dir = PathBuf::from(wire.path.as_ref().ok_or_else(invalid)?);
             let meta = directory(&dir)?;
             if dir.starts_with(&self.state)
                 || self.state.starts_with(&dir)
@@ -197,6 +435,31 @@ impl StorageEvidence {
             {
                 return Err(invalid());
             }
+            entries.push(Binding {
+                key,
+                wire,
+                directory: dir,
+                device: meta.dev(),
+                inode: meta.ino(),
+            });
+        }
+        Ok(entries)
+    }
+
+    fn observe(&self, h: &LeaseHolder<'_>) -> io::Result<(Snapshot, Vec<(String, Grant)>)> {
+        self.inspect(h, &self.resolve(h)?)
+    }
+
+    fn inspect(
+        &self,
+        h: &LeaseHolder<'_>,
+        bindings: &[Binding],
+    ) -> io::Result<(Snapshot, Vec<(String, Grant)>)> {
+        let holder = Holder::new(h.capability, format!("g{}", h.generation));
+        let mut entries = Vec::new();
+        let mut grants = Vec::new();
+        for (lease, binding) in h.manifest.resources.iter().zip(bindings) {
+            let dir = &binding.directory;
             let marker: StorageMarker =
                 serde_json::from_slice(&private_file(&dir.join(MARKER_FILE))?)?;
             if !valid_marker(&marker, &self.capability, &lease.id, &holder.instance)
@@ -206,16 +469,16 @@ impl StorageEvidence {
             }
             entries.push(Entry {
                 request: lease.clone(),
-                key_name: key.name.clone(),
-                directory: dir,
-                device: meta.dev(),
-                inode: meta.ino(),
+                key_name: binding.key.name.clone(),
+                directory: dir.clone(),
+                device: binding.device,
+                inode: binding.inode,
                 marker: marker.clone(),
             });
             grants.push((
                 lease.id.clone(),
                 Grant {
-                    key,
+                    key: binding.key.clone(),
                     holder: holder.clone(),
                     use_: lease.use_,
                     epoch: marker.epoch,
@@ -300,6 +563,18 @@ impl StorageEvidence {
         self.publish(&snapshot)
     }
 
+    fn verified(&self, h: &LeaseHolder<'_>) -> io::Result<(Snapshot, Vec<(String, Grant)>)> {
+        let saved = self.read()?;
+        if saved.retired || saved.generation != h.generation {
+            return Err(invalid());
+        }
+        let (observed, grants) = self.observe(h)?;
+        if saved != observed {
+            return Err(invalid());
+        }
+        Ok((saved, grants))
+    }
+
     /// Pin to the live generation independently established by the workload
     /// journal. Install with `TableLeases::with_restore_source`.
     pub fn restore_source(&self, generation: u64) -> Box<LeaseRestoreSource> {
@@ -309,14 +584,7 @@ impl StorageEvidence {
             if h.generation != generation {
                 return Err(conflict());
             }
-            let saved = store.read().map_err(|_| conflict())?;
-            if saved.retired || saved.generation != generation {
-                return Err(conflict());
-            }
-            let (observed, grants) = store.observe(h).map_err(|_| conflict())?;
-            if saved != observed {
-                return Err(conflict());
-            }
+            let (_, grants) = store.verified(h).map_err(|_| conflict())?;
             Ok(grants)
         })
     }
