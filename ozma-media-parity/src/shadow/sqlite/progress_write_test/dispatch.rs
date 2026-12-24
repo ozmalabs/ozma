@@ -58,6 +58,10 @@ const TRACKS: &str = "media.offers.offer_id.tracks.read";
 const SEARCH: &str = "media.catalog.search.read";
 const ITEM: &str = "media.catalog.items.provider.provider_item_id.read";
 const SELECT: &str = "media.offers.select.read";
+const COLLECTIONS: &str = "media.catalog.collections.read";
+const MEMBERS: &str = "media.catalog.collections.collection_id.members.read";
+const LIBRARY: &str = "media.catalog.library-access.read";
+const CANDIDATES: &str = "media.catalog.identity-candidates.media_type.namespace..374c08b5";
 const JOB_GET: &str = "media.hls-jobs.job_id.read";
 const JOB_CANCEL: &str = "media.hls-jobs.job_id.write";
 const HLS_CLOSE: &str = "media.hls.session_id.write";
@@ -131,6 +135,10 @@ fn authenticated(request: &HttpRequest) -> ShadowAuthDescriptor {
                     | SEARCH
                     | ITEM
                     | SELECT
+                    | COLLECTIONS
+                    | MEMBERS
+                    | LIBRARY
+                    | CANDIDATES
             )
         {
             Method::Get
@@ -265,6 +273,16 @@ fn signed_as(process: bool, capability: &str) -> (ManifestDocument, ManifestVeri
                 "/api/v1/media/catalog/items/{provider}/{provider_item_id}",
             ),
             (SELECT, "/api/v1/media/offers/select"),
+            (COLLECTIONS, "/api/v1/media/catalog/collections"),
+            (
+                MEMBERS,
+                "/api/v1/media/catalog/collections/{collection_id}/members",
+            ),
+            (LIBRARY, "/api/v1/media/catalog/library-access"),
+            (
+                CANDIDATES,
+                "/api/v1/media/catalog/identity-candidates/{media_type}/{namespace}/{external_id}",
+            ),
         ] {
             let route = media["manifest"]["routes"]
                 .as_array()

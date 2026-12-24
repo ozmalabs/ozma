@@ -140,6 +140,46 @@ update. SQLite triggers and the dispatch log verify one native write, no
 automatic replay and only the provider changes injected by the parent.
 This test uses no Jellyfin service or provider writeback.
 
+## Imported catalog reads (`32586802f`)
+
+From `ozma-media-parity` with the controller Python environment on `PATH`:
+
+```sh
+CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib imported_catalog_matches_python_over_tcp
+```
+
+Both signed processes clone four read-scoped GETs under `/api/v1/media/catalog/`.
+The test seeds disposable migration rows for two viewers with overlapping
+collection and item IDs. It compares TCP status and full JSON with the Python
+controller's TestClient on a backup, applying the same state transitions to
+both databases. It checks anonymous and revoked JWTs (401), write-only and
+foreign JWTs (403), read and admin access, ignored caller scope overrides,
+each stale storage epoch (503) and SQLite data version across reads.
+
+* `collections` orders summaries by title and ID, includes scoped counts,
+  and exposes stale summaries only on request. Exceeding the requested
+  inventory bound returns 422.
+* `collections/{collection_id}/members` resumes an ordered page across worker
+  replacement. Current collections retain stale items and ID-only stubs for
+  missing rows. A stale collection returns 404 even with `include_stale=true`.
+* `library-access` reflects changes from explicit folder IDs to all folders.
+  A stale policy returns 404. An inconsistent stored policy fails closed in
+  the fixture. Revoking a playback grant leaves catalog membership and
+  identity metadata visible, as in Python.
+* `identity-candidates/{media_type}/{namespace}/{external_id}` returns fresh
+  scoped matches, including local reviews tied to the current source revision.
+  The test covers movies, series, episodes, namespace priority, invalid
+  combinations and truncating 51 matches to 50 in provider/item order.
+
+**Python compatibility detail:** `get_migration_collection_page` passes the
+membership ID before the provider to `_row_to_item`. For a populated member
+such as `demo-b`, Python returns `provider: demo-b`, `provider_item_id: jellyfin`
+and `edition_id: demo-b:jellyfin`. The worker mirrors this only in the member
+payload after the scoped lookup. `member_provider_item_ids` keeps the actual
+IDs. The fixture supports the existing Jellyfin TMDB movie projection for
+members and limits collection metadata to public string fields `Id`, `Name`,
+`Type` and `Overview`. Unexpected fields fail closed with 503.
+
 ## Discovery catalog and offer selection (`4d4157867`)
 
 From `ozma-media-parity` with the controller's Python environment on `PATH`:

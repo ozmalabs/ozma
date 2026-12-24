@@ -5,6 +5,14 @@ import unittest
 
 from scripts import media_route_coverage as coverage
 
+IMPORTED = {
+    "catalog/collections": "media.catalog.collections.read",
+    "catalog/collections/{collection_id}/members": "media.catalog.collections.collection_id.members.read",
+    "catalog/library-access": "media.catalog.library-access.read",
+    "catalog/identity-candidates/{media_type}/{namespace}/{external_id}":
+        "media.catalog.identity-candidates.media_type.namespace..374c08b5",
+}
+
 
 class RouteCoverageTest(unittest.TestCase):
     @classmethod
@@ -18,9 +26,9 @@ class RouteCoverageTest(unittest.TestCase):
         self.assertEqual(self.counts["manifest_operations"], 130)
         self.assertEqual(self.counts["python_operations"], 137)
         self.assertEqual(self.counts["media"], dict(
-            registered_routes=30, registered_operations=31, manifest_registered=25,
-            manifest_missing=105, python_registered_outside_manifest=5,
-            python_missing=107, fixture_only=1,
+            registered_routes=34, registered_operations=35, manifest_registered=29,
+            manifest_missing=101, python_registered_outside_manifest=5,
+            python_missing=103, fixture_only=1,
         ))
         for row in self.rows.values():
             if row["manifest"]:
@@ -32,13 +40,20 @@ class RouteCoverageTest(unittest.TestCase):
         offer = coverage.PREFIX + "offers/{offer_id}/content"
         self.assertEqual([k for k, r in self.rows.items() if r["media"] != r["probe"]],
                          [("POST", offer + "-ticket")])
-        self.assertEqual(self.counts["probe"], dict(registered_routes=29, registered_operations=30,
-                         manifest_registered=24, manifest_missing=106, python_missing=108,
+        self.assertEqual(self.counts["probe"], dict(registered_routes=33, registered_operations=34,
+                         manifest_registered=28, manifest_missing=102, python_missing=104,
                          python_registered_outside_manifest=5, fixture_only=1))
         for verb in ("GET", "HEAD"):
             self.assertEqual(self.rows[verb, offer]["probe"], "media.offers.offer_id.content.read")
         for prefix in ("", "/emby"):
             self.assertTrue(self.rows["GET", prefix + "/Videos/{item_id}/stream"]["media"])
+
+    def test_imported_catalog_reads(self):
+        for path, route in IMPORTED.items():
+            row = self.rows["GET", coverage.PREFIX + path]
+            self.assertTrue(row["python"])
+            for key in ("manifest", "media", "probe"):
+                self.assertEqual(row[key], route)
 
     def test_discovery_registration(self):
         for path, route in [("offers/{offer_id}/tracks", "media.offers.offer_id.tracks.read"),
@@ -62,7 +77,7 @@ class RouteCoverageTest(unittest.TestCase):
         self.assertEqual(report["counts"]["probe"]["manifest_registered"], 20)
         baseline = {(r["method"], r["path"]): r for r in report["operations"]}
         for path in ("offers/{offer_id}/tracks", "offers/select", "catalog/search",
-                     "catalog/items/{provider}/{provider_item_id}"):
+                     "catalog/items/{provider}/{provider_item_id}", *IMPORTED):
             key = "GET", coverage.PREFIX + path
             self.assertEqual(baseline[key]["manifest"], self.rows[key]["manifest"])
             self.assertIsNone(baseline[key]["media"])

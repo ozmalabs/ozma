@@ -205,10 +205,14 @@ flowchart LR
    Catalog search, provider item lookup and offer selection match Python for
    synthetic Jellyfin movies with ASCII title keys. Signed pagination survives
    replacement, and withdrawing a grant blocks selection and playback.
-   The [route inventory](route-coverage.md) records 25 of 130 manifest
+   Collections, members, library access and identity candidates match Python
+   on the disposable catalog. Review the Python member response before release:
+   populated entries swap `provider` and `provider_item_id`, affecting `edition_id`.
+   The fixture reproduces this only for that response; ordered IDs are correct.
+   The [route inventory](route-coverage.md) records 29 of 130 manifest
    operations in the signed `media` test worker, up from 21 at `e4711a484`.
    The Host admission test checks both variants against this inventory.
-   The remaining 105 comprise 30 native and 75 compatibility operations.
+   The remaining 101 comprise 26 native and 75 compatibility operations.
 
 ## Wave 3 — release rehearsal and decision
 

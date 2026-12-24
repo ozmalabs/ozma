@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
 //! Bound catalog reads for the disposable Jellyfin discovery peer.
-use super::super::super::{authenticated, HttpRequest, HttpResponse, ITEM, SEARCH, SELECT};
+use super::super::super::{
+    authenticated, HttpRequest, HttpResponse, CANDIDATES, COLLECTIONS, ITEM, LIBRARY, MEMBERS,
+    SEARCH, SELECT,
+};
 use super::*;
 use crate::shadow::{query_values, sqlite::authorization, ShadowViewerBinding};
 use rusqlite::{Row, Transaction};
 mod cursor;
+mod imported;
 mod tests;
 
 fn detail(code: u16, message: &str) -> HttpResponse {
@@ -43,6 +47,10 @@ pub(in super::super::super) fn get(worker: &Writer, request: HttpRequest, cx: &C
                     SELECT => select(tx, &request.query, worker.discovery_port.get().copied()),
                     SEARCH => search(tx, &request.query),
                     ITEM => item(tx, &request.path),
+                    COLLECTIONS => imported::collections(tx, &request.query),
+                    MEMBERS => imported::members(tx, &request.path, &request.query),
+                    LIBRARY => imported::library(tx),
+                    CANDIDATES => imported::candidates(tx, &request.path),
                     _ => Err(InvalidQuery),
                 })?;
         store::fence(worker, cx)?;
