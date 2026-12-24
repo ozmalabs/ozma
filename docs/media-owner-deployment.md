@@ -154,6 +154,15 @@ on one host. It did not exercise a remote network or automatic failover.
 recovery](media-migration/rollback-rehearsal.md). Its disposable service used
 the default in-memory registry. The catalog backup excludes writer leases.
 
+The [loaded rollback rehearsal](media-migration/loaded-rollback.md) uses
+the shared SQLite registry and compatibility store. A competing server must
+fail to acquire the service root while reads and writes continue. After the
+owner exits, the successor must recover every acknowledged position, preserve
+the compatibility viewer and accept a fresh write. A missing response alone
+cannot tell the client whether a mutation committed. Read back the saved
+position before deciding whether a new user action is needed. This drill
+restarts the same Python build; a Rust writer still needs its own rehearsal.
+
 `python3 scripts/qualify_media_receiver.py` drove the browser panel against
 the production controller and a loopback Kodi JSON-RPC simulation. Switching
 the simulated active item removed confirmation. An immediate takeover and a
