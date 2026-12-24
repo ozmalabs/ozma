@@ -6,6 +6,10 @@ version = "0.1.0"
 edition = "2021"
 publish = false
 
+[features]
+default = ["generated"]
+generated = []
+
 [lib]
 name = "claude_bench_layout"
 path = "src/lib.rs"
@@ -16,10 +20,12 @@ path = "src/bin/generate.rs"
 
 [[bin]]
 name = "layout-bench"
+required-features = ["generated"]
 path = "src/bin/bench.rs"
 
 [[bin]]
 name = "layout-verify"
+required-features = ["generated"]
 path = "src/bin/verify.rs"
 
 [dependencies]

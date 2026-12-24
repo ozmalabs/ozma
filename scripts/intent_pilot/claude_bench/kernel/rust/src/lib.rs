@@ -3,14 +3,16 @@
 //! recognizer in `generator.rs` from raw tree-sitter AST input supplied by
 //! `../generate.py`; this file re-exports the candidate and checks equivalence.
 
+#[cfg(feature = "generated")]
 pub mod generated;
 pub mod generator;
 
+#[cfg(feature = "generated")]
 pub use generated::{
     cell_width, charged_width, truncate_start, FIRST_WIDE_POINT, WIDE_RANGES, ZERO_WIDTH_RANGES,
 };
 
-#[cfg(test)]
+#[cfg(all(test, feature = "generated"))]
 mod tests {
     use super::*;
     use std::borrow::Cow;

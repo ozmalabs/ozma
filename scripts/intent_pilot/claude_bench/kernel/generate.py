@@ -148,7 +148,7 @@ def build_recognizer(env: dict[str, str]) -> Path:
     command = [
         "cargo", "build", "--offline", "--locked", "--quiet",
         "--manifest-path", str(RUST_DIR / "Cargo.toml"),
-        "--bin", "kernel-gen",
+        "--no-default-features", "--bin", "kernel-gen",
     ]
     proc = subprocess.run(command, env=env, capture_output=True, text=True, check=False)
     if proc.returncode != 0:

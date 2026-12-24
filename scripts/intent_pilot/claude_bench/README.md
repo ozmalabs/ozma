@@ -1,4 +1,4 @@
-> Publication copy: external executables, upstream checkouts, generated `layout` and `kernel` Rust modules, session captures and raw evidence are omitted. The generated modules are required before building the corresponding libraries. Files ending in `.summary.json` contain selected fields only. Regenerate full reports before running evidence validators. Set `WORKSPACE` to the workspace root and activate the Ozagia Python environment for the examples.
+> Publication copy: external executables, upstream checkouts, generated `layout` and `kernel` Rust modules, session captures and raw evidence are omitted. Files ending in `.summary.json` contain selected fields only. Regenerate full reports before running evidence validators. Set `WORKSPACE` to the workspace root and activate the Ozagia Python environment for the examples.
 
 # Claude Code upstream performance baseline
 
@@ -18,6 +18,38 @@ Running these files with a generic JS test runner would change the environment.
 The public suite covers built-in mods and the plugin test machinery. It does
 not measure interactive model responses, a full agent session or the entire
 internal application test suite.
+
+## Bootstrap the layout and kernel generators
+
+From `scripts/intent_pilot/claude_bench`, with the locked Cargo dependencies
+cached, disable the default `generated` feature to build both generators
+without upstream files or either `src/generated.rs`:
+
+```sh
+set -eu
+export CARGO_TARGET_DIR="$(mktemp -d /tmp/opencode/claude-generators.XXXXXX)"
+cargo build --offline --locked --no-default-features --manifest-path layout/rust/Cargo.toml --bin layout-generate
+cargo build --offline --locked --no-default-features --manifest-path kernel/rust/Cargo.toml --bin kernel-gen
+```
+
+For optional generation, set `CLAUDE_CODE` to a clean external checkout of
+`anthropics/claude-code`. In the same shell, use Python with `tree_sitter`
+and `tree_sitter_typescript` installed. These commands keep all outputs
+outside the publication tree:
+
+```sh
+test "$(git -C "${CLAUDE_CODE:?set an external checkout path}" rev-parse HEAD)" = c0b4966359f4063b7c3fbf190e8fa3aa31c10c60
+test -z "$(git -C "$CLAUDE_CODE" status --porcelain --untracked-files=all)"
+src="$CLAUDE_CODE/mods/diff/hooks/views/layout"
+out="$CARGO_TARGET_DIR/candidates"
+mkdir -p "$out/layout" "$out/kernel"
+"$CARGO_TARGET_DIR/debug/layout-generate" --source "$src" --out "$out/layout/generated.rs" --graph-out "$out/layout/graph.json"
+python kernel/generate.py --source "$src" --out "$out/kernel/generated.rs" --graph-out "$out/kernel/graph.json"
+```
+
+For full benchmarks in a disposable local copy, omit `--out` and `--graph-out`
+to populate each crate's `src/generated.rs` and sibling `results/graph.json`.
+Then use the default Cargo features. Keep these outputs out of publication.
 
 ## Recorded baseline
 
