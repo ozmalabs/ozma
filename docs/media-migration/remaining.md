@@ -165,8 +165,11 @@ flowchart LR
    discovered offers, including ranges, conditional requests and verification
    after worker replacement. The worker verifies files up to 10 MiB in 64 KiB
    blocks and streams large responses. TCP disconnect can still leave the Host
-   acknowledging discarded chunks. Remaining work includes end-to-end
-   cancellation, content tickets, deployed provider policy,
+   acknowledging discarded chunks. The Rust test edge verifies Python-issued
+   content cookies and forwards only an opaque binding digest. Ticket access
+   survives worker replacement but fails after grant withdrawal and reissue.
+   Remaining work includes end-to-end cancellation, HTTP ticket issuance and
+   browser storage through this edge, deployed provider policy,
    other manifest operations and qualification outside the
    two synthetic catalogs.
 

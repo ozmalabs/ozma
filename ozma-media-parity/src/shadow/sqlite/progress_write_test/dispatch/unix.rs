@@ -7,6 +7,7 @@ mod progress;
 mod provider_sync;
 mod schedule;
 mod stores;
+pub(super) mod tickets;
 use super::*;
 use ozma_capability::{
     client::CapabilityRuntime,

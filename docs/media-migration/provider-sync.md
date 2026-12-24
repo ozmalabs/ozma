@@ -20,6 +20,7 @@ CARGO_BUILD_JOBS=2 cargo test --locked --offline --test provider_sync discovery_
 CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib discovery_publication_is_fenced_across_worker_replacement
 CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib discovered_offers_authorize_tcp_playback
 CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib native_content_from_discovered_offers_over_tcp
+CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib python_content_cookie_across_worker_replacement
 CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib discovery::content::tests::streaming
 CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib provider_ticks_across_unix_replacement
 CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib unattended_provider_polls_across_unix_replacement
@@ -330,7 +331,39 @@ case checks bounded producer termination and a successful subsequent GET;
 it does not promise immediate cancellation at the TCP edge. Separately,
 `native_content_receiver_drop_stops_before_read_ahead` drops the worker
 response receiver with one block queued and verifies no second read occurs.
-Content-ticket authentication remains outside this fixture.
+The streaming test uses a controller bearer JWT.
+
+### Python content tickets across Unix worker replacement (`35f0ba6b1`)
+
+`scripts/provider_content_tickets.py` creates a fresh in-memory Ed25519
+`MediaTicketAuthority` in a private temporary workspace. It calls the
+controller's `_media_content_ticket_binding` and `_create_media_content_ticket`
+helpers with the discovered offer, grant, scope and revision. Only the public
+verification key is saved for the replacement edge. Ticket strings travel
+over private pipes to the test client and in the loopback HTTP Cookie header.
+The helper signs an already-expired example using a past issuance time.
+Signature and expiry verification use `ozma_controller_auth::jwt::verify`,
+the media-content audience and the real clock. The fixture's discovery
+clock continues to govern the underlying grant.
+
+The test authenticator gives a valid controller bearer priority, including
+when that principal lacks the required scope or viewer binding. If bearer
+authentication fails, a single `ozma_media_content` cookie can authenticate
+only GET or HEAD on its exact offer content path. Duplicate tickets fail
+closed. The Host strips cookies and authorization headers. The test uses the
+opaque authenticated session field for a digest of the five binding values.
+The worker recomputes it from the live viewer and SQLite authorization before
+any provider lookup. It receives neither the signed ticket nor raw claims.
+
+The TCP corpus checks full GET, HEAD and ranged GET, wrong path and route,
+foreign viewer, wrong signing key or audience, expired ticket, stale scope,
+grant and revision, and rejection of a media ticket as a bearer. The original
+cookie and controller JWT work after replacement; a revoked controller JWT
+remains rejected. Discovery withdrawal denies both authentication paths.
+After a fresh grant is published, the old cookie stays denied while the JWT
+can read the bytes. Responses and provider requests are checked for credential
+leakage. This qualifies cookie consumption on the native content route; the
+HTTP ticket-issuance endpoint and browser cookie storage are outside the test.
 
 ## Catalog sync loopback transport
 

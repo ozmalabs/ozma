@@ -319,7 +319,11 @@ fn controller(
         Arc::new(SessionStore::new(60)),
         Arc::new(NoNodes),
     );
-    let edge = Edge::new(host, Arc::new(CoreAuthenticator(auth.clone())));
+    let verifier: Arc<dyn ozma_capability::edge::Authenticator> =
+        Arc::new(CoreAuthenticator(auth.clone()));
+    #[cfg(target_os = "linux")]
+    let verifier = unix::tickets::wrap(dir, verifier);
+    let edge = Edge::new(host, verifier);
     let legacy = legacy::document(&legacy::launcher_digest())
         .unwrap()
         .manifest;

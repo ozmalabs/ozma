@@ -9,6 +9,8 @@ use tokio::{
 
 #[path = "streaming.rs"]
 mod streaming;
+#[path = "ticket_test.rs"]
+mod ticket_test;
 
 struct Reply {
     head: String,
@@ -51,6 +53,15 @@ async fn fetch(
     .await
     .unwrap();
     assert!(bytes.len() < 80 * 1024 && contained(&bytes));
+    for marker in [
+        b"ozma_media_content".as_slice(),
+        b"eyJhbGci",
+        b"set-cookie:",
+    ] {
+        assert!(!bytes
+            .windows(marker.len())
+            .any(|w| w.eq_ignore_ascii_case(marker)));
+    }
     hls::contained(&bytes, token);
     let end = bytes.windows(4).position(|s| s == b"\r\n\r\n").unwrap();
     let head = String::from_utf8(bytes[..end].to_vec()).unwrap();
@@ -61,7 +72,7 @@ async fn fetch(
             .parse::<u16>()
             .unwrap(),
         status,
-        "{method} {fields}"
+        "{method} content response"
     );
     let body = bytes.split_off(end + 4);
     if status >= 400 && status != 412 {

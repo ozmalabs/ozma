@@ -118,6 +118,7 @@ async fn pump(
 #[derive(PartialEq)]
 struct Binding {
     item: String,
+    revision: String,
     grant: String,
     fingerprint: String,
     content: String,
@@ -150,6 +151,7 @@ fn authorize(worker: &Writer, cx: &Cx, port: u16, id: &str) -> Result<Option<Bin
     }
     Ok(Some(Binding {
         item: offer.provider_item_id.clone(),
+        revision: offer.source_revision.clone(),
         grant: grant.grant_id.clone(),
         fingerprint: offer.offer_fingerprint.clone(),
         content: offer.evidence_content_sha256.clone().ok_or(InvalidQuery)?,
@@ -308,6 +310,11 @@ pub(in super::super::super) async fn serve(
     cx: &Cx,
 ) -> HttpResponse {
     let auth = authenticated(&request);
+    assert!(request.header("cookie").is_none());
+    assert!(request
+        .headers
+        .iter()
+        .all(|(_, v)| !v.contains("ozma_media_content") && !v.contains("private-cookie")));
     let missing = || HttpResponse::json(404, &json!({"detail":"Media offer is unavailable"}));
     let unavailable = || {
         HttpResponse::json(
@@ -347,6 +354,18 @@ pub(in super::super::super) async fn serve(
         Ok(None) => return missing(),
         Err(_) => return unavailable(),
     };
+    if let Some(session) = &request.context.session {
+        let expected = super::super::super::tickets::binding(
+            &auth.principal_id,
+            ALICE_SCOPE,
+            &id,
+            &binding.grant,
+            &binding.revision,
+        );
+        if session != &expected {
+            return missing();
+        }
+    }
     let Some(source) = verified(worker, port, &binding).await else {
         return HttpResponse::json(404, &json!({"detail":"Media offer bytes are unavailable"}));
     };
