@@ -35,6 +35,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::manifest::{LeaseKind, LeaseUse};
 
+mod recovery;
+pub use recovery::StorageEvidence;
+
 /// One host resource.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct ResourceKey {

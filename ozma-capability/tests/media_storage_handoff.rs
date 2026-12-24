@@ -716,6 +716,8 @@ async fn failed_readmission_preserves_incumbent_abi_1_6() {
 async fn killed_host_readmits_survivor_then_refuses_stale_epoch_abi_1_6() {
     use ozma_capability::transport::unix::framed;
     use ozma_capability::wire::{Readmit, ReadmitPhase};
+    use ozma_capability::leases::StorageEvidence;
+    use std::os::unix::fs::DirBuilderExt;
     use std::os::unix::process::ExitStatusExt;
     use tokio::io::{AsyncBufReadExt, BufReader};
     use tokio::net::UnixStream;
@@ -726,18 +728,36 @@ async fn killed_host_readmits_survivor_then_refuses_stale_epoch_abi_1_6() {
         (COMPAT_STATE, COMPAT_NAME),
         (HLS_PACKAGES, HLS_NAME),
     ];
+    fn evidence(dir: &Path) -> StorageEvidence {
+        StorageEvidence::new(dir.join("private"), CAPABILITY.into(),
+            Arc::from(storage_resolver(dir.join("storage")))).unwrap()
+    }
     let doc = signed(storage_manifest(CAPABILITY, "1.0.0", 6));
     // Run only the first Host in a subprocess. The parent keeps the same
     // runtime, grants and marker cache alive across the abrupt socket EOF.
     if let Some(dir) = std::env::var_os(CHILD) {
         let dir = PathBuf::from(dir);
-        let host = host_with_leases(LeaseTable::new(), &dir.join("storage"), 6);
+        let root = dir.join("storage");
+        let table = LeaseTable::new();
+        let host = host_with_leases(table.clone(), &root, 6);
         let _listener = host.serve_unix(dir.join("first.sock")).unwrap();
         let ticket = host.admit(&doc).unwrap();
         assert_eq!(ticket.generation, 1);
         println!("\nhandle:{}", ticket.launch_handle);
         host.activate(&ticket).await.unwrap();
         assert_eq!(host.negotiated_minor(CAPABILITY, 1), Some(6));
+        std::fs::DirBuilder::new().mode(0o700).create(dir.join("private")).unwrap();
+        for (id, name) in STORES {
+            let path = storage_dir(&root, name);
+            std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&path).unwrap();
+            StorageMarker {
+                capability: CAPABILITY.into(), resource: id.into(), holder: "g1".into(),
+                epoch: table.epoch(&key(name)),
+            }.write(&path).unwrap();
+        }
+        evidence(&dir).initialize(&table, &LeaseHolder {
+            capability: CAPABILITY, generation: ticket.generation, manifest: &doc.manifest, minor: 6,
+        }).unwrap();
         assert_eq!(info(&host).await["worker"], "survivor");
         println!("serving");
         std::future::pending::<()>().await;
@@ -745,14 +765,15 @@ async fn killed_host_readmits_survivor_then_refuses_stale_epoch_abi_1_6() {
     }
 
     let temp = tempfile::tempdir().unwrap();
-    let root = temp.path().join("storage");
+    let dir = temp.path().canonicalize().unwrap();
+    let root = dir.join("storage");
     let mut child = tokio::process::Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
             "killed_host_readmits_survivor_then_refuses_stale_epoch_abi_1_6",
             "--nocapture",
         ])
-        .env(CHILD, temp.path())
+        .env(CHILD, &dir)
         .stdout(std::process::Stdio::piped())
         .kill_on_drop(true)
         .spawn()
@@ -791,7 +812,13 @@ async fn killed_host_readmits_survivor_then_refuses_stale_epoch_abi_1_6() {
     let grants = STORES.map(|(id, name)| expected_storage_grant(id, &root, name, Some(1)));
     assert_eq!(worker.grants(), grants);
     assert_eq!(first.core.leases(), grants);
-    let markers = worker.install_markers();
+    let markers = STORES.map(|(id, name)| {
+        let marker = StorageMarker::read(&storage_dir(&root, name)).unwrap();
+        assert_eq!(marker.resource, id);
+        assert_eq!(Some(marker.epoch), worker.grant(id).epoch);
+        worker.markers.lock().unwrap().insert(id.into(), marker.clone());
+        marker
+    });
     for (id, _) in STORES {
         worker.write_checked(id, "state", id.as_bytes()).unwrap();
     }
@@ -802,29 +829,11 @@ async fn killed_host_readmits_survivor_then_refuses_stale_epoch_abi_1_6() {
         .unwrap();
 
     let table = LeaseTable::new();
-    // The parent retains an independent copy of the original grant binding.
-    // Reject missing, torn or replaced disk records before returning the set.
-    let recorded = markers.clone();
-    let storage = root.clone();
+    // The new host reopens the killed child's private snapshot. The worker's
+    // surviving cache is used only for cooperative writes, never for restore.
+    let store = evidence(&dir);
     let provider = TableLeases::new(table.clone(), storage_resolver(root.clone()))
-        .with_restore_source(Box::new(move |_| {
-            let mut records = Vec::new();
-            for ((_, name), expected) in STORES.into_iter().zip(&recorded) {
-                let dir = storage_dir(&storage, name);
-                let invalid = || FaultError::new(Fault::Conflict, "unverified storage record");
-                let marker = StorageMarker::read(&dir).map_err(|_| invalid())?;
-                if &marker != expected || StorageMarker::read_epoch(&dir).ok() != Some(marker.epoch) {
-                    return Err(invalid());
-                }
-                records.push((marker.resource, Grant {
-                    key: key(name),
-                    holder: Holder::new(marker.capability, marker.holder),
-                    use_: LeaseUse::Exclusive,
-                    epoch: marker.epoch,
-                }));
-            }
-            Ok(records)
-        }));
+        .with_restore_source(store.restore_source(1));
     let mut config = HostConfig::new(core_at(6));
     config.leases = Arc::new(provider);
     let host = host_with(config, Arc::new(NoCoreService));
@@ -876,6 +885,7 @@ async fn killed_host_readmits_survivor_then_refuses_stale_epoch_abi_1_6() {
         worker.write_checked(id, "state", b"resumed").unwrap();
     }
 
+    store.retire(1).unwrap();
     let next = MediaWorker::new("replacement", "g2", log);
     let (ticket2, conn2) = activate_worker(&host, &socket, &doc, next.clone()).await;
     tokio::time::timeout(Duration::from_secs(5), resumed.closed())
@@ -891,6 +901,9 @@ async fn killed_host_readmits_survivor_then_refuses_stale_epoch_abi_1_6() {
         marker.check(&storage_dir(&root, name)).unwrap();
     }
     next.install_markers();
+    store.record(&table, &LeaseHolder {
+        capability: CAPABILITY, generation: ticket2.generation, manifest: &doc.manifest, minor: 6,
+    }).unwrap();
     for (id, name) in STORES {
         let k = key(name);
         assert_eq!(table.holders(&k), vec![holder(2)]);
@@ -917,6 +930,7 @@ async fn killed_host_readmits_survivor_then_refuses_stale_epoch_abi_1_6() {
         );
         assert_eq!(next.read_checked(id, "state").unwrap(), b"replacement");
     }
+    store.retire(2).unwrap();
     host.unload(CAPABILITY).await.unwrap();
     for (_, name) in STORES {
         assert!(table.holders(&key(name)).is_empty());

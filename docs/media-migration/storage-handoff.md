@@ -125,30 +125,35 @@ After an orderly `Host::unload` and connection close, it creates a brand-new
 
 ### Host SIGKILL and surviving worker readmission (ABI 1.6)
 
-The test starts the first `Host` in a child process, confirms generation 1
-serves a route, and writes disposable state under all three epoch-1 grants.
+The first `Host` runs in a child process. After activation, the child writes
+both marker files for each grant and calls `StorageEvidence::initialize`
+against its live lease table in a separate private directory. It confirms
+generation 1 serves a route and signals readiness. The parent caches the
+markers and writes disposable state under all three epoch-1 grants.
 The parent kills the child, verifies signal 9 and waits for connection loss.
 The same `CapabilityRuntime` survives with its original grants and markers.
 
 The parent supplies the recorded generation and launch handle to a fresh
 `Host::readmit` with `registered = true`. The table is empty through reconnect.
 During activation, before health and serve, the host calls `LeaseProvider::restore`.
-The test opts into `TableLeases::with_restore_source` and supplies a loader
-that checks each marker and decimal epoch against an independent copy of the
-original binding retained by the parent. The provider restores ownership in
-one table transaction. The test neither seeds epochs nor inserts holders on
-this path.
+The parent opens the child's durable snapshot through a new `StorageEvidence`
+and installs `restore_source(1)` via `TableLeases::with_restore_source`.
+The source verifies the resolved resources and both disk markers against the
+snapshot. The provider restores ownership in one table transaction without
+using the worker's cache, seeding epochs or manually inserting holders. See
+[local recovery](storage-recovery.md) for its trust and fencing requirements.
 
 The survivor sends `hello.readmit` with phase `serving` over a new private
 Unix socket. Both ends confirm minor 6. Health and serve repeat without a
 second register. The original grants remain available, the route responds,
 and the worker reads and updates each file at epoch 1.
 
-Generation 2 then receives epoch 2 on the same paths. The old markers still
-match until the fixture replaces them. After replacement, both the table
+The fixture retires generation 1's snapshot before handoff. Generation 2
+receives epoch 2 on the same paths. The old markers still match until the
+fixture replaces them and records the successor. After replacement, both the table
 and the cooperative write helper refuse the old holder and also refuse
 epoch 1 with the **current** holder identity. All three files retain the
-replacement's bytes. Unload clears the holders.
+replacement's bytes. The fixture retires generation 2 before unload clears the holders.
 
 ### Verified restoration and refusal paths
 
@@ -184,7 +189,7 @@ it supplies no verified readmission source and is unchanged.
 | Storage directories/markers | None: the host does not create directories, write `.ozma-lease.json`/`.ozma-lease-epoch`, or read them at startup | Fixture creates private directories, writes `StorageMarker::write` records (atomic `0600`), seeds epochs from them, and checks markers before writes |
 | Stale-writer refusal | Host refuses the stale holder in the lease table; the old connection is closed and unregistered | `StorageMarker::check` in the fixture is cooperative; a stale/inattentive process or direct filesystem write is not intercepted or blocked |
 | Orderly restart | Fresh host/table can continue generation numbering via `reserve_generations` and grant the next epoch when the table is seeded | Fixture performs unload/recreate in one process |
-| Host SIGKILL | `Host::readmit` and `hello.readmit` resume the registered generation; the opt-in provider restores the whole set during activation without redelivering grants | Parent retains the launch record and supplies a verified temporary storage loader |
+| Host SIGKILL | `Host::readmit` and `hello.readmit` resume the registered generation; the opt-in provider restores the whole set during activation without redelivering grants | Parent retains the launch record and reopens the killed child's private `StorageEvidence` snapshot |
 
 ## Explicit gaps and non-claims
 
