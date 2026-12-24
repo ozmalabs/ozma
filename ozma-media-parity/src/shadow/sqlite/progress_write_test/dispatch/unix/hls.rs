@@ -43,12 +43,19 @@ impl Streams {
     }
 
     fn start(&self, transfer: Transfer, tx: mpsc::Sender<Bytes>) {
+        self.spawn(move |stop| transfer.pump(tx, stop));
+    }
+
+    pub(super) fn spawn<F>(&self, run: impl FnOnce(tokio::sync::watch::Receiver<bool>) -> F)
+    where
+        F: std::future::Future<Output = ()> + Send + 'static,
+    {
         let mut tasks = self.tasks.lock().unwrap();
         while let Some(result) = tasks.try_join_next() {
             result.unwrap();
         }
         if !*self.stopping.borrow() {
-            tasks.spawn(transfer.pump(tx, self.stopping.subscribe()));
+            tasks.spawn(run(self.stopping.subscribe()));
         }
     }
 }

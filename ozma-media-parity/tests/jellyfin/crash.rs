@@ -1,6 +1,6 @@
 //! Crash a distinct integration-test process, never the shared test runner.
 use super::*;
-use ozma_media_parity::jellyfin::mutations::{FixtureWriter, NewSession, SessionEvent};
+use ozma_media_parity::jellyfin::mutations::{FixtureWriter, HlsFixture, NewSession, SessionEvent};
 use serde_json::Value;
 use std::{io, os::unix::process::ExitStatusExt, path::Path, time::Duration};
 use tokio::{
@@ -24,6 +24,13 @@ fn writer_child() {
     io::stdin().read_line(&mut line).unwrap();
     let seed: Value = serde_json::from_str(&line).unwrap();
     let field = |key: &str| seed[key].as_str().unwrap();
+    if field("operation") == "hls-stop" {
+        let mut fixture =
+            HlsFixture::open(&env::current_dir().unwrap(), field("run"), field("viewer")).unwrap();
+        fixture.before_unlink_for_test(barrier);
+        let _ = fixture.stop(field("login"), field("play"), field("item"));
+        panic!("missed HLS deletion barrier");
+    }
     let mut writer =
         FixtureWriter::open(&env::current_dir().unwrap(), field("run"), field("viewer")).unwrap();
     writer.at_commit_for_test(seed["after"].as_bool().unwrap(), barrier);
@@ -66,7 +73,7 @@ fn writer_child() {
     panic!("mutation returned without reaching commit barrier");
 }
 
-fn python(root: &Path, mode: &str, input: Option<&Value>) -> Vec<u8> {
+pub(super) fn python(root: &Path, mode: &str, input: Option<&Value>) -> Vec<u8> {
     let mut child = Command::new("python3")
         .args([
             "-IB",
@@ -91,8 +98,13 @@ fn python(root: &Path, mode: &str, input: Option<&Value>) -> Vec<u8> {
     output.stdout
 }
 
-async fn kill_writer(root: &Path, seed: &Value) {
-    let mut child = tokio::process::Command::new(env::current_exe().unwrap())
+pub(super) async fn kill_writer(root: &Path, seed: &Value) {
+    // A concurrent Cargo build may unlink the running test's original pathname.
+    #[cfg(target_os = "linux")]
+    let executable = "/proc/self/exe";
+    #[cfg(not(target_os = "linux"))]
+    let executable = env::current_exe().unwrap();
+    let mut child = tokio::process::Command::new(executable)
         .args(["--ignored", "--exact", "crash::writer_child", "--nocapture"])
         .current_dir(root)
         .env_clear()

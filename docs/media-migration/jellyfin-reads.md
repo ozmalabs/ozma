@@ -66,7 +66,45 @@ progress against stop on two connections, checks the 32-session viewer limit
 and verifies rollback of idle retirement and 30-day stopped-row cleanup on an
 injected creation failure. No second session store or provider progress write
 is involved. The [Unix worker tests](progress-dispatch.md) separately cover
-HTTP event dispatch and catalog grant authorization. HLS teardown remains open.
+HTTP event dispatch and catalog grant authorization.
+
+### Attached HLS stop, logout and recovery
+
+`cargo test --locked --offline --test jellyfin hls::` uses a private HLS root
+and two marked databases. Python reserves and publishes four synthetic packages
+with `MediaIndex` and attaches them through `JellyfinCompatibilityRuntime`.
+After the original grant is revoked and replaced, direct FastAPI progress
+returns 403. The `/emby` stop still returns 204, detaches its package and
+discards the scoped index row and directory. Canonical logout returns 204 and
+stops the remaining session for that login. **Logout retains its attachment,
+index row and package for expiry.** The tests check the same distinction on
+separate Rust targets, including a sibling login that stays active.
+
+The opt-in `HlsFixture` checks the pinned grant separately from stop, which
+requires a live matching login, viewer, session and item. Stop commits the
+session transition, detachment and pending cleanup record together. Recovery
+checks the original play/package pair, scope, offer and grant, discards the
+ready index row and records retirement in one index transaction. It rechecks
+that no session has reused the ID or path before unlinking. Only then does it
+clear pending work. This is a fixture-specific retry protocol across two
+databases and the filesystem; Python's handler performs best-effort removal.
+
+The parent kills a child with SIGKILL after the index commit and before unlink.
+Python confirms both database transitions and the surviving directory. Reopen
+and explicit recovery remove the intended package once; subsequent recovery
+and duplicate stop leave unrelated data unchanged. Linux child launches use
+`/proc/self/exe` so concurrent builds can replace the test executable. Other
+Unix builds use `current_exe()`.
+
+Only the fixed `hls/<32 lowercase hex digits>/master.m3u8` shape is supported.
+The stored path is compared with the derived path and never used as a deletion
+target. Private directory descriptors, package device/inode, a single-link
+regular file and exact run-specific playlist bytes bound removal. Tests reject
+traversal, path substitution, symlinks, hard links and extra entries. Cleanup
+uses individual file and empty-directory removal, without recursive deletion.
+This assumes a trusted private launcher and descriptor paths (`/proc/self/fd`
+on Linux). It does not exercise real transcodes, arbitrary package layouts,
+hostile concurrent filesystem mutation or the expiry scheduler.
 
 ### SIGKILL at the commit boundary
 

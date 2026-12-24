@@ -119,7 +119,11 @@ flowchart LR
    PlaybackInfo commits the ticket and session together. Playing, Progress and
    Stopped work through both aliases across worker replacement. A replaced
    grant blocks progress while the owning login can still stop the session.
-   The worker still needs HLS session cleanup, long-running direct streams, full offer
+   Multi-block direct streams exercise slow clients, ticket and grant revocation,
+   and producer shutdown during worker retirement. The compatibility fixture
+   recovers interrupted HLS cleanup after stop and retains logout packages for
+   expiry. The worker still needs that cleanup for real packages, scheduled
+   expiry, full offer
    bindings and coverage of the remaining manifest operations.
 
 ## Wave 3 — release rehearsal and decision

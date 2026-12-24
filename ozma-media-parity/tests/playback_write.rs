@@ -97,7 +97,7 @@ fn process_race(trace: &Trace) -> TestResult {
     drop(original);
     let mut children = Vec::new();
     for _ in 0..8 {
-        let mut child = Command::new(std::env::current_exe()?)
+        let mut child = Command::new("/proc/self/exe")
             .args(["--ignored", "--exact", "contender", "--nocapture"])
             .current_dir(root)
             .stdin(Stdio::piped())

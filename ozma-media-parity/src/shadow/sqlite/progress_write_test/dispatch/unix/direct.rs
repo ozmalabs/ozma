@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
 //! Ordered Jellyfin credentials on both direct-stream aliases.
 pub(super) mod mutations;
+mod streaming;
 use super::*;
 use crate::jellyfin::{mutations::FixtureWriter, Catalog};
 use ozma_capability::manifest::CredentialIn::{Header, Query};
@@ -50,7 +51,7 @@ fn credentials(request: &HttpRequest, kind: &str) -> u8 {
     mask
 }
 
-pub(super) fn dispatch(worker: &Writer, request: HttpRequest, cx: &Cx) -> HttpResponse {
+pub(super) async fn dispatch(worker: &Writer, request: HttpRequest, cx: &Cx) -> HttpResponse {
     let unavailable = || HttpResponse::json(503, &json!({"detail":"storage unavailable"}));
     let alias = request.path.starts_with("/emby/");
     assert_eq!(request.route, DIRECT[usize::from(alias)]);
@@ -77,24 +78,9 @@ pub(super) fn dispatch(worker: &Writer, request: HttpRequest, cx: &Cx) -> HttpRe
     if !bound(worker, cx) {
         return unavailable();
     }
-    let users = ["alice".into(), "bob".into()];
-    let catalog = Catalog {
-        viewer: "alice",
-        scope: SCOPE,
-        users: &users,
-    };
-    let Some(stream) = worker.direct.get() else {
-        return unavailable();
-    };
-    let Ok(response) = stream.get(&catalog, &request.path, ticket.as_deref(), &headers) else {
-        return unavailable();
-    };
-    if !bound(worker, cx) {
-        return unavailable();
-    }
-    let mut reply = HttpResponse::new(response.status, response.body);
-    reply.headers = response.headers.into_iter().collect();
-    reply
+    streaming::serve(worker, cx, request.path, ticket, headers)
+        .await
+        .unwrap_or_else(unavailable)
 }
 
 struct Client {

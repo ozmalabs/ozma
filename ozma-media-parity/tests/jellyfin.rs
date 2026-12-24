@@ -2,6 +2,8 @@
 
 #[path = "jellyfin/crash.rs"]
 mod crash;
+#[path = "jellyfin/hls.rs"]
+mod hls;
 #[path = "jellyfin/loopback.rs"]
 mod loopback;
 #[path = "jellyfin/mutations.rs"]

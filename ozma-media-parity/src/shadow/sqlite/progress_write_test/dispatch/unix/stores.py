@@ -29,7 +29,16 @@ base = root / 'compat'
 (base / 'catalog.sqlite').symlink_to(root / 'index/native.sqlite')
 (base / 'source').mkdir(mode=0o700)
 source = base / 'source/sample.mp4'
-source.write_bytes(b'0123456789abcdef')
+if sys.argv[1:] == ['large-direct']:
+    subprocess.run([
+        'ffmpeg', '-nostdin', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=30',
+        '-t', '18', '-threads', '1', '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '12',
+        '-movflags', '+faststart', str(source),
+    ], check=True, timeout=30)
+    assert 6 * 1024**2 < source.stat().st_size <= 16 * 1024**2
+else:
+    assert not sys.argv[1:]
+    source.write_bytes(b'0123456789abcdef')
 scope = 'viewer:direct'
 compat.compat_item_id('alice', scope, 'jellyfin', 'movie')
 index = MediaIndex(root / 'index/native.sqlite')

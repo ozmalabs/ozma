@@ -43,7 +43,8 @@ forged legacy authorization carrier. The worker requires that the edge strip
 that carrier and the bearer header before forwarding the authenticated context.
 
 `unix_progress_handoff` launches the library test executable twice using
-`current_exe` and an exact filter for the ignored `worker` helper. Each child
+`/proc/self/exe` and an exact filter for the ignored `worker` helper. This
+keeps the running binary available if Cargo replaces its path. Each child
 connects to the Host's private Unix socket through `CapabilityRuntime`. The
 `rust-process` manifest requests four exclusive read-write storage leases:
 
@@ -123,7 +124,7 @@ for leaked credentials. Each request uses one TCP connection and no retries.
 A private dispatch log contains only an alias byte and a credential-source
 mask per attempt, including denials; retired routes must add no entry.
 
-`DirectStream::get` reads the leased compatibility mapping and verifies the
+`DirectStream::begin` reads the leased compatibility mapping and verifies the
 catalog item, evidence, grant and source digest. Its fixed `catalog.sqlite`
 fixture path is a private symlink to the leased `index/native.sqlite`. The
 worker checks the resolved target and all four grants before and after each
@@ -132,8 +133,33 @@ read. Both aliases return 206 with exactly `56789a` for `bytes=5-10` on the
 logins, a revoked pinned grant, ticket and login revocation, a stale compatibility
 epoch, same-size source replacement and access after generation retirement.
 
-This case exercises a buffered synthetic range. No external Jellyfin server
-or production registration is involved.
+### Multi-block Jellyfin ranges
+
+Run `cargo test --locked --offline --lib large_direct_stream` for the large
+fixture. FFmpeg creates an 18-second synthetic H.264 MP4 between 6 and 16 MiB
+before the controller records the path and content digests. Other fixtures
+keep the 16-byte sample. Both sizes use `ResponseBody::Stream` through the
+signed Unix worker. The worker reserves space in a one-block channel before
+each `Transfer::next_block` call. Each read checks the original source and
+credential/catalog binding. The worker verifies all four storage grants on
+both sides of the read. The Host window is two frames.
+
+The canonical route runs on generation 1 and `/emby` on generation 2. For
+each alias the TCP client requests an unaligned range starting at byte 37
+and excluding the last 17 bytes. It verifies the 206 headers, ETag and every
+byte. With a 32 KiB receive buffer the client pauses reads for 250 ms. A
+fixture-only block count must show that the producer has started and has
+yet to enqueue the complete range. The client then consumes 8 KiB at a time.
+
+Separate requests hold the worker at a private Unix socket after the first
+64 KiB block. Once the client has received that block, the test revokes the
+catalog grant or the ticket. The response ends short of its declared length
+without another byte. Fresh requests return 403 and 401 respectively. The
+last request remains paused during retirement: the worker signals and joins
+the producer, the client observes truncation, and the retired route returns
+503. The dispatch log checks for retries on both aliases. The rendezvous
+controls the boundary; already queued bytes cannot be recalled. No external
+Jellyfin server or production registration is involved.
 
 ## Worker-issued Jellyfin tickets and logout
 

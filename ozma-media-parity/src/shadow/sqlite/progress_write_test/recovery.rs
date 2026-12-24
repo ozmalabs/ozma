@@ -256,7 +256,11 @@ fn sigkill_reopens_complete_rows() {
         ("wal-before", "uncommitted", 0),
         ("wal-after", "committed", 1),
     ] {
-        let mut child = Command::new(std::env::current_exe().unwrap())
+        #[cfg(target_os = "linux")]
+        let executable = "/proc/self/exe";
+        #[cfg(not(target_os = "linux"))]
+        let executable = std::env::current_exe().unwrap();
+        let mut child = Command::new(executable)
             .args([
                 "--ignored",
                 "--exact",

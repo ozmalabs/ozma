@@ -237,6 +237,101 @@ def crash_readback(root, pipe):
     print(digest(repr(before)), file=pipe, flush=True)
 
 
+def hls_fixture(root, pipe, app, item, session, cases):
+    import secrets
+    import sqlite3
+    from datetime import datetime, timedelta, timezone
+    from delivery_offers import OfferGrant
+    from fastapi.testclient import TestClient
+
+    runtime = app.state.jellyfin_compat_runtime
+    index, _, scope, viewer = app.state.media_catalog_runtime
+    named = {case[0]: case for case in cases}
+    login = named['fallback-emby'][2]
+    foreign = named['wrong-user'][2]
+    password = secrets.token_urlsafe(32)
+    runtime.user_manager.update_user(viewer, password=password)
+    sibling, _ = runtime.authenticate('viewer', password)
+    reference, _ = runtime.authenticate('viewer', password)
+    run = secrets.token_hex(32)
+    base = root / 'hls'
+    base.mkdir(mode=0o700)
+    os.environ['OZMA_MEDIA_HLS_ROOT'] = str(base)
+    catalog = root / 'catalog.sqlite'
+    catalog.chmod(0o600)
+    with sqlite3.connect(runtime.database_path) as auth, sqlite3.connect(catalog) as db:
+        for conn in (auth, db):
+            conn.execute('CREATE TABLE ozma_parity_authenticated_fixture(run_id TEXT PRIMARY KEY,viewer TEXT NOT NULL)')
+            conn.execute('INSERT INTO ozma_parity_authenticated_fixture VALUES(?,?)', (run, viewer))
+        auth.execute('CREATE TABLE ozma_parity_pending_hls(play TEXT PRIMARY KEY,hls TEXT UNIQUE NOT NULL)')
+        db.execute('CREATE TABLE ozma_parity_packages(play TEXT PRIMARY KEY,hls TEXT UNIQUE NOT NULL, '
+                   'dev INTEGER,ino INTEGER,retired INTEGER DEFAULT 0)')
+
+    def attach(token, play=None):
+        play = play or runtime.create_playback_session(token, viewer, item, 'offer', 'grant')
+        hls = secrets.token_hex(16)
+        path = base / hls
+        index.reserve_hls_session(hls, scope, 'offer', 'grant', path, reserved_bytes=1024,
+                                  expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
+                                  maximum_scope_sessions=4)
+        path.mkdir(mode=0o700)
+        master = path / 'master.m3u8'
+        master.write_text(f'#EXTM3U\n#synthetic:{run}:{hls}\n')
+        master.chmod(0o600)
+        index.publish_hls_session(hls, total_bytes=master.stat().st_size)
+        runtime.bind_hls_session(play, hls)
+        with sqlite3.connect(catalog) as db:
+            db.execute('INSERT INTO ozma_parity_packages(play,hls,dev,ino) VALUES(?,?,?,?)',
+                       (play, hls, path.stat().st_dev, path.stat().st_ino))
+        return play, hls
+
+    py_stop, py_id = attach(reference)
+    py_logout, py_keep = attach(reference)
+    target, hls = attach(login, session)
+    keep, retained = attach(login)
+    with TestClient(app) as client:
+        headers = {'X-Emby-Token': reference}
+        body = {'PlaySessionId': py_stop, 'ItemId': item}
+        assert index.revoke_offer_grant(scope, 'grant')
+        index.put_offer_grant(OfferGrant(grant_id='replacement', offer_id='offer',
+                                         principal_scope=scope, permissions=frozenset({'playback.read'})))
+        assert client.post('/Sessions/Playing/Progress', json=body, headers=headers).status_code == 403
+        assert client.post('/emby/Sessions/Playing/Stopped', json=body, headers=headers).status_code == 204
+        assert runtime.hls_session_for_playback(py_stop) is None and not (base / py_id).exists()
+        assert client.post('/Sessions/Logout', headers=headers).status_code == 204
+        assert runtime.hls_session_for_playback(py_logout) == py_keep
+        assert runtime.playback_session(py_logout, viewer, reference)['state'] == 'stopped'
+        assert (base / py_keep / 'master.m3u8').is_file()
+    # A different, active login must also survive the Rust stop and logout.
+    other = runtime.create_playback_session(sibling, viewer, item, 'offer', 'replacement')
+    json.dump(dict(viewer=viewer, run=run, login=login, foreign=foreign, sibling=sibling,
+                   item=item, play=target, hls=hls, keep=keep, retained=retained,
+                   py_keep=py_keep, other=other), pipe)
+
+
+def hls_readback(root, pipe):
+    import sqlite3
+    from jellyfin_compat import JellyfinCompatibilityRuntime
+    from users import UserManager
+
+    seed = json.loads(sys.stdin.readline())
+    runtime = JellyfinCompatibilityRuntime(user_manager=UserManager(root / 'users.json'),
+                                          database_path=root / 'compat.sqlite')
+    viewer, login = seed['viewer'], seed['login']
+    assert runtime.playback_session(seed['play'], viewer, login)['state'] == 'stopped'
+    assert runtime.hls_session_for_playback(seed['play']) is None
+    assert runtime.hls_session_for_playback(seed['keep']) == seed['retained']
+    assert runtime.playback_session(seed['keep'], viewer, login)['state'] == ('stopped' if seed['logout'] else 'created')
+    assert (runtime.authorize(login) is None) == seed['logout']
+    assert runtime.playback_session(seed['other'], viewer, seed['sibling'])['state'] == 'created'
+    with sqlite3.connect(root / 'catalog.sqlite') as db:
+        assert {r[0] for r in db.execute('SELECT session_id FROM media_hls_sessions')} == {seed['retained'], seed['py_keep']}
+    for key in ('retained', 'py_keep'):
+        assert (root / 'hls' / seed[key] / 'master.m3u8').is_file()
+    assert (root / 'hls' / seed['hls']).exists() == seed['pending']
+    print('ok', file=pipe)
+
+
 def capture(pipe):
     root = Path.cwd()
     repo = Path(__file__).resolve().parents[2]
@@ -244,6 +339,8 @@ def capture(pipe):
                     str(repo / 'ozma-controller/tests/fixtures')]
     if sys.argv[1:] == ['crash-readback']:
         return crash_readback(root, pipe)
+    if sys.argv[1:] == ['hls-readback']:
+        return hls_readback(root, pipe)
     assert not any(root.iterdir())
     if sys.argv[1:] in (['mutations'], ['crash-seed'], ['sessions']):
         return mutations(root, pipe)
@@ -271,6 +368,8 @@ def capture(pipe):
                 digest.update(block)
         evidence = replace(evidence, content_sha256=digest.hexdigest())
     assert index.put_delivery_offer(replace(offer, verified_readiness_evidence=evidence))
+    if sys.argv[1:] == ['hls-seed']:
+        return hls_fixture(root, pipe, app, item, session, cases)
     users = [user.id for user in runtime.user_manager.list_users()]
     if sys.argv[1:] == ['loopback']:
         named = {case[0]: case for case in cases}

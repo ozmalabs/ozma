@@ -1,6 +1,8 @@
 //! Post-authentication compatibility writes. Only the synthetic Python peer
 //! creates the marker and supplies its random run ID and authenticated viewer.
 use super::digest;
+mod hls;
+pub use hls::HlsFixture;
 mod sessions;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use rusqlite::{params, Connection, OpenFlags, Transaction, TransactionBehavior};

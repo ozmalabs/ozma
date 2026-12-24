@@ -8,12 +8,13 @@ use std::os::unix::fs::MetadataExt;
 pub(super) const SESSION: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 pub(super) const ASSETS: [&str; 3] = ["master.m3u8", "240p/index.m3u8", "240p/segment_00000.ts"];
 
-pub(super) fn seed(root: &Path) {
+pub(super) fn seed(root: &Path, large_direct: bool) {
     let script = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("src/shadow/sqlite/progress_write_test/dispatch/unix/stores.py");
     assert!(std::process::Command::new("python3")
         .arg("-IB")
         .arg(script)
+        .args(large_direct.then_some("large-direct"))
         .current_dir(root)
         .env_clear()
         .env("PATH", env::var_os("PATH").unwrap())

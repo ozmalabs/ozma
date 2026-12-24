@@ -110,7 +110,7 @@ impl Queue {
         let (parent, child) = UnixStream::pair()?;
         parent.set_nonblocking(true)?;
         let mut socket = tokio::net::UnixStream::from_std(parent)?;
-        let mut process = Command::new(std::env::current_exe()?)
+        let mut process = Command::new("/proc/self/exe")
             .env_clear()
             .env("PATH", std::env::var_os("PATH").unwrap_or_default())
             .current_dir(self.directory())

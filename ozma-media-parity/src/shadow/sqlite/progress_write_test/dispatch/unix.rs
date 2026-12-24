@@ -193,7 +193,7 @@ impl Capability for Writer {
             return Ok(direct::mutations::dispatch(self, request, &cx).await);
         }
         if DIRECT.contains(&request.route.as_str()) {
-            return Ok(direct::dispatch(self, request, &cx));
+            return Ok(direct::dispatch(self, request, &cx).await);
         }
         if self.verified(&cx).is_err() {
             return Ok(HttpResponse::json(
@@ -281,6 +281,10 @@ fn reject_stale(root: &Path, manifest: &Manifest) {
 }
 
 fn workspace(fixture: &Fixture) -> (Scratch, playback::Trace) {
+    workspace_with_source(fixture, false)
+}
+
+fn workspace_with_source(fixture: &Fixture, large_direct: bool) -> (Scratch, playback::Trace) {
     let (scratch, _) = seeded(fixture);
     let root = scratch.0.canonicalize().unwrap();
     for dir in std::iter::once("private").chain(STORES.map(|s| s.2)) {
@@ -291,7 +295,7 @@ fn workspace(fixture: &Fixture) -> (Scratch, playback::Trace) {
     }
     let playback = playback::Trace::seed(&root);
     fs::rename(root.join("native.sqlite"), root.join("index/native.sqlite")).unwrap();
-    stores::seed(&root);
+    stores::seed(&root, large_direct);
     (scratch, playback)
 }
 
@@ -459,7 +463,8 @@ impl Generation {
             .unwrap();
         let ticket = host.admit(&doc).unwrap();
         assert_eq!(ticket.generation, generation);
-        let mut child = Command::new(env::current_exe().unwrap())
+        // Keep the parent and worker on the same binary across concurrent rebuilds.
+        let mut child = Command::new("/proc/self/exe")
             .args([
                 "--ignored",
                 "--exact",
