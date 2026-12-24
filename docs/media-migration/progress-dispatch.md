@@ -113,6 +113,47 @@ The parent supplies the active synthetic lease through a private pipe. On the
 backup, Python pauses the session, rejects a duplicate sequence with 409 and
 closes the session. The worker database remains unchanged.
 
+## Lost playback replies
+
+Two independent tests use fresh copies of both stores and the same Host,
+loopback router, boot checks and live offer authorization as the progress test.
+Run just these tests with:
+
+```sh
+CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib progress_write_test::dispatch::unix::playback::recovery
+```
+
+Each test selects a single POST path through a private fault file. After the
+registry writer commits successfully, the child exits with code 73 before the
+handler returns a response. The caller sees 504. The parent reaps the child,
+fences the old generation, verifies both leases were released and starts a
+fresh Host at epoch 2. A separate append-only file records one byte per open
+or event attempt, including rejected commands. The tests check this count
+before and after restart and again after graceful shutdown. This detects even
+a replay that would have returned a conflict without changing SQLite.
+
+* **Lost acquisition:** the caller has no lease token. The reopened registry
+  contains one new `opening` session at generation 2. A fresh open just before
+  its ten-second deadline returns 409. At the deadline a new open succeeds at
+  generation 3, leaving the unknown session expired, invalidated and inactive.
+  The new token cannot operate the old session. Python verifies the replacement
+  after it starts playing.
+* **Lost event:** the caller already knows the session and token. Python reads
+  the committed `playing` state on a backup after the crash. Before sending any
+  further command, the test reopens the worker registry and reads the active
+  viewer's session generation, state and sequence. An intentional duplicate
+  returns 409 with unchanged rows. The next command closes the session at the
+  observed sequence plus one. After reacquisition the old credential cannot
+  advance the closed session. Python verifies the new active session too.
+
+The client obtains the observed sequence from an authenticated loopback
+`GET /api/v1/media/playback?session_id=…` through the replacement Unix worker.
+Independent SQLite and Python checks verify the result. The test route accepts
+only a single URL-safe ID, rejects another viewer and duplicate query fields,
+and exposes neither the token nor its digest. An opening session reports
+sequence zero. A revoked grant denies reads as well as writes. This fixture
+does not implement Python's invalidation on definitive grant denial.
+
 The disposable directory and sequential process ownership are test controls.
 Concurrent failover and exactly-once delivery remain untested. No production
 route or shadow worker is started or modified.

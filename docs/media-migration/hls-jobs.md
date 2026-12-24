@@ -91,10 +91,39 @@ segment inode and bytes, source inode, and reuse without encoding. Separate
 post-commit kills exercise grant revocation and revision changes before reopen.
 The recovered delivery test also checks revocation during a segment read.
 
-This covers publisher death with a surviving parent. It does not exercise power
-loss or discovery after the fixture owner exits. There is no production controller
-registration, GPU path, track selection or multi-variant ladder. Revocation cannot
-recall an exported path.
+## Complete queue owner loss on Linux
+
+The `owner_loss_` tests put the entire queue in a separate process. A supervisor
+creates a private disposable directory and issues a synthetic binding over an
+inherited Unix socket. The owner generates the source, initializes SQLite,
+publishes one job and reports the source digest. It starts a second job and
+signals the supervisor once the staging files have been verified and synced,
+before the rename. FFmpeg has exited at that point. The supervisor sends
+`SIGKILL`, reaps the owner and checks the termination signal.
+
+Each discovery starts a fresh copy of the test executable. The fixed
+`queue_owner_worker` entry point is ignored by the outer runner and explicitly
+selected in the child. It uses the same peer and directory checks as the
+publisher test. The supervisor retains the directory, binding ID and source
+digest. It passes a fresh authorization decision and expiry, plus the expected
+source digest. No paths, package IDs, queue objects or `Restart` handles cross
+the socket. The discovery process reconstructs the fixed profile, checks the
+source and scans the SQLite reservations using the shared reconciliation code.
+The database alone cannot authorize a viewer.
+
+The tests check that a changed source stops recovery before any cleanup. Once
+the original source is restored, the abandoned reservation and staging tree disappear,
+two independent discoveries read the original segment inode without re-encoding,
+and a same-size segment mutation invalidates the package. Missing or expired
+authorization removes the package; later reauthorization cannot resurrect it.
+Each supervisor holds one of the existing two fixture permits throughout its
+children's lifetimes. The supervisor removes the directory at the end.
+
+This covers loss of the queue process while the external fixture supervisor
+survives. It does not simulate power loss, a compromised database and matching
+media rewrite, or loss of the external authorization service. There is no
+production registration, GPU path, track selection or multi-variant ladder.
+Revocation cannot recall an exported path.
 
 From `ozma-media-parity`, with the controller environment, FFmpeg, ffprobe and
 cached Cargo dependencies:

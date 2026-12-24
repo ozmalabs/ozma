@@ -225,6 +225,33 @@ impl Writer {
         Ok(json!({"session_id":session_id,"lease_token":lease_token,"generation":generation}))
     }
 
+    /// Read only a bound session. Never select the token digest for the response.
+    #[cfg(all(test, target_os = "linux"))]
+    pub(crate) fn observe(
+        &self,
+        db: &mut Connection,
+        viewer: &str,
+        id: &str,
+        now: f64,
+    ) -> rusqlite::Result<Value> {
+        let b = self.binding.as_ref().ok_or(rusqlite::Error::InvalidQuery)?;
+        let tx = self.begin(db, now, Some(id))?;
+        let state = tx.query_row(
+            "SELECT json_object('session_id',session_id,'offer_id',offer_id,'owner_id',owner_id,
+             'encoder_id',encoder_id,'destination_id',destination_id,'generation',generation,
+             'sequence',coalesce(last_sequence,0),'position_ms',position_ms,'state',state,
+             'active',json(iif(active,'true','false')),'expired',json(iif(expired,'true','false')))
+             FROM playback_owner_sessions WHERE session_id=? AND principal_user_id=?
+             AND principal_scope=? AND offer_id=? AND grant_id=? AND offer_binding=? AND invalidated=0",
+            params![id, viewer, b.scope, b.offer, b.grant, b.encoded], |row| row.get::<_,String>(0)).optional()?;
+        let Some(state) = state else {
+            return Ok(rejection(404, "Playback session is unavailable"));
+        };
+        let state = serde_json::from_str(&state).map_err(|_| rusqlite::Error::InvalidQuery)?;
+        tx.commit()?;
+        Ok(state)
+    }
+
     pub fn record(&self, db: &mut Connection, e: &Event, now: f64) -> rusqlite::Result<Value> {
         if e.event != "invalidate"
             && (e.sequence < 1 || !(0..(1_i64 << 53)).contains(&e.position_ms))

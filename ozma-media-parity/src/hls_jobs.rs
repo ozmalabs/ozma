@@ -19,9 +19,13 @@ pub use reservations::Restart;
 mod crash;
 #[cfg(target_os = "linux")]
 pub use crash::publication_child;
+#[cfg(target_os = "linux")]
+#[doc(hidden)]
+pub mod owner_loss;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Boundary {
+    Staged,
     BeforeCommit,
     AfterCommit,
 }
@@ -57,6 +61,7 @@ pub struct Grant {
     id: u64,
     revision: u64,
     current: Arc<Mutex<Option<u64>>>,
+    expires: Option<std::time::SystemTime>,
 }
 
 impl Grant {
@@ -65,17 +70,23 @@ impl Grant {
             id: NEXT.fetch_add(1, Ordering::Relaxed),
             revision: 1,
             current: Arc::new(Mutex::new(Some(1))),
+            expires: None,
         }
     }
 
     fn active(&self) -> bool {
-        *self.current.lock().unwrap() == Some(self.revision)
+        *self.current.lock().unwrap() == Some(self.revision) && self.unexpired()
+    }
+
+    fn unexpired(&self) -> bool {
+        self.expires
+            .is_none_or(|end| std::time::SystemTime::now() < end)
     }
 
     /// Simulate a new offer revision. The previous binding becomes stale.
     pub fn advance_revision(&self) -> Result<Self> {
         let mut current = self.current.lock().unwrap();
-        if *current != Some(self.revision) {
+        if *current != Some(self.revision) || !self.unexpired() {
             return Err(Failure::Denied);
         }
         let revision = self.revision + 1;
@@ -174,7 +185,10 @@ impl Queue {
         {
             return Err(Failure::InvalidLimits);
         }
-        let root = workspace()?;
+        Self::generate(workspace()?, workers, capacity, max_bytes).await
+    }
+
+    async fn generate(root: Tree, workers: usize, capacity: usize, max_bytes: u64) -> Result<Self> {
         let mut child = ffmpeg(&root.0)
             .args([
                 "-f",
@@ -229,6 +243,10 @@ impl Queue {
 
     /// Call from a Tokio runtime. The queue retains published packages for recovery.
     pub fn submit(&self, grant: &Grant) -> Result<Job> {
+        self.submit_with(grant, |_| Ok(()))
+    }
+
+    fn submit_with(&self, grant: &Grant, checkpoint: fn(Boundary) -> Result<()>) -> Result<Job> {
         let mut jobs = self.jobs.lock().unwrap();
         if !grant.active() {
             return Err(Failure::Denied);
@@ -248,7 +266,7 @@ impl Queue {
         let id = self.reserve(grant)?;
         let inner = self.inner(grant, id, State::Pending);
         jobs.insert(key, inner.clone());
-        tokio::spawn(inner.clone().run(self.workers.clone()));
+        tokio::spawn(inner.clone().run(self.workers.clone(), checkpoint));
         Ok(Job(inner))
     }
 
@@ -325,7 +343,7 @@ impl Inner {
         Ok(())
     }
 
-    async fn run(self: Arc<Self>, workers: Arc<Semaphore>) {
+    async fn run(self: Arc<Self>, workers: Arc<Semaphore>, checkpoint: fn(Boundary) -> Result<()>) {
         let mut rx = self.state.subscribe();
         let permit = tokio::select! {
             biased;
@@ -333,7 +351,7 @@ impl Inner {
             permit = workers.acquire() => Some(permit.unwrap()),
         };
         let result = match permit {
-            Some(_permit) => self.prepare(|_| Ok(())).await,
+            Some(_permit) => self.prepare(checkpoint).await,
             None => Err(Failure::Cancelled),
         };
         if let Err(error) = result {
@@ -393,9 +411,10 @@ impl Inner {
         let seal = tokio::task::spawn_blocking(move || reservations::seal(&dir, max, true))
             .await
             .map_err(|_| Failure::Io)??;
+        checkpoint(Boundary::Staged)?;
         // Serialize revocation and cancellation with the rename, with no await between.
         let active = self.grant.current.lock().unwrap();
-        if *active != Some(self.grant.revision) {
+        if *active != Some(self.grant.revision) || !self.grant.unexpired() {
             return Err(Failure::Denied);
         }
         let mut result = Err(Failure::Cancelled);

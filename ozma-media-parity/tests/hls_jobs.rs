@@ -16,6 +16,75 @@ const LIMIT: u64 = 16 << 20;
 
 #[cfg(target_os = "linux")]
 #[tokio::test]
+#[ignore = "private queue owner and discovery processes launched by the supervisor"]
+async fn queue_owner_worker() {
+    ozma_media_parity::hls_jobs::owner_loss::worker()
+        .await
+        .unwrap();
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn owner_loss_rediscovers_committed_bytes_and_rejects_tampering() {
+    use ozma_media_parity::hls_jobs::owner_loss::{Authorization, Supervisor};
+    let _slot = FIXTURES.acquire().await.unwrap();
+    let mut supervisor = Supervisor::kill_owner().await.unwrap();
+    let root = supervisor.directory().to_owned();
+    let package = root.join(format!("{:032x}", 1));
+    let stage = root.join(format!("{:032x}.building", 2));
+    assert_eq!(reservations(&root), (1, 1));
+    assert!(stage.join("master.m3u8").is_file());
+    let source = root.join("synthetic.mp4");
+    let original = fs::read(&source).unwrap();
+    fs::write(&source, b"replacement").unwrap();
+    assert_eq!(
+        supervisor.discover(Authorization::Current).await,
+        Err(Failure::InvalidMedia)
+    );
+    assert_eq!(reservations(&root), (1, 1));
+    fs::write(&source, original).unwrap();
+    let segment = package.join("720p/segment_00000.ts");
+    let inode = fs::metadata(&segment).unwrap().ino();
+    let mut bytes = fs::read(&segment).unwrap();
+    for _ in 0..2 {
+        assert_eq!(
+            supervisor.discover(Authorization::Current).await.unwrap(),
+            Some(inode)
+        );
+        assert_eq!(reservations(&root), (0, 1));
+        assert!(!stage.exists());
+        assert!(fs::read(&segment).unwrap() == bytes);
+    }
+    bytes[500] ^= 1;
+    fs::write(&segment, bytes).unwrap();
+    assert_eq!(
+        supervisor.discover(Authorization::Current).await.unwrap(),
+        None
+    );
+    only_source(&root);
+    drop(supervisor);
+    assert!(!root.exists());
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn owner_loss_requires_external_unexpired_authorization() {
+    use ozma_media_parity::hls_jobs::owner_loss::{Authorization, Supervisor};
+    let _slot = FIXTURES.acquire().await.unwrap();
+    for authorization in [Authorization::Expired, Authorization::Missing] {
+        let mut supervisor = Supervisor::kill_owner().await.unwrap();
+        assert_eq!(reservations(supervisor.directory()), (1, 1));
+        assert_eq!(supervisor.discover(authorization).await.unwrap(), None);
+        only_source(supervisor.directory());
+        assert_eq!(
+            supervisor.discover(Authorization::Current).await.unwrap(),
+            None
+        );
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
 #[ignore = "child entry point invoked by the SIGKILL tests over a private socket"]
 async fn publication_crash_worker() {
     ozma_media_parity::hls_jobs::publication_child()

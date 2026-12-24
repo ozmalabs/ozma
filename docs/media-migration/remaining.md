@@ -89,6 +89,8 @@ flowchart LR
    separate index and registry leases, including playback across retirement
    and rejection after grant revocation. Python can pause and close both
    generations of Rust-issued sessions on private registry backups.
+   After a lost acquisition the caller waits for expiry. After a lost event
+   the client reads the session through authenticated HTTP before advancing.
    Linux worker activation pins the kernel boot ID. The separate reboot trace
    checks previous-boot expiry, malformed registries and failed-commit rollback.
    Epoch drift before commit rolled back the row and audit trigger. Losing a
@@ -105,9 +107,9 @@ flowchart LR
    interruption on ticket, grant or file changes. SQLite reservations
    survive HLS queue recreation and publisher SIGKILL on either side of commit.
    The recovered package passes authenticated loopback delivery, viewer
-   isolation and mid-segment revocation checks. These components
-   still need a common authenticated worker with recovery after loss of the
-   parent process, full offer
+   isolation and mid-segment revocation checks. A fresh process recovers after
+   queue-owner loss using independent supervisor authorization. These components
+   still need a common authenticated worker with all four stores, full offer
    bindings and coverage of the remaining manifest operations.
 
 ## Wave 3 — release rehearsal and decision

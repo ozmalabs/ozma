@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
-//! Synthetic local owner registry, independent of the progress index.
+//! Synthetic local owner registry with live index authorization.
+mod recovery;
 use super::*;
 use crate::{
     playback::{
@@ -19,13 +20,17 @@ fn error(status: u16, message: &str) -> HttpResponse {
 }
 
 pub(super) async fn dispatch(worker: &Writer, request: HttpRequest, cx: &Cx) -> HttpResponse {
+    let read = request.path == READ && request.route == "media.playback.read";
+    if !read {
+        recovery::attempt(worker, &request.path);
+    }
     let auth = authenticated(&request);
     if auth.auth_method != "jwt"
         || auth.principal_kind != "user"
         || !auth
             .scopes
             .iter()
-            .any(|s| matches!(s.as_str(), "admin" | "write"))
+            .any(|s| s == "admin" || s == if read { "read" } else { "write" })
     {
         return error(403, "Playback writer required");
     }
@@ -71,6 +76,18 @@ pub(super) async fn dispatch(worker: &Writer, request: HttpRequest, cx: &Cx) -> 
         .parse()
         .unwrap();
     let result = match (request.route.as_str(), request.path.as_str()) {
+        ("media.playback.read", READ) => {
+            let Some(id) = request.query.strip_prefix("session_id=").filter(|id| {
+                !id.is_empty()
+                    && id.len() <= 256
+                    && id
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+            }) else {
+                return error(422, "session_id is required");
+            };
+            registry.observe(&mut db.open(), &auth.principal_id, id, now)
+        }
         ("media.playback.open", OPEN) => {
             let body = match parse_playback_open_request(raw) {
                 Ok(body) => body,
@@ -129,6 +146,9 @@ pub(super) async fn dispatch(worker: &Writer, request: HttpRequest, cx: &Cx) -> 
     };
     if let Some(status) = value["status"].as_u64() {
         return error(status as u16, value["message"].as_str().unwrap());
+    }
+    if !read {
+        recovery::committed(worker, &request.path);
     }
     if request.path == EVENT {
         let observed: PlaybackObservedState = serde_json::from_value(value).unwrap();
@@ -312,12 +332,22 @@ impl Trace {
         );
         self.lease = Some(lease);
         self.check(1);
+        let reader = auth.issue("alice", &[Scope::Read]);
+        let path = format!(
+            "{READ}?session_id={}",
+            self.lease.as_ref().unwrap().session_id
+        );
+        let (status, opening) = send_to(router, &path, Some(&reader), "").await;
+        assert_eq!(status, 200);
+        assert_eq!(opening["state"], "opening");
+        assert_eq!(opening["sequence"], 0);
         let playing = self.event_body(2);
         let index = ManuallyDrop::new(Scratch(self.root.join("index"))).open();
         let set_revocation = |date: Option<&str>| {
             assert_eq!(index.execute("UPDATE media_offer_grants SET revoked_at=? WHERE principal_scope='local' AND grant_id='grant'", [date]).unwrap(), 1);
         };
         set_revocation(Some("2020-01-01T00:00:00+00:00"));
+        assert_eq!(send_to(router, &path, Some(&reader), "").await.0, 404);
         for (route, body) in [(OPEN, raw.clone()), (EVENT, playing.to_string())] {
             assert_eq!(
                 send_to(router, route, Some(&alice), &body).await,

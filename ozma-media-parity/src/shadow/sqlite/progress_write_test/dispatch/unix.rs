@@ -56,7 +56,8 @@ async fn send_to(router: &Loopback, path: &str, token: Option<&str>, raw: &str) 
     timeout(LIMIT, async {
         let mut socket = tokio::net::TcpStream::connect(router.addr).await.unwrap();
         let auth = token.map(|s| format!("Authorization: Bearer {s}\r\n")).unwrap_or_default();
-        let request = format!("POST {path} HTTP/1.1\r\nHost: {}\r\nConnection: close\r\nContent-Type: application/json\r\nX-Ozma-Legacy-Credential-Authorization: Bearer forged-carrier\r\n{auth}Content-Length: {}\r\n\r\n{raw}",router.addr,raw.len());
+        let method = if path.split('?').next() == Some(READ) { "GET" } else { "POST" };
+        let request = format!("{method} {path} HTTP/1.1\r\nHost: {}\r\nConnection: close\r\nContent-Type: application/json\r\nX-Ozma-Legacy-Credential-Authorization: Bearer forged-carrier\r\n{auth}Content-Length: {}\r\n\r\n{raw}",router.addr,raw.len());
         socket.write_all(request.as_bytes()).await.unwrap();
         let mut bytes = Vec::new();
         socket.take(65537).read_to_end(&mut bytes).await.unwrap();
@@ -186,7 +187,7 @@ impl Capability for Writer {
 }
 
 #[tokio::test]
-#[ignore = "started by unix_progress_handoff"]
+#[ignore = "started by Unix handoff tests"]
 async fn worker() {
     let Ok(generation) = env::var("PROGRESS_GENERATION") else {
         return;
@@ -224,6 +225,20 @@ fn reject_stale(root: &Path, manifest: &Manifest) {
     assert_eq!(stale.restore(&holder).unwrap_err().fault, Fault::Conflict);
 }
 
+fn workspace(fixture: &Fixture) -> (Scratch, playback::Trace) {
+    let (scratch, _) = seeded(fixture);
+    let root = scratch.0.canonicalize().unwrap();
+    for dir in ["private", "index", "registry"] {
+        fs::DirBuilder::new()
+            .mode(0o700)
+            .create(root.join(dir))
+            .unwrap();
+    }
+    let playback = playback::Trace::seed(&root);
+    fs::rename(root.join("native.sqlite"), root.join("index/native.sqlite")).unwrap();
+    (scratch, playback)
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn unix_progress_handoff() {
     let fixture = capture_fixture();
@@ -232,17 +247,9 @@ async fn unix_progress_handoff() {
     let update = case("session at threshold");
     let replacement = case("replacement grant direct");
     let reset = case("admin reset");
-    let (scratch, _) = seeded(&fixture);
+    let (scratch, mut playback) = workspace(&fixture);
     let root = scratch.0.canonicalize().unwrap();
-    for dir in ["private", "index", "registry"] {
-        fs::DirBuilder::new()
-            .mode(0o700)
-            .create(root.join(dir))
-            .unwrap();
-    }
     let db = Scratch(root.join("index"));
-    let mut playback = playback::Trace::seed(&root);
-    fs::rename(root.join("native.sqlite"), db.0.join("native.sqlite")).unwrap();
     let log = root.join("dispatches");
     fs::write(&log, []).unwrap();
     db.open().execute_batch("CREATE TABLE writes(at TEXT);
@@ -270,6 +277,86 @@ async fn unix_progress_handoff() {
     let clock = root.join("clock");
     let lose = root.join("lose-response");
     for generation in [1, 2] {
+        let mut worker = Generation::start(&root, generation).await;
+        let router = &worker.router;
+        let auth = &worker.auth;
+        let token = auth.issue("fixture-user-1", &[Scope::Write]);
+        if generation == 1 {
+            playback.acquire(router, auth).await;
+            fs::write(&clock, &insert.now).unwrap();
+            let before = progress_rows(&db.open());
+            let read = auth.issue("fixture-user-1", &[Scope::Read]);
+            assert_eq!(send(router, Some(&read), &insert.raw).await.0, 403);
+            let epoch = db.0.join(".ozma-lease-epoch");
+            fs::write(&epoch, "99").unwrap();
+            assert_eq!(
+                send(router, Some(&token), &insert.raw).await,
+                (503, json!({"detail":"storage unavailable"}))
+            );
+            fs::write(&epoch, "1").unwrap();
+            check(&[]);
+            assert_eq!(progress_rows(&db.open()), before);
+            fs::write(root.join("interrupt"), []).unwrap();
+            assert_eq!(
+                send(router, Some(&token), &insert.raw).await,
+                (503, json!({"detail":"storage unavailable"}))
+            );
+            assert_eq!(fs::read(&epoch).unwrap(), b"99");
+            fs::rename(root.join("interrupt"), root.join("aborted")).unwrap();
+            check(&[]);
+            assert_eq!(progress_rows(&db.open()), before);
+            fs::write(&epoch, "1").unwrap();
+            assert_eq!(
+                send(router, Some(&token), &insert.raw).await,
+                (200, insert.body.clone())
+            );
+            assert_eq!(progress_rows(&db.open()), insert.rows);
+            fs::write(&clock, &update.now).unwrap();
+            fs::write(&lose, []).unwrap();
+            let reply = send(router, Some(&token), &update.raw).await;
+            assert_eq!(reply.0, 504, "{reply:?}");
+            worker.retire(true).await;
+            fs::remove_file(&lose).unwrap();
+            assert_eq!(progress_rows(&db.open()), update.rows);
+            check(&[&insert.now, &update.now]);
+        } else {
+            playback.resume(router, auth).await;
+            assert_eq!(progress_rows(&db.open()), update.rows);
+            check(&[&insert.now, &update.now]);
+            fs::write(&clock, &replacement.now).unwrap();
+            assert_eq!(
+                send(router, Some(&token), &replacement.raw).await,
+                (200, replacement.body.clone())
+            );
+            assert_eq!(progress_rows(&db.open()), replacement.rows);
+            fs::write(&clock, &reset.now).unwrap();
+            let admin = auth.issue("fixture-user-1", &[Scope::Admin]);
+            assert_eq!(
+                send(router, Some(&admin), &reset.raw).await,
+                (200, reset.body.clone())
+            );
+            check(&[&insert.now, &update.now, &replacement.now, &reset.now]);
+            worker.retire(false).await;
+            assert_eq!(progress_rows(&db.open()), reset.rows);
+        }
+        playback.python_readback(generation);
+    }
+}
+
+struct Generation {
+    router: Loopback,
+    auth: CoreAuth,
+    host: Host,
+    child: tokio::process::Child,
+    listener: tokio::task::JoinHandle<()>,
+    table: LeaseTable,
+    manifest: Arc<Manifest>,
+    root: PathBuf,
+    generation: u64,
+}
+
+impl Generation {
+    async fn start(root: &Path, generation: u64) -> Self {
         let (doc, verifier) = signed(true);
         let start = if generation == 1 {
             StorageStart::Provision
@@ -281,7 +368,7 @@ async fn unix_progress_handoff() {
         config.connect_timeout = LIMIT;
         config.leases = Arc::new(DurableStorageLeases::new(
             table.clone(),
-            evidence(&root),
+            evidence(root),
             start,
         ));
         let host = Host::new(config, verifier, Arc::new(NoCoreService));
@@ -291,14 +378,14 @@ async fn unix_progress_handoff() {
             .unwrap();
         let ticket = host.admit(&doc).unwrap();
         assert_eq!(ticket.generation, generation);
-        let mut child = Command::new(env::current_exe().unwrap())
+        let child = Command::new(env::current_exe().unwrap())
             .args([
                 "--ignored",
                 "--exact",
                 "shadow::sqlite::progress_write_test::dispatch::unix::worker",
                 "--nocapture",
             ])
-            .current_dir(&root)
+            .current_dir(root)
             .stdout(std::process::Stdio::null())
             .env_clear()
             .envs(host.launch_environment(&ticket))
@@ -315,86 +402,44 @@ async fn unix_progress_handoff() {
         let (router, auth) = controller(
             host.clone(),
             ticket.manifest.clone(),
-            &root,
+            root,
             Implementation::RustProcess,
         );
         let router = Loopback::start(router).await;
-        let token = auth.issue("fixture-user-1", &[Scope::Write]);
-        if generation == 1 {
-            playback.acquire(&router, &auth).await;
-            fs::write(&clock, &insert.now).unwrap();
-            let before = progress_rows(&db.open());
-            let read = auth.issue("fixture-user-1", &[Scope::Read]);
-            assert_eq!(send(&router, Some(&read), &insert.raw).await.0, 403);
-            let epoch = db.0.join(".ozma-lease-epoch");
-            fs::write(&epoch, "99").unwrap();
-            assert_eq!(
-                send(&router, Some(&token), &insert.raw).await,
-                (503, json!({"detail":"storage unavailable"}))
-            );
-            fs::write(&epoch, "1").unwrap();
-            check(&[]);
-            assert_eq!(progress_rows(&db.open()), before);
-            fs::write(root.join("interrupt"), []).unwrap();
-            assert_eq!(
-                send(&router, Some(&token), &insert.raw).await,
-                (503, json!({"detail":"storage unavailable"}))
-            );
-            assert_eq!(fs::read(&epoch).unwrap(), b"99");
-            fs::rename(root.join("interrupt"), root.join("aborted")).unwrap();
-            check(&[]);
-            assert_eq!(progress_rows(&db.open()), before);
-            fs::write(&epoch, "1").unwrap();
-            assert_eq!(
-                send(&router, Some(&token), &insert.raw).await,
-                (200, insert.body.clone())
-            );
-            assert_eq!(progress_rows(&db.open()), insert.rows);
-            fs::write(&clock, &update.now).unwrap();
-            fs::write(&lose, []).unwrap();
-            let reply = timeout(LIMIT, send(&router, Some(&token), &update.raw))
-                .await
-                .unwrap();
-            assert_eq!(
-                timeout(LIMIT, child.wait()).await.unwrap().unwrap().code(),
-                Some(LOST)
-            );
-            assert_eq!(reply.0, 504, "{reply:?}");
-            host.fence_generation("probe", generation);
-            fs::remove_file(&lose).unwrap();
-            assert_eq!(progress_rows(&db.open()), update.rows);
-            check(&[&insert.now, &update.now]);
+        if generation == 2 {
+            reject_stale(root, &doc.manifest);
+        }
+        Self {
+            router,
+            auth,
+            host,
+            child,
+            listener,
+            table,
+            manifest: ticket.manifest.clone(),
+            root: root.into(),
+            generation,
+        }
+    }
+
+    async fn retire(&mut self, lost: bool) {
+        if !lost {
+            self.host.unload("probe").await.unwrap();
+        }
+        let status = timeout(LIMIT, self.child.wait()).await.unwrap().unwrap();
+        if lost {
+            assert_eq!(status.code(), Some(LOST));
+            self.host.fence_generation("probe", self.generation);
         } else {
-            reject_stale(&root, &doc.manifest);
-            playback.resume(&router, &auth).await;
-            assert_eq!(progress_rows(&db.open()), update.rows);
-            check(&[&insert.now, &update.now]);
-            fs::write(&clock, &replacement.now).unwrap();
-            assert_eq!(
-                send(&router, Some(&token), &replacement.raw).await,
-                (200, replacement.body.clone())
-            );
-            assert_eq!(progress_rows(&db.open()), replacement.rows);
-            fs::write(&clock, &reset.now).unwrap();
-            let admin = auth.issue("fixture-user-1", &[Scope::Admin]);
-            assert_eq!(
-                send(&router, Some(&admin), &reset.raw).await,
-                (200, reset.body.clone())
-            );
-            check(&[&insert.now, &update.now, &replacement.now, &reset.now]);
-            host.unload("probe").await.unwrap();
-            assert!(timeout(LIMIT, child.wait())
-                .await
-                .unwrap()
-                .unwrap()
-                .success());
-            assert_eq!(progress_rows(&db.open()), reset.rows);
+            assert!(status.success());
         }
-        for key in &keys {
-            assert!(table.holders(key).is_empty());
+        for (_, name, _) in STORES {
+            assert!(self
+                .table
+                .holders(&ResourceKey::new(LeaseKind::Storage, name))
+                .is_empty());
         }
-        reject_stale(&root, &doc.manifest);
-        playback.python_readback(generation);
-        listener.abort();
+        reject_stale(&self.root, &self.manifest);
+        self.listener.abort();
     }
 }

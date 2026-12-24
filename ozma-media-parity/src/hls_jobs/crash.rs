@@ -8,13 +8,16 @@ use std::os::unix::net::UnixStream;
 use std::os::unix::process::ExitStatusExt;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-fn channel() -> Result<UnixStream> {
+pub(super) fn channel() -> Result<UnixStream> {
     Ok(UnixStream::from(
         std::io::stdin().as_fd().try_clone_to_owned()?,
     ))
 }
 
 fn checkpoint(boundary: Boundary) -> Result<()> {
+    if boundary == Boundary::Staged {
+        return Ok(());
+    }
     let mut socket = channel()?;
     socket.set_read_timeout(Some(Duration::from_secs(30)))?;
     socket.write_all(if boundary == Boundary::BeforeCommit {
@@ -35,7 +38,12 @@ fn checkpoint(boundary: Boundary) -> Result<()> {
 /// serialized grants: authenticate the inherited socket before opening any data.
 #[doc(hidden)]
 pub async fn publication_child() -> Result<()> {
-    let mut socket = channel()?;
+    let (root, mut socket) = child_context()?;
+    publish(root, &mut socket).await
+}
+
+pub(super) fn child_context() -> Result<(PathBuf, UnixStream)> {
+    let socket = channel()?;
     socket.set_nonblocking(true)?;
     let peer = tokio::net::UnixStream::from_std(socket.try_clone()?)?;
     let parent = peer.peer_cred()?.pid().ok_or(Failure::Denied)?;
@@ -56,6 +64,10 @@ pub async fn publication_child() -> Result<()> {
         return Err(Failure::Denied);
     }
     socket.set_read_timeout(Some(Duration::from_secs(10)))?;
+    Ok((root, socket))
+}
+
+async fn publish(root: PathBuf, socket: &mut UnixStream) -> Result<()> {
     let mut request = [0; 40];
     socket.read_exact(&mut request)?;
     let id = i64::from_be_bytes(request[..8].try_into().unwrap());
@@ -78,6 +90,7 @@ pub async fn publication_child() -> Result<()> {
             id: grant_id,
             revision,
             current: Arc::new(Mutex::new(Some(revision))),
+            expires: None,
         },
         state: watch::channel(State::Pending).0,
         max_bytes: budget,

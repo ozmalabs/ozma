@@ -45,6 +45,7 @@ const PATH: &str = "/api/v1/media/progress";
 const ROUTE: &str = "media.progress.write";
 const OPEN: &str = "/api/v1/media/playback/open";
 const EVENT: &str = "/api/v1/media/playback/event";
+const READ: &str = "/api/v1/media/playback";
 
 struct Progress {
     db: Arc<Scratch>,
@@ -66,7 +67,14 @@ impl Capability for Progress {
 }
 
 fn authenticated(request: &HttpRequest) -> ShadowAuthDescriptor {
-    assert_eq!(request.method, Method::Post);
+    assert_eq!(
+        request.method,
+        if request.path == READ {
+            Method::Get
+        } else {
+            Method::Post
+        }
+    );
     assert!(request.header("authorization").is_none());
     assert!(request
         .header("x-ozma-legacy-credential-authorization")
@@ -134,6 +142,7 @@ fn signed(process: bool) -> (ManifestDocument, ManifestVerifier) {
     assert_eq!(route["scope"], "write");
     let mut routes = vec![route.clone()];
     if process {
+        routes.push(json!({"id":"media.playback.read","path":READ,"methods":["GET"],"scope":"read","kind":"http"}));
         for (id, path) in [
             ("media.playback.open", OPEN),
             ("media.playback.event", EVENT),

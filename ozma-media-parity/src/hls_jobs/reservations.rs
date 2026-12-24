@@ -187,83 +187,96 @@ impl Restart {
             return Err(Failure::InvalidLimits);
         }
         let current = current.to_vec();
-        tokio::task::spawn_blocking(move || self.reconcile(&current))
-            .await
-            .map_err(|_| Failure::Io)?
+        tokio::task::spawn_blocking(move || {
+            reconcile(
+                self.source,
+                self.parallelism,
+                self.capacity,
+                self.max_bytes,
+                &current,
+            )
+        })
+        .await
+        .map_err(|_| Failure::Io)?
     }
+}
 
-    fn reconcile(self, current: &[Grant]) -> Result<Queue> {
-        let root = &self.source.root.0;
-        if digest(&root.join("synthetic.mp4"))? != self.source.digest {
+pub(super) fn reconcile(
+    source: Arc<Source>,
+    parallelism: usize,
+    capacity: usize,
+    max_bytes: u64,
+    current: &[Grant],
+) -> Result<Queue> {
+    let root = &source.root.0;
+    if digest(&root.join("synthetic.mp4"))? != source.digest {
+        return Err(Failure::InvalidMedia);
+    }
+    let mut db = open(root)?;
+    let tx = db.transaction()?;
+    // The previous workers are stopped. A staging tree may outlive its
+    // reservation if cleanup was interrupted; only sweep our exact names.
+    for entry in fs::read_dir(root)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let Some(stem) = name.to_str().and_then(|s| s.strip_suffix(".building")) else {
+            continue;
+        };
+        if stem.len() == 32
+            && i64::from_str_radix(stem, 16).is_ok_and(|id| id > 0 && format!("{id:032x}") == stem)
+        {
+            remove(&entry.path())?;
+        }
+    }
+    let queue = Queue {
+        source: source.clone(),
+        online: Arc::new(AtomicBool::new(true)),
+        workers: Arc::new(Semaphore::new(parallelism)),
+        parallelism,
+        capacity,
+        max_bytes,
+        jobs: Mutex::default(),
+    };
+    let mut stmt = tx.prepare(
+        "SELECT id, grant_id, revision, source, budget, seal FROM reservations LIMIT 129",
+    )?;
+    let mut rows = stmt.query([])?;
+    let mut rejected = Vec::new();
+    while let Some(row) = rows.next()? {
+        let id: i64 = row.get(0)?;
+        let binding = (row.get::<_, u64>(1)?, row.get::<_, u64>(2)?);
+        let source: [u8; 32] = row.get(3)?;
+        let budget: u64 = row.get(4)?;
+        let expected: Option<[u8; 32]> = row.get(5)?;
+        if id <= 0 || rejected.len() + queue.jobs.lock().unwrap().len() >= 128 {
             return Err(Failure::InvalidMedia);
         }
-        let mut db = open(root)?;
-        let tx = db.transaction()?;
-        // The previous workers are stopped. A staging tree may outlive its
-        // reservation if cleanup was interrupted; only sweep our exact names.
-        for entry in fs::read_dir(root)? {
-            let entry = entry?;
-            let name = entry.file_name();
-            let Some(stem) = name.to_str().and_then(|s| s.strip_suffix(".building")) else {
-                continue;
-            };
-            if stem.len() == 32
-                && i64::from_str_radix(stem, 16)
-                    .is_ok_and(|id| id > 0 && format!("{id:032x}") == stem)
+        let path = root.join(format!("{id:032x}"));
+        let grant = current.iter().find(|g| (g.id, g.revision) == binding);
+        if let (Some(grant), Some(expected)) = (grant, expected) {
+            if source == queue.source.digest
+                && budget == max_bytes
+                && grant.active()
+                && seal(&path, budget, false) == Ok(expected)
+                && grant.active()
             {
-                remove(&entry.path())?;
+                queue
+                    .jobs
+                    .lock()
+                    .unwrap()
+                    .insert(binding, queue.inner(grant, id, State::Ready));
+                continue;
             }
         }
-        let queue = Queue {
-            source: self.source.clone(),
-            online: Arc::new(AtomicBool::new(true)),
-            workers: Arc::new(Semaphore::new(self.parallelism)),
-            parallelism: self.parallelism,
-            capacity: self.capacity,
-            max_bytes: self.max_bytes,
-            jobs: Mutex::default(),
-        };
-        let mut stmt = tx.prepare(
-            "SELECT id, grant_id, revision, source, budget, seal FROM reservations LIMIT 129",
-        )?;
-        let mut rows = stmt.query([])?;
-        let mut rejected = Vec::new();
-        while let Some(row) = rows.next()? {
-            let id: i64 = row.get(0)?;
-            let binding = (row.get::<_, u64>(1)?, row.get::<_, u64>(2)?);
-            let source: [u8; 32] = row.get(3)?;
-            let budget: u64 = row.get(4)?;
-            let expected: Option<[u8; 32]> = row.get(5)?;
-            if id <= 0 || rejected.len() + queue.jobs.lock().unwrap().len() >= 128 {
-                return Err(Failure::InvalidMedia);
-            }
-            let path = root.join(format!("{id:032x}"));
-            let grant = current.iter().find(|g| (g.id, g.revision) == binding);
-            if let (Some(grant), Some(expected)) = (grant, expected) {
-                if source == self.source.digest
-                    && budget == self.max_bytes
-                    && grant.active()
-                    && seal(&path, budget, false) == Ok(expected)
-                    && grant.active()
-                {
-                    queue
-                        .jobs
-                        .lock()
-                        .unwrap()
-                        .insert(binding, queue.inner(grant, id, State::Ready));
-                    continue;
-                }
-            }
-            // Includes a rename that reached disk before the SQL commit.
-            remove(&path)?;
-            rejected.push(id);
-        }
-        drop(rows);
-        drop(stmt);
-        for id in rejected {
-            tx.execute("DELETE FROM reservations WHERE id=?", [id])?;
-        }
-        tx.commit()?;
-        Ok(queue)
+        // Includes a rename that reached disk before the SQL commit.
+        remove(&path)?;
+        rejected.push(id);
     }
+    drop(rows);
+    drop(stmt);
+    for id in rejected {
+        tx.execute("DELETE FROM reservations WHERE id=?", [id])?;
+    }
+    tx.commit()?;
+    Ok(queue)
 }
