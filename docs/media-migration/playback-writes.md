@@ -69,7 +69,9 @@ invalidation. The trace supplies both generation and token to `invalidate_sessio
 A mismatch returns false and still commits the expiry sweep, as verified at 112.
 
 This Linux integration test assumes valid typed requests, a healthy registry and
-one boot. Acquisition supports ASCII identifiers and an offer-ID-only binding.
+one boot. Its registry-only trace uses ASCII identifiers and an offer-ID-only
+binding. The [Unix dispatch test](progress-dispatch.md) binds all eight fields
+from the media index and verifies them through Python after each retirement.
 Optional invalidation credentials, reboot handling, filesystem
 and schema defenses and production routing remain
 outside this check.

@@ -3,7 +3,7 @@
 
 use ozma_media_parity::{
     playback_writer::{Acquisition, Writer},
-    receiver::{Binding, Command, Error, Handle, Observation, Receiver, Registry},
+    receiver::{Binding, Command, Error, Handle, Observation, Receiver, Recovery, Registry},
 };
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{json, Value};
@@ -60,6 +60,7 @@ struct Kodi {
     fault: Fault,
     duplicate: bool,
     broken_feedback: bool,
+    break_after_effect: bool,
     expire_on_properties: Option<Arc<AtomicU64>>,
 }
 
@@ -79,6 +80,9 @@ impl Kodi {
         let fault = if method.starts_with("Player.Get") {
             Fault::None
         } else {
+            if std::mem::take(&mut self.break_after_effect) {
+                self.broken_feedback = true;
+            }
             std::mem::take(&mut self.fault)
         };
         if matches!(
@@ -182,6 +186,37 @@ struct Fixture {
     child: Child,
     db: Connection,
     clock: Arc<AtomicU64>,
+    port: u16,
+}
+
+impl Fixture {
+    fn registry(&self) -> Registry {
+        let now = self.clock.clone();
+        Registry {
+            db: Connection::open_with_flags(
+                self.db.path().unwrap(),
+                OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+            )
+            .unwrap(),
+            writer: Writer::new(10., 16).unwrap(),
+            now: Box::new(move || now.load(Ordering::SeqCst) as f64),
+        }
+    }
+
+    fn reopen(&self, credential: &Recovery) -> Result<Receiver, Error> {
+        Receiver::reopen(
+            self.registry(),
+            credential,
+            "kodi",
+            "test",
+            (Duration::from_millis(150), Duration::from_millis(260)),
+        )
+    }
+
+    fn journal(&self, b: &Handle) -> std::path::PathBuf {
+        std::path::Path::new(self.db.path().unwrap())
+            .with_file_name(format!("receiver-{}.sqlite", b.session_id))
+    }
 }
 
 impl Drop for Fixture {
@@ -191,7 +226,7 @@ impl Drop for Fixture {
     }
 }
 
-fn fixture() -> (Fixture, Registry) {
+fn fixture(port: u16) -> Fixture {
     let mut child = std::process::Command::new("python3")
         .args(["-I", "-B", "scripts/playback_write_fixture.py"])
         .current_dir(env!("CARGO_MANIFEST_DIR"))
@@ -218,25 +253,18 @@ fn fixture() -> (Fixture, Registry) {
         .unwrap()
     };
     let clock = Arc::new(AtomicU64::new(103));
-    let now = clock.clone();
-    (
-        Fixture {
-            child,
-            db: open(),
-            clock,
-        },
-        Registry {
-            db: open(),
-            writer: Writer::new(10., 16).unwrap(),
-            now: Box::new(move || now.load(Ordering::SeqCst) as f64),
-        },
-    )
+    Fixture {
+        child,
+        db: open(),
+        clock,
+        port,
+    }
 }
 
 async fn setup() -> (Receiver, Handle, Fake, Fixture) {
-    let (fixture, registry) = fixture();
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
     let port = listener.local_addr().unwrap().port();
+    let fixture = fixture(port);
     let fake = Fake::default();
     let server = fake.clone();
     tokio::spawn(async move {
@@ -245,7 +273,7 @@ async fn setup() -> (Receiver, Handle, Fake, Fixture) {
         }
     });
     let (receiver, handle) = Receiver::acquire(
-        registry,
+        fixture.registry(),
         binding(),
         port,
         8181,
@@ -274,11 +302,11 @@ async fn registry_fences_before_any_rpc_and_rejects_replaced_owner() {
     let (mut r, b, fake, mut fixture) = setup().await;
     let db = &mut fixture.db;
     db.execute_batch("PRAGMA application_id=0").unwrap();
-    assert_eq!(r.execute(&b, OPEN).await, Err(Error::Unavailable));
+    assert_eq!(r.execute(&b, 1, OPEN).await, Err(Error::Unavailable));
     assert!(fake.lock().unwrap().calls.is_empty());
     db.execute_batch("PRAGMA application_id=0x4f5a5057")
         .unwrap();
-    r.execute(&b, OPEN).await.unwrap();
+    r.execute(&b, 1, OPEN).await.unwrap();
     let count = fake.lock().unwrap().calls.len();
     // Commit each mutation through a second connection so a cached lease cannot pass.
     for change in [
@@ -313,7 +341,7 @@ async fn registry_fences_before_any_rpc_and_rejects_replaced_owner() {
         )
         .unwrap();
         assert_eq!(
-            r.execute(&b, Command::Pause).await,
+            r.execute(&b, 2, Command::Pause).await,
             Err(Error::Stale),
             "{field}"
         );
@@ -324,7 +352,7 @@ async fn registry_fences_before_any_rpc_and_rejects_replaced_owner() {
         .unwrap();
     }
     fixture.clock.store(113, Ordering::SeqCst);
-    assert_eq!(r.execute(&b, Command::Stop).await, Err(Error::Stale));
+    assert_eq!(r.execute(&b, 2, Command::Stop).await, Err(Error::Stale));
     let a = &b.binding;
     let newer = Writer::new(10., 16)
         .unwrap()
@@ -343,7 +371,7 @@ async fn registry_fences_before_any_rpc_and_rejects_replaced_owner() {
         )
         .unwrap();
     assert!(newer["generation"].as_i64().unwrap() > b.generation);
-    assert_eq!(r.execute(&b, Command::Resume).await, Err(Error::Stale));
+    assert_eq!(r.execute(&b, 2, Command::Resume).await, Err(Error::Stale));
     assert_eq!(fake.lock().unwrap().calls.len(), count);
     assert_eq!(snapshot(db, &b), ("playing".into(), Some(1), 3250, false));
 }
@@ -351,9 +379,9 @@ async fn registry_fences_before_any_rpc_and_rejects_replaced_owner() {
 #[tokio::test]
 async fn expiry_during_player_reads_blocks_dispatch() {
     let (mut r, b, fake, fixture) = setup().await;
-    r.execute(&b, OPEN).await.unwrap();
+    r.execute(&b, 1, OPEN).await.unwrap();
     fake.lock().unwrap().expire_on_properties = Some(fixture.clock.clone());
-    assert_eq!(r.execute(&b, Command::Stop).await, Err(Error::Stale));
+    assert_eq!(r.execute(&b, 2, Command::Stop).await, Err(Error::Stale));
     assert_eq!(fake.lock().unwrap().effects().len(), 1);
     assert_eq!(
         snapshot(&fixture.db, &b),
@@ -364,10 +392,10 @@ async fn expiry_during_player_reads_blocks_dispatch() {
 #[tokio::test]
 async fn failed_record_after_effect_is_never_retried() {
     let (mut r, b, fake, fixture) = setup().await;
-    r.execute(&b, OPEN).await.unwrap();
+    r.execute(&b, 1, OPEN).await.unwrap();
     fixture.db.execute_batch("CREATE TRIGGER deny_record BEFORE UPDATE ON playback_owner_sessions BEGIN SELECT RAISE(ABORT,'fixture'); END").unwrap();
     assert_eq!(
-        r.execute(&b, Command::Seek(45)).await,
+        r.execute(&b, 2, Command::Seek(45)).await,
         Err(Error::OutcomeUnknown)
     );
     let count = fake.lock().unwrap().calls.len();
@@ -376,7 +404,7 @@ async fn failed_record_after_effect_is_never_retried() {
         .execute_batch("DROP TRIGGER deny_record")
         .unwrap();
     assert_eq!(
-        r.execute(&b, Command::Seek(45)).await,
+        r.execute(&b, 2, Command::Seek(45)).await,
         Err(Error::OutcomeUnknown)
     );
     assert_eq!(fake.lock().unwrap().calls.len(), count);
@@ -385,6 +413,136 @@ async fn failed_record_after_effect_is_never_retried() {
         snapshot(&fixture.db, &b),
         ("playing".into(), Some(1), 3250, true)
     );
+    let credential = r.recovery();
+    drop(r);
+    let path = fixture.journal(&b);
+    let observed = std::fs::read(&path).unwrap();
+    let mut reopened = fixture.reopen(&credential).unwrap();
+    assert_eq!(reopened.reconcile(&b, 2).await, Ok(active(45000, 1.)));
+    drop(reopened);
+    // Recreate the boundary after the writer committed and before journal finalization.
+    std::fs::write(&path, observed).unwrap();
+    fixture.db.execute_batch("CREATE TRIGGER deny_second_record BEFORE UPDATE ON playback_owner_sessions BEGIN SELECT RAISE(ABORT,'second write'); END").unwrap();
+    let mut reopened = fixture.reopen(&credential).unwrap();
+    assert_eq!(reopened.reconcile(&b, 2).await, Ok(active(45000, 1.)));
+    assert_eq!(
+        snapshot(&fixture.db, &b),
+        ("playing".into(), Some(2), 45000, true)
+    );
+    assert_eq!(fake.lock().unwrap().calls.len(), count);
+}
+
+#[tokio::test]
+async fn reopened_pending_open_and_seek_require_explicit_read_only_reconciliation() {
+    let (mut r, b, fake, fixture) = setup().await;
+    let recovery = r.recovery();
+    assert!(fixture.reopen(&recovery).is_err());
+    for (id, command, expected) in [
+        (1, OPEN, active(3250, 1.)),
+        (2, Command::Seek(90), active(90000, 1.)),
+    ] {
+        // Apply the effect, lose its reply, and hide feedback until the caller is gone.
+        fake.lock().unwrap().fault = Fault::DropApplied;
+        fake.lock().unwrap().break_after_effect = true;
+        assert_eq!(r.execute(&b, id, command).await, Err(Error::OutcomeUnknown));
+        let before = fake.lock().unwrap().calls.len();
+        drop(r);
+        r = fixture.reopen(&recovery).unwrap();
+        assert_eq!(r.execute(&b, id, command).await, Err(Error::OutcomeUnknown));
+        assert_eq!(r.execute(&b, id, Command::Stop).await, Err(Error::Conflict));
+        assert_eq!(
+            r.execute(&b, id + 1, Command::Stop).await,
+            Err(Error::OutcomeUnknown)
+        );
+        assert_eq!(fake.lock().unwrap().calls.len(), before);
+        fake.lock().unwrap().broken_feedback = false;
+        assert_eq!(r.reconcile(&b, id).await, Ok(expected.clone()));
+        assert_eq!(snapshot(&fixture.db, &b).1, Some(id as i64));
+        assert_eq!(fake.lock().unwrap().effects().len(), id as usize);
+        let count = fake.lock().unwrap().calls.len();
+        drop(r);
+        r = fixture.reopen(&recovery).unwrap();
+        assert_eq!(r.execute(&b, id, command).await, Ok(expected.clone()));
+        assert_eq!(r.reconcile(&b, id).await, Ok(expected));
+        assert_eq!(fake.lock().unwrap().calls.len(), count);
+    }
+    assert_eq!(r.execute(&b, 1, OPEN).await, Err(Error::Stale));
+    assert_eq!(
+        r.execute(&b, 3, Command::Stop).await,
+        Ok(Observation::Stopped)
+    );
+    drop(r);
+    let count = fake.lock().unwrap().calls.len();
+    let mut r = fixture.reopen(&recovery).unwrap();
+    assert_eq!(
+        r.execute(&b, 3, Command::Stop).await,
+        Ok(Observation::Stopped)
+    );
+    assert_eq!(fake.lock().unwrap().calls.len(), count);
+}
+
+#[tokio::test]
+async fn replacement_fences_old_unresolved_generation() {
+    let (mut r, b, fake, fixture) = setup().await;
+    let recovery = r.recovery();
+    fake.lock().unwrap().fault = Fault::DropUnapplied;
+    assert_eq!(r.execute(&b, 1, OPEN).await, Err(Error::OutcomeUnknown));
+    drop(r);
+    let mut r = fixture.reopen(&recovery).unwrap();
+    assert_eq!(r.reconcile(&b, 1).await, Err(Error::OutcomeUnknown));
+    assert_eq!(fake.lock().unwrap().effects().len(), 1);
+    let count = fake.lock().unwrap().calls.len();
+    fixture.clock.store(113, Ordering::SeqCst);
+    let (mut replacement, new) = Receiver::acquire(
+        fixture.registry(),
+        binding(),
+        fixture.port,
+        8181,
+        "kodi",
+        "test",
+        (Duration::from_millis(150), Duration::from_millis(260)),
+    )
+    .unwrap();
+    assert!(new.generation > b.generation);
+    assert_eq!(r.reconcile(&b, 1).await, Err(Error::Stale));
+    drop(r);
+    assert!(matches!(fixture.reopen(&recovery), Err(Error::Stale)));
+    assert_eq!(replacement.execute(&b, 1, OPEN).await, Err(Error::Stale));
+    assert_eq!(fake.lock().unwrap().calls.len(), count);
+    replacement.execute(&new, 1, OPEN).await.unwrap();
+    assert_eq!(fake.lock().unwrap().effects().len(), 2);
+    assert_eq!(snapshot(&fixture.db, &new).1, Some(1));
+}
+
+#[tokio::test]
+async fn missing_or_corrupt_pending_journal_never_reinitializes() {
+    let (mut r, b, fake, fixture) = setup().await;
+    let recovery = r.recovery();
+    fake.lock().unwrap().fault = Fault::DropUnapplied;
+    assert_eq!(r.execute(&b, 1, OPEN).await, Err(Error::OutcomeUnknown));
+    drop(r);
+    let path = fixture.journal(&b);
+    let count = fake.lock().unwrap().calls.len();
+    let bytes = std::fs::read(&path).unwrap();
+    for secret in ["fake+/=%|&", "ozma_media_content", "a29kaTp0ZXN0"] {
+        assert!(!bytes.windows(secret.len()).any(|w| w == secret.as_bytes()));
+    }
+    for sql in [
+        "PRAGMA application_id=0",
+        "UPDATE command_head SET tag=zeroblob(32)",
+        "UPDATE command_head SET body=x'7b7d'",
+        "DELETE FROM command_head",
+    ] {
+        std::fs::write(&path, &bytes).unwrap();
+        Connection::open(&path).unwrap().execute_batch(sql).unwrap();
+        assert!(matches!(fixture.reopen(&recovery), Err(Error::Unavailable)));
+    }
+    std::fs::write(&path, b"not a SQLite file").unwrap();
+    assert!(matches!(fixture.reopen(&recovery), Err(Error::Unavailable)));
+    std::fs::remove_file(&path).unwrap();
+    assert!(matches!(fixture.reopen(&recovery), Err(Error::Unavailable)));
+    assert!(!path.exists());
+    assert_eq!(fake.lock().unwrap().calls.len(), count);
 }
 
 #[tokio::test]
@@ -400,7 +558,10 @@ async fn authenticated_open_and_exact_command_mapping() {
         (Command::Seek(3723), active(3723000, 1.)),
         (Command::Stop, Observation::Stopped),
     ] {
-        assert_eq!(r.execute(&b, command).await, Ok(expected));
+        assert_eq!(
+            r.execute(&b, sequence as u64 + 1, command).await,
+            Ok(expected)
+        );
         sequence += 1;
         let state = match command {
             Command::Pause => "paused",
@@ -418,7 +579,7 @@ async fn authenticated_open_and_exact_command_mapping() {
             )
         );
     }
-    assert_eq!(r.execute(&b, Command::Stop).await, Err(Error::Stale));
+    assert_eq!(r.execute(&b, 8, Command::Stop).await, Err(Error::Stale));
     let k = fake.lock().unwrap();
     let rpc = |method: &str, params: Value| json!({"jsonrpc":"2.0","id":1,"method":method,"params":params});
     assert_eq!(
@@ -465,7 +626,7 @@ async fn authenticated_open_and_exact_command_mapping() {
 async fn stale_authority_never_contacts_kodi_and_changed_player_never_receives_controls() {
     let (mut r, b, fake, _fixture) = setup().await;
     assert_eq!(
-        r.execute(&b, Command::Open { ticket: "" }).await,
+        r.execute(&b, 1, Command::Open { ticket: "" }).await,
         Err(Error::Invalid)
     );
     assert_eq!(
@@ -477,13 +638,14 @@ async fn stale_authority_never_contacts_kodi_and_changed_player_never_receives_c
                 },
                 ..b.clone()
             },
+            1,
             OPEN
         )
         .await,
         Err(Error::Stale)
     );
     assert!(fake.lock().unwrap().calls.is_empty());
-    r.execute(&b, OPEN).await.unwrap();
+    r.execute(&b, 1, OPEN).await.unwrap();
     let count = fake.lock().unwrap().calls.len();
     for stale in [
         Handle {
@@ -495,7 +657,7 @@ async fn stale_authority_never_contacts_kodi_and_changed_player_never_receives_c
             ..b.clone()
         },
     ] {
-        assert_eq!(r.execute(&stale, Command::Stop).await, Err(Error::Stale));
+        assert_eq!(r.execute(&stale, 2, Command::Stop).await, Err(Error::Stale));
     }
     for binding in [
         Binding {
@@ -521,6 +683,7 @@ async fn stale_authority_never_contacts_kodi_and_changed_player_never_receives_c
                     binding,
                     ..b.clone()
                 },
+                2,
                 Command::Stop
             )
             .await,
@@ -529,14 +692,17 @@ async fn stale_authority_never_contacts_kodi_and_changed_player_never_receives_c
     }
     assert_eq!(fake.lock().unwrap().calls.len(), count);
     assert_eq!(
-        r.execute(&b, Command::Seek(7201)).await,
+        r.execute(&b, 2, Command::Seek(7201)).await,
         Err(Error::Invalid)
     );
     fake.lock().unwrap().duplicate = true;
-    assert_eq!(r.execute(&b, Command::Pause).await, Err(Error::Conflict));
+    assert_eq!(r.execute(&b, 2, Command::Pause).await, Err(Error::Conflict));
     fake.lock().unwrap().duplicate = false;
     fake.lock().unwrap().broken_feedback = true;
-    assert_eq!(r.execute(&b, Command::Stop).await, Err(Error::Unavailable));
+    assert_eq!(
+        r.execute(&b, 2, Command::Stop).await,
+        Err(Error::Unavailable)
+    );
     fake.lock().unwrap().broken_feedback = false;
     for file in [
         ENDPOINT.replace("8181", "9191"),
@@ -544,7 +710,7 @@ async fn stale_authority_never_contacts_kodi_and_changed_player_never_receives_c
         format!("{ENDPOINT}/extra"),
     ] {
         fake.lock().unwrap().file = Some(file);
-        assert_eq!(r.execute(&b, Command::Stop).await, Err(Error::Stale));
+        assert_eq!(r.execute(&b, 2, Command::Stop).await, Err(Error::Stale));
     }
     assert_eq!(fake.lock().unwrap().effects().len(), 1);
 }
@@ -552,10 +718,13 @@ async fn stale_authority_never_contacts_kodi_and_changed_player_never_receives_c
 #[tokio::test]
 async fn already_inactive_stop_requires_independent_readback_without_an_effect() {
     let (mut r, b, fake, _fixture) = setup().await;
-    r.execute(&b, OPEN).await.unwrap();
+    r.execute(&b, 1, OPEN).await.unwrap();
     fake.lock().unwrap().file = None;
     let before = fake.lock().unwrap().calls.len();
-    assert_eq!(r.execute(&b, Command::Stop).await, Ok(Observation::Stopped));
+    assert_eq!(
+        r.execute(&b, 2, Command::Stop).await,
+        Ok(Observation::Stopped)
+    );
     let k = fake.lock().unwrap();
     assert_eq!(k.effects().len(), 1);
     assert_eq!(k.calls.len(), before + 2);
@@ -575,7 +744,7 @@ async fn lost_applied_replies_reconcile_by_reads_only() {
     .enumerate()
     {
         fake.lock().unwrap().fault = Fault::DropApplied;
-        r.execute(&b, cmd).await.unwrap();
+        r.execute(&b, i as u64 + 1, cmd).await.unwrap();
         assert_eq!(snapshot(&fixture.db, &b).1, Some(i as i64 + 1));
         assert_eq!(fake.lock().unwrap().effects().len(), i + 1);
     }
@@ -591,9 +760,9 @@ async fn timeout_loss_and_invalid_envelopes_never_reissue_open() {
     ] {
         let (mut r, b, fake, fixture) = setup().await;
         fake.lock().unwrap().fault = fault;
-        assert_eq!(r.execute(&b, OPEN).await, Err(Error::OutcomeUnknown));
+        assert_eq!(r.execute(&b, 1, OPEN).await, Err(Error::OutcomeUnknown));
         let count = fake.lock().unwrap().calls.len();
-        assert_eq!(r.execute(&b, OPEN).await, Err(Error::OutcomeUnknown));
+        assert_eq!(r.execute(&b, 1, OPEN).await, Err(Error::OutcomeUnknown));
         assert_eq!(snapshot(&fixture.db, &b), ("opening".into(), None, 0, true));
         let k = fake.lock().unwrap();
         assert_eq!(count, k.calls.len());
@@ -607,13 +776,13 @@ async fn rejection_is_secret_free_and_unconfirmed_control_is_unknown() {
     for command in [Command::Pause, Command::Seek(30), Command::Stop] {
         let (mut r, b, fake, fixture) = setup().await;
         fake.lock().unwrap().fault = Fault::Reject;
-        assert_eq!(r.execute(&b, OPEN).await, Err(Error::Rejected));
+        assert_eq!(r.execute(&b, 1, OPEN).await, Err(Error::Rejected));
         assert_eq!(fake.lock().unwrap().calls.len(), 1);
-        r.execute(&b, OPEN).await.unwrap();
+        r.execute(&b, 2, OPEN).await.unwrap();
         fake.lock().unwrap().fault = Fault::DropUnapplied;
-        assert_eq!(r.execute(&b, command).await, Err(Error::OutcomeUnknown));
+        assert_eq!(r.execute(&b, 3, command).await, Err(Error::OutcomeUnknown));
         let count = fake.lock().unwrap().calls.len();
-        assert_eq!(r.execute(&b, command).await, Err(Error::OutcomeUnknown));
+        assert_eq!(r.execute(&b, 3, command).await, Err(Error::OutcomeUnknown));
         assert_eq!(fake.lock().unwrap().calls.len(), count);
         assert_eq!(fake.lock().unwrap().effects().len(), 3);
         assert_eq!(

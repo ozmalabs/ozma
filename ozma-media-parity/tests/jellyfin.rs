@@ -1,5 +1,8 @@
 #![cfg(unix)]
 
+#[path = "jellyfin/loopback.rs"]
+mod loopback;
+
 use ozma_media_parity::jellyfin::{authorize, Catalog, Decision, DirectStream};
 use rusqlite::Connection;
 use serde::Deserialize;

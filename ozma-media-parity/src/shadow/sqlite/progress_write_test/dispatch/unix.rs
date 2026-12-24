@@ -381,6 +381,7 @@ async fn unix_progress_handoff() {
             assert!(table.holders(key).is_empty());
         }
         reject_stale(&root, &doc.manifest);
+        playback.python_readback(generation);
         listener.abort();
     }
 }

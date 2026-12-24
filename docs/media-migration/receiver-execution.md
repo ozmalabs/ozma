@@ -60,11 +60,8 @@ prevents dispatch; readback ignores Kodi options, query and fragment.
 Only reads are polled. A correlated RPC rejection or HTTP 401 returns
 `Rejected`. Lost replies, timeouts and invalid envelopes after dispatch use
 the same readback as an acknowledgment. If the observation deadline expires,
-`OutcomeUnknown` preserves uncertainty. Once dispatch begins, a pending flag
-blocks replay even after cancellation, a failed post-effect check or a failed
-event write. An unresolved command blocks all further commands on this receiver.
-The lease remains subject to normal expiry. There is no lease reattachment or
-cross-generation command journal.
+`OutcomeUnknown` preserves uncertainty. An unresolved command blocks later
+commands for that lease, including after receiver instance loss.
 
 Only confirmed observations advance the writer sequence. Open records
 `playing` or `paused` from speed; pause and resume record their observed state.
@@ -73,8 +70,49 @@ state. `ended` retains the last recorded position and deactivates the lease.
 The tests inspect committed rows from a second connection, including after
 lease replacement, lost replies and an injected SQLite write failure.
 
-The per-RPC timeout covers connect,
-write and response. The fixture client accepts bounded (64 KiB), connection-
+## Command identity and recovery
+
+Before issuing the first command, the synthetic controller retains the opaque
+`Receiver::recovery()` credential separately from the public handle. It contains
+the lease token and original loopback endpoints. After dropping the receiver,
+call `Receiver::reopen` with that credential, a fresh connection to the same
+registry and the synthetic Kodi credentials. Loss of the recovery credential
+prevents reattachment. These tests exercise receiver instance loss within one
+boot, with a surviving controller and fixture directory.
+
+`execute(&handle, id, command)` uses consecutive IDs starting at 1 for each
+generation. Keep the same ID on retries. A preflight failure consumes no ID.
+A definitive rejection consumes an ID without advancing the playback sequence.
+Only the latest command and result are retained. Older IDs and gaps fail as
+stale. Reusing the latest ID for a different action or seek target conflicts.
+Open identity excludes the transient ticket. Repeating the latest request
+returns its confirmed observation, rejection or `OutcomeUnknown` without any
+RPC. A confirmed stop permits only the cached result while the ended row
+remains valid. Replacement fences the previous generation, including readback.
+
+The disposable `receiver-<session_id>.sqlite` beside the marked fixture has
+its own application ID (`0x4f5a524a`), mode 0600, exclusive SQLite lock and
+`synchronous=FULL`. The registry schema stays unchanged. The journal stores
+one HMAC-authenticated record bound to the lease and generation. It contains
+no viewer ticket, Kodi credentials or lease token. Reopen requires an existing
+file, valid marker, integrity check, authenticated record and matching registry
+state. A missing or damaged journal blocks recovery. The harness assumes a
+trusted temporary directory; it cannot detect restoring an older valid journal
+snapshot when the registry has also remained unchanged.
+
+1. Commit `Pending` before any Kodi effect. A crash before sending can therefore
+   leave an unresolved request even if Kodi received nothing.
+2. `reconcile(&handle, id)` explicitly polls readback for a pending command.
+   It never resends an effect. Without confirmation, the command stays pending.
+3. Save `Observed` before recording the playback event. After interruption,
+   reconciliation uses the saved observation. If the writer already advanced
+   exactly one sequence with matching state and position, skip the write.
+4. Commit `Confirmed` before returning success. A correlated rejection instead
+   stores `Rejected`. The next command can then use the next ID.
+
+## Transport and verification
+
+The per-RPC timeout covers connect, write and response. The fixture client accepts bounded (64 KiB), connection-
 close HTTP responses with `Content-Length`; it does not implement chunking or
 TLS. This harness uses one observation loop and requires a single video for
 active readback, a stricter condition than selecting one matching offer from
@@ -83,6 +121,6 @@ several players. It does not qualify a physical receiver or content delivery.
 From `ozma-media-parity`:
 
 ```sh
-cargo test --locked --offline --test receiver
-cargo clippy --locked --offline --test receiver -- -D warnings
+cargo test --locked --offline --test receiver --test playback_write
+cargo clippy --locked --offline --test receiver --test playback_write -- -D warnings
 ```

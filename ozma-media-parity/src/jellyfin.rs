@@ -6,12 +6,13 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
     fs,
-    io::Read,
-    os::unix::fs::MetadataExt,
+    io::{self, Read},
+    os::unix::fs::{FileExt, MetadataExt},
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
 
+#[derive(Clone, Copy)]
 pub struct Catalog<'a> {
     pub viewer: &'a str,
     pub scope: &'a str,
@@ -183,9 +184,62 @@ fn byte_range(value: &str, size: usize) -> Option<std::ops::Range<usize>> {
 
 /// Only the launcher supplies the private fixture directory. No request or
 /// database field is interpreted as a filesystem name.
+#[derive(Clone)]
 pub struct DirectStream {
     root: PathBuf,
     identity: (u64, u64),
+}
+
+pub const BLOCK: usize = 64 * 1024;
+
+#[derive(PartialEq, Eq)]
+struct Binding {
+    decision: Decision,
+    offer: String,
+    grant: String,
+    payload: String,
+    content: String,
+    destination: String,
+}
+
+pub struct Transfer<'a> {
+    source: &'a DirectStream,
+    catalog: Catalog<'a>,
+    path: &'a str,
+    ticket: Option<&'a str>,
+    headers: &'a [(String, String)],
+    binding: Binding,
+    file: fs::File,
+    stamp: fs::Metadata,
+    range: std::ops::Range<usize>,
+}
+
+impl Transfer<'_> {
+    /// A failed recheck terminates this transfer, even if access later returns.
+    pub fn next_block(&mut self) -> io::Result<Option<Vec<u8>>> {
+        if self.range.is_empty() {
+            return Ok(None);
+        }
+        let start = self.range.start;
+        let end = (start + BLOCK).min(self.range.end);
+        self.range.start = self.range.end;
+        let current = self
+            .source
+            .binding(&self.catalog, self.path, self.ticket, self.headers)
+            .map_err(io::Error::other)?;
+        if current.ok().as_ref() != Some(&self.binding)
+            || !self.source.stable(&self.file, &self.stamp)
+        {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        let mut bytes = vec![0; end - start];
+        self.file.read_exact_at(&mut bytes, start as u64)?;
+        if !self.source.stable(&self.file, &self.stamp) {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        self.range.start = end;
+        Ok(Some(bytes))
+    }
 }
 
 impl DirectStream {
@@ -216,11 +270,23 @@ impl DirectStream {
             && dir.mode() & 0o077 == 0
             && file.is_file()
             && file.nlink() == 1
-            && file.len() == 16)
-            .then_some((file.dev(), file.ino()))
+            && (1..=16 * 1024 * 1024).contains(&file.len()))
+        .then_some((file.dev(), file.ino()))
     }
 
-    fn verified(&self, content: &str, destination: &str) -> Option<Vec<u8>> {
+    fn stable(&self, file: &fs::File, stamp: &fs::Metadata) -> bool {
+        self.source_identity() == Some(self.identity)
+            && file.metadata().is_ok_and(|m| {
+                (m.dev(), m.ino()) == self.identity
+                    && m.len() == stamp.len()
+                    && m.mtime() == stamp.mtime()
+                    && m.mtime_nsec() == stamp.mtime_nsec()
+                    && m.ctime() == stamp.ctime()
+                    && m.ctime_nsec() == stamp.ctime_nsec()
+            })
+    }
+
+    fn verified(&self, content: &str, destination: &str) -> Option<(fs::File, fs::Metadata)> {
         let path = self.root.join("source/sample.mp4");
         if self.source_identity()? != self.identity
             || format!("{:x}", Sha256::digest(path.as_os_str().as_encoded_bytes())) != destination
@@ -232,12 +298,18 @@ impl DirectStream {
         if (meta.dev(), meta.ino()) != self.identity {
             return None;
         }
-        let mut bytes = Vec::new();
-        file.take(17).read_to_end(&mut bytes).ok()?;
-        (bytes.len() == 16
-            && format!("{:x}", Sha256::digest(&bytes)) == content
-            && self.source_identity()? == self.identity)
-            .then_some(bytes)
+        let mut hash = Sha256::new();
+        let mut reader = (&file).take(meta.len());
+        let mut block = vec![0; BLOCK];
+        while reader.limit() > 0 {
+            let n = reader.read(&mut block).ok()?;
+            if n == 0 {
+                return None;
+            }
+            hash.update(&block[..n]);
+        }
+        (format!("{:x}", hash.finalize()) == content && self.stable(&file, &meta))
+            .then_some((file, meta))
     }
 
     pub fn get(
@@ -247,6 +319,65 @@ impl DirectStream {
         ticket: Option<&str>,
         headers: &[(String, String)],
     ) -> rusqlite::Result<Response> {
+        let (mut response, mut transfer) = self.begin(catalog, path, ticket, headers)?;
+        if let Some(transfer) = transfer.as_mut() {
+            // The buffered comparison helper is only for the original tiny sample.
+            if transfer.stamp.len() != 16 {
+                return Err(rusqlite::Error::InvalidQuery);
+            }
+            response.body = transfer
+                .next_block()
+                .map_err(|_| rusqlite::Error::InvalidQuery)?
+                .unwrap_or_default();
+        }
+        Ok(response)
+    }
+
+    pub fn begin<'a>(
+        &'a self,
+        catalog: &Catalog<'a>,
+        path: &'a str,
+        ticket: Option<&'a str>,
+        headers: &'a [(String, String)],
+    ) -> rusqlite::Result<(Response, Option<Transfer<'a>>)> {
+        let binding = match self.binding(catalog, path, ticket, headers)? {
+            Ok(b) => b,
+            Err(r) => return Ok((r, None)),
+        };
+        let Some((file, stamp)) = self.verified(&binding.content, &binding.destination) else {
+            return Ok((
+                Response::error(404, "Verified media source is unavailable"),
+                None,
+            ));
+        };
+        let (response, range) = deliver(
+            stamp.len() as usize,
+            format!("\"{}\"", binding.content),
+            headers,
+        );
+        Ok((
+            response,
+            range.map(|range| Transfer {
+                source: self,
+                catalog: *catalog,
+                path,
+                ticket,
+                headers,
+                binding,
+                file,
+                stamp,
+                range,
+            }),
+        ))
+    }
+
+    fn binding(
+        &self,
+        catalog: &Catalog<'_>,
+        path: &str,
+        ticket: Option<&str>,
+        headers: &[(String, String)],
+    ) -> rusqlite::Result<Result<Binding, Response>> {
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_err(|_| rusqlite::Error::InvalidQuery)?
@@ -260,14 +391,16 @@ impl DirectStream {
             now,
         )?;
         let pinned = match &decision {
-            Decision::Unauthorized => return Ok(Response::error(401, "Authentication required")),
+            Decision::Unauthorized => {
+                return Ok(Err(Response::error(401, "Authentication required")))
+            }
             Decision::Forbidden => {
-                return Ok(Response::error(
+                return Ok(Err(Response::error(
                     403,
                     "Media catalog is not bound to this user",
-                ))
+                )))
             }
-            Decision::Unavailable => return Ok(Response::error(404, "Item not found")),
+            Decision::Unavailable => return Ok(Err(Response::error(404, "Item not found"))),
             Decision::Ticket { offer, grant } => Some((offer, grant)),
             Decision::Login => None,
         };
@@ -285,7 +418,7 @@ impl DirectStream {
         let mut stmt = tx.prepare(
             "SELECT o.offer_id,g.grant_id,json_extract(o.payload,'$.source_revision'),
             json_extract(o.payload,'$.verified_readiness_evidence.content_sha256'),
-            json_extract(o.payload,'$.verified_readiness_evidence.destination_path_sha256')
+             json_extract(o.payload,'$.verified_readiness_evidence.destination_path_sha256'),o.payload
             FROM media_delivery_offers o JOIN media_offer_grants g USING(principal_scope,offer_id)
             WHERE o.principal_scope=? AND json_extract(o.payload,'$.provider')='jellyfin'
             AND json_extract(o.payload,'$.provider_item_id')='movie' ORDER BY g.grant_id",
@@ -299,51 +432,63 @@ impl DirectStream {
             {
                 continue;
             }
-            let content: String = row.get(3)?;
-            let Some(bytes) = self.verified(&content, &row.get::<_, String>(4)?) else {
-                return Ok(Response::error(404, "Verified media source is unavailable"));
-            };
-            return Ok(deliver(bytes, format!("\"{content}\""), headers));
+            return Ok(Ok(Binding {
+                decision,
+                offer,
+                grant,
+                content: row.get(3)?,
+                destination: row.get(4)?,
+                payload: row.get(5)?,
+            }));
         }
-        Ok(if pinned.is_some() {
+        Ok(Err(if pinned.is_some() {
             Response::error(403, "Playback offer grant is no longer active")
         } else {
             Response::error(404, "No ready direct-play offer is available")
-        })
+        }))
     }
 }
 
-fn deliver(bytes: Vec<u8>, etag: String, headers: &[(String, String)]) -> Response {
+fn deliver(
+    size: usize,
+    etag: String,
+    headers: &[(String, String)],
+) -> (Response, Option<std::ops::Range<usize>>) {
     let header = |key: &str| {
         headers
             .iter()
             .find(|(k, _)| k.eq_ignore_ascii_case(key))
             .map(|(_, v)| v.as_str())
     };
-    let size = bytes.len();
+    let mut selected = Some(0..size);
     let mut response = if let Some(value) =
         header("range").filter(|s| !s.is_empty() && header("if-range").is_none_or(|v| v == etag))
     {
         if let Some(range) = byte_range(value, size) {
-            let mut r = Response::new(206, bytes[range.clone()].to_vec(), "video/mp4");
+            let mut r = Response::new(206, vec![], "video/mp4");
             r.headers.insert(
                 "content-range".into(),
                 format!("bytes {}-{}/{size}", range.start, range.end - 1),
             );
+            selected = Some(range);
             r
         } else {
+            selected = None;
             let mut r = Response::error(416, "Requested byte range is not satisfiable");
             r.headers
                 .insert("content-range".into(), format!("bytes */{size}"));
             r
         }
     } else {
-        Response::new(200, bytes, "video/mp4")
+        Response::new(200, vec![], "video/mp4")
     };
     response
         .headers
         .insert("accept-ranges".into(), "bytes".into());
-    if response.status != 416 {
+    if let Some(range) = &selected {
+        response
+            .headers
+            .insert("content-length".into(), range.len().to_string());
         response.headers.insert("etag".into(), etag);
         response
             .headers
@@ -352,5 +497,5 @@ fn deliver(bytes: Vec<u8>, etag: String, headers: &[(String, String)]) -> Respon
             .headers
             .insert("x-content-type-options".into(), "nosniff".into());
     }
-    response
+    (response, selected)
 }

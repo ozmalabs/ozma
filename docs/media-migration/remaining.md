@@ -87,7 +87,8 @@ flowchart LR
    The [authenticated progress harness](progress-dispatch.md) matched 35
    Python cases in process. Loopback HTTP and a Unix worker now exercise
    separate index and registry leases, including playback across retirement
-   and rejection after grant revocation.
+   and rejection after grant revocation. Python can pause and close both
+   generations of Rust-issued sessions on private registry backups.
    Epoch drift before commit rolled back the row and audit trigger. Losing a
    response after commit returned 504 with no automatic replay.
    [Recovery](progress-recovery.md) covers grant races and four SIGKILL cases.
@@ -95,8 +96,11 @@ flowchart LR
    and eight-process contention. [HLS preparation](hls-jobs.md) and
    [delivery](hls-delivery.md) exercise synthetic CPU packages, including four
    filesystem changes during reads. [Receiver commands](receiver-execution.md)
-   now require a live playback lease on loopback. [Jellyfin delivery](jellyfin-reads.md)
-   matches 60 credential, grant and file response cases. SQLite reservations
+   require a live playback lease on loopback. A durable journal lets a reopened
+   receiver reconcile uncertain results without repeating the command.
+   [Jellyfin delivery](jellyfin-reads.md) matches 60 credential, grant and file
+   response cases. An 8 MiB loopback transfer covers slow clients and gated
+   interruption on ticket, grant or file changes. SQLite reservations
    survive HLS queue recreation and publisher SIGKILL on either side of commit.
    The recovered package passes delivery and revocation checks. These components
    still need a common authenticated worker with recovery after loss of the

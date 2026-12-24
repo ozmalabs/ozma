@@ -37,7 +37,8 @@ batch so both observe the same committed state in the same directory.
 Rust reads only `source/sample.mp4` under the private launcher directory. The
 request and the index cannot supply a filename. The reader checks the regular
 file's device, inode, link count, size and both path and content SHA-256 against
-the launch identity and current evidence. It buffers the verified 16 bytes.
+the launch identity and current evidence. The comparison helper collects only
+the original 16-byte fixture. It shares the streaming reader described below.
 
 The test compares all **60** statuses, response header maps and body bytes,
 including JSON errors, against direct FastAPI requests. Each alias has:
@@ -53,9 +54,37 @@ Rust-only checks reject a symlink to identical bytes, reverse duplicate headers,
 exact comparison second, restore it, revoke it while retaining its tickets, and
 break the ticket schema. The test compares compatibility database bytes across the initial reads.
 
-This Unix harness trusts the supplied synthetic user list, viewer, scope and
-decoded request fields. It covers the fixture's token syntax and single offer.
-It assumes a trusted private directory and sequential mutations. It does not
-refresh user records, handle hostile filesystem races, test mid-stream revocation
-or backpressure, or change production dispatch. See [credential edge](credential-edge.md)
-for the separate ABI and transport checks.
+## Loopback HTTP
+
+`tests/jellyfin/loopback.rs` starts a separate private fixture. Python writes
+128 distinguishable 64 KiB blocks (8 MiB) and publishes their digest through
+the same index. A test-only ABI 1.6 in-process capability uses the two media
+credential declarations and the capability edge's Axum router. It listens on
+`127.0.0.1:0`. A TCP client sends HTTP/1.1 GETs to the assigned port. Both
+aliases exercise first-header denial, invalid-ticket fallback, a five-byte
+range crossing a block boundary, ETag, Content-Range and 416. A valid ticket
+overrides a bad header on a full GET.
+
+The reader verifies the complete file before responding, using a 64 KiB hash
+buffer and a 16 MiB fixture size ceiling. Each positioned read is at most
+64 KiB. A blocking worker rechecks credentials, the selected grant and exact
+offer payload before each read, and checks descriptor and path identity plus
+size, modification and change times around the read. The worker sends into a
+one-slot channel; the capability stream window is two. The edge and TCP stack
+have additional buffers. The client requests a 32 KiB receive buffer and
+pauses for 250 ms after headers. The test checks that the producer has started
+but has yet to enqueue all 128 blocks, then drains and hashes the full response.
+
+Three separate 206 requests declare three blocks each. A test-only gate holds
+the producer after block one until the client has received it and the test has
+changed the source in place, revoked the ticket, or revoked the grant. The
+client must see EOF or reset before any byte of block two. Subsequent requests
+check 404 for changed content, 401 for the revoked ticket and 403 for the
+revoked grant (404 with login alone). The gate makes the cutoff reproducible;
+an ungated stream can already have bytes queued when revocation commits.
+
+These socket checks use Rust with synthetic Python state. The 60 direct
+comparisons remain the Python response oracle. The harness trusts the private
+directory and synthetic user list, covers one offer and does not refresh users,
+address hostile filesystem races, or change production dispatch. See
+[credential edge](credential-edge.md) for the separate controller routing checks.

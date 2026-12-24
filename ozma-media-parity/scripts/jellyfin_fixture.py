@@ -1,6 +1,7 @@
 """Build the ControllerEdge stream corpus in a private, empty test directory."""
 
 import json
+import hashlib
 import logging
 import os
 from pathlib import Path
@@ -29,8 +30,23 @@ def capture(pipe):
     offer = index.get_delivery_offer(scope, 'offer')
     evidence = replace(offer.verified_readiness_evidence, width=offer.width,
                        height=offer.height, video_codec=offer.video_codec)
+    if sys.argv[1:] == ['loopback']:
+        digest = hashlib.sha256()
+        with (root / 'source/sample.mp4').open('wb') as source:
+            for i in range(128):
+                block = bytes([i]) * 65536
+                source.write(block)
+                digest.update(block)
+        evidence = replace(evidence, content_sha256=digest.hexdigest())
     assert index.put_delivery_offer(replace(offer, verified_readiness_evidence=evidence))
     users = [user.id for user in runtime.user_manager.list_users()]
+    if sys.argv[1:] == ['loopback']:
+        named = {case[0]: case for case in cases}
+        extra = runtime.issue_stream_ticket(named['fallback-emby'][2], viewer, item, 'offer', 'grant')
+        json.dump(dict(users=users, scope=scope, viewer=viewer, item=item,
+                       login=named['fallback-emby'][2], ticket=named['ticket-alone'][1],
+                       extra=extra, digest=evidence.content_sha256), pipe)
+        return
     def batch(corpus):
         rows = []
         for prefix in ('', '/emby'):

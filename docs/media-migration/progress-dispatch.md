@@ -102,6 +102,14 @@ token also fails against the new session; the new token starts playback. This se
 trace skips unrelated Python capacity operations, so the closed row remains
 present and returns 409 rather than the full trace's post-eviction 404.
 
+After each process exits and both storage leases retire, Python backs up the
+stopped registry to a fresh temporary database. `SqlitePlaybackOwnerRegistry`
+reads the active Rust session, checks its generation and grant, and compares
+all eight ordered binding fields to the corresponding media index payload.
+The parent supplies the active synthetic lease through a private pipe. On the
+backup, Python pauses the session, rejects a duplicate sequence with 409 and
+closes the session. The worker database remains unchanged.
+
 The disposable directory and sequential process ownership are test controls.
 Concurrent failover and exactly-once delivery remain untested. No production
 route or shadow worker is started or modified.

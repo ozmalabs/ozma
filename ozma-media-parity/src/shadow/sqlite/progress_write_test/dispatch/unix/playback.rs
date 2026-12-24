@@ -141,6 +141,23 @@ pub(super) struct Trace {
 }
 
 impl Trace {
+    pub(super) fn python_readback(&self, generation: u64) {
+        let script =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/playback_worker_readback.py");
+        let mut child = std::process::Command::new("python3")
+            .args(["-IB"])
+            .arg(script)
+            .arg(generation.to_string())
+            .env_clear()
+            .env("PATH", std::env::var_os("PATH").unwrap())
+            .current_dir(&self.root)
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        serde_json::to_writer(child.stdin.take().unwrap(), self.lease.as_ref().unwrap()).unwrap();
+        assert!(child.wait().unwrap().success());
+    }
+
     pub(super) fn seed(root: &Path) -> Self {
         let mut python = std::process::Command::new("python3")
             .current_dir(env!("CARGO_MANIFEST_DIR"))
@@ -325,7 +342,7 @@ impl Trace {
         );
     }
 
-    pub(super) async fn resume(&self, router: &Loopback, auth: &CoreAuth) {
+    pub(super) async fn resume(&mut self, router: &Loopback, auth: &CoreAuth) {
         let alice = auth.issue("alice", &[Scope::Write]);
         let bob = auth.issue("bob", &[Scope::Write]);
         self.check(2);
@@ -406,5 +423,6 @@ impl Trace {
                 json!({"state":"playing","generation":new.generation,"sequence":1})
             )
         );
+        self.lease = Some(new);
     }
 }
