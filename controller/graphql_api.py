@@ -421,10 +421,11 @@ def create_router(
     # AppState.events here: api.py's event pump remains its sole reader for
     # WebSocket and control-surface delivery.
     try:
-        from .gql.subscriptions import route_core_event
+        from .gql.subscriptions import route_core_event, route_event
     except ImportError:
-        from gql.subscriptions import route_core_event
+        from gql.subscriptions import route_core_event, route_event
     app_state.core_event_dispatch = route_core_event
+    app_state.graphql_event_dispatch = route_event
 
     return graphql_router
 

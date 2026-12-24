@@ -4767,6 +4767,11 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
 
     # Background task that drains state.events and broadcasts them
     async def _event_pump() -> None:
+        graphql_route_event = (
+            getattr(state, "graphql_event_dispatch", None)
+            if _graphql_enabled
+            else None
+        )
         while True:
             event = await state.events.get()
             await _broadcast(event)
@@ -4775,6 +4780,11 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
                 event_type = event.get("type", "")
                 if event_type:
                     await controls.on_event(event_type, event)
+            if graphql_route_event is not None:
+                try:
+                    await graphql_route_event(event)
+                except Exception:
+                    log.exception("GraphQL event routing failed")
 
     async def _ipc_reader(ipc_path: str) -> None:
         """Read events from the Rust drivers daemon via Unix domain socket."""

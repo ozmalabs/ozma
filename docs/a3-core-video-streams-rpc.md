@@ -110,11 +110,13 @@ The standalone `ozma-controller/gate/c6_node_token_mirror.py` now passes. The
 missing core-event subscription bridge is implemented in
 `controller/gql/subscriptions.py` (`CoreDispatchedEvent`, `route_core_event`,
 and direct core node/focus event handling), and `controller/graphql_api.py`
-binds `app_state.core_event_dispatch` to `route_core_event` only when the
-opt-in GraphQL router is created. Router creation does not start a second
-reader of `AppState.events`; `api.py`'s event pump remains the sole queue
-reader for WebSocket and control consumers. Focused verification passed:
-`tests/unit/controller/test_graphql_subscriptions.py` (25 passed) and
+binds `app_state.core_event_dispatch` to `route_core_event` and
+`app_state.graphql_event_dispatch` to `route_event` only when the opt-in
+GraphQL router is created. Router creation does not start a second reader of
+`AppState.events`; `api.py`'s single event pump remains the sole queue reader
+and routes unmarked rollback events through the bound `graphql_event_dispatch`
+while suppressing marked core copies. Focused verification passed:
+`tests/unit/controller/test_graphql_subscriptions.py` (28 passed) and
 `ozma-controller/gate/c6_node_token_mirror.py` (PASS).
 
 ## Candidate rerun coordination

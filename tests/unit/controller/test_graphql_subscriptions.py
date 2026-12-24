@@ -396,9 +396,11 @@ class TestProductionCoreEventDispatch:
             active_node_id=None,
         )
         assert not hasattr(state, "core_event_dispatch")
+        assert not hasattr(state, "graphql_event_dispatch")
 
         create_router(state, None)
         assert state.core_event_dispatch is route_core_event
+        assert state.graphql_event_dispatch is route_event
         # The API event pump already owns AppState.events; router creation must
         # not start a competing GraphQL reader task.
         assert _event_router_task is None
@@ -451,6 +453,141 @@ class TestProductionCoreEventDispatch:
                 next_node.cancel()
                 await asyncio.gather(next_node, return_exceptions=True)
             await stream.aclose()
+
+
+class TestProductionEventPump:
+    @staticmethod
+    def _build_app(tmp_path):
+        from api import build_app
+        from auth import AuthConfig
+        from scenarios import ScenarioManager
+        from state import AppState
+        from stream import StreamManager
+
+        state = AppState(node_token_store_path=tmp_path / "node-tokens.json")
+        scenarios = ScenarioManager(tmp_path / "scenarios.json", state)
+        streams = StreamManager(state, static_dir=tmp_path / "streams")
+        app = build_app(
+            state,
+            scenarios,
+            streams=streams,
+            auth_config=AuthConfig(enabled=False),
+        )
+        return app, state
+
+    @staticmethod
+    async def _wait_until(predicate):
+        for _ in range(100):
+            if predicate():
+                return
+            await asyncio.sleep(0.01)
+        raise AssertionError("timed out waiting for event pump")
+
+    def test_disabled_pump_does_not_route_events_to_graphql(self, tmp_path, monkeypatch):
+        from fastapi.testclient import TestClient
+
+        from controller.gql import subscriptions as subs
+
+        monkeypatch.delenv("OZMA_GRAPHQL", raising=False)
+        app, state = self._build_app(tmp_path)
+        assert not hasattr(state, "core_event_dispatch")
+        assert not hasattr(state, "graphql_event_dispatch")
+        queue = asyncio.Queue()
+        with TestClient(app) as client:
+            client.portal.call(
+                subs._subscription_registry.register, "disabled-pump", queue, "user"
+            )
+            try:
+                rollback = {"type": "user.created", "user": {"id": "py-user"}}
+                client.portal.call(state.events.put, rollback)
+                client.portal.call(
+                    self._wait_until, lambda: state.events.empty()
+                )
+                assert queue.empty()
+            finally:
+                client.portal.call(
+                    subs._subscription_registry.unregister, "disabled-pump"
+                )
+
+    def test_enabled_pump_routes_unmarked_rollback_event(self, tmp_path, monkeypatch):
+        from fastapi.testclient import TestClient
+        from gql import subscriptions as subs
+
+        monkeypatch.setenv("OZMA_GRAPHQL", "1")
+        app, state = self._build_app(tmp_path)
+        assert state.core_event_dispatch is subs.route_core_event
+        assert state.graphql_event_dispatch is subs.route_event
+        queue = asyncio.Queue()
+        with TestClient(app) as client:
+            client.portal.call(
+                subs._subscription_registry.register, "rollback-pump", queue, "user"
+            )
+            try:
+                rollback = {"type": "user.created", "user": {"id": "py-user"}}
+                client.portal.call(state.events.put, rollback)
+                client.portal.call(
+                    self._wait_until,
+                    lambda: state.events.empty() and queue.qsize() == 1,
+                )
+                assert queue.get_nowait() is rollback
+                assert queue.empty()
+            finally:
+                client.portal.call(
+                    subs._subscription_registry.unregister, "rollback-pump"
+                )
+
+    def test_enabled_pump_does_not_redeliver_marked_core_event(self, tmp_path, monkeypatch):
+        from fastapi.testclient import TestClient
+        from gql import subscriptions as subs
+
+        monkeypatch.setenv("OZMA_GRAPHQL", "1")
+        app, state = self._build_app(tmp_path)
+        assert state.core_event_dispatch is subs.route_core_event
+        assert state.graphql_event_dispatch is subs.route_event
+        queue = asyncio.Queue()
+        frame = {
+            "type": subs.CORE_NODE_REGISTERED,
+            "new": True,
+            "node": {
+                "id": "core-node",
+                "host": "192.0.2.5",
+                "port": 7331,
+                "role": "compute",
+                "hw": "ozma-node",
+                "fw_version": "1.0",
+                "proto_version": 1,
+                "capabilities": [],
+                "machine_class": "workstation",
+                "last_seen": 1234567890.0,
+                "hid_active": True,
+            },
+        }
+        with TestClient(app) as client:
+            client.portal.call(
+                subs._subscription_registry.register, "core-pump", queue, "node"
+            )
+            try:
+                async def dispatch_and_queue():
+                    assert await state.core_event_dispatch(frame) is True
+                    marked = subs.CoreDispatchedEvent(frame)
+                    await state.events.put(marked)
+                    return marked
+
+                marked = client.portal.call(dispatch_and_queue)
+                client.portal.call(
+                    self._wait_until,
+                    lambda: state.events.empty() and queue.qsize() == 1,
+                )
+                client.portal.call(asyncio.sleep, 0.05)
+                delivered = queue.get_nowait()
+                assert delivered is frame
+                assert queue.empty()
+                assert marked.core_graphql_dispatched is True
+                assert "core_graphql_dispatched" not in marked
+            finally:
+                client.portal.call(
+                    subs._subscription_registry.unregister, "core-pump"
+                )
 
 
 class TestEventRouter:
