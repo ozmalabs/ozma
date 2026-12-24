@@ -1,9 +1,119 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
-//! Single-block native delivery for the private discovery fixture only.
+//! Bounded native delivery for the private discovery fixture only.
 use super::super::super::{authenticated, HttpRequest, HttpResponse, Method};
 use super::*;
 use crate::shadow::{authorize_delivery_offer, ShadowViewerBinding};
+use ozma_capability::capability::ResponseBody;
 use std::ops::Range;
+use std::{io::Write, os::unix::fs::FileExt};
+use tokio::{net::UnixStream, sync::mpsc};
+
+const GATE: &str = "private/content.sock";
+const LOG: &str = "private/content-blocks";
+
+struct Transfer {
+    worker: Writer,
+    cx: Cx,
+    port: u16,
+    id: String,
+    binding: Binding,
+    source: VerifiedFile,
+    span: Range<usize>,
+}
+
+impl Transfer {
+    fn next(&mut self) -> Option<Vec<u8>> {
+        if authorize(&self.worker, &self.cx, self.port, &self.id).ok()?? != self.binding
+            || !self.source.unchanged()
+        {
+            return None;
+        }
+        let n = BLOCK.min(self.span.len());
+        let mut block = vec![0; n];
+        self.source
+            .file
+            .read_exact_at(&mut block, self.span.start as u64)
+            .ok()?;
+        if !self.source.unchanged() || store::fence(&self.worker, &self.cx).is_err() {
+            return None;
+        }
+        self.span.start += n;
+        Some(block)
+    }
+
+    fn stream(mut self, worker: &Writer, mut reply: HttpResponse) -> HttpResponse {
+        let (tx, rx) = mpsc::channel(1);
+        reply.body = ResponseBody::Stream(rx);
+        worker.streams.spawn(move |stop| async move {
+            let mut gate = None;
+            let path = self.worker.root.join(GATE);
+            let mut log = fs::OpenOptions::new()
+                .append(true)
+                .open(self.worker.root.join(LOG))
+                .ok();
+            let reason = pump(&tx, stop, &mut gate, &path, &mut log, || {
+                if self.span.is_empty() {
+                    Ok(None)
+                } else {
+                    self.next().map(Some).ok_or(())
+                }
+            })
+            .await;
+            drop(self);
+            drop(tx);
+            if let Some(mut gate) = gate {
+                let _ = gate.write_u8(reason).await;
+            }
+        });
+        reply
+    }
+}
+
+// A private rendezvous can pause the producer immediately after block one.
+// Neither HTTP input nor provider data can enable it.
+async fn pump(
+    tx: &mpsc::Sender<axum::body::Bytes>,
+    mut stop: tokio::sync::watch::Receiver<bool>,
+    gate: &mut Option<UnixStream>,
+    path: &Path,
+    log: &mut Option<fs::File>,
+    mut next: impl FnMut() -> std::result::Result<Option<Vec<u8>>, ()>,
+) -> u8 {
+    let send = async {
+        let mut first = true;
+        loop {
+            // Never read ahead of the one-slot response channel.
+            let Ok(slot) = tx.reserve().await else {
+                return b'C';
+            };
+            let block = match next() {
+                Ok(Some(block)) => block,
+                Ok(None) => return b'D',
+                Err(()) => return b'R',
+            };
+            slot.send(block.into());
+            if let Some(log) = log {
+                log.write_all(b".").unwrap();
+            }
+            if first && path.exists() {
+                *gate = Some(UnixStream::connect(path).await.unwrap());
+                if !matches!(
+                    timeout(LIMIT, gate.as_mut().unwrap().read_u8()).await,
+                    Ok(Ok(1))
+                ) {
+                    return b'T';
+                }
+            }
+            first = false;
+        }
+    };
+    tokio::select! {
+        biased;
+        _ = stop.changed() => b'S',
+        _ = tx.closed() => b'C',
+        reason = send => reason,
+    }
+}
 
 #[derive(PartialEq)]
 struct Binding {
@@ -50,7 +160,7 @@ fn authorize(worker: &Writer, cx: &Cx, port: u16, id: &str) -> Result<Option<Bin
     }))
 }
 
-async fn verified(worker: &Writer, port: u16, binding: &Binding) -> Option<Vec<u8>> {
+async fn verified(worker: &Writer, port: u16, binding: &Binding) -> Option<VerifiedFile> {
     let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
     reader::verify_viewer(addr, Viewer::Alice).await.ok()?;
     let target = format!("/Items/{}?UserId=alice&Fields=Path", binding.item);
@@ -62,9 +172,8 @@ async fn verified(worker: &Writer, port: u16, binding: &Binding) -> Option<Vec<u
     if digest(path.as_os_str().as_encoded_bytes()) != binding.path {
         return None;
     }
-    // Deliver only the exact bounded buffer that was hashed. Never reopen it.
-    let data = stable_bytes(&path, 64 * 1024)?;
-    (digest(&data) == binding.content).then_some(data)
+    let source = VerifiedFile::open(&path, 10 * MIB)?;
+    (source.hash == binding.content).then_some(source)
 }
 
 fn tag_matches(request: &HttpRequest, key: &str, etag: &str, weak: bool) -> Option<bool> {
@@ -134,7 +243,7 @@ fn byte_range(field: &str, size: usize) -> Option<Range<usize>> {
     (start < end).then_some(start..end)
 }
 
-fn response(request: &HttpRequest, data: Vec<u8>, hash: &str) -> HttpResponse {
+fn response(request: &HttpRequest, size: usize, hash: &str) -> (HttpResponse, Range<usize>) {
     let etag = format!("\"{hash}\"");
     let validators = |reply: HttpResponse| {
         reply
@@ -142,47 +251,55 @@ fn response(request: &HttpRequest, data: Vec<u8>, hash: &str) -> HttpResponse {
             .header("cache-control", "private, no-store")
     };
     if tag_matches(request, "if-match", &etag, false) == Some(false) {
-        return validators(HttpResponse::new(412, Vec::new()));
+        return (validators(HttpResponse::new(412, Vec::new())), 0..0);
     }
     if tag_matches(request, "if-none-match", &etag, true) == Some(true) {
-        return validators(HttpResponse::new(304, Vec::new()));
+        return (validators(HttpResponse::new(304, Vec::new())), 0..0);
     }
-    let size = data.len();
+
     let range = request.header("range").filter(|v| {
         !v.is_empty()
             && request.method == Method::Get
             && request.header("if-range").is_none_or(|v| v == etag)
     });
-    let reply = if let Some(field) = range {
+    let (reply, span) = if let Some(field) = range {
         let Some(span) = byte_range(field, size) else {
-            return HttpResponse::json(
-                416,
-                &json!({"detail":"Requested byte range is not satisfiable"}),
-            )
-            .header("content-range", &format!("bytes */{size}"))
-            .header("accept-ranges", "bytes");
+            return (
+                HttpResponse::json(
+                    416,
+                    &json!({"detail":"Requested byte range is not satisfiable"}),
+                )
+                .header("content-range", &format!("bytes */{size}"))
+                .header("accept-ranges", "bytes"),
+                0..0,
+            );
         };
-        HttpResponse::new(206, data[span.clone()].to_vec())
-            .header("content-length", &span.len().to_string())
-            .header(
-                "content-range",
-                &format!("bytes {}-{}/{size}", span.start, span.end - 1),
-            )
+        (
+            HttpResponse::new(206, Vec::new())
+                .header("content-length", &span.len().to_string())
+                .header(
+                    "content-range",
+                    &format!("bytes {}-{}/{size}", span.start, span.end - 1),
+                ),
+            span,
+        )
     } else {
-        HttpResponse::new(
-            200,
+        (
+            HttpResponse::new(200, Vec::new()).header("content-length", &size.to_string()),
             if request.method == Method::Head {
-                Vec::new()
+                0..0
             } else {
-                data
+                0..size
             },
         )
-        .header("content-length", &size.to_string())
     };
-    validators(reply)
-        .header("accept-ranges", "bytes")
-        .header("content-type", "video/mp4")
-        .header("x-content-type-options", "nosniff")
+    (
+        validators(reply)
+            .header("accept-ranges", "bytes")
+            .header("content-type", "video/mp4")
+            .header("x-content-type-options", "nosniff"),
+        span,
+    )
 }
 
 pub(in super::super::super) async fn serve(
@@ -230,11 +347,34 @@ pub(in super::super::super) async fn serve(
         Ok(None) => return missing(),
         Err(_) => return unavailable(),
     };
-    let Some(data) = verified(worker, port, &binding).await else {
+    let Some(source) = verified(worker, port, &binding).await else {
         return HttpResponse::json(404, &json!({"detail":"Media offer bytes are unavailable"}));
     };
     match authorize(worker, cx, port, &id) {
-        Ok(Some(current)) if current == binding => response(&request, data, &binding.content),
+        Ok(Some(current)) if current == binding => {
+            let (reply, span) = response(&request, source.stamp.len() as usize, &binding.content);
+            if span.is_empty() {
+                return reply;
+            }
+            let mut transfer = Transfer {
+                worker: worker.clone(),
+                cx: cx.clone(),
+                port,
+                id,
+                binding,
+                source,
+                span,
+            };
+            if transfer.span.len() <= BLOCK {
+                let Some(bytes) = transfer.next() else {
+                    return missing();
+                };
+                let mut small = HttpResponse::new(reply.status, bytes);
+                small.headers = reply.headers;
+                return small;
+            }
+            transfer.stream(worker, reply)
+        }
         Ok(_) => missing(),
         Err(_) => unavailable(),
     }

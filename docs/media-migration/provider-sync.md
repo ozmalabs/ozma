@@ -20,6 +20,7 @@ CARGO_BUILD_JOBS=2 cargo test --locked --offline --test provider_sync discovery_
 CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib discovery_publication_is_fenced_across_worker_replacement
 CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib discovered_offers_authorize_tcp_playback
 CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib native_content_from_discovered_offers_over_tcp
+CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib discovery::content::tests::streaming
 CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib provider_ticks_across_unix_replacement
 CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib unattended_provider_polls_across_unix_replacement
 CARGO_BUILD_JOBS=2 cargo clippy --locked --offline --lib --tests -- -D warnings
@@ -142,7 +143,7 @@ worker scheduler. It requires FFmpeg on `PATH`. The Python helper creates a
 one-second 160×90 MPEG-4 movie with AAC audio from `lavfi` color and sine
 inputs. Only the private `media` directory under the disposable workspace is
 allowed. The Rust probe accepts exactly `media/movie.mp4`, opens it with
-`O_NOFOLLOW`, and bounds each stable file hash to 1 MiB. The fixture creates
+`O_NOFOLLOW`, and bounds each stable file hash to 10 MiB. The fixture creates
 the outside-root copy and symlink targets inside the same disposable workspace.
 
 For each of 17 passes the helper calls the real
@@ -283,7 +284,7 @@ without following a final symlink, and checks device, inode, size and mtime
 against the descriptor and path after reading. It verifies the full SHA-256
 before evaluating conditional or range headers. A second authorization
 lookup must still return the same grant, offer fingerprint, item and hashes.
-The response uses the verified buffer directly.
+The response reads from the same verified descriptor.
 
 Generation one verifies full MP4 bytes, HEAD metadata, anonymous rejection,
 read scope and viewer isolation. The replacement serves ranges from the
@@ -296,10 +297,40 @@ The peer also withdraws a grant during path resolution. A later discovery
 refresh withdraws another grant while an independent sibling remains readable
 until its exact expiry boundary.
 
-The qualification is limited to one buffered block of at most 64 KiB from
-the synthetic FFmpeg fixture. It does not exercise large-file streaming,
-mid-transfer cancellation or ticket authentication. No live source root or
-provider configuration is consulted.
+The small GET and HEAD corpus retains its single-block responses and
+conditional checks. No live source root or provider configuration is consulted.
+
+### Multi-block native GET (`4e7e676d2`)
+
+`native_multiblock_content_over_tcp` appends a deterministic MP4 `free` box
+to the private FFmpeg movie before discovery. The test client holds the
+expected bytes for comparison. Discovery and delivery hash the full file in
+64 KiB blocks with a 10 MiB file limit. Changing the last byte before a GET
+for the first two blocks yields 404 before any media is delivered.
+
+For GET spans over 64 KiB the worker returns a Host response stream with
+the selected content length. It reserves its one-slot channel before each
+positional read. The Host window is two chunks. Each block rechecks the
+leased index, catalog revision, offer fingerprint, exact grant, expiry and
+revocation. Descriptor and path identity, size, modification and change times
+are checked around reads, with a final storage fence before enqueueing.
+No SQLite transaction spans a network wait. A failed check ends the response;
+bytes already queued cannot be recalled.
+
+The TCP client limits its receive buffer, pauses reads and checks that the
+producer has not queued the entire file. It then compares every byte for
+both full and unaligned ranged GETs. A private Unix socket pauses other
+transfers after block one. Revision drift, each of the four lease epochs,
+exact expiry, grant withdrawal, file mutation and worker retirement each
+leave the block count at one and close the incomplete response. Drain joins
+the producer before retirement finishes.
+
+The Host can acknowledge discarded chunks after a TCP disconnect. That
+case checks bounded producer termination and a successful subsequent GET;
+it does not promise immediate cancellation at the TCP edge. Separately,
+`native_content_receiver_drop_stops_before_read_ahead` drops the worker
+response receiver with one block queued and verifies no second read occurs.
+Content-ticket authentication remains outside this fixture.
 
 ## Catalog sync loopback transport
 

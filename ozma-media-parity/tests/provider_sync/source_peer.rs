@@ -56,7 +56,10 @@ impl Peer {
         requests: Vec<(usize, char, Case)>,
         worker: bool,
     ) -> Self {
-        let file = fs::read(root.join("media/movie.mp4")).unwrap();
+        use std::io::Read;
+        let mut file = fs::File::open(root.join("media/movie.mp4")).unwrap();
+        let mut first = [0];
+        file.read_exact(&mut first).unwrap();
         let script = Arc::new(Mutex::new(Script {
             root,
             viewer,
@@ -64,8 +67,8 @@ impl Peer {
             worker,
             count: 0,
             invalid: false,
-            first: file[0],
-            size: file.len(),
+            first: first[0],
+            size: file.metadata().unwrap().len() as usize,
         }));
         let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
             .await

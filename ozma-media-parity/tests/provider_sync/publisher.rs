@@ -37,36 +37,76 @@ fn local(root: &Path, item: &str, hint: &Value) -> Option<PathBuf> {
         .then_some(path)
 }
 
-fn stable(path: &Path) -> Option<(String, u8)> {
-    let bytes = stable_bytes(path, MIB)?;
-    Some((digest(&bytes), *bytes.first()?))
+const BLOCK: usize = 64 * 1024;
+
+struct VerifiedFile {
+    file: fs::File,
+    path: PathBuf,
+    stamp: fs::Metadata,
+    hash: String,
+    first: u8,
 }
 
-fn stable_bytes(path: &Path, limit: usize) -> Option<Vec<u8>> {
-    let mut file = fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(path)
-        .ok()?;
-    let identity = |m: fs::Metadata| (m.dev(), m.ino(), m.len(), m.mtime(), m.mtime_nsec());
-    let before = file.metadata().ok()?;
-    if !before.is_file() || before.nlink() != 1 || before.len() == 0 || before.len() > limit as u64
-    {
-        return None;
+impl VerifiedFile {
+    fn unchanged(&self) -> bool {
+        let matches = |m: fs::Metadata| {
+            let identity = |v: &fs::Metadata| {
+                (
+                    v.dev(),
+                    v.ino(),
+                    v.len(),
+                    v.mtime(),
+                    v.mtime_nsec(),
+                    v.ctime(),
+                    v.ctime_nsec(),
+                )
+            };
+            m.is_file()
+                && m.nlink() == 1
+                && m.mode() & 0o077 == 0
+                && identity(&m) == identity(&self.stamp)
+        };
+        self.file.metadata().is_ok_and(matches)
+            && self.path.symlink_metadata().is_ok_and(matches)
+            && self.path.canonicalize().is_ok_and(|path| path == self.path)
     }
-    let mut bytes = Vec::new();
-    Read::by_ref(&mut file)
-        .take(limit as u64 + 1)
-        .read_to_end(&mut bytes)
-        .ok()?;
-    let expected = identity(before);
-    if bytes.len() as u64 != expected.2
-        || expected != identity(file.metadata().ok()?)
-        || expected != identity(path.symlink_metadata().ok()?)
-    {
-        return None;
+
+    fn open(path: &Path, limit: usize) -> Option<Self> {
+        let mut file = fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(path)
+            .ok()?;
+        let stamp = file.metadata().ok()?;
+        if !stamp.is_file() || stamp.nlink() != 1 || stamp.len() == 0 || stamp.len() > limit as u64
+        {
+            return None;
+        }
+        let mut hash = Sha256::new();
+        let mut block = vec![0; BLOCK];
+        let mut first = None;
+        let mut remaining = stamp.len() as usize;
+        while remaining > 0 {
+            let n = remaining.min(BLOCK);
+            file.read_exact(&mut block[..n]).ok()?;
+            first.get_or_insert(block[0]);
+            hash.update(&block[..n]);
+            remaining -= n;
+        }
+        let source = Self {
+            file,
+            path: path.into(),
+            stamp,
+            hash: format!("{:x}", hash.finalize()),
+            first: first?,
+        };
+        source.unchanged().then_some(source)
     }
-    Some(bytes)
+}
+
+fn stable(path: &Path) -> Option<(String, u8)> {
+    let source = VerifiedFile::open(path, 10 * MIB)?;
+    Some((source.hash, source.first))
 }
 
 struct Movie {

@@ -7,6 +7,9 @@ use tokio::{
     net::{TcpStream, UnixListener},
 };
 
+#[path = "streaming.rs"]
+mod streaming;
+
 struct Reply {
     head: String,
     body: Vec<u8>,

@@ -162,9 +162,11 @@ flowchart LR
    evidence extension disabled, authenticated playback open, event and GET
    routes verify the discovered grant, preserve sessions across replacement
    and reject expired or withdrawn grants. Native content GET and HEAD serve
-   discovered offers within one 64 KiB buffer, including ranges, conditional
-   requests and content verification after worker replacement. Remaining work
-   includes large native streams, content tickets, deployed provider policy,
+   discovered offers, including ranges, conditional requests and verification
+   after worker replacement. The worker verifies files up to 10 MiB in 64 KiB
+   blocks and streams large responses. TCP disconnect can still leave the Host
+   acknowledging discarded chunks. Remaining work includes end-to-end
+   cancellation, content tickets, deployed provider policy,
    other manifest operations and qualification outside the
    two synthetic catalogs.
 
