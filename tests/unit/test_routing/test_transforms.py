@@ -1,5 +1,6 @@
 from datetime import datetime
 import json
+import os
 from pathlib import Path
 
 from jsonschema import Draft202012Validator, FormatChecker
@@ -78,7 +79,8 @@ def test_plan_serializes_sdk_capability_and_converts_memory_units():
         "amount": 8 * 1024 * 1024,
         "unit": "memory_bytes",
     }]
-    plan_schema_path = Path(__file__).resolve().parents[3] / "sdk/spec/schemas/media/transform-plan-v1.schema.json"
+    sdk_root = Path(os.environ.get("OZMA_SDK_COHERENCE", Path(__file__).resolve().parents[3] / "sdk"))
+    plan_schema_path = sdk_root / "spec/schemas/media/transform-plan-v1.schema.json"
     capability_schema_path = plan_schema_path.with_name("transform-capability-v1.schema.json")
     plan_schema = json.loads(plan_schema_path.read_text())
     capability_schema = json.loads(capability_schema_path.read_text())

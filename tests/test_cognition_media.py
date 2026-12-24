@@ -65,14 +65,17 @@ def test_router_falls_back_when_provider_fails():
     assert "cognition_errors" in result.slots
 
 
-def test_media_pick_prefers_kodi_and_rejects_unrelated_movies():
+def test_media_pick_requires_unique_match_across_sources_and_rejects_unrelated_movies():
     router = MediaRouter(MediaRouterConfig())
     items = [
         MediaItem("jelly", "Dune: Part Two", 2024, "movie", "jellyfin"),
         MediaItem("kodi", "Dune: Part Two", 2024, "movie", "kodi"),
         MediaItem("other", "The Wolverine", 2013, "movie", "jellyfin"),
     ]
-    assert router._pick("Dune Part Two", items, "movie").id == "kodi"
+    assert router._pick("Dune Part Two", items, "movie") is None
+    assert router._pick("Dune Part Two", items[::-1], "movie") is None
+    for match in items[:2]:
+        assert router._pick("Dune Part Two", [match, items[2]], "movie") is match
     assert router._pick("Samurai Pizza Cats", items, "movie") is None
 
 

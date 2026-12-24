@@ -379,7 +379,8 @@ def test_verified_hdr10_hevc_encode_preserves_color_and_dynamic_range_metadata(t
     subprocess.run(
         [
             "ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i",
-            "testsrc2=size=128x72:rate=24", "-t", "1", "-vf", "format=yuv420p10le",
+            "testsrc2=size=128x72:rate=24", "-t", "1", "-vf",
+            "format=yuv420p10le,setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc:range=tv",
             "-c:v", "libx265", "-preset", "ultrafast", "-x265-params",
             "pools=1:frame-threads=1:log-level=error:hdr10=1:repeat-headers=1:"
             "master-display=G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(10000000,50):max-cll=1000,400",
@@ -459,6 +460,7 @@ def test_verified_hdr10_tone_map_routes_executes_and_probes_sdr_output(tmp_path)
             "-f", "rawvideo", "-pixel_format", "yuv420p10le",
             "-video_size", f"{width}x{height}", "-framerate", "1", "-i", str(raw_source),
             "-frames:v", "1",
+            "-vf", "setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc:range=tv",
             "-c:v", "libx265", "-preset", "ultrafast", "-x265-params",
             "pools=1:frame-threads=1:log-level=error:lossless=1:hdr10=1:repeat-headers=1:"
             "master-display=G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(10000000,50):max-cll=1000,400",
@@ -708,6 +710,7 @@ def test_selected_embedded_text_subtitle_is_burned_into_video(tmp_path):
             "-i", str(first_subtitle), "-i", str(selected_subtitle),
             "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=2",
             "-map", "0:v:0", "-map", "1:s:0", "-map", "2:s:0", "-map", "3:a:0",
+            "-vf", "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv",
             "-c:v", "mpeg4", "-c:a", "aac", "-c:s", "srt", "-color_primaries", "bt709",
             "-color_trc", "bt709", "-colorspace", "bt709", "-color_range", "tv",
             str(source),

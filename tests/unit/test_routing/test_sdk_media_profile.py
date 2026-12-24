@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -20,7 +21,8 @@ from controller.routing.model import MediaType
 from controller.routing.transforms import TransformCapability, TransformEvidence
 
 
-SDK_FORMAT_SCHEMA = Path(__file__).resolve().parents[3] / "sdk/spec/schemas/media/format-v1.schema.json"
+SDK_ROOT = Path(os.environ.get("OZMA_SDK_COHERENCE", Path(__file__).resolve().parents[3] / "sdk"))
+SDK_FORMAT_SCHEMA = SDK_ROOT / "spec/schemas/media/format-v1.schema.json"
 NOW = datetime.now(timezone.utc)
 
 

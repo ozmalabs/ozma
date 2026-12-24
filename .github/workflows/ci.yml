@@ -152,6 +152,15 @@ jobs:
       - uses: actions/checkout@v4
       - name: Checkout public sdk submodule
         run: git submodule update --init --recursive sdk
+      # The sdk gitlink predates the media schemas used by routing tests.
+      - name: Checkout SDK media schemas
+        uses: actions/checkout@v4
+        with:
+          repository: ozmalabs/ozma-sdk
+          ref: fb2e7736a0c18bae45ece475f659e311d4c66aa0
+          path: sdk-reference
+          sparse-checkout: spec/schemas/media
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
@@ -165,6 +174,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ffmpeg
       - name: Run legacy Python tests
+        env:
+          OZMA_SDK_COHERENCE: ${{ github.workspace }}/sdk-reference
         run: |
           python -m pytest tests/ --timeout 30 -v -p no:cacheprovider \
             --ignore=tests/unit/controller \
