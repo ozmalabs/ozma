@@ -72,6 +72,21 @@ fn projected_response(response: ShadowProjectedResponse) -> HttpResponse {
 #[async_trait]
 impl Capability for ShadowUnixWorker {
     async fn http(&self, request: HttpRequest, _cx: Cx) -> Result<HttpResponse, HandlerError> {
+        // Fixed markers let the parent count handler entries without recording inputs.
+        eprintln!("dispatch");
+        if request.context.credential.is_some()
+            || request.context.credentials.is_some()
+            || request.context.session.is_some()
+            || request.headers.iter().any(|(name, _)| {
+                matches!(
+                    name.to_ascii_lowercase().as_str(),
+                    "authorization" | "cookie"
+                ) || name.to_ascii_lowercase().starts_with("x-ozma-legacy-")
+            })
+        {
+            eprintln!("unexpected credential");
+            return Ok(HttpResponse::json(500, &serde_json::json!({})));
+        }
         if !self.delay.is_zero() {
             tokio::time::sleep(self.delay).await;
         }

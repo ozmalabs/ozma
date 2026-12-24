@@ -1,0 +1,231 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! Drive the production split router without server startup or a legacy worker.
+use super::*;
+use axum::{
+    body::{to_bytes, Body},
+    extract::ConnectInfo,
+    http::Request,
+    Router,
+};
+use ozma_capability::edge::{Blocking, Edge};
+use ozma_controller::{
+    config::ErrorProfile,
+    edge::{ConnInfo, ControllerEdge, CoreAuthEdge, SplitEdge},
+    legacy,
+    selection::{Gate, Implementation, RouteTable},
+};
+use ozma_controller_auth::{
+    authn::{AuthConfig, CoreAuth, NodeTokens},
+    edge::CoreEdge,
+    legacy_policy,
+    sessions::SessionStore,
+    users::UserStore,
+    CoreAuthenticator,
+};
+use ozma_controller_keystore::{revocation::RevocationList, JwtKeyRing, KeyPaths};
+use tower::ServiceExt;
+
+struct NoNodes;
+impl NodeTokens for NoNodes {
+    fn find_by_token(&self, _: &str) -> Option<String> {
+        None
+    }
+}
+
+fn router(process: &UnixShadowProcess) -> (Router, CoreAuth) {
+    let dir = &process.workspace.path;
+    let users = dir.join("users.json");
+    fs::write(
+        &users,
+        json!({"users": [
+            {"id":"fixture-user-1", "username":"first", "role":"owner"},
+            {"id":"fixture-user-2", "username":"second", "role":"guest"}
+        ]})
+        .to_string(),
+    )
+    .unwrap();
+    let keys = KeyPaths::in_dir(&dir.join("keys"));
+    let auth = CoreAuth::new(
+        AuthConfig {
+            enabled: true,
+            ..Default::default()
+        },
+        Arc::new(UserStore::open(users)),
+        Arc::new(JwtKeyRing::open(&keys).unwrap()),
+        Arc::new(RevocationList::open(keys.jwt_revocations()).unwrap()),
+        Arc::new(SessionStore::new(60)),
+        Arc::new(NoNodes),
+    );
+    let authenticator = Arc::new(CoreAuthenticator(auth.clone()));
+    let legacy = legacy::document(&legacy::launcher_digest())
+        .unwrap()
+        .manifest;
+    let prepare = CoreEdge::new(
+        auth.clone(),
+        legacy_policy::routes(legacy::ROUTE_TIMEOUT_MS),
+        legacy.routes.clone(),
+    );
+    let gate = Arc::new(Gate::default());
+    gate.open(Implementation::RustProcess);
+    let manifest = process
+        .host()
+        .serving_manifest(CAPABILITY_ID, process.generation)
+        .unwrap();
+    let edge = ControllerEdge {
+        edge: Edge::new(process.host().clone(), authenticator.clone()),
+        core_auth: CoreAuthEdge {
+            prepare,
+            local_login: None,
+        },
+        split: Some(SplitEdge {
+            routes: Arc::new(RouteTable::new(vec![manifest], Arc::new(legacy))),
+            gates: Arc::new([(CAPABILITY_ID.to_owned(), gate)].into()),
+            auth: Arc::new(Blocking(authenticator)),
+            profile: ErrorProfile::Legacy,
+            cors: Default::default(),
+        }),
+    };
+    (edge.router(), auth)
+}
+
+async fn send(
+    router: &Router,
+    method: &str,
+    uri: &str,
+    token: Option<&str>,
+) -> ShadowProjectedResponse {
+    let mut builder = Request::builder()
+        .method(method)
+        .uri(uri)
+        .extension(ConnectInfo(ConnInfo {
+            peer: "127.0.0.1:44000".parse().unwrap(),
+            local: None,
+        }))
+        .header(
+            "x-ozma-legacy-credential-authorization",
+            "Bearer forged-carrier",
+        )
+        .header("cookie", "ozma_session=private-cookie");
+    if let Some(jwt) = token {
+        builder = builder.header("authorization", format!("Bearer {jwt}"));
+    }
+    let request = builder.body(Body::empty()).unwrap();
+    let response = router.clone().oneshot(request).await.unwrap();
+    let (parts, body) = response.into_parts();
+    let bytes = to_bytes(body, 1024 * 1024).await.unwrap();
+    for secret in ["forged-carrier", "private-cookie"]
+        .into_iter()
+        .chain(token)
+    {
+        for raw in parts
+            .headers
+            .values()
+            .map(|v| v.as_bytes())
+            .chain([bytes.as_ref()])
+        {
+            assert!(
+                !raw.windows(secret.len()).any(|s| s == secret.as_bytes()),
+                "credential echoed by edge"
+            );
+        }
+    }
+    ShadowProjectedResponse {
+        status: parts.status.as_u16(),
+        cache_control: parts
+            .headers
+            .get("cache-control")
+            .map(|v| v.to_str().unwrap().to_owned()),
+        body: strict_parse(std::str::from_utf8(&bytes).unwrap()).expect("JSON edge response"),
+    }
+}
+
+fn check_dispatches(process: &UnixShadowProcess, count: usize) {
+    assert!(
+        fs::read(&process.work_log_path).unwrap() == b"dispatch\n".repeat(count),
+        "unexpected worker dispatch count or non-marker log output (expected {count})"
+    );
+}
+
+#[tokio::test]
+async fn controller_edge_jwt_reads_mutations_and_disconnect() {
+    let fixture = load_fixture();
+    let (_, key) = signed_manifest_bytes(6);
+    let mut total = 0;
+    for scenario in &fixture.scenarios {
+        let mut process = UnixShadowProcess::spawn(&scenario.snapshot, key.clone(), None).await;
+        let (router, auth) = router(&process);
+        let mut dispatched = 0;
+        for obs in &scenario.observations {
+            let req = &obs.request;
+            let jwt = req
+                .auth
+                .as_ref()
+                .map(|a| auth.issue(&a.principal_id, &authenticated(a).scopes));
+            total += 1;
+            let uri = if req.query.is_empty() {
+                req.path.clone()
+            } else {
+                format!("{}?{}", req.path, req.query)
+            };
+            let actual = send(&router, "GET", &uri, jwt.as_deref()).await;
+            assert_projected_matches_observed(&actual, &obs.response, &obs.id);
+            // Wrong-viewer denials belong to the worker; scope and missing-token denials to the edge.
+            if req.auth.as_ref().is_some_and(|a| a.scopes != ["write"]) {
+                dispatched += 1;
+            }
+            check_dispatches(&process, dispatched);
+        }
+
+        if scenario.id != active_scenario(&fixture).id {
+            drop((router, auth));
+            process.assert_files_unchanged();
+            process.graceful_shutdown().await;
+            continue;
+        }
+        let admin = auth.issue("fixture-user-1", &[Scope::Admin]);
+        let cases = mutation_routes();
+        assert_eq!(cases.len(), 25);
+        for case in cases {
+            let method = case["method"].as_str().unwrap();
+            let path = case["path"].as_str().unwrap();
+            let refused = send(&router, method, path, Some(&admin)).await;
+            assert_eq!(
+                refused.status,
+                case["expected_status"].as_u64().unwrap() as u16,
+                "{method} {path}"
+            );
+        }
+        check_dispatches(&process, dispatched);
+        let paths = [
+            "/api/v1/media/continue-watching",
+            "/api/v1/media/playback?session_id=session-active-1",
+            "/api/v1/media/progress?work_id=x&edition_id=y",
+        ];
+        let revoked = auth.issue("fixture-user-1", &[Scope::Read]);
+        auth.revoke_token(&revoked).unwrap();
+        for path in paths {
+            for invalid in ["invalid-bearer", &revoked] {
+                assert_eq!(send(&router, "GET", path, Some(invalid)).await.status, 401);
+            }
+        }
+        check_dispatches(&process, dispatched);
+        let mut closed = process
+            .host()
+            .connection_closed(CAPABILITY_ID, process.generation)
+            .unwrap();
+        process.child.as_mut().unwrap().start_kill().unwrap();
+        assert!(!process.wait_child(Duration::from_secs(5)).await.success());
+        tokio::time::timeout(Duration::from_secs(5), closed.wait_for(|v| *v))
+            .await
+            .unwrap()
+            .unwrap();
+        for path in paths {
+            assert_eq!(send(&router, "GET", path, Some(&admin)).await.status, 503);
+            assert_eq!(send(&router, "GET", path, None).await.status, 401);
+        }
+        check_dispatches(&process, dispatched);
+        drop((router, auth));
+        process.finish_after_worker_exit().await;
+    }
+    assert_eq!(total, 52);
+}

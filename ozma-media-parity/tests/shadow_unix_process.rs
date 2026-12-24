@@ -8,6 +8,9 @@
 
 #![cfg(unix)]
 
+#[path = "shadow_unix/edge.rs"]
+mod edge;
+
 use std::fs;
 use std::io::Write;
 use std::path::PathBuf;
@@ -193,6 +196,8 @@ impl UnixShadowProcess {
         let log_file = fs::File::create(&work_log_path).expect("create worker log");
         let mut command = Command::new(env!("CARGO_BIN_EXE_ozma-shadow-unix-worker"));
         command
+            .env_clear()
+            .kill_on_drop(true)
             .envs(host.launch_environment(&ticket))
             .env("OZMA_SHADOW_MANIFEST", &manifest_path)
             .env("OZMA_SHADOW_SNAPSHOT", &snapshot_path)

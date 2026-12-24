@@ -17,6 +17,13 @@ ozma-capability = { path = "../ozma-capability" }
 async-trait = "0.1"
 tokio = { version = "1", features = ["full"] }
 
+[target.'cfg(unix)'.dev-dependencies]
+axum = "0.7"
+ozma-controller = { path = "../ozma-controller" }
+ozma-controller-auth = { path = "../ozma-controller-auth" }
+ozma-controller-keystore = { path = "../ozma-controller-keystore" }
+tower = { version = "0.5", features = ["util"] }
+
 [[bin]]
 name = "ozma-shadow-unix-worker"
 path = "src/bin/shadow_unix_worker.rs"
