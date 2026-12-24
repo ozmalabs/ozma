@@ -4,10 +4,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 pub mod fixture;
+pub mod local;
 
 pub type Id = u64;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Scope {
     pub mesh: Id,
     pub tenant: Id,
@@ -249,14 +250,14 @@ impl Policy {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Change {
     Put(Id),
     Delete(Id),
 }
 
 /// Authenticated writer metadata. Revision is the sequence of the last change.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Commit {
     pub scope: Scope,
     pub epoch: u64,
@@ -270,7 +271,7 @@ pub enum Outcome {
     Duplicate,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Snapshot {
     scope: Scope,
     destination: Id,

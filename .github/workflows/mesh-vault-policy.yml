@@ -1,9 +1,9 @@
 name: Mesh Vault policy simulation
 on:
   push:
-    paths: ['mesh-vault-policy/**', '.github/workflows/mesh-vault-policy.yml']
+    paths: ['mesh-vault-policy/**', 'mesh-vault-transport/**', '.github/workflows/mesh-vault-policy.yml']
   pull_request:
-    paths: ['mesh-vault-policy/**', '.github/workflows/mesh-vault-policy.yml']
+    paths: ['mesh-vault-policy/**', 'mesh-vault-transport/**', '.github/workflows/mesh-vault-policy.yml']
 permissions:
   contents: read
 jobs:
@@ -16,6 +16,13 @@ jobs:
           persist-credentials: false
       - working-directory: mesh-vault-policy
         run: |
+          cargo fetch --locked
+          cargo fmt --all --check
+          cargo clippy --offline --locked --all-targets -- -D warnings
+          cargo test --offline --locked
+      - working-directory: mesh-vault-transport
+        run: |
+          cargo fetch --locked
           cargo fmt --all --check
           cargo clippy --offline --locked --all-targets -- -D warnings
           cargo test --offline --locked

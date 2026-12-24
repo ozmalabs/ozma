@@ -1,6 +1,6 @@
 # Mesh vault controller policy prototype (V5 / V7)
 
-Standalone dependency-free Rust simulation for the proposed controller integration
+Standalone Rust simulation for the proposed controller integration
 and OzmaOS mesh distribution design. No installed profile or controller uses it.
 
 ```sh
@@ -27,6 +27,48 @@ let restored = Replica::restore(&s.policy, s.context, replica.snapshot(), Some(&
 assert_eq!(restored.sequence(), 1);
 ```
 
+## Local storage and ordered delivery
+
+`local::Nodes` takes two independent, private directory paths with existing
+parents. `provision` requires new directories, a fresh external `local::Witness`
+and a currently approved destination. Each directory gets `metadata-v1.json`.
+The writer stores an ordered commit journal and its expected destination state;
+the replica stores just its own applied snapshot, including tombstones. These
+are plaintext synthetic metadata. Never supply real secrets or identifying data.
+
+`append` checks an already verified commit using `Replica::apply` and publishes
+only the writer file. `replicate_next` reads the next journal entry, checks it
+again under live policy and publishes only the replica file. `Ok(None)` means
+caught up. Both nodes must be available even to append. An epoch change can
+strand queued entries: stop for external reconciliation; never skip or relabel
+them. A partition or removal blocks restart and delivery. See `tests/local.rs`
+for both custody scenarios and restarts between individual deliveries.
+
+### Crash and recovery contract
+
+- Keep the same independent witness across node restarts. Reconstruct `Nodes`
+  from the paths and call `restart` with current trusted observations. It returns
+  the writer sequence and restored replica, which can lag. Every operation checks
+  both files byte-for-byte against the external state before decoding. Formatting
+  or serialization changes also fail closed. Never rebuild evidence from disk.
+- Before changing disk, the harness marks the witness uncertain. Publication
+  creates `pending` exclusively, writes and syncs it, renames it within the same
+  directory and syncs the directory. Bootstrap also syncs parent directories.
+  Only after success does the harness advance its witness and acknowledge.
+- Missing files, a leftover pending file, mismatched history or snapshot, or a
+  missing or uncertain witness block progress. Preserve both directories and
+  evidence for independent recovery review. Do not promote a temporary file,
+  re-provision, or choose the highest sequence. There is no automated repair.
+- This models node restart with a surviving controller. The witness is an
+  in-memory full copy outside both directories. Losing the harness loses that
+  evidence; a fresh witness cannot restart existing nodes. There is no durable
+  witness service, multi-file transaction or protection against joint rollback.
+  Tests simulate interrupted writes and acknowledgement loss, not power cuts.
+- Assumes a single serialized controller, trusted paths without concurrent
+  mutation or symlink substitution, and Linux local filesystem rename and sync
+  semantics. Full journal rewrites and comparisons cost linear time and space
+  per operation. There are no network listeners or background replication tasks.
+
 ## Assumptions and limits
 
 - All identifiers and times are synthetic. The harness supplies authenticated
@@ -48,13 +90,12 @@ assert_eq!(restored.sequence(), 1);
   A tombstone permanently reserves its ID, even for an unseen item. A successful
   apply models local acceptance only; no deletion acknowledgement protocol,
   guaranteed remote wipe, purge, backup expiry or upstream rotation is modeled.
-- After each accepted change the harness must retain the latest `Checkpoint`
+- For direct in-memory `Replica` use, retain the latest `Checkpoint`
   independently before treating the change as durable. It copies the full
   metadata state for equality checks, with memory proportional to item count.
   Restore requires exact agreement, including destination and tombstones;
   an older policy epoch in that trusted state can resume under current approval.
   Missing evidence requires recovery approval outside this prototype. Initial
-  provisioning must never substitute for restore. There is no persistent or
-  atomic storage, witness authentication, recovery workflow or protection if
-  both copies or the controller policy roll back together. This does not meet
+  provisioning must never substitute for restore. Neither simulation provides
+  witness authentication or controller policy rollback protection. This does not meet
   the production V5/V7 deployment gates.

@@ -1,0 +1,12 @@
+[workspace]
+
+[package]
+name = "mesh-vault-transport-trial"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dev-dependencies]
+mesh-vault-policy = { path = "../mesh-vault-policy" }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std"] }
+rcgen = "0.13"
