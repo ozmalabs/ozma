@@ -78,6 +78,12 @@ const WF_CANCEL: &str = "media.workflows.jobs.job_id.cancel.write";
 const WF_RECONSIDER: &str = "media.workflows.jobs.job_id.reconsider.write";
 const WF_RESUME: &str = "media.workflows.jobs.job_id.resume.write";
 const WF_DISPATCH: &str = "media.workflows.jobs.job_id.dispatch.write";
+const PLACE_LIST: &str = "media.placement-policies.read";
+const PLACE_PUT: &str = "media.placement-policies.policy_id.write";
+const OPT_LIST: &str = "media.optimization-policies.read";
+const OPT_PUT: &str = "media.optimization-policies.policy_id.write";
+const PLACE_JOBS: &str = "media.placement-jobs.read";
+const PLACE_CANCEL: &str = "media.placement-jobs.job_id.cancel.write";
 const JOB_GET: &str = "media.hls-jobs.job_id.read";
 const JOB_CANCEL: &str = "media.hls-jobs.job_id.write";
 const HLS_CLOSE: &str = "media.hls.session_id.write";
@@ -138,7 +144,10 @@ fn authenticated(request: &HttpRequest) -> ShadowAuthDescriptor {
             || (request.route == WATCH_WRITE && request.method == Method::Delete)
         {
             Method::Delete
-        } else if matches!(request.route.as_str(), IDENTITY | METADATA) {
+        } else if matches!(
+            request.route.as_str(),
+            IDENTITY | METADATA | PLACE_PUT | OPT_PUT
+        ) {
             Method::Put
         } else if request.route == CONTENT_ROUTE && request.method == Method::Head {
             Method::Head
@@ -163,6 +172,9 @@ fn authenticated(request: &HttpRequest) -> ShadowAuthDescriptor {
                     | MOVIE_READ
                     | WF_LIST
                     | WF_GET
+                    | PLACE_LIST
+                    | OPT_LIST
+                    | PLACE_JOBS
             )
         {
             Method::Get
@@ -372,6 +384,28 @@ fn signed_as(process: bool, capability: &str) -> (ManifestDocument, ManifestVeri
         assert_eq!(close["methods"], json!(["DELETE"]));
         assert_eq!(close["scope"], "write");
         routes.push(close.clone());
+        for (id, path, method) in [
+            (PLACE_LIST, "placement-policies", "GET"),
+            (PLACE_PUT, "placement-policies/{policy_id}", "PUT"),
+            (OPT_LIST, "optimization-policies", "GET"),
+            (OPT_PUT, "optimization-policies/{policy_id}", "PUT"),
+            (PLACE_JOBS, "placement-jobs", "GET"),
+            (PLACE_CANCEL, "placement-jobs/{job_id}/cancel", "POST"),
+        ] {
+            let route = media["manifest"]["routes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|r| r["id"] == id)
+                .unwrap();
+            assert_eq!(route["path"], format!("/api/v1/media/{path}"));
+            assert_eq!(route["methods"], json!([method]));
+            assert_eq!(
+                route["scope"],
+                if method == "GET" { "read" } else { "write" }
+            );
+            routes.push(route.clone());
+        }
         for (id, suffix) in [
             (WF_LIST, ""),
             (WF_GET, "/{job_id}"),

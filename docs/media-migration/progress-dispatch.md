@@ -140,6 +140,60 @@ update. SQLite triggers and the dispatch log verify one native write, no
 automatic replay and only the provider changes injected by the parent.
 This test uses no Jellyfin service or provider writeback.
 
+## Placement and optimization policies and placement jobs (`db8c7a567`)
+
+From `ozma-media-parity` with the controller Python environment on `PATH`:
+
+```sh
+CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib placement_matches_python_over_tcp
+```
+
+Both signed four-store fixtures clone six native routes under `/api/v1/media/`:
+GET `placement-policies`, `optimization-policies` and `placement-jobs`;
+PUT `placement-policies/{policy_id}` and `optimization-policies/{policy_id}`;
+and POST `placement-jobs/{job_id}/cancel`. The TCP client compares status
+and response JSON with the real Python handlers on a SQLite backup. Both
+sides use a fixed UTC clock. After each case the test compares every column
+of both policy, job and reservation tables plus placement capacity and
+inventory, including rows belonging to a second viewer.
+
+The fixture binds the catalog to `fixture-user-1`. Tests cover read, write
+and admin scopes, missing and revoked tokens, wrong scopes, foreign users,
+overlapping policy IDs, foreign job IDs and ignored caller scope overrides.
+Responses exclude the private storage roots, capacity, grant IDs, hashes and
+readback evidence. The source, staging and destination directories live under
+the disposable index lease. Symlink replacements are rejected.
+
+* Policy comparisons cover defaults, sorted and deduplicated pins and tracks,
+  malformed JSON, unsupported fields, invalid limits, missing configuration,
+  stale revisions and disabling and re-enabling a policy. Two concurrent
+  creates or updates using the same precondition yield one 200 and one 409.
+  After retirement Python reopens the worker database and rejects placement
+  and optimization plans based on revision 2 after revision 3 was committed.
+* Capacity includes placement and optimization reservations across viewers
+  and unmanaged inventory. Python refreshes capacity before checking the
+  expected revision. A 409 can therefore leave a newly configured capacity
+  row. Tests remove the row first and check that effect for both PUTs.
+* Job pages check ordering, bounds, receipt times and `playable` for verified
+  jobs. Cancellation releases only the matching reservation for an unstarted
+  or cleanly failed job. Repeated cancellation succeeds. A competing writer
+  holds a copy claim until cancellation arrives; the committed claim makes
+  cancellation return 409. Existing destination bytes and `.part` or `.staged`
+  artifacts also block cancellation and survive unchanged.
+
+The worker checks all four lease epochs at entry and again before commit.
+Stale epochs and deferred commit failures return 503 with unchanged rows.
+For each PUT and the cancel POST the worker exits after commit before reply.
+The client receives 504, checks durable state, replaces the worker and lists
+again. A separate attempt trace checks for automatic replay even when a
+second request would have no further effect.
+
+**Limits:** the test seeds synthetic jobs and receipts. No copy, eviction,
+encoding, provider requests or background execution runs. Cancellation checks
+nested destinations and unsafe parents. The fixture combines capacity and policy
+writes in one transaction. Python commits them separately, so a crash between
+those commits and live filesystem races remain unverified.
+
 ## Workflow jobs (`57027af9f`)
 
 From `ozma-media-parity` with the controller Python environment on `PATH`:

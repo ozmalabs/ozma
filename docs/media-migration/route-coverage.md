@@ -1,8 +1,8 @@
 # DAG I: signed four-store worker route inventory
 
-With seven workflow job routes added after `57027af9f`, the `media` process
-fixture registers **41 of 130 manifest HTTP operations** and all seven
-additional Python operations. The remaining 89 operations
+With six policy and placement job routes added after `db8c7a567`, the `media`
+process fixture registers **47 of 130 manifest HTTP operations** and all seven
+additional Python operations. The remaining 83 operations
 form the queue for [integration review](remaining.md). Other Rust implementations
 and tests can cover operations independently.
 
@@ -16,7 +16,8 @@ python3 -B -m unittest discover -s tests/unit -p test_media_route_coverage.py
 
 The first command reads all four inputs from `e4711a484` (requires local
 history). That baseline retains 21 manifest operations for `media` and 20
-for `probe`, with workflow jobs, watchlist, movie watches, both item PUTs, the four imported
+for `probe`, with placement and optimization policies, placement jobs,
+workflow jobs, watchlist, movie watches, both item PUTs, the four imported
 catalog reads, track discovery, search,
 item lookup and offer selection absent from both. The second command uses
 the working tree. Tests check both inventories when local history permits.
@@ -34,18 +35,20 @@ including `/emby`, count separately. No implicit HEAD or OPTIONS are added.
 
 | Signed process variant | Registered IDs | Operations | From manifest | Manifest operations absent | Extra Python operations | Fixture only |
 |---|---:|---:|---:|---:|---:|---:|
-| `media` | 47 | 49 | 41 | 89 | 7 | 1 |
-| `probe` | 46 | 48 | 40 | 90 | 7 | 1 |
+| `media` | 53 | 55 | 47 | 83 | 7 | 1 |
+| `probe` | 52 | 54 | 46 | 84 | 7 | 1 |
 
 Both clone catalog browse, search, item, collections, collection members,
 library access and identity candidates GET, item identity and metadata PUTs,
 watchlist GET/POST/DELETE, offer selection GET,
 progress GET/POST, offer tracks GET, HLS creation, asset GET and session
 DELETE, and content GET/HEAD. Both also clone workflow list and detail GETs
-and submit, cancel, reconsider, resume and dispatch POSTs.
+and submit, cancel, reconsider, resume and dispatch POSTs. Both clone GET and
+PUT for each of placement and optimization policies, placement job list GET
+and placement job cancel POST.
 Only `media` clones content-ticket POST. Both
 clone 12 compatibility operations: stream GET and PlaybackInfo, Logout,
-Playing, Progress and Stopped POSTs on both aliases. That leaves 14 native
+Playing, Progress and Stopped POSTs on both aliases. That leaves 8 native
 and 75 compatibility manifest operations outside the `media` fixture.
 
 Seven more Python operations bring the Python total to 137. Under
@@ -73,6 +76,10 @@ against the working-tree inventory. Run it from the repository root:
 ```sh
 cargo test --locked --manifest-path ozma-media-parity/Cargo.toml --lib inventory_matches_admitted_worker_routes
 ```
+
+The [placement TCP test](progress-dispatch.md#placement-and-optimization-policies-and-placement-jobs-db8c7a567)
+compares the six operations against Python, including policy revisions,
+capacity, job cancellation and reservation release across worker replacement.
 
 The [workflow jobs TCP test](progress-dispatch.md#workflow-jobs-57027af9f)
 compares responses, jobs, reservations, worker leases and fake queue submissions.

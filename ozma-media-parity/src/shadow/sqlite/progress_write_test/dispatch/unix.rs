@@ -2,6 +2,7 @@
 //! Real Unix transport, private storage grants and a lost POST response.
 mod direct;
 mod hls;
+mod placement;
 mod playback;
 mod progress;
 mod provider_sync;
@@ -245,6 +246,12 @@ impl Capability for Writer {
     }
 
     async fn http(&self, request: HttpRequest, cx: Cx) -> Result<HttpResponse, HandlerError> {
+        if matches!(
+            request.route.as_str(),
+            PLACE_LIST | PLACE_PUT | OPT_LIST | OPT_PUT | PLACE_JOBS | PLACE_CANCEL
+        ) {
+            return Ok(placement::handle(self, request, &cx).await);
+        }
         if matches!(
             request.route.as_str(),
             WF_LIST | WF_GET | WF_SUBMIT | WF_CANCEL | WF_RECONSIDER | WF_RESUME | WF_DISPATCH

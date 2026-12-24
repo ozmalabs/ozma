@@ -221,10 +221,14 @@ flowchart LR
    disjoint states. Cancellation leaves indexed state unchanged and submitting
    `{}` returns 500. Review these [workflow findings](progress-dispatch.md#workflow-jobs-57027af9f)
    before qualifying execution and scheduler recovery.
-   The [route inventory](route-coverage.md) records 41 of 130 manifest
+   Six placement and optimization routes cover policy revisions, shared capacity
+   and job cancellation. A rejected policy PUT can create a capacity row. Python
+   commits the refresh separately; the fixture uses one transaction. Recovery
+   between those commits and live copying or eviction remain unverified.
+   The [route inventory](route-coverage.md) records 47 of 130 manifest
    operations in the signed `media` test worker, up from 21 at `e4711a484`.
    The Host admission test checks both variants against this inventory.
-   The remaining 89 comprise 14 native and 75 compatibility operations.
+   The remaining 83 comprise eight native and 75 compatibility operations.
 
 ## Wave 3 — release rehearsal and decision
 

@@ -64,7 +64,7 @@ def worker_routes(source, routes, capability, *, baseline=False):
     builder = source[source.index("fn signed("):source.index("async fn router(")]
     digest = hashlib.sha256((constants + builder).encode()).hexdigest()
     expected = ("02ecbebebe1eaaa4d97d59a5f6ff586b735fbc849838fcfc85d9d1f7a8f915a6" if baseline else
-                "e40b232835761220b511b671a78e69482978f1fb7a667e1d2c772460f604702e")
+                "4c8802f74e81445ab41abe1aac0493cbe3d4e13a86809dac1d2eb00084e509d4")
     if digest != expected:
         raise ValueError(f"review signed_as and route constants before updating inventory: {digest}")
     values = dict(re.findall(r'const (\w+): &str = "([^"]+)";', constants))
@@ -73,7 +73,8 @@ def worker_routes(source, routes, capability, *, baseline=False):
     if not baseline:
         names.extend(["TRACKS", "SEARCH", "ITEM", "SELECT", "COLLECTIONS", "MEMBERS",
                       "LIBRARY", "CANDIDATES", "IDENTITY", "METADATA", "WATCH_READ", "WATCH_WRITE",
-                      "WF_LIST", "WF_GET", "WF_SUBMIT", "WF_CANCEL", "WF_RECONSIDER", "WF_RESUME", "WF_DISPATCH"])
+                      "WF_LIST", "WF_GET", "WF_SUBMIT", "WF_CANCEL", "WF_RECONSIDER", "WF_RESUME", "WF_DISPATCH",
+                      "PLACE_LIST", "PLACE_PUT", "OPT_LIST", "OPT_PUT", "PLACE_JOBS", "PLACE_CANCEL"])
     if capability == "media":
         names.append("ISSUE_ROUTE")
     cloned = [values[name] for name in names]
