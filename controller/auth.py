@@ -27,6 +27,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from nacl.bindings import crypto_core_ed25519_is_valid_point
 from nacl.exceptions import InvalidkeyError
 from nacl.pwhash import argon2id
 
@@ -303,6 +304,48 @@ def verify_jwt(token: str, public_key: bytes,
     except Exception:
         return None
 
+
+class MediaTicketAuthority:
+    """Select media keys once at startup; overlap applies only to cookie verification."""
+
+    def __init__(self, controller_key, keypair: IdentityKeyPair | None,
+                 public_key: bytes | None, previous_public_key: bytes | None):
+        login_key = controller_key.public_key if controller_key else None
+        if keypair is None and public_key is None and previous_public_key is None:
+            self.signer = controller_key
+            self.public_keys = (login_key,) if login_key else ()
+            return
+
+        self.signer = None
+        if keypair is not None:
+            if public_key is not None:
+                raise ValueError("Specify a media ticket keypair or a verification key, not both")
+            private = getattr(keypair, 'private_key', None)
+            if type(private) is not bytes or len(private) != 64:
+                raise ValueError("Invalid media ticket private key")
+            # Reconstruct from seed: the stored public half must also match.
+            signer = IdentityKeyPair.from_seed(private[:32])
+            public_key = getattr(keypair, 'public_key', None)
+            if signer.private_key != private or signer.public_key != public_key:
+                raise ValueError("Inconsistent media ticket keypair")
+            self.signer = signer
+
+        keys = (public_key,) if previous_public_key is None else (public_key, previous_public_key)
+        for key in keys:
+            if type(key) is not bytes or len(key) != 32 or not crypto_core_ed25519_is_valid_point(key):
+                raise ValueError("Invalid media ticket public key")
+            if key == login_key:
+                raise ValueError("Media ticket keys must differ from the controller JWT key")
+        if len(set(keys)) != len(keys):
+            raise ValueError("Duplicate media ticket public key")
+        self.public_keys = keys
+
+    def verify(self, ticket: str) -> dict | None:
+        for key in self.public_keys:
+            claims = verify_jwt(ticket, key, expected_audience=MEDIA_CONTENT_AUDIENCE)
+            if claims is not None:
+                return claims
+        return None
 
 # ── Network checks ────────────────────────────────────────────────────────
 

@@ -337,6 +337,7 @@ def _production_app(
     index=None,
     grant=None,
     keypair: IdentityKeyPair | None = None,
+    media_ticket_keypair: IdentityKeyPair | None = None,
 ):
     if opt_in:
         monkeypatch.setenv("OZMA_MEDIA_KODI_DEVICE_ID", device_id)
@@ -356,6 +357,7 @@ def _production_app(
         ScenarioManager(tmp_path / "scenarios.json", state),
         auth_config=AuthConfig(enabled=True),
         jwt_keypair=keypair,
+        media_ticket_keypair=media_ticket_keypair,
         media_router_runtime=(router, USER_ID),
     )
     app.state.media_catalog_runtime = (index, None, SCOPE, USER_ID)
@@ -927,9 +929,28 @@ def test_build_app_without_opt_in_does_not_mount_receiver_router(tmp_path, monke
         assert fake.calls == []
 
 
-def test_build_app_receiver_route_play_control_reconnect_and_redaction(tmp_path, monkeypatch):
+def test_legacy_kodi_signs_with_media_key(tmp_path, monkeypatch):
+    from controller.auth import verify_jwt
     fake = FakeKodi()
-    env = _production_app(tmp_path, monkeypatch, fake, opt_in=True)
+    media = IdentityKeyPair.generate()
+    env = _production_app(tmp_path, monkeypatch, fake, opt_in=False, media_ticket_keypair=media)
+    with TestClient(env.app) as client:
+        played = client.post(
+            f"/api/v1/media/offers/{quote(OFFER_ID, safe='')}/play", json={},
+            headers=_auth_headers(env.keypair, scopes=("read", "write")),
+        )
+        assert played.status_code == 200, played.text
+        opened = next(params['item']['file'] for method, params in fake.calls if method == 'Player.Open')
+        ticket = unquote(opened.split('|Cookie=', 1)[1]).split('=', 1)[1]
+        claims = verify_jwt(ticket, media.public_key, expected_audience='ozma-media-content')
+        assert claims['grant_id'] == env.grant.grant_id
+        assert verify_jwt(ticket, env.keypair.public_key, expected_audience='ozma-media-content') is None
+
+@pytest.mark.parametrize('dedicated', [False, True])
+def test_build_app_receiver_route_play_control_reconnect_and_redaction(tmp_path, monkeypatch, dedicated):
+    fake = FakeKodi()
+    media = IdentityKeyPair.generate() if dedicated else None
+    env = _production_app(tmp_path, monkeypatch, fake, opt_in=True, media_ticket_keypair=media)
     write_headers = _auth_headers(env.keypair, scopes=("read", "write"))
     read_headers = _auth_headers(env.keypair, scopes=("read",))
     other_headers = _auth_headers(env.keypair, user_id="user-2", scopes=("read", "write"))
@@ -964,9 +985,11 @@ def test_build_app_receiver_route_play_control_reconnect_and_redaction(tmp_path,
         assert ticket and ticket not in played.text
         from controller.auth import verify_jwt
         ticket_claims = verify_jwt(
-            ticket, env.keypair.public_key,
+            ticket, (media or env.keypair).public_key,
             expected_audience="ozma-media-content",
         )
+        if dedicated:
+            assert verify_jwt(ticket, env.keypair.public_key, expected_audience="ozma-media-content") is None
         assert ticket_claims is not None
         assert ticket_claims["sub"] == USER_ID
         assert ticket_claims["scopes"] == ["read"]

@@ -23,8 +23,9 @@ import sys
 import tempfile
 import threading
 import time
+from http.client import HTTPConnection, HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import unquote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -58,7 +59,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import qualify_media_intent as qmi  # noqa: E402
 
 from api import build_app  # noqa: E402
-from auth import AuthConfig  # noqa: E402
+from auth import MEDIA_CONTENT_AUDIENCE, AuthConfig, verify_jwt  # noqa: E402
 from media_index import MediaIndex  # noqa: E402
 from media_library import register_local_library  # noqa: E402
 from media_playback import PlaybackOwnerRegistry  # noqa: E402
@@ -99,7 +100,7 @@ class FakeKodiBackend:
         self._calls: list[tuple[str, dict]] = []
         self._active: dict[int, dict] = {}
         self._next_player_id = 7
-        self._cookie_ticket: str | None = None
+        self._content_request: tuple[str, str] | None = None
         self._auth_ok = True
 
     def handle(self, payload: dict, authorization: str | None) -> dict:
@@ -147,11 +148,10 @@ class FakeKodiBackend:
             }
         if method == "Player.Open":
             file_value = params["item"]["file"]
-            marker = "|Cookie=ozma_media_content%3D"
-            if marker not in file_value:
+            url, _, options = file_value.partition("|")
+            if not options.startswith("Cookie=ozma_media_content%3D"):
                 raise ValueError("Player.Open file did not carry the expected content cookie")
-            cookie_text = unquote(file_value.split("|Cookie=", 1)[1])
-            self._cookie_ticket = cookie_text.split("=", 1)[1]
+            self._content_request = (url, unquote(options.removeprefix("Cookie=")))
             for existing_id in [
                 player_id
                 for player_id, info in self._active.items()
@@ -211,13 +211,55 @@ class FakeKodiBackend:
                         f"{origin}/api/v1/media/offers/offer:other/content"
                     )
 
-    def cookie_ticket(self) -> str | None:
+    def content_request(self) -> tuple[str, str] | None:
         with self._lock:
-            return self._cookie_ticket
+            return self._content_request
 
     def auth_ok(self) -> bool:
         with self._lock:
             return self._auth_ok
+
+
+def _check_receiver_content(
+    backend: FakeKodiBackend, port: int, offer_id: str, source: Path,
+    media_key: IdentityKeyPair, controller_key: IdentityKeyPair,
+) -> str:
+    captured = backend.content_request()
+    if not captured or not backend.auth_ok():
+        raise SystemExit("Fake Kodi did not receive the expected cookie/auth request.")
+    url, cookie = captured
+    path = f"/api/v1/media/offers/{quote(offer_id, safe='')}/content"
+    if url != f"http://127.0.0.1:{port}{path}":
+        raise SystemExit("Kodi content URL did not match the loopback controller and offer.")
+    if not re.fullmatch(r"ozma_media_content=[A-Za-z0-9_.-]+", cookie):
+        raise SystemExit("Unexpected Kodi content cookie format.")
+    ticket = cookie.split("=", 1)[1]
+    if verify_jwt(ticket, media_key.public_key, expected_audience=MEDIA_CONTENT_AUDIENCE) is None:
+        raise SystemExit("Media key rejected the Kodi content ticket.")
+    if verify_jwt(ticket, controller_key.public_key, expected_audience=MEDIA_CONTENT_AUDIENCE) is not None:
+        raise SystemExit("Controller key accepted the Kodi content ticket.")
+
+    # Direct connection to the known listener: no proxy lookup or redirect handling.
+    connection = HTTPConnection("127.0.0.1", port, timeout=10)
+    try:
+        connection.request("GET", path, headers={"Cookie": cookie, "Range": "bytes=32-95"})
+        with connection.getresponse() as response:
+            if response.status != 206:
+                raise SystemExit(f"Kodi content range returned HTTP {response.status}, expected 206.")
+            if response.getheader("Content-Range") != f"bytes 32-95/{source.stat().st_size}":
+                raise SystemExit("Incorrect Kodi Content-Range.")
+            with source.open("rb") as fixture:
+                fixture.seek(32)
+                expected = fixture.read(64)
+            if len(expected) != 64 or response.read(65) != expected:
+                raise SystemExit("Kodi content range did not match the synthetic MP4.")
+    except (HTTPException, OSError) as exc:
+        raise SystemExit(f"Kodi content read failed: {type(exc).__name__}.") from None
+    finally:
+        connection.close()
+    print("Kodi ticket verified with media key and rejected by controller key; "
+          "loopback HTTP 206 bytes 32-95 matched synthetic MP4.")
+    return ticket
 
 
 class FakeKodiHandler(BaseHTTPRequestHandler):
@@ -431,6 +473,7 @@ def _main() -> None:
             backend = FakeKodiBackend()
             fake_server, fake_thread, fake_port = _start_fake_kodi(backend)
             keypair = IdentityKeyPair.generate()
+            media_keypair = IdentityKeyPair.generate()
             router = MediaRouter(MediaRouterConfig(
                 kodi_url=f"http://127.0.0.1:{fake_port}",
                 kodi_user=KODI_USER,
@@ -445,6 +488,7 @@ def _main() -> None:
                 auth_config=AuthConfig(enabled=True),
                 user_manager=users,
                 jwt_keypair=keypair,
+                media_ticket_keypair=media_keypair,
                 media_router_runtime=(router, viewer.id),
             )
             app.state.media_catalog_runtime = (index, None, qmi.PRINCIPAL_SCOPE, viewer.id)
@@ -562,9 +606,9 @@ def _main() -> None:
                     raise SystemExit(
                         f"Explicit receiver play effect count mismatch: {backend.effect_calls()}"
                     )
-                ticket = backend.cookie_ticket()
-                if not ticket or not backend.auth_ok():
-                    raise SystemExit("Fake Kodi did not receive the expected cookie/auth request.")
+                ticket = _check_receiver_content(
+                    backend, port, offer.offer_id, source, media_keypair, keypair,
+                )
                 print(
                     "UI explicit play confirmed observed playing state "
                     f"(player={first_play.get('player_id')}, position=0:12, speed=1); "

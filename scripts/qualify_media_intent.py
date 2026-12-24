@@ -26,6 +26,7 @@ playback lease secret is never printed or persisted by this script.
 
 from __future__ import annotations
 
+from http.cookies import SimpleCookie
 import json
 import os
 from pathlib import Path
@@ -80,7 +81,7 @@ sys.path.insert(0, str(ROOT / "controller"))
 
 from api import build_app  # noqa: E402
 import api as controller_api  # noqa: E402
-from auth import AuthConfig, create_jwt  # noqa: E402
+from auth import AuthConfig, create_jwt, verify_jwt  # noqa: E402
 from media_library import register_local_library  # noqa: E402
 from media_index import MediaIndex  # noqa: E402
 from scenarios import ScenarioManager  # noqa: E402
@@ -347,12 +348,13 @@ def stop_controller(listener, server, thread) -> None:
 
 def build_controller_app(
     work: Path, index: MediaIndex, users: UserManager, keypair: IdentityKeyPair,
-    viewer_id: str,
+    viewer_id: str, *, media_ticket_keypair: IdentityKeyPair,
 ):
     state = AppState()
     app = build_app(
         state, ScenarioManager(work / "scenarios.json", state),
         auth_config=AuthConfig(enabled=True), user_manager=users, jwt_keypair=keypair,
+        media_ticket_keypair=media_ticket_keypair,
     )
     app.state.media_catalog_runtime = (index, None, PRINCIPAL_SCOPE, viewer_id)
     app.state.media_index = index
@@ -1273,7 +1275,7 @@ def qualify_hls_fixture(
 
 def qualify_direct_ticket_renewal(
     playwright, browser_candidates, origin: str, viewer_token: str, offer,
-    *, dedicated_media: bool,
+    *, dedicated_media: bool, media_public_key: bytes, controller_public_key: bytes,
 ) -> dict:
     """Exercise real browser direct-ticket renewal with a short test-only TTL.
 
@@ -1334,9 +1336,22 @@ def qualify_direct_ticket_renewal(
         path = urllib.parse.urlsplit(response.url).path
         if path != expected_ticket_path:
             return
+        # Check each actual Set-Cookie before a later renewal replaces it.
+        # Only retain the verdict in diagnostics.
+        dedicated_signature = False
+        if response.status == 200:
+            cookies = SimpleCookie(response.header_value("set-cookie") or "")
+            cookie = cookies.get(controller_api._MEDIA_CONTENT_TICKET_COOKIE)
+            audience = controller_api._MEDIA_CONTENT_TICKET_AUDIENCE
+            dedicated_signature = (
+                cookie is not None and cookie["path"] == expected_content_path
+                and verify_jwt(cookie.value, media_public_key, expected_audience=audience) is not None
+                and verify_jwt(cookie.value, controller_public_key, expected_audience=audience) is None
+            )
         route_state["responses"].append({
             "path": path,
             "status": response.status,
+            "dedicated_signature": dedicated_signature,
             "at": time.monotonic(),
         })
 
@@ -1366,6 +1381,8 @@ def qualify_direct_ticket_renewal(
                 "Browser did not successfully reissue the direct content ticket while playing: "
                 f"posts={route_state['posts']}, responses={responses}"
             )
+        if not all(entry["dedicated_signature"] for entry in responses[:2]):
+            raise SystemExit("Initial or renewed browser ticket failed dedicated signing key checks.")
         if route_state["posts"][0]["path"] != expected_ticket_path or (
             route_state["posts"][1]["path"] != expected_ticket_path
         ):
@@ -1403,7 +1420,7 @@ def qualify_direct_ticket_renewal(
                 f"opens={observations['open_sessions']}"
             )
         print(
-            "Direct ticket renewal reissued in-browser at "
+            "Dedicated signing key verified for initial and renewed browser tickets; reissued at "
             f"{renewal_delay:.2f}s for the same offer; playback continued on lease "
             f"{open_entry.get('session_id')}."
         )
@@ -1729,8 +1746,11 @@ def main() -> None:
             offer = offers_by_title[FIXTURE_TITLE]
             hls_offer = offers_by_title[HLS_FIXTURE_TITLE]
             keypair = IdentityKeyPair.generate()
+            media_ticket_keypair = IdentityKeyPair.generate()
 
-            app = build_controller_app(work, index, users, keypair, viewer.id)
+            app = build_controller_app(
+                work, index, users, keypair, viewer.id, media_ticket_keypair=media_ticket_keypair,
+            )
             listener, server, server_thread, port = start_controller(app)
             origin = f"http://127.0.0.1:{port}"
             viewer_token = login_token(origin, USERNAME, PASSWORD)
@@ -2219,6 +2239,8 @@ def main() -> None:
                     renewal_result = qualify_direct_ticket_renewal(
                         playwright, browser_candidates, origin, viewer_token, offer,
                         dedicated_media=dedicated_media,
+                        media_public_key=media_ticket_keypair.public_key,
+                        controller_public_key=keypair.public_key,
                     )
                 finally:
                     controller_api._MEDIA_CONTENT_TICKET_EXPIRY_SECONDS = original_ticket_ttl
@@ -2247,6 +2269,7 @@ def main() -> None:
             restarted_index = MediaIndex(index_path)
             restarted_app = build_controller_app(
                 work, restarted_index, users, keypair, viewer.id,
+                media_ticket_keypair=media_ticket_keypair,
             )
             listener, server, server_thread, port = start_controller(restarted_app)
             origin = f"http://127.0.0.1:{port}"

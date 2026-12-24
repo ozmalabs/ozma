@@ -65,7 +65,7 @@ from typing import Any
 from auth import (
     AuthConfig, AuthContext, create_jwt, verify_jwt, verify_password,
     has_scope, is_wireguard_source, SCOPE_READ, SCOPE_WRITE, SCOPE_ADMIN, ALL_SCOPES,
-    MEDIA_CONTENT_AUDIENCE,
+    MEDIA_CONTENT_AUDIENCE, MediaTicketAuthority, IdentityKeyPair,
 )
 from turn_credentials import TurnCredentialError, TurnCredentialIssuer
 from mesh_ca import MeshCaError, MeshCaIssuer, inspect_csr, validate_node_id
@@ -612,11 +612,7 @@ def _create_media_content_ticket(
 ) -> str:
     """Sign a short-lived media content JWT using the established auth helper.
 
-    The ticket currently uses the controller JWT signing key so the browser
-    and receiver cookie routes can be verified by the controller auth
-    middleware. A future dedicated media content-ticket key is possible once
-    verification trusts a key ID or media-owned key; a worker must never hold
-    the controller signing key.
+    The caller selects the signing authority at app construction.
     """
     if type(subject) is not str or not subject or subject == "admin":
         raise HTTPException(503, "Media content ticket subject is unavailable")
@@ -664,7 +660,10 @@ def _configured_playback_database() -> Path | None:
     return validate_playback_database_path(path, conflicts=conflicts)
 
 
-def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManager | None = None, audio: AudioRouter | None = None, controls: ControlManager | None = None, rgb_out: RGBOutputManager | None = None, motion: MotionManager | None = None, bt: BluetoothManager | None = None, kdeconnect: KDEConnectBridge | None = None, wifi_audio: WiFiAudioManager | None = None, captures: DisplayCaptureManager | None = None, paste_typer: PasteTyper | None = None, kbd_mgr: KeyboardManager | None = None, macro_mgr: MacroManager | None = None, sched: Scheduler | None = None, notifier: NotificationManager | None = None, recorder: SessionRecorder | None = None, net_health: NetworkHealthMonitor | None = None, ocr_triggers: OCRTriggerManager | None = None, auto_engine: AutomationEngine | None = None, metrics_collector: MetricsCollector | None = None, screen_mgr: ScreenManager | None = None, codec_mgr: CodecManager | None = None, camera_mgr: CameraManager | None = None, obs_studio: OBSStudioManager | None = None, stream_router: StreamRouter | None = None, guac_mgr: GuacamoleManager | None = None, provision_mgr: ProvisioningManager | None = None, connect: OzmaConnect | None = None, mesh_ca: MeshCA | None = None, sess_mgr: SessionManager | None = None, room_correction: Any = None, testbench: Any = None, agent_engine: Any = None, test_runner: Any = None, auth_config: AuthConfig | None = None, user_manager: UserManager | None = None, service_proxy: ServiceProxyManager | None = None, idp: IdentityProvider | None = None, sharing: SharingManager | None = None, ext_publish: ExternalPublishManager | None = None, node_reconciler=None, update_mgr=None, transcription_mgr=None, discovery=None, doorbell_mgr=None, alert_mgr=None, vaultwarden: VaultwardenManager | None = None, email_security: EmailSecurityMonitor | None = None, cloud_backup: CloudBackupManager | None = None, iot: IoTNetworkManager | None = None, wg: WGPeeringManager | None = None, itsm: ITSMManager | None = None, license_mgr: LicenseManager | None = None, mdm: MDMBridgeManager | None = None, job_queue: JobQueue | None = None, net_scan: NetworkScanManager | None = None, key_store: KeyStore | None = None, dlp: DLPManager | None = None, saas_mgr: SaaSManager | None = None, threat_intel: ThreatIntelligenceEngine | None = None, compliance: ComplianceReportEngine | None = None, cam_rec: Any | None = None, wifi_ap: Any | None = None, router: Any | None = None, backup_tracker: Any | None = None, mobile_cam: Any | None = None, sunshine: Any | None = None, msp_mgr: MSPDashboardManager | None = None, msp_portal: MSPPortalManager | None = None, auto_configure: Any | None = None, cam_connect: Any | None = None, grid: Any | None = None, parental: ParentalControlsManager | None = None, backup_nudge: BackupNudgeService | None = None, dns_filter: Any | None = None, local_proxy: Any | None = None, file_sharing: Any | None = None, zfs: Any | None = None, failover: Any | None = None, ups_monitor: Any | None = None, ddns: Any | None = None, speedtest: Any | None = None, dns_verifier: Any | None = None, node_api_token: str = "", webrtc_ice_servers: list[dict] | None = None, supervisor_status_url: str = "", supervisor_status_token: str = "", display_config: Any | None = None, workflow_host: Any | None = None, mobile_enrollment: Any | None = None, component_manager: Any | None = None, cloud_drive_manager: Any | None = None, mesh_sync_manager: Any | None = None, storage_index_manager: Any | None = None, app_registry: Any | None = None, turn_issuer: TurnCredentialIssuer | None = None, mesh_ca_issuer: MeshCaIssuer | None = None, jwt_keypair: Any = None, media_workflow_runtime: Any | None = None, media_router_runtime: tuple[Any, str] | None = None, jellyfin_compat_runtime: Any | None = None) -> FastAPI:
+def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManager | None = None, audio: AudioRouter | None = None, controls: ControlManager | None = None, rgb_out: RGBOutputManager | None = None, motion: MotionManager | None = None, bt: BluetoothManager | None = None, kdeconnect: KDEConnectBridge | None = None, wifi_audio: WiFiAudioManager | None = None, captures: DisplayCaptureManager | None = None, paste_typer: PasteTyper | None = None, kbd_mgr: KeyboardManager | None = None, macro_mgr: MacroManager | None = None, sched: Scheduler | None = None, notifier: NotificationManager | None = None, recorder: SessionRecorder | None = None, net_health: NetworkHealthMonitor | None = None, ocr_triggers: OCRTriggerManager | None = None, auto_engine: AutomationEngine | None = None, metrics_collector: MetricsCollector | None = None, screen_mgr: ScreenManager | None = None, codec_mgr: CodecManager | None = None, camera_mgr: CameraManager | None = None, obs_studio: OBSStudioManager | None = None, stream_router: StreamRouter | None = None, guac_mgr: GuacamoleManager | None = None, provision_mgr: ProvisioningManager | None = None, connect: OzmaConnect | None = None, mesh_ca: MeshCA | None = None, sess_mgr: SessionManager | None = None, room_correction: Any = None, testbench: Any = None, agent_engine: Any = None, test_runner: Any = None, auth_config: AuthConfig | None = None, user_manager: UserManager | None = None, service_proxy: ServiceProxyManager | None = None, idp: IdentityProvider | None = None, sharing: SharingManager | None = None, ext_publish: ExternalPublishManager | None = None, node_reconciler=None, update_mgr=None, transcription_mgr=None, discovery=None, doorbell_mgr=None, alert_mgr=None, vaultwarden: VaultwardenManager | None = None, email_security: EmailSecurityMonitor | None = None, cloud_backup: CloudBackupManager | None = None, iot: IoTNetworkManager | None = None, wg: WGPeeringManager | None = None, itsm: ITSMManager | None = None, license_mgr: LicenseManager | None = None, mdm: MDMBridgeManager | None = None, job_queue: JobQueue | None = None, net_scan: NetworkScanManager | None = None, key_store: KeyStore | None = None, dlp: DLPManager | None = None, saas_mgr: SaaSManager | None = None, threat_intel: ThreatIntelligenceEngine | None = None, compliance: ComplianceReportEngine | None = None, cam_rec: Any | None = None, wifi_ap: Any | None = None, router: Any | None = None, backup_tracker: Any | None = None, mobile_cam: Any | None = None, sunshine: Any | None = None, msp_mgr: MSPDashboardManager | None = None, msp_portal: MSPPortalManager | None = None, auto_configure: Any | None = None, cam_connect: Any | None = None, grid: Any | None = None, parental: ParentalControlsManager | None = None, backup_nudge: BackupNudgeService | None = None, dns_filter: Any | None = None, local_proxy: Any | None = None, file_sharing: Any | None = None, zfs: Any | None = None, failover: Any | None = None, ups_monitor: Any | None = None, ddns: Any | None = None, speedtest: Any | None = None, dns_verifier: Any | None = None, node_api_token: str = "", webrtc_ice_servers: list[dict] | None = None, supervisor_status_url: str = "", supervisor_status_token: str = "", display_config: Any | None = None, workflow_host: Any | None = None, mobile_enrollment: Any | None = None, component_manager: Any | None = None, cloud_drive_manager: Any | None = None, mesh_sync_manager: Any | None = None, storage_index_manager: Any | None = None, app_registry: Any | None = None, turn_issuer: TurnCredentialIssuer | None = None, mesh_ca_issuer: MeshCaIssuer | None = None, jwt_keypair: Any = None, media_workflow_runtime: Any | None = None, media_router_runtime: tuple[Any, str] | None = None, jellyfin_compat_runtime: Any | None = None, *,
+              media_ticket_keypair: IdentityKeyPair | None = None,
+              media_ticket_public_key: bytes | None = None,
+              media_ticket_previous_public_key: bytes | None = None) -> FastAPI:
     app = FastAPI(title="Ozma Controller", version="0.1.0")
     app.state.jellyfin_compat_runtime = jellyfin_compat_runtime
     if jellyfin_compat_runtime is not None:
@@ -738,6 +737,9 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
                 "provision controller-jwt.key (OZMA_JWT_KEY_FILE) to separate purposes"
             )
     _verify_key = _signing_key.public_key if _signing_key else None
+    _media_tickets = MediaTicketAuthority(
+        _signing_key, media_ticket_keypair, media_ticket_public_key, media_ticket_previous_public_key,
+    )
 
     _graphql_enabled = bool(
         _GRAPHQL_AVAILABLE and _gql_create_router is not None and _graphql_requested()
@@ -1219,12 +1221,10 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         if (
             request.method in {"GET", "HEAD"}
             and re.fullmatch(r"/api/v1/media/offers/[^/]+/content", path)
-            and _verify_key
+            and _media_tickets.public_keys
         ):
             ticket = request.cookies.get(_MEDIA_CONTENT_TICKET_COOKIE, "")
-            claims = verify_jwt(
-                ticket, _verify_key, expected_audience=_MEDIA_CONTENT_TICKET_AUDIENCE,
-            ) if ticket else None
+            claims = _media_tickets.verify(ticket) if ticket else None
             subject = claims.get("sub", "") if claims else ""
             scopes = claims.get("scopes", []) if claims else []
             from urllib.parse import unquote
@@ -1361,7 +1361,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     def _issue_media_content_ticket(
         offer: Any, grant: Any, principal_scope: str, principal_user_id: str,
     ) -> str:
-        if _signing_key is None:
+        if _media_tickets.signer is None:
             raise HTTPException(503, "Media content ticket signing is unavailable")
         offer_id = getattr(offer, "offer_id", None)
         grant_id = getattr(grant, "grant_id", None)
@@ -1383,7 +1383,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         except ValueError:
             raise HTTPException(503, "Media content ticket binding is unavailable") from None
         return _create_media_content_ticket(
-            _signing_key, subject=principal_user_id, claims=claims,
+            _media_tickets.signer, subject=principal_user_id, claims=claims,
         )
 
     def _media_playback_context(request: Request, scope: str):
@@ -2705,7 +2705,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         ctx = _require_scope(request, "read")
         from urllib.parse import quote
         runtime = getattr(app.state, "media_catalog_runtime", None)
-        if runtime is None or _signing_key is None:
+        if runtime is None or _media_tickets.signer is None:
             raise HTTPException(503, "Native media content tickets are not configured")
         index, _adapter, principal_scope, principal_user_id = runtime
         if __package__:
@@ -2775,7 +2775,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         if target is not None and (not isinstance(target, str) or len(target) > 128):
             raise HTTPException(422, "target must be at most 128 characters")
         runtime = getattr(app.state, "media_catalog_runtime", None)
-        if runtime is None or _signing_key is None:
+        if runtime is None or _media_tickets.signer is None:
             raise HTTPException(503, "Granted media playback is not configured")
         index, _adapter, principal_scope, principal_user_id = runtime
         ctx = _require_scope(request, SCOPE_WRITE)
@@ -3215,7 +3215,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             grant_id: str,
             source_revision: str,
         ) -> str:
-            if _signing_key is None:
+            if _media_tickets.signer is None:
                 raise HTTPException(503, "Receiver ticket signing is unavailable")
             try:
                 claims = _media_content_ticket_binding(
@@ -3228,7 +3228,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             except ValueError:
                 raise HTTPException(503, "Media content ticket binding is unavailable") from None
             return _create_media_content_ticket(
-                _signing_key, subject=principal_user_id, claims=claims,
+                _media_tickets.signer, subject=principal_user_id, claims=claims,
             )
 
         app.include_router(build_receiver_router(

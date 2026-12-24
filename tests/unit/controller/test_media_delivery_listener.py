@@ -1,6 +1,6 @@
 """Disposable loopback transport for the existing content route and cookie."""
 
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import replace
 import fcntl
 import re
@@ -20,7 +20,7 @@ from controller.scenarios import ScenarioManager
 from controller.state import AppState
 from controller.transport import IdentityKeyPair
 from .test_content_ticket_binding import (
-    AUDIENCE, SCOPE, USER_ID, _binding, _build_env, _sign_claims,
+    AUDIENCE, SCOPE, USER_ID, _binding, _build_env, _controller, _sign_claims,
 )
 
 pytestmark = pytest.mark.unit
@@ -30,11 +30,10 @@ CONTROL = 'http://127.0.0.1:7380'  # TestClient only; no socket at this address.
 
 def _delivery_app(tmp_path, public_key):
     state = AppState()
-    # build_app captures .public_key at construction. No private key on this app.
     app = api.build_app(
         state, ScenarioManager(tmp_path / 'delivery.json', state),
         auth_config=auth.AuthConfig(enabled=True),
-        jwt_keypair=SimpleNamespace(public_key=public_key),
+        media_ticket_public_key=public_key,
     )
     app.state.media_catalog_runtime = configured_runtime()
     assert app.state.media_catalog_runtime[1] is None
@@ -75,30 +74,25 @@ def _loopback(app):
 
 @pytest.fixture
 def delivery(tmp_path, monkeypatch):
-    env = _build_env(tmp_path, monkeypatch)
-    original = api._create_media_content_ticket
-
-    def sign(controller_key, *, subject, claims):
-        assert controller_key is env.keypair
-        return original(env.media_key, subject=subject, claims=claims)
-
-    monkeypatch.setattr(api, '_create_media_content_ticket', sign)
-    # Replace the verifier between completed requests, keeping the TCP origin.
-    target = SimpleNamespace()
+    media_key = IdentityKeyPair.generate()
+    env = _build_env(tmp_path, monkeypatch, media_ticket_keypair=media_key)
+    env.media_key = media_key
+    target = SimpleNamespace(app=_delivery_app(tmp_path, media_key.public_key))
 
     def rotate():
         env.media_key = IdentityKeyPair.generate()
-        assert env.media_key.public_key != env.keypair.public_key
+        app = _controller(tmp_path, env.keypair, media_ticket_keypair=env.media_key)
+        env.control = stack.enter_context(TestClient(app, base_url=CONTROL))
         target.app = _delivery_app(tmp_path, env.media_key.public_key)
 
     async def listener(scope, receive, send):
         await target.app(scope, receive, send)
 
-    rotate()
     env.rotate = rotate
     env.bearer = 'Bearer ' + auth.create_jwt(env.keypair, ['read'], subject=USER_ID)
     env.issue_path = env.first.url + '-ticket'
-    with TestClient(env.app, base_url=CONTROL) as env.control, _loopback(listener) as env.http:
+    with ExitStack() as stack, _loopback(listener) as env.http:
+        env.control = stack.enter_context(TestClient(env.app, base_url=CONTROL))
         assert env.http.base_url.port != httpx.URL(CONTROL).port
         yield env
 
@@ -216,7 +210,7 @@ def test_listener_credentials_and_cookie_scope(delivery):
     cookie = next(iter(env.http.cookies.jar))
     assert not cookie.domain_specified and cookie.path == url
     assert env.http.get(url).status_code == 200
-    assert env.control.get(url).status_code == 401
+    assert env.control.get(url).status_code == 200
     assert env.control.post(env.issue_path, headers={'Authorization': 'Bearer ' + ticket}).status_code == 401
     for path in (env.second.url, env.issue_path, 'http://localhost:7380' + url):
         assert 'cookie' not in env.http.build_request('GET', path).headers

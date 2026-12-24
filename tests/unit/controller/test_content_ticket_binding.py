@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 
 import controller.api as api_module
 from controller.api import build_app
-from controller.auth import AuthConfig, create_jwt, verify_jwt
+from controller.auth import AuthConfig, create_jwt, hash_password, verify_jwt
 from controller.delivery_offers import (
     DeliveryOffer,
     OfferEvidence,
@@ -87,7 +87,14 @@ def _issue_ticket(client: TestClient, keypair: IdentityKeyPair, offer_id: str):
     return response
 
 
-def _build_env(tmp_path, monkeypatch):
+def _controller(tmp_path, keypair, **ticket_keys):
+    state = AppState()
+    return build_app(
+        state, ScenarioManager(tmp_path / "scenarios.json", state),
+        auth_config=AuthConfig(enabled=True), jwt_keypair=keypair, **ticket_keys,
+    )
+
+def _build_env(tmp_path, monkeypatch, **ticket_keys):
     root = tmp_path / "library"
     root.mkdir()
     index_path = tmp_path / "media.sqlite"
@@ -187,13 +194,7 @@ def _build_env(tmp_path, monkeypatch):
     ):
         monkeypatch.delenv(name, raising=False)
     keypair = IdentityKeyPair.generate()
-    state = AppState()
-    app = build_app(
-        state,
-        ScenarioManager(tmp_path / "scenarios.json", state),
-        auth_config=AuthConfig(enabled=True),
-        jwt_keypair=keypair,
-    )
+    app = _controller(tmp_path, keypair, **ticket_keys)
     app.state.test_jwt_keypair = keypair
     return SimpleNamespace(
         app=app,
@@ -207,6 +208,78 @@ def _build_env(tmp_path, monkeypatch):
         second=records["second"],
     )
 
+
+def test_media_keys_rotate_independently_of_login_and_grant(tmp_path, monkeypatch):
+    previous = IdentityKeyPair.generate()
+    current = IdentityKeyPair.generate()
+    env = _build_env(tmp_path, monkeypatch, media_ticket_keypair=previous)
+    url = env.first.url
+    with env.client as client:
+        old = _issue_ticket(client, env.keypair, env.first.offer.offer_id).cookies['ozma_media_content']
+
+    with TestClient(_controller(
+        tmp_path, env.keypair, media_ticket_keypair=current,
+        media_ticket_previous_public_key=previous.public_key,
+    )) as client:
+        new = _issue_ticket(client, env.keypair, env.first.offer.offer_id).cookies['ozma_media_content']
+        assert verify_jwt(new, current.public_key, expected_audience=AUDIENCE)
+        assert not verify_jwt(new, previous.public_key, expected_audience=AUDIENCE)
+        for ticket in (old, new):
+            assert _cookie_request(client, 'GET', url, ticket).status_code == 200
+        for key in (current, previous):
+            login = create_jwt(key, ['read'], subject=USER_ID)
+            assert client.get('/api/v1/users/me', headers={'Authorization': 'Bearer ' + login}).status_code == 401
+        wrong = _sign_claims(env.keypair, extra=_binding(env.first))
+        assert _cookie_request(client, 'GET', url, wrong).status_code == 401
+
+    with TestClient(_controller(tmp_path, env.keypair, media_ticket_keypair=current)) as client:
+        assert _cookie_request(client, 'GET', url, old).status_code == 401
+        assert _cookie_request(client, 'GET', url, new).status_code == 200
+        assert env.index.revoke_offer_grant(SCOPE, env.first.grant.grant_id)
+        assert _cookie_request(client, 'GET', url, new).status_code == 404
+
+def test_login_uses_only_controller_signer(tmp_path):
+    state = AppState()
+    login, media = IdentityKeyPair.generate(), IdentityKeyPair.generate()
+    app = build_app(
+        state, ScenarioManager(tmp_path / 'scenarios.json', state),
+        auth_config=AuthConfig(enabled=True, password_hash=hash_password('synthetic')),
+        jwt_keypair=login, media_ticket_keypair=media,
+    )
+    with TestClient(app) as client:
+        response = client.post('/api/v1/auth/token', json={'password': 'synthetic'})
+        assert response.status_code == 200
+        token = response.json()['token']
+        assert verify_jwt(token, login.public_key)['sub'] == 'admin'
+        assert verify_jwt(token, media.public_key) is None
+
+def test_public_only_media_verifier_cannot_issue(tmp_path, monkeypatch):
+    media = IdentityKeyPair.generate()
+    env = _build_env(tmp_path, monkeypatch, media_ticket_public_key=media.public_key)
+    with env.client as client:
+        ticket = _sign_claims(media, extra=_binding(env.first))
+        assert _cookie_request(client, 'GET', env.first.url, ticket).status_code == 200
+        bearer = create_jwt(env.keypair, ['read'], subject=USER_ID)
+        response = client.post(env.first.url + '-ticket', headers={'Authorization': 'Bearer ' + bearer})
+        assert response.status_code == 503
+        assert not response.cookies
+
+def test_invalid_media_authority_fails_at_build(tmp_path):
+    login = IdentityKeyPair.generate()
+    media = IdentityKeyPair.generate()
+    for settings in (
+        dict(media_ticket_keypair=login),
+        dict(media_ticket_keypair=False),
+        dict(media_ticket_keypair=replace(media, private_key=login.private_key[:32] + media.public_key)),
+        dict(media_ticket_public_key=login.public_key),
+        dict(media_ticket_public_key=b'\x00' * 32),
+        dict(media_ticket_previous_public_key=media.public_key),
+        dict(media_ticket_keypair=media, media_ticket_public_key=media.public_key),
+        *(dict(media_ticket_keypair=media, media_ticket_previous_public_key=key)
+          for key in (login.public_key, media.public_key, b'', media.private_key)),
+    ):
+        with pytest.raises(ValueError, match='(?i)media ticket'):
+            _controller(tmp_path, login, **settings)
 
 def test_content_ticket_issues_exact_binding_claims_and_scoped_cookie(
     tmp_path, monkeypatch,
