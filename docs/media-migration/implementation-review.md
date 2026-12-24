@@ -37,7 +37,8 @@ current separation between read-only media discovery and voice-owned work.
 1. Review the candidate's inventory hash, scopes, library edge and provider
    decisions. Resolve remaining owner disagreements before replacing generated
    outputs. Record approvals against the exact reviewed revisions.
-2. Obtain the B1 handoff identifying the supported host and core contracts.
+2. Review the [B1 inputs and open decisions](b1-review.md) and obtain the
+   handoff identifying the supported host and core contracts.
    The standalone Rust parity crate is an offline comparison tool.
 3. Qualify the isolated Rust worker against the same reference corpus. Shadow
    reads only, with no duplicate playback, provider requests or progress writes.

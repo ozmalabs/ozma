@@ -568,6 +568,11 @@
             "title": "Codec",
             "type": "string"
           },
+          "gpu_index": {
+            "default": 0,
+            "title": "Gpu Index",
+            "type": "integer"
+          },
           "hw_accel": {
             "default": "auto",
             "title": "Hw Accel",
@@ -26100,6 +26105,1727 @@
           }
         },
         "summary": "Mdm Sync"
+      }
+    },
+    "/api/v1/media/acquisitions": {
+      "get": {
+        "operationId": "list_media_acquisitions_api_v1_media_acquisitions_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response List Media Acquisitions Api V1 Media Acquisitions Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Media Acquisitions"
+      }
+    },
+    "/api/v1/media/catalog/artwork/{entity_type}/{entity_id}/{image_type}/{image_index}": {
+      "get": {
+        "description": "Serve a current migrated artwork asset from the private content store.",
+        "operationId": "get_migrated_media_artwork_api_v1_media_catalog_artwork__entity_type___entity_id___image_type___image_index__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entity_type",
+            "required": true,
+            "schema": {
+              "title": "Entity Type",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "entity_id",
+            "required": true,
+            "schema": {
+              "title": "Entity Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "image_type",
+            "required": true,
+            "schema": {
+              "title": "Image Type",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "image_index",
+            "required": true,
+            "schema": {
+              "title": "Image Index",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Migrated Media Artwork"
+      }
+    },
+    "/api/v1/media/catalog/browse": {
+      "get": {
+        "description": "List a bounded provider view without requiring a search term.",
+        "operationId": "browse_media_catalog_api_v1_media_catalog_browse_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Browse Media Catalog Api V1 Media Catalog Browse Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Browse Media Catalog"
+      }
+    },
+    "/api/v1/media/catalog/collections": {
+      "get": {
+        "description": "List imported Jellyfin collections for the authenticated viewer.",
+        "operationId": "list_media_catalog_collections_api_v1_media_catalog_collections_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response List Media Catalog Collections Api V1 Media Catalog Collections Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Media Catalog Collections"
+      }
+    },
+    "/api/v1/media/catalog/collections/{collection_id}/members": {
+      "get": {
+        "description": "Read one bounded page of ordered, viewer-scoped collection members.",
+        "operationId": "get_media_catalog_collection_members_api_v1_media_catalog_collections__collection_id__members_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "collection_id",
+            "required": true,
+            "schema": {
+              "title": "Collection Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Media Catalog Collection Members Api V1 Media Catalog Collections  Collection Id  Members Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Media Catalog Collection Members"
+      }
+    },
+    "/api/v1/media/catalog/identity-candidates/{media_type}/{namespace}/{external_id}": {
+      "get": {
+        "description": "List scoped catalog rows that would share a proposed external work identity.",
+        "operationId": "find_media_catalog_identity_candidates_api_v1_media_catalog_identity_candidates__media_type___namespace___external_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "media_type",
+            "required": true,
+            "schema": {
+              "title": "Media Type",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "namespace",
+            "required": true,
+            "schema": {
+              "title": "Namespace",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "external_id",
+            "required": true,
+            "schema": {
+              "title": "External Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Find Media Catalog Identity Candidates Api V1 Media Catalog Identity Candidates  Media Type   Namespace   External Id  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Find Media Catalog Identity Candidates"
+      }
+    },
+    "/api/v1/media/catalog/items/{provider}/{provider_item_id}": {
+      "get": {
+        "description": "Read one fresh provider item in the caller's bound catalog scope.",
+        "operationId": "get_media_catalog_item_api_v1_media_catalog_items__provider___provider_item_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "title": "Provider",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "provider_item_id",
+            "required": true,
+            "schema": {
+              "title": "Provider Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Media Catalog Item Api V1 Media Catalog Items  Provider   Provider Item Id  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Media Catalog Item"
+      }
+    },
+    "/api/v1/media/catalog/items/{provider}/{provider_item_id}/identity": {
+      "put": {
+        "description": "Explicitly link one native asset to a reviewed external work ID.",
+        "operationId": "review_media_catalog_identity_api_v1_media_catalog_items__provider___provider_item_id__identity_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "title": "Provider",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "provider_item_id",
+            "required": true,
+            "schema": {
+              "title": "Provider Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Body",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Review Media Catalog Identity Api V1 Media Catalog Items  Provider   Provider Item Id  Identity Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Review Media Catalog Identity"
+      }
+    },
+    "/api/v1/media/catalog/items/{provider}/{provider_item_id}/metadata": {
+      "put": {
+        "description": "Save explicit viewer-scoped local metadata corrections.",
+        "operationId": "update_media_catalog_metadata_api_v1_media_catalog_items__provider___provider_item_id__metadata_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "title": "Provider",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "provider_item_id",
+            "required": true,
+            "schema": {
+              "title": "Provider Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Body",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Update Media Catalog Metadata Api V1 Media Catalog Items  Provider   Provider Item Id  Metadata Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Media Catalog Metadata"
+      }
+    },
+    "/api/v1/media/catalog/library-access": {
+      "get": {
+        "description": "Read the imported Jellyfin folder policy for the authenticated viewer.",
+        "operationId": "get_media_catalog_library_access_api_v1_media_catalog_library_access_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Media Catalog Library Access Api V1 Media Catalog Library Access Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Media Catalog Library Access"
+      }
+    },
+    "/api/v1/media/catalog/search": {
+      "get": {
+        "description": "Search the configured user's provider catalog with bounded pages.",
+        "operationId": "search_media_catalog_api_v1_media_catalog_search_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Search Media Catalog Api V1 Media Catalog Search Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Search Media Catalog"
+      }
+    },
+    "/api/v1/media/continue-watching": {
+      "get": {
+        "description": "List viewer-bound continue-watching items with no-store caching.",
+        "operationId": "list_media_continue_watching_api_v1_media_continue_watching_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response List Media Continue Watching Api V1 Media Continue Watching Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Media Continue Watching"
+      }
+    },
+    "/api/v1/media/control": {
+      "post": {
+        "operationId": "control_media_router_api_v1_media_control_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Body",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Control Media Router Api V1 Media Control Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Control Media Router"
+      }
+    },
+    "/api/v1/media/discovery/seerr": {
+      "get": {
+        "description": "Search exact Seerr movie matches without submitting a request.",
+        "operationId": "search_seerr_media_api_v1_media_discovery_seerr_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Search Seerr Media Api V1 Media Discovery Seerr Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Search Seerr Media"
+      }
+    },
+    "/api/v1/media/health": {
+      "get": {
+        "operationId": "media_router_health_api_v1_media_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Media Router Health Api V1 Media Health Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Media Router Health"
+      }
+    },
+    "/api/v1/media/hls-jobs/{job_id}": {
+      "get": {
+        "description": "Read one HLS preparation job under the exact bound viewer grant.",
+        "operationId": "get_media_hls_job_api_v1_media_hls_jobs__job_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Media Hls Job"
+      }
+    },
+    "/api/v1/media/hls/{session_id}": {
+      "delete": {
+        "description": "Close one HLS session owned by the authenticated media principal.",
+        "operationId": "close_media_hls_session_api_v1_media_hls__session_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Close Media Hls Session"
+      }
+    },
+    "/api/v1/media/hls/{session_id}/{asset_path}": {
+      "get": {
+        "description": "Serve only session playlist/segment names under the exact viewer grant.",
+        "operationId": "serve_media_hls_asset_api_v1_media_hls__session_id___asset_path__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "asset_path",
+            "required": true,
+            "schema": {
+              "title": "Asset Path",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Serve Media Hls Asset"
+      }
+    },
+    "/api/v1/media/movie-watches": {
+      "get": {
+        "operationId": "list_media_movie_watches_api_v1_media_movie_watches_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response List Media Movie Watches Api V1 Media Movie Watches Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Media Movie Watches"
+      }
+    },
+    "/api/v1/media/movie-watches/{watch_id}/cancel": {
+      "post": {
+        "operationId": "cancel_media_movie_watch_api_v1_media_movie_watches__watch_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "watch_id",
+            "required": true,
+            "schema": {
+              "title": "Watch Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Cancel Media Movie Watch Api V1 Media Movie Watches  Watch Id  Cancel Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Media Movie Watch"
+      }
+    },
+    "/api/v1/media/offers/select": {
+      "get": {
+        "description": "Choose a fresh ready rendition under the configured viewer grant.",
+        "operationId": "select_media_offer_api_v1_media_offers_select_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Select Media Offer Api V1 Media Offers Select Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Select Media Offer"
+      }
+    },
+    "/api/v1/media/offers/{offer_id}/content": {
+      "get": {
+        "description": "Probe or serve a fresh viewer-granted media file with byte ranges.",
+        "operationId": "deliver_media_offer_api_v1_media_offers__offer_id__content_get_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "offer_id",
+            "required": true,
+            "schema": {
+              "title": "Offer Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Deliver Media Offer"
+      },
+      "head": {
+        "description": "Probe or serve a fresh viewer-granted media file with byte ranges.",
+        "operationId": "deliver_media_offer_api_v1_media_offers__offer_id__content_get_head",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "offer_id",
+            "required": true,
+            "schema": {
+              "title": "Offer Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Deliver Media Offer"
+      }
+    },
+    "/api/v1/media/offers/{offer_id}/content-ticket": {
+      "post": {
+        "description": "Set a short-lived path-scoped cookie for native media delivery.",
+        "operationId": "issue_media_content_ticket_api_v1_media_offers__offer_id__content_ticket_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "offer_id",
+            "required": true,
+            "schema": {
+              "title": "Offer Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Issue Media Content Ticket"
+      }
+    },
+    "/api/v1/media/offers/{offer_id}/hls": {
+      "post": {
+        "description": "Create/resume HLS synchronously, or queue a bounded job for Prefer: respond-async.",
+        "operationId": "create_media_hls_session_api_v1_media_offers__offer_id__hls_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "offer_id",
+            "required": true,
+            "schema": {
+              "title": "Offer Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Media Hls Session"
+      }
+    },
+    "/api/v1/media/offers/{offer_id}/play": {
+      "post": {
+        "description": "Play a ready viewer-granted offer on Kodi through native delivery.",
+        "operationId": "play_granted_media_offer_api_v1_media_offers__offer_id__play_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "offer_id",
+            "required": true,
+            "schema": {
+              "title": "Offer Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Body",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Play Granted Media Offer Api V1 Media Offers  Offer Id  Play Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Play Granted Media Offer"
+      }
+    },
+    "/api/v1/media/offers/{offer_id}/tracks": {
+      "get": {
+        "description": "Return probed track choices only for the caller's verified ready offer.",
+        "operationId": "get_media_offer_tracks_api_v1_media_offers__offer_id__tracks_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "offer_id",
+            "required": true,
+            "schema": {
+              "title": "Offer Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Media Offer Tracks Api V1 Media Offers  Offer Id  Tracks Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Media Offer Tracks"
+      }
+    },
+    "/api/v1/media/optimization-policies": {
+      "get": {
+        "description": "List offline optimization rules for the bound viewer only.",
+        "operationId": "list_media_optimization_policies_api_v1_media_optimization_policies_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response List Media Optimization Policies Api V1 Media Optimization Policies Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Media Optimization Policies"
+      }
+    },
+    "/api/v1/media/optimization-policies/{policy_id}": {
+      "put": {
+        "description": "Create or compare-and-swap one viewer-scoped optimization policy.",
+        "operationId": "put_media_optimization_policy_api_v1_media_optimization_policies__policy_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "policy_id",
+            "required": true,
+            "schema": {
+              "title": "Policy Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Put Media Optimization Policy Api V1 Media Optimization Policies  Policy Id  Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Media Optimization Policy"
+      }
+    },
+    "/api/v1/media/placement-jobs": {
+      "get": {
+        "description": "List copy progress for the caller's configured viewer scope.",
+        "operationId": "list_media_placement_jobs_api_v1_media_placement_jobs_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response List Media Placement Jobs Api V1 Media Placement Jobs Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Media Placement Jobs"
+      }
+    },
+    "/api/v1/media/placement-jobs/{job_id}/cancel": {
+      "post": {
+        "description": "Cancel an unstarted or cleanly failed copy in the caller's viewer scope.",
+        "operationId": "cancel_media_placement_job_api_v1_media_placement_jobs__job_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Cancel Media Placement Job Api V1 Media Placement Jobs  Job Id  Cancel Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Media Placement Job"
+      }
+    },
+    "/api/v1/media/placement-policies": {
+      "get": {
+        "description": "List desired media placement rules for the bound viewer only.",
+        "operationId": "list_media_placement_policies_api_v1_media_placement_policies_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response List Media Placement Policies Api V1 Media Placement Policies Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Media Placement Policies"
+      }
+    },
+    "/api/v1/media/placement-policies/{policy_id}": {
+      "put": {
+        "description": "Create or compare-and-swap one scoped working-set policy.",
+        "operationId": "put_media_placement_policy_api_v1_media_placement_policies__policy_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "policy_id",
+            "required": true,
+            "schema": {
+              "title": "Policy Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Put Media Placement Policy Api V1 Media Placement Policies  Policy Id  Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Media Placement Policy"
+      }
+    },
+    "/api/v1/media/play": {
+      "post": {
+        "operationId": "play_media_router_api_v1_media_play_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Body",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Play Media Router Api V1 Media Play Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Play Media Router"
+      }
+    },
+    "/api/v1/media/playback": {
+      "get": {
+        "description": "Read one authorized observed playback state without its lease token.",
+        "operationId": "read_media_playback_session_api_v1_media_playback_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Read Media Playback Session Api V1 Media Playback Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Read Media Playback Session"
+      }
+    },
+    "/api/v1/media/playback/event": {
+      "post": {
+        "description": "Record one strictly sequenced owner-observed playback event.",
+        "operationId": "record_media_playback_event_api_v1_media_playback_event_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Record Media Playback Event Api V1 Media Playback Event Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Record Media Playback Event"
+      }
+    },
+    "/api/v1/media/playback/open": {
+      "post": {
+        "description": "Open one exclusive, short-lived playback owner lease for a viewer.",
+        "operationId": "open_media_playback_session_api_v1_media_playback_open_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Open Media Playback Session Api V1 Media Playback Open Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Open Media Playback Session"
+      }
+    },
+    "/api/v1/media/progress": {
+      "get": {
+        "description": "Read playback state only within the caller's configured media principal.",
+        "operationId": "get_media_playback_progress_api_v1_media_progress_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Media Playback Progress Api V1 Media Progress Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Media Playback Progress"
+      },
+      "post": {
+        "description": "Save progress derived from an authenticated HLS session or direct offer.",
+        "operationId": "save_media_playback_progress_api_v1_media_progress_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Save Media Playback Progress Api V1 Media Progress Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Save Media Playback Progress"
+      }
+    },
+    "/api/v1/media/search": {
+      "get": {
+        "operationId": "search_media_router_api_v1_media_search_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Search Media Router Api V1 Media Search Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Search Media Router"
+      }
+    },
+    "/api/v1/media/watchlist": {
+      "delete": {
+        "operationId": "remove_media_watchlist_entry_api_v1_media_watchlist_delete",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "title": "Response Remove Media Watchlist Entry Api V1 Media Watchlist Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Remove Media Watchlist Entry"
+      },
+      "get": {
+        "operationId": "list_media_watchlist_api_v1_media_watchlist_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response List Media Watchlist Api V1 Media Watchlist Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Media Watchlist"
+      },
+      "post": {
+        "operationId": "add_media_watchlist_entry_api_v1_media_watchlist_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Add Media Watchlist Entry"
+      }
+    },
+    "/api/v1/media/workflows/jobs": {
+      "get": {
+        "operationId": "list_media_workflow_jobs_api_v1_media_workflows_jobs_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "State"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response List Media Workflow Jobs Api V1 Media Workflows Jobs Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Media Workflow Jobs"
+      },
+      "post": {
+        "operationId": "create_media_workflow_job_api_v1_media_workflows_jobs_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Body",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Create Media Workflow Job Api V1 Media Workflows Jobs Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Media Workflow Job"
+      }
+    },
+    "/api/v1/media/workflows/jobs/{job_id}": {
+      "get": {
+        "operationId": "get_media_workflow_job_api_v1_media_workflows_jobs__job_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Media Workflow Job Api V1 Media Workflows Jobs  Job Id  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Media Workflow Job"
+      }
+    },
+    "/api/v1/media/workflows/jobs/{job_id}/cancel": {
+      "post": {
+        "operationId": "cancel_media_workflow_job_api_v1_media_workflows_jobs__job_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Cancel Media Workflow Job Api V1 Media Workflows Jobs  Job Id  Cancel Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Media Workflow Job"
+      }
+    },
+    "/api/v1/media/workflows/jobs/{job_id}/dispatch": {
+      "post": {
+        "operationId": "dispatch_media_workflow_job_api_v1_media_workflows_jobs__job_id__dispatch_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Dispatch Media Workflow Job Api V1 Media Workflows Jobs  Job Id  Dispatch Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Dispatch Media Workflow Job"
+      }
+    },
+    "/api/v1/media/workflows/jobs/{job_id}/reconsider": {
+      "post": {
+        "operationId": "reconsider_media_workflow_conflict_api_v1_media_workflows_jobs__job_id__reconsider_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Body",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Reconsider Media Workflow Conflict Api V1 Media Workflows Jobs  Job Id  Reconsider Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reconsider Media Workflow Conflict"
+      }
+    },
+    "/api/v1/media/workflows/jobs/{job_id}/resume": {
+      "post": {
+        "operationId": "resume_media_workflow_job_api_v1_media_workflows_jobs__job_id__resume_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Resume Media Workflow Job Api V1 Media Workflows Jobs  Job Id  Resume Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Resume Media Workflow Job"
       }
     },
     "/api/v1/meeting/status": {
