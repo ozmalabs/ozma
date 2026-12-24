@@ -1,6 +1,7 @@
 """Emit a disposable media egress policy fragment on stdout, offline."""
 
 import argparse
+import hashlib
 import ipaddress
 import json
 from pathlib import Path
@@ -102,21 +103,55 @@ def synthetic_policy():
     }}
 
 
+def candidate_policy(path, config):
+    """Project only the two reviewed grants onto the pinned candidate bytes."""
+    if __package__:
+        from .review_media_inventory import CANDIDATE_POLICY
+    else:
+        # The admission harness runs with Python isolated mode (-I).
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from review_media_inventory import CANDIDATE_POLICY
+
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("expected a regular candidate policy")
+    raw = path.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != CANDIDATE_POLICY:
+        raise ValueError("unreviewed candidate policy")
+    policy = json.loads(raw, object_pairs_hook=_unique)
+    ticket = ["media.offers.offer_id.content-ticket.read"]
+    if ("egress_profiles" in policy or "set_cookie_names" in policy
+            or policy.get("set_cookie") != {"media": ticket}
+            or policy.get("set_cookie_insecure") != {"media": ticket}):
+        raise ValueError("unexpected existing grants")
+    policy.update(compile_policy(config))
+    policy["set_cookie_names"] = {"media": ["ozma_media_content"]}
+    return policy
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--config", type=Path, action="append", help="endpoint-only JSON file")
     source.add_argument("--synthetic", action="store_true", help="fixed .invalid Host fixtures")
+    parser.add_argument("--candidate-policy", type=Path, action="append",
+                        help="with --config, emit a complete provisional policy from the pinned input")
     args = parser.parse_args()
     if args.synthetic:
+        if args.candidate_policy:
+            parser.error("--candidate-policy requires --config")
         policy = synthetic_policy()
     else:
         try:
             path, = args.config
-            policy = compile_policy(path.read_text(encoding="utf-8"))
+            config = path.read_text(encoding="utf-8")
+            if args.candidate_policy:
+                candidate, = args.candidate_policy
+                policy = candidate_policy(candidate, config)
+            else:
+                policy = compile_policy(config)
         except (OSError, ValueError, RecursionError):
             # JSON and address parser errors may include rejected credentials.
-            print("Expected one readable, valid media endpoint configuration.", file=sys.stderr)
+            print("Invalid endpoint configuration or candidate policy.", file=sys.stderr)
             return 2
     print(json.dumps(policy, sort_keys=True, indent=2))
     return 0

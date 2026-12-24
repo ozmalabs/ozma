@@ -1,0 +1,307 @@
+// SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
+//! In-process, test-only dispatch of the progress POST corpus.
+use super::{capture_fixture, post, progress_rows, seeded, Fixture, Scratch, ShadowAuthDescriptor};
+use async_trait::async_trait;
+use axum::{
+    body::{to_bytes, Body},
+    extract::ConnectInfo,
+    http::Request,
+    Router,
+};
+use ozma_capability::{
+    capability::{Capability, Cx, HandlerError, HttpRequest, HttpResponse},
+    edge::Edge,
+    host::{Host, HostConfig, NoCoreService},
+    manifest::{ManifestDocument, Method},
+    scopes::Scope,
+    signing::{sign_with_seed, ManifestKey, ManifestVerifier},
+};
+use ozma_controller::{
+    config::ErrorProfile,
+    edge::{ConnInfo, ControllerEdge, CoreAuthEdge, SplitEdge},
+    legacy,
+    selection::{Gate, Implementation, RouteTable},
+};
+use ozma_controller_auth::{
+    authn::{AuthConfig, CoreAuth, NodeTokens},
+    edge::CoreEdge,
+    legacy_policy,
+    sessions::SessionStore,
+    users::UserStore,
+    CoreAuthenticator,
+};
+use ozma_controller_keystore::{revocation::RevocationList, JwtKeyRing, KeyPaths};
+use serde_json::{json, Value};
+use std::{
+    fs,
+    sync::{Arc, Mutex},
+};
+use tower::ServiceExt;
+
+const PATH: &str = "/api/v1/media/progress";
+const ROUTE: &str = "media.progress.write";
+
+struct Progress {
+    db: Arc<Scratch>,
+    // One clock value per request. Consumption also witnesses dispatch.
+    now: Mutex<Option<String>>,
+}
+
+#[async_trait]
+impl Capability for Progress {
+    async fn http(&self, request: HttpRequest, _: Cx) -> Result<HttpResponse, HandlerError> {
+        assert_eq!(request.route, ROUTE);
+        assert_eq!(request.path, PATH);
+        assert_eq!(request.method, Method::Post);
+        assert!(request.header("authorization").is_none());
+        assert!(request
+            .header("x-ozma-legacy-credential-authorization")
+            .is_none());
+        let ctx = request.context;
+        assert!(ctx.credential.is_none() && ctx.credentials.is_none());
+        let principal = ctx.principal.expect("authenticated route");
+        let auth: ShadowAuthDescriptor = serde_json::from_value(json!({
+            "principal_kind": principal.kind, "principal_id": principal.id,
+            "auth_method": ctx.auth_method, "scopes": ctx.scopes,
+        }))
+        .unwrap();
+        let bytes = request.body.bytes().await.unwrap();
+        let now = self
+            .now
+            .lock()
+            .unwrap()
+            .take()
+            .expect("unexpected dispatch");
+        let mut db = self.db.open();
+        db.pragma_update(None, "foreign_keys", true).unwrap();
+        let result = post(
+            &mut db,
+            Some(&auth),
+            std::str::from_utf8(&bytes).unwrap(),
+            &now,
+        );
+        Ok(HttpResponse::json(result.status, &result.body))
+    }
+}
+
+struct NoNodes;
+impl NodeTokens for NoNodes {
+    fn find_by_token(&self, _: &str) -> Option<String> {
+        None
+    }
+}
+
+async fn router(progress: Arc<Progress>) -> (Router, CoreAuth) {
+    let media: Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../capabilities/media/manifest.json"
+    )))
+    .unwrap();
+    let route = media["manifest"]["routes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["id"] == ROUTE)
+        .unwrap();
+    assert_eq!(route["scope"], "write");
+    let mut doc = ManifestDocument::from_value(json!({
+        "schema": "org.ozma.controller-capability/1",
+        "manifest": {
+            "id": "probe", "version": "1.0.0", "contract": {"major": 1, "minor": 6},
+            "implementation": "rust-inproc", "origin": {"kind": "in-tree"}, "entrypoint": "probe",
+            "provides": [{"contract": "org.ozma.controller.probe", "major": 1, "minor": 0}],
+            "requires": [], "resources": [], "routes": [route], "events": {"publish": [], "subscribe": []},
+            "dispatch": {"template": {"id": "controller.probe", "revision": "1"}, "instance_key": "singleton"},
+            "lifecycle": {"health_timeout_ms": 2000, "drain_timeout_ms": 500}
+        },
+        "signatures": [{"algorithm": "ed25519", "key_id": "placeholder", "signature": "00"}]
+    })).unwrap();
+    doc.signatures.clear();
+    let public_key = sign_with_seed(&mut doc, "ml-dsa-65", "progress-test", &[42; 32]).unwrap();
+    let verifier = ManifestVerifier::default_policy(&[ManifestKey {
+        algorithm: "ml-dsa-65".into(),
+        key_id: "progress-test".into(),
+        public_key,
+    }])
+    .unwrap();
+    let host = Host::new(
+        HostConfig::new(legacy::media_abi16_descriptor()),
+        verifier,
+        Arc::new(NoCoreService),
+    );
+    let ticket = host.admit(&doc).unwrap();
+    host.attach_in_process_at(&ticket, progress.clone(), 6);
+    host.activate(&ticket).await.unwrap();
+    assert_eq!(host.negotiated_minor("probe", ticket.generation), Some(6));
+
+    let dir = &progress.db.0;
+    let users = dir.join("users.json");
+    fs::write(
+        &users,
+        json!({"users": [
+            {"id":"fixture-user-1", "username":"first", "role":"owner"},
+            {"id":"fixture-user-2", "username":"second", "role":"member"}
+        ]})
+        .to_string(),
+    )
+    .unwrap();
+    let keys = KeyPaths::in_dir(&dir.join("keys"));
+    let auth = CoreAuth::new(
+        AuthConfig {
+            enabled: true,
+            ..Default::default()
+        },
+        Arc::new(UserStore::open(users)),
+        Arc::new(JwtKeyRing::open(&keys).unwrap()),
+        Arc::new(RevocationList::open(keys.jwt_revocations()).unwrap()),
+        Arc::new(SessionStore::new(60)),
+        Arc::new(NoNodes),
+    );
+    let edge = Edge::new(host, Arc::new(CoreAuthenticator(auth.clone())));
+    let legacy = legacy::document(&legacy::launcher_digest())
+        .unwrap()
+        .manifest;
+    let gate = Arc::new(Gate::default());
+    gate.open(Implementation::RustInproc);
+    let controller = ControllerEdge {
+        core_auth: CoreAuthEdge {
+            prepare: CoreEdge::new(
+                auth.clone(),
+                legacy_policy::routes(legacy::ROUTE_TIMEOUT_MS),
+                legacy.routes.clone(),
+            ),
+            local_login: None,
+        },
+        split: Some(SplitEdge {
+            gates: Arc::new([("probe".to_owned(), gate)].into()),
+            routes: Arc::new(RouteTable::new(
+                vec![ticket.manifest.clone()],
+                Arc::new(legacy),
+            )),
+            auth: edge.auth.clone(),
+            profile: ErrorProfile::Legacy,
+            cors: Default::default(),
+        }),
+        edge,
+    };
+    (controller.router(), auth)
+}
+
+async fn send(router: &Router, token: Option<&str>, raw: &str) -> (u16, Value) {
+    let mut request = Request::post(PATH)
+        .extension(ConnectInfo(ConnInfo {
+            peer: "127.0.0.1:44000".parse().unwrap(),
+            local: None,
+        }))
+        .header("content-type", "application/json")
+        .header(
+            "x-ozma-legacy-credential-authorization",
+            "Bearer forged-carrier",
+        );
+    if let Some(token) = token {
+        request = request.header("authorization", format!("Bearer {token}"));
+    }
+    let response = router
+        .clone()
+        .oneshot(request.body(Body::from(raw.to_owned())).unwrap())
+        .await
+        .unwrap();
+    let status = response.status().as_u16();
+    let bytes = to_bytes(response.into_body(), 65536).await.unwrap();
+    (status, serde_json::from_slice(&bytes).unwrap())
+}
+
+#[tokio::test]
+async fn failed_commit_is_not_acknowledged_or_replayed_by_host() {
+    let fixture = capture_fixture();
+    let db = Arc::new(seeded(&fixture).0);
+    let progress = Arc::new(Progress {
+        db: db.clone(),
+        now: Mutex::new(None),
+    });
+    let (router, auth) = router(progress.clone()).await;
+    let token = auth.issue("fixture-user-1", &[Scope::Write]);
+    let case = fixture
+        .cases
+        .iter()
+        .find(|c| c.name == "insert below threshold")
+        .unwrap();
+    let before = progress_rows(&db.open());
+    // A deferred violation surfaces only when the writer attempts to commit.
+    db.open()
+        .execute_batch(
+            "CREATE TABLE absent_parent(id INTEGER PRIMARY KEY);
+         CREATE TABLE audit(id INTEGER REFERENCES absent_parent(id) DEFERRABLE INITIALLY DEFERRED);
+         CREATE TRIGGER reject_insert AFTER INSERT ON media_playback_progress
+         BEGIN INSERT INTO audit VALUES(1); END;",
+        )
+        .unwrap();
+    *progress.now.lock().unwrap() = Some(case.now.clone());
+    let (status, _) = send(&router, Some(&token), &case.raw).await;
+    assert_eq!(status, 500);
+    assert!(progress.now.lock().unwrap().is_none());
+    assert_eq!(progress_rows(&db.open()), before);
+    db.open()
+        .execute_batch("DROP TRIGGER reject_insert")
+        .unwrap();
+    // Only a fresh request after confirming rollback may commit the write.
+    *progress.now.lock().unwrap() = Some(case.now.clone());
+    assert_eq!(
+        send(&router, Some(&token), &case.raw).await,
+        (case.status, case.body.clone())
+    );
+    assert_eq!(progress_rows(&db.open()), case.rows);
+}
+
+#[tokio::test]
+async fn authenticated_progress_post_matches_python() {
+    let fixture: Fixture = capture_fixture();
+    let db = Arc::new(seeded(&fixture).0);
+    let rows = || progress_rows(&db.open());
+    let progress = Arc::new(Progress {
+        db: db.clone(),
+        now: Mutex::new(None),
+    });
+    let (router, auth) = router(progress.clone()).await;
+
+    // Preserve the claims but invalidate the signature on a real writer JWT.
+    let mut invalid = auth.issue("fixture-user-1", &[Scope::Write]);
+    let i = invalid.rfind('.').unwrap() + 1;
+    invalid.replace_range(
+        i..i + 1,
+        if invalid.as_bytes()[i] == b'A' {
+            "B"
+        } else {
+            "A"
+        },
+    );
+    let valid = fixture.cases.iter().find(|c| c.status == 200).unwrap();
+    let before = rows();
+    for (token, status, dispatched) in [
+        (invalid, 401, false),
+        (auth.issue("fixture-user-1", &[Scope::Read]), 403, false),
+        (auth.issue("fixture-user-2", &[Scope::Write]), 403, true),
+    ] {
+        *progress.now.lock().unwrap() = Some(valid.now.clone());
+        assert_eq!(send(&router, Some(&token), &valid.raw).await.0, status);
+        assert_eq!(progress.now.lock().unwrap().take().is_none(), dispatched);
+        assert_eq!(rows(), before);
+    }
+
+    for case in fixture.cases {
+        let token = case.auth.map(|a| {
+            let scopes: Vec<Scope> = serde_json::from_value(json!(a.scopes)).unwrap();
+            auth.issue(&a.principal_id, &scopes)
+        });
+        *progress.now.lock().unwrap() = Some(case.now);
+        let got = send(&router, token.as_deref(), &case.raw).await;
+        assert_eq!(got, (case.status, case.body), "{}", case.name);
+        assert_eq!(
+            progress.now.lock().unwrap().take().is_none(),
+            !matches!(case.name.as_str(), "anonymous" | "read-only"),
+            "{}",
+            case.name
+        );
+        assert_eq!(rows(), case.rows, "{}", case.name);
+    }
+}

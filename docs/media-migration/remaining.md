@@ -67,8 +67,9 @@ flowchart LR
 2. **L after K — media and video-streams.** Review the [18 probe exports](probe-qualification.md),
    link both consumers and compare the approved FFmpeg and format fixtures.
    The [consumer harness](probe-consumer.md) matched Python decisions on one
-   shared file. The typed verifier agreed with Python in 60 cases, including
-   43 supplied observations. Production video-streams linkage remains open.
+   shared file. The Rust adapter reads serialized video and audio targets
+   and agreed with Python across 74 supported cases. Subtitle selection and
+   production video-streams linkage remain open.
 3. **G after P and B — core owners.** Replay the candidate host revision
    against a disposable baseline. The [reconciliation](proxy-reconciliation.md)
    accounts for all 17 disputed proxy steps and 21 changed URL fields. The
@@ -83,8 +84,13 @@ flowchart LR
    Jellyfin compatibility, receiver commands and events. Compare scopes, faults
    and observable state per operation. Shadow only reads. Use separate disposable
    fixtures for effects and never retry an ambiguous mutation automatically.
-   The test-only Rust progress writer matched Python in 35 cases. Connect it
-   to authenticated dispatch only after transaction and recovery testing.
+   The [authenticated progress harness](progress-dispatch.md) matched 35
+   Python cases. [Recovery](progress-recovery.md) covers revocation ordering,
+   failed commits and four SIGKILL cases. [Playback writes](playback-writes.md)
+   cover 36 steps on existing leases. [HLS delivery](hls-delivery.md) checks
+   real packages and revocation during a segment read. Next, implement session
+   creation and generation allocation, then exercise the writes across a Unix
+   process boundary with durable ownership and ambiguity handling.
 
 ## Wave 3 — release rehearsal and decision
 
@@ -113,6 +119,9 @@ flowchart LR
 From the repository root use the [media test prerequisites](../media-intent.md).
 Keep HEAD stable during capture. The provenance command in the linked report
 should currently return 1; it must never rewrite the baseline.
+On GitHub, manually dispatch **Media intent** with `admission` enabled to
+run the full candidate generation and admission check. Routine pushes run
+the synthetic Host regression and the endpoint compiler unit tests.
 
 ```sh
 make media-candidate-test

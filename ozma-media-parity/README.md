@@ -230,7 +230,14 @@ Run `cargo test --locked --offline --lib native_progress_writes` from this crate
 
 `scripts/progress_write_fixture.py` creates a private `MediaIndex`, backs it up **before** requests, then calls the actual FastAPI `POST /api/v1/media/progress` with fixture JWTs. Rust receives the pristine SQLite image over stdout and creates its own exclusive file in a new private directory. Neither side accepts a database path or request corpus from the caller. After every request the test compares status, JSON and all progress rows after reopening the Rust database, including another viewer and another edition. The shared per-request clock makes `updated_at` comparable exactly.
 
-The corpus covers write/admin scope and viewer binding, malformed identities and timing fields, direct grant selection, stale catalog revisions, ready HLS sessions pinned to a grant and offer, insert/update, the 90% watched threshold, and reset. Rust consumes auth descriptors and uses the existing SQLite authorization adapter for synthetic Jellyfin movies. Python alone verifies JWTs. The test uses canonical offer payloads and one Rust transaction per write. It does not qualify concurrent revocation, storage faults, arbitrary JSON numbers, production HTTP dispatch, placement grants, or real HLS packaging.
+The corpus covers write/admin scope and viewer binding, malformed identities and timing fields, direct grant selection, stale catalog revisions, ready HLS sessions pinned to a grant and offer, insert/update, the 90% watched threshold, and reset. The direct comparison consumes auth descriptors and uses the existing SQLite authorization adapter for synthetic Jellyfin movies. The test uses canonical offer payloads and one Rust transaction per write. Arbitrary JSON numbers, production HTTP dispatch and placement grants remain outside this corpus.
+
+Related isolated tests run with the normal crate suite:
+
+- [Authenticated dispatch](../docs/media-migration/progress-dispatch.md) repeats the corpus through Axum, real JWT verification and an in-process Host.
+- [Transaction recovery](../docs/media-migration/progress-recovery.md) exercises grant races, deferred commit failure and process death with rollback journals and WAL.
+- [Playback events](../docs/media-migration/playback-writes.md) mutate existing leases and compare the reopened database after each event.
+- [HLS delivery](../docs/media-migration/hls-delivery.md) reads a synthetic FFmpeg package and stops on revocation between blocks.
 
 ### `tests/shadow_unix_process.rs`
 

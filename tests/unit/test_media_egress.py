@@ -1,4 +1,5 @@
 import json
+import hashlib
 from pathlib import Path
 import socket
 import subprocess
@@ -111,3 +112,41 @@ def test_cli_fails_closed(config, tmp_path):
     for args in ([], ["--config", path, "--synthetic"], ["--config", path, "--config", path]):
         result = cli(*args)
         assert result.returncode and not result.stdout
+
+
+def test_full_policy_only_adds_reviewed_grants(config, tmp_path, monkeypatch):
+    from scripts import review_media_inventory as review
+
+    ticket = {"media": ["media.offers.offer_id.content-ticket.read"]}
+    policy = {"set_cookie": ticket, "set_cookie_insecure": ticket, "credential_routes": {}}
+    path = tmp_path / 'policy.json'
+    raw = json.dumps(policy).encode()
+    path.write_bytes(raw)
+    monkeypatch.setattr(review, 'CANDIDATE_POLICY', hashlib.sha256(raw).hexdigest())
+    text = json.dumps(config)
+    assert compiler.candidate_policy(path, text) == {
+        **policy, **compiler.compile_policy(text),
+        'set_cookie_names': {'media': ['ozma_media_content']},
+    }
+    assert path.read_bytes() == raw
+    link = tmp_path / 'alias'
+    link.symlink_to(path)
+    with pytest.raises(ValueError):
+        compiler.candidate_policy(link, text)
+    for change in ({'egress_profiles': {}}, {'set_cookie_names': {}}, {'set_cookie': {}}):
+        path.write_text(json.dumps(policy | change))
+        with pytest.raises(ValueError, match='unreviewed'):
+            compiler.candidate_policy(path, text)
+        monkeypatch.setattr(review, 'CANDIDATE_POLICY', review.digest(path))
+        with pytest.raises(ValueError, match='existing grants'):
+            compiler.candidate_policy(path, text)
+
+
+def test_cli_never_merges_unreviewed_or_synthetic_policy(config, tmp_path):
+    path = tmp_path / 'origins.json'
+    path.write_text(json.dumps(config))
+    candidate = tmp_path / 'local-policy.json'
+    candidate.write_text('{"SENTINEL":1}')
+    for args in (['--config', path], ['--synthetic']):
+        result = cli(*args, '--candidate-policy', candidate)
+        assert result.returncode == 2 and not result.stdout and 'SENTINEL' not in result.stderr

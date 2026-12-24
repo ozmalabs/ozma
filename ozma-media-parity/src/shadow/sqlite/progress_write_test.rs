@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
 //! Compiled only in the Unix library test harness. No worker entry point.
+mod dispatch;
+mod recovery;
 use super::authorization;
 use crate::shadow::{
     authorize_delivery_offer, grant_allows_playback, placement_source_grant_is_active,
@@ -182,7 +184,16 @@ fn post(
         ],
     )
     .unwrap();
-    tx.commit().unwrap();
+    recovery::before_commit(&tx);
+    if let Err(error) = tx.commit() {
+        assert_eq!(
+            error.sqlite_error().map(|e| e.extended_code),
+            Some(rusqlite::ffi::SQLITE_CONSTRAINT_FOREIGNKEY),
+            "unexpected commit failure: {error}"
+        );
+        return Response::detail(500, "Playback progress commit failed");
+    }
+    recovery::after_commit(db);
     Response::ok(
         json!({"progress": {"principal_scope":scope,"work_id":offer.work_id,
         "edition_id":offer.edition_id,"position_ms":position,"duration_ms":duration,
@@ -190,8 +201,7 @@ fn post(
     )
 }
 
-#[test]
-fn native_progress_writes_match_controller_post_and_reopened_rows() {
+fn capture_fixture() -> Fixture {
     let output = Command::new("python3")
         .args(["-B", "scripts/progress_write_fixture.py"])
         .current_dir(env!("CARGO_MANIFEST_DIR"))
@@ -204,15 +214,19 @@ fn native_progress_writes_match_controller_post_and_reopened_rows() {
     );
     let fixture: Fixture = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(fixture.cases.len(), 35);
-    let mut names = std::collections::HashSet::new();
-    let path = std::env::temp_dir().join(format!(
-        "ozma-post-{}-{}",
-        std::process::id(),
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
+    fixture
+}
+
+fn scratch_path(pid: u32, nonce: u128) -> PathBuf {
+    std::env::temp_dir().join(format!("ozma-post-{pid}-{nonce}"))
+}
+
+fn seeded(fixture: &Fixture) -> (Scratch, u128) {
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let path = scratch_path(std::process::id(), nonce);
     DirBuilder::new().mode(0o700).create(&path).unwrap();
     let scratch = Scratch(path);
     OpenOptions::new()
@@ -221,8 +235,29 @@ fn native_progress_writes_match_controller_post_and_reopened_rows() {
         .mode(0o600)
         .open(scratch.0.join("native.sqlite"))
         .unwrap()
-        .write_all(&STANDARD.decode(fixture.seed).unwrap())
+        .write_all(&STANDARD.decode(&fixture.seed).unwrap())
         .unwrap();
+    (scratch, nonce)
+}
+
+fn progress_rows(db: &Connection) -> Value {
+    let rows: String = db
+        .query_row(
+            "SELECT json_group_array(json_array(principal_scope,work_id,edition_id,
+         position_ms,duration_ms,watched,updated_at) ORDER BY principal_scope,work_id,edition_id)
+         FROM media_playback_progress",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    serde_json::from_str(&rows).unwrap()
+}
+
+#[test]
+fn native_progress_writes_match_controller_post_and_reopened_rows() {
+    let fixture = capture_fixture();
+    let (scratch, _) = seeded(&fixture);
+    let mut names = std::collections::HashSet::new();
     for case in fixture.cases {
         assert!(names.insert(case.name.clone()), "duplicate progress case");
         let got = post(
@@ -237,15 +272,6 @@ fn native_progress_writes_match_controller_post_and_reopened_rows() {
             "{}",
             case.name
         );
-        let rows: String = scratch.open().query_row(
-            "SELECT json_group_array(json_array(principal_scope,work_id,edition_id,
-             position_ms,duration_ms,watched,updated_at) ORDER BY principal_scope,work_id,edition_id)
-             FROM media_playback_progress", [], |r| r.get(0)).unwrap();
-        assert_eq!(
-            serde_json::from_str::<Value>(&rows).unwrap(),
-            case.rows,
-            "{}",
-            case.name
-        );
+        assert_eq!(progress_rows(&scratch.open()), case.rows, "{}", case.name);
     }
 }

@@ -28,6 +28,18 @@ offer authorization, packaging and playback were outside this test.
 
 ## Expected presentation and differential checks
 
+`ExpectedPresentation::from_routing_format(value)` takes a `serde_json::Value`
+from Python `Format.to_dict()`. It requires exactly one matching `video`
+(schema 3) or `audio` (schema 2) payload and rejects extra envelope fields.
+It decodes the probe library's track types, lifts the track's `container`
+to the presentation constraint and projects `_required_fields`, codec and
+video frame rate into the typed verifier. Call `target.verify(&observed, at)`
+on the result. Only observed evidence can satisfy the checks. As in the
+executor, target stream index, language and default flag do not select audio.
+Bitrate, lossy and other fields outside these checks are not verified.
+The track deserializers tolerate unknown nested keys; this adapter assumes
+Python serializer output and does not validate arbitrary routing documents.
+
 `src/lib.rs` accepts independent `Option<ExpectedVideo>`, `Option<ExpectedAudio>`
 and `Option<String>` container constraints. All supplied constraints must pass;
 an empty target checks nothing. A failure identifies the component, property
@@ -42,13 +54,23 @@ Audio checks the first track's codec, sample rate, channels and any requested
 profile/layout. Only `pcm` and `flac` targets require audio bit depth. Container
 checks use the presentation's evidence and the executor's substring aliases.
 
-`tests/reference.py` calls both executor helpers and checks each decision
-against an explicit expectation. Rust uses its own file probe for unchanged
+`tests/reference.py` calls both executor helpers on each supported target,
+checks the combined decision against an explicit expectation and sends the
+actual serialized `Format` to Rust. Rust uses its own file probe for unchanged
 cases. For controlled variants it reads the Python observation supplied with
 the target. These include a reversed audio order, missing tracks, missing or
 untimestamped evidence, isolated expiry, and changed codec/container values
-for H.265/HEVC, PCM, MOV/MP4/M4V, MPEG-TS and Ogg comparisons. The variants
+for H.265/HEVC, PCM, MOV/MP4/M4V, MPEG-TS and Ogg comparisons. A synthetic
+3840×2160 HEVC Main 10 observation at 24000/1001 fps exercises HDR10 color,
+depth, chroma, mastering-display and content-light constraints. The variants
 exercise matching rules only. They establish no conversion or playback support.
+
+The adapter refuses seven serialized targets before verification. Python's
+`_verify_expected_format` accepts the matching standalone subtitle, matching
+video subtitle bundle, selected subtitle bundle and audio marked schema 3.
+It rejects a declared empty bundle against this file, missing video payload
+and mixed media. Rust also rejects four malformed inputs: mismatched tag,
+two payloads, selection without a bundle and incomplete audio.
 
 ## Remaining interfaces
 
@@ -79,5 +101,6 @@ cargo clippy --offline --locked --all-targets --manifest-path tools/media-probe-
 ```
 
 Local result (2026-12-24): **1 integration test passed, 0 failed**; Clippy passed.
-All 60 executor decisions agreed (17 independent file comparisons and 43
-supplied observations, including the aged probe).
+All 74 supported executor decisions agreed (20 independent file comparisons
+and 54 supplied observations, including the aged probe). The seven scope
+refusals and four malformed inputs are counted separately.

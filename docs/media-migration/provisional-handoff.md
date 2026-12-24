@@ -62,7 +62,9 @@ and `media.receiver.play.write`. Both policies list 74 credential routes and
 ## Separate in-memory policy experiments
 
 Both experiments run against both variants. Admission also checks the two
-proposals together in memory. `isolated_media_candidates` continues to use
+proposals together in memory. For explicit HTTPS origins it consumes the
+complete policy from `prepare_media_egress.py --candidate-policy` and
+checks that every other field is preserved. `isolated_media_candidates` continues to use
 the unmodified policies.
 
 `proposed_media_ticket_cookie_policy` adds only

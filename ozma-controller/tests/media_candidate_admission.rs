@@ -235,7 +235,7 @@ fn proposed_media_ticket_cookie_policy() {
     }
 }
 
-fn compile_profiles(config: Option<Value>) -> Value {
+fn compile_policy(config: Option<&Value>, variant: Option<&str>) -> Value {
     let dir = tempfile::tempdir().unwrap();
     let mut cmd = Command::new(std::env::var_os("PYTHON").unwrap_or_else(|| "python3".into()));
     cmd.current_dir(dir.path()).args([
@@ -251,11 +251,19 @@ fn compile_profiles(config: Option<Value>) -> Value {
     } else {
         cmd.arg("--synthetic");
     }
+    if let Some(variant) = variant {
+        let root = PathBuf::from(std::env::var_os("OZMA_MEDIA_REVIEW_DIR").unwrap());
+        cmd.arg("--candidate-policy").arg(
+            root.canonicalize()
+                .unwrap()
+                .join("candidate")
+                .join(variant)
+                .join("local-policy.json"),
+        );
+    }
     let output = cmd.output().unwrap();
     assert!(output.status.success(), "media endpoint compiler failed");
-    let result = strict_parse(&output.stdout).unwrap();
-    assert_eq!(result.as_object().unwrap().len(), 1);
-    result["egress_profiles"].clone()
+    strict_parse(&output.stdout).unwrap()
 }
 
 #[test]
@@ -269,14 +277,16 @@ fn proposed_media_egress_profiles() {
         ("kodi", 8080),
         ("home-assistant", 8123),
     ];
-    let fixtures = compile_profiles(None);
-    let configured = compile_profiles(Some(json!({
+    let config = json!({
         "OZMA_JELLYFIN_URL":"https://jellyfin.invalid:8096",
         "OZMA_KODI_URL":"https://kodi.invalid:8080",
         "OZMA_HA_URL":"https://home-assistant.invalid:8123",
         "seerr":{"origin":"https://seerr.invalid:5055", "radarr_origin":"https://radarr.invalid:7878"}
-    })));
-    for (protocol, profiles) in [("http", fixtures), ("https", configured)] {
+    });
+    for (protocol, origins) in [("http", None), ("https", Some(&config))] {
+        let fragment = compile_policy(origins, None);
+        assert_eq!(fragment.as_object().unwrap().len(), 1);
+        let profiles = &fragment["egress_profiles"];
         assert_eq!(profiles.as_object().unwrap().len(), services.len());
         for variant in ["capabilities", "opt-in/capabilities"] {
             let mut input = candidate_file(variant, "local-policy.json");
@@ -301,6 +311,13 @@ fn proposed_media_egress_profiles() {
                 .set_cookie_names
                 .insert("media".into(), vec!["ozma_media_content".into()])
                 .is_none());
+            if origins.is_some() {
+                let compiled = compile_policy(origins, Some(variant));
+                let mut expected = input.clone();
+                expected["set_cookie_names"] = json!({"media":["ozma_media_content"]});
+                assert_eq!(compiled, expected);
+                combined = RoutePolicy::from_value(&compiled).unwrap();
+            }
             admit(&doc, &verifier, core.clone(), combined).unwrap();
             for (service, _) in services {
                 let profile = format!("media-{service}");

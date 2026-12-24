@@ -6,6 +6,8 @@ use serde::Deserialize;
 use serde_json::Value;
 use std::collections::BTreeMap;
 
+mod routing;
+
 /// Each supplied component is required. Omit a component to skip its check.
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]

@@ -66,3 +66,22 @@ queries, fragments, duplicate keys and unknown fields fail the entire run.
 Failure returns nonzero with no policy on stdout. Shell redirection may
 still create an empty file. Exact names do not pin DNS answers; operators
 must separately review resolution, TLS, redirects and runtime enforcement.
+
+## Complete policy for an isolated admission run
+
+Use `make media-candidate-test` to generate and check both variants. Set
+`REVIEW` to the resulting review directory. With the private `OUT` and
+invented origins above, generate a separate policy for inspection:
+
+```sh
+"$PY" scripts/prepare_media_egress.py --config "$OUT/endpoints.json" \
+  --candidate-policy "$REVIEW/candidate/capabilities/local-policy.json" \
+  > "$OUT/provisional-policy.json"
+```
+
+The compiler verifies the exact [policy digest](inventory-review.md) before
+adding the five profiles and `set_cookie_names.media = ["ozma_media_content"]`.
+It refuses preexisting grants in either field, changed ticket routes and
+synthetic mode. The Rust admission tests compare every field of this output
+against both reviewed policies plus the two additions. Nothing installs this
+policy. Keep output separate from the reviewed directory and production files.

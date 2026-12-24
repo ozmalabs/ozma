@@ -134,6 +134,11 @@ on:
       - 'Makefile'
       - '.github/workflows/media-intent.yml'
   workflow_dispatch:
+    inputs:
+      admission:
+        description: Regenerate both isolated media candidates and test admission
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -269,6 +274,10 @@ jobs:
 
       - name: Check replay exporter and proxy comparison rules
         run: python -m unittest discover -s ozma-controller/gate/int1 -p 'test_*.py'
+
+      - name: Exercise the provisional media policy against both generated variants
+        if: github.event_name == 'workflow_dispatch' && inputs.admission
+        run: make media-candidate-test
 
       - name: Playback authorization, recovery and lease regression tests
         run: |

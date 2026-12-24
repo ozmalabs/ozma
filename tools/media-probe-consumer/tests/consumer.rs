@@ -9,9 +9,15 @@ use std::{collections::BTreeMap, process::Command, time::Duration};
 
 #[derive(Deserialize)]
 struct Case {
-    target: ExpectedPresentation,
+    target: Value,
     source: Option<MediaPresentationFormat>,
     accepted: bool,
+}
+
+#[derive(Deserialize)]
+struct Refusal {
+    target: Value,
+    python_accepts: bool,
 }
 
 #[derive(Deserialize)]
@@ -19,6 +25,7 @@ struct Reference {
     scan: Value,
     burn_in: [bool; 2],
     cases: BTreeMap<String, Case>,
+    refusals: BTreeMap<String, Refusal>,
 }
 
 fn subrip_burn_in(video: Option<&VideoFormat>, sub: &SubtitleFormat) -> bool {
@@ -67,15 +74,33 @@ fn scan_and_verify_shared_file() {
     let shared = &reference.cases["shared file"];
     assert!(shared.source.is_none() && shared.accepted);
     assert_eq!(
-        shared
-            .target
+        ExpectedPresentation::from_routing_format(shared.target.clone())
+            .unwrap()
             .verify(&p, now + TimeDelta::days(2))
             .unwrap_err()
             .failure,
         Failure::Expired
     );
+    for (name, refusal) in reference.refusals {
+        assert!(
+            ExpectedPresentation::from_routing_format(refusal.target).is_err(),
+            "{name} must be refused even when Python accepts: {}",
+            refusal.python_accepts
+        );
+    }
+    let audio = &reference.cases["shared audio"].target["audio"];
+    for invalid in [
+        json!({"media_type":"video", "audio":audio}),
+        json!({"media_type":"audio", "audio":audio, "video":shared.target["video"]}),
+        json!({"media_type":"video", "video":shared.target["video"], "selected_subtitle_stream_index":3}),
+        json!({"media_type":"audio", "audio":{"codec":"aac"}}),
+    ] {
+        assert!(ExpectedPresentation::from_routing_format(invalid).is_err());
+    }
     for (name, case) in reference.cases {
-        let result = case.target.verify(case.source.as_ref().unwrap_or(&p), now);
+        let target = ExpectedPresentation::from_routing_format(case.target)
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        let result = target.verify(case.source.as_ref().unwrap_or(&p), now);
         assert_eq!(result.is_ok(), case.accepted, "{name}: {result:?}");
         match name.split_whitespace().next().unwrap() {
             "missing" | "unknown" => {

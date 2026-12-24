@@ -50,17 +50,20 @@ cases = {}
 
 
 def case(name, want, source=observed, *, video=None, audio=None, container=None):
-    checks = [accepts(_verify_container, container, source)]
-    if video:
-        target = Format(MediaType.video, video=VideoFormat(**video))
-        checks.append(accepts(_verify_expected_format, target, source))
-    if audio:
-        target = Format(MediaType.audio, audio=AudioFormat(**audio))
-        checks.append(accepts(_verify_expected_format, target, source))
+    if video is not None:
+        assert audio is None
+        track = VideoFormat(container=container, **video)
+        target = Format(MediaType.video, video=track)
+    else:
+        assert audio is not None
+        track = AudioFormat(container=container, **audio)
+        target = Format(MediaType.audio, audio=track)
+    checks = [accepts(_verify_container, track.container, source),
+              accepts(_verify_expected_format, target, source)]
     if all(checks) != want:
         raise AssertionError(f'{name}: executor returned {checks}, wanted {want}')
     cases[name] = {
-        'target': dict(video=video, audio=audio, container=container),
+        'target': target.to_dict(),
         'accepted': all(checks),
         # Unmodified cases run against the independent Rust probe of the file.
         'source': None if source is observed else source.to_dict(),
@@ -71,16 +74,21 @@ v = dict(codec='H264', width=96, height=64, bit_depth=8, framerate=10)
 a = dict(codec='aac', channels=1, sample_rate=48000, bit_depth=16)
 flac = dict(a, codec='FLAC')
 case('shared file', True, video=dict(v, hdr=False, pixel_format='yuv420p',
-     color_primaries='bt709'), audio=dict(a, bit_depth=24), container='MKV')
+     color_primaries='bt709'), container='MKV')
+case('shared audio', True, audio=dict(a, bit_depth=24, lossy=True, language='fra',
+     stream_index=2, default=True, bitrate_bps=128000), container='mkv')
+case('wrong video container', False, video=v, container='mp4')
+case('full video', True, video={k: val for k, val in vars(observed.video).items()
+                               if k != 'container'}, container='mkv')
 case('near rate', True, video=dict(v, framerate=10.04))
 case('far rate', False, video=dict(v, framerate=10.06))
-case('expired probe', False, expired, video=v)
+case('expired probe', False, expired, video=dict(v, evidence=observed.video.evidence))
 case('absent video', False, replace(observed, video=None), video=v)
 case('absent audio', False, replace(observed, audio_tracks=[]), audio=a)
 case('default is second', False, audio=flac)
-case('wrong container', False, container='mp4')
-case('absent container', False, replace(observed, container=None), container='mkv')
-case('literal container', True, container='matroska')
+case('wrong container', False, audio=a, container='mp4')
+case('absent container', False, replace(observed, container=None), audio=a, container='mkv')
+case('literal container', True, audio=a, container='matroska')
 for field, value in dict(codec='vp9', width=128, height=72, bit_depth=10,
                          hdr=True, profile='unknown', pixel_format='rgb24').items():
     case(f'video mismatch {field}', False, video={**v, field: value})
@@ -98,13 +106,29 @@ case('pcm depth', False, pcm, audio=dict(a, codec='pcm', bit_depth=24))
 hevc = replace(observed, video=replace(observed.video, codec='hevc'))
 case('hevc alias', True, hevc, video=dict(v, codec='H265'))
 for ext, name in [('mp4', 'MOV'), ('m4v', 'mp4'), ('ts', 'mpegts'), ('ogg', 'OGG')]:
-    case(ext, True, replace(observed, container=name), container=ext)
+    case(ext, True, replace(observed, container=name), audio=a, container=ext)
+
+hdr = dict(codec='hevc', width=3840, height=2160, framerate=24000/1001,
+           profile='Main 10', level=153, bit_depth=10, pixel_format='yuv420p10le',
+           color_primaries='bt2020', transfer_characteristics='smpte2084',
+           matrix_coefficients='bt2020nc', color_range='tv', chroma_subsampling='4:2:0',
+           hdr=True, hdr_format='hdr10', content_light={'max_content': 1000, 'max_average': 400},
+           mastering_display={'min_luminance': '1/10000', 'max_luminance': '1000/1'})
+proof = replace(observed.video.evidence['codec'], source='synthetic')
+uhd = replace(observed, container='mov,mp4,m4a,3gp,3g2,mj2',
+              video=VideoFormat(**hdr, evidence=dict.fromkeys(hdr, proof)))
+case('HDR10', True, uhd, video=dict(hdr, codec='H265'), container='m4v')
+for field, value in dict(level=150, transfer_characteristics='bt709', color_range='pc',
+                         matrix_coefficients='bt709', color_primaries='bt709', hdr_format='hlg',
+                         chroma_subsampling='4:2:2', content_light={'max_content': 500},
+                         mastering_display={'max_luminance': '500/1'}, dolby_vision_profile=8).items():
+    case(f'HDR mismatch {field}', False, uhd, video={**hdr, field: value})
 
 for component, field, target in [
     ('video', 'codec', dict(video=v)), ('video', 'bit_depth', dict(video=v)),
     ('video', 'framerate', dict(video=v)), ('video', 'hdr', dict(video=dict(v, hdr=False))),
     ('audio', 'codec', dict(audio=a)), ('audio', 'channels', dict(audio=a)),
-    ('audio', 'sample_rate', dict(audio=a)), ('container', 'container', dict(container='mkv')),
+    ('audio', 'sample_rate', dict(audio=a)), ('container', 'container', dict(audio=a, container='mkv')),
 ]:
     track = dict(video=observed.video, audio=observed.audio_tracks[0], container=observed)[component]
     for state in ('missing', 'unknown', 'expired'):
@@ -131,6 +155,21 @@ for component, field, target in [
             case(f'optional container {state}', True, source, audio=a)
 
 
+refusals = {}
+def refuse(name, target, python_accepts):
+    assert accepts(_verify_expected_format, target, observed) == python_accepts, name
+    refusals[name] = {'target': target.to_dict(), 'python_accepts': python_accepts}
+
+sub = observed.subtitle_tracks[0]
+refuse('subtitle', Format(MediaType.subtitle, subtitle=sub), True)
+refuse('empty bundle', Format(MediaType.video, video=VideoFormat(**v), subtitle_tracks=()), False)
+refuse('bundle', Format(MediaType.video, video=VideoFormat(**v), subtitle_tracks=(sub,)), True)
+refuse('selection', Format(MediaType.video, video=VideoFormat(**v), subtitle_tracks=(sub,),
+                           selected_subtitle_stream_index=sub.stream_index), True)
+refuse('missing video', Format(MediaType.video), False)
+refuse('mixed', Format(MediaType.mixed), False)
+refuse('future schema', Format(MediaType.audio, audio=AudioFormat(**a, schema_version=3)), True)
+
 print(json.dumps({
     'scan': {
         'video': [sig.size_bytes, sig.video_codec, sig.width, sig.height, sig.pixel_format],
@@ -140,4 +179,5 @@ print(json.dumps({
     'burn_in': [hls_subtitle_burn_in_support(v, observed.subtitle_tracks[0])[0]
                 for v in (observed.video, None)],
     'cases': cases,
+    'refusals': refusals,
 }))

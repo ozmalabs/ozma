@@ -105,9 +105,11 @@ isolation and must not replay an uncertain provider or receiver command.
 
 A [test-only writer](../../ozma-media-parity/README.md) compares 35 native
 progress POSTs against FastAPI, including the status, response and persisted
-rows after reopening SQLite. Python verifies JWTs. Rust uses fixture identity
-descriptors and a separate copy of the starting database. Production dispatch,
-concurrent revocation and crash recovery for this writer remain open.
+rows after reopening SQLite. The direct test uses fixture identities. The
+[Axum dispatch test](progress-dispatch.md) verifies JWTs with Rust CoreAuth
+and routes requests through an in-process ABI 1.6 Host. [Recovery tests](progress-recovery.md)
+cover concurrent revocation, commit failure and process death on both sides
+of commit in DELETE and WAL modes. Production dispatch remains open.
 
 ### What the current shadow tests establish
 
