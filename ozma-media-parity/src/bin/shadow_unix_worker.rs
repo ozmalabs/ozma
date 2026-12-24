@@ -102,6 +102,17 @@ impl Capability for ShadowUnixWorker {
         }
         let auth = auth_from_context(&request.context);
         let projected = match request.route.as_str() {
+            "media.shadow.browse" => {
+                #[cfg(unix)]
+                if let Some(index) = &self.index {
+                    return Ok(projected_response(index.project_browse(
+                        &self.snapshot,
+                        &auth,
+                        &request.query,
+                    )));
+                }
+                ShadowProjectedResponse::detail(503, "Media catalog is unavailable")
+            }
             "media.shadow.continue-watching" => {
                 #[cfg(unix)]
                 if let Some(index) = &self.index {

@@ -278,9 +278,36 @@ missing file is created as an encrypted Ed25519 key under the service's
 controller master key. The existing JWT loader also accepts an independently
 provisioned raw 32-byte seed or 64-byte libsodium secret; raw files remain
 unencrypted. Invalid keys block startup. Keep the file across restarts.
-Changing it, deleting it, or removing the setting invalidates outstanding
-media tickets; request fresh tickets after the restart. Login JWTs continue
-to use `OZMA_JWT_KEY_FILE`.
+Without explicit overlap, changing or deleting the signer invalidates outstanding
+media tickets on restart. Removing both ticket settings restores shared signing.
+Login JWTs continue to use `OZMA_JWT_KEY_FILE` throughout.
+
+#### Rotate a dedicated media signer with temporary overlap
+
+1. Before retiring signer A, export **only** its raw 32-byte Ed25519 public key
+   to a separate service-owned `0600` file in a `0700` directory. Apply the same
+   path restrictions as for the signer; use canonical absolute paths. Never
+   copy a private seed, secret key or encrypted envelope into this file. A seed
+   is also 32 bytes; length alone cannot distinguish it from a public key.
+2. Change `media.env` to select B and explicitly trust public A for verification:
+
+   ```ini
+   OZMA_MEDIA_TICKET_KEY_FILE=/absolute/service/root/state/media-ticket-b.key
+   OZMA_MEDIA_TICKET_PREVIOUS_PUBLIC_KEY_FILE=/absolute/service/root/state/media-ticket-a.pub
+   ```
+
+   Run `validate`, `preflight`, then `restart`. Startup can provision B at a
+   fresh path. It never provisions the previous file. Missing or invalid public
+   keys, duplicates, login key reuse and a previous key without a dedicated
+   signer block startup. Only B signs new cookies. The service needs no private
+   A after rotation. There is no automatic fallback to older keys or the login
+   key; switching from shared signing requires fresh media tickets.
+3. **Remove `OZMA_MEDIA_TICKET_PREVIOUS_PUBLIC_KEY_FILE` and restart** after
+   the last A tickets expire (300 seconds after final issuance), or immediately
+   to revoke A. Leave B configured. Overlap has no automatic deadline; removing
+   the file alone leaves the running verifier unchanged and breaks the next
+   startup. Safe configuration reports `media_ticket_previous_public_key_configured`
+   without exposing the file path or key.
 
 ## Systemd deployment
 

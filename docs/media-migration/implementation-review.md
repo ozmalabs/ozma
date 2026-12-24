@@ -1,5 +1,8 @@
 # Media implementation review
 
+See the [remaining work DAG and execution plan](remaining.md) for dependencies,
+current results and the decisions needed before production cutover.
+
 These are proposed decisions for the media contract owners. They do not amend
 the signed route set or authorize a production worker. The [candidate](candidate.md)
 is a disposable build; its evidence applies only to the inventory it names.

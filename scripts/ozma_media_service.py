@@ -56,6 +56,7 @@ from controller.users import UserManager
 
 SERVICE_ROOT_ENV = "OZMA_MEDIA_SERVICE_ROOT"
 TICKET_KEY_ENV = "OZMA_MEDIA_TICKET_KEY_FILE"
+PREVIOUS_TICKET_KEY_ENV = "OZMA_MEDIA_TICKET_PREVIOUS_PUBLIC_KEY_FILE"
 LOGIN_USERNAME_ENV = "OZMA_MEDIA_SERVICE_LOGIN_USERNAME"
 LOGIN_PASSWORD_ENV = "OZMA_MEDIA_SERVICE_LOGIN_PASSWORD"
 DEFAULT_HOST = "127.0.0.1"
@@ -688,6 +689,7 @@ def _safe_config(root: Path, env_file: Path, env: Mapping[str, str]) -> dict[str
         "api_port": env.get("OZMA_API_PORT", ""),
         "auth_enabled": _truthy(env.get("OZMA_AUTH")),
         "media_ticket_key_configured": bool(env.get(TICKET_KEY_ENV)),
+        "media_ticket_previous_public_key_configured": bool(env.get(PREVIOUS_TICKET_KEY_ENV)),
         "login_username": env.get(LOGIN_USERNAME_ENV, ""),
         "principal_scope": env.get("OZMA_MEDIA_PRINCIPAL_SCOPE", ""),
         "principal_user_id": env.get("OZMA_MEDIA_PRINCIPAL_USER_ID", ""),
@@ -705,8 +707,11 @@ def _safe_config(root: Path, env_file: Path, env: Mapping[str, str]) -> dict[str
     }
 
 
-def _check_ticket_key_location(path: Path, root: Path, env: Mapping[str, str]) -> None:
-    _reject_live_path(path, TICKET_KEY_ENV)
+def _ticket_key_path(name: str, root: Path, env: Mapping[str, str]) -> Path:
+    path = _lexical_abs(env[name], name)
+    if str(path) != env[name] or str(path).startswith("//"):
+        raise ServiceError("noncanonical key path")
+    _reject_live_path(path, name)
     if path.resolve(strict=False) != path or not _private_dir_check(path.parent)[0]:
         raise ServiceError("unsafe directory")
     paths = _service_paths(root)
@@ -728,16 +733,38 @@ def _check_ticket_key_location(path: Path, root: Path, env: Mapping[str, str]) -
             reserved.extend(sqlite_path_family(_lexical_abs(env[name], name)))
     if any(_paths_conflict(path, other) for other in reserved):
         raise ServiceError("conflicting service files")
+    return path
 
-def _media_ticket_keypair(root: Path, env: Mapping[str, str], *, validate_only: bool = False):
-    """Check the optional key before loading it; only startup may provision it."""
+
+def _previous_ticket_public_key(root: Path, env: Mapping[str, str], current: Path) -> bytes:
+    path = _ticket_key_path(PREVIOUS_TICKET_KEY_ENV, root, env)
+    if _paths_conflict(path, current):
+        raise ServiceError("conflicting ticket keys")
+    _require_private_file(path, PREVIOUS_TICKET_KEY_ENV)
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    try:
+        info = os.fstat(fd)
+        if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size != 32
+                or info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) not in (0o400, 0o600)):
+            raise ServiceError("unsafe previous public key file")
+        return os.read(fd, 33)
+    finally:
+        os.close(fd)
+
+
+def _media_ticket_keys(root: Path, env: Mapping[str, str], *, validate_only: bool = False):
+    """Only startup may provision the signer. The previous key is read-only."""
     if TICKET_KEY_ENV not in env:
-        return None
+        if PREVIOUS_TICKET_KEY_ENV in env:
+            raise ServiceError(f"{PREVIOUS_TICKET_KEY_ENV} requires {TICKET_KEY_ENV}.")
+        return None, None
     from controller.auth import MediaTicketAuthority, load_jwt_keypair
 
     try:
-        path = _lexical_abs(env[TICKET_KEY_ENV], TICKET_KEY_ENV)
-        _check_ticket_key_location(path, root, env)
+        path = _ticket_key_path(TICKET_KEY_ENV, root, env)
+        previous = None
+        if PREVIOUS_TICKET_KEY_ENV in env:
+            previous = _previous_ticket_public_key(root, env, path)
         master = _lexical_abs(env["OZMA_CONTROLLER_MASTER_KEY_FILE"], "master key")
         jwt = _lexical_abs(env["OZMA_JWT_KEY_FILE"], "JWT key")
         _reject_live_path(master, "master key")
@@ -748,26 +775,30 @@ def _media_ticket_keypair(root: Path, env: Mapping[str, str], *, validate_only: 
             _require_private_file(path, TICKET_KEY_ENV)
             if path.stat().st_nlink != 1:
                 raise ServiceError("hard-linked key")
-        elif validate_only:
-            return None
         # The loader honors environment overrides before its explicit default.
         # Never consult an unrelated caller's master key during validation.
         override = os.environ.get("OZMA_CONTROLLER_MASTER_KEY_FILE")
         if os.environ.get("OZMA_CONTROLLER_KEY_PASSPHRASE_FILE") or (override and override != str(master)):
             raise ServiceError("conflicting master key override")
-        pair = load_jwt_keypair(path, master_key_path=master,
-                                create_if_missing=not validate_only and not existing_key)
-        if validate_only:
-            login = None
-            if os.path.lexists(jwt):
-                _require_private_file(jwt, "JWT key")
-                login = load_jwt_keypair(jwt, master_key_path=master, create_if_missing=False)
-            MediaTicketAuthority(login, pair, None, None)
-        return pair
+        login = None
+        if (validate_only or previous is not None) and os.path.lexists(jwt):
+            _require_private_file(jwt, "JWT key")
+            login = load_jwt_keypair(jwt, master_key_path=master, create_if_missing=False)
+        if previous is not None:
+            # Check the point and login separation before provisioning a new signer.
+            MediaTicketAuthority(login, None, previous, None)
+        if validate_only and not existing_key:
+            return None, previous
+        pair = load_jwt_keypair(path, master_key_path=master, create_if_missing=not existing_key)
+        if validate_only or previous is not None:
+            MediaTicketAuthority(login, pair, None, previous)
+        return pair, previous
     except (KeyError, OSError, RuntimeError, ValueError) as exc:
+        overlap = (f" {PREVIOUS_TICKET_KEY_ENV} requires a separate private file containing "
+                   "only a distinct raw Ed25519 public key." if PREVIOUS_TICKET_KEY_ENV in env else "")
         raise ServiceError(
             f"{TICKET_KEY_ENV} requires an isolated absolute path in a private directory "
-            f"and a valid private signing key distinct from login ({type(exc).__name__})."
+            f"and a valid private signing key distinct from login ({type(exc).__name__}).{overlap}"
         ) from None
 
 def _validate_jellyfin_syntax(env: Mapping[str, str]) -> None:
@@ -937,15 +968,18 @@ def _validate_service(
     config = _safe_config(root_path, env_path, env)
     # Reject collisions before user authentication opens its lock or the
     # catalog touches SQLite sidecars.
-    if TICKET_KEY_ENV in env:
+    if TICKET_KEY_ENV in env or PREVIOUS_TICKET_KEY_ENV in env:
         try:
-            pair = _media_ticket_keypair(root_path, env, validate_only=True)
+            pair, previous = _media_ticket_keys(root_path, env, validate_only=True)
         except ServiceError as exc:
-            _check(checks, TICKET_KEY_ENV.lower(), False, str(exc))
+            name = PREVIOUS_TICKET_KEY_ENV if PREVIOUS_TICKET_KEY_ENV in env else TICKET_KEY_ENV
+            _check(checks, name.lower(), False, str(exc))
             return {"ok": False, "checks": checks, "config": config}
         else:
             _check(checks, TICKET_KEY_ENV.lower(), True, "dedicated media ticket key validated"
                    if pair else "dedicated media ticket key will be created on startup")
+            if previous is not None:
+                _check(checks, PREVIOUS_TICKET_KEY_ENV.lower(), True, "previous verification key validated")
     _check(checks, "service_root", *_private_dir_check(root_path))
     for relative in SERVICE_DIRECTORIES:
         ok, detail = _private_dir_check(root_path / relative)
@@ -1394,8 +1428,8 @@ def _build_media_app(root: Path, entries: Mapping[str, str]):
     from controller.users import UserManager
 
     users_path = _lexical_abs(entries["OZMA_USERS_PATH"], "OZMA_USERS_PATH")
+    media_ticket_keypair, previous_public_key = _media_ticket_keys(root, entries)
     users = UserManager(users_path)
-    media_ticket_keypair = _media_ticket_keypair(root, entries)
     jwt_keypair = load_jwt_keypair(
         _lexical_abs(entries["OZMA_JWT_KEY_FILE"], "OZMA_JWT_KEY_FILE"),
         master_key_path=_lexical_abs(
@@ -1440,6 +1474,7 @@ def _build_media_app(root: Path, entries: Mapping[str, str]):
         user_manager=users,
         jwt_keypair=jwt_keypair,
         media_ticket_keypair=media_ticket_keypair,
+        media_ticket_previous_public_key=previous_public_key,
         media_router_runtime=media_router_runtime,
         jellyfin_compat_runtime=compat_runtime,
     )

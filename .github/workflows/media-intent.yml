@@ -217,7 +217,7 @@ jobs:
         run: |
           cargo test --locked -p ozma-capability --test client_negotiation --test forward_r8 \
             --test abi16 --test vectors_r9 --test python_stdlib_wire \
-            --test media_storage_handoff --test media_storage_recovery
+            --test media_storage_handoff --test media_storage_recovery --test media_multi_store
           cargo test --locked --manifest-path ozma-media-parity/Cargo.toml
           cargo test --locked --manifest-path ozma-media-intent/qualification/Cargo.toml
 

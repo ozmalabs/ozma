@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
 //! Synthetic databases in the test launcher's private working directory.
 mod authorization;
+mod browse;
 mod playback;
 
 use super::{

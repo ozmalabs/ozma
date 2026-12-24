@@ -23,7 +23,7 @@ fn valid_from(text: &str) -> Result<i64> {
     Ok(time.timestamp_millis() + i64::from(time.timestamp_subsec_nanos() % 1_000_000 != 0))
 }
 
-fn json(row: &Row<'_>, column: usize) -> Result<Value> {
+pub(super) fn json(row: &Row<'_>, column: usize) -> Result<Value> {
     let raw: String = row.get(column)?;
     crate::wire::strict_parse(&raw).map_err(|_| InvalidQuery)
 }
@@ -36,7 +36,12 @@ fn text(value: &Value, key: &str) -> Result<String> {
         .ok_or(InvalidQuery)
 }
 
-fn catalog(row: &Row<'_>, scope: &str) -> Result<ShadowCatalogItem> {
+pub(super) const CATALOG_COLUMNS: &str = "provider,provider_item_id,title,media_type,provider_ids,source_revision,freshness,
+        raw_reference,identity_review_namespace IS NULL AND identity_review_value IS NULL AND
+        identity_review_source_revision IS NULL AND identity_reviewed_by IS NULL AND identity_reviewed_at IS NULL,
+        metadata_overrides";
+
+pub(super) fn catalog(row: &Row<'_>, scope: &str) -> Result<ShadowCatalogItem> {
     let provider: String = row.get(0)?;
     let id: String = row.get(1)?;
     let media_type: String = row.get(3)?;
@@ -239,12 +244,13 @@ pub(super) fn load(tx: &Transaction<'_>, viewer: &ShadowViewerBinding) -> Result
         }
     }
     let scope = viewer.principal_scope.as_str();
-    let catalog_items = tx.prepare("SELECT provider,provider_item_id,title,media_type,provider_ids,source_revision,freshness,
-        raw_reference,identity_review_namespace IS NULL AND identity_review_value IS NULL AND
-        identity_review_source_revision IS NULL AND identity_reviewed_by IS NULL AND identity_reviewed_at IS NULL,
-        metadata_overrides
-        FROM main.provider_media_items WHERE principal_scope COLLATE BINARY=?1")?
-        .query_map([scope], |r| catalog(r,scope))?.collect::<Result<Vec<_>>>()?;
+    let catalog_items = tx
+        .prepare(&format!(
+            "SELECT {CATALOG_COLUMNS}
+        FROM main.provider_media_items WHERE principal_scope COLLATE BINARY=?1"
+        ))?
+        .query_map([scope], |r| catalog(r, scope))?
+        .collect::<Result<Vec<_>>>()?;
     let delivery_offers = tx
         .prepare(
             "SELECT offer_id,work_id,observed_at,payload FROM main.media_delivery_offers

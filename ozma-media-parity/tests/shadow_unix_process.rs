@@ -88,6 +88,14 @@ fn manifest_json(contract_minor: u32) -> Value {
         "requires": [],
         "routes": [
             {
+                "id": "media.shadow.browse",
+                "path": "/api/v1/media/catalog/browse",
+                "methods": ["GET"],
+                "auth": "required",
+                "scope": "read",
+                "kind": "http"
+            },
+            {
                 "id": "media.shadow.continue-watching",
                 "path": "/api/v1/media/continue-watching",
                 "methods": ["GET"],
@@ -726,7 +734,7 @@ async fn unix_process_abi16_serves_paired_gets_and_refuses_mutations() {
             .expect("serving manifest present");
         assert_eq!(manifest.contract.major, 1);
         assert_eq!(manifest.contract.minor, 6);
-        assert_eq!(manifest.routes.len(), 3);
+        assert_eq!(manifest.routes.len(), 4);
         for route in &manifest.routes {
             assert_eq!(route.methods, vec![Method::Get]);
             assert_eq!(route.scope, Some(Scope::Read));

@@ -150,7 +150,7 @@ media-parity-test:
 	PYTHON="$$($(PYTHON) -c 'import sys; print(sys.executable)')" $(CARGO) test --locked --manifest-path ozma-media-probe/Cargo.toml -- --ignored
 	$(CARGO) test --locked -p ozma-capability --test client_negotiation --test forward_r8 \
 		--test abi16 --test vectors_r9 --test python_stdlib_wire \
-		--test media_storage_handoff --test media_storage_recovery
+		--test media_storage_handoff --test media_storage_recovery --test media_multi_store
 	$(CARGO) test --locked --manifest-path ozma-media-parity/Cargo.toml
 	$(CARGO) test --locked --manifest-path ozma-media-intent/qualification/Cargo.toml
 	$(PYTHON) docs/media-migration/m0/capture.py --check

@@ -300,7 +300,45 @@ async fn sqlite_local_library() {
         ]
         .map(|file| fs::read(root.join(file)).unwrap())
     };
+    let browse = "/api/v1/media/catalog/browse";
+    let write = auth.issue("fixture-user-1", &[Scope::Write]);
+    let admin = auth.issue("fixture-user-1", &[Scope::Admin]);
+    assert_eq!(send(&router, "GET", browse, None).await.status, 401);
+    assert_eq!(send(&router, "GET", browse, Some(&write)).await.status, 403);
+    for method in ["POST", "PUT", "PATCH", "DELETE"] {
+        assert_eq!(
+            send(&router, method, browse, Some(&admin)).await.status,
+            405
+        );
+    }
+    check_dispatches(&process, 0);
+    let unsupported = [
+        "cursor=bad",
+        "limit=1",
+        "provider=other",
+        "media_type=series",
+        "grant=fake",
+    ];
+    for query in unsupported {
+        let before = contents();
+        let actual = send(&router, "GET", &format!("{browse}?{query}"), Some(&admin)).await;
+        assert_eq!(actual.status, 422, "{query}");
+        let detail = if query == "limit=1" {
+            "Shadow catalog pagination is unsupported"
+        } else {
+            "Unsupported shadow catalog query"
+        };
+        assert_eq!(actual.body, json!({"detail":detail}));
+        assert!(before == contents());
+    }
     let cases = [
+        ("browse", 200),
+        ("browse-other", 403),
+        ("browse-local", 200),
+        ("browse-remote", 200),
+        ("browse-limit", 422),
+        ("browse-int", 422),
+        ("browse-bool", 422),
         ("mixed", 200),
         ("native", 200),
         ("local", 200),
@@ -309,12 +347,18 @@ async fn sqlite_local_library() {
         ("wrong-progress", 403),
         ("wrong-playback", 403),
         ("revoked-list", 200),
+        ("browse-revoked", 200),
         ("revoked", 404),
         ("retained", 200),
         ("old-source", 409),
         ("new-source", 200),
         ("rescanned", 200),
         ("same-asset", 200),
+        ("browse-rescan", 200),
+        ("browse-fresh", 200),
+        ("browse-empty", 200),
+        ("browse-stale", 200),
+        ("override-browse", 503),
         ("digest", 503),
         ("digest-list", 503),
         ("path", 503),
@@ -325,6 +369,7 @@ async fn sqlite_local_library() {
         ("kind-list", 503),
         ("wrong-root", 503),
         ("wrong-root-list", 503),
+        ("wrong-root-browse", 503),
     ];
     for (expected, status) in cases {
         let (label, uri, user): (String, String, String) =
@@ -337,7 +382,9 @@ async fn sqlite_local_library() {
         assert_eq!(actual.status, status, "{label}: {}", actual.body);
         input.write_all(b"read\n").await.unwrap();
         if status == 503 {
-            let detail = if label.ends_with("-list") {
+            let detail = if label.ends_with("-browse") {
+                "Media catalog is unavailable"
+            } else if label.ends_with("-list") {
                 "Continue watching is unavailable"
             } else {
                 "Media playback authorization is unavailable"
@@ -349,6 +396,15 @@ async fn sqlite_local_library() {
             serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
         assert_projected_matches_observed(&actual, &observed, &label);
         match expected {
+            "browse" | "browse-revoked" | "browse-rescan" | "browse-stale" => {
+                let items = actual.body["items"].as_array().unwrap();
+                assert_eq!(items.len(), 2);
+                assert!(items
+                    .iter()
+                    .all(|i| i["principal_scope"] == snapshot.viewer.principal_scope));
+                assert!(!actual.body.to_string().contains("Other viewer"));
+            }
+            "browse-empty" => assert_eq!(actual.body["items"], json!([])),
             "mixed" | "rescanned" => {
                 assert_eq!(actual.body["items"][0]["provider"], "ozma-local");
                 assert_eq!(actual.body["items"][1]["provider"], "jellyfin");
@@ -364,7 +420,7 @@ async fn sqlite_local_library() {
             _ => {}
         }
     }
-    check_dispatches(&process, cases.len());
+    check_dispatches(&process, cases.len() + unsupported.len());
     drop((router, auth));
     process.assert_files_unchanged();
     process.graceful_shutdown().await;
@@ -553,11 +609,20 @@ async fn controller_edge_jwt_reads_mutations_and_disconnect() {
         }
         check_dispatches(&process, dispatched);
         let paths = [
+            "/api/v1/media/catalog/browse",
             "/api/v1/media/continue-watching",
             "/api/v1/media/playback?session_id=session-active-1",
             "/api/v1/media/progress?work_id=x&edition_id=y",
         ];
         let revoked = auth.issue("fixture-user-1", &[Scope::Read]);
+        // Even a populated JSON snapshot cannot stand in for the pinned catalog.
+        let unavailable = send(&router, "GET", "/api/v1/media/catalog/browse", Some(&admin)).await;
+        assert_eq!(unavailable.status, 503);
+        assert_eq!(
+            unavailable.body,
+            json!({"detail":"Media catalog is unavailable"})
+        );
+        dispatched += 1;
         auth.revoke_token(&revoked).unwrap();
         for path in paths {
             for invalid in ["invalid-bearer", &revoked] {

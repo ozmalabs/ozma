@@ -1612,6 +1612,10 @@ def qualify_local_index() -> None:
 
         local, grant = scan("red")
         register_local_library(index, OTHER_SCOPE, roots=(library,))
+        index.sync(PROVIDER, OTHER_SCOPE, [
+            _item("fx-one", "Other viewer collision", "9998", scope=OTHER_SCOPE),
+            _item("private", "Other viewer only", "9999", scope=OTHER_SCOPE),
+        ], cursor=None, completed=True, full_scan=True)
         index.save_playback_progress(SCOPE, work, edition, 1234, 10000, at=now)
         index.save_playback_progress(OTHER_SCOPE, work, edition, 8888, 10000, at=now)
         path = root / "playback.sqlite"
@@ -1626,8 +1630,8 @@ def qualify_local_index() -> None:
                 destination_id=DESTINATION_ID,
             )
 
-        def compare(label, route, session=None, user=USER_ID, *, unsupported=False):
-            params = [("principal_scope", OTHER_SCOPE)]
+        def compare(label, route, session=None, user=USER_ID, *, unsupported=False, filters=()):
+            params = [("principal_scope", OTHER_SCOPE), *filters]
             if session:
                 params.append(("session_id", session.session_id))
             if route == "progress":
@@ -1645,6 +1649,14 @@ def qualify_local_index() -> None:
             first = start("local", local, grant)
             remote = start("remote", jelly, jelly_grant)
             _index_launch(dict(principal_scope=SCOPE, principal_user_id=USER_ID), root)
+            browse = "catalog/browse"
+            compare("browse", browse)
+            compare("browse-other", browse, user=OTHER_USER_ID)
+            compare("browse-local", browse, filters=[("provider", "ozma-local"), ("limit", "1")])
+            compare("browse-remote", browse, filters=[("provider", "ozma-local"), ("provider", PROVIDER), ("media_type", "movie")])
+            compare("browse-limit", browse, filters=[("limit", "101")])
+            compare("browse-int", browse, filters=[("limit", "abc")])
+            compare("browse-bool", browse, filters=[("include_stale", "1")])
             compare("mixed", "continue-watching")
             compare("native", "progress")
             compare("local", "playback", first)
@@ -1653,6 +1665,7 @@ def qualify_local_index() -> None:
                 compare("wrong-" + route, route, first if route == "playback" else None, OTHER_USER_ID)
             assert index.revoke_offer_grant(SCOPE, grant.grant_id)
             compare("revoked-list", "continue-watching")
+            compare("browse-revoked", browse)
             compare("revoked", "playback", first)
             compare("retained", "progress")
             replacement, renewed = scan("blue")
@@ -1663,6 +1676,20 @@ def qualify_local_index() -> None:
             compare("new-source", "playback", current)
             compare("rescanned", "continue-watching")
             compare("same-asset", "progress")
+            compare("browse-rescan", browse)
+            index.sync(PROVIDER, SCOPE, [], cursor=None, completed=True, full_scan=True)
+            compare("browse-fresh", browse)
+            compare("browse-empty", browse, filters=[("provider", PROVIDER)])
+            compare("browse-stale", browse, filters=[("include_stale", "TrUe")])
+            index.sync(PROVIDER, SCOPE, [_item("fx-one", "Fixture Single", "2001")],
+                       cursor=None, completed=True, full_scan=True)
+            with media:
+                media.execute("UPDATE provider_media_items SET metadata_overrides=? WHERE principal_scope=? AND provider=?",
+                              (json.dumps({"Name": "Unsupported override"}), SCOPE, PROVIDER))
+            compare("override-browse", browse, unsupported=True)
+            with media:
+                media.execute("UPDATE provider_media_items SET metadata_overrides='{}' WHERE principal_scope=? AND provider=?",
+                              (SCOPE, PROVIDER))
             key = (SCOPE, edition)
             payload = media.execute(
                 "SELECT payload FROM media_delivery_offers WHERE principal_scope=? AND offer_id=?", key,
@@ -1689,6 +1716,7 @@ def qualify_local_index() -> None:
                 ).rowcount == 1
             compare("wrong-root", "playback", current, unsupported=True)
             compare("wrong-root-list", "continue-watching", unsupported=True)
+            compare("wrong-root-browse", browse, unsupported=True)
             assert sys.stdin.readline().strip() == "done"
 
 

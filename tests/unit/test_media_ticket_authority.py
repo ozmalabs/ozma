@@ -31,8 +31,10 @@ def test_ticket_key_opt_in_and_read_only_preflight(isolated, monkeypatch):
     root = isolated
     key = root / "state" / "custom-ticket.key"
     monkeypatch.setenv(service.TICKET_KEY_ENV, str(key))
+    monkeypatch.setenv(service.PREVIOUS_TICKET_KEY_ENV, str(key))
     default = service.validate_service(root)
     assert default["ok"] and not default["config"]["media_ticket_key_configured"]
+    assert not default["config"]["media_ticket_previous_public_key_configured"]
     _configure(root, key)
     for check in (service.validate_service, service.preflight_service):
         result = check(root)
@@ -131,7 +133,66 @@ def test_validation_does_not_replace_disappearing_key(isolated, monkeypatch, mis
     assert not (state / missing).exists()
 
 
-def test_run_restart_media_only_signing_and_backup(isolated):
+@pytest.mark.parametrize("case", [
+    "alone", "missing", "relative", "traversal", "symlink", "hardlink", "mode", "directory",
+    "reserved", "current-path", "login", "duplicate", "private", "encrypted", "invalid", "long",
+])
+def test_invalid_overlap_rejected_before_start(isolated, case):
+    root = isolated
+    state = root / "state"
+    master = state / "controller-master.key"
+    current = state / "new-ticket.key"
+    previous = state / "old-ticket.pub"
+    old_path = state / "old-ticket.key"
+    old = load_jwt_keypair(old_path, master_key_path=master)
+    data = old.public_key
+    if case == "login":
+        data = load_jwt_keypair(state / "controller-jwt.key", master_key_path=master).public_key
+    elif case == "duplicate":
+        data = load_jwt_keypair(current, master_key_path=master).public_key
+    elif case == "private":
+        data = old.private_key
+    elif case == "encrypted":
+        data = old_path.read_bytes()
+    elif case == "invalid":
+        data = bytes(32)
+    elif case == "long":
+        data += b"\n"
+    elif case == "reserved":
+        previous = state / "media-index.sqlite-wal"
+    elif case == "current-path":
+        previous = current
+    if case == "directory":
+        previous.mkdir(mode=0o700)
+    elif case != "missing":
+        previous.write_bytes(data)
+        previous.chmod(0o644 if case == "mode" else 0o600)
+    if case == "symlink":
+        alias = state / "alias.pub"
+        alias.symlink_to(previous)
+        previous = alias
+    elif case == "hardlink":
+        (state / "alias.pub").hardlink_to(previous)
+    elif case == "relative":
+        previous = Path(previous.name)
+    elif case == "traversal":
+        previous = state / ".." / "state" / previous.name
+    if case != "alone":
+        _configure(root, current)
+    with (root / "media.env").open("a") as output:
+        output.write(f"\n{service.PREVIOUS_TICKET_KEY_ENV}={previous}\n")
+    for check in (service.validate_service, service.preflight_service, service.start_service):
+        result = check(root)
+        assert not result["ok"]
+        assert service.PREVIOUS_TICKET_KEY_ENV in json.dumps(result)
+        assert "old-ticket.pub" not in json.dumps(result)
+    with pytest.raises(service.ServiceError):
+        service._media_ticket_keys(root, service._read_env_file(root / "media.env"))
+    if case not in ("duplicate", "current-path"):
+        assert not current.exists()
+
+
+def test_run_restart_media_only_signing_rotation_and_backup(isolated):
     root = isolated
     key = root / "state/custom-ticket.key"
     _configure(root, key)
@@ -180,5 +241,39 @@ def test_run_restart_media_only_signing_and_backup(isolated):
             data = path.read_bytes()
             assert envelope not in data and media.private_key[:32] not in data
         assert key.name not in json.dumps([started, restarted, backup])
+
+        previous = root / "state/old-ticket.pub"
+        previous.write_bytes(media.public_key)
+        previous.chmod(0o600)
+        key.unlink()
+        env_file = root / "media.env"
+        current_only = env_file.read_text()
+        env_file.write_text(current_only + f"{service.PREVIOUS_TICKET_KEY_ENV}={previous}\n")
+        check = service.validate_service(root)
+        assert check["ok"] and check["config"]["media_ticket_previous_public_key_configured"]
+        assert previous.name not in json.dumps(check) and not key.exists()
+        overlap = service.restart_service(root)
+        assert overlap["ok"], overlap
+        new = load_jwt_keypair(key, master_key_path=master)
+        assert new.public_key != media.public_key
+        with httpx.Client(base_url=overlap["origin"], trust_env=False, timeout=15) as client:
+            assert client.get("/api/v1/users/me", headers=headers).status_code == 200
+            issued = client.post(f"/api/v1/media/offers/{offer}/content-ticket", headers=headers)
+            issued.raise_for_status()
+            fresh = issued.cookies["ozma_media_content"]
+            assert verify_jwt(fresh, new.public_key, MEDIA_CONTENT_AUDIENCE)
+            assert verify_jwt(fresh, media.public_key, MEDIA_CONTENT_AUDIENCE) is None
+            client.cookies.clear()
+            for cookie in (ticket, fresh):
+                assert client.get(content, headers={"Cookie": f"ozma_media_content={cookie}"}).status_code == 200
+            assert client.get("/api/v1/users/me", headers={"Authorization": f"Bearer {forged}"}).status_code == 401
+
+        env_file.write_text(current_only)  # Leave the public file in place: no auto-discovery.
+        retired = service.restart_service(root)
+        assert retired["ok"], retired
+        with httpx.Client(base_url=retired["origin"], trust_env=False, timeout=15) as client:
+            assert client.get(content, headers={"Cookie": f"ozma_media_content={ticket}"}).status_code == 401
+            assert client.get(content, headers={"Cookie": f"ozma_media_content={fresh}"}).status_code == 200
+            assert client.get("/api/v1/users/me", headers=headers).status_code == 200
     finally:
         service.stop_service(root)
