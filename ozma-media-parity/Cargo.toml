@@ -20,6 +20,7 @@ tokio = { version = "1", features = ["full"] }
 [target.'cfg(unix)'.dependencies]
 base64 = "0.22"
 hmac = "0.12"
+libc = "0.2"
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 sha2 = "0.10"
 rusqlite = { version = "0.37", features = ["bundled"] }

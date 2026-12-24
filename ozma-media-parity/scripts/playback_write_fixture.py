@@ -29,6 +29,74 @@ def snapshot(path):
         }
 
 
+def backup(reference, copy):
+    copy.touch(mode=0o600, exist_ok=False)
+    with closing(sqlite3.connect(reference)) as src, closing(sqlite3.connect(copy)) as dst:
+        src.backup(dst)
+        dst.execute("PRAGMA application_id=0x4f5a5057")  # synthetic Rust copy only
+
+
+def acquisitions(directory, exhausted):
+    directory.mkdir()
+    reference = directory / "python.sqlite"
+    copy = directory / "rust.sqlite"
+    now = 200.0
+
+    def reopen():
+        return SqlitePlaybackOwnerRegistry(reference, ttl_seconds=10, max_sessions=4, clock=lambda: now)
+
+    registry = reopen()
+    base = dict(principal_scope="local", principal_user_id="alice", owner_id="screen",
+                offer_id="offer", grant_id="grant", encoder_id="enc", destination_id="dest")
+    seed = asdict(registry.open_session(**base))
+    if exhausted:
+        with closing(sqlite3.connect(reference)) as db:
+            db.execute("UPDATE playback_owner_meta SET generation=?", ((1 << 63) - 2,))
+            db.commit()
+    backup(reference, copy)
+    steps = []
+
+    def run(at, op="open", **kwargs):
+        nonlocal now
+        now = float(at)
+        request = base | kwargs if op in ("open", "race") else kwargs
+        registry = reopen()
+        try:
+            if op == "event":
+                result = registry.record_event(**request).to_dict()
+            else:
+                result = asdict(registry.open_session(**request))
+        except PlaybackError as exc:
+            result = dict(status=exc.status_code, message=exc.message)
+        steps.append(dict(now=now, op=op, request=request, result=result, persisted=snapshot(reference)))
+        return result
+
+    def event(at, lease, name, seq):
+        run(at, "event", **lease, principal_scope="local", principal_user_id="alice",
+            event=name, sequence=seq, position_ms=seq * 100)
+
+    run(201)  # existing Python lease
+    if exhausted:
+        run(202, owner_id="last")
+        run(210)  # overflow must roll back expiry and replacement fencing
+    else:
+        winner = run(202, "race", owner_id="second")
+        event(203, winner, "playing", 1)
+        run(203, owner_id="second")
+        event(203, seed, "closed", 1)
+        seed = run(203)
+        run(204, principal_user_id="bob")
+        run(205, principal_scope="remote")
+        run(206, owner_id="full")
+        event(207, winner, "closed", 2)
+        run(208, owner_id="second")  # evicts the only inactive session
+        event(209, winner, "playing", 3)
+        replacement = run(213, "race")  # seed expires; eviction at capacity
+        event(213, seed, "playing", 1)
+        event(214, replacement, "heartbeat", 1)
+    return dict(copy=str(copy), steps=steps)
+
+
 def fixture(directory):
     reference = directory / "python.sqlite"
     copy = directory / "rust.sqlite"
@@ -49,9 +117,8 @@ def fixture(directory):
     failed = open_owner("failed")
     ended = open_owner("ended")
     revoked = open_owner("revoked")
-    copy.touch(mode=0o600, exist_ok=False)
-    with closing(sqlite3.connect(reference)) as src, closing(sqlite3.connect(copy)) as dst:
-        src.backup(dst)
+    lost = open_owner("lost")
+    backup(reference, copy)
 
     steps = []
 
@@ -97,6 +164,8 @@ def fixture(directory):
     step(111.5, failed, "heartbeat", 2, 52)
     step(111.5, ended, "ended", 1, 61)
     step(111.5, ended, "heartbeat", 2, 62)
+    step(111.5, lost, "lost", 1, 71)
+    step(111.5, lost, "heartbeat", 2, 72)
     step(111.5, revoked, "invalidate", principal_user_id="bob")
     step(111.5, revoked, "invalidate", lease_token=current["lease_token"])
     step(111.5, revoked, "invalidate", generation=current["generation"])
@@ -107,13 +176,29 @@ def fixture(directory):
     step(114, renewed, "paused", 3, 360)
     step(121.5, renewed, "heartbeat", 4, 999)
     step(122, renewed, "heartbeat", 5, 999)
-    return dict(copy=str(copy), steps=steps)
+    return dict(copy=str(copy), steps=steps, acquisitions=[
+        acquisitions(directory / "owners", False), acquisitions(directory / "limit", True),
+    ])
 
 
 if __name__ == "__main__":
     if len(sys.argv) != 1 or sys.stdin.readline() != "fixture\n":
         raise SystemExit("run via cargo test --test playback_write")
     with TemporaryDirectory(prefix="ozma-playback-write-") as tmp:
-        print(json.dumps(fixture(Path(tmp).resolve())), flush=True)
-        # The Rust test closes its pipe after the last reopen (also on panic).
-        sys.stdin.read()
+        data = fixture(Path(tmp).resolve())
+        print(json.dumps(data), flush=True)
+        if sys.stdin.readline() == "verify\n":
+            for trace in data["acquisitions"]:
+                # Exercise the real registry's schema, binding and row validation.
+                path = Path(trace["copy"])
+                now = trace["steps"][-1]["now"]
+                registry = SqlitePlaybackOwnerRegistry(
+                    path, ttl_seconds=10, max_sessions=4, clock=lambda: now
+                )
+                latest = snapshot(path)["sessions"][-1]
+                state = registry.read_session(
+                    principal_scope="local", principal_user_id="alice",
+                    session_id=latest["session_id"],
+                )
+                if not state.active or state.generation != latest["generation"]:
+                    raise RuntimeError("Python could not resume the Rust lease")

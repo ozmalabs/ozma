@@ -13,6 +13,12 @@ from datetime import datetime, timezone
 
 
 def setup(root):
+    # Keep unrelated app initialization private to this fixture process.
+    os.environ['OZMA_MOBILE_STATE_DIR'] = str(root / 'mobile_state')
+    os.environ['OZMA_DATA_DIR'] = str(root)
+    os.environ['OZMA_NODE_COMPONENT_STORE'] = str(root / 'node_components')
+    import mesh_network
+    mesh_network.CONFIG_PATH = root / 'mesh_network.json'
     from api import build_app
     from auth import AuthConfig
     from delivery_offers import (

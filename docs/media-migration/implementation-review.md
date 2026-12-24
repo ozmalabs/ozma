@@ -109,7 +109,9 @@ rows after reopening SQLite. The direct test uses fixture identities. The
 [Axum dispatch test](progress-dispatch.md) verifies JWTs with Rust CoreAuth
 and routes requests through an in-process ABI 1.6 Host. [Recovery tests](progress-recovery.md)
 cover concurrent revocation, commit failure and process death on both sides
-of commit in DELETE and WAL modes. Production dispatch remains open.
+of commit in DELETE and WAL modes. The Unix worker test also loses a reply
+after commit. A 504 leaves the outcome uncertain; readback and the mutation
+log confirm that the update committed once. Production dispatch remains open.
 
 ### What the current shadow tests establish
 

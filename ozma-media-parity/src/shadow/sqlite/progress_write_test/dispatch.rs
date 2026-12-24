@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
-//! In-process, test-only dispatch of the progress POST corpus.
+//! Test-only dispatch of the progress POST corpus.
+mod unix;
 use super::{capture_fixture, post, progress_rows, seeded, Fixture, Scratch, ShadowAuthDescriptor};
 use async_trait::async_trait;
 use axum::{
@@ -12,7 +13,7 @@ use ozma_capability::{
     capability::{Capability, Cx, HandlerError, HttpRequest, HttpResponse},
     edge::Edge,
     host::{Host, HostConfig, NoCoreService},
-    manifest::{ManifestDocument, Method},
+    manifest::{Manifest, ManifestDocument, Method},
     scopes::Scope,
     signing::{sign_with_seed, ManifestKey, ManifestVerifier},
 };
@@ -34,6 +35,7 @@ use ozma_controller_keystore::{revocation::RevocationList, JwtKeyRing, KeyPaths}
 use serde_json::{json, Value};
 use std::{
     fs,
+    path::Path,
     sync::{Arc, Mutex},
 };
 use tower::ServiceExt;
@@ -50,38 +52,42 @@ struct Progress {
 #[async_trait]
 impl Capability for Progress {
     async fn http(&self, request: HttpRequest, _: Cx) -> Result<HttpResponse, HandlerError> {
-        assert_eq!(request.route, ROUTE);
-        assert_eq!(request.path, PATH);
-        assert_eq!(request.method, Method::Post);
-        assert!(request.header("authorization").is_none());
-        assert!(request
-            .header("x-ozma-legacy-credential-authorization")
-            .is_none());
-        let ctx = request.context;
-        assert!(ctx.credential.is_none() && ctx.credentials.is_none());
-        let principal = ctx.principal.expect("authenticated route");
-        let auth: ShadowAuthDescriptor = serde_json::from_value(json!({
-            "principal_kind": principal.kind, "principal_id": principal.id,
-            "auth_method": ctx.auth_method, "scopes": ctx.scopes,
-        }))
-        .unwrap();
-        let bytes = request.body.bytes().await.unwrap();
         let now = self
             .now
             .lock()
             .unwrap()
             .take()
             .expect("unexpected dispatch");
-        let mut db = self.db.open();
-        db.pragma_update(None, "foreign_keys", true).unwrap();
-        let result = post(
-            &mut db,
-            Some(&auth),
-            std::str::from_utf8(&bytes).unwrap(),
-            &now,
-        );
-        Ok(HttpResponse::json(result.status, &result.body))
+        Ok(write(&self.db, request, &now).await)
     }
+}
+
+async fn write(scratch: &Scratch, request: HttpRequest, now: &str) -> HttpResponse {
+    assert_eq!(request.route, ROUTE);
+    assert_eq!(request.path, PATH);
+    assert_eq!(request.method, Method::Post);
+    assert!(request.header("authorization").is_none());
+    assert!(request
+        .header("x-ozma-legacy-credential-authorization")
+        .is_none());
+    let ctx = request.context;
+    assert!(ctx.credential.is_none() && ctx.credentials.is_none());
+    let principal = ctx.principal.expect("authenticated route");
+    let auth: ShadowAuthDescriptor = serde_json::from_value(json!({
+        "principal_kind": principal.kind, "principal_id": principal.id,
+        "auth_method": ctx.auth_method, "scopes": ctx.scopes,
+    }))
+    .unwrap();
+    let bytes = request.body.bytes().await.unwrap();
+    let mut db = scratch.open();
+    db.pragma_update(None, "foreign_keys", true).unwrap();
+    let result = post(
+        &mut db,
+        Some(&auth),
+        std::str::from_utf8(&bytes).unwrap(),
+        now,
+    );
+    HttpResponse::json(result.status, &result.body)
 }
 
 struct NoNodes;
@@ -91,7 +97,15 @@ impl NodeTokens for NoNodes {
     }
 }
 
-async fn router(progress: Arc<Progress>) -> (Router, CoreAuth) {
+fn signed(process: bool) -> (ManifestDocument, ManifestVerifier) {
+    let (implementation, resources) = if process {
+        (
+            "rust-process",
+            json!([{"id":"media-index", "kind":"storage", "name":"media/index", "use":"exclusive", "access":"read-write"}]),
+        )
+    } else {
+        ("rust-inproc", json!([]))
+    };
     let media: Value = serde_json::from_str(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../capabilities/media/manifest.json"
@@ -108,9 +122,9 @@ async fn router(progress: Arc<Progress>) -> (Router, CoreAuth) {
         "schema": "org.ozma.controller-capability/1",
         "manifest": {
             "id": "probe", "version": "1.0.0", "contract": {"major": 1, "minor": 6},
-            "implementation": "rust-inproc", "origin": {"kind": "in-tree"}, "entrypoint": "probe",
+            "implementation": implementation, "origin": {"kind": "in-tree"}, "entrypoint": "probe",
             "provides": [{"contract": "org.ozma.controller.probe", "major": 1, "minor": 0}],
-            "requires": [], "resources": [], "routes": [route], "events": {"publish": [], "subscribe": []},
+            "requires": [], "resources": resources, "routes": [route], "events": {"publish": [], "subscribe": []},
             "dispatch": {"template": {"id": "controller.probe", "revision": "1"}, "instance_key": "singleton"},
             "lifecycle": {"health_timeout_ms": 2000, "drain_timeout_ms": 500}
         },
@@ -124,6 +138,11 @@ async fn router(progress: Arc<Progress>) -> (Router, CoreAuth) {
         public_key,
     }])
     .unwrap();
+    (doc, verifier)
+}
+
+async fn router(progress: Arc<Progress>) -> (Router, CoreAuth) {
+    let (doc, verifier) = signed(false);
     let host = Host::new(
         HostConfig::new(legacy::media_abi16_descriptor()),
         verifier,
@@ -134,7 +153,20 @@ async fn router(progress: Arc<Progress>) -> (Router, CoreAuth) {
     host.activate(&ticket).await.unwrap();
     assert_eq!(host.negotiated_minor("probe", ticket.generation), Some(6));
 
-    let dir = &progress.db.0;
+    controller(
+        host,
+        ticket.manifest.clone(),
+        &progress.db.0,
+        Implementation::RustInproc,
+    )
+}
+
+fn controller(
+    host: Host,
+    manifest: Arc<Manifest>,
+    dir: &Path,
+    implementation: Implementation,
+) -> (Router, CoreAuth) {
     let users = dir.join("users.json");
     fs::write(
         &users,
@@ -162,7 +194,7 @@ async fn router(progress: Arc<Progress>) -> (Router, CoreAuth) {
         .unwrap()
         .manifest;
     let gate = Arc::new(Gate::default());
-    gate.open(Implementation::RustInproc);
+    gate.open(implementation);
     let controller = ControllerEdge {
         core_auth: CoreAuthEdge {
             prepare: CoreEdge::new(
@@ -174,10 +206,7 @@ async fn router(progress: Arc<Progress>) -> (Router, CoreAuth) {
         },
         split: Some(SplitEdge {
             gates: Arc::new([("probe".to_owned(), gate)].into()),
-            routes: Arc::new(RouteTable::new(
-                vec![ticket.manifest.clone()],
-                Arc::new(legacy),
-            )),
+            routes: Arc::new(RouteTable::new(vec![manifest], Arc::new(legacy))),
             auth: edge.auth.clone(),
             profile: ErrorProfile::Legacy,
             cors: Default::default(),

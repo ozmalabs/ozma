@@ -201,6 +201,17 @@ def fixture_refusal(command, env):
     check(result.returncode == 1 and result.stderr == b'fixture refused\n',
           'Expected Rust fixture rejection')
 
+def reject_stale_bindings(marker_path, marker, rust, env, index, original, package, before):
+    try:
+        for change in ({'viewer': 'another-viewer'}, {'grant_id': 'replaced'},
+                       {'generation': marker['generation'] + 1}, {'session_id': 'stale'}):
+            marker_path.write_text(json.dumps(marker | change))
+            fixture_refusal(rust, env)
+            check(inspect(index, original, clean_seed=True, package=package) == before,
+                  'Refused binding changed the media index')
+    finally:
+        marker_path.write_text(json.dumps(marker))
+
 
 @contextmanager
 def canaries(root, command, env, base):
@@ -236,8 +247,17 @@ def verify_content_cookie(client, url, cookie, digest):
           'Original media cookie failed')
 
 
-def registry_snapshot(path, *sessions):
-    with closing(sqlite3.connect(path.as_uri() + '?mode=ro', uri=True, timeout=1)) as db:
+def registry_snapshot(path, *sessions, stopped=False):
+    uri = path.as_uri() + '?mode=ro'
+    if stopped:
+        # A read-only observer can leave WAL files behind. Recover them with
+        # SQLite while the Python owner is stopped; never discard sidecars.
+        with closing(sqlite3.connect(path.as_uri() + '?mode=rw', uri=True, timeout=1)) as seed:
+            check(seed.execute('PRAGMA wal_checkpoint(TRUNCATE)').fetchone() == (0, 0, 0),
+                  'Playback registry checkpoint failed')
+        check(not any(path.parent.glob(path.name + '-*')), 'Unexpected playback seed sidecars')
+        uri += '&immutable=1'
+    with closing(sqlite3.connect(uri, uri=True, timeout=1)) as db:
         check(db.execute('PRAGMA integrity_check').fetchall() == [('ok',)] and
               not db.execute('PRAGMA foreign_key_check').fetchall(), 'Registry integrity failure')
         rows = db.execute('''SELECT session_id,generation,token_digest,state,last_sequence,position_ms,
@@ -428,7 +448,14 @@ def run_case(helper, *, committed, confined=False):
             lease_event(survivor, lease, 1, 'playing', 650)
             observe(survivor, request, lease, 'playing', 1, 650)
             stat = base._require_private_file(index, 'index')
+            with closing(sqlite3.connect(registry.as_uri() + '?mode=ro', uri=True)) as db:
+                binding, = db.execute('''SELECT principal_user_id, grant_id FROM playback_owner_sessions
+                    WHERE session_id=? AND generation=? AND principal_scope='local/media'
+                    AND offer_id=? AND active=1''', (lease['session_id'], lease['generation'], offer)).fetchall()
+            check(binding[0] == user and binding[1], 'Playback grant binding mismatch')
             marker = dict(disposable_cross_owner_v1=nonce, device=stat.st_dev, inode=stat.st_ino,
+                          viewer=user, grant_id=binding[1],
+                          session_id=lease['session_id'], generation=lease['generation'],
                           digest=digest, item=item, updated_at=seed['updated_at'],
                           hold_before_commit=not committed, confined=confined)
             base._write_private_new_file(root / '.disposable-cross-owner', json.dumps(marker).encode())
@@ -444,16 +471,18 @@ def run_case(helper, *, committed, confined=False):
         base._require_private_file(compat, 'compatibility database')
         base._require_private_file(registry, 'playback registry')
         initial = (lease, 'playing', 1, 650, False)
-        registry_seed = registry_snapshot(registry, initial)
+        registry_seed = registry_snapshot(registry, initial, stopped=True)
         audit_compat(compat)
         snapshot = inspect_compat(compat, state, user)
         before = inspect(index, original, clean_seed=True, package=package)
         if confined:
             protected = protected_snapshot(root)
             with canaries(root, rust, env, base):
+                reject_stale_bindings(marker_path, marker, rust, env, index, original, package, before)
                 rust_turn(rust, python, env, committed=committed, confined=True)
             check(protected_snapshot(root) == protected, 'Protected file drift')
         else:
+            reject_stale_bindings(marker_path, marker, rust, env, index, original, package, before)
             rust_turn(rust, python, env, committed=committed)
         if not committed:
             expected = original

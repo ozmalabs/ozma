@@ -6,6 +6,25 @@ mod playback;
 #[cfg(test)]
 mod progress_write_test;
 
+/// Recheck a disposable handoff's exact binding in its write transaction.
+/// This helper cannot grant access or mutate the index.
+pub fn handoff_binding_active(
+    tx: &rusqlite::Transaction<'_>,
+    viewer: &super::ShadowViewerBinding,
+    offer_id: &str,
+    revision: &str,
+    grant_id: &str,
+) -> rusqlite::Result<bool> {
+    let snapshot = authorization::load(tx, viewer)?;
+    Ok(super::authorize_delivery_offer(
+        &snapshot,
+        &viewer.principal_scope,
+        offer_id,
+        snapshot.now_ms,
+    )
+    .is_some_and(|(offer, grant)| offer.source_revision == revision && grant.grant_id == grant_id))
+}
+
 use super::{
     append_continue_item, authorize_continue, continue_unavailable, project_progress_with,
     NativeProgress, ShadowCallAuth, ShadowProjectedResponse, ShadowSnapshot, MAX_CONTINUE_WATCHING,

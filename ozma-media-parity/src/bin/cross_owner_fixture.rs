@@ -15,6 +15,7 @@ fn main() {
 
 #[cfg(target_os = "linux")]
 mod fixture {
+    use ozma_media_parity::shadow::{sqlite::handoff_binding_active, ShadowViewerBinding};
     use rusqlite::{params, Connection, OpenFlags, TransactionBehavior};
     use serde::Deserialize;
     use std::fs::{self, File, Metadata, TryLockError};
@@ -34,6 +35,10 @@ mod fixture {
         inode: u64,
         digest: String,
         item: String,
+        viewer: String,
+        grant_id: String,
+        session_id: String,
+        generation: i64,
         updated_at: String,
         hold_before_commit: bool,
         #[serde(default)]
@@ -281,6 +286,44 @@ mod fixture {
         } else {
             ""
         };
+        // The packaged owner has exited. Refuse uncheckpointed state before
+        // opening the stopped registry immutably (no sidecars under Landlock).
+        let registry_path = root.join("state/media-playback.sqlite");
+        private(&registry_path, false)?;
+        for suffix in ["-wal", "-shm", "-journal"] {
+            require(
+                matches!(registry_path.with_file_name(format!("media-playback.sqlite{suffix}")).symlink_metadata(),
+                Err(e) if e.kind() == io::ErrorKind::NotFound),
+            )?;
+        }
+        let registry = Connection::open_with_flags(
+            format!("file:{}?immutable=1", registry_path.display()),
+            OpenFlags::SQLITE_OPEN_READ_ONLY
+                | OpenFlags::SQLITE_OPEN_URI
+                | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+        )?;
+        registry.execute_batch("PRAGMA trusted_schema=OFF;")?;
+        let boot = fs::read_to_string("/proc/sys/kernel/random/boot_id")?;
+        let deadline: f64 = registry.query_row(
+            "SELECT expires_at FROM playback_owner_sessions WHERE principal_scope='local/media'
+             AND principal_user_id=? AND offer_id=? AND grant_id=? AND session_id=? AND generation=?
+             AND owner_id='survivor' AND active=1 AND expired=0 AND invalidated=0 AND state='playing'
+             AND boot_epoch=? AND boot_epoch=(SELECT boot_epoch FROM playback_owner_meta WHERE singleton=1)",
+            params![m.viewer, format!("ozma-local:{}", m.item), m.grant_id, m.session_id, m.generation, boot.trim()],
+            |row| row.get(0),
+        )?;
+        let live = || -> Result<()> {
+            // Python's registry uses time.monotonic() on this same Linux boot.
+            let mut ts = libc::timespec {
+                tv_sec: 0,
+                tv_nsec: 0,
+            };
+            // SAFETY: ts is a valid, exclusively borrowed output buffer.
+            require(unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut ts) } == 0)?;
+            let now = ts.tv_sec as f64 + ts.tv_nsec as f64 / 1e9;
+            require(deadline.is_finite() && now < deadline)
+        };
+        live()?;
         let mut db = Connection::open_with_flags(
             &path,
             OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW,
@@ -291,6 +334,23 @@ mod fixture {
         let reference = format!(r#"{{"relative_path": "{title}.mp4", "root_index": 0}}"#);
         let edition = format!("ozma-local:{}", m.item);
         let work = format!("asset:{edition}");
+        let viewer = ShadowViewerBinding {
+            principal_scope: "local/media".into(),
+            principal_user_id: m.viewer.clone(),
+        };
+        require(handoff_binding_active(
+            &tx,
+            &viewer,
+            &edition,
+            &m.digest,
+            &m.grant_id,
+        )?)?;
+        require(tx.query_row(
+            "SELECT count(*)=1 FROM media_hls_sessions WHERE principal_scope=?1
+             AND offer_id=?2 AND grant_id=?3 AND state='ready'",
+            params![viewer.principal_scope, edition, m.grant_id],
+            |row| row.get(0),
+        )?)?;
         require(tx.query_row(
             "SELECT NOT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='trigger')
              AND (SELECT count(*) FROM provider_media_items)=1
@@ -317,6 +377,7 @@ mod fixture {
             tx.rollback()?;
             return Err("kill deadline expired".into());
         }
+        live()?;
         tx.commit()?;
         db.close().map_err(|(_, err)| err)?;
         println!("{proof}committed");

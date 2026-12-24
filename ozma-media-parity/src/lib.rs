@@ -8,18 +8,23 @@
 //! credential extraction/validation/redaction, and compares small playback
 //! lifecycle models against the repository Python references.
 //!
-//! The shadow qualification tests exercise a test-only in-process worker
-//! through the real `ozma-capability` host at negotiated contract ABI 1.6,
-//! but nothing here is `R-media.impl`, production wiring, separate-process or
-//! socket host/worker interoperability, live provider behaviour or cutover
-//! readiness.
+//! Qualification uses in-process and Unix workers through an ABI 1.6 Host.
+//! Effects run only in isolated tests. No production registration is provided.
 
 pub mod abi;
 pub mod error;
 pub mod fixture;
+#[cfg(unix)]
+pub mod hls_jobs;
+#[cfg(unix)]
+pub mod jellyfin;
 pub mod m0;
 pub mod owner_trace;
 pub mod playback;
+#[cfg(unix)]
+pub mod playback_writer;
+#[cfg(unix)]
+pub mod receiver;
 pub mod sdk;
 pub mod shadow;
 pub mod trace;

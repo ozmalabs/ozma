@@ -26,6 +26,7 @@ import sys
 import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest.mock import patch
 from urllib.parse import parse_qsl, urlencode
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -213,12 +214,20 @@ class ControllerHarness:
         self.keypair = keypair
         self.index = MediaIndex(db_path)
         self.state = AppState()
-        self.app = build_app(
-            self.state,
-            ScenarioManager(tmpdir / f"scenarios-{name}.json", self.state),
-            auth_config=AuthConfig(enabled=True),
-            jwt_keypair=keypair,
-        )
+        # build_app initializes mesh state even when only media routes run.
+        # Concurrent Rust tests must never share the checkout's rename target.
+        with patch('mesh_network.CONFIG_PATH', tmpdir / f'mesh-{name}.json'), patch.dict(os.environ, {
+            'OZMA_MOBILE_STATE_DIR': str(tmpdir / 'mobile_state'),
+            'OZMA_NODE_COMPONENT_STORE': str(tmpdir / 'node_components'),
+            'OZMA_NODE_TOKEN_STORE': str(tmpdir / 'node_tokens.json'),
+            'OZMA_DATA_DIR': str(tmpdir),
+        }):
+            self.app = build_app(
+                self.state,
+                ScenarioManager(tmpdir / f"scenarios-{name}.json", self.state),
+                auth_config=AuthConfig(enabled=True),
+                jwt_keypair=keypair,
+            )
         self.app.state.media_catalog_runtime = (self.index, None, SCOPE, USER_ID)
         self.registry = self.app.state.media_playback
         self.clock = [1000.0]

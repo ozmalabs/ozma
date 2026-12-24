@@ -1,0 +1,291 @@
+// SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
+//! Offline, single-boot parity writer. Only marked synthetic backups are eligible.
+
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+use hmac::digest::CtOutput;
+use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::io::Read;
+
+#[derive(Deserialize)]
+pub struct Acquisition {
+    pub principal_scope: String,
+    pub principal_user_id: String,
+    pub owner_id: String,
+    pub encoder_id: String,
+    pub destination_id: String,
+    pub offer_id: String,
+    pub grant_id: Option<String>,
+}
+
+pub struct Writer {
+    ttl: f64,
+    capacity: i64,
+}
+
+#[derive(Deserialize)]
+pub struct Event {
+    pub session_id: String,
+    pub principal_scope: String,
+    pub principal_user_id: String,
+    pub lease_token: String,
+    pub generation: i64,
+    #[serde(default)] // Invalidation carries neither sequence nor position.
+    pub sequence: i64,
+    #[serde(default)]
+    pub position_ms: i64,
+    pub event: String,
+}
+
+fn rejection(status: u16, message: &str) -> Value {
+    json!({"status": status, "message": message})
+}
+
+fn begin(db: &mut Connection, now: f64) -> rusqlite::Result<Transaction<'_>> {
+    // Dropping the transaction on rejection rolls back the sweep as well.
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let marker: i64 = tx.query_row("PRAGMA main.application_id", [], |r| r.get(0))?;
+    if marker != 0x4f5a5057 || !now.is_finite() {
+        return Err(rusqlite::Error::InvalidQuery);
+    }
+    tx.query_row("SELECT 1 FROM playback_owner_meta WHERE singleton=1 AND schema_version=1
+                  AND generation >= COALESCE((SELECT MAX(generation) FROM playback_owner_sessions),0)",
+                  [], |_| Ok(()))?;
+    tx.execute(
+        "UPDATE playback_owner_sessions SET expired=1, active=0
+         WHERE expired=0 AND (expires_at <= ? OR boot_epoch !=
+             (SELECT boot_epoch FROM playback_owner_meta WHERE singleton=1))",
+        [now],
+    )?;
+    Ok(tx)
+}
+
+impl Writer {
+    pub fn new(ttl: f64, capacity: i64) -> Option<Self> {
+        (ttl > 0.0 && ttl <= 60.0 && capacity > 0).then_some(Self { ttl, capacity })
+    }
+
+    /// Acquire one synthetic owner with an ASCII offer-id-only binding.
+    /// The success object contains the one-time lease token; never log it.
+    pub fn acquire(
+        &self,
+        db: &mut Connection,
+        a: &Acquisition,
+        now: f64,
+    ) -> rusqlite::Result<Value> {
+        for (field, value) in [
+            ("principal_scope", &a.principal_scope),
+            ("principal_user_id", &a.principal_user_id),
+            ("owner_id", &a.owner_id),
+            ("encoder_id", &a.encoder_id),
+            ("destination_id", &a.destination_id),
+            ("offer_id", &a.offer_id),
+        ] {
+            if value.is_empty()
+                || value.len() > 256
+                || !value.is_ascii()
+                || value.chars().any(char::is_control)
+            {
+                return Ok(rejection(422, &format!("{field} is invalid")));
+            }
+        }
+        if a.grant_id
+            .as_ref()
+            .is_some_and(|s| s.is_empty() || s.chars().count() > 256)
+        {
+            return Ok(rejection(422, "grant identity is invalid"));
+        }
+        let tx = begin(db, now)?;
+        let owner = params![a.principal_scope, a.principal_user_id, a.owner_id];
+        let busy: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM playback_owner_sessions
+            WHERE principal_scope=? AND principal_user_id=? AND owner_id=? AND active=1)",
+            owner,
+            |r| r.get(0),
+        )?;
+        if busy {
+            return Ok(rejection(
+                409,
+                "Playback owner already has an active writer",
+            ));
+        }
+        let count: i64 = tx.query_row("SELECT COUNT(*) FROM playback_owner_sessions", [], |r| {
+            r.get(0)
+        })?;
+        if count >= self.capacity {
+            let needed = count - self.capacity + 1;
+            let removed = tx.execute(
+                "DELETE FROM playback_owner_sessions WHERE session_id IN
+                (SELECT session_id FROM playback_owner_sessions WHERE active=0
+                 ORDER BY updated_at,created_at,session_id LIMIT ?)",
+                [needed],
+            )?;
+            if removed as i64 != needed {
+                return Ok(rejection(503, "Playback session capacity is exhausted"));
+            }
+        }
+        tx.execute(
+            "UPDATE playback_owner_sessions SET active=0, invalidated=1
+                    WHERE principal_scope=? AND principal_user_id=? AND owner_id=?",
+            owner,
+        )?;
+        let prior: i64 = tx.query_row(
+            "SELECT generation FROM playback_owner_meta WHERE singleton=1",
+            [],
+            |r| r.get(0),
+        )?;
+        let Some(generation) = prior.checked_add(1) else {
+            return Ok(rejection(503, "Playback generation is exhausted"));
+        };
+        let mut bytes = [0u8; 56];
+        std::fs::File::open("/dev/urandom")
+            .and_then(|mut rng| rng.read_exact(&mut bytes))
+            .map_err(|_| rusqlite::Error::InvalidQuery)?;
+        let session_id = URL_SAFE_NO_PAD.encode(&bytes[..24]);
+        let lease_token = URL_SAFE_NO_PAD.encode(&bytes[24..]);
+        let digest = Sha256::digest(lease_token.as_bytes());
+        let binding = json!({"binding":["tuple",[["tuple",[["str","offer_id"],["str",a.offer_id]]]]],"version":1}).to_string();
+        tx.execute("INSERT INTO playback_owner_sessions
+            (session_id,generation,token_digest,principal_scope,principal_user_id,owner_id,encoder_id,
+             destination_id,offer_id,grant_id,offer_binding,state,last_sequence,position_ms,active,
+             expired,invalidated,boot_epoch,created_at,updated_at,expires_at)
+            SELECT ?,?,?,?,?,?,?,?,?,?,?,'opening',NULL,0,1,0,0,boot_epoch,?,?,?
+            FROM playback_owner_meta WHERE singleton=1",
+            params![session_id,generation,&digest[..],a.principal_scope,a.principal_user_id,a.owner_id,
+                a.encoder_id,a.destination_id,a.offer_id,a.grant_id,binding,now,now,now+self.ttl])?;
+        if tx.execute(
+            "UPDATE playback_owner_meta SET generation=? WHERE singleton=1 AND generation=?",
+            params![generation, prior],
+        )? != 1
+        {
+            return Err(rusqlite::Error::QueryReturnedNoRows);
+        }
+        tx.commit()?;
+        Ok(json!({"session_id":session_id,"lease_token":lease_token,"generation":generation}))
+    }
+
+    pub fn record(&self, db: &mut Connection, e: &Event, now: f64) -> rusqlite::Result<Value> {
+        if e.event != "invalidate"
+            && (e.sequence < 1 || !(0..(1_i64 << 53)).contains(&e.position_ms))
+        {
+            return Ok(rejection(422, "Invalid playback event"));
+        }
+        let tx = begin(db, now)?;
+        let token_hash = Sha256::digest(e.lease_token.as_bytes());
+        if e.event == "invalidate" {
+            // The fully fenced invalidate_session form returns false on mismatch,
+            // committing the expiry sweep in either case.
+            let changed = tx.execute(
+                "UPDATE playback_owner_sessions SET active=0, invalidated=1
+             WHERE session_id=? AND principal_scope=? AND principal_user_id=?
+               AND generation=? AND token_digest=?",
+                params![
+                    e.session_id,
+                    e.principal_scope,
+                    e.principal_user_id,
+                    e.generation,
+                    &token_hash[..]
+                ],
+            )?;
+            tx.commit()?;
+            return Ok(json!(changed == 1));
+        }
+        let lease = tx
+            .query_row(
+                "SELECT token_digest, generation, expired, active, last_sequence, state,
+                    position_ms, expires_at
+         FROM playback_owner_sessions
+         WHERE session_id=? AND principal_scope=? AND principal_user_id=?",
+                params![e.session_id, e.principal_scope, e.principal_user_id],
+                |row| {
+                    Ok((
+                        row.get::<_, Vec<u8>>(0)?,
+                        row.get::<_, i64>(1)?,
+                        row.get::<_, bool>(2)?,
+                        row.get::<_, bool>(3)?,
+                        row.get::<_, Option<i64>>(4)?,
+                        row.get::<_, String>(5)?,
+                        row.get::<_, i64>(6)?,
+                        row.get::<_, f64>(7)?,
+                    ))
+                },
+            )
+            .optional()?;
+        let Some((digest, generation, expired, active, previous, state, position, deadline)) =
+            lease
+        else {
+            return Ok(rejection(404, "Playback session is unavailable"));
+        };
+        let supplied = CtOutput::<Sha256>::new(token_hash);
+        let stored: [u8; 32] = digest
+            .as_slice()
+            .try_into()
+            .map_err(|_| rusqlite::Error::InvalidQuery)?;
+        if supplied != CtOutput::<Sha256>::new(stored.into()) {
+            return Ok(rejection(403, "Playback lease is invalid"));
+        }
+        if e.generation != generation {
+            return Ok(rejection(409, "Playback session generation is stale"));
+        }
+        if expired {
+            return Ok(rejection(409, "Playback lease has expired"));
+        }
+        if !active {
+            return Ok(rejection(409, "Playback session is no longer active"));
+        }
+        if previous.is_some_and(|seq| e.sequence <= seq) {
+            return Ok(rejection(409, "Playback event sequence is stale"));
+        }
+        let (next, position, deadline, active) = match e.event.as_str() {
+            "heartbeat" => (state.as_str(), position, now + self.ttl, true),
+            "seeked" => (state.as_str(), e.position_ms, deadline, true),
+            "playing" | "paused" => (e.event.as_str(), e.position_ms, deadline, true),
+            "closed" | "failed" | "ended" | "lost" => {
+                (e.event.as_str(), e.position_ms, deadline, false)
+            }
+            _ => return Ok(rejection(422, "event is invalid")),
+        };
+        let changed = tx.execute(
+            "UPDATE playback_owner_sessions
+         SET state=?, last_sequence=?, position_ms=?, updated_at=?, active=?, expires_at=?
+         WHERE session_id=? AND principal_scope=? AND principal_user_id=?
+           AND generation=? AND token_digest=? AND last_sequence IS ?
+           AND active=1 AND expired=0 AND invalidated=0",
+            params![
+                next,
+                e.sequence,
+                position,
+                now,
+                active,
+                deadline,
+                e.session_id,
+                e.principal_scope,
+                e.principal_user_id,
+                generation,
+                digest,
+                previous
+            ],
+        )?;
+        if changed != 1 {
+            return Ok(rejection(409, "Playback session is no longer active"));
+        }
+        let observed = tx.query_row(
+            "SELECT offer_id, owner_id, encoder_id, destination_id FROM playback_owner_sessions
+         WHERE session_id=?",
+            [&e.session_id],
+            |row| {
+                Ok(json!({
+                    "session_id": e.session_id, "offer_id": row.get::<_, String>(0)?,
+                    "owner_id": row.get::<_, String>(1)?, "encoder_id": row.get::<_, String>(2)?,
+                    "destination_id": row.get::<_, String>(3)?, "generation": generation,
+                    "sequence": e.sequence, "position_ms": position, "state": next,
+                    "active": active, "expired": false,
+                }))
+            },
+        )?;
+        tx.commit()?;
+        Ok(observed)
+    }
+}

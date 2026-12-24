@@ -83,11 +83,20 @@ remain necessary for handoff.
 
 ## Shared playback across handoff
 
+With the Python owner stopped, SQLite checkpoints the playback registry.
+Rust refuses leftover sidecars before reading it immutably. It verifies the
+viewer, grant, offer, session, generation, boot ID and live monotonic deadline,
+then rechecks the index grant and revision inside the write transaction.
+The deadline is checked again before commit. Each crash rehearsal first
+rejects four mismatched markers (viewer, grant, generation and session) and
+checks the index for changes. The root lock and stopped registry are required;
+these checks do not create a transaction spanning both databases.
+
 Both commands enable the packaged service's optional `--shared-playback` setting
 and verify `OZMA_MEDIA_PLAYBACK_DB` points to `state/media-playback.sqlite`.
 One HTTP client retains the original bearer and lease in memory across the two
 Python processes. It reconnects over loopback without logging in again. Rust
-does no registry SQL. Python checks integrity, exact session rows including the
+only reads the stopped registry. Python checks integrity, exact session rows including the
 token digest and a logical dump across the Rust turn and successor startup.
 
 Service restart preserves a live lease within its 60-second TTL. The successor

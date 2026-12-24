@@ -85,12 +85,16 @@ flowchart LR
    and observable state per operation. Shadow only reads. Use separate disposable
    fixtures for effects and never retry an ambiguous mutation automatically.
    The [authenticated progress harness](progress-dispatch.md) matched 35
-   Python cases. [Recovery](progress-recovery.md) covers revocation ordering,
-   failed commits and four SIGKILL cases. [Playback writes](playback-writes.md)
-   cover 36 steps on existing leases. [HLS delivery](hls-delivery.md) checks
-   real packages and revocation during a segment read. Next, implement session
-   creation and generation allocation, then exercise the writes across a Unix
-   process boundary with durable ownership and ambiguity handling.
+   Python cases in process and exercised durable leases across a Unix socket.
+   Losing a response after commit returned 504 with no automatic replay.
+   [Recovery](progress-recovery.md) covers grant races and four SIGKILL cases.
+   [Playback writes](playback-writes.md) cover 56 steps, including acquisition,
+   and eight-process contention. [HLS preparation](hls-jobs.md) and
+   [delivery](hls-delivery.md) exercise a synthetic CPU package. Separate
+   checks cover [receiver commands](receiver-execution.md) on loopback and
+   [Jellyfin stream identity](jellyfin-reads.md). These components still need
+   a common authenticated worker with durable job recovery, full offer
+   bindings and coverage of the remaining manifest operations.
 
 ## Wave 3 — release rehearsal and decision
 
