@@ -118,7 +118,14 @@ EOF
 }
 
 export_state() {
-    "$GATE_PY" "$HERE/export_state.py" "$RUN/ctl"
+    # Core mode (auth profiles): C6 owns users under <state>/core/users.json;
+    # export that authoritative file fail-closed. The open profile has no
+    # users file in the Python baseline either, so retain legacy observation.
+    if [[ "$GATE_MODE" == edge && "$PROFILE" != open ]]; then
+        "$GATE_PY" "$HERE/export_state.py" --core-users "$RUN/core/core/users.json" "$RUN/ctl"
+    else
+        "$GATE_PY" "$HERE/export_state.py" "$RUN/ctl"
+    fi
 }
 
 case "${1:-}" in

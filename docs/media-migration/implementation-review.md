@@ -46,6 +46,12 @@ current separation between read-only media discovery and voice-owned work.
    production traffic. The [local recovery rehearsal](rollback-rehearsal.md)
    verifies only the Python recovery path.
 
+The [focused lifecycle replay](core-replay.md) compares nine scenarios. Once
+the exporter read the authoritative user store, all restart expectations
+passed. The judge still rejects 13 steps where clients receive a controller
+proxy URL. Each matched the expected per-node path, but the baseline and
+approved differences have not changed. G-core remains open.
+
 ### What the current shadow tests establish
 
 The [parity crate](../../ozma-media-parity/README.md) compares two GET
