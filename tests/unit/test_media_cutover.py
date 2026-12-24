@@ -291,6 +291,7 @@ def make_repo(root: Path) -> Path:
     _write(
         root / "capabilities" / "media" / "SIGNOFF.md",
         "# K-media sign-off\n\n"
+        f"A3 controller inventory SHA-256 `{inv_hash}`.\n"
         "Contract revision: A4.9, ABI 1.6.\n\n"
         "- [x] Route inventory accepted.\n"
         "- [x] ABI 1.6 ordered credentials accepted.\n\n"
@@ -373,7 +374,8 @@ def test_clean_fixture_passes_automated_checks_but_manual_gates_block(tmp_path):
     signoff = _gate(report, "signoff")
     assert signoff["status"] == checker.MANUAL
     assert signoff["kind"] == "manual"
-    assert signoff["findings"] == []
+    assert _codes(signoff) == {"manual.signoff_required"}
+    assert {b["gate"] for b in report["blockers"]} == set(report["manual_gates_pending"])
     assert signoff["evidence"]["manual_acceptance_required"] is True
     for gate_id in ("formal_b1", "g_core", "rust_parity", "single_owner_rollback"):
         gate = _gate(report, gate_id)
@@ -390,6 +392,59 @@ def test_clean_fixture_passes_automated_checks_but_manual_gates_block(tmp_path):
         "rust_parity",
         "single_owner_rollback",
     }
+
+
+@pytest.mark.parametrize("rel", [
+    "capabilities/index.json", "capabilities/media/inventory.json",
+    "docs/controller-migration/capability-map.json", "controller",
+])
+def test_missing_inventory_evidence_blocks(tmp_path, rel):
+    root = make_repo(tmp_path)
+    (root / rel).rename(root / "removed")
+    report = checker.check_repo(root)
+    assert _gate(report, "provenance")["status"] == checker.FAIL
+    if rel == "capabilities/index.json":
+        for name in ("manifest_abi", "dependency_edge"):
+            assert _gate(report, name)["status"] == checker.FAIL
+
+
+@pytest.mark.parametrize("change", ["duplicate", "self_source", "missing_copy", "index_subset",
+                                    "null_map", "bad_hash_type", "wrong_capture"])
+def test_inconsistent_provenance_blocks(tmp_path, change):
+    root = make_repo(tmp_path)
+    fixtures = root / "capabilities/media/fixtures"
+    prov = json.loads((fixtures / "PROVENANCE.json").read_text())
+    index = json.loads((root / "capabilities/index.json").read_text())
+    media = index["capabilities"]["media"]
+    if change == "duplicate":
+        prov["files"].append(prov["files"][0])
+    elif change == "self_source":
+        prov["files"][0]["source"] = "capabilities/media/fixtures/m0/fixture.json"
+    elif change == "missing_copy":
+        name = prov["files"].pop(0)["copy"]
+        (fixtures / name).unlink()
+        del media["fixtures"][name]
+    elif change == "index_subset":
+        media["fixtures"] = {}
+    elif change == "null_map":
+        _write(root / "docs/controller-migration/capability-map.json", "null")
+    elif change == "bad_hash_type":
+        _write(root / "capabilities/media/inventory.json", _json({"a3_controller_inventory_sha256": 1}))
+    elif change == "wrong_capture":
+        prov["capture"]["path"] = prov["capture"]["readme"]
+        prov["capture"]["sha256"] = prov["capture"]["readme_sha256"]
+    _write(fixtures / "PROVENANCE.json", _json(prov))
+    _write(root / "capabilities/index.json", _json(index))
+    assert checker.check_provenance(root).status == checker.FAIL
+
+
+def test_missing_output_digest_blocks(tmp_path):
+    root = make_repo(tmp_path)
+    path = root / "capabilities/index.json"
+    index = json.loads(path.read_text())
+    del index["capabilities"]["media"]["outputs_sha256"]["manifest.json"]
+    _write(path, _json(index))
+    assert checker.check_manifest_abi(root).status == checker.FAIL
 
 
 def test_provenance_detects_source_copy_capture_and_inventory_drift(tmp_path):
@@ -487,6 +542,24 @@ def test_manifest_abi_rejects_wrong_source_order_and_leaked_vector_headers(tmp_p
     assert "abi.requirement.vector_strip" in codes
 
 
+@pytest.mark.parametrize("change", ["no", "missing", "wrong_owner", "duplicate"])
+def test_generated_library_owner_row_required(tmp_path, change):
+    root = make_repo(tmp_path)
+    path = root / "capabilities/BLOCKERS.md"
+    row = path.read_text().replace("**yes**", "yes")
+    _write(path, row)
+    assert checker.check_dependency_edge(root).status == checker.PASS
+    if change == "missing":
+        path.unlink()
+    elif change == "duplicate":
+        _write(path, row + row.replace("yes", "no"))
+    elif change == "wrong_owner":
+        _write(path, row.replace("`media`", "`other`", 1))
+    else:
+        _write(path, row.replace("yes", "no"))
+    assert checker.check_dependency_edge(root).status == checker.FAIL
+
+
 def test_dependency_edge_detects_each_regression(tmp_path):
     root = make_repo(tmp_path)
     manifest_path = root / "capabilities" / "media" / "manifest.json"
@@ -523,7 +596,7 @@ def test_signoff_incomplete_fails_closed_and_complete_stays_manual(tmp_path):
     root = make_repo(tmp_path)
     gate = checker.check_signoff(root)
     assert gate.status == checker.MANUAL
-    assert gate.findings == []
+    assert _codes(gate) == {"manual.signoff_required"}
 
     signoff = root / "capabilities" / "media" / "SIGNOFF.md"
     signoff.write_text(
@@ -541,6 +614,41 @@ def test_signoff_incomplete_fails_closed_and_complete_stays_manual(tmp_path):
     assert "signoff.stale_abi" in codes
     assert "signoff.stale_revision" in codes
     assert "signoff.credential_blocker_still_open" in codes
+
+
+def test_nine_blockers_survive_unrelated_mentions_and_plan_claims(tmp_path):
+    root = make_repo(tmp_path)
+    _write(root / "capabilities/media/SIGNOFF.md",
+           "- Contract revision: A4.7, SDK `abc`\n  (revision 7), ABI 1.4.\n"
+           "- [ ] Direct stream remains\n  blocked. Target ABI 1.6, A4.9.\n"
+           "Sign-off: media Codex, date: ____________\n")
+    _write(root / "docs/controller-capability-migration-plan.md",
+           "| B1 handoff | Complete |\n| G-core | **Passed** |\n")
+    _write(root / "docs/media-fulfilment-plan.md", "Formal B1, Rust parity and rollback passed.\n")
+    _write(root / "docs/media-migration-operations.md", "Rolling clients back: rehearsal passed.\n")
+    report = checker.check_repo(root)
+    assert {b["code"] for b in report["blockers"]} == {
+        "signoff.unchecked_items", "signoff.unsigned", "signoff.stale_abi", "signoff.stale_revision",
+        "signoff.credential_blocker_still_open", "manual.formal_b1_required", "manual.g_core_unverified",
+        "manual.rust_parity_required", "manual.single_owner_rollback_required",
+    }
+    assert _gate(report, "single_owner_rollback")["evidence"]["not_rehearsed"] is False
+    assert not report["cutover_ready"]
+
+
+@pytest.mark.parametrize(("before", "after", "code"), [
+    ("media Codex", "unknown", "signoff.unsigned"),
+    ("2026-12-18", "2026-02-30", "signoff.unsigned"),
+    ("A4.9, ", "", "signoff.revision_not_declared"),
+    ("A3 controller inventory SHA-256", "Other hash", "signoff.inventory_mismatch"),
+])
+def test_checked_boxes_cannot_replace_owner_evidence(tmp_path, before, after, code):
+    root = make_repo(tmp_path)
+    path = root / "capabilities/media/SIGNOFF.md"
+    _write(path, path.read_text().replace(before, after))
+    gate = checker.check_signoff(root)
+    assert gate.status == checker.FAIL
+    assert code in _codes(gate)
 
 
 def test_formal_gates_read_actual_docs_and_never_auto_pass(tmp_path):

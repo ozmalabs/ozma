@@ -31,6 +31,7 @@ import json
 import re
 import sys
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -164,7 +165,7 @@ def _relative_file(root: Path, value: Any) -> Path | None:
     try:
         resolved = (root / candidate).resolve()
         resolved.relative_to(root.resolve())
-    except (OSError, ValueError):
+    except (OSError, ValueError, RuntimeError):
         return None
     return resolved
 
@@ -174,7 +175,10 @@ def _load_json(path: Path, artifact: str, gate: GateResult) -> Any | None:
         gate.fail("artifact.missing", f"required artifact is missing: {artifact}", artifact)
         return None
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        if doc is None:
+            gate.fail("artifact.wrong_type", f"{artifact} cannot be null", artifact)
+        return doc
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         gate.fail("artifact.invalid_json", f"{artifact} is not valid JSON: {exc}", artifact)
         return None
@@ -268,6 +272,9 @@ def check_provenance(root: Path) -> GateResult:
         )
         recorded_inventory = None
 
+    source_dir = "docs/media-migration/m0/fixtures"
+    if prov.get("source") != source_dir:
+        gate.fail("provenance.source_root", f"expected authoritative source {source_dir}", prov_rel)
     listed_copies: set[str] = set()
     copy_drift: list[str] = []
     source_drift: list[str] = []
@@ -288,11 +295,16 @@ def check_provenance(root: Path) -> GateResult:
         if Path(copy_rel).is_absolute() or ".." in Path(copy_rel).parts:
             gate.fail("provenance.copy_path", f"{where}.copy escapes fixtures/: {copy_rel}", prov_rel)
             continue
+        if copy_rel in listed_copies:
+            gate.fail("provenance.duplicate_copy", f"duplicate fixture: {copy_rel}", prov_rel)
         listed_copies.add(copy_rel)
         copy_path = fixture_dir / copy_rel
         source_path = _relative_file(root, source_rel)
-        if source_path is None:
-            gate.fail("provenance.source_path", f"{where}.source escapes repo: {source_rel}", prov_rel)
+        if (not copy_rel.startswith("m0/") or not copy_rel.endswith(".json")
+                or source_rel != f"{source_dir}/{copy_rel[3:]}"
+                or source_path != root.absolute() / source_rel
+                or _relative_file(root, f"{fixture_dir_rel}/{copy_rel}") != copy_path.absolute()):
+            gate.fail("provenance.source_path", f"{where}: invalid M0 source/copy pair: {source_rel}, {copy_rel}", prov_rel)
             continue
         try:
             copy_data = copy_path.read_bytes()
@@ -347,6 +359,11 @@ def check_provenance(root: Path) -> GateResult:
                     f"{fixture_dir_rel}/{rel}",
                 )
 
+    for path in sorted((root / source_dir).rglob("*.json")):
+        rel = path.relative_to(root / source_dir).as_posix()
+        if f"m0/{rel}" not in listed_copies:
+            gate.fail("provenance.unlisted_source", f"M0 source has no recorded copy: {rel}", prov_rel)
+
     capture = prov.get("capture")
     if not isinstance(capture, dict):
         gate.fail("provenance.capture_missing", "PROVENANCE.capture must be an object", prov_rel)
@@ -364,6 +381,10 @@ def check_provenance(root: Path) -> GateResult:
                     prov_rel,
                 )
                 continue
+            filename = "capture.py" if path_key == "path" else "README.md"
+            if rel != f"docs/media-migration/m0/{filename}":
+                gate.fail("provenance.capture_path", f"unexpected {label} path: {rel}", prov_rel)
+                continue
             path = _relative_file(root, rel)
             actual = _sha256_file(path) if path is not None else None
             if actual is None:
@@ -378,12 +399,12 @@ def check_provenance(root: Path) -> GateResult:
     # Generated inventory hash consistency: PROVENANCE, generated inventory,
     # copied fixture inventory, generated index, and A3 map must agree.
     generated_inventory_rel = "capabilities/media/inventory.json"
-    generated_inventory = None
-    if (root / generated_inventory_rel).is_file():
-        generated_inventory = _json_map(root / generated_inventory_rel, generated_inventory_rel, gate)
+    generated_inventory = _json_map(root / generated_inventory_rel, generated_inventory_rel, gate)
     generated_a3 = None
     if isinstance(generated_inventory, dict):
         generated_a3 = generated_inventory.get("a3_controller_inventory_sha256")
+        if not isinstance(generated_a3, str):
+            generated_a3 = None
         if recorded_inventory and generated_a3 != recorded_inventory:
             gate.fail(
                 "provenance.inventory_hash_drift",
@@ -393,6 +414,8 @@ def check_provenance(root: Path) -> GateResult:
             )
 
     copied_fixture_inventory_rel = f"{fixture_dir_rel}/m0/inventory.json"
+    if "m0/inventory.json" not in listed_copies:
+        gate.fail("provenance.inventory_missing", "M0 inventory must be recorded", prov_rel)
     if (root / copied_fixture_inventory_rel).is_file():
         copied_inventory = _json_map(root / copied_fixture_inventory_rel, copied_fixture_inventory_rel, gate)
         if isinstance(copied_inventory, dict):
@@ -426,14 +449,16 @@ def check_provenance(root: Path) -> GateResult:
                 )
 
     index_rel = "capabilities/index.json"
-    if (root / index_rel).is_file():
-        index_doc = _json_map(root / index_rel, index_rel, gate)
+    index_doc = _json_map(root / index_rel, index_rel, gate)
+    if index_doc is not None:
         media_entry = (
             index_doc.get("capabilities", {}).get("media")
             if isinstance(index_doc, dict) and isinstance(index_doc.get("capabilities"), dict)
             else None
         )
-        if isinstance(media_entry, dict):
+        if not isinstance(media_entry, dict):
+            gate.fail("provenance.index_media_missing", "index lacks media entry", index_rel)
+        else:
             index_a3 = media_entry.get("a3_inventory_sha256")
             if generated_a3 and index_a3 != generated_a3:
                 gate.fail(
@@ -448,6 +473,8 @@ def check_provenance(root: Path) -> GateResult:
                     index_rel,
                 )
             recorded_fixtures = media_entry.get("fixtures")
+            if not isinstance(recorded_fixtures, dict) or set(recorded_fixtures) != listed_copies:
+                gate.fail("provenance.index_fixture_set", "index fixture set differs from PROVENANCE", index_rel)
             if isinstance(recorded_fixtures, dict):
                 by_copy = {
                     e.get("copy"): e.get("sha256")
@@ -464,9 +491,11 @@ def check_provenance(root: Path) -> GateResult:
                         )
 
     capability_map_rel = "docs/controller-migration/capability-map.json"
-    if (root / capability_map_rel).is_file():
-        cap_map = _json_map(root / capability_map_rel, capability_map_rel, gate)
-        if isinstance(cap_map, dict) and isinstance(cap_map.get("inventory"), dict):
+    cap_map = _json_map(root / capability_map_rel, capability_map_rel, gate)
+    if cap_map is not None:
+        if not isinstance(cap_map.get("inventory"), dict):
+            gate.fail("provenance.a3_inventory_missing", "A3 map lacks inventory", capability_map_rel)
+        else:
             map_hash = cap_map["inventory"].get("controller_inventory_sha256")
             if generated_a3 and map_hash != generated_a3:
                 gate.fail(
@@ -476,7 +505,9 @@ def check_provenance(root: Path) -> GateResult:
                 )
 
     live_hash = _controller_inventory_sha256(root)
-    if live_hash is not None:
+    if live_hash is None:
+        gate.fail("provenance.live_controller_missing", "cannot verify controller inventory", "controller/")
+    else:
         gate.evidence["live_controller_inventory_sha256"] = live_hash
         if generated_a3 and live_hash != generated_a3:
             gate.fail(
@@ -800,8 +831,8 @@ def check_manifest_abi(root: Path) -> GateResult:
 
     # Generated index must agree with actual generated files and contract minor.
     index_rel = "capabilities/index.json"
-    if (root / index_rel).is_file():
-        index_doc = _json_map(root / index_rel, index_rel, gate)
+    index_doc = _json_map(root / index_rel, index_rel, gate)
+    if index_doc is not None:
         media_entry = (
             index_doc.get("capabilities", {}).get("media")
             if isinstance(index_doc, dict) and isinstance(index_doc.get("capabilities"), dict)
@@ -824,10 +855,14 @@ def check_manifest_abi(root: Path) -> GateResult:
                     index_rel,
                 )
             outputs = media_entry.get("outputs_sha256")
-            if not isinstance(outputs, dict):
-                gate.fail("abi.index_outputs_missing", "index media entry has no outputs_sha256", index_rel)
-            else:
+            required_outputs = {"contract.md", "contract.schema.json", "inventory.json", "manifest.json"}
+            if not isinstance(outputs, dict) or not required_outputs.issubset(outputs):
+                gate.fail("abi.index_outputs_missing", "index lacks required media output digests", index_rel)
+            if isinstance(outputs, dict):
                 for name, expected in outputs.items():
+                    if Path(name).name != name or "\x00" in name:
+                        gate.fail("abi.index_output_path", f"invalid output name: {name!r}", index_rel)
+                        continue
                     rel = f"capabilities/media/{name}"
                     actual = _sha256_file(root / rel)
                     if actual is None:
@@ -973,8 +1008,8 @@ def check_dependency_edge(root: Path) -> GateResult:
                             )
 
     index_rel = "capabilities/index.json"
-    if (root / index_rel).is_file():
-        index_doc = _json_map(root / index_rel, index_rel, gate)
+    index_doc = _json_map(root / index_rel, index_rel, gate)
+    if index_doc is not None:
         media_entry = (
             index_doc.get("capabilities", {}).get("media")
             if isinstance(index_doc, dict) and isinstance(index_doc.get("capabilities"), dict)
@@ -1050,19 +1085,20 @@ def check_dependency_edge(root: Path) -> GateResult:
             )
 
     blockers_rel = "capabilities/BLOCKERS.md"
-    if (root / blockers_rel).is_file():
-        text = _read_text(root, blockers_rel, gate)
-        if text is not None:
-            match = re.search(
-                r"(?m)^\|\s*`ozma-media-probe`\s*\|[^\n]*\|\s*\*\*(yes|no)\*\*\s*\|\s*$",
-                text,
+    text = _read_text(root, blockers_rel, gate)
+    if text is not None:
+        rows = [
+            [cell.strip() for cell in line.strip().split("|")[1:-1]]
+            for line in text.splitlines()
+            if re.match(r"^\|\s*`ozma-media-probe`\s*\|", line)
+        ]
+        if (len(rows) != 1 or len(rows[0]) != 6 or rows[0][1] != "`media`"
+                or rows[0][4] != "`media` -> `video-streams`" or rows[0][5] not in {"yes", "**yes**"}):
+            gate.fail(
+                "dependency.blockers_library_edge_not_dropped",
+                "expected one media-owned ozma-media-probe row confirming the video-streams requirement was dropped",
+                blockers_rel,
             )
-            if match and match.group(1) != "yes":
-                gate.fail(
-                    "dependency.blockers_library_edge_not_dropped",
-                    "capabilities/BLOCKERS.md library edges still marks the video-streams requirement as not dropped",
-                    blockers_rel,
-                )
 
     # Standalone crate checks: no forbidden dependencies, required symbol exported.
     crate_dir = root / "ozma-media-probe"
@@ -1166,34 +1202,35 @@ def check_signoff(root: Path) -> GateResult:
             signoff_rel,
         )
 
-    signature_match = re.search(
-        r"(?mi)^\s*Sign-off\s*:\s*([^,\n]+?)\s*,?\s*date\s*:\s*([^\n]+?)\s*$",
+    signatures = re.findall(
+        r"(?mi)^[ \t]*Sign-off[ \t]*:([^,\n]+),[ \t]*date[ \t]*:([^\n]+)$",
         text,
     )
     signed_name = None
     signed_date = None
-    if signature_match is None:
-        gate.fail("signoff.signature_missing", "SIGNOFF.md has no Sign-off/date line", signoff_rel)
+    if len(signatures) != 1:
+        gate.fail("signoff.signature_missing", "expected exactly one Sign-off/date line", signoff_rel)
     else:
-        signed_name = signature_match.group(1).strip()
-        signed_date = signature_match.group(2).strip()
+        signed_name, signed_date = (value.strip() for value in signatures[0])
         # Drop a trailing parenthetical instruction before judging the date.
         date_candidate = re.sub(r"\s*\([^)]*\)\s*$", "", signed_date).strip()
-        if (
-            not signed_name
-            or signed_name.lower() in {"tbd", "pending", "unsigned"}
-            or not date_candidate
-            or "_" in date_candidate
-            or not re.search(r"\d", date_candidate)
-        ):
+        try:
+            valid_date = date.fromisoformat(date_candidate).isoformat() == date_candidate
+        except ValueError:
+            valid_date = False
+        if signed_name.casefold() != "media codex" or not valid_date:
             gate.fail(
                 "signoff.unsigned",
                 f"SIGNOFF.md is unsigned (name={signed_name!r}, date={date_candidate!r})",
                 signoff_rel,
             )
 
-    abi_mentions = [int(v) for v in re.findall(r"\bABI\s+1\.(\d+)\b", text)]
-    declared_abi = max(abi_mentions) if abi_mentions else None
+    # Only the reviewed generation counts. Targets and historical notes elsewhere
+    # in the checklist can mention other ABI and SDK versions.
+    revisions = re.findall(r"(?m)^[ \t]*(?:- )?Contract revision:([^\n]*(?:\n[ \t]+[^\n]+)*)", text)
+    review = revisions[0] if len(revisions) == 1 else ""
+    abi_mentions = re.findall(r"\bABI\s+1\.(\d+)\b", review)
+    declared_abi = int(abi_mentions[0]) if len(abi_mentions) == 1 else None
     if declared_abi is None:
         gate.fail("signoff.abi_not_declared", "SIGNOFF.md does not declare an ABI revision", signoff_rel)
     elif declared_abi < REQUIRED_ABI_MINOR:
@@ -1202,16 +1239,18 @@ def check_signoff(root: Path) -> GateResult:
             f"SIGNOFF.md reviews ABI 1.{declared_abi}; required ABI 1.{REQUIRED_ABI_MINOR}",
             signoff_rel,
         )
-    revision_mentions = [int(v) for v in re.findall(r"\bA4\.(\d+)\b", text)]
-    declared_revision = max(revision_mentions) if revision_mentions else None
-    if declared_revision is not None and declared_revision < REQUIRED_SDK_REVISION:
+    revision_mentions = re.findall(r"\bA4\.(\d+)\b", review)
+    declared_revision = int(revision_mentions[0]) if len(revision_mentions) == 1 else None
+    if declared_revision is None:
+        gate.fail("signoff.revision_not_declared", "expected one reviewed A4 revision", signoff_rel)
+    elif declared_revision < REQUIRED_SDK_REVISION:
         gate.fail(
             "signoff.stale_revision",
             f"SIGNOFF.md reviews A4.{declared_revision} / SDK revision < {REQUIRED_SDK_REVISION}",
             signoff_rel,
         )
     if re.search(
-        r"still uses singular\s+`?context\.credential|cannot (?:pass|represent) those vectors|remains blocked",
+        r"still uses singular\s+`?context\.credential|cannot (?:pass|represent) those\s+vectors|remains\s+blocked",
         text,
         re.IGNORECASE,
     ):
@@ -1220,6 +1259,15 @@ def check_signoff(root: Path) -> GateResult:
             "SIGNOFF.md still records the direct-stream singular credential blocker as open",
             signoff_rel,
         )
+
+    # Before referring an otherwise complete checklist for manual review, bind
+    # it to the generated inventory; a signature for another snapshot is stale.
+    if not gate.findings:
+        rel = "capabilities/media/inventory.json"
+        inventory = _json_map(root / rel, rel, gate)
+        hashes = re.findall(r"A3 controller inventory SHA-256:?\s+`?([a-f0-9]{64})\b", text)
+        if not inventory or len(hashes) != 1 or hashes[0] != inventory.get("a3_controller_inventory_sha256"):
+            gate.fail("signoff.inventory_mismatch", "review must identify the current A3 inventory", signoff_rel)
 
     gate.evidence.update(
         {
@@ -1239,7 +1287,8 @@ def check_signoff(root: Path) -> GateResult:
         # A completed checklist/date is evidence, but a human signature is a
         # manual acceptance gate this local script cannot certify.
         gate.status = MANUAL
-        gate.summary = "sign-off evidence appears complete; manual acceptance still required"
+        gate.summary = "checklist and signature require manual owner verification"
+        gate.fail("manual.signoff_required", gate.summary, signoff_rel)
     return gate
 
 
@@ -1300,19 +1349,19 @@ def check_formal_b1(root: Path) -> GateResult:
             contract = core_doc.get("contract") if isinstance(core_doc, dict) else None
             if isinstance(contract, dict) and _is_int(contract.get("minor")):
                 core_minor = contract["minor"]
-        except (OSError, json.JSONDecodeError):
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
             pass
     details = []
     if row:
-        details.append("plan B1-handoff row is present but records a handoff condition, not a completed ABI 1.6 handoff")
+        details.append("the plan B1-handoff row cannot verify owner acceptance")
     if last:
-        details.append(f"latest media-plan formal B1 note (line {last[0]}) does not record a completed handoff")
+        details.append(f"media-plan formal B1 note (line {last[0]}) is informational only")
     if core_minor is not None and core_minor < REQUIRED_ABI_MINOR:
         details.append(f"current generated core contract is ABI 1.{core_minor} (< 1.{REQUIRED_ABI_MINOR})")
     message = (
         "Formal B1 handoff (Kiro -> media Codex: ozma-capability, K-core, K-video-streams, "
         "K-media with revisions/gaps and ABI 1.6 host/worker interop) is a manual gate with "
-        "no machine-verifiable local handoff artifact in this checkout."
+        "no owner handoff verified by this checker."
     )
     if details:
         message += " " + "; ".join(details) + "."
@@ -1350,10 +1399,10 @@ def check_g_core(root: Path) -> GateResult:
     )
     if status == "not_passed":
         message += " docs/controller-capability-migration-plan.md currently records G-core as 'Not passed'."
-    elif status == "unverified":
-        message += " No completed G-core lifecycle acceptance artifact is present locally."
+    elif status == "mentioned_passed":
+        message += " A plan mention of 'passed' cannot verify lifecycle acceptance."
     if baseline_present:
-        message += " The local core-replay provenance is the C0 Python baseline only, not the Rust lifecycle gate."
+        message += " Baseline provenance alone cannot verify Rust lifecycle acceptance."
     return _manual_gate(
         "g_core",
         "G-core core-state cutover",
@@ -1370,7 +1419,7 @@ def check_rust_parity(root: Path) -> GateResult:
         "Rust media implementation parity and shadow reads",
         "manual.rust_parity_required",
         "Rust media worker implementation/parity, shadow reads and Rust native/WASM owner-trace "
-        "qualification are manual acceptance gates; no local Rust acceptance trace is present.",
+        "qualification are manual acceptance gates; this checker cannot verify owner traces.",
         "capabilities/media/fixtures/m0/rust-wire-parity.json",
         {},
     )
@@ -1386,7 +1435,7 @@ def check_rust_parity(root: Path) -> GateResult:
             continue
         try:
             doc = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
             details.append(f"{label} unreadable")
             continue
         status = doc.get("status") if isinstance(doc, dict) else None
@@ -1413,15 +1462,12 @@ def check_single_owner_rollback(root: Path) -> GateResult:
     scratch = GateResult("tmp", "", "manual", MANUAL, "")
     ops = _read_text(root, ops_rel, scratch, required=False)
     detail = ""
-    if ops:
-        if re.search(r"manual rollback path has not been rehearsed", ops, re.IGNORECASE):
-            detail = " The runbook states the manual client-rollback path has not been rehearsed against a live Jellyfin server."
-        elif "Rolling clients back" in ops:
-            detail = " The runbook documents a rollback procedure but contains no rehearsal result."
+    if ops and re.search(r"manual rollback path has not been rehearsed", ops, re.IGNORECASE):
+        detail = " The runbook states the manual rollback path has not been rehearsed."
     message = (
         "A rehearsed single-owner media rollback (Python remains selectable; one owner through "
         "rollback under load, including storage fencing/stop-then-start hand-off) is a manual "
-        "cutover gate; no media-specific rollback rehearsal artifact is present."
+        "cutover gate; runbook prose cannot verify rehearsal results."
         + detail
     )
     return _manual_gate(
