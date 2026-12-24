@@ -89,6 +89,9 @@ const ARTWORK: &str = "media.catalog.artwork.entity_type.entity_id.image_type..1
 const SEERR: &str = "media.discovery.seerr.read";
 const HEALTH: &str = "media.health.admin";
 const ROUTER_SEARCH: &str = "media.search.read";
+const CONTROL: &str = "media.control.write";
+const PLAY: &str = "media.play.write";
+const OFFER_PLAY: &str = "media.offers.offer_id.play.write";
 const JOB_GET: &str = "media.hls-jobs.job_id.read";
 const JOB_CANCEL: &str = "media.hls-jobs.job_id.write";
 const HLS_CLOSE: &str = "media.hls.session_id.write";
@@ -410,6 +413,9 @@ fn signed_as(process: bool, capability: &str) -> (ManifestDocument, ManifestVeri
             (SEERR, "discovery/seerr", "GET"),
             (HEALTH, "health", "GET"),
             (ROUTER_SEARCH, "search", "GET"),
+            (CONTROL, "control", "POST"),
+            (PLAY, "play", "POST"),
+            (OFFER_PLAY, "offers/{offer_id}/play", "POST"),
         ] {
             let route = media["manifest"]["routes"]
                 .as_array()

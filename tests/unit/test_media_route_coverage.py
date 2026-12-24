@@ -6,6 +6,12 @@ import unittest
 from scripts import media_route_coverage as coverage
 
 JOBS = 'workflows/jobs'
+NATIVE_POSTS = [
+    ('POST', 'control', 'media.control.write'),
+    ('POST', 'play', 'media.play.write'),
+    ('POST', 'offers/{offer_id}/play', 'media.offers.offer_id.play.write'),
+]
+
 NATIVE_READS = [
     ('GET', 'acquisitions', 'media.acquisitions.read'),
     ('GET', 'catalog/artwork/{entity_type}/{entity_id}/{image_type}/{image_index}',
@@ -61,9 +67,9 @@ class RouteCoverageTest(unittest.TestCase):
         self.assertEqual(self.counts["manifest_operations"], 130)
         self.assertEqual(self.counts["python_operations"], 137)
         self.assertEqual(self.counts["media"], dict(
-            registered_routes=58, registered_operations=60, manifest_registered=52,
-            manifest_missing=78, python_registered_outside_manifest=7,
-            python_missing=78, fixture_only=1,
+            registered_routes=61, registered_operations=63, manifest_registered=55,
+            manifest_missing=75, python_registered_outside_manifest=7,
+            python_missing=75, fixture_only=1,
         ))
         for row in self.rows.values():
             if row["manifest"]:
@@ -75,13 +81,24 @@ class RouteCoverageTest(unittest.TestCase):
         offer = coverage.PREFIX + "offers/{offer_id}/content"
         self.assertEqual([k for k, r in self.rows.items() if r["media"] != r["probe"]],
                          [("POST", offer + "-ticket")])
-        self.assertEqual(self.counts["probe"], dict(registered_routes=57, registered_operations=59,
-                         manifest_registered=51, manifest_missing=79, python_missing=79,
+        self.assertEqual(self.counts["probe"], dict(registered_routes=60, registered_operations=62,
+                         manifest_registered=54, manifest_missing=76, python_missing=76,
                          python_registered_outside_manifest=7, fixture_only=1))
         for verb in ("GET", "HEAD"):
             self.assertEqual(self.rows[verb, offer]["probe"], "media.offers.offer_id.content.read")
         for prefix in ("", "/emby"):
             self.assertTrue(self.rows["GET", prefix + "/Videos/{item_id}/stream"]["media"])
+
+    def test_native_posts_and_complete_media_registration(self):
+        for method, path, route in NATIVE_POSTS:
+            row = self.rows[method, coverage.PREFIX + path]
+            self.assertTrue(row['python'])
+            for key in ('manifest', 'media', 'probe'):
+                self.assertEqual(row[key], route)
+        native = [r for (_, path), r in self.rows.items() if path.startswith(coverage.PREFIX) and r['manifest']]
+        self.assertEqual(len(native), 43)
+        self.assertTrue(all(r['media'] == r['manifest'] for r in native))
+        self.assertEqual(sum(bool(r['probe']) for r in native), 42)
 
     def test_native_gets(self):
         for method, path, route in NATIVE_READS:
@@ -152,7 +169,7 @@ class RouteCoverageTest(unittest.TestCase):
         self.assertEqual(report["counts"]["media"]["manifest_registered"], 21)
         self.assertEqual(report["counts"]["probe"]["manifest_registered"], 20)
         baseline = {(r["method"], r["path"]): r for r in report["operations"]}
-        for method, path, _ in WATCHES + WORKFLOWS + PLACEMENT + NATIVE_READS:
+        for method, path, _ in WATCHES + WORKFLOWS + PLACEMENT + NATIVE_READS + NATIVE_POSTS:
             row = baseline[method, coverage.PREFIX + path]
             self.assertIsNone(row['media'])
             self.assertIsNone(row['probe'])

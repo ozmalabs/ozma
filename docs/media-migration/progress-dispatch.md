@@ -140,6 +140,62 @@ update. SQLite triggers and the dispatch log verify one native write, no
 automatic replay and only the provider changes injected by the parent.
 This test uses no Jellyfin service or provider writeback.
 
+## Native receiver POSTs (`2bd84ea08`)
+
+From `ozma-media-parity`, with the controller Python environment on `PATH`:
+
+```sh
+CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib native_posts_match_python_over_tcp
+```
+
+Both signed Unix workers clone the write-scoped `control`, `play` and
+`offers/{offer_id}/play` POSTs under `/api/v1/media/`. The test sends one
+loopback TCP request per case and compares status, JSON, ordered calls and
+final fake device state with the Python controller on a private SQLite
+backup. Python runs `MediaRouter` with library search, TV power, readiness
+and Kodi RPC replaced. The worker reads only synthetic inputs. The devices
+start each case from the same state; no TV, provider or content server is
+contacted.
+
+* `control` checks pause (including already paused), resume, seek and stop,
+  readback evidence, zero or multiple active videos, wrong active offer,
+  unsupported target and out-of-range seek. `play` checks exact movie
+  selection, resume, ambiguous years, missing titles and incomplete search.
+  A configured managed receiver blocks all three legacy commands with 409.
+* Granted playback and controls check the bound catalog viewer, ready offer,
+  revision, grant and receiver origin. Both runtimes use the seeded `fx-a`
+  observation time for authorization. Expired, revoked, absent and stale
+  cases exercise denial. A committed revocation also blocks subsequent reads
+  of the same offer for play and control.
+* The fake receiver verifies the encoded loopback content endpoint and a
+  signed read-only cookie with media audience, 300-second lifetime, user,
+  scope, offer, revision and grant. Only the offer and revision enter the
+  command trace. `media` uses its fixture issuer; `probe` uses a separate
+  disposable signing key and still omits public content-ticket issuance.
+  The fake receiver checks against a separately provisioned public key;
+  substituting the wrong key prevents any device call.
+  Responses are checked for caller JWTs, cookies, forged credentials, private
+  paths, device credentials, grant IDs and upstream errors.
+* Edge checks deny anonymous, read-only and revoked tokens. A foreign writer
+  cannot command the router. Each stale storage epoch blocks dispatch before
+  device calls. A private Unix socket also pauses the worker after preparation
+  and before the command: epoch drift or a newly revoked grant prevents the
+  command. Preparation calls can already have occurred at this point.
+* A lost Kodi reply can be reconciled by readback for movie opens and
+  controls. Failed readback, unchanged state after a lost pause or stop,
+  and lost granted opens return 504. Separately,
+  the worker exits after each kind of successful effect before replying. The
+  host returns 504; the original trace and device state match one Python call
+  both before and after replacement. A new explicit request exercises the
+  replacement. This checks automatic replay only; clients must still inspect
+  receiver state before retrying.
+
+**Limits:** The fixture models one player, one granted endpoint and a small
+movie library. Series and episode selection, fuzzy matching, real device
+timing, concurrent commands, credential delivery over a network, receiver
+content downloads and actual playback remain unverified. The final lease
+and grant checks cannot make a remote effect atomic with revocation.
+
 ## Native provider and storage reads (`11a5063e6`)
 
 From `ozma-media-parity` with the controller Python environment on `PATH`:

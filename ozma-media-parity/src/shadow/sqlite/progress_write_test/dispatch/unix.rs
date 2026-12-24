@@ -2,6 +2,7 @@
 //! Real Unix transport, private storage grants and a lost POST response.
 mod direct;
 mod hls;
+mod native_posts;
 mod native_reads;
 mod placement;
 mod playback;
@@ -247,6 +248,9 @@ impl Capability for Writer {
     }
 
     async fn http(&self, request: HttpRequest, cx: Cx) -> Result<HttpResponse, HandlerError> {
+        if matches!(request.route.as_str(), CONTROL | PLAY | OFFER_PLAY) {
+            return Ok(native_posts::handle(self, request, &cx).await);
+        }
         if matches!(
             request.route.as_str(),
             ACQUISITIONS | ARTWORK | SEERR | HEALTH | ROUTER_SEARCH
