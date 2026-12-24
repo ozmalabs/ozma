@@ -149,8 +149,10 @@ flowchart LR
    call. Launcher ticks drive full and incremental scans through the Unix
    worker. It rechecks all four leases before publication, cancels stalled
    scans on drain and resumes from the persisted cursor. The SQLite reader
-   accepts `Tmdb` and `tmdb` while rejecting conflicting IDs. Remaining work
-   includes unattended polling and deployed provider policy,
+   accepts `Tmdb` and `tmdb` while rejecting conflicting IDs. Bounded
+   unattended polling checks identity each cycle, waits after completion and
+   recovers from credential rejection. A separate test stops on revocation.
+   Remaining work includes source discovery, deployed provider policy,
    other manifest operations and qualification outside the
    two synthetic catalogs.
 

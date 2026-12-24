@@ -15,7 +15,7 @@ use std::{
 use tokio::net::TcpListener;
 
 #[derive(Clone, Copy)]
-enum Case {
+pub(super) enum Case {
     Initial,
     Other,
     Delta,
@@ -35,8 +35,8 @@ use Viewer::*;
 pub struct Step {
     pub viewer: Viewer,
     pub full: bool,
-    case: Case,
-    since: Option<&'static str>,
+    pub(super) case: Case,
+    pub since: Option<&'static str>,
 }
 const fn step(case: Case, since: Option<&'static str>) -> Step {
     Step {
@@ -74,6 +74,7 @@ struct Request {
 }
 #[derive(Default)]
 struct Script {
+    arrivals: Vec<std::time::Instant>,
     signal: Option<(usize, tokio::sync::oneshot::Sender<()>)>,
     queue: VecDeque<Request>,
     unexpected: bool,
@@ -92,10 +93,16 @@ impl Peer {
         rx
     }
     pub async fn scripted(steps: &'static [Step]) -> Self {
+        Self::launch(steps, false).await
+    }
+    pub async fn launch(steps: &'static [Step], periodic: bool) -> Self {
         let mut script = Script::default();
         for step in steps {
             assert!(!step.full || step.since.is_none());
             script.queue.push_back(Request { step, page: None });
+            if periodic && !matches!(step.case, WrongViewer | Revoked) {
+                script.queue.push_back(Request { step, page: None });
+            }
             let pages = match step.case {
                 WrongViewer | Revoked => 0,
                 Initial | Timeout | Changed => 2,
@@ -122,7 +129,7 @@ impl Peer {
         }
     }
 
-    pub async fn finish(self) {
+    pub async fn finish(self) -> Vec<std::time::Instant> {
         self.server.abort();
         let _ = self.server.await;
         let script = self.script.lock().unwrap();
@@ -135,6 +142,7 @@ impl Peer {
             "missing {} provider requests",
             script.queue.len()
         );
+        script.arrivals.clone()
     }
 }
 
@@ -200,6 +208,7 @@ async fn handle(
 ) -> Response {
     let request = {
         let mut script = script.lock().unwrap();
+        script.arrivals.push(std::time::Instant::now());
         if !script
             .queue
             .front()

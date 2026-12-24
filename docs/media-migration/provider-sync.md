@@ -16,6 +16,7 @@ From `ozma-media-parity` with the controller Python environment on `PATH`:
 ```sh
 CARGO_BUILD_JOBS=2 cargo test --locked --offline --test provider_sync
 CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib provider_ticks_across_unix_replacement
+CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib unattended_provider_polls_across_unix_replacement
 CARGO_BUILD_JOBS=2 cargo clippy --locked --offline --lib --tests -- -D warnings
 ```
 
@@ -88,7 +89,46 @@ The authenticated progress GET then returns 876 ms alongside the original
 899 ms native position. A different principal gets 403. Identity mismatch
 and a separate real timeout hide provider progress; only an explicit tick
 starts recovery. The script rejects extra requests and outbound mutations.
-There is no background polling interval or public sync route.
+This injected mode has no background polling interval or public sync route.
+
+### Unattended scans (`8e88dc365`)
+
+The launcher can also create `private/provider-periodic` before activation.
+It supplies the marked loopback port once per generation. The worker then
+sends status bytes on the socket without waiting for commands. One task runs
+immediately and awaits each scan before sleeping, with a maximum of eight
+attempts per generation. Storage fencing failure stops the task. Drain cancels
+and joins the task during both network waits and the interval between scans.
+
+`controller/media_catalog_runtime.py::run_catalog_sync` waits 60 seconds
+after success or failure. The fixture uses a 150 ms Tokio timer in the worker
+process and a real 500 ms HTTP deadline. The observation clock remains fixed.
+The peer records monotonic arrival times to check the delay after each cycle,
+including the full timeout before recovery. There are no catch-up polls,
+automatic page retries or provider mutations. The test omits source discovery
+and does not simulate a day passing to trigger time-based full reconciliation.
+
+The outer viewer preflight and the adapter each issue `GET /Users/Me`.
+A mismatch at the outer check skips the adapter and leaves the snapshot
+unchanged. An item-page timeout preserves the watermark and old ticks, marks
+the scope unavailable and leads to a full scan after the delay. The test
+drains during another delayed page. The replacement recovers the committed
+cursor, and authenticated readback verifies mixed-case `Tmdb` progress and
+the independent native position.
+
+**Revocation policy:** Python's adapter records `revoked` on HTTP 401/403,
+but the Python runtime catches errors and continues its periodic loop. The
+default unattended fixture follows this behavior within the eight-poll cap.
+Its 16-request test exercises outer credential rejection, an adapter 403,
+then a successful full scan when the peer accepts credentials again.
+
+The private `provider-stop-revoked` marker opts the three-generation test
+into a stricter stop on credential rejection. An outer
+rejection ends that task before adapter state changes. An adapter rejection
+persists revocation; the test exercises an item 403 and verifies that a third
+generation refuses to poll the revoked scope. The listener remains active
+across retirement and for two intervals after final shutdown. Its exact
+23-request script rejects any additional traffic.
 
 ## Loopback transport
 

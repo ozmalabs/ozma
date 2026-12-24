@@ -101,16 +101,21 @@ pub(super) fn convert(viewer: Viewer, item: &Value) -> Result<ShadowCatalogItem>
     })
 }
 
+pub(super) async fn verify_viewer(addr: SocketAddr, viewer: Viewer) -> Result<()> {
+    let me = get(addr, viewer, "/Users/Me", 1024 * 1024).await?;
+    if me["Id"] != viewer.name() {
+        return Err(Unavailable);
+    }
+    Ok(())
+}
+
 pub(super) async fn fetch(
     addr: SocketAddr,
     viewer: Viewer,
     since: Option<String>,
     stage: &mut store::Stage<'_>,
 ) -> Result<String> {
-    let me = get(addr, viewer, "/Users/Me", 1024 * 1024).await?;
-    if me["Id"] != viewer.name() {
-        return Err(Unavailable);
-    }
+    verify_viewer(addr, viewer).await?;
     stage.verify().map_err(|_| Storage)?;
     let mut target = format!(
         "/Items?UserId={}&Recursive=true&IncludeItemTypes=Movie,Series,Episode&Fields={FIELDS}",
