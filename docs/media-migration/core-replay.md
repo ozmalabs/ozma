@@ -1,5 +1,116 @@
 # Local isolated core/legacy synthetic lifecycle replay check (2026-12-24)
 
+## Full C0 replay (01–16)
+
+**INT-1: FAIL. Separate strict proxy check: PASS.** Both targets completed
+16 scenarios / 307 steps each. Direct Python had zero C0 comparison
+differences. The only raw record mismatch was `14-status-events` steps 3–4:
+both HTTP targets rejected the WebSocket upgrade (`accepted: false`, no
+close code); the in-process baseline records 4001. C0 compares acceptance
+and accepted first frames, so it does not establish rejection-code parity.
+
+The integrated edge had 60 differences (21 known-defect, 39 error). The
+unchanged judge explained 43 via C1/C2/C3 and rejected 17 body steps. All
+17 differ solely in the 21 `stream_url` fields independently verified below.
+**No unexplained non-proxy difference remains.** `10-auth-disabled` now has
+zero differences, resolving all four state observations. The remaining
+acceptance decision belongs to the gate owner; G-core stays open.
+
+| Added C0 scenario | Steps | Explained by judge | Unexplained proxy step |
+|---|---:|---|---|
+| `09-users-scopes` | 45 | 7 (D3/D6, steps 35–37, 39–41) | 20 |
+| `10-auth-disabled` | 14 | 0 | — |
+| `12-node-removal` | 18 | 1 (D8, step 7) | 18 |
+| `13-node-removal-auth` | 12 | 3 (D2, steps 7–8) | — |
+| `14-status-events` | 22 | 0 | 22 |
+| `15-node-fields` | 28 | 0 | 18 |
+| `16-node-sessions-errors` | 15 | 0 | — |
+
+The other nine match the historical table below. All five candidate-only
+C2/C3 scenarios ran (97 steps); the sole unmet expectation was the already
+listed unsupported `c3-01-focus-routing` step 27 (`focus_latency`). These
+local process tests do not qualify live providers, host restart or cutover.
+
+The full run supersedes the nine-scenario measurement below. It uses the
+stock `run_replay.sh` with no scenario filter and the unchanged INT-1 judge.
+Each target runs the same 307 C0 steps. The Python HTTP reference and the
+legacy capability use the same archived `controller/` from
+`937aeda0a1902c6242a4d8f7940bace17fb79d59` (Git tree `5785a991cd24e9d9540bfc37b8ef73004827840f`).
+The offline locked debug rebuild used a shared working tree with concurrent
+Rust edits (`ozma-capability/src/{host,leases}.rs`); these are build-time
+hashes, not a clean-commit attestation:
+
+- `ozma-controller`: `53ab3f01d64dc4b3ed5d089f50ab48a9819481cae7423da2087765a16f4a9984`
+- `ozma-controller-auth`: `a3c166b002b50d468d06ecf32ee534809a3d109f18b07bcb5421b060f5e3d00a`
+
+The full run used Python 3.13.16, private temporary HOME/TMPDIR, cleared environment,
+and the runner's bubblewrap network and PID namespaces on loopback port 18490.
+Evidence: `/tmp/opencode/core-all-WFyRocNV/run.log` and `gate/{direct,edge,extra,report.md}`
+under that private directory. Keep the generated keys, tokens and state local.
+
+Reproduce from the checkout root (the wrapper automates the build, fresh
+directory, interpreter shim, stock replay, direct comparison and separate
+strict check; it now also copies the binaries to protect reruns from concurrent builds):
+
+```sh
+export OZMA_GATE_PYTHON=/applications/data/projects/ozma/.venv/bin/python
+export OZMA_GATE_SDK=/applications/data/projects/ozma-wt/sdk-b2/python/ozma-capability/src
+export OZMA_GATE_WEBSOCKETS=/tmp/opencode/ozma-c4-python/websockets
+export OZMA_GATE_WS_CLIENT=/usr/lib/python3/dist-packages/websockets
+./ozma-controller/gate/int1/run_local_c0.sh
+```
+
+The wrapper prints the new evidence path and retains a failing gate exit
+even if the independent URL check succeeds. Each WebSocket path names the
+package directory itself; the temporary wrapper exposes only that package.
+An initial run with 16.1.1 on both sides stopped at the intentional handshake
+rejection in scenario 14 (direct HTTP 403, edge 401): that client raises `InvalidStatus`, while the unchanged
+harness handles `InvalidStatusCode`. The full run uses client 10.4 for
+the harness and 16.1.1 for uvicorn. The venv itself is unchanged.
+The runner requires `bwrap`, a working local Cargo cache and a clean tracked
+`controller/` tree. No live provider, production state, baseline, judge,
+approval or production code change is involved.
+
+### Full-suite checks
+
+The first complete run (`/tmp/opencode/core-all-aJOZgC6M/gate/report.md`)
+found four additional state differences at `10-auth-disabled` steps 3, 4,
+9 and 13. The open profile starts without a user file, but this scenario
+creates, logs in as, then deletes a named user. `target.sh export` previously
+looked only in the legacy directory for open profiles. It now reads the
+authoritative core users and lock when the file exists in open mode. Auth
+and fallback still require that file; direct Python observation is unchanged.
+
+```sh
+GATE=/tmp/opencode/core-all-WFyRocNV/gate
+"$OZMA_GATE_PYTHON" ozma-controller/gate/int1/check_proxy_differences.py --all-c0 --gate "$GATE"
+TMPDIR=/tmp/opencode "$OZMA_GATE_PYTHON" -m unittest -q \
+  ozma-controller/gate/int1/test_export_state.py \
+  ozma-controller/gate/int1/test_check_proxy_differences.py
+# 32 tests passed
+```
+
+`--all-c0` adds four response checks to the historical 13 below:
+`09` step 20 (guest list, hardware), `12` step 18 (list index 1, hardware),
+`14` step 22 (guest detail, desktop), `15` step 18 (detail, hardware).
+It also requires the exact D3 deleted-user denial (`09` step 40, 200 with
+hardware origin → 401 authentication required), checks the six D4 fields,
+and checks for URL drift in all other response bodies and WebSocket snapshots.
+The harness compares event topics; the separate checker verifies the exact
+proxy path and node identity on 37 core registration and four update events
+using baseline response identities, independent of event order. The initial
+raw comparison of event paths flagged these 41 changes because legacy
+`node.online` and additional core topics have different payloads and indices.
+The synthetic direct/capability/Rust gateway proxy scenario also passed
+inside a separate bubblewrap namespace using the copied debug binaries.
+
+Provenance remains stale: the harness's strict keys `a3_inventory_sha256`
+and `controller_inventory_sha256` differ. The current 379-file inventory is
+`456310251ba8b4f8dd8dc2987a2b60e7682207c7b75b57b1cfd51948e0b515dd`;
+the saved inventory has 369 files. Harness and scenario hashes match.
+
+## Earlier nine-scenario replay (historical)
+
 Bounded, temporary-state-only run of the existing C0 core replay harness
 (`tools/controller_migration/core_replay.py`, `ozma-controller/gate/int1/`)
 against the integrated Rust core plus legacy capability, covering
@@ -247,7 +358,7 @@ separate scenario step evidence for the intentional behavior required by the
 migration plan without modifying the saved baselines, judge, acceptance files
 or production code.
 
-## Gaps and limits
+## Earlier subset gaps and limits (historical)
 
 1. **Proxy URL acceptance gap remains open in the saved judge.** All 13
    unexplained judge differences are now verified by the separate strict

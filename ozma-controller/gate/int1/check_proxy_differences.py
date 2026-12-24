@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-only
-"""Strict differential check for the 13 C0 proxy-stream_url steps.
+"""Strict differential check for targeted or full C0 proxy stream_url changes.
 
-    check_proxy_differences.py --gate GATE_DIR [--baseline-dir DIR]
+    check_proxy_differences.py --gate GATE_DIR [--baseline-dir DIR] [--all-c0]
     check_proxy_differences.py --edge-dir DIR [--baseline-dir DIR]
 
 This is a separate check; it does not edit the saved judge, baselines,
@@ -28,6 +28,9 @@ differential:
 The result counts are tracked from the actual unique expected scenario/step
 and field sets verified, not from constants: absent or duplicate expected
 steps/fields on either side fail.
+
+With --all-c0, require all 16 scenarios, four more proxy changes and the
+deleted-user D3 denial. Also check URLs outside response bodies.
 """
 from __future__ import annotations
 
@@ -109,14 +112,12 @@ KNOWN_D4_STREAM_URL: dict[str, dict[int, dict[str, tuple[str, str]]]] = {
     },
 }
 
-EXPECTED_STEP_SET = {
-    (scenario, step) for scenario, steps in EXPECTED.items() for step in steps
-}
-EXPECTED_FIELD_SET = {
-    (scenario, step, path)
-    for scenario, steps in EXPECTED.items()
-    for step, fields in steps.items()
-    for path in fields
+FULL_EXPECTED = {
+    **EXPECTED,
+    "09-users-scopes": {20: {"/nodes/0/stream_url": HW}},
+    "12-node-removal": {18: {"/nodes/1/stream_url": HW}},
+    "14-status-events": {22: {"/stream_url": DESK}},
+    "15-node-fields": {18: {"/stream_url": HW}},
 }
 D4_STEP_SET = {
     (scenario, step) for scenario, steps in KNOWN_D4_STREAM_URL.items() for step in steps
@@ -204,6 +205,42 @@ def collect_stream_urls(value: Any, path: str = "") -> dict[str, Any]:
         for index, child in enumerate(value):
             out.update(collect_stream_urls(child, f"{path}/{index}"))
     return out
+
+
+def other_urls(step: dict[str, Any]) -> dict[str, Any]:
+    return {k: v for k, v in collect_stream_urls(step).items()
+            if not k.startswith(("/response/body/", "/events/"))}
+
+
+def check_event_urls(scenario: str, idx: int, baseline: dict, edge: dict) -> list[str]:
+    # Core events are additional topics; their order relative to legacy
+    # events can vary. Derive the identity from the saved response only.
+    label = f"{scenario} step {idx}"
+    body = baseline.get("response", {}).get("body")
+    expected = None
+    if isinstance(body, dict):
+        node = body.get("node")
+        if (baseline.get("request", {}).get("path") == "/api/v1/nodes/register"
+                and isinstance(node, dict) and "stream_url" in node):
+            expected = ("org.ozma.controller.core.node.registered", node["id"])
+        if idx in {"02-reregister": (6, 12), "15-node-fields": (3, 15)}.get(scenario, ()):
+            expected = ("org.ozma.controller.core.node.updated", body.get("node_id"))
+    seen = []
+    for event in edge.get("events") or []:
+        urls = collect_stream_urls(event)
+        if not urls:
+            continue
+        if set(urls) != {"/node/stream_url"} or not expected:
+            return [f"{label}: unexpected event stream_url"]
+        seen.append((event.get("type"), event["node"].get("id")))
+        if not expected[1]:
+            return [f"{label}: missing baseline event node id"]
+        problems = check_proxy_url(urls["/node/stream_url"], expected[1], label)
+        if problems:
+            return problems
+    if seen != ([expected] if expected else []):
+        return [f"{label}: expected event proxy for {expected}, got {seen}"]
+    return []
 
 
 def remove_paths(value: Any, paths: list[str]) -> Any:
@@ -374,14 +411,19 @@ def verify_known_d4_step(
     return problems, verified_paths, not problems
 
 
-def check(edge_dir: Path, baseline_dir: Path) -> tuple[int, int, int, int, list[str]]:
+def check(edge_dir: Path, baseline_dir: Path, *, all_c0: bool = False) -> tuple[int, int, int, int, list[str]]:
     problems: list[str] = []
     verified_steps: set[tuple[str, int]] = set()
     verified_fields: set[tuple[str, int, str]] = set()
     verified_d4_steps: set[tuple[str, int]] = set()
     verified_d4_fields: set[tuple[str, int, str]] = set()
 
-    scenarios = list(EXPECTED)
+    expected = FULL_EXPECTED if all_c0 else EXPECTED
+    scenarios = list(expected)
+    if all_c0:
+        scenarios = sorted(p.stem for p in baseline_dir.glob("[0-9][0-9]-*.json"))
+        if [s[:2] for s in scenarios] != [f"{n:02}" for n in range(1, 17)]:
+            raise CheckFailure("expected one C0 baseline for each scenario 01-16")
     for scenario, extra in KNOWN_D4_STREAM_URL.items():
         if extra and scenario not in scenarios:
             scenarios.append(scenario)
@@ -401,8 +443,17 @@ def check(edge_dir: Path, baseline_dir: Path) -> tuple[int, int, int, int, list[
                 f"{scenario}: step index set drift baseline-only={sorted(set(bmap) - set(emap))} "
                 f"edge-only={sorted(set(emap) - set(bmap))}"
             )
-        expected_steps = EXPECTED.get(scenario, {})
+        expected_steps = expected.get(scenario, {})
         d4_steps = KNOWN_D4_STREAM_URL.get(scenario, {})
+        if all_c0:
+            if not bmap or list(bmap) != list(emap):
+                problems.append(f"{scenario}: empty or reordered steps")
+            for idx in bmap.keys() & emap.keys():
+                if bmap[idx].get("name") != emap[idx].get("name"):
+                    problems.append(f"{scenario} step {idx}: step name drift")
+                if other_urls(bmap[idx]) != other_urls(emap[idx]):
+                    problems.append(f"{scenario} step {idx}: stream_url drift outside response body")
+                problems.extend(check_event_urls(scenario, idx, bmap[idx], emap[idx]))
         for idx in sorted(set(expected_steps) | set(d4_steps)):
             if idx not in bmap:
                 problems.append(f"{scenario} step {idx}: missing expected step in baseline")
@@ -438,12 +489,26 @@ def check(edge_dir: Path, baseline_dir: Path) -> tuple[int, int, int, int, list[
         # Any other step outside EXPECTED and the enumerated known D4 steps
         # must have no stream_url changes at all, even if unrelated fields differ.
         allowed = set(expected_steps) | set(d4_steps)
+        if all_c0 and scenario == "09-users-scopes":
+            # D3 removes the entire node list for a deleted user's JWT.
+            before = bmap.get(40, {}).get("response", {})
+            after = emap.get(40, {}).get("response", {})
+            urls = collect_stream_urls(before.get("body"))
+            if (bmap.get(40, {}).get("name") != "deleted user's JWT still reads nodes"
+                    or before.get("status") != 200
+                    or urls != {"/nodes/0/stream_url": "http://192.0.2.10:7382/stream/stream.m3u8"}
+                    or before["body"]["nodes"][0].get("id") != HW
+                    or after.get("status") != 401
+                    or after.get("body") != {"auth_enabled": True, "error": "Authentication required"}):
+                problems.append(f"{scenario} step 40: expected exact D3 deleted-user denial")
+            allowed.add(40)
         for idx in sorted(set(bmap) & set(emap) - allowed):
             bbody = bmap[idx].get("response", {}).get("body")
             ebody = emap[idx].get("response", {}).get("body")
             b_urls = collect_stream_urls(bbody)
             e_urls = collect_stream_urls(ebody)
-            changed = {p for p in set(b_urls) | set(e_urls) if b_urls.get(p) != e_urls.get(p)}
+            changed = {p for p in set(b_urls) | set(e_urls)
+                       if p not in b_urls or p not in e_urls or b_urls[p] != e_urls[p]}
             if changed:
                 problems.append(
                     f"{scenario} step {idx}: unexpected stream_url drift outside expected/D4 steps: "
@@ -453,10 +518,12 @@ def check(edge_dir: Path, baseline_dir: Path) -> tuple[int, int, int, int, list[
         # no stream_url-specific duplicate message needed.
 
     # Track actual unique verified sets, not hardcoded counts.
-    if verified_steps != EXPECTED_STEP_SET and not any("missing expected step" in p for p in problems):
-        problems.append(f"verified expected steps {len(verified_steps)} != expected {len(EXPECTED_STEP_SET)}")
-    if verified_fields != EXPECTED_FIELD_SET and not any("missing expected" in p for p in problems):
-        problems.append(f"verified expected fields {len(verified_fields)} != expected {len(EXPECTED_FIELD_SET)}")
+    expected_steps_set = {(s, i) for s, steps in expected.items() for i in steps}
+    expected_fields_set = {(s, i, p) for s, steps in expected.items() for i, paths in steps.items() for p in paths}
+    if verified_steps != expected_steps_set and not any("missing expected step" in p for p in problems):
+        problems.append(f"verified expected steps {len(verified_steps)} != expected {len(expected_steps_set)}")
+    if verified_fields != expected_fields_set and not any("missing expected" in p for p in problems):
+        problems.append(f"verified expected fields {len(verified_fields)} != expected {len(expected_fields_set)}")
     if verified_d4_steps != D4_STEP_SET and not any("missing expected step" in p for p in problems):
         problems.append(f"verified known D4 steps {len(verified_d4_steps)} != expected {len(D4_STEP_SET)}")
     if verified_d4_fields != D4_FIELD_SET and not any("missing expected" in p for p in problems):
@@ -476,10 +543,11 @@ def main(argv: list[str] | None = None) -> int:
     src.add_argument("--gate", type=Path, help="gate directory containing edge/ records")
     src.add_argument("--edge-dir", type=Path, help="edge records directory")
     ap.add_argument("--baseline-dir", type=Path, default=DEFAULT_BASELINE)
+    ap.add_argument("--all-c0", action="store_true", help="require all 16 C0 scenarios, including D3")
     args = ap.parse_args(argv)
     edge_dir = args.edge_dir if args.edge_dir is not None else args.gate / "edge"
     try:
-        steps, fields, d4_steps, d4_fields, problems = check(edge_dir, args.baseline_dir)
+        steps, fields, d4_steps, d4_fields, problems = check(edge_dir, args.baseline_dir, all_c0=args.all_c0)
     except CheckFailure as exc:
         print(f"FAIL: {exc}", file=sys.stderr)
         return 1
@@ -491,6 +559,7 @@ def main(argv: list[str] | None = None) -> int:
     print(
         f"PASS: exact {steps} proxy steps / {fields} stream_url fields verified; "
         f"{d4_steps} known D4 steps / {d4_fields} fields validated"
+        + ("; D3 denial verified across full C0 suite" if args.all_c0 else "")
     )
     return 0
 

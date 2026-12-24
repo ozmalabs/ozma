@@ -46,10 +46,10 @@ current separation between read-only media discovery and voice-owned work.
    production traffic. The [local recovery rehearsal](rollback-rehearsal.md)
    verifies only the Python recovery path.
 
-The [focused lifecycle replay](core-replay.md) compares nine scenarios. Once
-the exporter read the authoritative user store, all restart expectations
-passed. The judge still rejects 13 steps where clients receive a controller
-proxy URL. Each matched the expected per-node path, but the baseline and
+The [full lifecycle replay](core-replay.md) covered 16 scenarios and 307
+steps per target. Python matched the C0 baseline. The judge explained 43 of
+60 integrated differences and rejected 17 proxy response steps. Independent
+checks verified 21 response URL fields and 41 event URLs. The baseline and
 approved differences have not changed. G-core remains open.
 
 The [shared probe qualification](probe-qualification.md) exercised all 18

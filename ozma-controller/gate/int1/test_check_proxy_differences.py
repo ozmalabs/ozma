@@ -19,19 +19,24 @@ sys.modules["check_proxy_differences"] = check_mod
 spec.loader.exec_module(check_mod)
 
 
-def make_fixture(root: Path) -> tuple[Path, Path]:
+def make_fixture(root: Path, *, full=False) -> tuple[Path, Path]:
     baseline = root / "baseline"
     edge = root / "edge"
     baseline.mkdir()
     edge.mkdir()
-    scenarios = list(check_mod.EXPECTED)
+    expected = check_mod.FULL_EXPECTED if full else check_mod.EXPECTED
+    scenarios = list(expected)
+    if full:
+        scenarios = [p.stem for p in check_mod.DEFAULT_BASELINE.glob("[0-9][0-9]-*.json")]
     for scenario in check_mod.KNOWN_D4_STREAM_URL:
         if scenario not in scenarios:
             scenarios.append(scenario)
     for scenario in scenarios:
-        step_map = check_mod.EXPECTED.get(scenario, {})
+        step_map = expected.get(scenario, {})
         d4_map = check_mod.KNOWN_D4_STREAM_URL.get(scenario, {})
         max_step = max([1, *step_map.keys(), *d4_map.keys()])
+        if scenario == "09-users-scopes":
+            max_step = 40
         bsteps, esteps = [], []
         for idx in range(1, max_step + 1):
             step = {
@@ -70,6 +75,11 @@ def make_fixture(root: Path) -> tuple[Path, Path]:
                 estep = copy.deepcopy(step)
                 bstep["response"]["body"] = bbody
                 estep["response"]["body"] = ebody
+            elif scenario == "09-users-scopes" and idx == 40:
+                bstep, estep = copy.deepcopy(bsteps[19]), copy.deepcopy(esteps[19])
+                for item in (bstep, estep):
+                    item.update(index=40, name="deleted user's JWT still reads nodes")
+                estep["response"].update(status=401, body={"auth_enabled": True, "error": "Authentication required"})
             elif idx in d4_map:
                 bstep = copy.deepcopy(step)
                 estep = copy.deepcopy(step)
@@ -95,11 +105,59 @@ def make_fixture(root: Path) -> tuple[Path, Path]:
             else:
                 bstep = step
                 estep = copy.deepcopy(step)
+            if full and idx in {"02-reregister": (6, 12), "15-node-fields": (3, 15)}.get(scenario, ()):
+                for item in (bstep, estep):
+                    item["response"]["body"]["node_id"] = check_mod.HW
+                estep["events"] = [{"type": "org.ozma.controller.core.node.updated", "node": {
+                    "id": check_mod.HW, "stream_url": check_mod.expected_proxy_url(check_mod.HW)}}]
             bsteps.append(bstep)
             esteps.append(estep)
         (baseline / f"{scenario}.json").write_text(json.dumps({"steps": bsteps}, indent=2))
         (edge / f"{scenario}.json").write_text(json.dumps({"steps": esteps}, indent=2))
     return baseline, edge
+
+
+class FullSuiteTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.baseline, self.edge = make_fixture(Path(tmp.name), full=True)
+
+    def check(self):
+        return check_mod.check(self.edge, self.baseline, all_c0=True)
+
+    def test_full_suite(self):
+        self.assertEqual(self.check(), (17, 21, 3, 6, []))
+
+    def test_missing_or_unsafe_event(self):
+        path = self.edge / '02-reregister.json'
+        record = json.loads(path.read_text())
+        events = record['steps'][5]['events']
+        events[0]['node']['stream_url'] = 'http://example.invalid/'
+        path.write_text(json.dumps(record))
+        self.assertIn('direct origin', str(self.check()[-1]))
+        events.clear()
+        path.write_text(json.dumps(record))
+        self.assertIn('expected event proxy', str(self.check()[-1]))
+
+    def test_missing_nonproxy_scenario(self):
+        (self.edge / '16-node-sessions-errors.json').unlink()
+        with self.assertRaisesRegex(check_mod.CheckFailure, 'missing record'):
+            self.check()
+
+    def test_d3_rejects_leaked_url(self):
+        path = self.edge / '09-users-scopes.json'
+        record = json.loads(path.read_text())
+        record['steps'][39]['response']['body']['stream_url'] = 'http://example.invalid/'
+        path.write_text(json.dumps(record))
+        self.assertIn('D3', str(self.check()[-1]))
+
+    def test_unexpected_frame_url(self):
+        path = self.edge / '10-auth-disabled.json'
+        record = json.loads(path.read_text())
+        record['steps'][0]['response']['first_frame'] = {'stream_url': 'http://example.invalid/'}
+        path.write_text(json.dumps(record))
+        self.assertIn('outside response body', str(self.check()[-1]))
 
 
 class CheckProxyDifferencesTests(unittest.TestCase):

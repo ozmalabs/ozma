@@ -60,6 +60,26 @@ class ExportStateTests(unittest.TestCase):
         self.assertEqual(out["users.json"]["json"]["users"][0]["id"], "legacy")
         self.assertEqual(out["users.json"]["mode"], "0600")
 
+    def test_open_edge_observes_users_only_after_creation(self) -> None:
+        run = self.root / 'run-edge-open'
+        (run / 'ctl').mkdir(parents=True)
+        env = dict(PATH=os.environ['PATH'], GATE_DIR=str(self.root), GATE_MODE='edge',
+                   GATE_PORT='18490', GATE_PY=sys.executable, GATE_SDK='unused',
+                   GATE_EDGE='unused', GATE_CONTROLLER='unused', GATE_C1='unused',
+                   OZMA_REPLAY_PROFILE='open', OZMA_GATE_C0_REPO=str(REPO),
+                   TMPDIR=str(self.root), PYTHONDONTWRITEBYTECODE='1')
+
+        def export():
+            return json.loads(subprocess.check_output([HERE / 'target.sh', 'export'], env=env, timeout=30))
+
+        self.assertNotIn('users.json', export())
+        path = run / 'core/core/users.json'
+        path.parent.mkdir(parents=True)
+        path.write_text('{"users":[{"id":"named","username":"named"}]}')
+        self.assertEqual(export()['users.json']['json']['users'][0]['id'], 'named')
+        path.write_text('{"users":[]}')
+        self.assertEqual(export()['users.json']['json']['users'], [])
+
     def test_core_mode_uses_authoritative_users_over_legacy_copy(self) -> None:
         core_path = self.core_users({"users": [
             {"id": "core-admin", "username": "admin", "display_name": "Admin", "role": "owner"},
