@@ -53,8 +53,10 @@ projections with a temporary Python controller: Continue Watching and playback
 observations. The separate-process tests use a private Unix socket, synthetic
 snapshot and a test manifest. They exercise ABI 1.6 admission, mutation
 refusal, disconnect and fencing of an in-flight read. On worker loss the test
-selects an already captured Python result. This demonstrates which result
-the test would select, without exercising production routing or live fallback.
+issues a fresh GET to a disposable Python controller. Marking one edition
+watched changes the list, and revoking a grant changes playback from 200 to
+404. Each fallback records one read and zero mutation requests. Production
+routing and a live storage handoff remain outside this test.
 Placement-backed offers, arbitrary catalog projection, media delivery and
 provider effects remain outside that worker's scope.
 

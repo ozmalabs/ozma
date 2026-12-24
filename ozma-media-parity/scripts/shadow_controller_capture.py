@@ -26,7 +26,7 @@ import sys
 import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import parse_qsl, urlencode
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.dont_write_bytecode = True
@@ -70,6 +70,12 @@ PROVIDER = "jellyfin"
 SEED = bytes([0x42]) * 32
 TOKEN_NEVER_EMIT = "lease_token"
 SCHEMA = "org.ozma.media.shadow-read-observations/1"
+REFERENCE_READ_SCHEMA = "org.ozma.media.shadow-reference-read/1"
+REFERENCE_READ_SCENARIO = "active-continue-watching-and-playback"
+REFERENCE_READ_PATHS = frozenset({
+    "/api/v1/media/continue-watching",
+    "/api/v1/media/playback",
+})
 PROVENANCE_SOURCES = (
     "controller/api.py",
     "controller/media_index.py",
@@ -978,10 +984,247 @@ def build_fixture() -> dict:
     }
 
 
+def _reference_keys(
+    payload: object,
+    allowed: set[str],
+    required: set[str],
+    label: str,
+) -> dict:
+    if not isinstance(payload, dict):
+        raise ValueError(f"{label} must be an object")
+    keys = set(payload)
+    unknown = keys - allowed
+    if unknown:
+        raise ValueError(f"{label} has unknown keys: {sorted(unknown)}")
+    missing = required - keys
+    if missing:
+        raise ValueError(f"{label} is missing keys: {sorted(missing)}")
+    return payload
+
+
+def _reference_int(value: object, label: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"{label} must be an integer")
+    return value
+
+
+def _reference_now(spec: dict) -> datetime:
+    value = spec.get("now")
+    if value is None:
+        return datetime.now(timezone.utc)
+    if not isinstance(value, str) or not value:
+        raise ValueError("reference read now must be an ISO-8601 string")
+    parsed = datetime.fromisoformat(value)
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise ValueError("reference read now must include a timezone")
+    return parsed.astimezone(timezone.utc)
+
+
+def _apply_reference_change(
+    harness: ControllerHarness,
+    change: object,
+    now: datetime,
+) -> None:
+    if not isinstance(change, dict):
+        raise ValueError("reference change must be an object")
+    op = change.get("op")
+    if op == "save_progress":
+        record = _reference_keys(
+            change,
+            {
+                "op", "work_id", "edition_id", "position_ms", "duration_ms",
+                "at_offset_ms",
+            },
+            {"op", "work_id", "edition_id", "position_ms", "duration_ms"},
+            "save_progress change",
+        )
+        work_id = record["work_id"]
+        edition_id = record["edition_id"]
+        if not isinstance(work_id, str) or not isinstance(edition_id, str):
+            raise ValueError("save_progress identifiers must be strings")
+        position_ms = _reference_int(record["position_ms"], "position_ms")
+        duration_ms = _reference_int(record["duration_ms"], "duration_ms")
+        offset_ms = _reference_int(record.get("at_offset_ms", 0), "at_offset_ms")
+        harness.index.save_playback_progress(
+            SCOPE,
+            work_id,
+            edition_id,
+            position_ms,
+            duration_ms,
+            at=now + timedelta(milliseconds=offset_ms),
+        )
+    elif op == "revoke_grant":
+        record = _reference_keys(
+            change,
+            {"op", "grant_id", "at_offset_ms"},
+            {"op", "grant_id"},
+            "revoke_grant change",
+        )
+        grant_id = record["grant_id"]
+        if not isinstance(grant_id, str) or not grant_id:
+            raise ValueError("revoke_grant grant_id must be a non-empty string")
+        offset_ms = _reference_int(record.get("at_offset_ms", 0), "at_offset_ms")
+        revoked = harness.index.revoke_offer_grant(
+            SCOPE,
+            grant_id,
+            at=now + timedelta(milliseconds=offset_ms),
+        )
+        if revoked is not True:
+            raise AssertionError("reference grant revocation did not apply")
+    else:
+        raise ValueError(f"unsupported reference change op: {op!r}")
+
+
+def build_reference_read(spec: object) -> dict:
+    """Execute one disposable local Python reference read.
+
+    A fresh private temporary directory holds a synthetic SQLite index and
+    app state; only the two shadow GET routes are allowed. The temporary path
+    is removed before this function returns.
+    """
+    record = _reference_keys(
+        spec,
+        {"schema", "nonce", "scenario", "now", "changes", "request"},
+        {"schema", "nonce", "scenario", "request"},
+        "reference read spec",
+    )
+    if record["schema"] != REFERENCE_READ_SCHEMA:
+        raise ValueError("reference read schema mismatch")
+    nonce = record["nonce"]
+    if not isinstance(nonce, str) or not nonce.strip() or len(nonce) > 256:
+        raise ValueError("reference read nonce must be a bounded non-empty string")
+    scenario = record["scenario"]
+    if scenario != REFERENCE_READ_SCENARIO:
+        raise ValueError(f"unsupported reference scenario: {scenario!r}")
+    now = _reference_now(record)
+    changes = record.get("changes", [])
+    if not isinstance(changes, list):
+        raise ValueError("reference read changes must be a list")
+
+    request_spec = _reference_keys(
+        record["request"],
+        {"method", "path", "query", "auth"},
+        {"method", "path", "query", "auth"},
+        "reference request",
+    )
+    method = request_spec["method"]
+    path = request_spec["path"]
+    query = request_spec["query"]
+    if method != "GET" or path not in REFERENCE_READ_PATHS:
+        raise ValueError(
+            "disposable reference reads allow only the shadow GET routes"
+        )
+    if not isinstance(query, str):
+        raise ValueError("reference request query must be a string")
+    auth_desc = request_spec["auth"]
+    if auth_desc is not None:
+        auth_desc = _reference_keys(
+            auth_desc,
+            {"principal_kind", "principal_id", "scopes", "auth_method"},
+            {"principal_kind", "principal_id", "scopes", "auth_method"},
+            "reference auth",
+        )
+        if auth_desc["principal_kind"] != "user" or auth_desc["auth_method"] != "jwt":
+            raise ValueError("reference auth supports only bound user JWT viewers")
+        if not isinstance(auth_desc["principal_id"], str):
+            raise ValueError("reference auth principal_id must be a string")
+        scopes = auth_desc["scopes"]
+        if not isinstance(scopes, list) or not all(
+            isinstance(scope, str) for scope in scopes
+        ):
+            raise ValueError("reference auth scopes must be a list of strings")
+
+    with tempfile.TemporaryDirectory(prefix="ozma-shadow-refread-") as temp:
+        tmpdir = Path(temp)
+        harness = ControllerHarness(
+            tmpdir,
+            tmpdir / "reference.sqlite",
+            IdentityKeyPair.from_seed(SEED),
+            "reference",
+        )
+        offers = _seed_active_catalog(harness.index, now)
+        _open_and_event(
+            harness,
+            offers["a"].offer_id,
+            alias="session-active-1",
+            events=[
+                {"sequence": 1, "event": "playing", "position_ms": 5_000},
+                {"sequence": 2, "event": "paused", "position_ms": 7_500},
+            ],
+        )
+        for change in changes:
+            _apply_reference_change(harness, change, now)
+
+        if auth_desc is None:
+            auth = None
+        else:
+            auth = harness.auth(
+                user_id=auth_desc["principal_id"],
+                scopes=tuple(auth_desc["scopes"]),
+            )
+        params = None
+        if query:
+            params = [
+                (key, harness.actual_sessions.get(value, value))
+                for key, value in parse_qsl(query, keep_blank_values=True)
+            ]
+
+        read_requests = [0]
+        mutation_requests = [0]
+        original_request = harness.client.request
+
+        def tracked_request(request_method: str, url: str, **kwargs):
+            if request_method == "GET" and url in REFERENCE_READ_PATHS:
+                read_requests[0] += 1
+            else:
+                mutation_requests[0] += 1
+            return original_request(request_method, url, **kwargs)
+
+        harness.client.request = tracked_request
+        observation = harness.observe(
+            nonce,
+            method,
+            path,
+            auth=auth,
+            params=params,
+        )
+        temporary_path = Path(temp)
+
+    if temporary_path.exists():
+        raise AssertionError("disposable reference workspace was not removed")
+    if read_requests[0] != 1 or mutation_requests[0] != 0:
+        raise AssertionError(
+            "disposable reference read must perform exactly one GET and no mutations"
+        )
+    return {
+        "schema": REFERENCE_READ_SCHEMA,
+        "nonce": nonce,
+        "scenario": scenario,
+        "read_requests": read_requests[0],
+        "mutation_requests": mutation_requests[0],
+        "temporary_workspace_removed": True,
+        "request": observation["request"],
+        "response": observation["response"],
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, help="write fixture JSON to this path")
+    parser.add_argument(
+        "--reference-read",
+        action="store_true",
+        help="read one disposable reference-read JSON spec from stdin",
+    )
     args = parser.parse_args()
+    if args.reference_read:
+        if args.output:
+            parser.error("--reference-read cannot be combined with --output")
+        spec = json.loads(sys.stdin.read())
+        payload = build_reference_read(spec)
+        sys.stdout.write(json.dumps(payload, separators=(",", ":"), ensure_ascii=True))
+        sys.stdout.write("\n")
+        return 0
     fixture = build_fixture()
     text = json.dumps(fixture, indent=2, ensure_ascii=True) + "\n"
     if args.output:

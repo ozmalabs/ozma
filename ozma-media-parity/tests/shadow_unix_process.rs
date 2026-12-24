@@ -9,8 +9,9 @@
 #![cfg(unix)]
 
 use std::fs;
+use std::io::Write;
 use std::path::PathBuf;
-use std::process::Stdio;
+use std::process::{Command as ProcessCommand, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -31,6 +32,8 @@ use ozma_media_parity::shadow::{
     ShadowObservedResponse, ShadowProjectedResponse, ShadowRequest, ShadowSnapshot,
     SHADOW_OBSERVATIONS_SCHEMA,
 };
+use ozma_media_parity::wire::strict_parse;
+use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio::process::{Child, Command};
 use tokio::task::JoinHandle;
@@ -39,6 +42,7 @@ const CAPABILITY_ID: &str = "media-shadow-fixture";
 const SIGNING_SEED: [u8; 32] = [0x5a; 32];
 const SIGNING_KEY_ID: &str = "shadow-fixture-key";
 const NEGATIVE_SCHEMA: &str = "org.ozma.media.shadow-read-negative-fixtures/1";
+const REFERENCE_READ_SCHEMA: &str = "org.ozma.media.shadow-reference-read/1";
 
 static WORKSPACE_COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -394,26 +398,111 @@ fn outcome_to_projected(outcome: HttpOutcome) -> ShadowProjectedResponse {
     }
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PythonReferenceRead {
+    schema: String,
+    nonce: String,
+    scenario: String,
+    read_requests: u64,
+    mutation_requests: u64,
+    temporary_workspace_removed: bool,
+    request: ShadowRequest,
+    response: ShadowObservedResponse,
+}
+
+fn run_python_reference_read(
+    nonce: &str,
+    scenario: &str,
+    changes: &[Value],
+    request: &ShadowRequest,
+) -> PythonReferenceRead {
+    let spec = json!({
+        "schema": REFERENCE_READ_SCHEMA,
+        "nonce": nonce,
+        "scenario": scenario,
+        "changes": changes,
+        "request": request,
+    });
+    let script = harness_path("scripts/shadow_controller_capture.py");
+    let python = std::env::var("PYTHON").unwrap_or_else(|_| "python3".to_string());
+    let mut child = ProcessCommand::new(&python)
+        .arg(&script)
+        .arg("--reference-read")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap_or_else(|error| {
+            panic!("launch {python} disposable Python reference read: {error}")
+        });
+    child
+        .stdin
+        .as_mut()
+        .expect("reference read stdin is piped")
+        .write_all(spec.to_string().as_bytes())
+        .expect("write disposable reference read spec");
+    let output = child
+        .wait_with_output()
+        .expect("wait for disposable Python reference read");
+    assert!(
+        output.status.success(),
+        "disposable Python reference read failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = std::str::from_utf8(&output.stdout).expect("reference read output is UTF-8");
+    for forbidden in ["lease_token", "Bearer ", "token_digest", "jwt-key"] {
+        assert!(
+            !stdout.contains(forbidden),
+            "disposable reference read leaked forbidden marker {forbidden}"
+        );
+    }
+    let value = strict_parse(stdout).expect("disposable reference read emits strict JSON");
+    let parsed: PythonReferenceRead =
+        serde_json::from_value(value).expect("reference read output matches schema");
+    assert_eq!(parsed.schema, REFERENCE_READ_SCHEMA);
+    assert_eq!(parsed.nonce, nonce);
+    assert_eq!(parsed.scenario, scenario);
+    assert_eq!(parsed.read_requests, 1);
+    assert_eq!(
+        parsed.mutation_requests, 0,
+        "disposable reference read is GET-only and never replays mutations"
+    );
+    assert!(
+        parsed.temporary_workspace_removed,
+        "disposable reference workspace is strictly removed"
+    );
+    assert_eq!(
+        parsed.request, *request,
+        "disposable reference read served exactly the requested GET"
+    );
+    parsed
+}
+
 enum QualifiedRead {
     HostProjection,
-    PythonReferenceFallback(ShadowObservedResponse),
+    PythonReferenceFallback(Box<PythonReferenceRead>),
 }
 
 async fn qualified_read_with_python_fallback(
     host: &Host,
     request: &ShadowRequest,
-    python_reference: &ShadowObservedResponse,
-    request_id: Option<&str>,
+    expected_host_reference: &ShadowObservedResponse,
+    request_id: &str,
+    scenario: &str,
+    changes: &[Value],
 ) -> QualifiedRead {
-    match host.http(call_for(request, request_id)).await {
+    match host.http(call_for(request, Some(request_id))).await {
         HttpOutcome::Fault(Fault::Unavailable) | HttpOutcome::Fault(Fault::Uncertain) => {
-            QualifiedRead::PythonReferenceFallback(python_reference.clone())
+            QualifiedRead::PythonReferenceFallback(Box::new(run_python_reference_read(
+                request_id, scenario, changes, request,
+            )))
         }
         other => {
             let projected = outcome_to_projected(other);
             assert_projected_matches_observed(
                 &projected,
-                python_reference,
+                expected_host_reference,
                 "Unix worker projection vs Python reference",
             );
             QualifiedRead::HostProjection
@@ -450,6 +539,70 @@ fn observation<'a>(
         .iter()
         .find(|observation| observation.id == id)
         .unwrap_or_else(|| panic!("missing observation {}", id))
+}
+
+fn changed_watched_progress() -> Vec<Value> {
+    vec![json!({
+        "op": "save_progress",
+        "work_id": "movie:tmdb:1002",
+        "edition_id": "jellyfin:fx-b",
+        "position_ms": 175_000,
+        "duration_ms": 180_000,
+        "at_offset_ms": -30_000,
+    })]
+}
+
+fn changed_revoked_playback_grant() -> Vec<Value> {
+    vec![json!({
+        "op": "revoke_grant",
+        "grant_id": "grant:fixture:fx-a",
+        "at_offset_ms": -1_000,
+    })]
+}
+
+fn reference_body_without_fresh_timestamps(path: &str, body: &Value) -> Value {
+    let mut body = body.clone();
+    if path == "/api/v1/media/continue-watching" {
+        if let Some(items) = body.get_mut("items").and_then(Value::as_array_mut) {
+            for item in items {
+                if let Some(object) = item.as_object_mut() {
+                    object.remove("updated_at");
+                }
+            }
+        }
+    }
+    body
+}
+
+fn assert_reference_matches_captured(
+    reference: &ShadowObservedResponse,
+    captured: &ShadowObservedResponse,
+    path: &str,
+    label: &str,
+) {
+    assert_eq!(reference.status, captured.status, "{label}: status");
+    assert_eq!(
+        reference.cache_control, captured.cache_control,
+        "{label}: cache-control"
+    );
+    assert_eq!(
+        reference_body_without_fresh_timestamps(path, &reference.body),
+        reference_body_without_fresh_timestamps(path, &captured.body),
+        "{label}: body semantics"
+    );
+}
+
+fn continue_watching_titles(response: &ShadowObservedResponse) -> Vec<&str> {
+    response.body["items"]
+        .as_array()
+        .unwrap_or_else(|| panic!("continue-watching response missing items: {:?}", response))
+        .iter()
+        .map(|item| {
+            item["title"]
+                .as_str()
+                .unwrap_or_else(|| panic!("continue-watching item missing title: {item}"))
+        })
+        .collect()
 }
 
 fn mutation_routes() -> Vec<Value> {
@@ -568,9 +721,10 @@ async fn unix_process_abi16_serves_paired_gets_and_refuses_mutations() {
 }
 
 #[tokio::test]
-async fn unix_worker_disconnect_falls_back_to_python_reference_without_replay() {
+async fn unix_worker_disconnect_falls_back_to_disposable_python_reference_reads() {
     let fixture = load_fixture();
     let scenario = active_scenario(&fixture);
+    let scenario_id = scenario.id.as_str();
     let continue_obs = observation(scenario, "continue-watching-allowed");
     let playback_obs = observation(scenario, "playback-allowed");
     let (_, public_key) = signed_manifest_bytes(6);
@@ -581,7 +735,9 @@ async fn unix_worker_disconnect_falls_back_to_python_reference_without_replay() 
         process.host(),
         &continue_obs.request,
         &continue_obs.response,
-        Some("shadow-unix-before-disconnect-cw"),
+        "shadow-unix-before-disconnect-cw",
+        scenario_id,
+        &[],
     )
     .await
     {
@@ -592,7 +748,9 @@ async fn unix_worker_disconnect_falls_back_to_python_reference_without_replay() 
         process.host(),
         &playback_obs.request,
         &playback_obs.response,
-        Some("shadow-unix-before-disconnect-playback"),
+        "shadow-unix-before-disconnect-playback",
+        scenario_id,
+        &[],
     )
     .await
     {
@@ -619,6 +777,8 @@ async fn unix_worker_disconnect_falls_back_to_python_reference_without_replay() 
         .expect("connection-closed signal within timeout")
         .expect("connection-closed watch still open");
 
+    // Each unavailable read invokes a fresh disposable Python reference
+    // process with its own temporary SQLite index, then tears it down.
     let mut fallback_count = 0;
     for (request_id, obs) in [
         ("shadow-unix-after-disconnect-cw", continue_obs),
@@ -629,16 +789,18 @@ async fn unix_worker_disconnect_falls_back_to_python_reference_without_replay() 
             process.host(),
             &obs.request,
             &obs.response,
-            Some(request_id),
+            request_id,
+            scenario_id,
+            &[],
         )
         .await;
         match decision {
             QualifiedRead::PythonReferenceFallback(reference) => {
-                assert_eq!(reference.status, obs.response.status);
-                assert_eq!(reference.cache_control, obs.response.cache_control);
-                assert_eq!(
-                    serde_json::to_string(&reference.body).unwrap(),
-                    serde_json::to_string(&obs.response.body).unwrap()
+                assert_reference_matches_captured(
+                    &reference.response,
+                    &obs.response,
+                    &obs.request.path,
+                    request_id,
                 );
                 fallback_count += 1;
             }
@@ -655,6 +817,84 @@ async fn unix_worker_disconnect_falls_back_to_python_reference_without_replay() 
     }
     assert_eq!(fallback_count, 3);
 
+    // A changed reference state is respected by a fresh disposable Python
+    // read rather than cloning the checked-in captured response.
+    let changed_progress = changed_watched_progress();
+    let changed_cw_id = "shadow-unix-after-disconnect-cw-changed-progress";
+    match qualified_read_with_python_fallback(
+        process.host(),
+        &continue_obs.request,
+        &continue_obs.response,
+        changed_cw_id,
+        scenario_id,
+        &changed_progress,
+    )
+    .await
+    {
+        QualifiedRead::PythonReferenceFallback(reference) => {
+            assert_eq!(reference.response.status, 200);
+            assert_eq!(
+                reference.response.cache_control.as_deref(),
+                Some("no-store")
+            );
+            assert_eq!(
+                continue_watching_titles(&reference.response),
+                vec!["Fixture Feature C", "Fixture Feature A"],
+                "changed watched progress is respected by the Python reference read"
+            );
+            assert_ne!(
+                reference_body_without_fresh_timestamps(
+                    &continue_obs.request.path,
+                    &reference.response.body,
+                ),
+                reference_body_without_fresh_timestamps(
+                    &continue_obs.request.path,
+                    &continue_obs.response.body,
+                ),
+                "changed reference state must not clone the captured answer"
+            );
+        }
+        QualifiedRead::HostProjection => {
+            panic!("{changed_cw_id}: dead worker must not serve or replay a projection")
+        }
+    }
+    assert!(!process
+        .host()
+        .request_in_flight(CAPABILITY_ID, process.generation, changed_cw_id));
+
+    // Changed playback authorization state is also read from fresh Python
+    // state: revoking the session grant turns the captured 200 into a 404.
+    let changed_grant = changed_revoked_playback_grant();
+    let changed_pb_id = "shadow-unix-after-disconnect-playback-changed-grant";
+    match qualified_read_with_python_fallback(
+        process.host(),
+        &playback_obs.request,
+        &playback_obs.response,
+        changed_pb_id,
+        scenario_id,
+        &changed_grant,
+    )
+    .await
+    {
+        QualifiedRead::PythonReferenceFallback(reference) => {
+            assert_eq!(
+                reference.response.status, 404,
+                "changed revoked grant is respected by the playback reference read"
+            );
+            assert_eq!(
+                reference.response.body,
+                json!({"detail": "Playback media offer is unavailable"})
+            );
+            assert_ne!(reference.response, playback_obs.response);
+        }
+        QualifiedRead::HostProjection => {
+            panic!("{changed_pb_id}: dead worker must not serve or replay a projection")
+        }
+    }
+    assert!(!process
+        .host()
+        .request_in_flight(CAPABILITY_ID, process.generation, changed_pb_id));
+
     // Mutation routes remain refused and are never forwarded to fallback or
     // replayed against the dead worker.
     assert_mutation_routes_refused(process.host()).await;
@@ -666,6 +906,7 @@ async fn unix_worker_disconnect_falls_back_to_python_reference_without_replay() 
 async fn unix_worker_fence_resolves_inflight_uncertain_and_does_not_replay() {
     let fixture = load_fixture();
     let scenario = active_scenario(&fixture);
+    let scenario_id = scenario.id.as_str();
     let continue_obs = observation(scenario, "continue-watching-allowed");
     let (_, public_key) = signed_manifest_bytes(6);
     let mut process = UnixShadowProcess::spawn(&scenario.snapshot, public_key, Some(400)).await;
@@ -716,27 +957,72 @@ async fn unix_worker_fence_resolves_inflight_uncertain_and_does_not_replay() {
     );
 
     // A retry/read after fence must not resurrect the worker or replay the
-    // swallowed request; it falls back to the captured Python reference.
-    for id in ["shadow-unix-fence-1", "shadow-unix-fence-retry"] {
-        let decision = qualified_read_with_python_fallback(
-            &host,
-            &continue_obs.request,
-            &continue_obs.response,
-            Some(id),
-        )
-        .await;
-        match decision {
-            QualifiedRead::PythonReferenceFallback(reference) => {
-                assert_eq!(reference.status, 200);
-                assert_eq!(reference.cache_control.as_deref(), Some("no-store"));
-                assert_eq!(reference.body, continue_obs.response.body);
-            }
-            QualifiedRead::HostProjection => {
-                panic!("{id}: fenced generation must not serve or replay")
-            }
+    // swallowed request; each retry invokes a disposable Python reference
+    // read with fresh synthetic state.
+    let decision = qualified_read_with_python_fallback(
+        &host,
+        &continue_obs.request,
+        &continue_obs.response,
+        "shadow-unix-fence-1",
+        scenario_id,
+        &[],
+    )
+    .await;
+    match decision {
+        QualifiedRead::PythonReferenceFallback(reference) => {
+            assert_reference_matches_captured(
+                &reference.response,
+                &continue_obs.response,
+                &continue_obs.request.path,
+                "shadow-unix-fence-1",
+            );
         }
-        assert!(!host.request_in_flight(CAPABILITY_ID, process.generation, id));
+        QualifiedRead::HostProjection => {
+            panic!("fenced generation must not serve or replay")
+        }
     }
+    assert!(!host.request_in_flight(CAPABILITY_ID, process.generation, "shadow-unix-fence-1"));
+
+    let changed_progress = changed_watched_progress();
+    let retry_id = "shadow-unix-fence-retry";
+    match qualified_read_with_python_fallback(
+        &host,
+        &continue_obs.request,
+        &continue_obs.response,
+        retry_id,
+        scenario_id,
+        &changed_progress,
+    )
+    .await
+    {
+        QualifiedRead::PythonReferenceFallback(reference) => {
+            assert_eq!(reference.response.status, 200);
+            assert_eq!(
+                reference.response.cache_control.as_deref(),
+                Some("no-store")
+            );
+            assert_eq!(
+                continue_watching_titles(&reference.response),
+                vec!["Fixture Feature C", "Fixture Feature A"],
+                "changed reference state is respected after fencing"
+            );
+            assert_ne!(
+                reference_body_without_fresh_timestamps(
+                    &continue_obs.request.path,
+                    &reference.response.body,
+                ),
+                reference_body_without_fresh_timestamps(
+                    &continue_obs.request.path,
+                    &continue_obs.response.body,
+                ),
+                "post-fence changed state must not clone the captured answer"
+            );
+        }
+        QualifiedRead::HostProjection => {
+            panic!("{retry_id}: fenced generation must not serve or replay")
+        }
+    }
+    assert!(!host.request_in_flight(CAPABILITY_ID, process.generation, retry_id));
     assert_mutation_routes_refused(&host).await;
     process.assert_files_unchanged();
     process.finish_after_worker_exit().await;
