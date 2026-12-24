@@ -173,7 +173,10 @@ flowchart LR
    Chromium stored the host-only cookie and used it for a byte-exact 206
    response. A private TLS relay verifies mandatory `Secure` filtering and
    Chromium's refusal to send the ticket on HTTP downgrade. The relay's
-   upstream hop remains loopback HTTP. Remaining work includes deciding how
+   upstream hop remains loopback HTTP. A separate opt-in HLS cookie experiment
+   uses a test edge adapter. With the marker removed, generation three rejects
+   the cookie and continues accepting a valid controller JWT. The production
+   Host permits only native content-ticket cookies. Remaining work includes deciding how
    to handle idle senders without a pending frame, deployed provider policy,
    other manifest operations and qualification outside the
    two synthetic catalogs.

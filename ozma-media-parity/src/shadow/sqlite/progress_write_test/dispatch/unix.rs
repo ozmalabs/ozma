@@ -246,6 +246,9 @@ impl Capability for Writer {
                 &json!({"detail":"storage unavailable"}),
             ));
         }
+        if request.route == HLS_POST {
+            return Ok(hls::ticket::issue(self, request, &cx));
+        }
         if request.route == HLS_ROUTE {
             return Ok(hls::dispatch(self, request, &cx));
         }
@@ -586,7 +589,7 @@ impl Generation {
             Implementation::RustProcess,
             profile,
         );
-        let router = Loopback::start(router).await;
+        let router = Loopback::start(hls::ticket::edge(root, router)).await;
         if generation == 2 {
             reject_stale(root, &doc.manifest);
         }

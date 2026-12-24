@@ -440,6 +440,52 @@ generation.
 The fixture caps segments at 1 MiB. Range requests, arbitrary packages and
 source provenance remain outside this test. Production registration is unchanged.
 
+## HLS session tickets in the four-store fixture (`3c2224de9`)
+
+Run from `ozma-media-parity`:
+
+```sh
+CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib hls_ticket_across_unix_replacement
+```
+
+The signed `media` fixture uses the manifest's write-scoped
+`POST /api/v1/media/offers/{offer_id}/hls` to reuse a ready package. Two
+canonical encoded offer paths select separate sessions with independent
+grants and private copies of the inspected VOD assets. The worker requires
+the bound viewer's controller JWT and rechecks the four leases and live
+authorization around signing. The existing disposable media `JwtKeyRing`
+signs a five-minute read ticket with a fixture-specific `ozma-media-hls`
+audience. The response JSON contains the session ID and master URL.
+
+The production Host permits media `Set-Cookie` only on the content-ticket
+route. A test-only adapter consumes a private worker response header,
+verifies its signature with `ozma_controller_auth::jwt::verify`, matches the
+session and offer to the original POST, and emits one host-only
+`ozma_media_hls` cookie with `Path=/api/v1/media/hls/{session_id}/`,
+`Max-Age=300`, `Secure`, `HttpOnly` and `SameSite=Strict`. It strips the
+private header on ingress and egress. The TCP client manually supplies
+cookies on loopback. This exercises fixture issuance and consumption;
+production cookie policy, browser storage, packaging and job creation are
+outside this test. The launcher must create `private/experimental-hls-cookie`
+to enable issuance and acceptance. Removing it before the third generation
+disables both without changing the signing authority or grant. The test checks
+that the renewed cookie fails, JWT reads succeed and the private header is
+still stripped.
+
+On GET a valid controller JWT takes precedence, including an unauthorized
+viewer or insufficient scope. Otherwise the edge accepts a single verified
+ticket only for the exact session and its three allowed asset paths. The
+worker receives the viewer and an opaque session digest through authenticated
+context. It recomputes that digest from the live scope, session, offer,
+fingerprint, revision and grant around each read. Raw credentials never enter
+the worker on these requests.
+
+The test compares both playlists and the streamed segment byte for byte
+before and after replacement. It checks sibling replay, malformed paths,
+duplicate cookies, bearer misuse, expired tickets, wrong audience and stale
+signed bindings. Expiring or revoking one grant denies issuance and all three
+asset reads while the other session continues to play.
+
 ## Playback owner sessions across the same handoff
 
 The Unix test adds two write-scoped POST routes to the probe only:

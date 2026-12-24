@@ -10,6 +10,7 @@ use ozma_capability::capability::ResponseBody;
 use rusqlite::OptionalExtension;
 use tokio::sync::mpsc;
 mod streaming;
+pub(super) mod ticket;
 use sha2::{Digest, Sha256};
 use std::{
     fs::File,
@@ -80,7 +81,10 @@ pub(super) fn contained(bytes: &[u8], token: Option<&str>) {
     }
 }
 
-fn authorize(root: &Path) -> rusqlite::Result<Result<(), &'static str>> {
+fn authorize(
+    root: &Path,
+    session_id: &str,
+) -> rusqlite::Result<Result<ticket::Binding, &'static str>> {
     let mut db = stores::read(&root.join("index/native.sqlite"))?;
     let tx = db.transaction()?;
     let viewer = ShadowViewerBinding {
@@ -88,23 +92,24 @@ fn authorize(root: &Path) -> rusqlite::Result<Result<(), &'static str>> {
         principal_user_id: "fixture-user-1".into(),
     };
     let live = crate::shadow::sqlite::authorization::load(&tx, &viewer)?;
-    let package = root.join("hls").join(SESSION);
+    let package = root.join("hls").join(session_id);
     let session = tx
         .query_row(
-            "SELECT offer_id,grant_id,offer_payload,expires_at FROM media_hls_sessions
+            "SELECT offer_id,grant_id,offer_payload,expires_at,source_revision FROM media_hls_sessions
          WHERE session_id=? AND principal_scope=? AND state='ready' AND package_root=?",
-            rusqlite::params![SESSION, SCOPE, package.to_str()],
+            rusqlite::params![session_id, SCOPE, package.to_str()],
             |r| {
                 Ok((
                     r.get::<_, String>(0)?,
                     r.get::<_, String>(1)?,
                     r.get::<_, String>(2)?,
                     r.get::<_, String>(3)?,
+                    r.get::<_, String>(4)?,
                 ))
             },
         )
         .optional()?;
-    let Some((id, grant, payload, expires)) = session else {
+    let Some((id, grant, payload, expires, revision)) = session else {
         return Ok(Err(MISSING));
     };
     if !chrono::DateTime::parse_from_rfc3339(&expires)
@@ -117,6 +122,7 @@ fn authorize(root: &Path) -> rusqlite::Result<Result<(), &'static str>> {
     let fingerprint = format!("{:x}", Sha256::digest(payload));
     let active = live.delivery_offers.iter().any(|o| {
         o.offer_id == id
+            && o.source_revision == revision
             && o.offer_fingerprint == fingerprint
             && o.readiness == "ready"
             && placement_source_grant_is_active(&id)
@@ -132,12 +138,22 @@ fn authorize(root: &Path) -> rusqlite::Result<Result<(), &'static str>> {
                 .iter()
                 .any(|g| g.grant_id == grant && grant_allows_playback(g, o, SCOPE, live.now_ms))
     });
-    Ok(if active { Ok(()) } else { Err(GRANT) })
+    Ok(if active {
+        Ok(ticket::Binding {
+            session: session_id.into(),
+            offer: id,
+            grant,
+            revision,
+            fingerprint,
+        })
+    } else {
+        Err(GRANT)
+    })
 }
 
 // Open each allowlisted component relative to the preceding directory fd.
 // The Unix harness already requires Linux /proc for the registry boot ID.
-fn open_asset(cx: &Cx, asset: &str) -> Option<File> {
+fn open_asset(cx: &Cx, session: &str, asset: &str) -> Option<File> {
     let leased = cx
         .core
         .leases()
@@ -149,7 +165,7 @@ fn open_asset(cx: &Cx, asset: &str) -> Option<File> {
         .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
         .open(leased)
         .ok()?;
-    let mut parts = [SESSION].into_iter().chain(asset.split('/')).peekable();
+    let mut parts = [session].into_iter().chain(asset.split('/')).peekable();
     while let Some(part) = parts.next() {
         let mut flags = libc::O_NOFOLLOW | libc::O_NONBLOCK;
         if parts.peek().is_some() {
@@ -172,6 +188,8 @@ fn open_asset(cx: &Cx, asset: &str) -> Option<File> {
 }
 
 struct Transfer {
+    session: String,
+    binding: Option<ozma_capability::context::SessionId>,
     worker: Writer,
     cx: Cx,
     asset: String,
@@ -182,8 +200,14 @@ struct Transfer {
 }
 
 impl Transfer {
-    fn open(worker: &Writer, cx: &Cx, asset: &str) -> Option<Self> {
-        let file = open_asset(cx, asset)?;
+    fn open(
+        worker: &Writer,
+        cx: &Cx,
+        session: &str,
+        asset: &str,
+        binding: Option<ozma_capability::context::SessionId>,
+    ) -> Option<Self> {
+        let file = open_asset(cx, session, asset)?;
         let stamp = file.metadata().ok()?;
         let mut all: Value =
             serde_json::from_slice(&fs::read(worker.root.join("private/hls-digests.json")).ok()?)
@@ -193,6 +217,8 @@ impl Transfer {
             return None;
         }
         Some(Self {
+            session: session.into(),
+            binding,
             worker: worker.clone(),
             cx: cx.clone(),
             asset: asset.into(),
@@ -205,8 +231,11 @@ impl Transfer {
 
     fn check(&self) -> Result<(), &'static str> {
         self.worker.verified(&self.cx).map_err(|_| STORAGE)?;
-        authorize(&self.worker.root).map_err(|_| STORAGE)??;
-        let current = open_asset(&self.cx, &self.asset)
+        let live = authorize(&self.worker.root, &self.session).map_err(|_| STORAGE)??;
+        if self.binding.as_ref().is_some_and(|id| id != &live.digest()) {
+            return Err(GRANT);
+        }
+        let current = open_asset(&self.cx, &self.session, &self.asset)
             .ok_or(ASSET)?
             .metadata()
             .map_err(|_| ASSET)?;
@@ -271,11 +300,11 @@ async fn pump_blocks(
 
 pub(super) fn dispatch(worker: &Writer, request: HttpRequest, cx: &Cx) -> HttpResponse {
     let auth = authenticated(&request);
-    assert!(request.header("cookie").is_none());
-    assert!(request
-        .headers
-        .iter()
-        .all(|(_, v)| !v.contains("Bearer ") && !v.contains("forged-carrier")));
+    assert!(request.header("cookie").is_none() && request.header(ticket::INTERNAL).is_none());
+    assert!(request.headers.iter().all(|(_, v)| !v.contains("Bearer ")
+        && !v.contains("forged-carrier")
+        && !v.contains("private-cookie")
+        && !v.contains("eyJhbGci")));
     let error = |status, message: &str| HttpResponse::json(status, &json!({"detail":message}));
     if auth.auth_method != "jwt"
         || auth.principal_kind != "user"
@@ -294,13 +323,15 @@ pub(super) fn dispatch(worker: &Writer, request: HttpRequest, cx: &Cx) -> HttpRe
     else {
         return error(404, ASSET);
     };
-    if session != SESSION {
+    if session != SESSION && !(session == ticket::SIBLING && worker.issuer.is_some()) {
         return error(404, MISSING);
     }
     if !ASSETS.contains(&asset) {
         return error(404, ASSET);
     }
-    let Some(mut transfer) = Transfer::open(worker, cx, asset) else {
+    let Some(mut transfer) =
+        Transfer::open(worker, cx, session, asset, request.context.session.clone())
+    else {
         return error(404, ASSET);
     };
     let length = transfer.stamp.len() as usize;

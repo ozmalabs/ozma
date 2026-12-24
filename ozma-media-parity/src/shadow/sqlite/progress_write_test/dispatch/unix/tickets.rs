@@ -13,6 +13,7 @@ use sha2::{Digest, Sha256};
 pub(super) const PUBLIC: &str = "private/ticket-public";
 pub(super) const AUTHORITY: &str = "private/media-authority";
 pub(super) const HTTPS: &str = "private/ticket-https";
+pub(super) const HLS_EXPERIMENT: &str = "private/experimental-hls-cookie";
 
 pub(super) fn provision(root: &Path) {
     let dir = root.join(AUTHORITY);
@@ -32,6 +33,7 @@ pub(super) fn issuer(root: &Path) -> Option<Arc<JwtKeyRing>> {
     Some(Arc::new(ring))
 }
 struct TicketAuth {
+    allow_hls: bool,
     core: Arc<dyn Authenticator>,
     key: [u8; 32],
 }
@@ -45,7 +47,11 @@ pub(in super::super) fn wrap(dir: &Path, core: Arc<dyn Authenticator>) -> Arc<dy
         .unwrap()
         .try_into()
         .expect("fixture verification key");
-    Arc::new(TicketAuth { core, key })
+    Arc::new(TicketAuth {
+        core,
+        key,
+        allow_hls: dir.join(HLS_EXPERIMENT).is_file(),
+    })
 }
 
 // Opaque, non-bearer session identity. The worker independently derives it
@@ -61,10 +67,27 @@ pub(super) fn binding(
     SessionId::new(format!("{:x}", Sha256::digest(bytes))).unwrap()
 }
 
+pub(super) fn single_cookie<'a>(parts: &'a Parts, name: &str) -> Option<&'a str> {
+    let mut ticket = None;
+    for field in parts.headers.get_all("cookie") {
+        for part in field.to_str().ok()?.split(';') {
+            if let Some(value) = cookie_value(part, name) {
+                if ticket.replace(value).is_some() {
+                    return None;
+                }
+            }
+        }
+    }
+    ticket
+}
+
 impl Authenticator for TicketAuth {
     fn authenticate(&self, parts: &Parts) -> Option<Authenticated> {
         if let Some(identity) = self.core.authenticate(parts) {
             return Some(identity);
+        }
+        if self.allow_hls && parts.uri.path().starts_with(HLS) {
+            return hls::ticket::authenticate(parts, &self.key);
         }
         if !matches!(parts.method.as_str(), "GET" | "HEAD") {
             return None;
@@ -81,18 +104,8 @@ impl Authenticator for TicketAuth {
         {
             return None;
         }
-        let mut ticket = None;
-        for field in parts.headers.get_all("cookie") {
-            for part in field.to_str().ok()?.split(';') {
-                if let Some(value) = cookie_value(part, "ozma_media_content") {
-                    if ticket.replace(value).is_some() {
-                        return None;
-                    }
-                }
-            }
-        }
         let claims = jwt::verify(
-            ticket?,
+            single_cookie(parts, "ozma_media_content")?,
             &self.key,
             Some(jwt::MEDIA_CONTENT_AUDIENCE),
             None,
