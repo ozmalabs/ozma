@@ -82,10 +82,36 @@ fn decode(
     ))
 }
 
+// Python exposes the reference twice (raw_reference and merged metadata).
+// Reconstruct only the supported fields; never copy an arbitrary provider map.
+fn jellyfin_reference(raw: &Value, id: &str) -> Result<Value> {
+    let fields = raw.as_object().ok_or(InvalidQuery)?;
+    if raw["Id"].as_str() != Some(id) {
+        return Err(InvalidQuery);
+    }
+    let mut safe = json!({"Id": id});
+    if let Some(runtime) = fields.get("RunTimeTicks") {
+        safe["RunTimeTicks"] = json!(runtime.as_i64().filter(|n| *n > 0).ok_or(InvalidQuery)?);
+    }
+    if let Some(data) = fields.get("UserData") {
+        let user = data.as_object().ok_or(InvalidQuery)?;
+        let mut progress = json!({"Played": data["Played"].as_bool().ok_or(InvalidQuery)?});
+        if let Some(position) = user.get("PlaybackPositionTicks") {
+            progress["PlaybackPositionTicks"] =
+                json!(position.as_i64().filter(|n| *n >= 0).ok_or(InvalidQuery)?);
+        }
+        safe["UserData"] = progress;
+    }
+    if safe != *raw {
+        return Err(InvalidQuery);
+    }
+    Ok(safe)
+}
+
 fn item(row: &Row<'_>, scope: &str) -> Result<Value> {
     let c = authorization::catalog(row, scope)?;
     let ids = authorization::json(row, 4)?;
-    let raw = authorization::json(row, 7)?;
+    let mut raw = authorization::json(row, 7)?;
     let year: Option<i64> = row.get(10)?;
     let observed: String = row.get(11)?;
     if c.provider_item_id.is_empty()
@@ -97,9 +123,7 @@ fn item(row: &Row<'_>, scope: &str) -> Result<Value> {
         return Err(InvalidQuery);
     }
     let (namespace, value) = if c.provider == "jellyfin" {
-        if raw != json!({"Id":c.provider_item_id}) {
-            return Err(InvalidQuery);
-        }
+        raw = jellyfin_reference(&raw, &c.provider_item_id)?;
         ("tmdb", ids["tmdb"].as_str().ok_or(InvalidQuery)?)
     } else {
         ("ozma-asset", c.provider_item_id.as_str())

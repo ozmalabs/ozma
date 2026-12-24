@@ -98,6 +98,15 @@ def browse_reads(harness, now):
                           status=expected, body=body, page=page))
         return body
 
+    def progress():
+        response = harness.client.get('/api/v1/media/progress', headers=harness.auth()['headers'],
+                                      params=dict(work_id='movie:tmdb:1001', edition_id='jellyfin:fx-a',
+                                                  provider_item_id='fx-a', principal_scope=fixture.OTHER_SCOPE))
+        assert response.status_code == 200
+        return response.json()
+
+    fresh = progress()
+    assert fresh['provider_progress']['position_ms'] == 321 and fresh['progress'] is None
     first = read(limit=3, page=True)
     cursor = first['next_cursor']
     assert cursor and first['principal_scope'] == fixture.SCOPE
@@ -115,18 +124,27 @@ def browse_reads(harness, now):
     read(422, include_stale='1')
     read(provider='ozma-local')
     read(provider='jellyfin', media_type='movie')
+    read(limit=2)
     restart = len(reads)
     second = read(page=True, **resume)
     third = read(limit=3, cursor=second['next_cursor'], page=True)
     assert third['next_cursor'] is None
-    assert first['items'] + second['items'] + third['items'] == read()['items']
+    items = first['items'] + second['items'] + third['items']
+    assert items == read()['items']
+    selected = next(row for row in items if row['provider_item_id'] == 'fx-a')
+    assert selected['raw_reference'] == {'Id': 'fx-a', 'RunTimeTicks': 10_000_000,
+                                         'UserData': {'Played': False, 'PlaybackPositionTicks': 3_219_999}}
+    assert selected['metadata'] == {'Name': selected['title'], **selected['raw_reference']}
+    assert progress() == fresh
     change = len(reads)
     index.sync('jellyfin', fixture.SCOPE, [], cursor='empty', completed=True,
                full_scan=True, checked_at=now + timedelta(seconds=1))
     read(409, **resume)
     assert not read()['items']
     assert len(read(include_stale='TrUe')['items']) == 9
-    return dict(cases=[], reads=reads, restart=restart, change=change)
+    stale = progress()
+    assert stale['provider_progress'] is None
+    return dict(cases=[], reads=reads, restart=restart, change=change, fresh=fresh, stale=stale)
 
 
 def capture(root):
@@ -156,8 +174,18 @@ def capture(root):
     if sys.argv[1:] == ['provider']:
         seed_provider(index, now)
     if sys.argv[1:] == ['browse']:
+        index.sync('jellyfin', scope, [
+            fixture._item('fx-a', 'Fixture Feature A', '1001',
+                          user_data={'Played': False, 'PlaybackPositionTicks': 3_219_999}, runtime_ticks=10_000_000),
+            fixture._item('fx-b', 'Fixture Feature B', '1002', user_data={'Played': True}),
+            fixture._item('fx-c', 'Fixture Feature C', '1003', runtime_ticks=30_000_000),
+            fixture._item('fx-zero', 'Fixture Zero Position', '1009',
+                          user_data={'Played': False, 'PlaybackPositionTicks': 0}),
+        ], cursor='browse', completed=True, checked_at=now)
         index.sync('jellyfin', fixture.OTHER_SCOPE, [
-            fixture._item(key, 'Private ' + key, str(9000 + i), scope=fixture.OTHER_SCOPE)
+            fixture._item(key, 'Private ' + key, '1001' if i == 0 else str(9000 + i), scope=fixture.OTHER_SCOPE,
+                          user_data={'Played': True, 'PlaybackPositionTicks': 87654321,
+                                     'Private': 'fixture-private-user-data'}, runtime_ticks=98765432)
             for i, key in enumerate(['fx-a', 'private-b', 'private-c', 'private-d'])
         ], cursor='other', completed=True)
     index.save_playback_progress(fixture.OTHER_SCOPE, a.work_id, a.edition_id, 12, 1234, at=now)

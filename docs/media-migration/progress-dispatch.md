@@ -164,10 +164,30 @@ transaction on the disposable index. The old cursor returns 409, the default
 listing is empty and `include_stale=true` returns all nine rows. The parent's
 SQLite data version, progress rows and POST log check for unintended writes.
 
-The comparison uses synthetic Jellyfin movie references containing only
-`Id`. The existing shadow projection rejects richer raw references: both
-generations of the provider-progress fixture check for 503 when a page
-contains private `UserData`.
+### Jellyfin references in browse results
+
+Run `cargo test --locked --offline --lib catalog_browse` for the handoff and
+malformed-reference cases. Python's catalog route returns `raw_reference`
+and merges its fields into `metadata` alongside `Name`. The shadow reader
+reconstructs the following subset for synthetic Jellyfin movies:
+
+- `Id` must match the selected provider item ID.
+- Optional `RunTimeTicks` must be a positive signed 64-bit integer.
+- Optional `UserData` must contain a boolean `Played` and may contain a
+  nonnegative signed 64-bit integer `PlaybackPositionTicks`.
+
+Browse preserves the original tick values and omitted fields. The separate
+progress route converts ticks to milliseconds and filters stale observations.
+The tests compare both routes with Python before and after worker replacement,
+including a second viewer with the same provider item and work IDs. They check
+response bodies and decoded cursor payloads for the other viewer's private
+markers. Cursor payloads also exclude the bound viewer's progress fields.
+
+Python can echo additional stored fields. The shadow reader deliberately
+returns a generic 503 for the entire page if a selected reference contains
+unknown fields, duplicate keys, a mismatched ID or invalid types or ranges.
+The provider-progress corpus still exercises private nested fields: browse
+refuses those rows while the progress route projects its supported fields.
 
 ## Compatibility and HLS storage checks
 

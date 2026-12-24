@@ -66,7 +66,7 @@ async fn jellyfin_provider_progress_matches_python_across_handoff() {
     assert_eq!(reads[restart - 1].body, reads[restart].body);
     for (generation, batch) in [(1, &reads[..restart]), (2, &reads[restart..])] {
         let mut worker = Generation::start(&root, generation).await;
-        // The narrow browse projection must never expose provider UserData.
+        // This corpus contains private nested keys outside the browse allowlist.
         let reader = worker.auth.issue("fixture-user-1", &[Scope::Read]);
         assert_eq!(
             get(&worker, BROWSE, Some(&reader), 503).await,
