@@ -20,7 +20,6 @@ const CHECKS: [&str; 12] = [
     "turns_match_timeline",
 ];
 
-// Field order matches the observer's json.dumps(sort_keys=True) digest.
 macro_rules! record {
     ($name:ident { $($key:ident: $ty:ty),+ $(,)? }) => {
         #[derive(Deserialize, Serialize, PartialEq, Clone)]
@@ -43,9 +42,22 @@ record!(Message {
     reply_ids: Vec<usize>, role: String, role_marker_conflict: bool,
 });
 
-fn digest(c: &Context) -> String {
+fn parse_context(bytes: &[u8]) -> Result<(Context, Value), &'static str> {
+    // Deserialize directly first so duplicate fields are rejected before Value
+    // can collapse them. Serde structs also accept positional arrays; require
+    // the original JSON to have exactly the typed object's shape at every depth.
+    let c: Context = serde_json::from_slice(bytes).map_err(|_| "context schema")?;
+    let raw: Value = serde_json::from_slice(bytes).map_err(|_| "context schema")?;
+    if raw != serde_json::to_value(&c).map_err(|_| "context schema")? {
+        return Err("context schema");
+    }
+    Ok((c, raw))
+}
+
+fn digest(raw: &Value) -> String {
+    // serde_json's default Value maps sort keys recursively, as in json.dumps(sort_keys=True).
     // All string values have already been restricted to fixed ASCII labels.
-    let compact = serde_json::to_string(c).unwrap();
+    let compact = serde_json::to_string(raw).unwrap();
     let canonical = compact.replace(',', ", ").replace(':', ": ");
     format!("{:x}", Sha256::digest(canonical))
 }
@@ -127,6 +139,31 @@ impl Request {
     }
 }
 
+// The observer emits UTC milliseconds. With this fixed format lexical order
+// is chronological, including across day boundaries.
+fn valid_timestamp(s: &str) -> bool {
+    const FORMAT: &[u8] = b"0000-00-00T00:00:00.000Z";
+    if s.len() != FORMAT.len()
+        || !s.bytes().zip(FORMAT).all(|(b, &f)| match f {
+            b'0' => b.is_ascii_digit(),
+            _ => b == f,
+        })
+    {
+        return false;
+    }
+    let year = s[..4].parse::<u32>().unwrap();
+    let pair = |i: usize| s[i..i + 2].parse::<u32>().unwrap();
+    let leap = year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400));
+    let days = match pair(5) {
+        2 if leap => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        _ => return false,
+    };
+    year > 0 && (1..=days).contains(&pair(8)) && pair(11) < 24 && pair(14) < 60 && pair(17) < 60
+}
+
 fn valid_report(arm: &str, report: &mut Value) -> bool {
     if report["arm"] != arm {
         return false;
@@ -155,6 +192,8 @@ fn valid_report(arm: &str, report: &mut Value) -> bool {
         || report["observed_output_markers"] != 650
         || report["visible_markers_checked"] != 650
         || report["missing_marker_count"] != 0
+        || report["missing_markers"] != json!([])
+        || report["missing_markers_after_compaction"] != json!([])
         || [
             "request_markers_in_provider_bodies",
             "response_markers_in_server_responses",
@@ -169,6 +208,7 @@ fn valid_report(arm: &str, report: &mut Value) -> bool {
         return false;
     }
     let mut i = 0;
+    let mut previous_finish = "";
     for turn in 0..650usize {
         let row = &rows[turn];
         let n = if row[8] == 1 { 2 } else { 1 };
@@ -177,13 +217,24 @@ fn valid_report(arm: &str, report: &mut Value) -> bool {
         }
         for j in i..i + n {
             let t = &timeline[j];
-            if t["last_turn"] != turn
+            let (Some(start), Some(finish)) = (
+                t["timestamp_utc"].as_str(),
+                t["response_finished_utc"].as_str(),
+            ) else {
+                return false;
+            };
+            if !valid_timestamp(start)
+                || !valid_timestamp(finish)
+                || start < previous_finish
+                || finish < start
+                || t["last_turn"] != turn
                 || t["response_bytes"] != 49056 + 1000 * turn.to_string().len()
                 || t["request_marker"] != row[4]
                 || t["response_marker"] != row[11]
             {
                 return false;
             }
+            previous_finish = finish;
         }
         i += n;
         let completion = &timeline[i - 1];
@@ -202,8 +253,7 @@ fn load(root: &Path, arm: &str) -> Result<Context, &'static str> {
     if !valid_report(arm, &mut report) {
         return Err("report validation");
     }
-    let c: Context =
-        serde_json::from_slice(&read("context.json")?).map_err(|_| "context schema")?;
+    let (c, raw) = parse_context(&read("context.json")?)?;
     if c.arm != arm
         || c.schema != 1
         || c.requests.len() != 651
@@ -227,7 +277,7 @@ fn load(root: &Path, arm: &str) -> Result<Context, &'static str> {
         .sum();
     if report["observer_request_summary"]
         != json!({"arm":arm,"request_count":651,"ok_count":651,"not_ok_count":0,"missing_codes":[],"missing_request_count":0,"content_type_counts":{"text":texts},"ambiguous_request_count":ambiguous,"ambiguous_codes":if ambiguous>0 {vec![QUOTED]} else {vec![]}})
-        || report["observer_sidecar_sha256"] != digest(&c)
+        || report["observer_sidecar_sha256"] != digest(&raw)
     {
         return Err("observer summary or digest");
     }

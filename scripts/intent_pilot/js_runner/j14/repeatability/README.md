@@ -23,9 +23,19 @@ causal attribution, semantic equivalence or performance ranking follows.
 
 Validation reuses `../../j13/compare` report checks, mapping verified D labels
 to the default policy in memory. It checks the 650 × 1000 fixture, 1M limit,
-flags, all 651 ordered timeline entries, row completion timestamps and sizes,
-including both calls at the duplicated turn. It recomputes the observer
-summary and sorted JSON SHA-256. The expected text-only schema requires
+flags, all 651 ordered timeline entries, row completion timestamps and sizes.
+Both `missing_markers` and `missing_markers_after_compaction` must be empty
+arrays. Every call, including both calls at the duplicated turn, must have
+valid `timestamp_utc` and `response_finished_utc` values in the archived
+`YYYY-MM-DDTHH:MM:SS.sssZ` format. Each finish must be at or after its start,
+and the next call must start at or after the preceding finish.
+
+The validator recomputes the observer summary and SHA-256 over the original
+parsed JSON values using the observer's `json.dumps(sort_keys=True)` format.
+Whitespace and object key order may vary. Context, request, message and
+content-type counts must be JSON objects. Duplicate fields, positional
+arrays in place of objects, and changes of JSON type are rejected before
+digest verification. The expected text-only schema requires
 direct current prompts, no future prompts or current/future replies, no
 raw-only or excluded system markers, consistent counts, roles, direct and
 quoted IDs, conflict flags and ambiguity codes. Quoted markers remain in

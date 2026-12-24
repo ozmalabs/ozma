@@ -41,6 +41,23 @@ fn default_identity_flags_and_duplicate_turn() {
         ("/j14_policy", json!("fixed")),
         ("/node_options", json!(["unknown"])),
         ("/observer_checks/all_ok", json!(false)),
+        ("/missing_markers", json!(["ENDREPLY0000"])),
+        ("/missing_markers_after_compaction", json!(["ENDREPLY0601"])),
+        ("/missing_markers", Value::Null),
+        ("/missing_markers_after_compaction", json!({})),
+        ("/provider_request_timeline/62/timestamp_utc", json!("bad")),
+        (
+            "/provider_request_timeline/62/response_finished_utc",
+            json!("2026-02-29T00:00:00.000Z"),
+        ),
+        (
+            "/provider_request_timeline/62/response_finished_utc",
+            r["provider_request_timeline"][61]["timestamp_utc"].clone(),
+        ),
+        (
+            "/provider_request_timeline/62/timestamp_utc",
+            r["provider_request_timeline"][60]["timestamp_utc"].clone(),
+        ),
         (
             "/rows/62/10",
             r["provider_request_timeline"][62]["timestamp_utc"].clone(),
@@ -51,6 +68,67 @@ fn default_identity_flags_and_duplicate_turn() {
         let mut broken = r.clone();
         *broken.pointer_mut(path).unwrap() = value;
         assert!(!valid_report("D1", &mut broken), "{path}");
+    }
+}
+
+#[test]
+fn context_objects_and_canonical_digest() {
+    let mut c = load(Path::new(ARCHIVE), "A2").unwrap();
+    c.arm = "D2".into();
+    c.requests.truncate(1);
+    let original = serde_json::to_value(c).unwrap();
+    let hash = digest(&original);
+    let (_, parsed) = parse_context(&serde_json::to_vec_pretty(&original).unwrap()).unwrap();
+    assert_eq!(digest(&parsed), hash);
+    for path in [
+        "",
+        "/requests/0",
+        "/requests/0/content_type_counts",
+        "/requests/0/messages/0",
+        "/requests/0/messages/0/content_types",
+    ] {
+        let mut broken = original.clone();
+        let obj = broken.pointer_mut(path).unwrap();
+        *obj = Value::Array(obj.as_object().unwrap().values().cloned().collect());
+        assert!(serde_json::from_value::<Context>(broken.clone()).is_ok());
+        assert!(
+            matches!(
+                parse_context(&serde_json::to_vec(&broken).unwrap()),
+                Err("context schema")
+            ),
+            "{path}"
+        );
+    }
+    let mut changed = original.clone();
+    let chars = &mut changed["requests"][0]["messages"][0]["content_chars"];
+    *chars = json!(chars.as_u64().unwrap() + 1);
+    let (_, parsed) = parse_context(&serde_json::to_vec(&changed).unwrap()).unwrap();
+    assert_ne!(digest(&parsed), hash);
+    for value in [json!(1.0), json!("1"), json!(true)] {
+        changed["schema"] = value;
+        assert!(parse_context(&serde_json::to_vec(&changed).unwrap()).is_err());
+    }
+    let duplicate = serde_json::to_string(&original).unwrap().replacen(
+        "\"schema\":1",
+        "\"schema\":0,\"schema\":1",
+        1,
+    );
+    assert!(parse_context(duplicate.as_bytes()).is_err());
+}
+
+#[test]
+fn utc_millisecond_format_and_calendar() {
+    assert!(valid_timestamp("2000-02-29T23:59:59.999Z"));
+    for invalid in [
+        "1900-02-29T00:00:00.000Z",
+        "2026-04-31T00:00:00.000Z",
+        "2026-01-01T24:00:00.000Z",
+        "2026-01-01T00:60:00.000Z",
+        "2026-01-01T00:00:60.000Z",
+        "2026-01-01T00:00:00Z",
+        "2026-01-01T00:00:00.000X",
+    ] {
+        assert!(!valid_timestamp(invalid), "{invalid}");
     }
 }
 
