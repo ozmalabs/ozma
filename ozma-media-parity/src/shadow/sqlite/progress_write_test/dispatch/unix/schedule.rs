@@ -10,19 +10,39 @@ use tokio::{
 
 const CLOCK: &str = "private/clock.sock";
 const CRASH: &str = "private/interrupt-expiry";
+const OWNER: &str = "private/vod-owner";
+pub(super) const INTERRUPT_STOP: &str = "private/interrupt-stop";
+
+pub(super) fn run_id(worker: &Writer) -> Result<String, FaultError> {
+    let denied = || FaultError::new(Fault::Conflict, "compatibility schedule unavailable");
+    let (run, viewer): (String, String) =
+        serde_json::from_slice(&fs::read(worker.root.join(OWNER)).map_err(|_| denied())?)
+            .map_err(|_| denied())?;
+    if viewer != "edge" {
+        return Err(denied());
+    }
+    Ok(run)
+}
+
+pub(super) fn open(worker: &Writer, cx: &Cx) -> Result<HlsFixture, FaultError> {
+    worker.verified(cx)?;
+    HlsFixture::open_worker(&run_id(worker)?, "edge")
+        .map_err(|_| FaultError::new(Fault::Conflict, "compatibility fixture unavailable"))
+}
 
 pub(super) async fn start(worker: &Writer, cx: &Cx) -> Result<(), FaultError> {
     let socket = worker.root.join(CLOCK);
+    if !socket.exists() && !worker.root.join(OWNER).exists() {
+        return Ok(());
+    }
+    let denied = || FaultError::new(Fault::Conflict, "compatibility recovery unavailable");
+    let mut fixture = open(worker, cx)?;
+    // Explicit stops have their own durable queue, independent of the clock.
+    worker.verified(cx)?;
+    fixture.recover().map_err(|_| denied())?;
     if !socket.exists() {
         return Ok(());
     }
-    let denied = || FaultError::new(Fault::Conflict, "compatibility schedule unavailable");
-    let (run, viewer): (String, String) = serde_json::from_slice(
-        &fs::read(worker.root.join("private/vod-owner")).map_err(|_| denied())?,
-    )
-    .map_err(|_| denied())?;
-    worker.verified(cx)?;
-    let mut fixture = HlsFixture::open_worker(&run, &viewer).map_err(|_| denied())?;
     if worker.root.join(CRASH).exists() {
         fixture.before_unlink_for_test(|| std::process::exit(LOST));
     }
@@ -60,7 +80,7 @@ pub(super) async fn start(worker: &Writer, cx: &Cx) -> Result<(), FaultError> {
     Ok(())
 }
 
-fn seed(root: &Path) -> Value {
+pub(super) fn seed(root: &Path, logout: bool) -> (Value, String, String) {
     let output = std::process::Command::new("python3")
         .args([
             "-IB",
@@ -116,13 +136,11 @@ fn seed(root: &Path) -> Value {
             1
         );
     }
-    assert!(writer.revoke_login(&login).unwrap());
-    fs::write(
-        root.join("private/vod-owner"),
-        serde_json::to_vec(&identity).unwrap(),
-    )
-    .unwrap();
-    data
+    if logout {
+        assert!(writer.revoke_login(&login).unwrap());
+    }
+    fs::write(root.join(OWNER), serde_json::to_vec(&identity).unwrap()).unwrap();
+    (data, login, sibling)
 }
 
 fn state(root: &Path) -> (i64, i64, i64, i64) {
@@ -158,7 +176,7 @@ async fn leased_ffmpeg_schedule_survives_restart_and_fences_stale_ticks() {
     let (scratch, _trace) = workspace(&capture_fixture());
     let root = scratch.0.canonicalize().unwrap();
     let mut peer = Peer::new(&root);
-    let data = seed(&root);
+    let (data, _, _) = seed(&root, true);
     let deadline = data["deadline"].as_i64().unwrap();
     let package = |name: &str| root.join("hls").join(data[name].as_str().unwrap());
     let mut due = [package("hls"), package("retained")];

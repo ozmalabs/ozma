@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
-//! Session events on the direct-play session created by PlaybackInfo.
+//! Session events for direct play and attached compatibility VOD.
+mod attached;
 use super::*;
 use crate::jellyfin::mutations::SessionEvent;
 use rusqlite::params;
@@ -15,16 +16,18 @@ struct Report {
 
 fn session(
     root: &Path,
+    viewer: &str,
     token: &str,
     report: &Report,
 ) -> rusqlite::Result<Option<(String, String)>> {
     stores::read(&root.join("compat/compat.sqlite"))?
         .query_row(
             "SELECT offer_id,grant_id FROM compat_sessions WHERE session_id=? AND item_id=?
-         AND user_id='alice' AND token_hash=?",
+         AND user_id=? AND token_hash=?",
             params![
                 report.play_session_id,
                 report.item_id,
+                viewer,
                 format!("{:x}", Sha256::digest(token))
             ],
             |r| Ok((r.get(0)?, r.get(1)?)),
@@ -35,7 +38,7 @@ fn session(
 pub(super) fn record(
     worker: &Writer,
     cx: &Cx,
-    writer: &mut FixtureWriter,
+    viewer_id: &str,
     token: &str,
     operation: usize,
     body: &[u8],
@@ -53,7 +56,7 @@ pub(super) fn record(
     {
         return error(422, "Invalid session event");
     }
-    let (offer, grant) = match session(&worker.root, token, &report) {
+    let (offer, grant) = match session(&worker.root, viewer_id, token, &report) {
         Ok(Some(binding)) => binding,
         Ok(None) => return error(404, "Playback session is unavailable"),
         Err(_) => return unavailable(),
@@ -66,6 +69,11 @@ pub(super) fn record(
         2 => SessionEvent::Stop,
         _ => unreachable!(),
     };
+    let scope = if viewer_id == "edge" {
+        "viewer:edge"
+    } else {
+        SCOPE
+    };
     // Hold the index lock through the compatibility transaction. The original
     // owner can still stop after losing playback authorization.
     let mut index;
@@ -77,21 +85,21 @@ pub(super) fn record(
             Err(_) => return unavailable(),
         };
         let mapping = stores::read(&worker.root.join("compat/compat.sqlite")).and_then(|db| db.query_row(
-            "SELECT provider,provider_item_id FROM compat_item_ids WHERE compat_id=? AND user_id='alice' AND principal_scope=?",
-            [&report.item_id, SCOPE], |r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?))).optional());
+            "SELECT provider,provider_item_id FROM compat_item_ids WHERE compat_id=? AND user_id=? AND principal_scope=?",
+            [&report.item_id, viewer_id, scope], |r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?))).optional());
         let (provider, item) = match mapping {
             Ok(Some(pair)) => pair,
             Ok(None) => return error(404, "Playback item is unavailable"),
             Err(_) => return unavailable(),
         };
         let viewer = crate::shadow::ShadowViewerBinding {
-            principal_scope: SCOPE.into(),
-            principal_user_id: "alice".into(),
+            principal_scope: scope.into(),
+            principal_user_id: viewer_id.into(),
         };
         let Ok(live) = crate::shadow::sqlite::authorization::load(&tx, &viewer) else {
             return unavailable();
         };
-        if !crate::shadow::authorize_delivery_offer(&live, SCOPE, &offer, live.now_ms).is_some_and(
+        if !crate::shadow::authorize_delivery_offer(&live, scope, &offer, live.now_ms).is_some_and(
             |(o, g)| o.provider == provider && o.provider_item_id == item && g.grant_id == grant,
         ) {
             return error(403, "Playback session grant is no longer active");
@@ -100,7 +108,39 @@ pub(super) fn record(
     if !bound(worker, cx) {
         return unavailable();
     }
-    match writer.playback_event(token, &report.play_session_id, &report.item_id, event) {
+    let result = if viewer_id == "edge" && matches!(event, SessionEvent::Stop) {
+        let Ok(mut vod) = schedule::open(worker, cx) else {
+            return unavailable();
+        };
+        if worker.root.join(schedule::INTERRUPT_STOP).exists() {
+            vod.before_unlink_for_test(|| std::process::exit(LOST));
+        }
+        if !bound(worker, cx) {
+            return unavailable();
+        }
+        vod.stop(token, &report.play_session_id, &report.item_id)
+    } else {
+        let run = if viewer_id == "edge" {
+            let Ok(run) = schedule::run_id(worker) else {
+                return unavailable();
+            };
+            run
+        } else {
+            format!(
+                "{:x}",
+                Sha256::digest(worker.root.as_os_str().as_encoded_bytes())
+            )
+        };
+        let Ok(mut writer) = FixtureWriter::open(&worker.root.join("compat"), &run, viewer_id)
+        else {
+            return unavailable();
+        };
+        if !bound(worker, cx) {
+            return unavailable();
+        }
+        writer.playback_event(token, &report.play_session_id, &report.item_id, event)
+    };
+    match result {
         Ok(true) => {
             after_commit(worker);
             HttpResponse::new(204, Vec::new()).header("x-ozma-progress-mode", "provider-read-only")
@@ -169,10 +209,10 @@ impl Peer {
             "{}/Sessions/Playing{action}",
             if alias { "/emby" } else { "" }
         );
-        let token = if who == "alice" {
-            &self.login
-        } else {
-            &self.other
+        let token = match who {
+            "alice" => &self.login,
+            "bob" => &self.other,
+            token => token,
         };
         let headers = if alias {
             format!("Authorization: MediaBrowser Token=\"{token}\"\r\n")

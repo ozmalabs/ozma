@@ -218,6 +218,34 @@ The worker passes events to `FixtureWriter::playback_event` using the existing
 `SessionEvent` variants. This direct-play fixture has no attached HLS package
 to reclaim and performs no provider writeback.
 
+## Explicit Jellyfin stop with an attached HLS package
+
+Run `cargo test --locked --offline --lib attached_stop_recovers`. The test
+sends authenticated `POST /Sessions/Playing/Stopped` and
+`POST /emby/Sessions/Playing/Stopped` over TCP through the signed Unix Host.
+It exercises each alias with both a successful reply and a lost reply. The
+parent seeds three attached FFmpeg sessions in the shared stores. No clock
+socket is present. The `edge` viewer owns these sessions; Alice's direct
+PlaybackInfo session continues to use the direct event writer.
+
+The worker derives the viewer from the active login and checks the token
+hash, session and item together. Invalid credentials get 401. Another viewer,
+a second login for the same viewer, or the wrong item gets 404. Each stale
+storage epoch independently yields 503. Replacing the grant blocks Progress
+with 403 while the owning login can still stop. `HlsFixture::stop` records
+the stop, detaches the package and queues cleanup in the compatibility
+transaction. It retires the index row and removes the verified package before
+returning 204. A repeated stop returns 409.
+
+For the second package the child exits after the index commit and before
+unlink. The client gets 504. The test checks the pending row and intact
+segment, then starts a replacement. During Serve, after lease verification,
+`HlsFixture::recover` finishes pending explicit stops independently of expiry.
+The dispatch log confirms no replay. The sibling's playlist and segment
+remain readable on disk, and its login can report progress after grant
+restoration. The unrelated authenticated HLS route and original direct range
+URL also remain readable over TCP across recovery.
+
 ## Compatibility FFmpeg expiry in the Unix worker
 
 Run `cargo test --locked --offline --lib leased_ffmpeg_schedule`. The parent

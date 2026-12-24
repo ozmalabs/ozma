@@ -73,12 +73,19 @@ pub(in super::super) async fn dispatch(
     if !bound(worker, cx) {
         return unavailable();
     }
-    match user(&worker.root, token) {
-        Ok(Some(id)) if id == "alice" => (),
-        Ok(Some(_)) if event.is_some() => return error(404, "Playback session is unavailable"),
-        Ok(Some(_)) => return error(403, "Media catalog is not bound to this user"),
+    let viewer = match user(&worker.root, token) {
+        Ok(Some(id)) => id,
         Ok(None) => return unauthorized(),
         Err(_) => return unavailable(),
+    };
+    if let Some(index) = event {
+        if !matches!(viewer.as_str(), "edge" | "alice") {
+            return error(404, "Playback session is unavailable");
+        }
+        return playing::record(worker, cx, &viewer, token, index, &body);
+    }
+    if viewer != "alice" {
+        return error(403, "Media catalog is not bound to this user");
     }
     let run = format!(
         "{:x}",
@@ -87,9 +94,6 @@ pub(in super::super) async fn dispatch(
     let Ok(mut writer) = FixtureWriter::open(&worker.root.join("compat"), &run, "alice") else {
         return unavailable();
     };
-    if let Some(index) = event {
-        return playing::record(worker, cx, &mut writer, token, index, &body);
-    }
     if logout {
         if !bound(worker, cx) {
             return unavailable();

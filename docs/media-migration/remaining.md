@@ -128,7 +128,9 @@ flowchart LR
    Expiry shares the worker's compatibility database, media index and HLS
    directory. Missing attachments roll back the tick. An unrelated HLS package
    and the original PlaybackInfo ticket remain usable across three worker
-   generations. Integration still requires full offer
+   generations. Both authenticated Stopped aliases detach only the owning
+   login's package. After a crash between index retirement and unlink, startup
+   completes pending cleanup without replay or a clock tick. Integration still requires full offer
    bindings and coverage of the remaining manifest operations.
 
 ## Wave 3 — release rehearsal and decision

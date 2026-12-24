@@ -34,6 +34,7 @@ with sqlite3.connect('file:compat/compat.sqlite?mode=rw', uri=True) as auth, \
     db.execute('CREATE TABLE ozma_parity_authenticated_fixture(run_id TEXT PRIMARY KEY,viewer TEXT NOT NULL)')
     for conn in (auth, db):
         conn.execute('INSERT INTO ozma_parity_authenticated_fixture VALUES(?,?)', (run, viewer))
+    auth.execute('CREATE TABLE ozma_parity_pending_hls(play TEXT PRIMARY KEY,hls TEXT UNIQUE NOT NULL)')
     db.execute('CREATE TABLE ozma_parity_packages(play TEXT PRIMARY KEY,hls TEXT UNIQUE NOT NULL, '
                'dev INTEGER,ino INTEGER,retired INTEGER DEFAULT 0,manifest TEXT)')
     db.execute('CREATE TABLE ozma_parity_schedule(singleton INTEGER PRIMARY KEY,next_tick INTEGER NOT NULL)')
