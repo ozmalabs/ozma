@@ -200,10 +200,12 @@ flowchart LR
    audio and subtitle visibility at both switches. Remaining work includes
    idle senders without a pending frame, deployed provider policy,
    other manifest operations and qualification outside the two synthetic
-   catalogs. The [route inventory](route-coverage.md) records 21 of 130
-   manifest operations in the signed `media` test worker at `e4711a484`.
+   catalogs. Authenticated track discovery matches Python for the synthetic
+   H.264 MP4, and its returned indices drive HLS preparation across replacement.
+   The [route inventory](route-coverage.md) records 22 of 130 manifest
+   operations in the signed `media` test worker, up from 21 at `e4711a484`.
    The Host admission test checks both variants against this inventory.
-   The remaining 109 comprise 34 native and 75 compatibility operations.
+   The remaining 108 comprise 33 native and 75 compatibility operations.
 
 ## Wave 3 — release rehearsal and decision
 

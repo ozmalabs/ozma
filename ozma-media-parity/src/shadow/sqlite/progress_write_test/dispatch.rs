@@ -54,6 +54,7 @@ const READ: &str = "/api/v1/media/playback";
 const HLS: &str = "/api/v1/media/hls/";
 const HLS_ROUTE: &str = "media.hls.session_id.asset_path.read";
 const HLS_POST: &str = "media.offers.offer_id.hls.write";
+const TRACKS: &str = "media.offers.offer_id.tracks.read";
 const JOB_GET: &str = "media.hls-jobs.job_id.read";
 const JOB_CANCEL: &str = "media.hls-jobs.job_id.write";
 const HLS_CLOSE: &str = "media.hls.session_id.write";
@@ -117,7 +118,13 @@ fn authenticated(request: &HttpRequest) -> ShadowAuthDescriptor {
         } else if request.path == READ
             || matches!(
                 request.route.as_str(),
-                HLS_ROUTE | JOB_GET | PROGRESS_READ | CONTINUE_READ | BROWSE_READ | CONTENT_ROUTE
+                HLS_ROUTE
+                    | JOB_GET
+                    | PROGRESS_READ
+                    | CONTINUE_READ
+                    | BROWSE_READ
+                    | CONTENT_ROUTE
+                    | TRACKS
             )
         {
             Method::Get
@@ -235,6 +242,16 @@ fn signed_as(process: bool, capability: &str) -> (ManifestDocument, ManifestVeri
         assert_eq!(hls["methods"], json!(["GET"]));
         assert_eq!(hls["scope"], "read");
         routes.push(hls.clone());
+        let tracks = media["manifest"]["routes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["id"] == TRACKS)
+            .unwrap();
+        assert_eq!(tracks["path"], "/api/v1/media/offers/{offer_id}/tracks");
+        assert_eq!(tracks["methods"], json!(["GET"]));
+        assert_eq!(tracks["scope"], "read");
+        routes.push(tracks.clone());
         let content = media["manifest"]["routes"]
             .as_array()
             .unwrap()

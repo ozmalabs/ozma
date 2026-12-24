@@ -1,3 +1,6 @@
+import json
+import subprocess
+import sys
 import unittest
 
 from scripts import media_route_coverage as coverage
@@ -15,9 +18,9 @@ class RouteCoverageTest(unittest.TestCase):
         self.assertEqual(self.counts["manifest_operations"], 130)
         self.assertEqual(self.counts["python_operations"], 137)
         self.assertEqual(self.counts["media"], dict(
-            registered_routes=26, registered_operations=27, manifest_registered=21,
-            manifest_missing=109, python_registered_outside_manifest=5,
-            python_missing=111, fixture_only=1,
+            registered_routes=27, registered_operations=28, manifest_registered=22,
+            manifest_missing=108, python_registered_outside_manifest=5,
+            python_missing=110, fixture_only=1,
         ))
         for row in self.rows.values():
             if row["manifest"]:
@@ -29,11 +32,32 @@ class RouteCoverageTest(unittest.TestCase):
         offer = coverage.PREFIX + "offers/{offer_id}/content"
         self.assertEqual([k for k, r in self.rows.items() if r["media"] != r["probe"]],
                          [("POST", offer + "-ticket")])
-        self.assertEqual(self.counts["probe"]["manifest_registered"], 20)
+        self.assertEqual(self.counts["probe"]["manifest_registered"], 21)
         for verb in ("GET", "HEAD"):
             self.assertEqual(self.rows[verb, offer]["probe"], "media.offers.offer_id.content.read")
         for prefix in ("", "/emby"):
             self.assertTrue(self.rows["GET", prefix + "/Videos/{item_id}/stream"]["media"])
+
+    def test_track_registration(self):
+        row = self.rows["GET", coverage.PREFIX + "offers/{offer_id}/tracks"]
+        self.assertTrue(row["python"])
+        for key in ("manifest", "media", "probe"):
+            self.assertEqual(row[key], "media.offers.offer_id.tracks.read")
+
+    def test_baseline_predates_track_registration(self):
+        # CI can use a shallow checkout without the historical commit.
+        if subprocess.run(["git", "cat-file", "-e", coverage.BASE + "^{commit}"],
+                          cwd=coverage.ROOT, capture_output=True).returncode:
+            self.skipTest("baseline history unavailable")
+        report = json.loads(subprocess.check_output(
+            [sys.executable, "-B", coverage.__file__, "--baseline"], cwd=coverage.ROOT))
+        self.assertEqual(report["counts"]["media"]["manifest_registered"], 21)
+        self.assertEqual(report["counts"]["probe"]["manifest_registered"], 20)
+        tracks = next(row for row in report["operations"] if row["method"] == "GET"
+                      and row["path"] == coverage.PREFIX + "offers/{offer_id}/tracks")
+        self.assertEqual(tracks["manifest"], "media.offers.offer_id.tracks.read")
+        self.assertIsNone(tracks["media"])
+        self.assertIsNone(tracks["probe"])
 
     def test_outside_manifest(self):
         extra = {(verb, path.removeprefix(coverage.PREFIX)): row

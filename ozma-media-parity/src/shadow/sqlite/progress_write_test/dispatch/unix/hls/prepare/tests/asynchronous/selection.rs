@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
 use super::*;
+mod discovery_test;
 mod dual;
 
 const FIRST: &str = r#"{"audio_stream_index":1,"subtitle_stream_index":null}"#;

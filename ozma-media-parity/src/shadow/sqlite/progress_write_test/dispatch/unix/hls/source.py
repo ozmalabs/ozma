@@ -20,6 +20,23 @@ from controller.media_hls_jobs import hls_session_payload
 scope = 'viewer:fixture-user-1'
 dual = sys.argv[1:] == ['dual']
 if len(sys.argv) == 2 and not dual:
+    if sys.argv[1] == 'tracks':
+        sys.path.insert(0, str(Path(__file__).resolve().parents[7] / 'scripts'))
+        from shadow_controller_capture import ControllerHarness, IdentityKeyPair, SEED
+        source = root / 'compat/source/prepare.mp4'
+        os.environ['OZMA_MEDIA_SOURCE_ROOTS'] = json.dumps([str(source.parent)])
+        harness = ControllerHarness(root / 'private', root / 'index/native.sqlite',
+                                    IdentityKeyPair.from_seed(SEED), 'tracks')
+        class Adapter:
+            async def resolve_local_item_path(self, *, item_id, allowed_roots):
+                assert source.parent in allowed_roots
+                return source
+        harness.app.state.media_catalog_runtime = (harness.index, Adapter(), scope, 'fixture-user-1')
+        response = harness.client.get('/api/v1/media/offers/offer%3Afixture%3Afx-zero/tracks',
+                                      headers=harness.auth()['headers'])
+        assert response.status_code == 200, response.text
+        print(json.dumps(response.json()))
+        sys.exit()
     index = MediaIndex(root / 'index/native.sqlite')
     if sys.argv[1] == 'lookup':
         offer, grant = index.authorize_delivery_offer(scope, 'offer:fixture:fx-zero')

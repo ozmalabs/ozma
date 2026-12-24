@@ -533,6 +533,39 @@ after replacement, while a committed session is immediately playable with
 the original viewer JWT. A new job explicitly requesting stream 1 can reuse
 that same session.
 
+## Offer track discovery (`03c5c9c5f`)
+
+```sh
+CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib offer_tracks_over_unix
+```
+
+Both signed worker manifests clone the read-scoped
+`GET /api/v1/media/offers/{offer_id}/tracks` route. The TCP test compares
+the complete response with the Python controller's TestClient on the same
+private MP4 and fixture index. The Python adapter resolves only this test
+source. The worker accepts `offer:fixture:fx-zero` with literal or encoded
+colons and a controller JWT for the bound viewer. The test checks missing
+credentials (401), a different viewer and a write-only token (403).
+
+Discovery shares preparation's authorized source snapshot, including path
+and content hashes, private regular-file checks and the 1 MiB input limit.
+One FFprobe at a time reads that snapshot over stdin with a five-second
+deadline and a 32 KiB JSON limit. The worker reopens the source and checks
+the leases, pinned index, exact grant, offer and file identity again before
+returning the projection. No SQLite transaction spans the subprocess.
+Missing or revoked offers return 404. Source errors and invalid probe data
+return 404 with `Verified media tracks are unavailable`. Storage failures
+and probe contention return 503. Tests include stale epochs, missing files,
+symlinks, incorrect evidence, a digest-matched invalid MP4, byte-identical
+replacement and revocation while the response is pending.
+
+The supported inventory is the synthetic SDR H.264 MP4, two AAC-LC streams
+and one Spanish `mov_text` subtitle. The test uses discovered stream 1 for
+synchronous preparation, reuses it after replacement, and submits discovered
+streams 2 and 3 asynchronously. Decoding authenticated segments checks the
+selected tones and burned cue. General provider resolution and other codec
+profiles remain outside this fixture.
+
 ## HLS track selection (`231608675`)
 
 ```sh

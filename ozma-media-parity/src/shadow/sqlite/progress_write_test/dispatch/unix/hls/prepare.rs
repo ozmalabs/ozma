@@ -10,6 +10,7 @@ use tokio::{
     sync::{oneshot, watch},
 };
 
+pub(in super::super) mod discovery;
 pub(in super::super) mod jobs;
 mod ladder;
 mod publication;
@@ -151,6 +152,7 @@ pub(in super::super) async fn post(worker: &Writer, request: HttpRequest, cx: Cx
 
 #[derive(PartialEq)]
 struct Source {
+    identity: (u64, u64, i64, i64),
     dual: bool,
     payload: String,
     revision: String,
@@ -170,39 +172,53 @@ fn fence(worker: &Writer, cx: &Cx) -> Result<(), u16> {
 }
 
 fn source(tx: &Transaction, root: &Path) -> Result<(Source, Vec<u8>), u16> {
+    snapshot(tx, root).map_err(|failure| match failure {
+        SourceFailure::Offer => 404,
+        _ => 503,
+    })
+}
+
+enum SourceFailure {
+    Offer,
+    File,
+    Storage,
+}
+
+fn snapshot(tx: &Transaction, root: &Path) -> Result<(Source, Vec<u8>), SourceFailure> {
     let viewer = ShadowViewerBinding {
         principal_scope: SCOPE.into(),
         principal_user_id: "fixture-user-1".into(),
     };
-    let live = crate::shadow::sqlite::authorization::load(tx, &viewer).map_err(|_| 503u16)?;
-    let (offer, grant) =
-        crate::shadow::authorize_delivery_offer(&live, SCOPE, OFFER, live.now_ms).ok_or(404u16)?;
+    let live = crate::shadow::sqlite::authorization::load(tx, &viewer)
+        .map_err(|_| SourceFailure::Storage)?;
+    let (offer, grant) = crate::shadow::authorize_delivery_offer(&live, SCOPE, OFFER, live.now_ms)
+        .ok_or(SourceFailure::Offer)?;
     let path = root.join(SOURCE);
     let file = File::options()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
         .open(&path)
-        .map_err(|_| 503u16)?;
-    let meta = file.metadata().map_err(|_| 503u16)?;
+        .map_err(|_| SourceFailure::File)?;
+    let meta = file.metadata().map_err(|_| SourceFailure::File)?;
     if !meta.is_file()
         || meta.nlink() != 1
         || meta.mode() & 0o077 != 0
         || !(1..=MAX as u64).contains(&meta.len())
         || path.canonicalize().ok() != Some(path.clone())
     {
-        return Err(503);
+        return Err(SourceFailure::File);
     }
     let mut bytes = Vec::new();
     file.take(MAX as u64 + 1)
         .read_to_end(&mut bytes)
-        .map_err(|_| 503u16)?;
+        .map_err(|_| SourceFailure::File)?;
     let hash = format!("{:x}", Sha256::digest(&bytes));
     let name = format!("{:x}", Sha256::digest(path.as_os_str().as_encoded_bytes()));
     if bytes.len() as u64 != meta.len()
         || offer.evidence_content_sha256.as_ref() != Some(&hash)
         || offer.evidence_destination_path_sha256.as_ref() != Some(&name)
     {
-        return Err(503);
+        return Err(SourceFailure::File);
     }
     let payload: String = tx
         .query_row(
@@ -210,10 +226,11 @@ fn source(tx: &Transaction, root: &Path) -> Result<(Source, Vec<u8>), u16> {
             [SCOPE, OFFER],
             |r| r.get(0),
         )
-        .map_err(|_| 503u16)?;
+        .map_err(|_| SourceFailure::Storage)?;
     Ok((
         Source {
-            dual: ladder::dual(&payload).ok_or(503u16)?,
+            identity: (meta.dev(), meta.ino(), meta.ctime(), meta.ctime_nsec()),
+            dual: ladder::dual(&payload).ok_or(SourceFailure::Storage)?,
             payload,
             revision: offer.source_revision.clone(),
             grant: grant.grant_id.clone(),

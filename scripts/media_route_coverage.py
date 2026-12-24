@@ -57,17 +57,21 @@ def index_routes(routes):
     return operations
 
 
-def worker_routes(source, routes, capability):
+def worker_routes(source, routes, capability, *, baseline=False):
     # Reviewed expansion of signed_as(true, capability). Guard both the helpers
     # and the builder so a new branch cannot silently escape this inventory.
     constants = source[source.index("const PATH:"):source.index("struct Progress {")]
     builder = source[source.index("fn signed("):source.index("async fn router(")]
     digest = hashlib.sha256((constants + builder).encode()).hexdigest()
-    if digest != "02ecbebebe1eaaa4d97d59a5f6ff586b735fbc849838fcfc85d9d1f7a8f915a6":
+    expected = ("02ecbebebe1eaaa4d97d59a5f6ff586b735fbc849838fcfc85d9d1f7a8f915a6" if baseline else
+                "8ff033448dde55d482b933ac6a81826f05489c8eb98b542abe8f1c0f38f2e0c5")
+    if digest != expected:
         raise ValueError(f"review signed_as and route constants before updating inventory: {digest}")
     values = dict(re.findall(r'const (\w+): &str = "([^"]+)";', constants))
     names = ["ROUTE", "PROGRESS_READ", "BROWSE_READ", "HLS_ROUTE", "CONTENT_ROUTE",
              "HLS_POST", "HLS_CLOSE"]
+    if not baseline:
+        names.append("TRACKS")
     if capability == "media":
         names.append("ISSUE_ROUTE")
     cloned = [values[name] for name in names]
@@ -87,14 +91,14 @@ def worker_routes(source, routes, capability):
     return index_routes(result)
 
 
-def inventory(read):
+def inventory(read, *, baseline=False):
     routes = json.loads(read("capabilities/media/manifest.json"))["manifest"]["routes"]
     manifest = index_routes(routes)
     python = python_operations(read("controller/api.py"), "app", PREFIX)
     python |= python_operations(read("controller/jellyfin_compat.py"), "router")
     source = read(DISPATCH)
-    media = worker_routes(source, routes, "media")
-    probe = worker_routes(source, routes, "probe")
+    media = worker_routes(source, routes, "media", baseline=baseline)
+    probe = worker_routes(source, routes, "probe", baseline=baseline)
     rows = []
     for key in sorted(python | manifest.keys() | media.keys() | probe.keys()):
         rows.append(dict(method=key[0], path=key[1], python=key in python,
@@ -123,7 +127,7 @@ def main():
             return subprocess.check_output(["git", "show", f"{BASE}:{path}"], cwd=ROOT, text=True)
         return (ROOT / path).read_text(encoding="utf-8")
 
-    print(json.dumps(inventory(read), indent=2, sort_keys=True))
+    print(json.dumps(inventory(read, baseline=args.baseline), indent=2, sort_keys=True))
 
 
 if __name__ == "__main__":
