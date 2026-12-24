@@ -4,6 +4,9 @@ use super::*;
 use std::{os::unix::fs::DirBuilderExt, process::Stdio};
 use tokio::io::{AsyncBufReadExt, BufReader};
 
+#[path = "issuance.rs"]
+mod issuance;
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn python_content_cookie_across_worker_replacement() {
     timeout(Duration::from_secs(60), exercise()).await.unwrap();

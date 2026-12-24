@@ -11,6 +11,25 @@ use ozma_controller_auth::{
 use sha2::{Digest, Sha256};
 
 pub(super) const PUBLIC: &str = "private/ticket-public";
+pub(super) const AUTHORITY: &str = "private/media-authority";
+
+pub(super) fn provision(root: &Path) {
+    let dir = root.join(AUTHORITY);
+    fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
+    let ring = JwtKeyRing::open(&KeyPaths::in_dir(&dir)).unwrap();
+    fs::write(root.join(PUBLIC), ring.verification_keys(None, 0)[0]).unwrap();
+}
+
+pub(super) fn issuer(root: &Path) -> Option<Arc<JwtKeyRing>> {
+    if capability(root) != "media" {
+        return None;
+    }
+    let dir = root.join(AUTHORITY);
+    assert_eq!(dir.canonicalize().unwrap(), dir);
+    let ring = JwtKeyRing::open(&KeyPaths::in_dir(&dir)).unwrap();
+    assert!(ring.verification_keys(None, 0)[0].as_slice() == fs::read(root.join(PUBLIC)).unwrap());
+    Some(Arc::new(ring))
+}
 struct TicketAuth {
     core: Arc<dyn Authenticator>,
     key: [u8; 32],

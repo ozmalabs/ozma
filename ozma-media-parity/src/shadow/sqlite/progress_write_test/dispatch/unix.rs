@@ -107,11 +107,19 @@ fn grant(root: &Path, id: &str) -> LeaseGrant {
     wire
 }
 
+fn capability(root: &Path) -> &'static str {
+    if root.join(tickets::AUTHORITY).is_dir() {
+        "media"
+    } else {
+        "probe"
+    }
+}
+
 fn evidence(root: &Path) -> StorageEvidence {
     let policy = root.to_owned();
     StorageEvidence::new(
         root.join("private"),
-        "probe".into(),
+        capability(root).into(),
         Arc::new(move |_, lease| {
             assert!(STORES.iter().any(|s| s.0 == lease.id && s.1 == lease.name));
             Ok((
@@ -125,6 +133,7 @@ fn evidence(root: &Path) -> StorageEvidence {
 
 #[derive(Clone)]
 struct Writer {
+    issuer: Option<Arc<JwtKeyRing>>,
     discovery_port: Arc<std::sync::OnceLock<u16>>,
     progress: Arc<std::sync::OnceLock<crate::shadow::sqlite::SyntheticIndex>>,
     direct: std::sync::OnceLock<crate::jellyfin::DirectStream>,
@@ -139,7 +148,7 @@ impl Writer {
     // Resolve from the test's fixed policy, never from a path in a request.
     fn verified(&self, cx: &Cx) -> Result<(), FaultError> {
         let holder = LeaseHolder {
-            capability: "probe",
+            capability: &self.manifest.id,
             manifest: &self.manifest,
             generation: self.generation,
             minor: cx.core.minor(),
@@ -202,6 +211,9 @@ impl Capability for Writer {
     }
 
     async fn http(&self, request: HttpRequest, cx: Cx) -> Result<HttpResponse, HandlerError> {
+        if request.route == ISSUE_ROUTE {
+            return Ok(provider_sync::discovery::content::issue(self, request, &cx));
+        }
         if request.route == CONTENT_ROUTE {
             return Ok(provider_sync::discovery::content::serve(self, request, &cx).await);
         }
@@ -282,8 +294,10 @@ async fn worker() {
         return;
     };
     let generation = generation.parse().unwrap();
-    let manifest = Arc::new(signed(true).0.manifest);
+    let root = env::current_dir().unwrap();
+    let manifest = Arc::new(signed_as(true, capability(&root)).0.manifest);
     let writer = Arc::new(Writer {
+        issuer: tickets::issuer(&root),
         discovery_port: Arc::default(),
         progress: Arc::default(),
         direct: std::sync::OnceLock::new(),
@@ -310,7 +324,7 @@ fn reject_stale(root: &Path, manifest: &Manifest) {
     let stale =
         DurableStorageLeases::new(LeaseTable::new(), evidence(root), StorageStart::Readmit(1));
     let holder = LeaseHolder {
-        capability: "probe",
+        capability: &manifest.id,
         generation: 1,
         manifest,
         minor: 6,
@@ -485,7 +499,8 @@ impl Generation {
     }
 
     async fn with_profile(root: &Path, generation: u64, profile: ErrorProfile) -> Option<Self> {
-        let (doc, verifier) = signed(true);
+        let name = capability(root);
+        let (doc, verifier) = signed_as(true, name);
         let start = if generation == 1 {
             StorageStart::Provision
         } else {
@@ -496,10 +511,23 @@ impl Generation {
         config.connect_timeout = LIMIT;
         config.stream_window = 2;
         config.route_policy = ozma_capability::set::RoutePolicy::from_value(&json!({
-            "unauthenticated":{"probe":{"write_routes":jellyfin_writes().collect::<Vec<_>>() }},
-            "credential_routes":{"probe":jellyfin_routes()}
+            "unauthenticated":{(name):{"write_routes":jellyfin_writes().collect::<Vec<_>>() }},
+            "credential_routes":{(name):jellyfin_routes()}
         }))
         .unwrap();
+        if name == "media" {
+            config.plain_http = true;
+            let policy = &mut config.route_policy;
+            policy
+                .set_cookie
+                .insert(name.into(), vec![ISSUE_ROUTE.into()]);
+            policy
+                .set_cookie_insecure
+                .insert(name.into(), vec![ISSUE_ROUTE.into()]);
+            policy
+                .set_cookie_names
+                .insert(name.into(), vec!["ozma_media_content".into()]);
+        }
         config.leases = Arc::new(DurableStorageLeases::new(
             table.clone(),
             evidence(root),
@@ -529,7 +557,7 @@ impl Generation {
             .spawn()
             .unwrap();
         if host.activate(&ticket).await.is_err() {
-            assert_eq!(host.active_generation("probe"), None);
+            assert_eq!(host.active_generation(name), None);
             assert!(timeout(LIMIT, child.wait())
                 .await
                 .unwrap()
@@ -544,7 +572,7 @@ impl Generation {
             listener.abort();
             return None;
         }
-        assert_eq!(host.negotiated_minor("probe", generation), Some(6));
+        assert_eq!(host.negotiated_minor(name, generation), Some(6));
         let keys = STORES.map(|(_, name, _)| ResourceKey::new(LeaseKind::Storage, name));
         for key in &keys {
             assert_eq!(table.epoch(key), generation);
@@ -575,12 +603,13 @@ impl Generation {
 
     async fn retire(&mut self, lost: bool) {
         if !lost {
-            self.host.unload("probe").await.unwrap();
+            self.host.unload(&self.manifest.id).await.unwrap();
         }
         let status = timeout(LIMIT, self.child.wait()).await.unwrap().unwrap();
         if lost {
             assert_eq!(status.code(), Some(LOST));
-            self.host.fence_generation("probe", self.generation);
+            self.host
+                .fence_generation(&self.manifest.id, self.generation);
         } else {
             assert!(status.success());
         }

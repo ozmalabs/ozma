@@ -168,8 +168,10 @@ flowchart LR
    acknowledging discarded chunks. The Rust test edge verifies Python-issued
    content cookies and forwards only an opaque binding digest. Ticket access
    survives worker replacement but fails after grant withdrawal and reissue.
-   Remaining work includes end-to-end cancellation, HTTP ticket issuance and
-   browser storage through this edge, deployed provider policy,
+   The signed worker issues tickets over loopback HTTP with a dedicated key.
+   Chromium stored the host-only cookie and used it for a byte-exact 206
+   response. Remaining work includes end-to-end cancellation, HTTPS `Secure`
+   cookie qualification, deployed provider policy,
    other manifest operations and qualification outside the
    two synthetic catalogs.
 

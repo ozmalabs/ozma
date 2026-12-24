@@ -11,6 +11,81 @@ use tokio::{net::UnixStream, sync::mpsc};
 const GATE: &str = "private/content.sock";
 const LOG: &str = "private/content-blocks";
 
+pub(in super::super::super) fn issue(
+    worker: &Writer,
+    request: HttpRequest,
+    cx: &Cx,
+) -> HttpResponse {
+    use ozma_controller_auth::jwt;
+    let auth = authenticated(&request);
+    assert!(request.header("cookie").is_none());
+    let missing = || HttpResponse::json(404, &json!({"detail":"Media offer is unavailable"}));
+    let unavailable = || {
+        HttpResponse::json(
+            503,
+            &json!({"detail":"Media content ticket signing is unavailable"}),
+        )
+    };
+    if auth.auth_method != "jwt"
+        || auth.principal_kind != "user"
+        || auth.principal_id != "fixture-user-1"
+        || request.context.session.is_some()
+        || !auth.scopes.iter().any(|s| s == "read" || s == "admin")
+    {
+        return HttpResponse::json(
+            403,
+            &json!({"detail":"Media content is not bound to this authenticated user"}),
+        );
+    }
+    let (Some(ring), Some(&port)) = (&worker.issuer, worker.discovery_port.get()) else {
+        return unavailable();
+    };
+    let Some(path) = request.path.strip_suffix("-ticket") else {
+        return missing();
+    };
+    let Some(hex) = path
+        .strip_prefix("/api/v1/media/offers/jellyfin%3A")
+        .and_then(|s| s.strip_suffix("/content"))
+        .filter(|s| {
+            s.len() == 32
+                && s.bytes()
+                    .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+        })
+    else {
+        return missing();
+    };
+    let id = format!("jellyfin:{hex}");
+    let binding = match authorize(worker, cx, port, &id) {
+        Ok(Some(b)) => b,
+        Ok(None) => return missing(),
+        Err(_) => return unavailable(),
+    };
+    let now = jwt::now_secs() as i64;
+    let payload = json!({"sub":auth.principal_id,"scopes":["read"],"iat":now,"exp":now+300,
+        "aud":jwt::MEDIA_CONTENT_AUDIENCE,"offer_id":id,"grant_id":binding.grant,
+        "source_revision":binding.revision,"principal_scope":ALICE_SCOPE});
+    let Ok(ticket) = ring.sign_token(&jwt::b64url(payload.to_string().as_bytes()), false) else {
+        return unavailable();
+    };
+    match authorize(worker, cx, port, &id) {
+        Ok(Some(current)) if current == binding => (),
+        Ok(_) => return missing(),
+        Err(_) => return unavailable(),
+    }
+    // Negative fixture: the real Host must drop a broader worker cookie.
+    let cookie_path = if worker.root.join("private/bad-cookie-path").exists() {
+        "/api/v1/media/offers/"
+    } else {
+        path
+    };
+    let cookie = format!(
+        "ozma_media_content={ticket}; HttpOnly; Max-Age=300; Path={cookie_path}; SameSite=strict"
+    );
+    HttpResponse::json(200, &json!({"content_url":path,"expires_in":300}))
+        .header("cache-control", "no-store")
+        .header("set-cookie", &cookie)
+}
+
 struct Transfer {
     worker: Writer,
     cx: Cx,

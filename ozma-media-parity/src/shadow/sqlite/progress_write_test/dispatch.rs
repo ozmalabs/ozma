@@ -54,6 +54,7 @@ const READ: &str = "/api/v1/media/playback";
 const HLS: &str = "/api/v1/media/hls/";
 const HLS_ROUTE: &str = "media.hls.session_id.asset_path.read";
 const CONTENT_ROUTE: &str = "media.offers.offer_id.content.read";
+const ISSUE_ROUTE: &str = "media.offers.offer_id.content-ticket.read";
 const INFO: [&str; 2] = [
     "items.item_id.playbackinfo.public",
     "emby.items.item_id.playbackinfo.public",
@@ -162,6 +163,10 @@ impl NodeTokens for NoNodes {
 }
 
 fn signed(process: bool) -> (ManifestDocument, ManifestVerifier) {
+    signed_as(process, "probe")
+}
+
+fn signed_as(process: bool, capability: &str) -> (ManifestDocument, ManifestVerifier) {
     let (implementation, resources) = if process {
         (
             "rust-process",
@@ -234,6 +239,21 @@ fn signed(process: bool) -> (ManifestDocument, ManifestVerifier) {
         assert_eq!(content["methods"], json!(["GET", "HEAD"]));
         assert_eq!(content["scope"], "read");
         routes.push(content.clone());
+        if capability == "media" {
+            let issue = media["manifest"]["routes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|r| r["id"] == ISSUE_ROUTE)
+                .unwrap();
+            assert_eq!(
+                issue["path"],
+                "/api/v1/media/offers/{offer_id}/content-ticket"
+            );
+            assert_eq!(issue["methods"], json!(["POST"]));
+            assert_eq!(issue["scope"], "read");
+            routes.push(issue.clone());
+        }
         routes.push(json!({"id":"media.playback.read","path":READ,"methods":["GET"],"scope":"read","kind":"http"}));
         for (id, path) in [
             ("media.playback.open", OPEN),
@@ -247,7 +267,7 @@ fn signed(process: bool) -> (ManifestDocument, ManifestVerifier) {
     let mut doc = ManifestDocument::from_value(json!({
         "schema": "org.ozma.controller-capability/1",
         "manifest": {
-            "id": "probe", "version": "1.0.0", "contract": {"major": 1, "minor": 6},
+            "id": capability, "version": "1.0.0", "contract": {"major": 1, "minor": 6},
             "implementation": implementation, "origin": {"kind": "in-tree"}, "entrypoint": "probe",
             "provides": [{"contract": "org.ozma.controller.probe", "major": 1, "minor": 0}],
             "requires": [], "resources": resources, "routes": routes, "events": {"publish": [], "subscribe": []},
@@ -339,7 +359,7 @@ fn controller(
             local_login: None,
         },
         split: Some(SplitEdge {
-            gates: Arc::new([("probe".to_owned(), gate)].into()),
+            gates: Arc::new([(manifest.id.clone(), gate)].into()),
             routes: Arc::new(RouteTable::new(vec![manifest], Arc::new(legacy))),
             auth: edge.auth.clone(),
             profile,

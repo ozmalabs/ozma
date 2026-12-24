@@ -21,6 +21,9 @@ CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib discovery_publication_is_
 CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib discovered_offers_authorize_tcp_playback
 CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib native_content_from_discovered_offers_over_tcp
 CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib python_content_cookie_across_worker_replacement
+CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib native_ticket_http_issuance
+# Optional: system Python Playwright and cached Chromium required
+CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib native_ticket_chromium_storage -- --ignored
 CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib discovery::content::tests::streaming
 CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib provider_ticks_across_unix_replacement
 CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib unattended_provider_polls_across_unix_replacement
@@ -362,8 +365,40 @@ cookie and controller JWT work after replacement; a revoked controller JWT
 remains rejected. Discovery withdrawal denies both authentication paths.
 After a fresh grant is published, the old cookie stays denied while the JWT
 can read the bytes. Responses and provider requests are checked for credential
-leakage. This qualifies cookie consumption on the native content route; the
-HTTP ticket-issuance endpoint and browser cookie storage are outside the test.
+leakage. This test isolates cookie consumption from HTTP issuance.
+
+### Native HTTP ticket issuance and Chromium (`6b0b36e94`)
+
+`native_ticket_http_issuance` runs the signed four-store Unix fixture as
+`media` so the Host applies its request-bound media cookie policy. Only the
+manifest's `POST /api/v1/media/offers/{offer_id}/content-ticket` route can
+set `ozma_media_content`. Other fixtures retain their `probe` identity.
+The worker checks the bound viewer's controller JWT identity and read access,
+then checks the live discovery binding before and after signing. A dedicated
+`JwtKeyRing` in the disposable private workspace survives worker replacement
+within the test. The edge verifies tickets with its public key. The signing
+key is separate from the controller login key.
+
+The client requires `Cache-Control: no-store` and JSON containing only
+`content_url` and `expires_in`. The single host-only cookie has `HttpOnly`,
+`Max-Age=300`, the canonical encoded offer content `Path` and `SameSite=Strict`.
+This HTTP loopback fixture permits omission of `Secure` only on the issuance
+route. It does not qualify HTTPS. A private fault injects a broader cookie
+path and verifies that the Host discards the cookie. Neither a content cookie
+nor its token presented as a bearer can issue a ticket. Revoking the controller
+JWT blocks further issuance across replacement. An existing ticket remains
+usable for its own lifetime while its grant is active. Withdrawal blocks both
+issuance and delivery.
+
+The optional `native_ticket_chromium_storage` runs `/usr/bin/python3 -EPB`
+with Playwright and cached Chromium, using `--disable-gpu`,
+`--disable-software-rasterizer` and `--disable-accelerated-video-decode`.
+The client receives credentials over stdin and suppresses browser output.
+Only the fixture page is supplied by Playwright; POST and GET go to the
+loopback Host. A fresh browser context checks stored attributes and expiry,
+absence of the cookie on a sibling ticket POST, and a cookie-only range GET
+returning 206 with the exact content range and bytes. No browser download,
+live provider or persistent browser profile is required.
 
 ## Catalog sync loopback transport
 
