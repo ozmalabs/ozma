@@ -9,6 +9,7 @@ use axum::body::Bytes;
 use ozma_capability::capability::ResponseBody;
 use rusqlite::OptionalExtension;
 use tokio::sync::mpsc;
+pub(super) mod prepare;
 mod streaming;
 pub(super) mod ticket;
 use sha2::{Digest, Sha256};
@@ -209,9 +210,12 @@ impl Transfer {
     ) -> Option<Self> {
         let file = open_asset(cx, session, asset)?;
         let stamp = file.metadata().ok()?;
-        let mut all: Value =
+        let mut all: Value = if matches!(session, SESSION | ticket::SIBLING) {
             serde_json::from_slice(&fs::read(worker.root.join("private/hls-digests.json")).ok()?)
-                .ok()?;
+                .ok()?
+        } else {
+            prepare::pins(&worker.root, session)?
+        };
         let pins: Vec<String> = serde_json::from_value(all[asset].take()).ok()?;
         if pins.len() != (stamp.len() as usize).div_ceil(BLOCK) {
             return None;
@@ -323,7 +327,9 @@ pub(super) fn dispatch(worker: &Writer, request: HttpRequest, cx: &Cx) -> HttpRe
     else {
         return error(404, ASSET);
     };
-    if session != SESSION && !(session == ticket::SIBLING && worker.issuer.is_some()) {
+    if !matches!(session, SESSION | ticket::SIBLING) && !prepare::valid_id(session)
+        || session == ticket::SIBLING && worker.issuer.is_none()
+    {
         return error(404, MISSING);
     }
     if !ASSETS.contains(&asset) {

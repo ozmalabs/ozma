@@ -254,17 +254,17 @@ fn signed_as(process: bool, capability: &str) -> (ManifestDocument, ManifestVeri
             assert_eq!(issue["methods"], json!(["POST"]));
             assert_eq!(issue["scope"], "read");
             routes.push(issue.clone());
-            let hls_post = media["manifest"]["routes"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .find(|r| r["id"] == HLS_POST)
-                .unwrap();
-            assert_eq!(hls_post["path"], "/api/v1/media/offers/{offer_id}/hls");
-            assert_eq!(hls_post["methods"], json!(["POST"]));
-            assert_eq!(hls_post["scope"], "write");
-            routes.push(hls_post.clone());
         }
+        let hls_post = media["manifest"]["routes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["id"] == HLS_POST)
+            .unwrap();
+        assert_eq!(hls_post["path"], "/api/v1/media/offers/{offer_id}/hls");
+        assert_eq!(hls_post["methods"], json!(["POST"]));
+        assert_eq!(hls_post["scope"], "write");
+        routes.push(hls_post.clone());
         routes.push(json!({"id":"media.playback.read","path":READ,"methods":["GET"],"scope":"read","kind":"http"}));
         for (id, path) in [
             ("media.playback.open", OPEN),

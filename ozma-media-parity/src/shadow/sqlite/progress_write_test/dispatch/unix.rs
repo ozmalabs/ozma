@@ -133,6 +133,7 @@ fn evidence(root: &Path) -> StorageEvidence {
 
 #[derive(Clone)]
 struct Writer {
+    preparing: Arc<tokio::sync::Mutex<()>>,
     issuer: Option<Arc<JwtKeyRing>>,
     discovery_port: Arc<std::sync::OnceLock<u16>>,
     progress: Arc<std::sync::OnceLock<crate::shadow::sqlite::SyntheticIndex>>,
@@ -247,7 +248,10 @@ impl Capability for Writer {
             ));
         }
         if request.route == HLS_POST {
-            return Ok(hls::ticket::issue(self, request, &cx));
+            if self.root.join(tickets::HLS_EXPERIMENT).is_file() {
+                return Ok(hls::ticket::issue(self, request, &cx));
+            }
+            return Ok(hls::prepare::post(self, request, cx).await);
         }
         if request.route == HLS_ROUTE {
             return Ok(hls::dispatch(self, request, &cx));
@@ -300,6 +304,7 @@ async fn worker() {
     let root = env::current_dir().unwrap();
     let manifest = Arc::new(signed_as(true, capability(&root)).0.manifest);
     let writer = Arc::new(Writer {
+        preparing: Arc::default(),
         issuer: tickets::issuer(&root),
         discovery_port: Arc::default(),
         progress: Arc::default(),

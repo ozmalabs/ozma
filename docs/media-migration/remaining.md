@@ -176,7 +176,12 @@ flowchart LR
    upstream hop remains loopback HTTP. A separate opt-in HLS cookie experiment
    uses a test edge adapter. With the marker removed, generation three rejects
    the cookie and continues accepting a valid controller JWT. The production
-   Host permits only native content-ticket cookies. Remaining work includes deciding how
+   Host permits only native content-ticket cookies. Without the experiment,
+   synchronous HLS POST creates a 240p FFmpeg package (201) and reuses it
+   after replacement (200). Drain reaps the encoder. Handled publication
+   failures roll back, but process death after rename and before commit still
+   needs recovery in this worker. Remaining work includes asynchronous HLS
+   submission, track selection and deciding how
    to handle idle senders without a pending frame, deployed provider policy,
    other manifest operations and qualification outside the
    two synthetic catalogs.

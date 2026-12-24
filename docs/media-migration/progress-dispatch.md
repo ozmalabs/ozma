@@ -440,7 +440,50 @@ generation.
 The fixture caps segments at 1 MiB. Range requests, arbitrary packages and
 source provenance remain outside this test. Production registration is unchanged.
 
-## HLS session tickets in the four-store fixture (`3c2224de9`)
+## Synchronous HLS preparation with controller JWTs (`7b95e43a2`)
+
+Run from `ozma-media-parity` with the controller's Python environment on PATH:
+
+```sh
+CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib synchronous_hls_post_over_unix
+```
+
+Without `private/experimental-hls-cookie`, the signed Unix probe accepts
+the manifest's write-scoped `POST /api/v1/media/offers/{offer_id}/hls`
+for `offer:fixture:fx-zero`. It uses a controller JWT and needs no ticket
+authority. The private Python fixture generates a two-second MP4 with video
+and audio, records the content and path hashes in the disposable offer and
+leaves package creation to the worker. The worker accepts empty options or
+the source's audio stream 1 with no subtitles. It rejects malformed options,
+caller-supplied paths and unsupported selections. The request body limit is
+1 KiB. Async jobs, arbitrary tracks and additional ladders are outside this
+synchronous test.
+
+The worker admits one encoder at a time (409 on contention). It feeds a
+verified snapshot of at most 1 MiB to `/usr/bin/ffmpeg` through stdin. A
+15-second deadline bounds encoding. The private staging directory holds
+one 240p variant, with a per-file size limit and a 1 MiB total publication
+limit. No database transaction spans encoding. Before publication the
+worker rechecks the source, offer, grant and lease evidence, then inserts
+the ready session and fixture-only block digests in one SQLite transaction.
+The complete directory is renamed before commit. GET needs committed pins
+and live authorization, so it cannot serve the package halfway through.
+The test forces rollback after rename and verifies removal of the directory,
+session and pins. This checks atomic visibility and handled failures; a hard
+crash between rename and commit could leave an unreferenced directory.
+
+The first successful POST returns 201. Python loads the actual session via
+`MediaIndex`, inspects the package and compares `hls_session_payload` with
+the entire response. Exact reuse returns 200 with the same payload and
+directory across replacement. The TCP client checks both playlists and the
+segment against the published files and decodes the returned audio and video
+with FFmpeg. Reads require a read-scoped controller JWT. No response issues
+an HLS ticket. The test also covers source mutation, grant withdrawal and
+lease drift. A private socket holds the encoder before input during drain;
+the worker kills and reaps it, cleans staging and joins the task. This tests
+worker cancellation, not immediate cancellation on a client disconnect.
+
+## Opt-in HLS session tickets in the four-store fixture (`3c2224de9`)
 
 Run from `ozma-media-parity`:
 
