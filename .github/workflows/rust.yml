@@ -82,12 +82,16 @@ jobs:
             libdbus-1-dev libssl-dev
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - name: Install Python interoperability dependencies
-        run: sudo apt-get install -y --no-install-recommends python3-argon2 python3-cryptography python3-zeroconf
+      - name: Install interoperability and isolated mDNS test dependencies
+        run: |
+          sudo apt-get install -y --no-install-recommends \
+            python3-argon2 python3-cryptography python3-zeroconf python3-nacl lxc iproute2
       - name: Build all workspace binaries
         run: cargo build --workspace --bins
       - name: Run workspace tests
         env:
           OZMA_C42_REQUIRE_PYTHON: '1'
           OZMA_MDNS_TEST_PYTHON: /usr/bin/python3
+          # Ubuntu 24.04 ships a userns AppArmor profile for /usr/bin/lxc-unshare.
+          OZMA_MDNS_TEST_SANDBOX: lxc-unshare
         run: cargo test --workspace --no-fail-fast

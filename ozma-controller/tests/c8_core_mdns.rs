@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! C8: the integrated core's mDNS (DISC-MDNS-CORE), live inside a private
-//! network namespace (`unshare -rn`, loopback with multicast): nothing binds
+//! network namespace (loopback with multicast): nothing binds
 //! 5353 or sends multicast on a host interface, nothing binds 7380.
 //!
 //! * Python zeroconf announces fake nodes; the core registers them
@@ -43,24 +43,13 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 const SEED: [u8; 32] = [13; 32];
 const KEY_ID: &str = "c8-test";
 const CORE: &str = "org.ozma.controller.core";
-const NETNS_ENV: &str = "OZMA_C8_NETNS";
 const CTRL: &str = "_ozma-ctrl._tcp.local.";
 
+#[path = "../../ozma-controller-mdns/tests/support/sandbox.rs"]
+mod sandbox;
+
 fn netns(test: &str) -> bool {
-    if std::env::var(NETNS_ENV).as_deref() == Ok("1") {
-        return true;
-    }
-    let exe = std::env::current_exe().unwrap();
-    let script = "set -e; ip link set lo up; ip link set lo multicast on; ip route add 224.0.0.0/4 dev lo; exec \"$0\" \"$@\"";
-    let status = std::process::Command::new("unshare")
-        .args(["-rn", "sh", "-c", script])
-        .arg(&exe)
-        .args([test, "--exact", "--nocapture", "--test-threads=1"])
-        .env(NETNS_ENV, "1")
-        .status()
-        .expect("unshare -rn is required for the C8 mDNS tests");
-    assert!(status.success(), "{test} failed inside the private network namespace");
-    false
+    sandbox::netns(test, false)
 }
 
 fn helper() -> PathBuf {

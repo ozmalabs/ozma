@@ -4,7 +4,7 @@
 //!
 //! Nothing here binds a socket outside the namespace: every test that
 //! starts an [`ozma_controller_mdns::MdnsService`] calls [`netns`] first,
-//! which re-runs that one test under `unshare -rn` and returns `false` in
+//! which re-runs that one test in isolation and returns `false` in
 //! the outer process.
 #![allow(dead_code)]
 
@@ -20,7 +20,7 @@ use ozma_controller_mdns::NodeFeed;
 use serde_json::{json, Map, Value};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
-pub const NETNS_ENV: &str = "OZMA_MDNS_NETNS";
+mod sandbox;
 
 pub fn crate_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -30,29 +30,13 @@ pub fn fixture(name: &str) -> Value {
     serde_json::from_slice(&std::fs::read(crate_dir().join("fixtures").join(name)).unwrap()).unwrap()
 }
 
-/// Run the calling test inside `unshare -rn`: loopback up with multicast
+/// Run the calling test in isolation: loopback up with multicast
 /// routed to it, and a veth pair `mv0`/`mv1` (`fd00:5353::1/64`,
 /// `fd00:5353::2/64`, no DAD) for IPv6 multicast. `true` when already
 /// inside, else re-execute this test there, assert it passed and return
 /// `false`.
 pub fn netns(test: &str) -> bool {
-    if std::env::var(NETNS_ENV).as_deref() == Ok("1") {
-        return true;
-    }
-    let exe = std::env::current_exe().unwrap();
-    let script = "set -e; ip link set lo up; ip link set lo multicast on; ip route add 224.0.0.0/4 dev lo; \
-                  ip link add mv0 type veth peer name mv1; \
-                  ip addr add fd00:5353::1/64 dev mv0 nodad; ip addr add fd00:5353::2/64 dev mv1 nodad; \
-                  ip link set mv0 up; ip link set mv1 up; exec \"$0\" \"$@\"";
-    let status = std::process::Command::new("unshare")
-        .args(["-rn", "sh", "-c", script])
-        .arg(&exe)
-        .args([test, "--exact", "--nocapture", "--test-threads=1"])
-        .env(NETNS_ENV, "1")
-        .status()
-        .expect("unshare -rn is required for the live mDNS tests (no host interface is used)");
-    assert!(status.success(), "{test} failed inside the private network namespace");
-    false
+    sandbox::netns(test, true)
 }
 
 /// Order-independent comparison of JSON values.
