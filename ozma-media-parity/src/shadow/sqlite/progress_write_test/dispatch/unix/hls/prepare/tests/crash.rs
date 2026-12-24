@@ -2,7 +2,7 @@
 use super::*;
 use std::os::unix::process::ExitStatusExt;
 
-fn rows(db: &Connection, id: &str) -> (usize, usize, usize) {
+pub(super) fn rows(db: &Connection, id: &str) -> (usize, usize, usize) {
     db.query_row(
         "SELECT (SELECT count(*) FROM fixture_hls_reservation WHERE session_id=?1),
         (SELECT count(*) FROM media_hls_sessions WHERE session_id=?1 AND state='ready'),

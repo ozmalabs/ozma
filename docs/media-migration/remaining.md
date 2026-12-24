@@ -181,8 +181,10 @@ flowchart LR
    after replacement (200) when requested indices match the stored selection.
    Drain reaps the encoder. A durable reservation
    lets a replacement remove the verified uncommitted package after SIGKILL
-   or reuse a committed session without replaying the POST. Files left by a
-   kill during encoding before reservation remain outside this check.
+   or reuse a committed session without replaying the POST. Before FFmpeg
+   starts, the worker reserves the staging tree. Linux terminates the encoder
+   on worker death; recovery verifies partial bytes before deletion. A crash
+   during initial creation can still leave unreserved files, which are preserved.
    `Prefer: respond-async` returns 202 and a status URL; polling a ready job
    returns 200. The worker deduplicates jobs within one generation and rejects
    excess work with 429. Published-session DELETE follows Python; pending-job

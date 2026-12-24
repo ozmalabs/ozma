@@ -3,7 +3,7 @@
 use super::*;
 use chrono::{DateTime, Utc};
 use rusqlite::{params, Connection, OpenFlags, Transaction, TransactionBehavior};
-use std::{fs::Permissions, os::unix::fs::PermissionsExt, process::Stdio};
+use std::process::Stdio;
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::UnixStream,
@@ -29,6 +29,10 @@ const MAX: usize = 1024 * 1024;
 const MASTER: &str = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=464000\n240p/index.m3u8\n";
 const RUNNING: &str = "private/encode.sock";
 const STAGED: &str = "private/staged.sock";
+const ACTIVE: &str = "private/active.sock";
+const CAPTION: &str = "240p/caption-source.mp4";
+// The synthetic source is exactly two seconds, with one independent TS segment.
+const INDEX:&str="#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-INDEPENDENT-SEGMENTS\n#EXTINF:2.000000,\nsegment_00000.ts\n#EXT-X-ENDLIST\n";
 
 pub(super) fn valid_id(id: &str) -> bool {
     id.len() == 32
@@ -279,15 +283,6 @@ fn inspect(dir: &Path) -> Option<(u64, Value)> {
     Some((total, pins))
 }
 
-struct Pending(Option<PathBuf>);
-impl Drop for Pending {
-    fn drop(&mut self) {
-        if let Some(dir) = &self.0 {
-            let _ = fs::remove_dir_all(dir);
-        }
-    }
-}
-
 async fn gate(root: &Path, name: &str, id: &str, pid: u32) -> Result<(), u16> {
     let path = root.join(name);
     if path.exists() {
@@ -406,126 +401,169 @@ async fn prepare(
         .mode(0o700)
         .create(&stage)
         .map_err(|_| 503u16)?;
-    let mut pending = Pending(Some(stage.clone()));
     let variant = stage.join("240p");
     fs::DirBuilder::new()
         .mode(0o700)
         .create(&variant)
         .map_err(|_| 503u16)?;
-    // Feed only the verified snapshot to the fixed two-second transcode.
-    let mut command = Command::new("/usr/bin/ffmpeg");
-    command
-        .env_clear()
-        .current_dir(&variant)
-        .kill_on_drop(true)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .args([
-            "-nostdin",
-            "-v",
-            "error",
-            "-xerror",
-            "-threads",
-            "1",
-            "-protocol_whitelist",
-            "pipe",
-            "-f",
-            "mov",
-            "-i",
-            "pipe:0",
-            "-t",
-            "2",
-            "-map",
-            "0:v:0",
-            "-map",
-            if selection.audio() == 1 { "0:1" } else { "0:2" },
-            "-vf",
-            if selection.subtitle.is_some() {
-                "subtitles=filename=caption-source.mp4:si=0"
-            } else {
-                "null"
-            },
-            "-threads",
-            "1",
-            "-c:v",
-            "libx264",
-            "-preset",
-            "ultrafast",
-            "-b:v",
-            "400000",
-            "-c:a",
-            "aac",
-            "-b:a",
-            "64000",
-            "-f",
-            "hls",
-            "-hls_time",
-            "4",
-            "-hls_playlist_type",
-            "vod",
-            "-hls_flags",
-            "independent_segments",
-            "-hls_segment_filename",
-            "segment_%05d.ts",
-            "index.m3u8",
-        ]);
-    // SAFETY: only async-signal-safe syscalls between fork and exec.
-    unsafe {
-        command.pre_exec(|| {
-            libc::umask(0o077);
-            let limit = libc::rlimit {
-                rlim_cur: MAX as _,
-                rlim_max: MAX as _,
-            };
-            if libc::setrlimit(libc::RLIMIT_FSIZE, &limit) != 0 {
-                return Err(std::io::Error::last_os_error());
-            }
-            Ok(())
-        });
-    }
-    // libass opens its input separately. Only the verified private snapshot
-    // is visible under this fixed relative name; remove it before inspection.
-    let caption_source = variant.join("caption-source.mp4");
-    if selection.subtitle.is_some() {
-        use std::os::unix::fs::OpenOptionsExt;
-        File::options()
+    let create = |name: &str, bytes: &[u8]| -> Result<File, u16> {
+        let mut output = File::options()
             .write(true)
             .create_new(true)
             .mode(0o600)
-            .open(&caption_source)
-            .and_then(|mut f| f.write_all(&file))
+            .open(stage.join(name))
             .map_err(|_| 503u16)?;
-    }
-    let mut child = command.spawn().map_err(|_| 503u16)?;
-    let pid = child.id().ok_or(503u16)?;
-    let result = tokio::select! {
-        biased;
-        _=stop.changed()=>Err(503),
-        _=consumer.cancelled()=>Err(503),
-        _=tokio::time::sleep(LIMIT)=>Err(503),
-        result=async {
-            gate(root,RUNNING,&id,pid).await?;
-            child.stdin.take().ok_or(503u16)?.write_all(&file).await.map_err(|_|503u16)?;
-            if !child.wait().await.map_err(|_|503u16)?.success(){return Err(503);}
-            if selection.subtitle.is_some(){fs::remove_file(&caption_source).map_err(|_|503u16)?;}
-            gate(root,STAGED,&id,pid).await
-        }=>result,
+        output.write_all(bytes).map_err(|_| 503u16)?;
+        Ok(output)
     };
-    if result.is_err() {
-        let _ = child.kill().await;
-        let _ = child.wait().await;
-        return Err(503);
+    create(ASSETS[0], MASTER.as_bytes())?;
+    create(ASSETS[1], INDEX.as_bytes())?;
+    let mut segment = create(ASSETS[2], &[])?;
+    if selection.subtitle.is_some() {
+        create(CAPTION, &file)?;
     }
-    let master = stage.join(ASSETS[0]);
-    fs::write(&master, MASTER).map_err(|_| 503u16)?;
-    fs::set_permissions(master, Permissions::from_mode(0o600)).map_err(|_| 503u16)?;
-    let (total, pins) = inspect(&stage).ok_or(503u16)?;
-    fence(worker, cx)?;
-    publication::reserve(worker, cx, &mut db, &id, &stage, &pins)?;
-    // From here on, cleanup must use the durable identity record. A commit
-    // error can have an uncertain outcome; never delete based on it alone.
-    pending.0 = None;
+    publication::begin(
+        worker,
+        cx,
+        &mut db,
+        &id,
+        &stage,
+        selection.subtitle.is_some(),
+    )?;
+    let encode = async {
+        // Only the worker can write the package. FFmpeg receives the verified
+        // snapshot on stdin and returns one bounded transport stream on stdout.
+        let mut command = Command::new("/usr/bin/ffmpeg");
+        command
+            .env_clear()
+            .current_dir(&variant)
+            .kill_on_drop(true)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .args(root.join(ACTIVE).exists().then_some("-re"))
+            .args([
+                "-nostdin",
+                "-v",
+                "error",
+                "-xerror",
+                "-threads",
+                "1",
+                "-protocol_whitelist",
+                "pipe",
+                "-f",
+                "mov",
+                "-i",
+                "pipe:0",
+                "-t",
+                "2",
+                "-map",
+                "0:v:0",
+                "-map",
+                if selection.audio() == 1 { "0:1" } else { "0:2" },
+                "-vf",
+                if selection.subtitle.is_some() {
+                    "subtitles=filename=caption-source.mp4:si=0"
+                } else {
+                    "null"
+                },
+                "-threads",
+                "1",
+                "-c:v",
+                "libx264",
+                "-preset",
+                "ultrafast",
+                "-b:v",
+                "400000",
+                "-c:a",
+                "aac",
+                "-b:a",
+                "64000",
+                "-f",
+                "mpegts",
+                "-flush_packets",
+                "1",
+                "pipe:1",
+            ]);
+        let owner = std::process::id() as libc::pid_t;
+        // SAFETY: only async-signal-safe syscalls between fork and exec.
+        unsafe {
+            command.pre_exec(move || {
+                // Check the parent after arming the signal to cover fork-to-prctl loss.
+                if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) != 0
+                    || libc::getppid() != owner
+                {
+                    return Err(std::io::Error::from_raw_os_error(libc::ECHILD));
+                }
+                libc::umask(0o077);
+                let limit = libc::rlimit {
+                    rlim_cur: MAX as _,
+                    rlim_max: MAX as _,
+                };
+                if libc::setrlimit(libc::RLIMIT_FSIZE, &limit) != 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+        let mut child = command.spawn().map_err(|_| 503u16)?;
+        let pid = child.id().ok_or(503u16)?;
+        let transcode = async {
+            gate(root, RUNNING, &id, pid).await?;
+            let mut input = child.stdin.take().ok_or(503u16)?;
+            let mut output = child.stdout.take().ok_or(503u16)?.take(MAX as u64 + 1);
+            let feed = async move { input.write_all(&file).await.map_err(|_| 503u16) };
+            let collect = async {
+                let mut bytes = vec![0; 188];
+                output.read_exact(&mut bytes).await.map_err(|_| 503u16)?;
+                if bytes[0] != 0x47 {
+                    return Err(503u16);
+                }
+                publication::record_output(worker, cx, &mut db, &id, &bytes)?;
+                segment.write_all(&bytes).map_err(|_| 503u16)?;
+                gate(root, ACTIVE, &id, pid).await?;
+                output.read_to_end(&mut bytes).await.map_err(|_| 503u16)?;
+                if bytes.len() > MAX || !bytes.len().is_multiple_of(188) {
+                    return Err(503);
+                }
+                Ok(bytes)
+            };
+            let (_, bytes) = tokio::try_join!(feed, collect)?;
+            if !child.wait().await.map_err(|_| 503u16)?.success() {
+                return Err(503);
+            }
+            fence(worker, cx)?;
+            publication::record_output(worker, cx, &mut db, &id, &bytes)?;
+            segment.write_all(&bytes[188..]).map_err(|_| 503u16)?;
+            if selection.subtitle.is_some() {
+                publication::remove_caption(worker, cx, &db, &id, &stage)?;
+            }
+            gate(root, STAGED, &id, pid).await
+        };
+        let result = tokio::select! {
+            biased;
+            _ = stop.changed() => Err(503),
+            _ = consumer.cancelled() => Err(503),
+            _ = tokio::time::sleep(LIMIT) => Err(503),
+            result = transcode => result,
+        };
+        if result.is_err() {
+            let _ = child.kill().await;
+            let _ = child.wait().await;
+            return Err(503);
+        }
+        let (total, pins) = inspect(&stage).ok_or(503u16)?;
+        fence(worker, cx)?;
+        publication::reserve(worker, cx, &mut db, &id, &stage, &pins)?;
+        Ok((total, pins))
+    };
+    let (total, pins) = match encode.await {
+        Ok(output) => output,
+        Err(code) => {
+            publication::recover(worker, cx, &mut db)?;
+            return Err(code);
+        }
+    };
     let mut publish = || -> Result<HttpResponse, u16> {
         let tx = db
             .transaction_with_behavior(TransactionBehavior::Immediate)

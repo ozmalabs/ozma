@@ -54,8 +54,7 @@ fn identity(path: &Path, dir: bool) -> Result<Value, u16> {
     let meta = file.metadata().map_err(|_| 503u16)?;
     if meta.mode() & 0o077 != 0
         || (dir && !meta.is_dir())
-        || (!dir
-            && (!meta.is_file() || meta.nlink() != 1 || !(1..=MAX as u64).contains(&meta.len())))
+        || (!dir && (!meta.is_file() || meta.nlink() != 1 || meta.len() > MAX as u64))
     {
         return Err(503);
     }
@@ -101,6 +100,105 @@ fn seal(worker: &Writer, id: &str, stage: &Path, pins: &Value) -> Result<Value, 
     Ok(seal)
 }
 
+pub(super) fn begin(
+    worker: &Writer,
+    cx: &Cx,
+    db: &mut Connection,
+    id: &str,
+    stage: &Path,
+    caption: bool,
+) -> Result<(), u16> {
+    let mut record = json!({"id":id,"offer":OFFER,"scope":SCOPE,"generation":worker.generation,"encoding":true,"output":""});
+    record[""] = identity(stage, true)?;
+    record["240p"] = identity(&stage.join("240p"), true)?;
+    for name in ASSETS.into_iter().chain(caption.then_some(CAPTION)) {
+        record[name] = identity(&stage.join(name), false)?;
+    }
+    if record[ASSETS[2]]["blocks"] != json!([]) {
+        return Err(503);
+    }
+    let tx = db
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(|_| 503u16)?;
+    unused(&tx, id, &worker.root.join("hls").join(id))?;
+    tx.execute(
+        "INSERT INTO fixture_hls_reservation VALUES(1,?,?,?)",
+        params![id, worker.generation, record.to_string()],
+    )
+    .map_err(|_| 503u16)?;
+    fence(worker, cx)?;
+    tx.commit().map_err(|_| 503u16)
+}
+
+// Persist the bounded expected bytes before the worker's first segment
+// write. Even an interrupted write must match an exact prefix on recovery.
+pub(super) fn record_output(
+    worker: &Writer,
+    cx: &Cx,
+    db: &mut Connection,
+    id: &str,
+    bytes: &[u8],
+) -> Result<(), u16> {
+    let tx = db
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(|_| 503u16)?;
+    if tx
+        .execute(
+            "UPDATE fixture_hls_reservation SET seal=json_set(seal,'$.output',?)
+        WHERE slot=1 AND session_id=? AND generation=? AND json_extract(seal,'$.encoding')=1",
+            params![
+                ozma_capability::wire::b64_encode(bytes),
+                id,
+                worker.generation
+            ],
+        )
+        .map_err(|_| 503u16)?
+        != 1
+    {
+        return Err(503);
+    }
+    fence(worker, cx)?;
+    tx.commit().map_err(|_| 503u16)
+}
+
+fn encoding_record(db: &Connection, worker: &Writer, id: &str) -> Result<Value, u16> {
+    let raw:String=db.query_row(
+        "SELECT seal FROM fixture_hls_reservation WHERE slot=1 AND session_id=? AND generation=?",
+        params![id,worker.generation],|r|r.get(0)).map_err(|_|503u16)?;
+    let record: Value = serde_json::from_str(&raw).map_err(|_| 503u16)?;
+    if record["encoding"] != true
+        || record["id"] != id
+        || record["generation"] != worker.generation
+        || record["offer"] != OFFER
+        || record["scope"] != SCOPE
+    {
+        return Err(503);
+    }
+    Ok(record)
+}
+
+pub(super) fn remove_caption(
+    worker: &Writer,
+    cx: &Cx,
+    db: &Connection,
+    id: &str,
+    stage: &Path,
+) -> Result<(), u16> {
+    let record = encoding_record(db, worker, id)?;
+    for name in ["", "240p", CAPTION] {
+        let path = if name.is_empty() {
+            stage.to_owned()
+        } else {
+            stage.join(name)
+        };
+        if identity(&path, name != CAPTION)? != record[name] {
+            return Err(503);
+        }
+    }
+    fence(worker, cx)?;
+    fs::remove_file(stage.join(CAPTION)).map_err(|_| 503u16)
+}
+
 pub(super) fn reserve(
     worker: &Writer,
     cx: &Cx,
@@ -114,9 +212,16 @@ pub(super) fn reserve(
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|_| 503u16)?;
     unused(&tx, id, &worker.root.join("hls").join(id))?;
+    let mut prior = encoding_record(&tx, worker, id)?;
+    verify_output(&mut prior, stage, false)?;
+    for name in ["", "240p", ASSETS[0], ASSETS[1], ASSETS[2]] {
+        if prior[name] != seal[name] {
+            return Err(503);
+        }
+    }
     tx.execute(
-        "INSERT INTO fixture_hls_reservation VALUES(1,?,?,?)",
-        params![id, worker.generation, seal.to_string()],
+        "UPDATE fixture_hls_reservation SET seal=? WHERE slot=1",
+        [seal.to_string()],
     )
     .map_err(|_| 503u16)?;
     fence(worker, cx)?;
@@ -187,6 +292,22 @@ fn present(path: &Path) -> Result<bool, u16> {
     }
 }
 
+fn verify_output(record: &mut Value, dir: &Path, allow_partial: bool) -> Result<(), u16> {
+    let path = dir.join(ASSETS[2]);
+    let expected = ozma_capability::wire::b64_decode(record["output"].as_str().ok_or(503u16)?)
+        .map_err(|_| 503u16)?;
+    let size = path.symlink_metadata().map_err(|_| 503u16)?.len() as usize;
+    if expected.len() > MAX || (!allow_partial && size != expected.len()) {
+        return Err(503);
+    }
+    let prefix = expected.get(..size).ok_or(503u16)?;
+    record[ASSETS[2]]["blocks"] = json!(prefix
+        .chunks(BLOCK)
+        .map(|b| format!("{:x}", Sha256::digest(b)))
+        .collect::<Vec<_>>());
+    Ok(())
+}
+
 pub(super) fn recover(worker: &Writer, cx: &Cx, db: &mut Connection) -> Result<(), u16> {
     let tx = db
         .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -208,7 +329,7 @@ pub(super) fn recover(worker: &Writer, cx: &Cx, db: &mut Connection) -> Result<(
     let Some((id, generation, raw)) = row else {
         return Ok(());
     };
-    let seal: Value = serde_json::from_str(&raw).map_err(|_| 503u16)?;
+    let mut seal: Value = serde_json::from_str(&raw).map_err(|_| 503u16)?;
     if generation == 0
         || generation > worker.generation
         || seal["id"] != id
@@ -223,6 +344,10 @@ pub(super) fn recover(worker: &Writer, cx: &Cx, db: &mut Connection) -> Result<(
     let stage = base.join(format!(".{id}.building"));
     unused(&tx, &id, &dest)?;
     fence(worker, cx)?;
+    let encoding = seal["encoding"] == true;
+    if encoding && present(&dest)? {
+        return Err(503);
+    }
     let dir = match (present(&dest)?, present(&stage)?) {
         (true, true) => return Err(503),
         (true, false) => Some(dest),
@@ -233,7 +358,11 @@ pub(super) fn recover(worker: &Writer, cx: &Cx, db: &mut Connection) -> Result<(
         // Validate the entire remaining set before unlinking anything. A
         // second interruption may have removed a subset of known files.
         let mut entries = Vec::new();
-        for name in ["", "240p", ASSETS[0], ASSETS[1], ASSETS[2]] {
+        let caption = encoding && seal.get(CAPTION).is_some();
+        for name in ["", "240p", ASSETS[0], ASSETS[1], ASSETS[2]]
+            .into_iter()
+            .chain(caption.then_some(CAPTION))
+        {
             let path = if name.is_empty() {
                 dir.clone()
             } else {
@@ -243,13 +372,19 @@ pub(super) fn recover(worker: &Writer, cx: &Cx, db: &mut Connection) -> Result<(
                 continue;
             }
             let directory = matches!(name, "" | "240p");
+            if encoding && name == ASSETS[2] {
+                verify_output(&mut seal, &dir, true)?;
+            }
             if identity(&path, directory)? != seal[name] {
                 return Err(503);
             }
             if directory {
                 for entry in fs::read_dir(&path).map_err(|_| 503u16)? {
                     let child = entry.map_err(|_| 503u16)?.path();
-                    if child != dir.join("240p") && !ASSETS.iter().any(|a| child == dir.join(a)) {
+                    if child != dir.join("240p")
+                        && !(caption && child == dir.join(CAPTION))
+                        && !ASSETS.iter().any(|a| child == dir.join(a))
+                    {
                         return Err(503);
                     }
                 }

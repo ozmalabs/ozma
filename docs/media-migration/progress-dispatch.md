@@ -575,13 +575,44 @@ playable and reusable after replacement. A foreign viewer receives 403;
 editing session indices without changing the published pins denies GET.
 This covers the fixed synthetic inventory and text burn-in only.
 
+## SIGKILL during active HLS encoding (`7fdd2b8bf`)
+
+```sh
+CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib sigkill_during_active_hls_encoding
+```
+
+Before spawning FFmpeg, the worker commits a reservation for the private
+stage, variant directory, fixed playlists, empty segment and optional verified
+subtitle source copy. It records their device and inode numbers and hashes
+the existing file contents. The two-second fixture uses a single MPEG-TS
+segment. FFmpeg writes to stdout through a bounded pipe; only the worker
+writes staged output. The child arms Linux `PR_SET_PDEATHSIG` with `SIGKILL`
+and checks its parent again before exec to cover loss during startup.
+
+The worker records the first 188-byte packet in SQLite before writing it,
+then records the complete bounded output before appending the rest. This
+temporary copy lets recovery check even a short write against an exact prefix
+on the reserved inode. Publication requires the complete bytes. Inspection
+replaces the encoding record with the final package identities and hashes.
+Stale leases leave the reservation and files for an authorized replacement.
+
+The test submits a captioned async job over TCP and pauses the worker after
+the first packet. It stops the live FFmpeg process via a Linux pidfd, kills
+the worker and checks the same pidfd for exit without resuming the encoder.
+The partial segment stays unchanged. A stale epoch, unexpected entry,
+byte-identical replacement inode or changed packet blocks cleanup. After
+repair, startup removes the owned stage and reservation. The unrelated ready
+package and unreserved stage survive. Both the old job and session return 404.
+The dispatch count stays at one until a new explicit POST produces a new job
+and playable session.
+
 ## HLS publication recovery after SIGKILL (`68f719b05`)
 
 ```sh
 CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib hls_publication_sigkill_across_unix_replacement
 ```
 
-After inspection, the worker commits a singleton reservation to the private
+After inspection, the worker updates the singleton reservation in the private
 fixture index with SQLite `synchronous=FULL`. It records the generation,
 offer, viewer scope, random session ID, directory and file device/inode
 identities and per-block SHA-256 digests. The worker renames the staged
@@ -593,8 +624,9 @@ storage leases and the pinned index. Recovery derives just the staging and
 final paths from the validated ID. It refuses ambiguous locations, an existing
 session or pins, unexpected entries, links, changed identities or mismatched
 bytes. It checks the entire remaining package before deleting anything,
-then rechecks leases and identity at each removal. Only the three known files
-and their empty directories can be removed. Missing entries allow cleanup to
+then rechecks leases and identity at each removal. Only the three package files,
+the reserved subtitle copy during encoding and their empty directories can
+be removed. Missing entries allow cleanup to
 resume after interruption. No directory scan selects other sessions for
 deletion. The reservation remains until cleanup succeeds.
 
@@ -610,9 +642,9 @@ directory inode and Python-verified payload. The original unrelated ready
 session and an unreserved staging directory survive.
 
 This test covers process death with exclusive private storage. It does not
-simulate power loss, concurrent external filesystem writers or SIGKILL during
-encoding before the inspected package has a reservation. Unreserved files
-are deliberately left alone.
+simulate power loss or concurrent external filesystem writers. A crash during
+initial file creation before the first reservation can leave unreserved files.
+Recovery deliberately leaves those alone. FFmpeg has yet to start at that point.
 
 ## Opt-in HLS session tickets in the four-store fixture (`3c2224de9`)
 

@@ -185,10 +185,13 @@ async fn exercise() {
         (id, epoch)
     };
     let (_, (id, epoch)) = tokio::join!(post_to(&second, Some(&write), "{}", 503), drift);
-    absent(&id);
+    // A fenced worker must leave the reserved stage untouched until repair.
+    assert_eq!(count(), 0);
+    assert!(root.join(format!("hls/.{id}.building")).is_dir());
     fs::write(epoch, "2").unwrap();
     fs::remove_file(root.join(STAGED)).unwrap();
     let ready = post_to(&second, Some(&write), "", 201).await;
+    assert!(!root.join(format!("hls/.{id}.building")).exists());
     let id = ready["session_id"].as_str().unwrap();
     assert!(valid_id(id));
     assert_eq!(
