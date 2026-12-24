@@ -124,6 +124,7 @@ fn evidence(root: &Path) -> StorageEvidence {
 
 #[derive(Clone)]
 struct Writer {
+    discovery_port: Arc<std::sync::OnceLock<u16>>,
     progress: Arc<std::sync::OnceLock<crate::shadow::sqlite::SyntheticIndex>>,
     direct: std::sync::OnceLock<crate::jellyfin::DirectStream>,
     streams: hls::Streams,
@@ -279,6 +280,7 @@ async fn worker() {
     let generation = generation.parse().unwrap();
     let manifest = Arc::new(signed(true).0.manifest);
     let writer = Arc::new(Writer {
+        discovery_port: Arc::default(),
         progress: Arc::default(),
         direct: std::sync::OnceLock::new(),
         streams: hls::Streams::default(),

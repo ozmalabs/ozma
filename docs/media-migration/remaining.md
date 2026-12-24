@@ -158,9 +158,11 @@ flowchart LR
    across three Python restarts cover five movies per viewer, independent
    positions, limits and catalog changes. The leased worker discovers two
    items after a successful sync and resumes across replacement. Drift in any
-   storage epoch rolls back offer and grant publication. The test reads evidence
-   through a fixture-only extension. Remaining work includes playback through
-   the normal authorization reader, deployed provider policy,
+   storage epoch rolls back offer and grant publication. With the fixture-only
+   evidence extension disabled, authenticated playback open, event and GET
+   routes verify the discovered grant, preserve sessions across replacement
+   and reject expired or withdrawn grants. Remaining work includes media
+   delivery for discovered offers, deployed provider policy,
    other manifest operations and qualification outside the
    two synthetic catalogs.
 

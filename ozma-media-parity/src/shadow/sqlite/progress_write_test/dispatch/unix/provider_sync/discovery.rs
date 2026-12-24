@@ -15,6 +15,7 @@ include!(concat!(
 #[path = "../../../../../../../tests/provider_sync/source_peer.rs"]
 mod source_peer;
 pub(in super::super) const ENABLED: &str = "private/discover";
+pub(in super::super) const PLAYBACK: &str = "private/discovery-playback";
 const INTERRUPT: &str = "private/interrupt-offer";
 
 // Advance the synthetic clock from durable page completions. Refreshing the
@@ -27,6 +28,10 @@ fn observed(db: &Connection) -> Result<DateTime<chrono::FixedOffset>> {
         |r| r.get(0),
     )?;
     DateTime::parse_from_rfc3339(&time).map_err(|_| InvalidQuery)
+}
+
+pub(in super::super) fn playback_time(db: &Connection) -> Result<i64> {
+    Ok(observed(db)?.timestamp_millis())
 }
 
 pub(super) async fn publish(
@@ -114,14 +119,8 @@ pub(in super::super) fn evidence(owner: &Writer, cx: &Cx, id: &str, query: &str)
     Ok(json!({"revision":revision,"content":content,"path_hash":path}))
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn discovery_publication_is_fenced_across_worker_replacement() {
-    use super::super::{capture_fixture, progress_rows, workspace};
-    use source_peer::Case::{Link, Outside, Ready};
+async fn media(root: &Path) -> PathBuf {
     use std::os::unix::fs::DirBuilderExt;
-    use tokio::net::UnixListener;
-    let (scratch, _trace) = workspace(&capture_fixture());
-    let root = scratch.0.canonicalize().unwrap();
     let private = root.join("sources");
     fs::DirBuilder::new().mode(0o700).create(&private).unwrap();
     let status = tokio::process::Command::new("python3")
@@ -149,12 +148,13 @@ async fn discovery_publication_is_fenced_across_worker_replacement() {
     std::os::unix::fs::symlink(private.join("outside.mp4"), private.join("media/link.mp4"))
         .unwrap();
     fs::write(root.join(ENABLED), []).unwrap();
+    private
+}
+async fn scripted(private: PathBuf, pages: &[&str], withdraw: usize) -> source_peer::Peer {
+    use source_peer::Case::{Link, Outside, Ready};
     let mut requests = Vec::new();
     // Full catalog, then unchanged deltas. Each failed commit stops at c.
-    for (i, page) in ["ab", "c", "c", "c", "c", "cd", "ab", ""]
-        .into_iter()
-        .enumerate()
-    {
+    for (i, page) in pages.iter().enumerate() {
         requests.push((0, 'a', Ready));
         if i == 0 {
             requests.extend(
@@ -170,14 +170,35 @@ async fn discovery_publication_is_fenced_across_worker_replacement() {
             requests.push((0, 'a', Ready));
         }
         for key in page.chars() {
-            if i == 6 {
+            if i == withdraw {
                 requests.extend((1..=2).map(|n| (n, key, if key == 'a' { Outside } else { Link })));
             } else {
                 requests.extend((1..=9).map(|n| (n, key, Ready)));
             }
         }
     }
-    let peer = source_peer::Peer::launch(private.clone(), Viewer::Alice, requests, true).await;
+    source_peer::Peer::launch(private, Viewer::Alice, requests, true).await
+}
+async fn tick(clock: &mut UnixStream, cmd: u8, want: u8) {
+    clock.write_u8(cmd).await.unwrap();
+    assert_eq!(
+        timeout(LIMIT, clock.read_u8()).await.unwrap().unwrap(),
+        want
+    );
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn discovery_publication_is_fenced_across_worker_replacement() {
+    use super::super::{capture_fixture, progress_rows, workspace};
+    use tokio::net::UnixListener;
+    let (scratch, _trace) = workspace(&capture_fixture());
+    let root = scratch.0.canonicalize().unwrap();
+    let private = media(&root).await;
+    let peer = scripted(
+        private.clone(),
+        &["ab", "c", "c", "c", "c", "cd", "ab", ""],
+        6,
+    )
+    .await;
     let db = seed(&root, peer.addr);
     let native = progress_rows(&db);
     let listener = UnixListener::bind(root.join(CLOCK)).unwrap();
@@ -193,13 +214,6 @@ async fn discovery_publication_is_fenced_across_worker_replacement() {
         (SELECT count(*) FROM media_offer_grants WHERE principal_scope=?1 AND grant_id LIKE 'jellyfin-viewer:%')
         FROM media_offer_discovery_state WHERE principal_scope=?1",[ALICE_SCOPE],|r|Ok((r.get::<_,Option<String>>(0)?,r.get::<_,i64>(1)?,r.get::<_,usize>(2)?,r.get::<_,usize>(3)?))).unwrap()
     };
-    async fn tick(clock: &mut UnixStream, cmd: u8, want: u8) {
-        clock.write_u8(cmd).await.unwrap();
-        assert_eq!(
-            timeout(LIMIT, clock.read_u8()).await.unwrap().unwrap(),
-            want
-        );
-    }
     let read = async |worker: &Generation, key: char, ready: bool| {
         let id = key.to_string().repeat(32);
         let tmdb = 101 + key as u32 - 'a' as u32;
@@ -276,4 +290,168 @@ async fn discovery_publication_is_fenced_across_worker_replacement() {
     second.retire(false).await;
     peer.check(1);
     assert_eq!(native, progress_rows(&db));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn discovered_offers_authorize_tcp_playback_across_replacement() {
+    use super::super::{
+        capture_fixture,
+        playback::bindings::{call, check, event, open, read},
+        workspace, EVENT, OPEN,
+    };
+    use tokio::net::UnixListener;
+    const USER: &str = "fixture-user-1";
+    let (scratch, trace) = workspace(&capture_fixture());
+    let root = scratch.0.canonicalize().unwrap();
+    let peer = scripted(media(&root).await, &["ab", "cd", "ab"], 2).await;
+    let db = seed(&root, peer.addr);
+    fs::write(root.join(PLAYBACK), []).unwrap();
+    fs::write(root.join("playback-clock"), "201").unwrap();
+    let listener = UnixListener::bind(root.join(CLOCK)).unwrap();
+    let launch = async |generation| {
+        let worker = Generation::start(&root, generation).await;
+        let (mut clock, _) = timeout(LIMIT, listener.accept()).await.unwrap().unwrap();
+        clock.write_u16(peer.addr.port()).await.unwrap();
+        assert_eq!(
+            timeout(LIMIT, clock.read_u8()).await.unwrap().unwrap(),
+            b'A'
+        );
+        (worker, clock)
+    };
+    let binding = |key: &str| {
+        db.query_row("SELECT o.offer_id,g.grant_id FROM media_delivery_offers o
+        JOIN media_offer_grants g USING(principal_scope,offer_id) WHERE principal_scope=? AND revoked_at IS NULL
+        AND json_extract(payload,'$.provider_item_id')=?",[ALICE_SCOPE,&key.repeat(32)],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?))).unwrap()
+    };
+    let (mut first, mut clock) = launch(1).await;
+    tick(&mut clock, b'F', b'K').await;
+    let (a, grant) = binding("a");
+    let request = open(&a, "discovered-a");
+    call(&first, "bob", OPEN, &request, 404).await;
+    call(&first, "fixture-user-2", OPEN, &request, 403).await;
+    let lease = call(&first, USER, OPEN, &request, 200).await;
+    let path = read(&lease);
+    let mut playing = event(&lease);
+    call(&first, "bob", EVENT, &playing, 404).await;
+    call(&first, "bob", &path, &Value::Null, 404).await;
+    assert_eq!(
+        call(&first, USER, EVENT, &playing, 200).await["sequence"],
+        1
+    );
+    check(&trace, &lease, &grant, true, 1);
+    first.retire(false).await;
+    let (mut second, mut clock) = launch(2).await;
+    let resumed = call(&second, USER, &path, &Value::Null, 200).await;
+    assert_eq!(resumed["offer_id"], a);
+    assert_eq!(resumed["position_ms"], 321);
+    assert_eq!(resumed["sequence"], 1);
+    assert_eq!(resumed["active"], true);
+    playing["sequence"] = json!(2);
+    playing["position_ms"] = json!(654);
+    let original: String = db
+        .query_row(
+            "SELECT payload FROM media_delivery_offers WHERE principal_scope=? AND offer_id=?",
+            [ALICE_SCOPE, &a],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let replace = |payload: &str| {
+        assert_eq!(
+            db.execute(
+                "UPDATE media_delivery_offers SET payload=? WHERE principal_scope=? AND offer_id=?",
+                [payload, ALICE_SCOPE, &a]
+            )
+            .unwrap(),
+            1
+        )
+    };
+    for (pointer, bad) in [
+        (
+            "/verified_readiness_evidence/location_id",
+            json!("http://127.0.0.1:1"),
+        ),
+        (
+            "/verified_readiness_evidence/location_id",
+            json!(format!("http://{}/other", peer.addr)),
+        ),
+        ("/audio_track_ids", json!([1])),
+        ("/audio_track_ids", json!(["1", "1"])),
+        ("/subtitle_track_ids", json!(["2"])),
+        ("/rendition_id", json!("jellyfin-source:other")),
+        ("/verified_readiness_evidence/reference", json!("other")),
+        (
+            "/verified_readiness_evidence/source_revision",
+            json!("0".repeat(64)),
+        ),
+        ("/verified_readiness_evidence/width", json!(999)),
+        ("/source_revision", json!("unknown")),
+    ] {
+        let mut payload: Value = serde_json::from_str(&original).unwrap();
+        *payload.pointer_mut(pointer).unwrap() = bad;
+        if pointer == "/source_revision" {
+            payload["verified_readiness_evidence"]["source_revision"] = json!("unknown");
+        }
+        replace(&payload.to_string());
+        call(&second, USER, &path, &Value::Null, 503).await;
+        call(&second, USER, EVENT, &playing, 503).await;
+        call(&second, USER, OPEN, &request, 503).await;
+        check(&trace, &lease, &grant, true, 1);
+        replace(&original);
+    }
+    for (field, value) in [
+        ("permissions", r#"["playback.read","extra"]"#),
+        ("valid_until", "2026-01-01T12:10:01+00:00"),
+        ("grant_id", "unknown"),
+    ] {
+        let saved: String = db
+            .query_row(
+                &format!("SELECT {field} FROM media_offer_grants WHERE offer_id=?"),
+                [&a],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let update = |value: &str| {
+            assert_eq!(
+                db.execute(
+                    &format!("UPDATE media_offer_grants SET {field}=? WHERE offer_id=?"),
+                    [value, &a]
+                )
+                .unwrap(),
+                1
+            )
+        };
+        update(value);
+        call(&second, USER, EVENT, &playing, 503).await;
+        check(&trace, &lease, &grant, true, 1);
+        update(&saved);
+    }
+    call(&second, USER, EVENT, &playing, 200).await;
+    assert_eq!(
+        call(&second, USER, &path, &Value::Null, 200).await["position_ms"],
+        654
+    );
+    tick(&mut clock, b'I', b'K').await;
+    let (c, c_grant) = binding("c");
+    let sibling = call(&second, USER, OPEN, &open(&c, "discovered-c"), 200).await;
+    let (b, b_grant) = binding("b");
+    let other = call(&second, USER, OPEN, &open(&b, "discovered-b"), 200).await;
+    // Discovery withdraws A and B before rejecting the two unsafe paths.
+    tick(&mut clock, b'I', b'K').await;
+    call(&second, USER, OPEN, &request, 404).await;
+    call(&second, USER, &path, &Value::Null, 404).await;
+    call(&second, USER, EVENT, &event(&other), 404).await;
+    check(&trace, &lease, &grant, false, 2);
+    check(&trace, &other, &b_grant, false, 0);
+    call(&second, USER, EVENT, &event(&sibling), 200).await;
+    call(&second, USER, &read(&sibling), &Value::Null, 200).await;
+    check(&trace, &sibling, &c_grant, true, 1);
+    db.execute("UPDATE provider_media_items SET source_revision=? WHERE principal_scope=? AND provider_item_id=?",[&"f".repeat(64),ALICE_SCOPE,&"c".repeat(32)]).unwrap();
+    call(&second, USER, &read(&sibling), &Value::Null, 404).await;
+    check(&trace, &sibling, &c_grant, false, 1);
+    // The unwithdrawn D grant expires exactly five minutes after page two.
+    let (d, _) = binding("d");
+    db.execute("UPDATE media_offer_discovery_state SET updated_at='2026-01-01T12:05:02+00:00' WHERE principal_scope=?",[ALICE_SCOPE]).unwrap();
+    call(&second, USER, OPEN, &open(&d, "expired"), 404).await;
+    second.retire(false).await;
+    peer.check(1);
 }

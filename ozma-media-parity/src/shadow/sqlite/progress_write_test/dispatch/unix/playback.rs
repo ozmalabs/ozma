@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
 //! Synthetic local owner registry with live index authorization.
-mod bindings;
+pub(super) mod bindings;
 mod recovery;
 use super::*;
 use crate::{
@@ -92,6 +92,7 @@ pub(super) async fn dispatch(worker: &Writer, request: HttpRequest, cx: &Cx) -> 
     }
     let user = auth.principal_id;
     let scope = match user.as_str() {
+        "fixture-user-1" if worker.discovery_port.get().is_some() => "viewer:fixture-user-1",
         "alice" => "local",
         "bob" => "viewer:bob",
         _ => {
@@ -184,6 +185,18 @@ pub(super) async fn dispatch(worker: &Writer, request: HttpRequest, cx: &Cx) -> 
     };
     // Keep the index write reservation through reauthorization and registry commit.
     let auth_failure = || error(503, AUTH_FAILURE);
+    let discovery = worker
+        .discovery_port
+        .get()
+        .filter(|_| scope == "viewer:fixture-user-1");
+    if discovery.is_some()
+        && !worker
+            .progress
+            .get()
+            .is_some_and(|index| index.check_files("index/native.sqlite").is_ok())
+    {
+        return auth_failure();
+    }
     let Ok(mut index) = open("index") else {
         return auth_failure();
     };
@@ -194,7 +207,14 @@ pub(super) async fn dispatch(worker: &Writer, request: HttpRequest, cx: &Cx) -> 
         principal_scope: scope.into(),
         principal_user_id: user.clone(),
     };
-    let Ok(live) = crate::shadow::sqlite::authorization::load(&tx, &viewer) else {
+    let snapshot = if let Some(&port) = discovery {
+        provider_sync::discovery::playback_time(&tx).and_then(|ms| {
+            crate::shadow::sqlite::authorization::load_discovery(&tx, &viewer, port, ms)
+        })
+    } else {
+        crate::shadow::sqlite::authorization::load(&tx, &viewer)
+    };
+    let Ok(live) = snapshot else {
         return auth_failure();
     };
     if worker.verified(cx).is_err() {

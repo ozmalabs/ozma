@@ -18,6 +18,7 @@ CARGO_BUILD_JOBS=2 cargo test --locked --offline --test provider_sync
 CARGO_BUILD_JOBS=2 cargo test --locked --offline --test provider_sync source_discovery_matches_python
 CARGO_BUILD_JOBS=2 cargo test --locked --offline --test provider_sync discovery_pages_resume_after_restart
 CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib discovery_publication_is_fenced_across_worker_replacement
+CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib discovered_offers_authorize_tcp_playback
 CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib provider_ticks_across_unix_replacement
 CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib unattended_provider_polls_across_unix_replacement
 CARGO_BUILD_JOBS=2 cargo clippy --locked --offline --lib --tests -- -D warnings
@@ -230,8 +231,38 @@ checks the fresh revision, viewer, loopback origin and active playback grant.
 It returns the revision and hashes of content and path, excluding raw paths,
 grant identifiers and credentials. The test compares both hashes to the
 temporary media and checks 401 and 403 denials. This extension does not
-change the production response schema or qualify playback through the
-existing authorization reader, which has narrower location and track rules.
+change the production response schema. Playback is exercised separately below.
+
+### Authenticated playback of discovered offers (`bd18eac6f`)
+
+`discovered_offers_authorize_tcp_playback_across_replacement` uses the normal
+TCP playback open, event and session GET routes. The private launcher pins
+the peer port in each worker before sending requests. The test disables the
+`source_evidence` extension and uses no progress requests. It takes the offer
+ID from the leased index and checks the selected grant, event sequence and
+invalidation in the playback registry.
+
+Only the marked Linux test binds `fixture-user-1` to the discovery viewer
+for playback. The shared SQLite reader checks the port against the scoped
+database marker and requires the exact `http://127.0.0.1:<port>` location.
+The supported synthetic rendition is `source1`, 160×90 MPEG-4, audio track
+`"1"`, no subtitles, and a lowercase SHA-256 revision. IDs, reference,
+evidence, timestamps, work and edition must agree. The scoped grant must
+have its derived ID, exactly `playback.read` and a five-minute lifetime.
+The fixture uses persisted discovery time for evidence and grant checks;
+the owner registry retains its separate test clock. Other readers retain
+their original location, track and wall-clock rules.
+
+After replacement, the same session reads back its first event and accepts
+the next sequence. Invalid location, track, rendition, revision and evidence
+formats return 503 without consuming an event or invalidating the lease.
+The test also rejects malformed grants, checks cross-viewer isolation, and
+withdraws grants through real discovery refreshes against unsafe synthetic
+paths. GET and event reauthorization invalidate the affected sessions while
+a sibling remains usable. A changed catalog revision and the exact grant
+expiry boundary deny further access. The ordered peer script allows no
+additional provider requests for playback authorization. This test covers
+session authorization and state, not media transport or general source formats.
 
 ## Catalog sync loopback transport
 

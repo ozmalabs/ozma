@@ -132,7 +132,37 @@ pub(super) fn catalog(row: &Row<'_>, scope: &str) -> Result<ShadowCatalogItem> {
     })
 }
 
-fn offer(row: &Row<'_>, scope: &str) -> Result<ShadowDeliveryOffer> {
+// Only the marked Unix test supplies a trusted origin. Never infer one from
+// an offer, resolve a path, or contact the source during authorization.
+fn discovery_shape(p: &Value, origin: &str) -> Result<()> {
+    let e = &p["verified_readiness_evidence"];
+    let id = text(p, "provider_item_id")?;
+    let scope = text(p, "principal_scope")?;
+    let digest = Sha256::digest(format!("{scope}\0{id}\0source1"));
+    let expected = format!("jellyfin:{}", &format!("{digest:x}")[..32]);
+    if id.len() != 32
+        || !id.bytes().all(|b| b.is_ascii_hexdigit())
+        || p["offer_id"] != expected
+        || p["edition_id"] != format!("jellyfin:{id}")
+        || p["rendition_id"] != "jellyfin-source:source1"
+        || e["reference"] != format!("jellyfin:{id}:source1")
+        || e["location_id"] != origin
+        || !is_hex_fingerprint(&text(p, "source_revision")?)
+        || p["audio_track_ids"] != serde_json::json!(["1"])
+        || p["subtitle_track_ids"] != serde_json::json!([])
+        || p["video_codec"] != "mpeg4"
+        || p["width"] != 160
+        || p["height"] != 90
+        || ["observed_at", "video_codec", "width", "height"]
+            .iter()
+            .any(|k| p[*k] != e[*k])
+    {
+        return Err(InvalidQuery);
+    }
+    Ok(())
+}
+
+fn offer(row: &Row<'_>, scope: &str, origin: Option<&str>) -> Result<ShadowDeliveryOffer> {
     let raw: String = row.get(3)?;
     let p = crate::wire::strict_parse(&raw).map_err(|_| InvalidQuery)?;
     let e = &p["verified_readiness_evidence"];
@@ -144,7 +174,7 @@ fn offer(row: &Row<'_>, scope: &str) -> Result<ShadowDeliveryOffer> {
     let destination = text(e, "destination_path_sha256")?;
     if p.as_object().map(|o| o.len()) != Some(18)
         || e.as_object().map(|o| o.len()) != Some(12)
-        || e.get("location_id") != Some(&Value::Null)
+        || e.get("location_id").is_none()
         || scope != text(&p, "principal_scope")?
         || offer_id != row.get::<_, String>(0)?
         || work_id != row.get::<_, String>(1)?
@@ -163,6 +193,14 @@ fn offer(row: &Row<'_>, scope: &str) -> Result<ShadowDeliveryOffer> {
     let provider = text(&p, "provider")?;
     let provider_item_id = text(&p, "provider_item_id")?;
     if text(e, "provider_item_id")? != provider_item_id || p["readiness"] != "ready" {
+        return Err(InvalidQuery);
+    }
+    let discovered = origin.is_some()
+        && (offer_id.starts_with("jellyfin:")
+            || text(&p, "rendition_id")?.starts_with("jellyfin-source:"));
+    if provider == "jellyfin" && discovered {
+        discovery_shape(&p, origin.ok_or(InvalidQuery)?)?;
+    } else if !e["location_id"].is_null() {
         return Err(InvalidQuery);
     }
     match provider.as_str() {
@@ -192,6 +230,7 @@ fn offer(row: &Row<'_>, scope: &str) -> Result<ShadowDeliveryOffer> {
                 }
             }
         }
+        "jellyfin" if discovered => (),
         "jellyfin"
             if p["audio_track_ids"] == serde_json::json!([])
                 && p["subtitle_track_ids"] == serde_json::json!([])
@@ -251,6 +290,38 @@ fn grant(row: &Row<'_>, scope: &str) -> Result<ShadowOfferGrant> {
 }
 
 pub(super) fn load(tx: &Transaction<'_>, viewer: &ShadowViewerBinding) -> Result<ShadowSnapshot> {
+    load_index(tx, viewer, None)
+}
+
+#[cfg(all(test, target_os = "linux"))]
+pub(super) fn load_discovery(
+    tx: &Transaction<'_>,
+    viewer: &ShadowViewerBinding,
+    port: u16,
+    now_ms: i64,
+) -> Result<ShadowSnapshot> {
+    if viewer.principal_user_id != "fixture-user-1"
+        || viewer.principal_scope != "viewer:fixture-user-1"
+        || port < 1024
+    {
+        return Err(InvalidQuery);
+    }
+    tx.query_row(
+        "SELECT 1 FROM main.ozma_parity_provider_sync WHERE scope=? AND port=?",
+        rusqlite::params![viewer.principal_scope, port],
+        |_| Ok(()),
+    )?;
+    let origin = format!("http://127.0.0.1:{port}");
+    let mut live = load_index(tx, viewer, Some(&origin))?;
+    live.now_ms = now_ms;
+    Ok(live)
+}
+
+fn load_index(
+    tx: &Transaction<'_>,
+    viewer: &ShadowViewerBinding,
+    origin: Option<&str>,
+) -> Result<ShadowSnapshot> {
     let integrity: String = tx.query_row("PRAGMA main.quick_check(1)", [], |row| row.get(0))?;
     if integrity != "ok" {
         return Err(InvalidQuery);
@@ -287,10 +358,36 @@ pub(super) fn load(tx: &Transaction<'_>, viewer: &ShadowViewerBinding) -> Result
             "SELECT offer_id,work_id,observed_at,payload FROM main.media_delivery_offers
         WHERE principal_scope COLLATE BINARY=?1",
         )?
-        .query_map([scope], |r| offer(r, scope))?
+        .query_map([scope], |r| offer(r, scope, origin))?
         .collect::<Result<Vec<_>>>()?;
     let offer_grants = tx.prepare("SELECT grant_id,offer_id,permissions,valid_from,valid_until,revoked_at FROM main.media_offer_grants
         WHERE principal_scope COLLATE BINARY=?1")?.query_map([scope], |r| grant(r,scope))?.collect::<Result<Vec<_>>>()?;
+    for offer in delivery_offers
+        .iter()
+        .filter(|o| origin.is_some() && o.offer_id.starts_with("jellyfin:"))
+    {
+        if !catalog_items.iter().any(|item| {
+            item.provider == "jellyfin"
+                && item.provider_item_id == offer.provider_item_id
+                && item.work_id == offer.work_id
+        }) {
+            return Err(InvalidQuery);
+        }
+        for grant in offer_grants.iter().filter(|g| g.offer_id == offer.offer_id) {
+            let start = grant.valid_from_ms.ok_or(InvalidQuery)?;
+            let at = DateTime::from_timestamp_millis(start)
+                .ok_or(InvalidQuery)?
+                .to_rfc3339();
+            let digest = Sha256::digest(format!("{scope}\0{}\0{at}", offer.offer_id));
+            if grant.grant_id != format!("jellyfin-viewer:{}", &format!("{digest:x}")[..32])
+                || grant.permissions != ["playback.read"]
+                || grant.valid_until_ms != Some(start + 300_000)
+                || (grant.revoked_at_ms.is_none() && start != offer.observed_at_ms)
+            {
+                return Err(InvalidQuery);
+            }
+        }
+    }
     let now_ms = SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)
         .map_err(|_| InvalidQuery)?

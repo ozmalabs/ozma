@@ -2,7 +2,13 @@
 //! Reauthorize the persisted session independently of the requested owner.
 use super::*;
 
-async fn call(worker: &Generation, user: &str, path: &str, body: &Value, status: u16) -> Value {
+pub(in super::super) async fn call(
+    worker: &Generation,
+    user: &str,
+    path: &str,
+    body: &Value,
+    status: u16,
+) -> Value {
     let read = path.starts_with(&format!("{READ}?"));
     let token = worker
         .auth
@@ -20,11 +26,11 @@ async fn call(worker: &Generation, user: &str, path: &str, body: &Value, status:
     value
 }
 
-fn open(offer: &str, owner: &str) -> Value {
+pub(in super::super) fn open(offer: &str, owner: &str) -> Value {
     json!({"offer_id":offer,"owner_id":owner,"encoder_id":"enc","destination_id":"dest"})
 }
 
-fn event(lease: &Value) -> Value {
+pub(in super::super) fn event(lease: &Value) -> Value {
     let mut command = lease.clone();
     command["sequence"] = json!(1);
     command["event"] = json!("playing");
@@ -32,14 +38,14 @@ fn event(lease: &Value) -> Value {
     command
 }
 
-fn read(lease: &Value) -> String {
+pub(in super::super) fn read(lease: &Value) -> String {
     format!(
         "{READ}?session_id={}",
         lease["session_id"].as_str().unwrap()
     )
 }
 
-fn check(trace: &Trace, lease: &Value, grant: &str, active: bool, seq: i64) {
+pub(in super::super) fn check(trace: &Trace, lease: &Value, grant: &str, active: bool, seq: i64) {
     let actual:(String,bool,bool,i64)=trace.db().query_row("SELECT grant_id,active,invalidated,coalesce(last_sequence,0) FROM playback_owner_sessions WHERE session_id=? AND generation=?",
         rusqlite::params![lease["session_id"].as_str(),lease["generation"].as_i64()],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).unwrap();
     assert_eq!(actual, (grant.into(), active, !active, seq));

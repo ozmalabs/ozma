@@ -135,6 +135,12 @@ pub(super) async fn start(owner: &Writer, cx: &Cx) -> Result<(), FaultError> {
     owner.streams.spawn(move |mut stop| async move {
         let run = async {
             let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, clock.read_u16().await?));
+            if worker.root.join(discovery::PLAYBACK).exists()
+                && worker.root.join(discovery::ENABLED).exists()
+            {
+                worker.discovery_port.set(addr.port()).unwrap();
+                clock.write_u8(b'A').await?;
+            }
             if worker.root.join(PERIODIC).exists() {
                 // Completion-relative delay: no concurrent scans or catch-up bursts.
                 for attempt in 0..MAX_POLLS {

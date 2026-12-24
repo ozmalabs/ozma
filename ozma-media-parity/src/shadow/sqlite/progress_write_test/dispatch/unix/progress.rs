@@ -37,6 +37,7 @@ pub(super) fn dispatch(worker: &Writer, request: HttpRequest, cx: &Cx) -> HttpRe
     };
     if request.route == PROGRESS_READ
         && projected.status == 200
+        && worker.discovery_port.get().is_none()
         && worker.root.join(provider_sync::discovery::ENABLED).exists()
     {
         if let Some(id) = request
