@@ -1,5 +1,8 @@
 # Parity matrix
 
+[J14](../scripts/intent_pilot/js_runner/j14/README.md) — archived J13 evidence
+replayed exactly. Default replication and fixture placement checks pending.
+
 [J13](../scripts/intent_pilot/js_runner/j13/README.md) — all 2,600 visible turns passed.
 One default run omitted assistant marker 534 at turn index 601; the other
 three runs matched. Full semantic equivalence remains unverified.

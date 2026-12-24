@@ -2,6 +2,10 @@
 
 ## Cross-host JavaScript aperture
 
+[J14](../scripts/intent_pilot/js_runner/j14/README.md) — default repeatability
+and graph-qualified fixture placement in progress. Offline reference replay
+reproduced the original J13 pass and failure without changing the gates.
+
 [J13](../scripts/intent_pilot/js_runner/j13/README.md) — complete. All four 650-turn runs completed. One default run omitted
 assistant marker 534 on turn index 601. The other default and both fixed runs
 matched. One strict pair failed; no policy attribution or release change.

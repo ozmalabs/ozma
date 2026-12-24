@@ -1,0 +1,28 @@
+# J14 · Default repeatability and placement eligibility
+
+J13 observed two histories under default settings. The first default run
+omitted assistant marker 534 one request earlier than the second. The two
+fixed runs matched the second default. [J13 evidence](../j13/README.md)
+does not identify the cause or establish the frequency of this difference.
+
+## Frozen comparison
+
+Add two sequential default runs D1 and D2 using the same diagnostic capture.
+Compare the four default runs A1, A2, D1 and D2 in all six combinations.
+Those pairs share observations: the unit of replication is a run. Preserve
+all differences, failures and incomplete observations. Treat B1 and B2 as
+descriptive references. Record role, order, ambiguity and request lengths
+separately; matching marker IDs do not prove matching message bodies.
+Do not use instrumented runs to estimate performance.
+
+From this directory run `python3 -B verify_reference.py` with Python 3,
+Cargo and the locked J12 timeline and J13 compare dependencies cached.
+It checks all four archived context hashes, rebuilds both offline validators
+in a temporary directory and compares their full JSON outputs to the saved
+results. Success requires reproducing the A1/B1 rejection and A2/B2 pass.
+
+## Placement scope
+
+The owned fixture permits an exact source contract and engine-owned output.
+Application eligibility is a separate question. A synthetic result cannot
+authorize a Copilot substitution. RC2 and its default remain unchanged.
