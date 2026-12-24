@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
 //! Read the same leased index as the progress writer, through the shadow adapter.
+mod browse;
 mod provider;
 use super::*;
 use crate::shadow::{ShadowCallAuth, ShadowSnapshot, ShadowViewerBinding};
@@ -30,6 +31,7 @@ pub(super) fn dispatch(worker: &Writer, request: HttpRequest, cx: &Cx) -> HttpRe
     let index = worker.progress.get().unwrap();
     let projected = match (request.route.as_str(), request.path.as_str()) {
         (PROGRESS_READ, PATH) => index.project_progress(&snapshot, &auth, &request.query),
+        (BROWSE_READ, BROWSE) => index.project_browse(&snapshot, &auth, &request.query),
         (CONTINUE_READ, CONTINUE) => index.project_continue_watching(&snapshot, &auth),
         _ => unreachable!(),
     };
@@ -73,15 +75,15 @@ pub(super) async fn gates(worker: &Generation) {
         .issue("fixture-user-1", &[Scope::Read, Scope::Write]);
     get(worker, CONTINUE, Some(&revoked), 200).await;
     worker.auth.revoke_token(&revoked).unwrap();
-    for path in [A, CONTINUE] {
+    for path in [A, CONTINUE, BROWSE] {
         get(worker, path, None, 401).await;
         get(worker, path, Some(&revoked), 401).await;
         get(worker, path, Some(&writer), 403).await;
         let denial = get(worker, path, Some(&foreign), 403).await;
-        let message = if path == A {
-            "Media progress is not bound to this authenticated user"
-        } else {
-            "Media playback is not bound to this authenticated user"
+        let message = match path {
+            A => "Media progress is not bound to this authenticated user",
+            BROWSE => "Catalog is not bound to this authenticated user",
+            _ => "Media playback is not bound to this authenticated user",
         };
         assert_eq!(denial, json!({"detail":message}));
     }
@@ -104,7 +106,7 @@ pub(super) async fn gates(worker: &Generation) {
             .join(ozma_capability::leases::EPOCH_FILE);
         let prior = fs::read(&epoch).unwrap();
         fs::write(&epoch, "99").unwrap();
-        for path in [A, CONTINUE] {
+        for path in [A, CONTINUE, BROWSE] {
             get(worker, path, Some(&reader), 503).await;
         }
         fs::write(epoch, prior).unwrap();
@@ -172,7 +174,7 @@ async fn progress_reads_require_existing_wal_and_pinned_index() {
         .unwrap();
     assert!(!dir.join("native.sqlite-wal").exists());
     let before = fs::read(&file).unwrap();
-    for path in [A, CONTINUE] {
+    for path in [A, CONTINUE, BROWSE] {
         get(&worker, path, Some(&token), 503).await;
         for suffix in ["wal", "shm"] {
             assert!(!dir.join(format!("native.sqlite-{suffix}")).exists());
@@ -193,17 +195,17 @@ async fn progress_reads_require_existing_wal_and_pinned_index() {
     };
     let replacement = hold_wal();
     assert!(stores::valid(&root));
-    for path in [A, CONTINUE] {
+    for path in [A, CONTINUE, BROWSE] {
         get(&worker, path, Some(&token), 503).await;
     }
     drop(replacement);
     fs::rename(original, &file).unwrap();
     let _wal = hold_wal();
-    for path in [A, CONTINUE] {
+    for path in [A, CONTINUE, BROWSE] {
         get(&worker, path, Some(&token), 200).await;
     }
     worker.retire(false).await;
-    for path in [A, CONTINUE] {
+    for path in [A, CONTINUE, BROWSE] {
         get(&worker, path, Some(&token), 503).await;
     }
     assert!(!root.join("dispatches").exists());

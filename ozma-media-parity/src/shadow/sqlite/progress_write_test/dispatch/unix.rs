@@ -76,7 +76,7 @@ async fn exchange(
     timeout(LIMIT, async {
         let mut socket = tokio::net::TcpStream::connect(router.addr).await.unwrap();
         let auth = token.map(|s| format!("Authorization: Bearer {s}\r\n")).unwrap_or_default();
-        let method = if matches!(path.split('?').next(), Some(READ | CONTINUE)) || path.starts_with(HLS) || path.starts_with(&format!("{PATH}?")) { "GET" } else { "POST" };
+        let method = if matches!(path.split('?').next(), Some(READ | CONTINUE | BROWSE)) || path.starts_with(HLS) || path.starts_with(&format!("{PATH}?")) { "GET" } else { "POST" };
         let request = format!("{method} {path} HTTP/1.1\r\nHost: {}\r\nConnection: close\r\nContent-Type: application/json\r\nX-Ozma-Legacy-Credential-Authorization: Bearer forged-carrier\r\n{auth}Content-Length: {}\r\n\r\n{raw}",router.addr,raw.len());
         socket.write_all(request.as_bytes()).await.unwrap();
         let mut bytes = Vec::new();
@@ -206,8 +206,11 @@ impl Capability for Writer {
         }
         // Even the shared storage health check opens SQLite. Refuse a missing
         // WAL or changed file before that probe can bootstrap sidecars.
-        let progress_read = matches!(request.route.as_str(), PROGRESS_READ | CONTINUE_READ);
-        if progress_read
+        let index_read = matches!(
+            request.route.as_str(),
+            PROGRESS_READ | CONTINUE_READ | BROWSE_READ
+        );
+        if index_read
             && !self
                 .progress
                 .get()
@@ -227,7 +230,7 @@ impl Capability for Writer {
         if request.route == HLS_ROUTE {
             return Ok(hls::dispatch(self, request, &cx));
         }
-        if progress_read {
+        if index_read {
             return Ok(progress::dispatch(self, request, &cx));
         }
         if request.route != ROUTE {

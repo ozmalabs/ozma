@@ -84,6 +84,51 @@ def provider_reads(harness, offer, now, cases, post):
     return dict(cases=cases, reads=reads, restart=restart)
 
 
+def browse_reads(harness, now):
+    index = harness.index
+    reads = []
+
+    def read(expected=200, viewer=fixture.USER_ID, *, page=False, **filters):
+        params = {'principal_scope': fixture.OTHER_SCOPE, **filters}
+        response = harness.client.get('/api/v1/media/catalog/browse', params=params,
+                                      headers=harness.auth(user_id=viewer)['headers'])
+        assert response.status_code == expected
+        body = response.json()
+        reads.append(dict(viewer=viewer, query=response.request.url.query.decode('ascii'),
+                          status=expected, body=body, page=page))
+        return body
+
+    first = read(limit=3, page=True)
+    cursor = first['next_cursor']
+    assert cursor and first['principal_scope'] == fixture.SCOPE
+    resume = dict(limit=3, cursor=cursor)
+    read(403, fixture.OTHER_USER_ID, **resume)
+    foreign = index.browse_page(fixture.OTHER_SCOPE, limit=3).next_cursor
+    assert foreign
+    read(400, limit=3, cursor=foreign)
+    read(400, limit=2, cursor=cursor)
+    read(400, provider='jellyfin', **resume)
+    read(400, include_stale='true', **resume)
+    read(400, cursor='bad')
+    read(422, limit=101)
+    read(422, limit='abc')
+    read(422, include_stale='1')
+    read(provider='ozma-local')
+    read(provider='jellyfin', media_type='movie')
+    restart = len(reads)
+    second = read(page=True, **resume)
+    third = read(limit=3, cursor=second['next_cursor'], page=True)
+    assert third['next_cursor'] is None
+    assert first['items'] + second['items'] + third['items'] == read()['items']
+    change = len(reads)
+    index.sync('jellyfin', fixture.SCOPE, [], cursor='empty', completed=True,
+               full_scan=True, checked_at=now + timedelta(seconds=1))
+    read(409, **resume)
+    assert not read()['items']
+    assert len(read(include_stale='TrUe')['items']) == 9
+    return dict(cases=[], reads=reads, restart=restart, change=change)
+
+
 def capture(root):
     scope = fixture.SCOPE
     harness = fixture.ControllerHarness(
@@ -110,6 +155,11 @@ def capture(root):
     a = offers['a']
     if sys.argv[1:] == ['provider']:
         seed_provider(index, now)
+    if sys.argv[1:] == ['browse']:
+        index.sync('jellyfin', fixture.OTHER_SCOPE, [
+            fixture._item(key, 'Private ' + key, str(9000 + i), scope=fixture.OTHER_SCOPE)
+            for i, key in enumerate(['fx-a', 'private-b', 'private-c', 'private-d'])
+        ], cursor='other', completed=True)
     index.save_playback_progress(fixture.OTHER_SCOPE, a.work_id, a.edition_id, 12, 1234, at=now)
     index.save_playback_progress(scope, a.work_id, 'other-cut', 13, 1234, at=now)
     for key in 'abc':
@@ -136,6 +186,10 @@ def capture(root):
         db.commit()
         db.backup(seed)
         seed.execute('PRAGMA journal_mode=DELETE')
+
+    if sys.argv[1:] == ['browse']:
+        return dict(seed=base64.b64encode(image.read_bytes()).decode('ascii'),
+                    **browse_reads(harness, now))
 
     cases = []
     writer = harness.auth(scopes=('write',))
@@ -198,7 +252,7 @@ def capture(root):
 
 
 if __name__ == '__main__':
-    if sys.argv[1:] not in ([], ['provider']):
+    if sys.argv[1:] not in ([], ['provider'], ['browse']):
         raise SystemExit('unknown progress corpus')
     with tempfile.TemporaryDirectory(prefix='ozma-progress-') as directory:
         print(json.dumps(capture(Path(directory).resolve())))

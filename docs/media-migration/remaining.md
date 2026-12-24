@@ -138,7 +138,9 @@ flowchart LR
    reads on the shared index. Grant revocation hides the item while retaining
    native progress. Native and Jellyfin progress now share a read transaction;
    22 Python comparisons cover competing positions, stale and malformed rows,
-   and replacement. Remaining work includes provider writeback and the other
+   and replacement. Catalog browse matches 18 Python cases. Signed cursors
+   survive worker replacement and return 409 after a catalog revision change.
+   Remaining work includes provider writeback and the other
    manifest operations and qualification outside the two synthetic catalogs.
 
 ## Wave 3 — release rehearsal and decision

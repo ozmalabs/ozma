@@ -66,6 +66,12 @@ async fn jellyfin_provider_progress_matches_python_across_handoff() {
     assert_eq!(reads[restart - 1].body, reads[restart].body);
     for (generation, batch) in [(1, &reads[..restart]), (2, &reads[restart..])] {
         let mut worker = Generation::start(&root, generation).await;
+        // The narrow browse projection must never expose provider UserData.
+        let reader = worker.auth.issue("fixture-user-1", &[Scope::Read]);
+        assert_eq!(
+            get(&worker, BROWSE, Some(&reader), 503).await,
+            json!({"detail":"Media catalog is unavailable"})
+        );
         for (i, case) in batch.iter().enumerate() {
             if generation == 1 && i == 1 {
                 let writer = worker.auth.issue("fixture-user-1", &[Scope::Write]);

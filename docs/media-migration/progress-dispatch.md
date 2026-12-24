@@ -140,6 +140,35 @@ update. SQLite triggers and the dispatch log verify one native write, no
 automatic replay and only the provider changes injected by the parent.
 This test uses no Jellyfin service or provider writeback.
 
+## Catalog browse across worker replacement
+
+Run `cargo test --locked --offline --lib catalog_browse_matches_python`.
+The signed probe copies `media.catalog.browse.read` from the media manifest.
+`GET /api/v1/media/catalog/browse` uses `SyntheticIndex::project_browse` on
+the shared, pinned `index/native.sqlite`. The progress read tests also check
+browse with missing WAL sidecars, a substituted index, each stale storage
+epoch, anonymous requests, revoked JWTs, write-only tokens and admin access.
+
+The `browse` corpus compares TCP statuses and full JSON bodies, including
+signed cursors, against Python. Every query supplies another viewer's
+`principal_scope`. The authenticated viewer still sees only their own rows,
+even when the two catalogs share an item ID. The other viewer's JWT gets
+403. A cursor issued for that viewer's scope, a malformed cursor or changed
+page filters get 400. Invalid limits and stale-item flags get 422.
+
+Generation 1 returns the first three items. Generation 2 uses that response's
+cursor to resume and reads through the final page. The combined rows match
+the full Python listing in order. Python then completes an empty full scan;
+the parent applies the corresponding freshness and revision changes in one
+transaction on the disposable index. The old cursor returns 409, the default
+listing is empty and `include_stale=true` returns all nine rows. The parent's
+SQLite data version, progress rows and POST log check for unintended writes.
+
+The comparison uses synthetic Jellyfin movie references containing only
+`Id`. The existing shadow projection rejects richer raw references: both
+generations of the provider-progress fixture check for 503 when a page
+contains private `UserData`.
+
 ## Compatibility and HLS storage checks
 
 The private fixture uses `JellyfinCompatibilityRuntime` to create the SQLite
