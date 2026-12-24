@@ -2,6 +2,11 @@
 
 ## Cross-host JavaScript aperture
 
+[Renderer memory and guest boot](https://github.com/ozmalabs/ozmaos/tree/research/ozma-browser-b1/apps/ozma-browser/plan#renderer-memory-and-guest-boot)
+recorded a private Weston session and a separate reproducible KVM fixture
+with Core PID 1 and an independently launched sandboxed browser. A renderer
+pressure replay saved ~3% at 16 tabs. No policy was promoted.
+
 [Native Home and live tabs](https://github.com/ozmalabs/ozmaos/tree/research/ozma-browser-b1/apps/ozma-browser/plan#native-home-and-live-tabs)
 showed 32.7–34.3% lower PSS with five inactive Home tabs and ~12 ms to the
 Home title. First navigation took ~254 ms longer after Return. Separate
